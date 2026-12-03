@@ -14,7 +14,6 @@ import {
 } from "../../helpers/browser-gate-by-type";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
-import { etcdTypedConfirmation } from "@/lib/db/providers/keyvalue/etcd/guard";
 import { consoleTextOverLimit, rowDecidesAlone, rowNamesAsked } from "@/lib/db/statement-language-row";
 import { INFLUXQL_MAX_TEXT_BYTES, INFLUXQL_POLICY_SENTENCES, influxqlRefusal } from "@/lib/languages/influxql/policy";
 import { KUBECTL_MAX_TEXT_BYTES } from "@/lib/languages/kubectl/commands";
@@ -331,10 +330,17 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     // The row from a module other than destructive is keyed by the first shipped engine, in id order, granted a
     // statement language and named by no other planted row: chosen by shape, so the case names no further engine.
     const subject = SHIPPED_DATABASE_TYPES.find(
-      (type) => statementLanguage[type] !== null && !["mongodb", "prometheus", "neo4j", "etcd"].includes(type),
+      (type) => statementLanguage[type] !== null && !["mongodb", "prometheus", "neo4j"].includes(type),
     );
     const language = subject === undefined ? null : statementLanguage[subject];
     if (subject === undefined || language === null) throw new Error("no other shipped engine is granted a language");
+    // The row beside its provider, which the check accepts, is keyed by the next legacy type id named by no other
+    // planted row, and imported from a planted provider directory's destructive module: the check reads the path's
+    // shape, so no shipped provider's module is named.
+    const beside = SHIPPED_DATABASE_TYPES.find(
+      (type) => Object.hasOwn(statementLanguage, type) && !["mongodb", "prometheus", "neo4j", subject].includes(type),
+    );
+    if (beside === undefined) throw new Error("no further legacy type id keys the planted row beside its provider");
     const commandText = `@/${statementLanguageFamilyDirectory(language).replace(/^src\//, "")}/command-text`;
     // The row from another language's family module is keyed by mongodb and imported from the destructive module of
     // the first legacy engine's granted language that is not mongodb's, chosen by shape as the subject is.
@@ -350,13 +356,13 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
         `import { MONGODB_DESTRUCTIVE_VOCABULARY } from "${otherFamily}";`,
         `import { SUBJECT_DESTRUCTIVE_VOCABULARY } from "${commandText}";`,
         'import { NEO4J_DESTRUCTIVE_VOCABULARY } from "@/lib/db/graph/cypher/destructive";',
-        'import { ETCD_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/keyvalue/etcd/destructive";',
+        'import { ACMEKV_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/keyvalue/acmekv/destructive";',
         "export const NON_SQL_DESTRUCTIVE_VOCABULARY = {",
         "  mongodb: MONGODB_DESTRUCTIVE_VOCABULARY,",
         "  prometheus: { operations: new Set() },",
         `  ${subject}: SUBJECT_DESTRUCTIVE_VOCABULARY,`,
         "  neo4j: NEO4J_DESTRUCTIVE_VOCABULARY,",
-        "  etcd: ETCD_DESTRUCTIVE_VOCABULARY,",
+        `  ${beside}: ACMEKV_DESTRUCTIVE_VOCABULARY,`,
         "};",
       ].join("\n"),
       ts.ScriptTarget.Latest,
@@ -383,10 +389,9 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
 // The two fields a row declares for the dialog rather than for the gate's yes or no (#1089, section 5.5 and E10).
 // These tests install a row of their own under the stand-in type id, trino, which ships no row, and remove it after
 // each test, so each rule is pinned apart from any shipped vocabulary row; the readers tested here hand the text to
-// the row as written, so no grammar reads it. etcd's row, the one shipped row that declares both fields, is
-// pinned as well: its typed confirmation with its own commands in describe("the etcd row") below, and its
-// safetyAnalysis: false by etcd's census module (`sendsStatementsToModel`), which describe("vocabularySendsToModel")
-// reads.
+// the row as written, so no grammar reads it. A shipped row's typed confirmation is pinned with its own commands in
+// its engine's own unit tests, and its safetyAnalysis: false by its census module (`sendsStatementsToModel`), which
+// describe("vocabularySendsToModel") reads.
 
 describe("vocabularyTypedConfirmation", () => {
   let remove: () => void = () => {};
@@ -413,8 +418,8 @@ describe("vocabularyTypedConfirmation", () => {
   });
 
   test("hands a row's answer through as the row gave it, either shape, and nothing where the row asks nothing", () => {
-    // Each answer carries whitespace a reader could be tempted to tidy, and ` /App/ ` is not `/App/` to etcd: the
-    // reader hands on the row's own objects, the very ones, untouched (#1089, section 5.5).
+    // Each answer carries whitespace a reader could be tempted to tidy, and ` /App/ ` is not `/App/`, a key being
+    // bytes: the reader hands on the row's own objects, the very ones, untouched (#1089, section 5.5).
     const prefixAsk: TypedConfirmationAsk = { type: "text", text: " /App/ " };
     const everyKeyAsk: TypedConfirmationAsk = { type: "connection-name", targets: [" every key "] };
     const seen: string[] = [];
@@ -451,8 +456,7 @@ describe("vocabularySendsToModel", () => {
   });
 
   // What the dialog did for every engine before the field existed, but for the engines whose census module states
-  // `sendsStatementsToModel: false`: etcd first, whose row keeps its statements, values included, on this deployment
-  // (#1089 E10).
+  // `sendsStatementsToModel: false`, whose rows keep their statements, values included, on this deployment (#1089 E10).
   test("keeps a legacy engine's statements from the AI analysis exactly where its census module says so, and sends some", () => {
     const kept = SHIPPED_DATABASE_TYPES.filter((type) => !vocabularySendsToModel(type));
     expect(kept).toEqual(SHIPPED_DATABASE_TYPES.filter((type) => !censusOf(type).sendsStatementsToModel));
@@ -471,66 +475,6 @@ describe("vocabularySendsToModel", () => {
 
     remove = installStandInVocabulary({});
     expect(vocabularySendsToModel(STAND_IN_TYPE)).toBe(true);
-  });
-});
-
-/**
- * etcd's row (#1089, section 5.5 and E10), read by `guard.ts` over the provider's own parser, so what runs and
- * what asks are one parse. The Gate column of 5.1.3: reads never ask, `lease grant` and `lease keep-alive` ask
- * nothing, a single-key write asks one click, a range delete asks for its prefix or start key, a `lease revoke`
- * for its lease, and a delete of every key or a txn with more than one destructive target for the name.
- */
-describe("the etcd row", () => {
-  test.each([
-    ["a read", "get /app/ --prefix"],
-    ["a read of a key spelled like a SQL write", "get /update/drop --prefix"],
-    ["a watch", "watch /app/ --prefix"],
-    ["a lease grant, which destroys nothing", "lease grant 60"],
-    ["a keep-alive, which destroys nothing", "lease keep-alive --once 694d8147df1dc4c8"],
-    ["a txn of reads", 'txn\nmod("/app/cfg") > "0"\n\nget /app/cfg\n\n'],
-    ["text the parser refuses, which will not run", "compaction 5"],
-    ["an empty buffer", ""],
-  ])("asks nothing for %s", (_label, text) => {
-    expect(rowAsks(text, "etcd")).toBe(false);
-    expect(vocabularyTypedConfirmation("etcd", text)).toBeUndefined();
-  });
-
-  test.each([
-    ["a put", "put /app/cfg value"],
-    ["a single-key del", "del /app/cfg"],
-    ["a txn that writes", 'txn\nmod("/app/cfg") > "0"\n\nput /app/cfg v\n\n'],
-    ["a txn of two single-key dels", "txn\n\ndel /app/a\ndel /app/b\n\n"],
-  ])("asks one click for %s, and no typed text", (_label, text) => {
-    expect(rowAsks(text, "etcd")).toBe(true);
-    expect(vocabularyTypedConfirmation("etcd", text)).toBeUndefined();
-  });
-
-  test.each([
-    ["a prefix delete, the prefix", "del /App/ --prefix", { type: "text", text: "/App/" }],
-    ["a from-key delete, the start key", "del /app/a --from-key", { type: "text", text: "/app/a" }],
-    ["a lease revoke, the lease id", "lease revoke 694d8147df1dc4c8", { type: "text", text: "694d8147df1dc4c8" }],
-  ] as const)("asks for typed text for %s", (_label, text, ask) => {
-    expect(rowAsks(text, "etcd")).toBe(true);
-    expect(vocabularyTypedConfirmation("etcd", text)).toEqual(ask);
-  });
-
-  test("a delete of every key, and a txn with two destructive targets, ask for the connection's name", () => {
-    expect(vocabularyTypedConfirmation("etcd", "del '' --prefix")).toEqual({
-      type: "connection-name",
-      targets: ["every key"],
-    });
-    const two = "txn\n\ndel /app/ --prefix\ndel /cfg/ --prefix\n\n";
-    const ask = vocabularyTypedConfirmation("etcd", two);
-    expect(ask?.type).toBe("connection-name");
-    expect(ask).toEqual(etcdTypedConfirmation(two));
-    expect(ask?.type === "connection-name" ? ask.targets : []).toHaveLength(2);
-  });
-
-  test("the row decides alone, so no SQL keyword test reads an etcd key", () => {
-    expect(rowDecides("etcd")).toBe(true);
-    // Read as SQL, the key names below are a DELETE and a DROP; read as etcdctl, they are keys a get reads.
-    expect(rowAsks("get DELETE FROM users", "etcd")).toBe(false);
-    expect(rowAsks("get /drop/table --prefix", "etcd")).toBe(false);
   });
 });
 
@@ -825,9 +769,6 @@ describe("a type outside the union (FND-1)", () => {
     } finally {
       remove();
     }
-    expect(vocabularyTypedConfirmation("etcd", "del /App/ --prefix")).toEqual(
-      etcdTypedConfirmation("del /App/ --prefix"),
-    );
   });
 });
 

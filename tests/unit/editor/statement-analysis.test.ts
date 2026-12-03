@@ -103,8 +103,6 @@ const refuse = (statement: string, start: number, end: number, refusal: string):
 const TWO = "SELECT 1;\nDELETE FROM t;";
 const NESTED = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
 const NOTE = "SELECT 1;\n-- note";
-const ETCD_EVERY_KEY = "del '' --prefix";
-const ORDERS_ETCD = "orders-etcd";
 /**
  * The texts of the stand-in vocabulary row (tests/helpers/stand-in-vocabulary.ts), installed for the whole file so
  * every `readingOfType(STAND_IN_TYPE)` below reads it: the row asks about one operation, `wipe`, a text ask of `/App/`
@@ -363,58 +361,6 @@ const CASES: readonly Case[] = [
     expected: run('{"collection":"users","operation":"find","filter":{}}', 0, 53),
   },
   {
-    id: "C8",
-    type: "etcd",
-    text: "del /App/ --prefix",
-    ...at(18),
-    name: ORDERS_ETCD,
-    expected: confirm("del /App/ --prefix", 0, 18, { typedConfirmation: { type: "text", expected: "/App/" } }),
-  },
-  {
-    id: "C9",
-    type: "etcd",
-    text: ETCD_EVERY_KEY,
-    ...at(15),
-    name: ORDERS_ETCD,
-    expected: confirm(ETCD_EVERY_KEY, 0, 15, {
-      typedConfirmation: { type: "connection-name", expected: ORDERS_ETCD, targets: ["every key"] },
-    }),
-  },
-  {
-    id: "C10",
-    type: "etcd",
-    text: "lease revoke 694d8147df1dc4c8",
-    ...at(29),
-    name: ORDERS_ETCD,
-    expected: confirm("lease revoke 694d8147df1dc4c8", 0, 29, {
-      typedConfirmation: { type: "text", expected: "694d8147df1dc4c8" },
-    }),
-  },
-  {
-    id: "C11",
-    type: "etcd",
-    text: "txn\n\ndel /app/ --prefix\ndel /cfg/ --prefix\n\n",
-    ...at(44),
-    name: ORDERS_ETCD,
-    expected: confirm("txn\n\ndel /app/ --prefix\ndel /cfg/ --prefix\n\n", 0, 44, {
-      typedConfirmation: {
-        type: "connection-name",
-        expected: ORDERS_ETCD,
-        targets: ["/app/ (prefix)", "/cfg/ (prefix)"],
-      },
-    }),
-  },
-  { id: "C12", type: "etcd", text: "del /app/a", ...at(10), name: ORDERS_ETCD, expected: confirm("del /app/a", 0, 10) },
-  { id: "C13", type: "etcd", text: "get /app/a", ...at(10), name: ORDERS_ETCD, expected: run("get /app/a", 0, 10) },
-  {
-    id: "C14",
-    type: "etcd",
-    text: ETCD_EVERY_KEY,
-    ...at(15),
-    name: "",
-    expected: refuse(ETCD_EVERY_KEY, 0, 15, TYPED_NAME_MISSING_REFUSAL),
-  },
-  {
     id: "C15",
     type: "libredb",
     text: "SELECT 1; DELETE FROM t",
@@ -487,7 +433,7 @@ const NO_CODE_TARGETS: readonly string[] = ["RT23", "N1", "N2", "N3", "N4", "N5"
  * `analyzeStatement` refuses it; the web's safety dialog opens with its own sentence in place of the typed field and
  * keeps Proceed disabled (`tests/components/QuerySafetyDialog.test.tsx` pins that sentence). Neither sends it.
  */
-const NAME_MISSING: readonly string[] = ["C14", "S3"];
+const NAME_MISSING: readonly string[] = ["S3"];
 
 /**
  * Each engine's capabilities from its real provider, built without connecting as `POST /api/db/provider-meta` builds
@@ -529,13 +475,14 @@ function inputOf(c: Case): StatementAnalysisInput {
 }
 
 describe("analyzeStatement", () => {
-  test("the table holds the 57 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
+  test("the table holds the 50 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
     // W15, a trigger body, runs on a package engine whose grammar reads one (the describe "analyzeStatement of a
-    // package engine's reading"). The five cases that are one engine's own (N7, C1, C2, C3, C4) run in that engine's
-    // own statement-analysis test under tests/unit/db/, which its switch removes with it.
+    // package engine's reading"). The twelve cases that are one engine's own (N7, C1 to C4, and C8 to C14) run in that
+    // engine's own statement-analysis test under tests/unit/db/, which its switch removes with it; the rules C8 to C14
+    // stated are held here on the stand-in row (S1 to S3).
     const ids = [...CASES.map((c) => c.id), "W15"];
-    expect(ids.length).toBe(57);
-    expect(new Set(ids).size).toBe(57);
+    expect(ids.length).toBe(50);
+    expect(new Set(ids).size).toBe(50);
   });
 
   test.each(ALL_CASES.map((c) => [c.id, c] as const))("%s", (_id, c) => {
