@@ -409,6 +409,9 @@ export type PackageCall =
   | "tree read"
   | "source read"
   | "key scan"
+  | "object edit plan"
+  | "object edit current read"
+  | "object edit apply"
   | "health"
   | "panel read"
   | "pool statistics read"
@@ -431,8 +434,9 @@ export type PackageCall =
  * code where they are `"code-only"` or the value is no `Error` and has no words. Any other execute's is the error as
  * raised where the words are `"scrubbed"`, answered through core's scrub by the route, and a plain `Error` with
  * Studio's sentence, kind internal and outcome unknown, where they are `"code-only"`, since the statement may have
- * run. A tree read's, a source read's, a key scan's, a health read's, a panel read's, a pool statistics read's,
- * a maintenance run's, a maintenance preview's, a cancel's and a transaction call's are answered as an execute's.
+ * run. A tree read's, a source read's, a key scan's, an object edit call's, a health read's, a panel read's, a pool
+ * statistics read's, a maintenance run's, a maintenance preview's, a cancel's and a transaction call's are answered as
+ * an execute's.
  * `call` is the noun Studio's sentence and the log line name the call by.
  */
 export function packageFailureAnswer(

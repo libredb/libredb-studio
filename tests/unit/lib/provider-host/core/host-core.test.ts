@@ -18,7 +18,7 @@ import {
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { maintenancePreviewCall, maintenanceRunCall } from "@/lib/provider-host/core/maintenance";
 import { healthCall, panelCall, poolStatsCall } from "@/lib/provider-host/core/monitoring";
-import { keyScanCall, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
+import { editCall, keyScanCall, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
 import { testConnectionCheckCall } from "@/lib/provider-host/core/test-connection";
 
 /** Lets every callback already queued run: one turn of the event loop, never a timer an assertion waits on. */
@@ -75,11 +75,12 @@ function pageOf(record: ExecuteRecord): PageRecord {
 }
 
 describe("the host core instance", () => {
-  test("the host core holds the console calls on a page budget of its own, the tree, source and key scan calls, the maintenance calls, the monitoring calls and the health call, frozen, and nothing else", () => {
+  test("the host core holds the console calls on a page budget of its own, the tree, source, key scan and edit calls, the maintenance calls, the monitoring calls and the health call, frozen, and nothing else", () => {
     const core = createHostCore();
 
     expect(Object.keys(core).sort()).toEqual([
       "cancelCall",
+      "editCall",
       "endScopeCall",
       "executeCall",
       "healthCall",
@@ -97,6 +98,7 @@ describe("the host core instance", () => {
     expect(core.treeCall).toBe(treeCall);
     expect(core.sourceCall).toBe(sourceCall);
     expect(core.keyScanCall).toBe(keyScanCall);
+    expect(core.editCall).toBe(editCall);
     expect(core.maintenanceRunCall).toBe(maintenanceRunCall);
     expect(core.maintenancePreviewCall).toBe(maintenancePreviewCall);
     expect(core.panelCall).toBe(panelCall);
