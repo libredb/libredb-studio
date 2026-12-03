@@ -1,10 +1,12 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
+import { confirmationReadByServer } from "@/lib/db/destructive-commands";
 import type { ProviderCapabilities, TypedConfirmationAsk } from "@/lib/db/types";
 import {
   analyzeStatement,
   confirmationVerdict,
+  type ConfirmationVerdict,
   escalatedAsk,
   type OffsetRange,
   runsAsScript as entryRunsAsScript,
@@ -17,7 +19,7 @@ import {
 } from "@/lib/editor/statement-analysis";
 import { editorLanguageOf } from "@/lib/editor/tab-language";
 import { type GateGrants, rowRefusal } from "@/lib/db/statement-language-row";
-import type { ProviderFunction } from "@libredb/provider-sdk/calls";
+import type { ConfirmationReading, ProviderFunction } from "@libredb/provider-sdk/calls";
 import {
   grantsWithoutGrammarDefect,
   readingOfEngine,
@@ -43,11 +45,11 @@ import {
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { censusConnection } from "../../helpers/census-connection";
-import { plantedGateCatalog } from "../../helpers/planted-gate-catalog";
+import { PLANTED_GATE_IDS, plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { admittedManifest } from "../../helpers/package-catalog";
 import { TRIGGER_BODY_SCRIPT } from "../../helpers/planted-sql-grammar";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
-import { confirmationCatalog, DROP_CONFIRMATION } from "../../helpers/planted-confirmation-readers";
+import { confirmationCatalog, DROP_CONFIRMATION, namingDrop } from "../../helpers/planted-confirmation-readers";
 import { answering } from "../../helpers/planted-redaction-readers";
 import { counting } from "../../helpers/planted-request-readers";
 
@@ -1209,5 +1211,57 @@ describe("the browser's reading of an engine whose confirmation reader is its pa
     expect(rowRefusal(browser.row, "x".repeat(4097))).toStartWith("The statement is 4097 bytes");
     // The browser's reading never called the package's reader: only the server's did.
     expect(counted.calls).toHaveLength(4);
+  });
+
+  test("an engine whose reader is the package's takes its verdict from the server", () => {
+    // The reader answers each kind of reading: a typed ask, a refusal, an operation, and none.
+    const key = `/keys/${crypto.randomUUID()}`;
+    const sentence = `refused ${crypto.randomUUID()}`;
+    const reader = (text: string): ConfirmationReading => {
+      if (text.startsWith("drop all")) {
+        return { kind: "operations", operations: ["drop"], typed: { type: "text", text: key } };
+      }
+      if (text.startsWith("refuse")) return { kind: "refusal", sentence };
+      return namingDrop(text);
+    };
+    const { record, entry } = confirmationCatalog("acmebrowserdefers", reader as ProviderFunction);
+    expect(confirmationReadByServer(entry)).toBe(true);
+    const browser = readingOfEngine(entry);
+    const server = readingOfRecord(record);
+    const cases: readonly [text: string, verdict: ConfirmationVerdict, refusal: string | undefined][] = [
+      ["read x", { decision: "run" }, undefined],
+      ["drop x", { decision: "confirm", unreadable: false, typedConfirmation: null }, undefined],
+      [
+        "drop all",
+        { decision: "confirm", unreadable: false, typedConfirmation: { type: "text", expected: key } },
+        undefined,
+      ],
+      ["refuse x", { decision: "confirm", unreadable: false, typedConfirmation: null }, sentence],
+    ];
+    for (const [text, verdict, refusal] of cases) {
+      // The browser cannot tell what the text runs: it asks one click and states no typed ask and no refusal.
+      expect([text, confirmationVerdict(text, browser, "Keys"), rowRefusal(browser.row, text)]).toEqual([
+        text,
+        { decision: "confirm", unreadable: false, typedConfirmation: null },
+        undefined,
+      ]);
+      // The server's reading of the same engine is the reader's, which its run gate answers with a 428 or a 400.
+      expect([text, confirmationVerdict(text, server, "Keys"), rowRefusal(server.row, text)]).toEqual([
+        text,
+        verdict,
+        refusal,
+      ]);
+    }
+  });
+
+  test("no engine but one whose reader is its package's takes its verdict from the server", () => {
+    expect(confirmationReadByServer(undefined)).toBe(false);
+    const planted = plantedGateCatalog();
+    // Every bundled engine and every planted engine stating another reader, or no language at all.
+    expect(planted.client.engines.map((engine) => engine.id)).toEqual(
+      expect.arrayContaining([...Object.values(PLANTED_GATE_IDS), "postgres", "redis", "etcd"]),
+    );
+    for (const engine of planted.client.engines)
+      expect([engine.id, confirmationReadByServer(engine)]).toEqual([engine.id, false]);
   });
 });
