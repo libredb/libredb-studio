@@ -37,7 +37,7 @@ import {
 } from "node-opcua-client";
 import { OPCUACertificateManager } from "node-opcua-certificate-manager";
 import { readConnection } from "../../src/connection-options";
-import { OpcuaConfigError } from "../../src/errors";
+import { OpcuaConfigError, OpcuaConnectionError } from "../../src/errors";
 import { OPCUA_LIBRARY_BRIDGE, openLibrarySession } from "../../src/library";
 import { opcuaIdentityUnusable } from "../../src/session";
 import { loopbackEgress, passThroughEgress } from "../helpers/egress";
@@ -621,5 +621,41 @@ describe("a supplied client identity", () => {
     expect((refused as Error).message).not.toBe(opcuaIdentityUnusable(pair));
     expect(asked).toEqual(["plc.example.invalid"]);
     await issuer.dispose();
+  }, 60_000);
+});
+
+/**
+ * A server that was never reached is a connection failure, decided on the dial's record of its socket: the library's
+ * own dial to a loopback port the operating system chose and released before it, which the three CI runners refuse
+ * alike, so the socket fails before it connects.
+ */
+describe("a dial that reaches no server", () => {
+  test("a dial whose socket meets a closed port answers a connection failure, in the words a dead endpoint has", async () => {
+    const listener = createServer();
+    await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
+    const { port } = listener.address() as AddressInfo;
+    await new Promise<void>((resolve) => listener.close(() => resolve()));
+    const pkiRoot = mkdtempSync(path.join(tmpdir(), "opcua-unreached-pki-"));
+    scratch.push(pkiRoot);
+    const refused = await openLibrarySession({
+      endpointUrl: `opc.tcp://127.0.0.1:${port}/`,
+      host: "127.0.0.1",
+      port,
+      mode: "None",
+      identity: "anonymous",
+      pkiRoot,
+      tunnelled: false,
+      egress: passThroughEgress(),
+    }).then(
+      async (client) => {
+        await client.close();
+        return undefined;
+      },
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(OpcuaConnectionError);
+    expect(
+      (refused as Error).message.startsWith(`This connection could not be opened to opc.tcp://127.0.0.1:${port}/:`),
+    ).toBe(true);
   }, 60_000);
 });

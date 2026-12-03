@@ -47,6 +47,7 @@ import {
   OpcuaByteBudgetRefusal,
   OpcuaCancelled,
   OpcuaConfigError,
+  OpcuaConnectionError,
   OpcuaQueryError,
   OpcuaRowBudgetRefusal,
   OpcuaTimeBudgetRefusal,
@@ -156,7 +157,8 @@ export function agentFailure(error: unknown, sessionOpened: boolean): OpcuaQuery
   if (error instanceof OpcuaReadRootsError) return new OpcuaAgentError(error.message);
   const code = statusCodeIn(messageOf(error));
   if (code !== undefined) return new OpcuaAgentError(F.status(code));
-  if (!sessionOpened || error instanceof OpcuaConfigError) return new OpcuaAgentError(F.session);
+  if (!sessionOpened || error instanceof OpcuaConfigError || error instanceof OpcuaConnectionError)
+    return new OpcuaAgentError(F.session);
   return new OpcuaAgentError(F.transport);
 }
 

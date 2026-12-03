@@ -32,6 +32,7 @@ import {
   OpcuaByteBudgetRefusal,
   OpcuaCancelled,
   OpcuaConfigError,
+  OpcuaConnectionError,
   OpcuaProfileError,
   OpcuaQueryError,
   OpcuaRefusedBeforeSend,
@@ -1080,6 +1081,16 @@ describe("failures are worded by category, never in the server's or the library'
     expect(message).toBe(OPCUA_AGENT_FAILURE_SENTENCES.session);
     expect(message).not.toContain("plc-7");
     expect(kindOf(agentFailure(new OpcuaConfigError("not opened"), false))).toBe("query");
+    // A session the pool could not replace because its server was not reached is the session's too, as a dial refused
+    // for its configuration is.
+    const unreached = agentFailure(
+      new OpcuaConnectionError(`This connection could not be opened to ${SERVER_TEXT}`),
+      true,
+    );
+    expect({ message: unreached.message, kind: kindOf(unreached) }).toEqual({
+      message: OPCUA_AGENT_FAILURE_SENTENCES.session,
+      kind: "query",
+    });
   });
 
   /**

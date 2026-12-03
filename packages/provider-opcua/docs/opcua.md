@@ -110,6 +110,7 @@ The one panel the manifest offers (`facets.monitoring`) is the overview: the ser
 
 A connection the package cannot use as configured, a request refused before it is sent and a server's refusal each answer in the package's own words, never the library's text alone (`src/errors.ts`, `src/session.ts`).
 A server's status code is named and explained by the package's table of codes; an endpoint nobody answered names the endpoint and the reason.
+A dial whose socket reached no server, a closed port, an unreachable address or a name no resolver answers, answers the connection kind, decided on the dial's own record of its socket and never on the library's text.
 
 ## Read-only
 

@@ -3729,6 +3729,15 @@
       "why": "Core reads the endpoint URL the manifest states for the tunnel's far end and local rewrite (hostAtLocalEnd in src/lib/db/host-endpoint.ts), so the package reads no far end."
     },
     {
+      "id": "opcua/dialUnreached",
+      "engine": "opcua",
+      "surface": "dialUnreached",
+      "openedBy": "#2920",
+      "legacy": "A dial whose socket reached no server, a closed port, an unreachable address or a name no resolver answers, was answered as a configuration error, DatabaseConfigError (src/lib/db/providers/industrial/opcua/session.ts@afbd39ad6).",
+      "now": "Such a dial is answered as a connection failure, ConnectionError, in the same sentence naming the endpoint: Test Connection, the console, and the agent's editor-path opens.",
+      "why": "Nothing in the connection is wrong when the server is not reached; the package decides it on the dial's record of its socket, never on the library's text, the kind other packages state for the same failure."
+    },
+    {
       "id": "opcua/openPolicyWording",
       "engine": "opcua",
       "surface": "openPolicyWording",

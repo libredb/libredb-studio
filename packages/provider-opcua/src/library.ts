@@ -63,6 +63,7 @@ import type { OpcuaConnectionOptions, OpcuaSessionOptions } from "./connection-o
 import { OpcuaConfigError } from "./errors";
 import {
   OpcuaClientSetupError,
+  OpcuaServerUnreached,
   openReadOnlySession,
   OPCUA_TRANSPORT_SETTINGS,
   type OpcuaLibraryBridge,
@@ -281,13 +282,17 @@ async function requireIdentityFiles(options: OpcuaSessionOptions): Promise<void>
 }
 
 /**
- * The failure a dial rejects with: the egress service's refusal where one stopped it (`OpcuaDial.outcome`); else, on a
- * connection that supplies a client identity, a failure before the dial's transport was asked to connect, which is the
- * client's own setup, as `OpcuaClientSetupError` with the library's error as its cause; else the library's error.
+ * The failure a dial rejects with: the egress service's refusal where one stopped it (`OpcuaDial.outcome`); else a dial
+ * whose socket failed before it connected, which reached no server, as `OpcuaServerUnreached` with the library's error
+ * as its cause; else, on a connection that supplies a client identity, a failure before the dial's transport was asked
+ * to connect, which is the client's own setup, as `OpcuaClientSetupError` with the library's error as its cause; else
+ * the library's error.
  */
 function dialFailure(dial: Dial, options: OpcuaSessionOptions, error: unknown): unknown {
   const outcome = dial.record.outcome(error);
-  if (outcome !== error || dial.record.reached) return outcome;
+  if (outcome !== error) return outcome;
+  if (dial.record.socketFailed) return new OpcuaServerUnreached(error);
+  if (dial.record.reached) return error;
   const suppliesIdentity = options.clientCertificatePath !== undefined || options.clientPrivateKeyPath !== undefined;
   return suppliesIdentity ? new OpcuaClientSetupError(error) : error;
 }

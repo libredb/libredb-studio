@@ -5,12 +5,14 @@
  * What is asserted is the provider's own rules, each measured against a real server first.
  */
 import { describe, expect, test } from "bun:test";
+import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
 import type { OpcuaEndpoint } from "../../src/client";
 import type { OpcuaConnectionOptions } from "../../src/connection-options";
-import { OpcuaConfigError, OpcuaUnansweredError } from "../../src/errors";
+import { OpcuaConfigError, OpcuaConnectionError, OpcuaUnansweredError, toThrown } from "../../src/errors";
 import { passThroughEgress } from "../helpers/egress";
 import {
   OpcuaClientSetupError,
+  OpcuaServerUnreached,
   opcuaIdentityUnusable,
   OPCUA_CHANNEL_ANSWER_DIFFERS,
   OPCUA_CHANNEL_ENDPOINT_MISSING,
@@ -422,15 +424,19 @@ describe("the dial itself", () => {
     };
   }
 
-  test("a dead endpoint is a config error naming the address, on one line", async () => {
-    // The shape node-opcua really throws: three lines, with the reason on the last one.
+  test("a dead endpoint is a connection failure naming the address, on one line", async () => {
+    // The shape node-opcua really throws: three lines, with the reason on the last one, on a dial the bridge marked as
+    // one whose socket reached no server.
     const dial = new Error(
       "The connection cannot be established with server opc.tcp://127.0.0.1:54999/ .\n" +
         "Please check that the server is up and running or your network configuration.\n" +
         "Err = (connect ECONNREFUSED 127.0.0.1:54999)",
     );
-    const open = openReadOnlySession(failingEndpoints(dial), options({ endpointUrl: "opc.tcp://127.0.0.1:54999/" }));
-    await expect(open).rejects.toBeInstanceOf(OpcuaConfigError);
+    const open = openReadOnlySession(
+      failingEndpoints(new OpcuaServerUnreached(dial)),
+      options({ endpointUrl: "opc.tcp://127.0.0.1:54999/" }),
+    );
+    await expect(open).rejects.toBeInstanceOf(OpcuaConnectionError);
     await expect(open).rejects.toThrow(/could not be opened to opc.tcp:\/\/127.0.0.1:54999\//);
     // One line: a newline in a JSON error field is read by nothing that draws it.
     try {
@@ -440,6 +446,44 @@ describe("the dial itself", () => {
       // The library already said to check the server, so the sentence does not say it twice.
       expect(String((error as Error).message).match(/[Cc]heck/g)).toHaveLength(1);
     }
+  });
+
+  /**
+   * A DIAL WHOSE SOCKET REACHED NO SERVER IS A CONNECTION FAILURE: nothing in the connection is wrong, the server is
+   * down or a network refuses the port. The library bridge marks such a dial from the dial's own record of its socket
+   * (`OpcuaServerUnreached`), never from the library's text, and the sentence is the one a dead endpoint always had. A
+   * library failure the bridge did not mark keeps the configuration kind.
+   */
+  test("a dial whose socket reached no server is a connection failure, in the same words, and a library failure with no socket failure stays a configuration fault", async () => {
+    const library = new Error(
+      "The connection cannot be established with server opc.tcp://127.0.0.1:54999/ .\n" +
+        "Please check that the server is up and running or your network configuration.\n" +
+        "Err = (connect ECONNREFUSED 127.0.0.1:54999)",
+    );
+    const dialled = options({ endpointUrl: "opc.tcp://127.0.0.1:54999/" });
+    const refused = (thrown: unknown): Promise<unknown> =>
+      openReadOnlySession(failingEndpoints(thrown), dialled).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    const unreached = await refused(new OpcuaServerUnreached(library));
+    const unmarked = await refused(library);
+    expect(unreached).toBeInstanceOf(OpcuaConnectionError);
+    expect(unmarked).toBeInstanceOf(OpcuaConfigError);
+    expect(unmarked).not.toBeInstanceOf(OpcuaConnectionError);
+    expect((unreached as Error).message).toBe((unmarked as Error).message);
+    expect((unreached as Error).message).toMatch(
+      /^This connection could not be opened to opc.tcp:\/\/127.0.0.1:54999\//,
+    );
+    const thrown = toThrown(unreached) as Error & Record<symbol, unknown>;
+    expect({ message: thrown.message, record: thrown[PROVIDER_ERROR_KEY] }).toEqual({
+      message: (unreached as Error).message,
+      record: { kind: "connection" },
+    });
+    // A status code the library reported on such a dial is still that code's own sentence and kind.
+    expect(await refused(new OpcuaServerUnreached(new Error("BadCertificateUntrusted")))).toBeInstanceOf(
+      OpcuaConfigError,
+    );
   });
 
   /*

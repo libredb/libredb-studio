@@ -57,15 +57,17 @@ export function endpointSocketTarget(endpointUrl: string): { readonly host: stri
 }
 
 /**
- * One dial's record of two facts: the refusal of the egress service that stopped it, if one did, and whether its
- * transport was asked to connect at all. A dial is one client: the GetEndpoints dial and the session's dial each keep
- * their own. A dial whose connect failed before its transport was asked failed in the client's own setup (its
- * certificate and key are loaded first), which the library bridge tells apart by this record, never by the library's
+ * One dial's record of three facts: the refusal of the egress service that stopped it, if one did, whether its
+ * transport was asked to connect at all, and whether its socket failed before it connected. A dial is one client: the
+ * GetEndpoints dial and the session's dial each keep their own. A dial whose connect failed before its transport was
+ * asked failed in the client's own setup (its certificate and key are loaded first), and a dial whose socket failed
+ * before it connected reached no server, which the library bridge tells apart by this record, never by the library's
  * text.
  */
 export class OpcuaDial {
   #refusal: Error | undefined;
   #reached = false;
+  #socketFailed = false;
 
   /** Records that the dial's transport was asked to connect. */
   connecting(): void {
@@ -75,6 +77,16 @@ export class OpcuaDial {
   /** Whether the dial's transport was asked to connect. */
   get reached(): boolean {
     return this.#reached;
+  }
+
+  /** Records that the dial's socket failed before it connected: refused, unreachable, or a name no resolver answers. */
+  unreached(): void {
+    this.#socketFailed = true;
+  }
+
+  /** Whether the dial's socket failed before it connected. */
+  get socketFailed(): boolean {
+    return this.#socketFailed;
   }
 
   /** Records the service's refusal, the first one only: a socket meets at most one. */
@@ -135,8 +147,11 @@ export class OpcuaEgressTransport extends ClientTransportBase {
         callback(error);
       });
     };
+    // The socket's error before it connected: it reached no server. A refusal of the egress service also arrives here,
+    // and the dial's refusal record answers that one first (`outcome`).
     const onError = (error: unknown): void => {
       removeListeners();
+      this.#dial.unreached();
       callback(error instanceof Error ? error : new Error(String(error)));
     };
     const onEnd = (): void => undefined;

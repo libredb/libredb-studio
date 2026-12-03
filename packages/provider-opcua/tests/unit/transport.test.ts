@@ -112,6 +112,39 @@ describe("the egress transport", () => {
   });
 
   /**
+   * The dial records a socket that failed before it connected, so the library bridge can tell a server that was never
+   * reached from a failure after the socket connected, without reading the library's text. The closed port is one the
+   * operating system chose and released before the dial, on loopback, which the three CI runners refuse alike.
+   */
+  test("a socket that fails before it connects is recorded on its dial", async () => {
+    const closed = await listener();
+    const port = closed.port;
+    await closed.close();
+    const unreached = new OpcuaDial();
+    const refused = new OpcuaEgressTransport(passThroughEgress(), unreached);
+    expect(await connected(refused, `opc.tcp://127.0.0.1:${port}/p`)).toBeInstanceOf(Error);
+    expect({ reached: unreached.reached, socketFailed: unreached.socketFailed }).toEqual({
+      reached: true,
+      socketFailed: true,
+    });
+    refused.dispose();
+
+    // The control: a socket that connected and then ended is no such failure.
+    const target = await listener();
+    const connectedDial = new OpcuaDial();
+    const transport = new OpcuaEgressTransport(passThroughEgress(), connectedDial);
+    const answered = connected(transport, `opc.tcp://127.0.0.1:${target.port}/p`);
+    await target.first;
+    for (const socket of target.accepted) socket.destroy();
+    expect(await answered).toBeInstanceOf(Error);
+    expect({ reached: connectedDial.reached, socketFailed: connectedDial.socketFailed }).toEqual({
+      reached: true,
+      socketFailed: false,
+    });
+    transport.dispose();
+  });
+
+  /**
    * The port the reader typed is the port dialled, 80 included: the library's own URL reader drops 80 as the `http:`
    * default, and a transport that read the port there dialled 4840 instead. The dial meets a refused connection, whose
    * error names the port and address it dialled (Node and Bun both set them). It relies on nothing listening on loopback

@@ -42,7 +42,14 @@ import {
   type OpcuaSecurityPolicy,
 } from "./constants";
 import { isEgressRefusal, OPCUA_NO_EGRESS_SERVICE } from "./egress";
-import { errorForStatus, messageOf, OpcuaConfigError, OpcuaQueryError, OpcuaUnansweredError } from "./errors";
+import {
+  errorForStatus,
+  messageOf,
+  OpcuaConfigError,
+  OpcuaConnectionError,
+  OpcuaQueryError,
+  OpcuaUnansweredError,
+} from "./errors";
 import {
   credentialMayCrossUnencrypted,
   effectiveTokenPolicies,
@@ -149,7 +156,7 @@ async function openGuarded(
  * that is down, was the one case the provider did not own. Measured through the query route against
  * a closed port: HTTP 500 `INTERNAL_ERROR` carrying three lines of the library's own prose and
  * `Err = (connect ECONNREFUSED 127.0.0.1:54999)`, newlines inside the JSON error field included.
- * A 500 reads as "Studio broke"; this is a connection that was typed wrong, which is a 400 with an
+ * A 500 reads as "Studio broke"; this is a server the dial did not reach, answered as a connection failure with the
  * address in it.
  */
 async function endpointsGuarded(bridge: OpcuaLibraryBridge, options: OpcuaSessionOptions) {
@@ -199,8 +206,9 @@ function pkiRefusal(message: string, options: OpcuaSessionOptions): Error | unde
  *
  * A refusal the package made inside the dial passes on as itself, and a failure in the client's own setup on a
  * connection that supplies a client identity is the identity's (`OpcuaClientSetupError`). A status code in the message
- * becomes that code's sentence from the error table. Anything else
- * names the endpoint, because what the reader can act on is the address: the library's own text is
+ * becomes that code's sentence from the error table. Anything else names the endpoint, as a connection failure where
+ * the bridge marked a dial whose socket reached no server (`OpcuaServerUnreached`) and as a configuration fault
+ * otherwise, because what the reader can act on is the address: the library's own text is
  * kept after it rather than replaced, since it is often the only thing that says WHICH part of the
  * dial failed - but it is flattened to one line, because a newline in a JSON error field is read by
  * nothing that draws it.
@@ -234,7 +242,11 @@ function dialRefusal(error: unknown, options: OpcuaSessionOptions): Error {
       return new OpcuaConfigError(opcuaIdentityUnusable(options));
     return dialRefusal(error.cause, options);
   }
-  const message = messageOf(error).replaceAll(/\s+/g, " ").trim();
+  // A dial whose socket reached no server is read as any dial failure is, and only its fallback's kind differs.
+  const unreached = error instanceof OpcuaServerUnreached;
+  const message = messageOf(unreached ? error.cause : error)
+    .replaceAll(/\s+/g, " ")
+    .trim();
   const code = /\b(Bad[A-Za-z]+)\b/.exec(message)?.[1];
   if (code !== undefined) return errorForStatus(code, options.pkiRoot);
   const unwritable = pkiRefusal(message, options);
@@ -244,7 +256,8 @@ function dialRefusal(error: unknown, options: OpcuaSessionOptions): Error {
   const remedy = /check/i.test(message)
     ? ""
     : " Check the endpoint URL, and whether anything between here and the server refuses that port.";
-  return new OpcuaConfigError(`This connection could not be opened to ${options.endpointUrl}: ${message}${remedy}`);
+  const sentence = `This connection could not be opened to ${options.endpointUrl}: ${message}${remedy}`;
+  return unreached ? new OpcuaConnectionError(sentence) : new OpcuaConfigError(sentence);
 }
 
 /**
@@ -314,6 +327,19 @@ export class OpcuaClientSetupError extends Error {
   constructor(cause: unknown) {
     super("The OPC UA client could not be set up before its dial.", { cause });
     this.name = "OpcuaClientSetupError";
+  }
+}
+
+/**
+ * A dial whose socket failed before it connected (`OpcuaDial.socketFailed`): the server was not reached, so the bridge
+ * hands the session's refusal wording this mark with the library's error as its cause, and the wording answers it as a
+ * connection failure (`OpcuaConnectionError`) in the words a dead endpoint has. The library's message is read only as
+ * that wording reads any dial failure's.
+ */
+export class OpcuaServerUnreached extends Error {
+  constructor(cause: unknown) {
+    super("The OPC UA dial's socket reached no server.", { cause });
+    this.name = "OpcuaServerUnreached";
   }
 }
 

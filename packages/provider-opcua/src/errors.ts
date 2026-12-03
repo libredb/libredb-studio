@@ -20,6 +20,7 @@ export type OpcuaErrorKind = Extract<
   ProviderErrorKind,
   | "config"
   | "query"
+  | "connection"
   | "refused-before-send"
   | "row-budget-refusal"
   | "byte-budget-refusal"
@@ -52,6 +53,18 @@ export class OpcuaConfigError extends OpcuaError {
   constructor(message: string) {
     super(message, "config");
     this.name = "OpcuaConfigError";
+  }
+}
+
+/**
+ * A dial whose socket reached no server: the contract's `connection` kind. Nothing in the connection is wrong; the
+ * server is down, or something between here and it refuses the port. The library bridge decides it on the dial's own
+ * record of its socket (`OpcuaServerUnreached` in session.ts), never on the library's text.
+ */
+export class OpcuaConnectionError extends OpcuaError {
+  constructor(message: string) {
+    super(message, "connection");
+    this.name = "OpcuaConnectionError";
   }
 }
 
