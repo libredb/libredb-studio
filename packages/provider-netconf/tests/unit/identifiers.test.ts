@@ -17,7 +17,9 @@ import { parseKeyPath } from "../../src/keypath";
 import { QueryError } from "../../src/kinds";
 import { parseReadRequest } from "../../src/read-request";
 import { buildRpc, rememberNamespace } from "../../src/requests";
-import { expectBe, expectEqual, expectMatch, expectTruthy } from "../helpers/assertions";
+import { NetconfSession, type Transport } from "../../src/session";
+import { expectBe, expectEqual, expectMatch, expectThrows, expectTruthy } from "../helpers/assertions";
+import { untimed } from "../helpers/time";
 
 /** Names outside the grammar, each with the reason it is outside. */
 const OUTSIDE = [
@@ -124,4 +126,55 @@ test("the request builder refuses a node name or a key name outside the grammar,
   );
   expectBe(rpc.includes(EOM), false);
   expectMatch(rpc, /<name>a&lt;b&gt;\]\]&gt;\]\]&gt;<\/name>/);
+});
+
+const BASE10 = "urn:ietf:params:netconf:base:1.0";
+
+class FakeTransport implements Transport {
+  written: string[] = [];
+  private data: ((chunk: string) => void) | null = null;
+  write(text: string): void {
+    this.written.push(text);
+  }
+  onData(handler: (chunk: string) => void): void {
+    this.data = handler;
+  }
+  onClose(): void {}
+  onError(): void {}
+  close(): void {}
+  send(chunk: string): void {
+    this.data?.(chunk);
+  }
+}
+
+test("on an end-of-message session a refused name writes nothing after the hello", async () => {
+  const transport = new FakeTransport();
+  const opening = NetconfSession.open(
+    transport,
+    {
+      maxMessageBytes: 1024 * 1024,
+      maxBufferBytes: 4 * 1024 * 1024,
+      helloMs: 500,
+      requestMs: 500,
+    },
+    untimed(),
+  );
+  transport.send(
+    `<hello xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><capabilities><capability>${BASE10}</capability></capabilities><session-id>7</session-id></hello>${EOM}`,
+  );
+  const { session } = await opening;
+  expectBe(transport.written.length, 1);
+  expectThrows(
+    () =>
+      session.request(
+        {
+          operation: "get-config",
+          source: "running",
+          filter: { nodes: [{ module: "ietf-interfaces", name: `x${EOM}y` }] },
+        },
+        untimed(),
+      ),
+    QueryError,
+  );
+  expectBe(transport.written.length, 1, "a request reached the transport");
 });

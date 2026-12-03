@@ -13,6 +13,7 @@ import { buildKeyPath, compareUtf8, decodeSegment, encodeSegment, levelPage, par
 import { QueryError } from "../../src/kinds";
 import { READER_LIMITS } from "../../src/reader-port";
 import { ALLOWED_OPERATIONS, buildRpc, escapeXml, rememberNamespace } from "../../src/requests";
+import { messageIdOf, readHello } from "../../src/session";
 import { expectBe, expectEqual, expectMatch, expectNotEqual, expectThrows, expectTruthy } from "../helpers/assertions";
 
 const limits = { maxMessageBytes: 1024 * 1024, maxBufferBytes: 4 * 1024 * 1024 };
@@ -468,4 +469,140 @@ test("end-of-message framing refuses a payload that holds the separator, and chu
   expectEqual(step.messages, [payload]);
   // A payload without it is framed exactly as before.
   expectBe(frame("<rpc/>", "eom"), `<rpc/>${EOM}`);
+});
+
+/**
+ * MEASURED against the pattern this replaced, `/message-id="(\d+)"/`, which searched the whole
+ * message for a double-quoted integer.
+ *
+ * The first two cases are legal XML the old pattern did not match at all, and a reply it cannot
+ * read ends the session with "the device sent no message-id". The third is the one that matters: a
+ * reply whose own id is single quoted while its DATA carries the text `message-id="999"` matched
+ * the content, and the session then ended with "the device answered message-id 999 to request 7",
+ * accusing the device of this client's reading.
+ */
+test("the message-id is read from the first start tag, in either quote style, never from the data", () => {
+  expectBe(messageIdOf('<rpc-reply message-id="7"><data/></rpc-reply>'), "7");
+  expectBe(messageIdOf("<rpc-reply message-id='7'><data/></rpc-reply>"), "7");
+  expectBe(messageIdOf('<rpc-reply  message-id = "7" ><data/></rpc-reply>'), "7");
+  expectBe(
+    messageIdOf("<rpc-reply message-id='7'><data><note>message-id=\"999\"</note></data></rpc-reply>"),
+    "7",
+    "the data answered instead of the reply",
+  );
+  expectBe(messageIdOf('<rpc-reply><data><note>message-id="999"</note></data></rpc-reply>'), null);
+  expectBe(messageIdOf("<notification><eventTime>2026-10-13T20:00:00Z</eventTime></notification>"), null);
+  // An attribute whose NAME ends in message-id is a different attribute.
+  expectBe(messageIdOf('<rpc-reply x-message-id="9" message-id="7"><data/></rpc-reply>'), "7");
+});
+
+/**
+ * What may legally come before the first element, and a payload that can answer if it is not.
+ *
+ * MEASURED: the first version of this reader took the first `<`, so a reply led by an XML
+ * declaration or by a comment answered null, and every reply from such a device would have been
+ * refused for carrying no message-id. RFC 6241's examples are written with a declaration in front.
+ * The fixture does not send one, which is why only a test could find this.
+ *
+ * The last case is the one that holds the search to the first tag: with a space in front of it,
+ * `message-id="999"` inside the data is matchable, and a reader searching the whole message answers
+ * the content. Without the space it is not matchable at all, which is why the earlier version of
+ * this test could not tell the two readers apart.
+ */
+test("a declaration or a comment before the reply is skipped, and the data still cannot answer", () => {
+  expectBe(messageIdOf('<?xml version="1.0" encoding="UTF-8"?><rpc-reply message-id="7"><data/></rpc-reply>'), "7");
+  expectBe(messageIdOf("<!-- a device's note --><rpc-reply message-id='7'><data/></rpc-reply>"), "7");
+  expectBe(messageIdOf('\n  <rpc-reply message-id="7"><data/></rpc-reply>'), "7");
+  expectBe(
+    messageIdOf('<rpc-reply><data><note>the message-id="999" was echoed</note></data></rpc-reply>'),
+    null,
+    "a reader searching the whole message answers the data",
+  );
+});
+
+/**
+ * Three spellings of the same XML, each legal, each measured against the patterns they replaced.
+ *
+ * A namespace prefix does not make a different element: `<session-id>` and `<nc:session-id>` are
+ * the same thing, and a reader that sees only the first reports the second as ABSENT. MEASURED: a
+ * prefixed hello was refused with "the device's hello carried no session-id, which RFC 6241 8.1
+ * requires", which blames the device for the reading; a prefixed notification was taken for a reply
+ * with no message-id, which ends the session with another wrong sentence. Netopeer2 writes neither
+ * with a prefix, so the fixture could not have shown this, exactly as the XML declaration could not
+ * be shown by it either.
+ */
+test("a hello written with namespace prefixes is read, not reported as missing its session-id", () => {
+  const prefixed =
+    '<nc:hello xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0"><nc:capabilities>' +
+    "<nc:capability>urn:ietf:params:netconf:base:1.0</nc:capability>" +
+    "<nc:capability>urn:ietf:params:netconf:base:1.1</nc:capability>" +
+    "</nc:capabilities><nc:session-id>4</nc:session-id></nc:hello>";
+  const hello = readHello(prefixed);
+  expectBe(hello.sessionId, "4");
+  expectBe(hello.capabilities.length, 2);
+  expectBe(hello.bases.length, 2);
+});
+
+test("the two spellings of one hello are read the same way", () => {
+  const plain =
+    '<hello xmlns="urn:ietf:params:xml:ns:netconf:base:1.0"><capabilities>' +
+    "<capability>urn:ietf:params:netconf:base:1.1</capability>" +
+    "</capabilities><session-id>9</session-id></hello>";
+  const prefixed =
+    '<x:hello xmlns:x="urn:ietf:params:xml:ns:netconf:base:1.0"><x:capabilities>' +
+    "<x:capability>urn:ietf:params:netconf:base:1.1</x:capability>" +
+    "</x:capabilities><x:session-id>9</x:session-id></x:hello>";
+  expectEqual(readHello(prefixed), readHello(plain));
+});
+
+/**
+ * The message-id reader takes the tag as it finds it, so a prefixed reply has always worked; this
+ * case is here because "it happens to work" and "it is held to work" are different states, and the
+ * one that survives a rewrite is the second.
+ */
+test("a prefixed reply's message-id is read, and a prefixed notification is still a notification", () => {
+  expectBe(messageIdOf('<nc:rpc-reply nc:x="1" message-id="7"><nc:data/></nc:rpc-reply>'), "7");
+  expectBe(messageIdOf('<nc:notification xmlns:nc="x"><nc:eventTime/></nc:notification>'), null);
+});
+
+/**
+ * The four spellings of one hello, and the sentence they used to produce.
+ *
+ * The sentence is "the device's hello carried no session-id, which RFC 6241 8.1 requires", and a
+ * citation makes it the most convincing sentence this provider can write: an operator reading it
+ * goes to the device's firmware, perhaps to its vendor. It is only honest while the reading is
+ * complete, and after the prefix fix it was not: MEASURED, a session-id carrying an attribute, one
+ * with a space before its closing bracket, and one whose closing tag carried a space each still
+ * produced it, and a capability carrying an attribute answered zero capabilities, which leaves no
+ * common base version and ends the session.
+ *
+ * A standard cited in an error message describes the other side's behaviour or it describes our
+ * reading. This one now only describes the first.
+ */
+test("a hello is read whether its tags carry prefixes, attributes or spaces", () => {
+  const forms = [
+    ["<session-id>4</session-id>", "<capability>urn:ietf:params:netconf:base:1.1</capability>"],
+    [
+      '<session-id xmlns="urn:x">4</session-id>',
+      '<capability xmlns="urn:y">urn:ietf:params:netconf:base:1.1</capability>',
+    ],
+    ["<session-id >4</session-id >", "<capability >urn:ietf:params:netconf:base:1.1</capability >"],
+    ['<n:session-id n:a="1">4</n:session-id>', '<n:capability n:a="1">urn:ietf:params:netconf:base:1.1</n:capability>'],
+  ] as const;
+  for (const [sid, cap] of forms) {
+    const hello = readHello(`<hello xmlns="urn:x"><capabilities>${cap}</capabilities>${sid}</hello>`);
+    expectBe(hello.sessionId, "4");
+    expectEqual(hello.capabilities, ["urn:ietf:params:netconf:base:1.1"]);
+    expectBe(hello.bases.length, 1, "a capability that cannot be read leaves no common base version");
+  }
+});
+
+test("a hello that really carries no session-id is still refused, and that is the device's fault", () => {
+  expectThrows(
+    () =>
+      readHello(
+        '<hello xmlns="urn:x"><capabilities><capability>urn:ietf:params:netconf:base:1.1</capability></capabilities></hello>',
+      ),
+    /no session-id/,
+  );
 });
