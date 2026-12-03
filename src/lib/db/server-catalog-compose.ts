@@ -129,6 +129,7 @@ import {
 } from "./engine-catalog/query-editor.generated";
 import type {
   DeclaredRelative,
+  EngineConnectionTables,
   EngineId,
   EngineOffers,
   EngineRecord,
@@ -335,6 +336,20 @@ export interface CatalogConflict {
 interface Claim {
   readonly pkg: AdmittedForCatalog;
   readonly engine: EngineDeclaration;
+}
+
+/**
+ * The record's host endpoint (`EngineConnectionTables.hostEndpoint`): a frozen copy of the declaration's
+ * `connection.hostEndpoint`, each scheme copied, or null where the declaration states none. A form fact like the TLS
+ * modes, no claim: it loosens no gate, since the URL's host and port are held to the same rules as a bare host's.
+ */
+function composedHostEndpoint(
+  stated: EngineDeclaration["connection"]["hostEndpoint"],
+): EngineConnectionTables["hostEndpoint"] {
+  if (stated === undefined) return null;
+  return Object.freeze({
+    schemes: Object.freeze(stated.schemes.map(({ scheme, defaultPort }) => Object.freeze({ scheme, defaultPort }))),
+  });
 }
 
 /**
@@ -839,6 +854,7 @@ export function composeServerCatalog(
           readsTrustMaterial: tables.readsTrustMaterial[id],
           connectionStringAccepted: tables.connectionStringAccepted[id],
           dialogOffersUri: tables.dialogOffersUri[id],
+          hostEndpoint: composedHostEndpoint(engine.connection.hostEndpoint),
           ...composeDeclaredFieldRoles(engine.connection.declaredFields, grants.connectionFieldClasses),
         }),
         fieldRules: packageFieldRules(id, forms[id], fields, grants.connectionFieldClasses),

@@ -50,6 +50,7 @@ import {
   packageRow,
   hostPathGrants,
   PLANTED_HOST_PATH_FIELDS,
+  withHostEndpoint,
   withHostPathFields,
   withStateDirectory,
 } from "../../../helpers/package-catalog";
@@ -641,6 +642,67 @@ describe("a package's host and port (clause C-109)", () => {
     });
     expect(openRefusal(secret, connectionOf(PACKAGE, { ...malformed, password: "" }))).toEqual(
       refusal(PACKAGE, "Enter the password. Nothing was sent."),
+    );
+  });
+});
+
+describe("a package's host stated as an endpoint URL", () => {
+  const INVALID_HOST = "Invalid host: expected a hostname, an IPv4 address or an IPv6 address";
+  const INVALID_PORT = "Invalid port: expected an integer from 1 to 65535";
+  const NOT_AN_ENDPOINT =
+    "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes";
+  const ENDPOINT = composeServerCatalog(
+    [admittedFor("acme-endpoint", admittedManifest("acmeendpoint", withHostEndpoint()))],
+    [],
+    STUDIO_GRANT_REGISTER,
+  ).engines.get("acmeendpoint") as EngineRecord;
+
+  test("a planted package record whose host is an endpoint URL opens with one, and a bad host, a bad port and an unnamed scheme are refused by sentence, naming no provider, not-sent", () => {
+    for (const host of [
+      "acme.tcp://plc.example.net:4840/milo",
+      "acme.tcp://plc.example.net",
+      "ACME.TCP://[::1]:4841/",
+      undefined,
+      null,
+    ]) {
+      expect(() => assertOpenable(ENDPOINT, connectionOf(ENDPOINT, { host }), {}, "connect")).not.toThrow();
+      expect(() => assertOpenableBeforeTunnel(ENDPOINT, connectionOf(ENDPOINT, { host }), {})).not.toThrow();
+    }
+
+    const marker = randomUUID();
+    const cases: [host: unknown, sentence: string][] = [
+      ["acme.tcp://127.1:4840/milo", INVALID_HOST],
+      [`acme.tcp://a..${marker}:4840/milo`, INVALID_HOST],
+      ["acme.tcp:///milo", INVALID_HOST],
+      ["acme.tcp://plc.example.net:0/milo", INVALID_PORT],
+      ["acme.tcp://plc.example.net:65536/milo", INVALID_PORT],
+      [`opc.tcp://plc-${marker}.example.net:4840/milo`, NOT_AN_ENDPOINT],
+      [`plc-${marker}.example.net`, NOT_AN_ENDPOINT],
+      [`acme.tcp://u:${marker}@plc.example.net:4840/`, NOT_AN_ENDPOINT],
+      [`acme.tcp://plc.example.net:4840/milo?token=${marker}`, NOT_AN_ENDPOINT],
+      [5432, NOT_AN_ENDPOINT],
+    ];
+    for (const [host, sentence] of cases) {
+      const answer = openRefusal(ENDPOINT, connectionOf(ENDPOINT, { host }));
+      expect({ host, answer }).toEqual({ host, answer: unnamed(sentence) });
+      expect(answer.message).not.toContain(marker);
+    }
+
+    // It runs to connect only, and after every other check: a blank required secret answers first.
+    const bare = { host: "plc.example.net" };
+    expect(() => assertOpenable(ENDPOINT, connectionOf(ENDPOINT, bare), {}, "declarations")).not.toThrow();
+    const secret = crafted(ENDPOINT, {
+      fieldRules: Object.freeze({
+        connectionFields: ["password"],
+        fieldRules: { password: { required: "Enter the password. Nothing was sent." } },
+      }),
+    });
+    expect(openRefusal(secret, connectionOf(ENDPOINT, { ...bare, password: "" }))).toEqual(
+      refusal(ENDPOINT, "Enter the password. Nothing was sent."),
+    );
+    // A record that states no host endpoint still holds its host to the bare host rule.
+    expect(openRefusal(PACKAGE, connectionOf(PACKAGE, { host: "acme.tcp://plc.example.net:4840/milo" }))).toEqual(
+      unnamed(INVALID_HOST),
     );
   });
 });

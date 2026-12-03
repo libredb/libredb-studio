@@ -183,6 +183,7 @@ import type {
   StatementLanguageData,
   TlsMode,
 } from "@libredb/provider-sdk/manifest";
+import type { HostEndpointScheme } from "@libredb/provider-sdk/net";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import type { EngineGrants } from "@/lib/db/claim-grants";
@@ -244,6 +245,13 @@ export interface EngineConnectionTables {
   readonly readsTrustMaterial: boolean;
   readonly connectionStringAccepted: boolean;
   readonly dialogOffersUri: boolean;
+  /**
+   * That the engine's host holds one endpoint URL of these schemes rather than a bare host name: the declaration's
+   * `connection.hostEndpoint`, copied and frozen, which core reads only through ./host-endpoint (the open check's host
+   * step, the tunnel decision's far end and the tunnel's local rewrite). Null where the declaration states none, and for
+   * every legacy record.
+   */
+  readonly hostEndpoint: { readonly schemes: readonly HostEndpointScheme[] } | null;
   /**
    * The fields the engine declares for itself that the provider cache key frames (`credentialDigest` in
    * ./provider-cache-key), in declaration order: each Studio stores as secret, whatever its declaration states, and

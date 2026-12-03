@@ -175,6 +175,8 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     readsTrustMaterial: BUNDLED_READS_TRUST_MATERIAL[id],
     connectionStringAccepted: BUNDLED_CONNECTION_STRING_ACCEPTED[id],
     dialogOffersUri: BUNDLED_DIALOG_OFFERS_URI[id],
+    // A legacy engine's host is a bare host name; its own provider reads any other form.
+    hostEndpoint: null,
     // The roles of the fields its declaration declares for itself, under its legacy register row's grant of their
     // classes, composed as a package engine's are.
     ...composeDeclaredFieldRoles(BUNDLED_DECLARED_FIELDS[id], legacyEngineGrants(id).connectionFieldClasses),
