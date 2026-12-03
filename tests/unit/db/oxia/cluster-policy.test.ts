@@ -11,6 +11,7 @@ import {
   buildOxiaConnectionOptions,
   leaderPlaintextTokenRefusal,
 } from "@/lib/db/providers/keyvalue/oxia/connection-options";
+import type { OxiaConnection } from "@/lib/db/providers/keyvalue/oxia/connection-options";
 import { OXIA_HEALTH_DEADLINE_MS, OXIA_MAX_DATA_SERVERS } from "@/lib/db/providers/keyvalue/oxia/constants";
 import {
   deadlineSeconds,
@@ -180,7 +181,7 @@ const TUNNEL: SSHTunnelConfig = {
 };
 
 /** A4's connection: the local forward at 127.0.0.1:40123, the far end oxia.internal:6648. */
-function tunnelled(overrides: Partial<DatabaseConnection> = {}): DatabaseConnection & WithTunnelFarEnd {
+function tunnelled(overrides: Partial<OxiaConnection> = {}): OxiaConnection & WithTunnelFarEnd {
   return {
     ...oxiaConnection({ host: "127.0.0.1", port: 40123, sshTunnel: TUNNEL, ...overrides }),
     [TUNNEL_FAR_END]: { host: "oxia.internal", port: 6648 },

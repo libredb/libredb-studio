@@ -211,7 +211,6 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     ["cassandra", { localDataCenter: "dc1" }, "localDataCenter", "dc1"],
     ["mongodb", { authSource: "admin" }, "authSource", "admin"],
     ["elasticsearch", { apiKeyId: "id", apiKeySecret: "secret" }, "apiKeySecret", "secret"],
-    ["oxia", { dataServers: "a:6648,b:6648" }, "dataServers", "a:6648,b:6648"],
     ["databend", { warehouse: "wh" }, "warehouse", "wh"],
     ["trino", { schema: "public" }, "schema", "public"],
     ["s3", { region: "eu-west-1" }, "region", "eu-west-1"],

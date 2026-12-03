@@ -346,15 +346,6 @@ describe("filterByRoles: engine-specific fields", () => {
     expect(none.allowInsecureAuth).toBeUndefined();
   });
 
-  it("a seed's dataServers is copied onto the managed connection", () => {
-    const result = filterByRoles([{ ...baseConn, dataServers: "a.internal:6648 b.internal:6648" }], ["user"]);
-    const [none] = filterByRoles([{ ...baseConn }], ["user"]);
-
-    expect(result).toHaveLength(1);
-    expect(result[0].dataServers).toBe("a.internal:6648 b.internal:6648");
-    expect(none.dataServers).toBeUndefined();
-  });
-
   it("a seed's warehouse is copied onto the managed connection", () => {
     const result = filterByRoles([{ ...baseConn, type: "databend", warehouse: "small-xy2t" }], ["user"]);
     const [none] = filterByRoles([{ ...baseConn }], ["user"]);

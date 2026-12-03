@@ -11,7 +11,26 @@
       "dataServers",
       "allowInsecureAuth"
     ],
-    "declaredFields": [],
+    "declaredFields": [
+      {
+        "name": "dataServers",
+        "class": "identity",
+        "cacheKey": true,
+        "resolvable": true,
+        "fingerprint": false,
+        "agentIdentity": true,
+        "dialog": {
+          "control": {
+            "kind": "text",
+            "typing": "unchecked",
+            "monospace": true,
+            "numeric": false
+          },
+          "save": "typed",
+          "icon": "server"
+        }
+      }
+    ],
     "defaults": {
       "port": 6648
     },

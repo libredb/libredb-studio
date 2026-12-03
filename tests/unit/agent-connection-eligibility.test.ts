@@ -145,17 +145,9 @@ describe("which connection a run may be started on", () => {
     expect(startable(browserCopy(server, { saslMechanism: undefined } as never), loaded(server))).toBeNull();
   });
 
-  test("a copy that lists other data servers is not startable by the seed id", () => {
-    // Which addresses a read may reach and the token may be sent to: a resolution field.
-    const server = descriptor({ dataServers: "a.internal:6648,b.internal:6648" });
-    expect(startableId(browserCopy(server), loaded(server))).toBe("seed:sales");
-    expect(startableId(browserCopy(server, { dataServers: "a.internal:6648" }), loaded(server))).toBeNull();
-    expect(startableId(browserCopy(server, { dataServers: undefined }), loaded(server))).toBeNull();
-  });
-
   test("a copy naming another warehouse, or none, is not startable by the seed id (X21)", () => {
-    // Which compute a statement runs on, and which warehouse it resumes and bills: a resolution field, on the
-    // dataServers reasoning.
+    // Which compute a statement runs on, and which warehouse it resumes and bills: two copies differing only here reach
+    // different compute, so it is a resolution field.
     const server = descriptor({ type: "databend", port: 443, warehouse: "small-xy2t" });
     expect(startableId(browserCopy(server), loaded(server))).toBe("seed:sales");
     expect(startableId(browserCopy(server, { warehouse: "large-ab12" }), loaded(server))).toBeNull();
@@ -533,11 +525,12 @@ describe("a field an engine declares for itself decides where a connection reach
 
   test("every shipped engine's connection keeps its resolution key", () => {
     const bundled = bundledClientCatalog();
-    // NETCONF and OPC UA declare fields of their own, which their key reads as a fourth group; every other shipped
-    // engine declares none.
+    // NETCONF, OPC UA and Oxia declare fields of their own, which their key reads as a fourth group; every other
+    // shipped engine declares none.
     const ownFields: Record<string, readonly string[]> = {
       netconf: ["hostKeyFingerprint"],
       opcua: ["securityMode", "serverCertificateThumbprint"],
+      oxia: ["dataServers"],
     };
     for (const engine of bundled.engines) {
       expect([engine.id, declaredFieldNames(bundled, engine.id)]).toEqual([engine.id, ownFields[engine.id] ?? []]);

@@ -81,7 +81,7 @@ describe("the seed fixture and SECURITY.md on Oxia", () => {
     const [connection] = connections;
     expect(connection).toMatchObject({ type: "oxia", readOnly: true, host: "localhost", port: 6648 });
     expect(connection.password).toBeUndefined();
-    expect(connection.dataServers).toBeUndefined();
+    expect((connection as Readonly<Record<string, unknown>>).dataServers).toBeUndefined();
     const withMcp = { ...file, connections: [{ ...file.connections[0], mcp: true }] };
     const refused = SeedConfigSchema.safeParse(withMcp);
     expect(refused.success).toBe(false);

@@ -77,7 +77,7 @@ export type SecretFieldRecord = Omit<DatabaseConnection, "createdAt" | "type"> &
  * into or out of `identity`, or removing an identity field from the type, changes the digest of
  * every record that carries it, and every sealed value of those records then reads as
  * undecryptable. That is a new envelope version with its own re-seal, never an edit here;
- * tests/unit/lib/storage/connection-secrets.test.ts pins the twenty-two identity paths. The one exception is a field
+ * tests/unit/lib/storage/connection-secrets.test.ts pins the twenty-one identity paths. The one exception is a field
  * that leaves these maps for the declaration of the one engine that takes it, granted the class it had here: that
  * engine's records keep their digest, and a record of another engine that carries the field reads it as a stray text
  * key, sealed (tests/unit/lib/storage/stored-record-corpus.test.ts holds both).
@@ -126,9 +126,6 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   // Db2's acceptance of a cleartext password (#786). A choice about the transport, not a credential.
   // Identity: it is the consent to send the credential without TLS.
   allowInsecureAuth: "identity",
-  // Addresses, as `host` is. The token they receive is the secret, classified above. Identity: the
-  // token is sent to them.
-  dataServers: "identity",
   // The warehouse: a compute name, from Databend Cloud's DSN or a Snowflake account. It picks where a statement
   // runs and grants nothing; the password, token or key sent with it is the secret, classified above.
   warehouse: "public",

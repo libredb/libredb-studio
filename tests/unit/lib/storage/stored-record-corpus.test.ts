@@ -17,12 +17,12 @@
  * key path, an editable copy of an OPC UA seed and one that still carries its policy and both paths, records of another
  * engine holding a policy URI, a client certificate path or a client private key path, Oxia records with no data
  * server, with two, with two beside the consent to a token without TLS, with the list the empty text and with two under
- * an SSL mode with a CA, an editable copy of an Oxia seed with its list, a record of another engine holding data
- * servers, and seven records whose answer is expected to change:
+ * an SSL mode with a CA, an editable copy of an Oxia seed with its list, and the records whose answer is expected to
+ * change:
  * a stray text key outside DatabaseConnection on a served engine, which is now secret, and the records of another
- * engine holding a SASL mechanism, an AMQP port, a register map, a host key pin, a security mode or a server
- * certificate pin, which Kafka, RabbitMQ, Modbus, NETCONF and OPC UA now declare for themselves, so each is a stray
- * text key of that record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
+ * engine holding a SASL mechanism, an AMQP port, a register map, a host key pin, a security mode, a server certificate
+ * pin, a policy URI, a client identity path or data servers, which Kafka, RabbitMQ, Modbus, NETCONF, OPC UA and Oxia now
+ * declare for themselves, so each is a stray text key of that record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
  * only Kafka classifies the field, and opens as on the base once it is; so is a Modbus record, which holds its register
  * map, while Modbus's package is not served, and a RabbitMQ record that holds its AMQP port, while RabbitMQ's package
  * is not served. Each record is read
@@ -30,7 +30,8 @@
  * rows. For each Kafka, RabbitMQ, Modbus, NETCONF and OPC UA record the capture also kept the base's server fingerprint, agent
  * identity and provider cache key of its plaintext record (`frames`), Kafka's bundled package admitted, which the record
  * opened today must answer, except the provider cache key of a NETCONF record holding a pin or an OPC UA record
- * holding a mode or a pin, which each engine's declaration now frames in the key; the RabbitMQ, Modbus and NETCONF records include ones without their field, an editable copy
+ * holding a mode or a pin, which each engine's declaration now frames in the key, and the provider cache key and the
+ * agent identity of an Oxia record listing data servers, which Oxia's declaration frames at the declared place of each; the RabbitMQ, Modbus and NETCONF records include ones without their field, an editable copy
  * of a seed of each, a RabbitMQ copy holding a role, a sign-in method and a location, which the agent identity frames
  * after the AMQP port, and a NETCONF record behind an SSH tunnel that pins its own bastion's key; the Oxia records'
  * frames are kept too. `seedCopies` holds,
@@ -46,7 +47,8 @@
  * no list and a list written as a number, and PostgreSQL seeds carrying a list as text or as a number, the base's listed
  * connection without its
  * creation time, or the issues the base refused the file with. The refusals of an OPC UA mode outside the three, or not
- * text, and of a PostgreSQL seed's mode outside the three keep the base's path, each in today's sentence.
+ * text, and of a PostgreSQL seed's mode outside the three keep the base's path, each in today's sentence; a PostgreSQL
+ * seed carrying data servers has them stripped, as text or as a number.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
@@ -123,6 +125,9 @@ const MODE_VALUE = "Sign";
 /** The variable the capture set beside an Oxia seed's data servers reference, and the list it held: public addresses. */
 const SERVERS_VARIABLE = "CORPUS_DATA_SERVERS";
 const SERVERS_VALUE = "oxia-0.internal:6648,oxia-1.internal:6648";
+
+/** The eleventh: another engine's record holding data servers, which Oxia now declares for itself. */
+const DATA_SERVERS_ID = "postgres-data-servers";
 
 /** The record whose answer the corpus expects to change. */
 const STRAY_ID = "stray";
@@ -272,15 +277,11 @@ const NETCONF_RECORDS = CORPUS.records.filter((record) => record.stored.type ===
 /** The corpus's Oxia records, each with the frames the capture kept. */
 const OXIA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "oxia");
 
-/** The corpus's Oxia seed entries and the PostgreSQL seeds carrying data servers, in the capture's order. */
-const OXIA_SEED_IDS = [
-  "cluster-literal",
-  "cluster-reference",
-  "cluster-none",
-  "cluster-number",
-  "pg-data-servers",
-  "pg-data-servers-number",
-] as const;
+/** The corpus's Oxia seed entries, in the capture's order: a listed copy, or the issues the base refused it with. */
+const OXIA_SEED_IDS = ["cluster-literal", "cluster-reference", "cluster-none", "cluster-number"] as const;
+
+/** The PostgreSQL seeds carrying data servers, whose answer changes: the list is stripped, as text or as a number. */
+const DATA_SERVERS_STRIPPED_SEED_IDS = ["pg-data-servers", "pg-data-servers-number"] as const;
 
 /** The corpus's OPC UA records, each with the frames the capture kept. */
 const OPCUA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "opcua");
@@ -405,6 +406,7 @@ describe("the stored-record corpus of the base", () => {
             HOST_KEY_PIN_ID,
             ...OPCUA_FIELD_RECORDS.map(([id]) => id),
             ...OPCUA_OPERATOR_ONLY_RECORDS.map(([id]) => id),
+            DATA_SERVERS_ID,
             ...unserved,
           ].includes(record.stored.id as string),
       );
@@ -653,6 +655,29 @@ describe("the stored-record corpus of the base", () => {
     }
   });
 
+  test("a record of another engine that holds data servers no longer opens its sealed values, the eleventh answer the corpus expects to change", () => {
+    const record = corpusRecord(DATA_SERVERS_ID);
+    expect(record.keysOutsideTheRecordType).toEqual([]);
+    for (const install of [() => undefined, installBundledPackages]) {
+      install();
+      const answer = readBack(record);
+      // The list is a stray text key of a postgres record now, read as secret: out of the identity projection, so the
+      // digest every sealed value was bound to moves and the password no longer opens.
+      expect(answer.digest).not.toBe(record.digest);
+      expect(JSON.parse(answer.identity)).toEqual(
+        Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "dataServers")),
+      );
+      expect(answer.omitted).toEqual([
+        { id: DATA_SERVERS_ID, path: "password", reason: "unopenable" },
+        { id: DATA_SERVERS_ID, path: "dataServers", reason: "retired" },
+      ]);
+      expect(answer.openedSecrets).toEqual({});
+      expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+      expect(Object.hasOwn(answer.readable, "dataServers")).toBe(false);
+      forgetServerCatalog();
+    }
+  });
+
   test("a record of another engine that holds a register map has it omitted, the fourth answer the corpus expects to change", () => {
     const record = corpusRecord(REGISTER_MAP_ID);
     expect(record.keysOutsideTheRecordType).toEqual([]);
@@ -801,7 +826,7 @@ describe("the stored-record corpus of the base", () => {
     }
   });
 
-  test("each Oxia record's fingerprint, agent identity and provider cache key are the base's, byte for byte", async () => {
+  test("each Oxia record's fingerprint is the base's, and its agent identity and provider cache key are the base's where it lists no data server and its own for each list", async () => {
     expect(OXIA_RECORDS.map((record) => record.stored.id)).toEqual([
       "corpus-oxia",
       "oxia-none",
@@ -816,17 +841,58 @@ describe("the stored-record corpus of the base", () => {
       for (const record of OXIA_RECORDS) {
         const { opened } = readBack(record);
         const id = record.stored.id;
-        expect({ id, ...(await frameRolesOf(opened)), providerKey: await providerCacheKey(opened) }).toEqual({
-          id,
-          ...framesOf(record, "fingerprint", "agentIdentity", "providerKey"),
-        });
+        const { fingerprint, agentIdentity } = await frameRolesOf(opened);
+        const base = framesOf(record, "fingerprint", "agentIdentity", "providerKey");
+        expect({ id, fingerprint }).toEqual({ id, fingerprint: base.fingerprint });
+        // Oxia's declaration frames the list at the declared place of the agent identity and the provider cache key,
+        // and the place core framed it at stays an empty part: a record listing data servers answers an identity and a
+        // key of its own, and a record with no list, or the empty text, keeps the base's, byte for byte.
+        const frames = { agentIdentity, providerKey: await providerCacheKey(opened) };
+        const lists = typeof record.stored.dataServers === "string" && record.stored.dataServers !== "";
+        if (lists) {
+          expect({ id, agentIdentity }).not.toEqual({ id, agentIdentity: base.agentIdentity });
+          expect({ id, providerKey: frames.providerKey }).not.toEqual({ id, providerKey: base.providerKey });
+        } else {
+          expect({ id, ...frames }).toEqual({ id, agentIdentity: base.agentIdentity, providerKey: base.providerKey });
+        }
       }
       forgetServerCatalog();
     }
+    // Two connections that differ only in the list answer an identity and a key of their own.
+    const { opened } = readBack(corpusRecord("oxia-list"));
+    const other = { ...opened, dataServers: "oxia-2.internal:6648" } as DatabaseConnection;
+    const fields = servedEngineRecord("oxia").connection.agentIdentityFields;
+    expect(connectionIdentity(other, fields)).not.toBe(connectionIdentity(opened, fields));
+    expect(await providerCacheKey(other)).not.toBe(await providerCacheKey(opened));
   });
 
-  test("each seed copy of an Oxia seed is the base's", () => {
+  test("each seed copy of an Oxia seed is the base's, and each refusal keeps its path", () => {
     expectSeedCopiesOfTheBase(OXIA_SEED_IDS);
+  });
+
+  test("a PostgreSQL seed carrying data servers has them stripped, as text or as a number, where the base copied or refused them", () => {
+    const copies = CORPUS.seedCopies.filter(({ entry }) =>
+      DATA_SERVERS_STRIPPED_SEED_IDS.includes(entry.id as (typeof DATA_SERVERS_STRIPPED_SEED_IDS)[number]),
+    );
+    expect(copies.map(({ entry }) => entry.id)).toEqual([...DATA_SERVERS_STRIPPED_SEED_IDS]);
+    // The base copied the text onto the listed connection, which no provider of the engine read, and refused the number
+    // at the field.
+    const [text, number] = copies;
+    expect(text?.listed?.dataServers).toBe(text?.entry.dataServers);
+    expect(number?.issues?.map(({ path }) => path)).toEqual(["connections.0.dataServers"]);
+    for (const { entry, listed } of copies) {
+      const id = entry.id;
+      const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
+      expect({ id, issues: parsed.error?.issues }).toEqual({ id, issues: undefined });
+      const [managed] = filterByRoles(parsed.data?.connections ?? [], ["admin"]);
+      const copy = JSON.parse(
+        JSON.stringify(Object.fromEntries(Object.entries(managed).filter(([key]) => key !== "createdAt"))),
+      );
+      // Today's copy is the base's without the list, for the entry the base listed and for the one it refused.
+      const base = listed ?? { ...text?.listed, id: `seed:${id}`, seedId: id };
+      const expected = Object.fromEntries(Object.entries(base).filter(([key]) => key !== "dataServers"));
+      expect({ id, copy }).toEqual({ id, copy: expected });
+    }
   });
 
   test("each seed copy of a RabbitMQ or Modbus seed is the base's", () => {

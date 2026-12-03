@@ -311,6 +311,7 @@ describe("a field an engine declares for itself", () => {
           classes: { securityMode: "identity", serverCertificateThumbprint: "identity" },
           controls: { securityMode: "select", serverCertificateThumbprint: "text" },
         },
+        oxia: { classes: { dataServers: "identity" }, controls: { dataServers: "text" } },
       };
     for (const engine of bundledClientCatalog().engines) {
       const form = connectionFormOf(engine);

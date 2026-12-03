@@ -466,9 +466,6 @@ export const SeedConnectionSchema = z
     // undeclared key silently, and a seed file's consent would validate and vanish, leaving a
     // connection the provider refuses with a message naming a field the file did set.
     allowInsecureAuth: z.boolean().optional(),
-    // Oxia only (O6): an address list the provider parses and refuses entry by entry; resolvable as `host` is
-    // (`RESOLVABLE_FIELDS`).
-    dataServers: z.string().optional(),
     // Databend and Snowflake: the warehouse statements run on, a compute name rather than a credential. Declared
     // for the reason skipObjectScan is: zod strips an undeclared key silently, and a seeded Databend Cloud connection
     // would lose the warehouse Cloud refuses to run without, a Snowflake one the warehouse it names over the user's

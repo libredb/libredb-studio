@@ -156,8 +156,7 @@ export type DatabaseType =
   | "influxdb3"
   // Oxia (CNCF Sandbox), a sharded key-value store read over its gRPC client API by its provider's own client. Its
   // editor text is one `oxia client` read command. Read-only in this version whatever `readOnly` says. The
-  // connection's Database field is the namespace and Password is a bearer token; `dataServers` lists a cluster's data
-  // servers.
+  // connection's Database field is the namespace and Password is a bearer token.
   | "oxia"
   // Databend, a cloud data warehouse read and written over its HTTP query API (`POST /v1/query`) by a client of this
   // repository's own (`src/lib/db/providers/sql/databend/`), extending `SQLBaseProvider`. Self-hosted Databend and
@@ -542,16 +541,6 @@ export interface DatabaseConnection {
    * own driver's default.
    */
   allowInsecureAuth?: boolean;
-  /**
-   * Oxia only (DECISIONS O6): the public addresses of a cluster's data servers, as `host:port` entries separated by
-   * commas or whitespace, at most 64. A shard leader the server advertises is dialled only when it equals the
-   * address the connection's own bootstrap call was sent to, or one of these entries; every listed leader gets the
-   * connection's TLS mode, CA and client pair and its own host as TLS identity, and the bearer token with them.
-   * Exact entries only, never a pattern: a pattern would send the token to any address it matches. Absent and empty
-   * are one value. Refused together with an SSH tunnel, because the leaders would bypass the tunnel. Read by no
-   * other engine.
-   */
-  dataServers?: string;
   /**
    * Databend and Snowflake: the warehouse the statements of this connection run on. Databend sends it as the
    * `X-DATABEND-WAREHOUSE` header; Databend Cloud requires one and resumes a suspended warehouse on the first

@@ -161,7 +161,21 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   ] as const),
   opensearch: Object.freeze([] as const),
   oracle: Object.freeze([] as const),
-  oxia: Object.freeze([] as const),
+  oxia: Object.freeze([
+    Object.freeze({
+      name: "dataServers",
+      class: "identity",
+      cacheKey: true,
+      resolvable: true,
+      fingerprint: false,
+      agentIdentity: true,
+      dialog: Object.freeze({
+        control: Object.freeze({ kind: "text", typing: "unchecked", monospace: true, numeric: false }),
+        save: "typed",
+        icon: "server",
+      }),
+    }),
+  ] as const),
   postgres: Object.freeze([] as const),
   prometheus: Object.freeze([] as const),
   redis: Object.freeze([] as const),

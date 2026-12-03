@@ -124,15 +124,6 @@ describe("providerCacheKey frames Db2's consent to a cleartext password (#786)",
   });
 });
 
-describe("providerCacheKey frames the data servers a token may be sent to", () => {
-  test("a connection whose list changed is not handed a provider whose policy admitted other hosts", async () => {
-    const listed = await providerCacheKey({ ...base, dataServers: "a.internal:6648" });
-    expect(listed).not.toBe(await providerCacheKey(base));
-    expect(listed).not.toBe(await providerCacheKey({ ...base, dataServers: "b.internal:6648" }));
-    expect(await providerCacheKey({ ...base, dataServers: "" })).toBe(await providerCacheKey(base));
-  });
-});
-
 describe("providerCacheKey frames the Databend warehouse a statement runs on", () => {
   const databend: DatabaseConnection = { ...base, type: "databend", port: 8000 };
 
@@ -249,7 +240,6 @@ describe("providerCacheKey frames every public field that decides who a connecti
     ["ssl.rejectUnauthorized", { ...base, ssl: { ...ssl, rejectUnauthorized: false } }, { ...base, ssl }],
     ["authSource", { ...base, authSource: "admin" }, { ...base, authSource: "app" }],
     ["allowInsecureAuth", { ...base, allowInsecureAuth: true }, base],
-    ["dataServers", { ...base, dataServers: "a.internal:6648" }, { ...base, dataServers: "b.internal:6648" }],
     ["warehouse", { ...base, warehouse: "analytics" }, { ...base, warehouse: "etl" }],
     ["location", { ...base, location: "EU" }, { ...base, location: "US" }],
     ["region", { ...base, region: "eu-central-1" }, { ...base, region: "us-east-1" }],

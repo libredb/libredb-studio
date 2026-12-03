@@ -203,9 +203,6 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
     // Db2's consent to a cleartext password (#786), copied for the reason skipObjectScan is:
     // dropped here, a seed the operator declared it for would be refused by the provider.
     allowInsecureAuth: conn.allowInsecureAuth,
-    // Oxia's data servers (O6), copied for the reason skipObjectScan is: dropped here, a seeded cluster would be
-    // refused by the provider for leaders the file did list.
-    dataServers: conn.dataServers,
     // The warehouse, copied for the reason skipObjectScan is: dropped here, a seeded Databend Cloud connection
     // would be refused for the warehouse the file did name, and a seeded Snowflake one would run on the user's
     // default warehouse instead.

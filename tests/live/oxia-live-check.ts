@@ -39,6 +39,7 @@ import { parseOxiaCommand, OXIA_INTERNAL_KEY_SENTENCE, OXIA_REFUSED_COMMANDS } f
 import {
   admitLeaders,
   buildOxiaConnectionOptions,
+  type OxiaConnection,
   type OxiaConnectionOptions,
   oxiaEndpointText,
   oxiaErrorConnection,
@@ -178,7 +179,7 @@ function endpointOf(target: string): { readonly host: string; readonly port: num
   return { host: target.slice(0, colon), port: Number(target.slice(colon + 1)) };
 }
 
-function provide(connection: DatabaseConnection): OxiaProvider {
+function provide(connection: OxiaConnection): OxiaProvider {
   return new OxiaProvider(connection, { queryTimeout: QUERY_TIMEOUT_MS });
 }
 

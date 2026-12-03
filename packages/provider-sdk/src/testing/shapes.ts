@@ -1029,7 +1029,6 @@ const CONNECTION = Object.freeze<ShapeOf<ContractFieldValues>>({
   privateKey: field,
   privateKeyPassphrase: field,
   database: field,
-  dataServers: field,
   warehouse: field,
   location: field,
   region: field,

@@ -125,8 +125,6 @@ describe("the classification is exhaustive by construction", () => {
         "color",
         "connectionString",
         "createdAt",
-        // Oxia's data-server addresses. Addresses, as host is; the token they receive is the secret.
-        "dataServers",
         "database",
         "schema",
         "environment",
@@ -209,7 +207,7 @@ describe("the classification is exhaustive by construction", () => {
     );
   });
 
-  test("exactly the twenty-two identity fields are classified identity", () => {
+  test("exactly the twenty-one identity fields are classified identity", () => {
     // The identity set is part of the stored envelope format: moving an existing field into or out of it changes the
     // digest every sealed value of a record carrying that field was bound to, and those values then read as
     // undecryptable. A change to this list is a new envelope version with its own re-seal (docs/STORAGE.md).
@@ -234,7 +232,6 @@ describe("the classification is exhaustive by construction", () => {
         "instanceName",
         "authSource",
         "allowInsecureAuth",
-        "dataServers",
         "apiPath",
         "tlsServerName",
         "agentUser",
@@ -249,7 +246,7 @@ describe("the classification is exhaustive by construction", () => {
         "sshTunnel.hostKeyFingerprint",
       ].sort(),
     );
-    expect(identity).toHaveLength(22);
+    expect(identity).toHaveLength(21);
   });
 
   test("a certificate is not a secret and stays readable for diagnosis", () => {
@@ -633,7 +630,7 @@ describe("the binding", () => {
       }
     }
 
-    expect(Object.keys(outcomes)).toHaveLength(22);
+    expect(Object.keys(outcomes)).toHaveLength(21);
     expect(Object.values(outcomes).every((count) => count === SECRET_PATHS.length)).toBe(true);
   });
 
@@ -839,18 +836,6 @@ describe("withoutSecretFields", () => {
     expect(withheld.warehouse).toBe("small-xy2t");
     expect("password" in withheld).toBe(false);
     expect(CONNECTION_FIELDS.warehouse).toBe("public");
-  });
-
-  test("a managed connection keeps dataServers and loses its password", () => {
-    const managed: DatabaseConnection = {
-      ...fullConnection(),
-      managed: true,
-      dataServers: "oxia-0.internal:6648,oxia-1.internal:6648",
-    };
-    const withheld = withoutSecretFields(managed, null);
-    expect(withheld.dataServers).toBe("oxia-0.internal:6648,oxia-1.internal:6648");
-    expect("password" in withheld).toBe(false);
-    expect(CONNECTION_FIELDS.dataServers).toBe("identity");
   });
 
   test("leaves the connection it was given untouched", () => {

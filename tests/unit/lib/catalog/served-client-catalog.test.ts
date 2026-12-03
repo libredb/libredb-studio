@@ -410,8 +410,9 @@ describe("served client catalog", () => {
       { field: "ungrantedNote", class: "secret" },
       { field: "tenantPhrase", class: "secret" },
     ]);
-    // NETCONF's host key pin and OPC UA's security mode, server certificate pin, security policy URI and client
-    // certificate and private key paths, granted by their register rows; no other bundled engine declares a field.
+    // NETCONF's host key pin, OPC UA's security mode, server certificate pin, security policy URI and client
+    // certificate and private key paths, and Oxia's data servers, granted by their register rows; no other bundled
+    // engine declares a field.
     const bundled: Record<string, readonly { field: string; class: string }[]> = {
       netconf: [{ field: "hostKeyFingerprint", class: "identity" }],
       opcua: [
@@ -421,6 +422,7 @@ describe("served client catalog", () => {
         { field: "clientCertificatePath", class: "identity" },
         { field: "clientPrivateKeyPath", class: "identity" },
       ],
+      oxia: [{ field: "dataServers", class: "identity" }],
     };
     for (const engine of read.engines.filter(({ id }) => id !== "acmecatfields")) {
       expect<unknown>([engine.id, engine.grants.connectionFieldClasses]).toEqual([engine.id, bundled[engine.id] ?? []]);

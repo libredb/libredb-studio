@@ -69,6 +69,7 @@ const OWN_FIELDS: Partial<Record<BundledEngineId, Record<string, EngineField["de
     },
     serverCertificateThumbprint: { class: "identity", input: "text" },
   },
+  oxia: { dataServers: { class: "identity", input: "text" } },
 };
 
 /**

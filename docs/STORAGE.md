@@ -637,11 +637,11 @@ The place is the value's AES-256-GCM additional authenticated data: the UTF-8 of
 | `d` | The unpadded base64url SHA-256 of the UTF-8 canonical JSON of the connection's identity fields as the store holds them; for an account, of `{}` |
 
 The identity fields are the readable fields `src/lib/storage/secret-fields.ts` classifies `identity`: the ones that decide where a connection's credentials are sent, as whom they authenticate, and how safely they travel.
-Core names twenty-two, and a field an engine declares for itself is one more where Studio's grant of the engine lists it as `identity`, as RabbitMQ's `amqpPort`, NETCONF's `hostKeyFingerprint` and OPC UA's `securityMode`, `serverCertificateThumbprint`, `securityPolicyUri`, `clientCertificatePath` and `clientPrivateKeyPath` are:
+Core names twenty-one, and a field an engine declares for itself is one more where Studio's grant of the engine lists it as `identity`, as RabbitMQ's `amqpPort`, NETCONF's `hostKeyFingerprint`, OPC UA's `securityMode`, `serverCertificateThumbprint`, `securityPolicyUri`, `clientCertificatePath` and `clientPrivateKeyPath`, and Oxia's `dataServers` are:
 
 | Where | Identity fields |
 |-------|-----------------|
-| The connection | `type`, `host`, `port`, `user`, `database`, `serviceName`, `instanceName`, `authSource`, `allowInsecureAuth`, `dataServers`, `apiPath`, `tlsServerName`, `agentUser` |
+| The connection | `type`, `host`, `port`, `user`, `database`, `serviceName`, `instanceName`, `authSource`, `allowInsecureAuth`, `apiPath`, `tlsServerName`, `agentUser` |
 | `ssl` | `mode`, `rejectUnauthorized`, `caCert`, `clientCert` |
 | `sshTunnel` | `enabled`, `host`, `port`, `username`, `hostKeyFingerprint` |
 
