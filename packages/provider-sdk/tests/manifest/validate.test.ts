@@ -8530,13 +8530,13 @@ describe("the object model", () => {
     expect(refusalsFor(walked((m) => Object.assign(objectsOf(m).keyScan, { defaultCount: 10, maxCount: 10 })))).toEqual(
       [],
     );
-    // Each spelling is the one value an engine needs so far, and the shape is closed.
+    // Each spelling is one of the values an engine needs so far, and the shape is closed.
     const refusedShape = (member: string, value: unknown) =>
       refusalsFor(walked((m) => (objectsOf(m).keyScan[member] = value)));
     expect(refusedShape("cursor", "base64")).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.cursor = "opaque")))).toEqual([]);
-    expect(refusedShape("pattern", "glob")).toEqual([refusal("no-variant", SHAPE)]);
-    expect(refusedShape("totalScope", "walk")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("pattern", "regex")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("totalScope", "server")).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusedShape("levels", { delimiter: "/" })).toEqual([refusal("no-variant", SHAPE)]);
     // A walk that also answers one level at a time states levels as the literal true, and nothing else.
     expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.levels = true)))).toEqual([]);
@@ -8662,6 +8662,128 @@ describe("the object model", () => {
     // the record's offer.
     expect(refusalsFor(editing((m) => delete m.calls.objects.edit))).toEqual([]);
     expect(refusalsFor(editing((m) => (m.calls.objects.edit = "not-offered")))).toEqual([]);
+  });
+
+  describe("a key scan shape that walks a numbered database by a glob pattern", () => {
+    const SHAPE = `${OBJECTS}/keyScan`;
+    /** The shape of a walk of one numbered database by a glob pattern, counted over the database, its count a hint. */
+    const numbered = () => ({
+      defaultCount: 1_000,
+      maxCount: 10_000,
+      separator: ":",
+      cursor: "decimal",
+      pattern: "glob",
+      totalScope: "database",
+      database: "numbered",
+      count: "hint",
+    });
+    const walked = (change: (m: Json) => void = () => {}) =>
+      manifest((m) => {
+        m.calls.objects.keyScan = "offered";
+        m.engines[0].objects = { ...objectModel(), keyScan: numbered() };
+        change(m);
+      });
+
+    test("a key scan shape states a glob pattern, a database or walk total, a numbered database and a count hint", () => {
+      // The fixture's model states one container level and its connection takes the database field.
+      expect(refusalsFor(walked())).toEqual([]);
+      expect(validator.validateEngine(walked().engines[0]).admitted).toBe(true);
+      expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.totalScope = "walk")))).toEqual([]);
+      // Each new member is optional, and each states one value.
+      expect(refusalsFor(walked((m) => delete objectsOf(m).keyScan.database))).toEqual([]);
+      expect(refusalsFor(walked((m) => delete objectsOf(m).keyScan.count))).toEqual([]);
+      expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.database = "named")))).toEqual([
+        refusal("no-variant", SHAPE),
+      ]);
+      expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.count = "exact")))).toEqual([
+        refusal("no-variant", SHAPE),
+      ]);
+    });
+
+    test("a shape that states levels with a glob pattern, a total, a database or a count hint is refused key-scan-levels-spelling", () => {
+      const levelled = (change: (shape: Json) => void) =>
+        walked((m) => {
+          m.engines[0].objects.keyScan = {
+            defaultCount: 1_000,
+            maxCount: 10_000,
+            separator: ":",
+            cursor: "decimal",
+            pattern: "prefix",
+            totalScope: "none",
+            levels: true,
+          };
+          change(objectsOf(m).keyScan);
+        });
+      const spelling = [refusal("key-scan-levels-spelling", `${SHAPE}/levels`)];
+
+      expect(refusalsFor(levelled(() => {}))).toEqual([]);
+      expect(refusalsFor(levelled((shape) => (shape.pattern = "glob")))).toEqual(spelling);
+      expect(refusalsFor(levelled((shape) => (shape.totalScope = "database")))).toEqual(spelling);
+      expect(refusalsFor(levelled((shape) => (shape.totalScope = "walk")))).toEqual(spelling);
+      expect(refusalsFor(levelled((shape) => (shape.database = "numbered")))).toEqual(spelling);
+      expect(refusalsFor(levelled((shape) => (shape.count = "hint")))).toEqual(spelling);
+      expect(validator.validateEngine(levelled((shape) => (shape.pattern = "glob")).engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("key-scan-levels-spelling", "/objects/keyScan/levels")],
+      });
+      expect(refusalSentence(refusal("key-scan-levels-spelling", `${SHAPE}/levels`))).toBe(
+        `The key scan's levels at ${SHAPE}/levels are stated beside a glob pattern, a total, a numbered database or a count hint, and a walk that answers one level at a time reads a prefix pattern with none of them.`,
+      );
+    });
+
+    test("a numbered database under no container level, or under two, is refused key-scan-database-level", () => {
+      const level = [refusal("key-scan-database-level", `${SHAPE}/database`)];
+
+      expect(refusalsFor(walked((m) => (objectsOf(m).containerLevels = [])))).toEqual(level);
+      expect(
+        refusalsFor(
+          walked(
+            (m) =>
+              (objectsOf(m).containerLevels = [
+                { id: "catalog", label: "Database", labelPlural: "Databases" },
+                { id: "schema", label: "Schema", labelPlural: "Schemas" },
+              ]),
+          ),
+        ),
+      ).toEqual(level);
+      expect(
+        refusalsFor(
+          walked((m) => {
+            objectsOf(m).containerLevels = [];
+            delete objectsOf(m).keyScan.database;
+          }),
+        ),
+      ).toEqual([]);
+      expect(validator.validateEngine(walked((m) => (objectsOf(m).containerLevels = [])).engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("key-scan-database-level", "/objects/keyScan/database")],
+      });
+      expect(refusalSentence(refusal("key-scan-database-level", `${SHAPE}/database`))).toBe(
+        `The key scan's numbered database at ${SHAPE}/database is stated on an object model that does not state exactly one container level, the level whose containers are the numbered databases.`,
+      );
+    });
+
+    test("a numbered database on an engine whose connection hands on no database field is refused key-scan-database-field", () => {
+      const withoutDatabase = (m: Json) =>
+        (connectionOf(m).fields = connectionOf(m).fields.filter((field: string) => field !== "database"));
+
+      expect(refusalsFor(walked(withoutDatabase))).toEqual([refusal("key-scan-database-field", `${SHAPE}/database`)]);
+      expect(
+        refusalsFor(
+          walked((m) => {
+            withoutDatabase(m);
+            delete objectsOf(m).keyScan.database;
+          }),
+        ),
+      ).toEqual([]);
+      expect(validator.validateEngine(walked(withoutDatabase).engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("key-scan-database-field", "/objects/keyScan/database")],
+      });
+      expect(refusalSentence(refusal("key-scan-database-field", `${SHAPE}/database`))).toBe(
+        `The key scan's numbered database at ${SHAPE}/database is stated for an engine whose connection takes no database field, the field that names the numbered database a session is in.`,
+      );
+    });
   });
 
   test("a repeated container level id or object kind id is refused at the later one's pointer", () => {

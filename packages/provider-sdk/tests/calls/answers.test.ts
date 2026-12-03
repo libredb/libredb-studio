@@ -2233,6 +2233,94 @@ describe("checkKeyScanAnswer", () => {
     );
   });
 
+  /** A walk of one numbered database by a glob pattern, its total the database's count, and a request of it. */
+  const COUNTED: KeyScanShape = {
+    ...SHAPE,
+    separator: ":",
+    pattern: "glob",
+    totalScope: "database",
+    database: "numbered",
+  };
+  const GLOB: KeyScanRequest = { cursor: "0", pattern: "app:*", count: 3, database: 3 };
+  const countedRefusals = (
+    answer: Record<string, unknown>,
+    request: KeyScanRequest = GLOB,
+    shape: KeyScanShape = COUNTED,
+  ): readonly CallRefusal[] => {
+    const check = checkKeyScanAnswer(request, shape, { keys: ["app:1"], cursor: "0", types: {}, total: 42, ...answer });
+    return check.kind === "refused" ? check.refusals : [];
+  };
+
+  test("a page under a database total answers a count, and under none still answers 0", () => {
+    for (const total of [0, 42, Number.MAX_SAFE_INTEGER]) {
+      expect(countedRefusals({ total })).toEqual([]);
+      expect(countedRefusals({ total }, GLOB, { ...COUNTED, totalScope: "walk" })).toEqual([]);
+    }
+    for (const total of [-1, 1.5, "42", Number.NaN, null]) {
+      expect(countedRefusals({ total })).toEqual([at("/total")]);
+      expect(countedRefusals({ total }, GLOB, { ...COUNTED, totalScope: "walk" })).toEqual([at("/total")]);
+    }
+    const absent = { keys: ["app:1"], cursor: "0", types: {} };
+    const check = checkKeyScanAnswer(GLOB, COUNTED, absent);
+    expect(check.kind === "refused" ? check.refusals : []).toEqual([at("/total")]);
+    // Under none the total is still exactly 0.
+    expect(refusalsOf(changed((a) => (a.total = 5)))).toEqual([at("/total")]);
+    expect(refusalsOf(changed((a) => (a.total = 0)))).toEqual([]);
+  });
+
+  test("a page says whether it describes one node only under a database total", () => {
+    expect(countedRefusals({ clustered: true })).toEqual([]);
+    expect(countedRefusals({ clustered: false })).toEqual([]);
+    expect(countedRefusals({})).toEqual([]);
+    expect(countedRefusals({ clustered: undefined })).toEqual([]);
+    for (const clustered of ["yes", 1, null, {}]) {
+      expect(countedRefusals({ clustered })).toEqual([at("/clustered")]);
+    }
+    let calls = 0;
+    const withGetter = { keys: ["app:1"], cursor: "0", types: {}, total: 42 };
+    Object.defineProperty(withGetter, "clustered", { enumerable: true, get: () => ((calls += 1), true) });
+    const check = checkKeyScanAnswer(GLOB, COUNTED, withGetter);
+    expect(check.kind === "refused" ? check.refusals : []).toEqual([at("/clustered")]);
+    expect(calls).toBe(0);
+    // Under any other total the flag qualifies no count, so it is a member the page cannot have.
+    expect(countedRefusals({ clustered: true }, GLOB, { ...COUNTED, totalScope: "walk" })).toEqual([
+      at("/clustered", "clustered"),
+    ]);
+    expect(refusalsOf(changed((a) => (a.clustered = true)))).toEqual([at("/clustered", "clustered")]);
+  });
+
+  test("a glob page's keys are not held to the pattern, and a prefix page's still are", () => {
+    // The engine matched a glob pattern, so a key is read whatever the pattern says.
+    expect(countedRefusals({ keys: ["a:1"] }, { ...GLOB, pattern: "a:*" })).toEqual([]);
+    expect(countedRefusals({ keys: ["a:1"] }, { ...GLOB, pattern: "b:*" })).toEqual([]);
+    expect(countedRefusals({ keys: ["a:1", "b:2"] }, { cursor: "0", count: 3 })).toEqual([]);
+    // Every other key rule holds under a glob: each key filled, well-formed and once per page.
+    expect(countedRefusals({ keys: ["a:1", "a:1"] })).toEqual([at("/keys/1")]);
+    expect(countedRefusals({ keys: ["a:1", ""] })).toEqual([at("/keys/1")]);
+    expect(countedRefusals({ keys: ["a:1", "a:\uD800"] })).toEqual([at("/keys/1")]);
+    // A prefix page's keys still begin with the pattern, which is literal there.
+    const PREFIX: KeyScanShape = { ...COUNTED, pattern: "prefix" };
+    expect(countedRefusals({ keys: ["a:1"] }, { ...GLOB, pattern: "a:*" }, PREFIX)).toEqual([at("/keys/0")]);
+    expect(countedRefusals({ keys: ["a:*1"] }, { ...GLOB, pattern: "a:*" }, PREFIX)).toEqual([]);
+  });
+
+  test("a page under a count hint may hold more keys than the count, up to the list bound", () => {
+    const HINT: KeyScanShape = { ...COUNTED, count: "hint" };
+    const two: KeyScanRequest = { ...GLOB, count: 2 };
+    expect(countedRefusals({ keys: ["a:1", "a:2", "a:3"] }, two, HINT)).toEqual([]);
+    // Without the hint the count bounds the page.
+    expect(countedRefusals({ keys: ["a:1", "a:2", "a:3"] }, two)).toEqual([at("/keys")]);
+    // With it the list bound does, read before any item.
+    expect(ANSWER_LIST_MAX.keys).toBe(65_536);
+    const bounded = Array.from({ length: ANSWER_LIST_MAX.keys }, (_, index) => `k${index}`);
+    expect(countedRefusals({ keys: bounded }, two, HINT)).toEqual([]);
+    const reads = { count: 0 };
+    expect(countedRefusals({ keys: longList(ANSWER_LIST_MAX.keys + 1, reads) }, two, HINT)).toEqual([at("/keys")]);
+    expect(reads.count).toBe(0);
+    // A repeated key is refused under the hint too.
+    expect(countedRefusals({ keys: ["a:1", "a:2", "a:1"] }, two, HINT)).toEqual([at("/keys/2")]);
+  });
+
   /** A walk that also answers one level at a time, and a request for the level under `a/`. */
   const LEVELS: KeyScanShape = { ...SHAPE, levels: true };
   const LEVEL: KeyScanRequest = { cursor: "0", pattern: "a/", count: 10, level: true };

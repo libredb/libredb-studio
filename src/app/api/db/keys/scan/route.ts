@@ -83,8 +83,10 @@ export const dynamic = "force-dynamic";
  * editor session through the host core (`keyScanPage` in src/lib/api/key-scan.ts) under the shape its declaration
  * states (`objects.keyScan` of its object model), which `handleObjectRequest` hands its `sessionRun` for any record that
  * offers the key scan and no per-connection declarations; a legacy record keeps its provider's walk. The request is
- * read by the same `walkRequest` and refused in the same words before the call: the declared shape names no container
- * database, so a `database` is refused as for a legacy walk that declares none, and its `levels` reach `walkRequest`
+ * read by the same `walkRequest` and refused in the same words before the call: a `database` is taken exactly where the
+ * declared shape states `database: "numbered"`, and handed to the package on its request, never applied to the
+ * connection, so the walk runs on the stored connection's own session; a shape that states none is refused one as a
+ * legacy walk that declares no container level is, whatever the model's levels; and its `levels` reach `walkRequest`
  * as a legacy declaration's do (`capabilityKeyScan`), so a `level` is forwarded to a package whose shape states levels
  * and refused, as for a legacy walk that declares none, to one whose shape states none. An
  * `opaque` cursor is then held to the SDK's spelling (`keyScanCursorRefusal`: a bounded run of a closed character set),
@@ -138,11 +140,11 @@ export async function POST(req: NextRequest) {
     {
       request: "keyScan",
       // A provider package's walk, on its editor session through the host core, under the shape its declaration
-      // states; the shape names no container database, so one is refused in the provider arm's words, and a level is
-      // taken exactly where the shape states levels.
+      // states: a numbered database is taken exactly where the shape states one, and refused in the provider arm's
+      // words otherwise, and a level is taken exactly where the shape states levels.
       sessionRun: async (target, body, context) => {
         const shape = declaredKeyScan(context.engine);
-        const forwarded = walkRequest(context.engine.id, capabilityKeyScan(shape), false, body);
+        const forwarded = walkRequest(context.engine.id, capabilityKeyScan(shape), shape.database === "numbered", body);
         // An opaque cursor is held to the SDK's spelling here, so one the session would refuse is the caller's mistake,
         // answered in this route's words before the call; a decimal one already met the same rule in `readCursor`.
         const cursorRefusal = keyScanCursorRefusal(shape, forwarded.cursor);
@@ -175,7 +177,7 @@ function declaredKeyScan(engine: EngineRecord): DeclaredKeyScanShape {
 /**
  * The page request `body` asks of a walk of `capability`'s shape, read and refused as every walk's is, whoever walks:
  * the cursor, the pattern and the count in the declared shape (`readCursor`, `readPattern`, `readCount`), a `database`
- * refused where `takesDatabase` is false, which names an engine with no container level to name, and a `level` other
+ * refused where `takesDatabase` is false, which names a walk with no numbered database to name, and a `level` other
  * than the literal `true`, or one asked of a walk that declares no levels (`keyScanLevelRefusal`), each in this route's
  * own words naming `type`, the engine's id.
  */

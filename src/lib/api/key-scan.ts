@@ -19,7 +19,8 @@ import { hostCore } from "@/lib/provider-host/instance";
  * carries the target's environment and socket egress service, is counted on the target from its start until it ended
  * (`started`, `ended`), and reads the core the process's composition root installed when it starts, so a read made
  * before the install fails by name as `HostCoreBootOrderError` and sends the session no call. It builds a fresh request for each read from the
- * caller's, so the core freezes nothing a caller holds, with a `level` exactly where the caller's request has one.
+ * caller's, so the core freezes nothing a caller holds, with a `level` and a `database` exactly where the caller's
+ * request has one.
  *
  * Deadline. Each read waits until its own deadline, taken at its start from `clock`, the target's statement timeout plus
  * `EXECUTE_SLACK_MS` (`executeDeadlineFor`), and until the caller's signal.
@@ -33,7 +34,8 @@ import { hostCore } from "@/lib/provider-host/instance";
  * slack. A session that does not offer `objects.keyScan`, a session whose open's refinement withdrew it included, is
  * refused before any call as `FacetNotOfferedError` naming the call, outcome not-sent. A request the engine's shape does
  * not admit, which its caller refuses in its own words before it calls the facade (`keyScanCountRefusal` for the count,
- * `keyScanCursorRefusal` for the cursor, `keyScanLevelRefusal` for the level),
+ * `keyScanCursorRefusal` for the cursor, `keyScanLevelRefusal` for the level, `keyScanDatabaseRefusal` for the number
+ * of a database, and a database sent to a shape that states none in the caller's own sentence),
  * is a `HostDefectError` of Studio's,
  * and a page the core refuses is a `HostDefectError` naming the rule `key-scan-answer-unreadable` and its pointer,
  * never a value of the page. A provider's error passes as the same object. A read's failure after its wait ended is
@@ -86,6 +88,21 @@ export function keyScanLevelRefusal(type: string, stated: boolean, level: unknow
   return undefined;
 }
 
+/**
+ * The sentence refusing a key scan's `database` that is no number of a database, anything but a non-negative safe
+ * integer, or undefined for an absent one or a number: what the published library's session-backed provider throws for a
+ * provider package whose key scan shape states `database: "numbered"`, before calling this facade, in the sentence the
+ * key scan route answers the same value with (`optionalDatabase` in src/lib/api/object-route.ts). Whether the shape
+ * takes a database at all is its caller's to answer, before this.
+ */
+export function keyScanDatabaseRefusal(database: unknown): string | undefined {
+  if (database === undefined) return undefined;
+  if (typeof database !== "number" || !Number.isSafeInteger(database) || database < 0) {
+    return '"database" must be a non-negative integer';
+  }
+  return undefined;
+}
+
 /** The late port of a key scan: a failure after the caller stopped waiting, logged under `route` by its kind and code. */
 function keyScanLate(route: string): (failure: unknown) => void {
   return (failure) => {
@@ -120,6 +137,7 @@ export async function keyScanPage(
     ...(request.pattern === undefined ? {} : { pattern: request.pattern }),
     count: request.count,
     ...(request.level === undefined ? {} : { level: request.level }),
+    ...(request.database === undefined ? {} : { database: request.database }),
   };
   target.started();
   let record: KeyScanRecord | undefined;

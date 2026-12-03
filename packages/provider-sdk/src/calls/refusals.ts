@@ -66,6 +66,11 @@ export const CALL_REFUSAL_RULES = Object.freeze([
    * shape does not state levels; the pointer is into the request.
    */
   "request-key-scan-level-not-stated",
+  /**
+   * A key scan request that names a numbered database, as anything but a non-negative safe integer or of an engine
+   * whose key scan shape does not state `database`; the pointer is into the request.
+   */
+  "request-key-scan-database-not-stated",
   /** A facet the session's calls do not offer; the pointer is into the calls, `name` the facet's call name. */
   "facet-not-offered",
   /** A key a refinement cannot have; the pointer is into the refinement, `name` the key. */
@@ -308,6 +313,8 @@ export function callRefusalSentence(refusal: CallRefusal): string {
       return `The request carries at ${at} a cursor that is not in the spelling the engine's key scan shape states, so the call was not made.`;
     case "request-key-scan-level-not-stated":
       return `The request asks at ${at} for one level of the key space, which the engine's key scan shape does not state, so the call was not made.`;
+    case "request-key-scan-database-not-stated":
+      return `The request names at ${at} a numbered database, which the engine's key scan shape does not state or which is not a non-negative whole number, so the call was not made.`;
     case "facet-not-offered":
       return `The session does not offer the facet ${name} at ${at}, so the call was not made.`;
     case "refinement-key-unknown":

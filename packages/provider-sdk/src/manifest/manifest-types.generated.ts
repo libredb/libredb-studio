@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "391aa38c4da34569bdf7b2233d3933edf8bdae6548c594b7a4020c0263294c76";
+export const MANIFEST_SCHEMA_SHA256 = "77c09d4afad197720924ab31901672f5c25dac1451eef490202efe8a0f592320";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2140,7 +2140,7 @@ export interface ObjectModel {
   readonly declaresForeignKeys?: boolean;
 }
 
-/** The shape of an engine's key scan walk: the page sizes a request may ask for, the separator its key names nest by, how its cursor, its pattern and its total are spelled, and whether the walk also answers one level at a time. Each spelling is a value an engine needs so far, widened by the engine that needs another (a glob pattern, a walk total), and the shape names no container database for the same reason. */
+/** The shape of an engine's key scan walk: the page sizes a request may ask for, the separator its key names nest by, how its cursor, its pattern and its total are spelled, and whether the walk also answers one level at a time, reads one numbered database, or takes its count as a hint. Each spelling is a value an engine needs so far, widened by the engine that needs another. */
 export interface KeyScanShape {
   /** The keys a page asks for where the reader names no count, at most maxCount. */
   readonly defaultCount: number;
@@ -2150,12 +2150,16 @@ export interface KeyScanShape {
   readonly separator: string;
   /** decimal: a cursor is one or more ASCII digits. opaque: a cursor is 1 to 131072 characters, each of A-Z, a-z, 0-9, underscore, hyphen and colon, which Studio hands back unchanged as the next request's and never reads, so the package reads it as untrusted input. Under both, 0 starts a walk and ends one. */
   readonly cursor: "decimal" | "opaque";
-  /** prefix: a pattern is a literal text every key a page answers begins with. */
-  readonly pattern: "prefix";
-  /** none: the walk counts no total, so a page answers a total of 0. */
-  readonly totalScope: "none";
-  /** true: the walk also answers one level at a time. A request that asks for a level is answered the keys directly under its pattern, which hold no separator after it, and the folders one separator deeper, each a prefix that begins with the pattern and ends at the first separator after it, each once, at most the request's count of keys and folders together, and the cursor of that level. A request that does not ask for one is the walk of keys. A level walk nests by a separator of one UTF-16 code unit, under a prefix pattern and no total, the only spellings so far. Left out, the walk answers keys only. */
+  /** prefix: a pattern is a literal text every key a page answers begins with. glob: a pattern in which * matches any run of characters, ? one character, [ to ] one character of a class, and a backslash takes the next character literally; Studio sends the reader's pattern as typed, trimmed, and for a folder of the key browser's tree the folder's name with each of \ * ? [ ] ^ escaped by a backslash, then the separator and *. The engine matches a glob pattern, and Studio does not hold a page's keys to it. */
+  readonly pattern: "prefix" | "glob";
+  /** none: the walk counts no total, so a page answers a total of 0. database: a page's total is the engine's own count of every key of the database walked, whatever the pattern. walk: a page's total is the count of the keys the walk covers. */
+  readonly totalScope: "none" | "database" | "walk";
+  /** true: the walk also answers one level at a time. A request that asks for a level is answered the keys directly under its pattern, which hold no separator after it, and the folders one separator deeper, each a prefix that begins with the pattern and ends at the first separator after it, each once, at most the request's count of keys and folders together, and the cursor of that level. A request that does not ask for one is the walk of keys. A level walk nests by a separator of one UTF-16 code unit, under a prefix pattern, no total, no numbered database and no count hint. Left out, the walk answers keys only. */
   readonly levels?: true;
+  /** numbered: the walk reads one numbered database, a container of the model's one container level. A request may name it by its number, and a request that names none walks the database the session is in. Studio does not hold the number to the databases the server has, so stating it makes every numbered database of a connection reachable by whoever may open the connection, and a number the server lacks is the package's refusal. Left out, the walk reads the key space the session reaches and a request names no database. */
+  readonly database?: "numbered";
+  /** hint: a request's count is a size the engine aims a page at, and a page may hold more keys than it, up to Studio's bound on a page's list. Left out, a page holds at most the request's count of keys. */
+  readonly count?: "hint";
 }
 
 /** One container level, in the engine's own words. id: its structural role, catalog for the outer of two levels or a lone catalog, and schema for the inner of two levels or a lone schema, as containerLevels admits them. */

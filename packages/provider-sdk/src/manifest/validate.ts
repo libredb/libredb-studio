@@ -200,6 +200,9 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "object-key-scan-not-offered",
   "key-scan-count-inverted",
   "key-scan-levels-separator",
+  "key-scan-levels-spelling",
+  "key-scan-database-level",
+  "key-scan-database-field",
   "object-edit-without-source",
   "object-edit-no-kind",
   "object-edit-path-absent",
@@ -1271,7 +1274,12 @@ const CONTAINER_LEVEL_LISTS: readonly string[] = Object.freeze(["", "schema", "c
  * and a kind without source states none and does not accept source edits, each refused at the member's pointer as
  * `object-source-inconsistent`. A key scan shape's default count is at most its maxCount, refused at the default count
  * as `key-scan-count-inverted`, and a shape that states levels nests by a separator of one UTF-16 code unit, refused at
- * the separator as `key-scan-levels-separator`, so a pattern cannot end inside it and cut a folder in two. An agent walk scope of `none` reads no container, so it states an empty `alsoWalk` and a
+ * the separator as `key-scan-levels-separator`, so a pattern cannot end inside it and cut a folder in two, and reads a
+ * prefix pattern with no total, no numbered database and no count hint, refused at its levels as
+ * `key-scan-levels-spelling`. A shape that states a numbered database states it under exactly one container level,
+ * refused at its database as `key-scan-database-level`, on an engine whose connection takes the database field, which
+ * names the numbered database a session is in, refused at its database as `key-scan-database-field`.
+ * An agent walk scope of `none` reads no container, so it states an empty `alsoWalk` and a
  * null `whenNoDefault`, each refused at its member as `agent-walk-none-reads-containers`; the schema diff scope beside it
  * is not `agent-walk`, refused at the diff scope as `agent-walk-none-schema-diff`; and the model states at least one kind
  * the object tree lists (an `enumeratedBy` of null), refused at the scope's mode as `agent-walk-none-unlisted`, since a
@@ -1332,6 +1340,22 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   }
   if (shape !== null && shape.levels === true && shape.separator.length !== 1) {
     refusals.push(schemaRefusal("key-scan-levels-separator", `${base}/keyScan/separator`));
+  }
+  if (
+    shape !== null &&
+    shape.levels === true &&
+    (shape.pattern !== "prefix" ||
+      shape.totalScope !== "none" ||
+      shape.database !== undefined ||
+      shape.count !== undefined)
+  ) {
+    refusals.push(schemaRefusal("key-scan-levels-spelling", `${base}/keyScan/levels`));
+  }
+  if (shape !== null && shape.database !== undefined && model.containerLevels.length !== 1) {
+    refusals.push(schemaRefusal("key-scan-database-level", `${base}/keyScan/database`));
+  }
+  if (shape !== null && shape.database !== undefined && !engine.connection.fields.includes("database")) {
+    refusals.push(schemaRefusal("key-scan-database-field", `${base}/keyScan/database`));
   }
   const scope = model.agentWalkScope;
   if (scope !== null && scope.mode === "none") {
@@ -2672,6 +2696,12 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The key scan's default count at ${at} is above its maxCount, so no reader could ask for the default page.`;
     case "key-scan-levels-separator":
       return `The key scan's separator at ${at} is longer than one UTF-16 code unit, and a walk that states levels nests by one, so a pattern cannot end inside it and cut a folder in two.`;
+    case "key-scan-levels-spelling":
+      return `The key scan's levels at ${at} are stated beside a glob pattern, a total, a numbered database or a count hint, and a walk that answers one level at a time reads a prefix pattern with none of them.`;
+    case "key-scan-database-level":
+      return `The key scan's numbered database at ${at} is stated on an object model that does not state exactly one container level, the level whose containers are the numbered databases.`;
+    case "key-scan-database-field":
+      return `The key scan's numbered database at ${at} is stated for an engine whose connection takes no database field, the field that names the numbered database a session is in.`;
     case "agent-walk-none-reads-containers":
       return `The agent walk scope member at ${at} names a container to read, and a scope of none reads no container: state an empty alsoWalk and a null whenNoDefault.`;
     case "agent-walk-none-schema-diff":

@@ -526,6 +526,8 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
     ],
     ["objects.keyScan", "request", { cursor: "0", pattern: marker(), count: 10, level: true }],
     ["objects.keyScan", "answer", { keys: [marker()], prefixes: [marker()], cursor: "0", types: {}, total: 0 }],
+    ["objects.keyScan", "request", { cursor: "0", pattern: marker(), count: 10, database: 3 }],
+    ["objects.keyScan", "answer", { keys: [marker()], cursor: "0", types: {}, total: 42, clustered: true }],
     ["objects.edit", "context", { deadline: 1 }],
     ...editFrames(),
     ["maintenance.run", "context", { deadline: 1 }],

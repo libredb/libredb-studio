@@ -757,6 +757,7 @@ describe("checkKeyScanRequest", () => {
   const COUNT: CallRefusal = { rule: "request-limit-out-of-range", pointer: "/count", name: "count" };
   const PATTERN: CallRefusal = { rule: "request-field-empty", pointer: "/pattern", name: "pattern" };
   const LEVEL: CallRefusal = { rule: "request-key-scan-level-not-stated", pointer: "/level" };
+  const DATABASE: CallRefusal = { rule: "request-key-scan-database-not-stated", pointer: "/database" };
 
   test("a key scan request is checked against its declared shape", () => {
     expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 1 })).toEqual([]);
@@ -781,7 +782,7 @@ describe("checkKeyScanRequest", () => {
     expect(JSON.stringify(refusals) + new CallRefusalError(refusals).message).not.toContain(cursor);
     const { proxy, revoke } = Proxy.revocable({}, {});
     revoke();
-    expect(checkKeyScanRequest(SHAPE, proxy as never)).toEqual([CURSOR, PATTERN, COUNT, LEVEL]);
+    expect(checkKeyScanRequest(SHAPE, proxy as never)).toEqual([CURSOR, PATTERN, COUNT, LEVEL, DATABASE]);
     expect(callRefusalSentence(CURSOR)).toBe(
       'The request carries at "/cursor" a cursor that is not in the spelling the engine\'s key scan shape states, so the call was not made.',
     );
@@ -851,6 +852,65 @@ describe("checkKeyScanRequest", () => {
     expect(checkKeyScanRequest(SHAPE, { cursor: "", count: 0, level: true })).toEqual([CURSOR, COUNT, LEVEL]);
     expect(callRefusalSentence(LEVEL)).toBe(
       'The request asks at "/level" for one level of the key space, which the engine\'s key scan shape does not state, so the call was not made.',
+    );
+  });
+
+  test("a request names a numbered database only as a non-negative safe integer, and only to a shape that states one", () => {
+    const NUMBERED: KeyScanShape = { ...SHAPE, pattern: "glob", totalScope: "database", database: "numbered" };
+    // A database is named to the shape that states one; a request that names none walks the session's, under either.
+    expect(checkKeyScanRequest(NUMBERED, { cursor: "0", count: 10, database: 0 })).toEqual([]);
+    expect(checkKeyScanRequest(NUMBERED, { cursor: "0", pattern: "app:*", count: 10, database: 3 })).toEqual([]);
+    expect(checkKeyScanRequest(NUMBERED, { cursor: "0", count: 10, database: Number.MAX_SAFE_INTEGER })).toEqual([]);
+    expect(checkKeyScanRequest(NUMBERED, { cursor: "0", count: 10 })).toEqual([]);
+    expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 10 })).toEqual([]);
+    expect(checkKeyScanRequest(NUMBERED, { cursor: "0", count: 10, database: undefined })).toEqual([]);
+    // Any database to a shape that states none, and anything but a non-negative safe integer to one that does.
+    expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 10, database: 0 })).toEqual([DATABASE]);
+    expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 10, database: 3 })).toEqual([DATABASE]);
+    for (const database of [
+      -1,
+      1.5,
+      Number.MAX_SAFE_INTEGER + 1,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      "3",
+      null,
+      true,
+      {},
+    ] as unknown as number[]) {
+      expect(checkKeyScanRequest(NUMBERED, { cursor: "0", count: 10, database })).toEqual([DATABASE]);
+      expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 10, database })).toEqual([DATABASE]);
+    }
+    // A getter is never called, and a reading that throws is refused at the member.
+    let called = false;
+    const getter = Object.defineProperty({ cursor: "0", count: 10 }, "database", {
+      get: () => {
+        called = true;
+        return 3;
+      },
+      enumerable: true,
+    }) as KeyScanRequest;
+    expect(checkKeyScanRequest(NUMBERED, getter)).toEqual([DATABASE]);
+    expect(called).toBe(false);
+    const thrown = new Proxy(
+      { cursor: "0", count: 10 },
+      {
+        getOwnPropertyDescriptor: (target, key) => {
+          if (key === "database") throw new Error(randomUUID());
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      },
+    );
+    expect(checkKeyScanRequest(NUMBERED, thrown as never)).toEqual([DATABASE]);
+    // In request order, after the level.
+    expect(checkKeyScanRequest(SHAPE, { cursor: "", count: 0, level: true, database: 3 })).toEqual([
+      CURSOR,
+      COUNT,
+      LEVEL,
+      DATABASE,
+    ]);
+    expect(callRefusalSentence(DATABASE)).toBe(
+      'The request names at "/database" a numbered database, which the engine\'s key scan shape does not state or which is not a non-negative whole number, so the call was not made.',
     );
   });
 
