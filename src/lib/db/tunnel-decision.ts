@@ -1,12 +1,15 @@
 import { TUNNEL_FAR_END, type SSHTunnelConfig, type WithTunnelFarEnd } from "@/lib/types";
 import { DatabaseConfigError } from "./errors";
+import { hostEndpointOf } from "./host-endpoint";
 import { assertTunnelRecordIsPlainData } from "./provider-connection";
 import { type EngineConnection, type EngineRecord, legacyProviderType } from "./server-catalog";
 
 /**
  * What core does with a connection's SSH tunnel: `open: false` when the connection carries no tunnel object or one
  * that is off, `open: true` when its tunnel is on and core must open it before any provider is built, with what the
- * dial takes: the tunnel, and the connection's `host` and `port` it forwards to.
+ * dial takes: the tunnel, and the host and port it forwards to: the connection's `host` and `port`, or, for an engine
+ * whose host is an endpoint URL (`connection.hostEndpoint` of its record), the URL's host, an IPv6 literal without its
+ * brackets, and its port.
  */
 export type TunnelDecision =
   | { readonly open: false }
@@ -64,6 +67,10 @@ function fieldRefusal(engine: EngineRecord, field: string, expected: string): Da
  * 5. A tunnel that is on, for a connection that names no `host` or no `port` (a connection-string record, for one),
  *    is refused: there is nothing to forward to, so no tunnel can be opened, and a provider built anyway would reach
  *    its server past the tunnel the connection asked for.
+ *    For an engine whose host is an endpoint URL, an empty `host` is refused the same way, `port` is not read, and the
+ *    far end is the URL's host and port, read by `hostEndpointOf` (./host-endpoint), which refuses a host that is no
+ *    endpoint URL of a listed scheme, or whose URL's host or port breaks the host or port rule, with the SDK's own
+ *    sentence and no provider, before any dial.
  *
  * A tunnel that is off is never refused for its engine or for a missing host and port, and its fields other than the
  * two the route frames are not read. Whether a tunnel was in fact opened is not decided here: the factory reads that
@@ -99,6 +106,12 @@ export function decideTunnel(connection: EngineConnection, engine: EngineRecord)
 
   const refusal = engine.grants.sshTunnel;
   if (refusal !== null) throw new DatabaseConfigError(refusal, legacyProviderType(engine));
+  // An empty host is read by no reader: it has nothing to forward to, whatever form the engine's host takes.
+  const endpoint = connection.host ? hostEndpointOf(engine, connection.host) : null;
+  if (endpoint !== null) {
+    const host = endpoint.host.startsWith("[") ? endpoint.host.slice(1, -1) : endpoint.host;
+    return { open: true, tunnel: tunnel as SSHTunnelConfig, host, port: endpoint.port };
+  }
   if (!connection.host || !connection.port) throw new DatabaseConfigError(UNOPENABLE, legacyProviderType(engine));
   return { open: true, tunnel: tunnel as SSHTunnelConfig, host: connection.host, port: connection.port };
 }

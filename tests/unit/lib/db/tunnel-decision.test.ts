@@ -12,7 +12,11 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
 import { decideTunnel as decideWithRecord } from "@/lib/db/tunnel-decision";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import { randomUUID } from "node:crypto";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
+import { admittedFor, admittedManifest, packageRow, withHostEndpoint } from "../../../helpers/package-catalog";
 import { censusOf } from "../../../helpers/engine-census";
 import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
 
@@ -263,6 +267,83 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     expect(decideTunnel(frozen as DatabaseConnection)).toBe("open");
     const before = JSON.stringify(connection);
     decideTunnel(connection);
+    expect(JSON.stringify(connection)).toBe(before);
+  });
+});
+
+describe("decideTunnel for a package engine whose host is an endpoint URL", () => {
+  const NOT_AN_ENDPOINT =
+    "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes";
+  const INVALID_HOST = "Invalid host: expected a hostname, an IPv4 address or an IPv6 address";
+  const endpointPkg = admittedFor("acme-endpoint-tunnel", admittedManifest("acmeendpoint", withHostEndpoint()));
+  const barePkg = admittedFor("acme-bare-tunnel", admittedManifest("acmebare"));
+  const catalog = composeServerCatalog(
+    [endpointPkg, barePkg],
+    [],
+    STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(endpointPkg, "acmeendpoint", { sshTunnel: null }),
+      packageRow(barePkg, "acmebare", { sshTunnel: null }),
+    ]),
+  );
+  const ENDPOINT = catalog.engines.get("acmeendpoint") as EngineRecord;
+  const BARE = catalog.engines.get("acmebare") as EngineRecord;
+  /** A connection of `type` whose tunnel is on, with `fields` in place of the host and port `tunnelled` writes. */
+  const on = (type: string, fields: Record<string, unknown>, tunnel: Record<string, unknown> = {}) => {
+    const connection: Record<string, unknown> = { ...tunnelled("postgres", tunnel), type };
+    delete connection.host;
+    delete connection.port;
+    return { ...connection, ...fields } as unknown as DatabaseConnection;
+  };
+
+  test("a tunnel that is on for an engine whose host is an endpoint URL forwards to the URL's host and port, an IPv6 host without brackets, and a URL the reader refuses is refused before any dial", () => {
+    const decided = (fields: Record<string, unknown>) => decide(on(ENDPOINT.id, fields), ENDPOINT);
+    const forwardOf = (fields: Record<string, unknown>) => {
+      const decision = decided(fields);
+      return decision.open ? { host: decision.host, port: decision.port } : null;
+    };
+
+    expect(forwardOf({ host: "acme.tcp://plc.example.net:4841/milo" })).toEqual({
+      host: "plc.example.net",
+      port: 4841,
+    });
+    expect(forwardOf({ host: "acme.tcp://PLC.example.net/milo" })).toEqual({ host: "plc.example.net", port: 4840 });
+    expect(forwardOf({ host: "acme.tcp://[::1]/x" })).toEqual({ host: "::1", port: 4840 });
+    // A port on the connection is not read: the URL names the far end's.
+    expect(forwardOf({ host: "acme.tcp://plc.example.net/milo", port: 9999 })).toEqual({
+      host: "plc.example.net",
+      port: 4840,
+    });
+
+    const marker = randomUUID();
+    for (const [host, sentence] of [
+      [`plc-${marker}.example.net`, NOT_AN_ENDPOINT],
+      [`acme.tcp://plc.example.net:4840/?token=${marker}`, NOT_AN_ENDPOINT],
+      ["acme.tcp://127.1/milo", INVALID_HOST],
+    ] as const) {
+      const refused = refusalOf(on(ENDPOINT.id, { host }), ENDPOINT);
+      expect({ host, message: refused.message, provider: refused.provider }).toEqual({
+        host,
+        message: sentence,
+        provider: undefined,
+      });
+      expect(refused.message).not.toContain(marker);
+    }
+    for (const fields of [{}, { host: "" }]) {
+      expect(refusalOf(on(ENDPOINT.id, fields), ENDPOINT).message).toBe(UNOPENABLE);
+    }
+    // A tunnel that is off answers none whatever the host holds.
+    expect(decideTunnel(on(ENDPOINT.id, { host: "not a URL" }, { enabled: false }), ENDPOINT)).toBe("none");
+
+    // An engine that states no host endpoint still forwards to the connection's host and port as typed.
+    expect(decide(on(BARE.id, { host: "db.internal", port: 5432 }), BARE)).toMatchObject({
+      open: true,
+      host: "db.internal",
+      port: 5432,
+    });
+
+    const connection = on(ENDPOINT.id, { host: "acme.tcp://plc.example.net:4841/milo" });
+    const before = JSON.stringify(connection);
+    decide(Object.freeze(connection), ENDPOINT);
     expect(JSON.stringify(connection)).toBe(before);
   });
 });
