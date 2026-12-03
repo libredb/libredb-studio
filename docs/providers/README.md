@@ -46,7 +46,7 @@ until its engine moves into its own package, where it is rewritten from the pack
 | MTConnect | `mtconnect` | Industrial (agent) | none: the package's own client over the SDK's text transport | A request line in the agent's own URL grammar | [mtconnect.md](../../packages/provider-mtconnect/docs/mtconnect.md) |
 | Modbus | `modbus` | Industrial (device or gateway) | none: the package's own client over a raw socket through the open's egress service | One JSON read request against a register map the user supplies | [modbus.md](../../packages/provider-modbus/docs/modbus.md) |
 | NETCONF | `netconf` | Network (one device) | `ssh2` (the SSH transport only; Studio opens the socket and hands it over, and the NETCONF framing, requests and session are Studio's own) | One NETCONF read request per execution, no statement terminator | [netconf.md](./netconf.md) |
-| SNMP | `snmp` | Device (managed objects) | none: Studio's own client over UDP, through the shared egress rule | Four read words and a numbered name | [snmp.md](./snmp.md) |
+| SNMP | `snmp` | Device (managed objects) | none: the package's own client over UDP through the open's egress service | Four read words and a numbered name | [snmp.md](../../packages/provider-snmp/docs/snmp.md) |
 | Sparkplug B | `sparkplug` | Industrial (broker) | none: Studio's own bounded MQTT session over `node:net` and `node:tls`, and its own Sparkplug B payload decoder | JSON (read request) | [sparkplug.md](../../packages/provider-sparkplug/docs/sparkplug.md) |
 | LibreDB | `libredb` | Embedded (Key-Value) | `@libredb/libredb` | JSON (command grammar) | [libredb.md](./libredb.md) |
 
