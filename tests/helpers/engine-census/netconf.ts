@@ -95,4 +95,5 @@ export const census = {
   declaredFields: [{ field: "hostKeyFingerprint", class: "identity", control: "text" }],
   readsBeneathRoots: false,
   hostPathFields: [],
+  legacyBuildArguments: { count: 3, contextAt: 2 },
 } satisfies EngineCensus;

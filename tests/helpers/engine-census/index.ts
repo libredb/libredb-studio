@@ -495,6 +495,11 @@ export interface EngineCensus {
    * reads (`hostPathFields`), empty where it grants none (tests/unit/db/compatibility.test.ts).
    */
   readonly hostPathFields: readonly string[];
+  /**
+   * How many arguments the engine's legacy build passes its class's constructor, and the position of the build context
+   * among them, null where the class takes none (tests/unit/lib/provider-host/legacy-adapter-open.test.ts).
+   */
+  readonly legacyBuildArguments: { readonly count: number; readonly contextAt: number | null };
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -567,6 +572,7 @@ const KEYS = {
   declaredFields: true,
   readsBeneathRoots: true,
   hostPathFields: true,
+  legacyBuildArguments: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

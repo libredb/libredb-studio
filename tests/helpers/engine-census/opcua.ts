@@ -120,4 +120,6 @@ export const census = {
   readsBeneathRoots: true,
   // The client certificate and private key name files on Studio's own host, which the provider reads.
   hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"],
+  // OPC UA's build passes its library loader and its PKI root, the host's state directory, after the build context.
+  legacyBuildArguments: { count: 5, contextAt: 2 },
 } satisfies EngineCensus;

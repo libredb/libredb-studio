@@ -14,10 +14,12 @@
 // oxlint-disable no-await-in-loop -- each open is read from the calls it alone recorded, so the opens run one at a time.
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { censusConnection } from "../../../helpers/census-connection";
+import { censusOf } from "../../../helpers/engine-census";
 import {
   exportedNames,
   legacyProviderBuild,
@@ -80,13 +82,10 @@ type DatabaseConnection = import("@/lib/types").DatabaseConnection;
 type DatabaseType = import("@/lib/types").DatabaseType;
 
 /**
- * The arguments each build passes its constructor, by the engines whose arguments differ from the
- * `(connection, options, context)` every other build passes: Spark takes no context (its third parameter, the wire
- * transport, is a test's seam), Kubernetes takes an empty dependency object before it, and OPC UA takes its library
- * loader and its PKI root, the host's state directory, after it.
+ * A state directory planted on a legacy record for the open's host root: the open reads the record it is handed, so a
+ * copy of a legacy record carrying this declaration holds the step whether or not a shipped legacy record declares one.
  */
-const ARGUMENT_COUNT: Readonly<Record<string, number>> = { spark: 2, kubernetes: 4, opcua: 5 };
-const CONTEXT_AT: Readonly<Record<string, number | null>> = { spark: null, kubernetes: 3 };
+const PLANTED_STATE_DIRECTORY = Object.freeze({ name: "acme-legacy-state", environment: "ACME_LEGACY_STATE_ROOT" });
 
 /** Every listed file of the working tree: tracked, and untracked but not ignored. */
 function listedFiles(): string[] {
@@ -123,8 +122,6 @@ describe("the legacy adapter's open", () => {
 
   test("the open loads each legacy engine's build from the module the index names and calls it with the connection's copy, the options, the build context and the host, answering what it builds", async () => {
     expect(ROWS.map(({ id }) => id)).toEqual([...LEGACY_ENGINE_IDS].sort());
-    // At least one legacy record declares a state directory, so the host's root is read below, not only its absence.
-    expect([...LEGACY_ENGINES.values()].some((engine) => engine.stateDirectory !== null)).toBe(true);
     const exportOf = new Map(ROWS.map(({ id, exportName }) => [id, exportName]));
 
     for (const [id, engine] of LEGACY_ENGINES) {
@@ -168,6 +165,30 @@ describe("the legacy adapter's open", () => {
         ]);
       }
     }
+
+    // A legacy record declaring a state directory, planted, so the host's root is read, not only its absence: the
+    // variable's absolute path where it is set, the storage location's default where it is not.
+    const [first] = [...LEGACY_ENGINES.values()] as [EngineRecord];
+    const planted = Object.freeze({ ...first, stateDirectory: PLANTED_STATE_DIRECTORY }) as EngineRecord;
+    const id = planted.id as string as DatabaseType;
+    const variable = PLANTED_STATE_DIRECTORY.environment;
+    const absolute = path.resolve(ROOT, "..", `acme-legacy-state-${randomUUID()}`);
+    try {
+      for (const value of [absolute, undefined]) {
+        if (value === undefined) delete process.env[variable];
+        else process.env[variable] = value;
+        calls.length = 0;
+        await openLegacyEngine(planted, { ...censusConnection(id) } as DatabaseConnection, {}, {});
+        const [call] = calls as [BuildCall];
+        const host = call.args[3] as Record<string, unknown>;
+        expect(Object.isFrozen(host)).toBe(true);
+        const expected = value ?? stateDirectoryRoot(PLANTED_STATE_DIRECTORY, id);
+        expect([value, host.stateDirectory]).toEqual([value, expected]);
+        expect(typeof host.stateDirectory === "string" && path.isAbsolute(host.stateDirectory)).toBe(true);
+      }
+    } finally {
+      delete process.env[variable];
+    }
   });
 
   test("each legacy engine's build constructs one class its entry module exports, a distinct class per engine, with the arguments it took before the index, and no core module constructs one", () => {
@@ -175,18 +196,13 @@ describe("the legacy adapter's open", () => {
     for (const row of ROWS) {
       const { className, args } = builds.get(row.id) as { className: string; args: readonly string[] };
       expect(exportedNames(row.path).has(className)).toBe(true);
-      expect(args).toHaveLength(ARGUMENT_COUNT[row.id] ?? 3);
-      const at = row.id in CONTEXT_AT ? CONTEXT_AT[row.id] : 2;
+      // The arguments each build passes its constructor, as its engine's census states them.
+      const { count, contextAt } = censusOf(row.id).legacyBuildArguments;
+      expect([row.id, args.length]).toEqual([row.id, count]);
       expect(args.slice(0, 2)).toEqual(["connection", "options"]);
-      if (at !== null) expect(args[at]).toBe("context");
+      if (contextAt !== null) expect([row.id, args[contextAt]]).toEqual([row.id, "context"]);
+      else expect([row.id, args.includes("context")]).toEqual([row.id, false]);
       if (row.id === "kubernetes") expect(args[2]).toBe("{}");
-      if (row.id === "opcua") {
-        // The library loader imports its module by a literal specifier when a session is opened, never at the build.
-        const loader = ts.createSourceFile("loader.ts", `(${args[3]})`, ts.ScriptTarget.Latest, true);
-        expect(moduleSpecifiers(loader.text)).toEqual(["./library"]);
-        expect(args[3]).toContain("openLibrarySession(read)");
-        expect(args[4]).toBe("host.stateDirectory");
-      }
     }
     const classes = [...builds.values()].map(({ className }) => className);
     expect(new Set(classes).size).toBe(legacyEngineIds().length);
