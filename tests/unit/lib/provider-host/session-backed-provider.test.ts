@@ -179,6 +179,8 @@ const BARE = "acmesbbare";
 const OPAQUE = "acmesbopaque";
 /** The full package with its key scan stating that its walk also answers one level at a time. */
 const LEVELS = "acmesblevels";
+/** The full package with its key scan walking one numbered database by a glob pattern, counting the database. */
+const NUMBERED = "acmesbnumbered";
 /** A package whose engine takes an SSH tunnel, granted by its register row. */
 const TUNNEL = "acmesbtunnel";
 /** A package offering its Test Connection check, with a declared caution, its words granted. */
@@ -272,6 +274,18 @@ beforeAll(async () => {
         edit: (engine: Record<string, Record<string, unknown>>) => {
           offeringEverything.edit(engine);
           engine.objects = { ...structuredClone(MODEL), keyScan: { ...MODEL.keyScan, levels: true } } as never;
+        },
+      },
+      {
+        name: "@acme/provider-sb-numbered",
+        engine: NUMBERED,
+        ...offeringEverything,
+        edit: (engine: Record<string, Record<string, unknown>>) => {
+          offeringEverything.edit(engine);
+          engine.objects = {
+            ...structuredClone(MODEL),
+            keyScan: { ...MODEL.keyScan, pattern: "glob", totalScope: "database", database: "numbered" },
+          } as never;
         },
       },
       PAGED_PACKAGE,
@@ -1349,6 +1363,46 @@ describe("the published library's session-backed provider", () => {
     );
     expect(numbered).toBeInstanceOf(FacetNotOfferedError);
     expect(notSent(numbered)).toBe(true);
+    expect(names(plain)).toEqual(["open"]);
+    await walker.disconnect();
+  });
+
+  test("scanKeysPage hands a numbered database to a package whose shape states one, and refuses it for one that states none", async () => {
+    const page = { keys: ["a1"], cursor: "0", types: {}, total: 9, clustered: false };
+    const seen = hooksFor(NUMBERED, { keyScan: () => Promise.resolve(page) });
+    const provider = await createDatabaseProvider(connectionOf(NUMBERED));
+    await provider.connect();
+    // The number reaches the package on the request, and the page's total and clustered flag come back with it.
+    expect(await provider.scanKeysPage?.({ cursor: "0", pattern: "a*", count: 10, database: 3 })).toEqual(page);
+    expect(requestOf(seen, "keyScan")).toEqual({ cursor: "0", pattern: "a*", count: 10, database: 3 });
+    // A request that names none sends no database member.
+    await provider.scanKeysPage?.({ cursor: "0", count: 10 });
+    const requests = seen.calls.filter(({ name }) => name === "keyScan").map(({ args }) => args[1]);
+    expect(requests[1]).toEqual({ cursor: "0", count: 10 });
+    expect(Object.hasOwn(requests[1] as object, "database")).toBe(false);
+    // A number that is no database is the caller's mistake, refused in the route's words before the call.
+    const negative = await rejection(
+      () => provider.scanKeysPage?.({ cursor: "0", count: 10, database: -1 }) ?? Promise.resolve(),
+    );
+    expect(negative).toBeInstanceOf(QueryError);
+    expect((negative as Error).message).toBe('"database" must be a non-negative integer');
+    expect(notSent(negative)).toBe(true);
+    expect(requests).toHaveLength(2);
+    expect(names(seen).filter((name) => name === "keyScan")).toHaveLength(2);
+    await provider.disconnect();
+
+    // A package whose shape states none is refused any number, not-sent, and never called.
+    const plain = hooksFor(FULL);
+    const walker = await createDatabaseProvider(connectionOf(FULL));
+    await walker.connect();
+    const refused = await rejection(
+      () => walker.scanKeysPage?.({ cursor: "0", count: 1, database: 0 }) ?? Promise.resolve(),
+    );
+    expect(refused).toBeInstanceOf(FacetNotOfferedError);
+    expect((refused as Error).message).toBe(
+      "This connection's provider package walks one key space, so Studio sends no numbered database.",
+    );
+    expect(notSent(refused)).toBe(true);
     expect(names(plain)).toEqual(["open"]);
     await walker.disconnect();
   });

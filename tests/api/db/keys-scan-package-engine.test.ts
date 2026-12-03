@@ -10,7 +10,10 @@
  * handed back the cursor it answered byte for byte, and a cursor outside the SDK's opaque spelling is refused in the
  * route's words before the call and by the answer check after it. A package whose walk states levels is handed the level
  * it was asked for and its level page reaches the client with its folders, held to its level by the answer check; a
- * package that states none is refused the level in the route's words before the call.
+ * package that states none is refused the level in the route's words before the call. A package whose walk names a
+ * numbered database is handed the number a request names, on the stored connection's own session, and its page's
+ * total and clustered flag reach the client; a package whose walk names none is refused one before any call, whatever
+ * its container levels.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets, and every planted value is
@@ -105,15 +108,33 @@ const WALK_MODEL: ObjectModel = {
   keyScan: SHAPE,
 };
 
+/** One container level, whose containers a numbered walk names by number. */
+const ONE_LEVEL = [{ id: "catalog", label: "Store", labelPlural: "Stores" }] as const;
+
+/** A walk of one numbered database by a glob pattern, its total the database's count, its count a hint. */
+const NUMBERED_SHAPE = Object.freeze({
+  defaultCount: 20,
+  maxCount: 50,
+  separator: ":",
+  cursor: "decimal",
+  pattern: "glob",
+  totalScope: "database",
+  database: "numbered",
+  count: "hint",
+} as const);
+
 /**
  * A package offering the key scan, granted no words; one granted its words; one offering only the tree; one whose walk
- * states an opaque cursor; one whose opaque walk also answers one level at a time.
+ * states an opaque cursor; one whose opaque walk also answers one level at a time; one whose walk names a numbered
+ * database; one whose model states a container level and whose walk names no database.
  */
 const WALK = "acmewalkroute";
 const WORDS = "acmewalkwords";
 const TREE = "acmewalktree";
 const OPAQUE = "acmewalkopaque";
 const LEVELS = "acmewalklevels";
+const NUMBERED = "acmewalknumbered";
+const UNNUMBERED = "acmewalkunnumbered";
 const walking = {
   offered: ["objects.keyScan"],
   edit: (engine: Record<string, unknown>) => (engine.objects = structuredClone(WALK_MODEL) as never),
@@ -142,6 +163,28 @@ beforeAll(async () => {
           (engine.objects = {
             ...structuredClone(WALK_MODEL),
             keyScan: { ...SHAPE, cursor: "opaque", levels: true },
+          } as never),
+      },
+      {
+        name: "acme-walk-numbered",
+        engine: NUMBERED,
+        offered: ["objects.keyScan"],
+        edit: (engine: Record<string, unknown>) =>
+          (engine.objects = {
+            ...structuredClone(WALK_MODEL),
+            containerLevels: structuredClone(ONE_LEVEL),
+            keyScan: NUMBERED_SHAPE,
+          } as never),
+      },
+      {
+        name: "acme-walk-unnumbered",
+        engine: UNNUMBERED,
+        offered: ["objects.keyScan"],
+        edit: (engine: Record<string, unknown>) =>
+          (engine.objects = {
+            ...structuredClone(WALK_MODEL),
+            containerLevels: structuredClone(ONE_LEVEL),
+            keyScan: { ...NUMBERED_SHAPE, database: undefined },
           } as never),
       },
       {
@@ -637,6 +680,73 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
       },
     });
     expect(asked(plain)).toEqual([]);
+  });
+
+  test("a package whose walk names a numbered database is handed the database a request names, and its total and clustered flag reach the client", async () => {
+    const connection = connectionOf(NUMBERED);
+    const key = randomUUID();
+    const page = { keys: [`app:${key}`, "app:b", "app:c"], cursor: "17", types: {}, total: 42, clustered: true };
+    const seen = hooksFor(NUMBERED, { keyScan: () => Promise.resolve(page) });
+
+    // A glob pattern is trimmed, the number reaches the package as the request named it, and a page past the count
+    // under the shape's count hint reaches the client whole, its total and its clustered flag with it.
+    expect(await post({ connection, pattern: " app:* ", count: 2, database: 3 })).toEqual({ status: 200, body: page });
+    expect(await post({ connection, database: 0 })).toEqual({ status: 200, body: page });
+    expect(asked(seen)).toEqual([
+      { cursor: "0", pattern: "app:*", count: 2, database: 3 },
+      { cursor: "0", count: NUMBERED_SHAPE.defaultCount, database: 0 },
+    ]);
+    // A number that is no database is refused in the route's words before any call.
+    expect(await post({ connection, database: -1 })).toEqual({
+      status: 400,
+      body: { error: '"database" must be a non-negative integer' },
+    });
+    expect(asked(seen)).toHaveLength(2);
+  });
+
+  test("a request that names no database sends the package no database member", async () => {
+    const connection = connectionOf(NUMBERED);
+    const seen = hooksFor(NUMBERED, {
+      keyScan: () => Promise.resolve({ keys: [], cursor: "0", types: {}, total: 0 }),
+    });
+
+    expect(await post({ connection, pattern: "app:*" })).toEqual({
+      status: 200,
+      body: { keys: [], cursor: "0", types: {}, total: 0 },
+    });
+    const [request] = asked(seen);
+    expect(request).toEqual({ cursor: "0", pattern: "app:*", count: NUMBERED_SHAPE.defaultCount });
+    expect(Object.hasOwn(request as object, "database")).toBe(false);
+  });
+
+  test("a package whose walk names no database is still refused one before any call", async () => {
+    // Its model states a container level, so only the walk's own shape says no number is taken.
+    const connection = connectionOf(UNNUMBERED);
+    const seen = hooksFor(UNNUMBERED);
+    expect(await post({ connection, database: 1 })).toEqual({
+      status: 400,
+      body: {
+        error: `${UNNUMBERED} walks one key space and declares no database level: "database" names the numbered database to walk, and this engine has none to name`,
+      },
+    });
+    expect(asked(seen)).toEqual([]);
+  });
+
+  test("the walk runs on the stored connection's own session, whatever database the request names", async () => {
+    const stored = String(Math.floor(Math.random() * 100) + 5);
+    const connection = { ...connectionOf(NUMBERED), database: stored };
+    const seen = hooksFor(NUMBERED, {
+      keyScan: () => Promise.resolve({ keys: [], cursor: "0", types: {}, total: 7 }),
+    });
+
+    expect((await post({ connection, database: 3 })).status).toBe(200);
+    expect((await post({ connection, database: 4 })).status).toBe(200);
+    expect((await post({ connection })).status).toBe(200);
+    // One session, opened once with the connection's own database; each number travels on its request alone.
+    const opens = seen.calls.filter(({ name }) => name === "open").map(({ args }) => args[0] as OpenContext);
+    expect(opens).toHaveLength(1);
+    expect(opens[0]?.connection.database).toBe(stored);
+    expect(asked(seen).map((request) => request.database)).toEqual([3, 4, undefined]);
   });
 
   test("a walk without level on a package stating levels sends no level key", async () => {

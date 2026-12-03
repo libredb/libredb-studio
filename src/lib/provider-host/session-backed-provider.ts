@@ -70,15 +70,17 @@
  * `DatabaseConfigError` "Provider is not connected. Call connect() first.", not-sent; `queryReadOnly` on a provider
  * not built as a read-only statement session answers the legacy providers' `QueryError` sentence, not-sent;
  * `getLabels` of an engine that declares no labels answers `PackageEngineUnsupportedError`; `scanKeysPage` with a
- * numbered database answers `FacetNotOfferedError`, not-sent, since a package's key scan takes none;
+ * numbered database answers `FacetNotOfferedError`, not-sent, where the engine's key scan shape states no
+ * `database: "numbered"`, and hands the number to the package on its request where it states one;
  * `cancelQuery` on a held session whose open withdrew `console.cancel` answers `FacetNotOfferedError` naming the cancel,
  * not-sent, as `POST /api/db/cancel` refuses it;
  * `runMaintenance` of an operation the record's maintenance does not list answers `FacetNotOfferedError` naming it,
  * not-sent, before any maintenance session is asked for, as `POST /api/db/maintenance` refuses it
  * (`assertMaintenanceOffered`); a `scanKeysPage` cursor outside the spelling the engine's key scan shape states, a
- * count outside the batch sizes it declares, or a level other than `true` or asked of a shape that states no levels,
- * answers a `QueryError` in the key scan route's words (`keyScanCursorRefusal`, `keyScanCountRefusal` and
- * `keyScanLevelRefusal` in src/lib/api/key-scan.ts), and a
+ * count outside the batch sizes it declares, a level other than `true` or asked of a shape that states no levels, or a
+ * database that is no non-negative integer, answers a `QueryError` in the key scan route's words
+ * (`keyScanCursorRefusal`, `keyScanCountRefusal`, `keyScanLevelRefusal` and `keyScanDatabaseRefusal` in
+ * src/lib/api/key-scan.ts), and a
  * `describeObjects` limit that is no positive whole
  * number one in the same words, each not-sent, before the facade, so the caller's value is never Studio's defect. A
  * level asked of a shape that states levels is handed to the package.
@@ -148,7 +150,13 @@ import { callStudioVersion } from "@/lib/app-version";
 import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
 import { type ObjectTree, objectTree } from "@/lib/api/object-tree";
 import { objectSource } from "@/lib/api/object-source";
-import { keyScanCountRefusal, keyScanCursorRefusal, keyScanLevelRefusal, keyScanPage } from "@/lib/api/key-scan";
+import {
+  keyScanCountRefusal,
+  keyScanCursorRefusal,
+  keyScanDatabaseRefusal,
+  keyScanLevelRefusal,
+  keyScanPage,
+} from "@/lib/api/key-scan";
 import { isPackageFailure, type PackageCall, packageAnswers, packageFailureAnswer } from "@/lib/api/package-errors";
 import { type ProviderMaintenance, providerMaintenance } from "@/lib/api/provider-maintenance";
 import { type ProviderMonitoring, providerMonitoring } from "@/lib/api/provider-monitoring";
@@ -268,7 +276,7 @@ const CANCEL_WITHDRAWN =
 const NO_LABELS =
   "This connection's provider package declares no presentation labels for its engine, so the provider answers none.";
 
-/** Studio's sentence for a key scan naming a numbered database, which a package's key scan takes none of. */
+/** Studio's sentence for a key scan naming a numbered database to an engine whose key scan shape states none. */
 const KEY_SCAN_DATABASE_NOT_TAKEN =
   "This connection's provider package walks one key space, so Studio sends no numbered database.";
 
@@ -778,9 +786,6 @@ function providerOver(
     }),
     ...(calls.objects.keyScan === "offered" && {
       scanKeysPage: async (options: KeyScanOptions): Promise<KeyScanPage> => {
-        if (options.database !== undefined) {
-          throw notSent(new FacetNotOfferedError(KEY_SCAN_DATABASE_NOT_TAKEN, undefined, "objects", "keyScan"));
-        }
         // Admission requires a key scan shape of every engine whose package offers the key scan (clause C-117).
         const shape = declaredSessionModel(engine)?.keyScan ?? null;
         if (shape === null) {
@@ -788,6 +793,11 @@ function providerOver(
             `The engine ${quoteTypeId(engine.id)} offers the key scan and its declaration states no key scan shape, which admission refuses: a host defect.`,
           );
         }
+        if (options.database !== undefined && shape.database !== "numbered") {
+          throw notSent(new FacetNotOfferedError(KEY_SCAN_DATABASE_NOT_TAKEN, undefined, "objects", "keyScan"));
+        }
+        const databaseRefusal = keyScanDatabaseRefusal(options.database);
+        if (databaseRefusal !== undefined) throw notSent(new QueryError(databaseRefusal));
         const cursorRefusal = keyScanCursorRefusal(shape, options.cursor);
         if (cursorRefusal !== undefined) throw notSent(new QueryError(cursorRefusal));
         const countRefusal = keyScanCountRefusal(options.count, shape.maxCount);
@@ -799,6 +809,7 @@ function providerOver(
           ...(options.pattern === undefined ? {} : { pattern: options.pattern }),
           count: options.count,
           ...(options.level === true ? { level: true } : {}),
+          ...(options.database === undefined ? {} : { database: options.database }),
         };
         return await objectRead(
           "scanKeysPage",
