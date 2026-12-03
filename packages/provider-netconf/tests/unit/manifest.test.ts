@@ -52,9 +52,11 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
     // and its presentation, the editor write path's proof, which names the package's own request builder, and its
-    // statement language, which the legacy language leg stated in code. The connection, the host key pin it declares
+    // statement language, which the legacy language leg stated in code, and the tree click's request, which the legacy
+    // generator wrote in code. The connection, the host key pin it declares
     // for itself and the SSH tunnel's offer included, is the declaration's own.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/editor/dialect/requestFunctions (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
@@ -154,8 +156,12 @@ describe("the manifest", () => {
   test("the entry's record carries the function table its manifest names", () => {
     const { names, unread } = readFunctionSlots(engine);
     expect(unread).toEqual([]);
-    expect(names).toEqual([{ slot: "/statementLanguageData/agent/request/reader", name: "netconfAgentRequest" }]);
-    expect(Object.keys(record.functions?.netconf ?? {}).sort()).toEqual(["netconfAgentRequest"]);
+    expect(names).toEqual([
+      { slot: "/statementLanguageData/agent/request/reader", name: "netconfAgentRequest" },
+      { slot: "/editor/dialect/requestFunctions/table", name: "netconfTreeRequest" },
+      { slot: "/editor/dialect/requestFunctions/select", name: "netconfTreeRequest" },
+    ]);
+    expect(Object.keys(record.functions?.netconf ?? {}).sort()).toEqual(["netconfAgentRequest", "netconfTreeRequest"]);
     expect(record.functions?.netconf?.netconfAgentRequest).toBe(readNetconfAgentRequest);
   });
 
