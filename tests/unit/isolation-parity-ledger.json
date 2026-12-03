@@ -3547,6 +3547,240 @@
       "legacy": "A dial to an address that never answers (10.0.0.1 and 100.64.0.1 from this host) waited on the operating system's connect: Test Connection and the console had not answered after 60 seconds, the probe's own limit (the dial in src/lib/db/providers/network/netconf/open.ts@d9ef07c93).",
       "now": "It is answered 504 TIMEOUT_ERROR, retryable, kind timeout, not-sent after 15 seconds: Query timed out. Please try a simpler query or increase timeout. (measured on Test Connection and the console).",
       "why": "The dial's wait is the hello's cap or the time the call has left, whichever is shorter (src/dial.ts, src/time.ts), as netconf/callDeadline records for the hello and each request; its consumers are the connection dialog's Test Connection and the console, which answered nothing before."
+    },
+    {
+      "id": "opcua/socketEgress",
+      "engine": "opcua",
+      "surface": "socketEgress",
+      "openedBy": "#2920",
+      "legacy": "The library opened its sockets itself, resolving each host through the runtime's own lookup, so no socket passed Studio's egress rule (src/lib/db/providers/industrial/opcua/library.ts@afbd39ad6).",
+      "now": "Every socket the library opens, the GetEndpoints dial and the session's dial alike, resolves its host through the open's egress service: a link-local or metadata endpoint is refused whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says, and a loopback or private one while it is on: Test Connection, the console, the Keys panel, Source, the overview, agent reads and run_opcua_read.",
+      "why": "A package dials only through the egress service its call is handed, and the package's transport opens the library's socket through it (src/transport.ts, src/egress.ts)."
+    },
+    {
+      "id": "opcua/tunnelUnderPrivateBlock",
+      "engine": "opcua",
+      "surface": "tunnelUnderPrivateBlock",
+      "openedBy": "#2920",
+      "legacy": "Through an SSH tunnel the legacy dial reached the tunnel's local forward with no egress check (src/lib/db/providers/industrial/opcua/connection.ts@afbd39ad6).",
+      "now": "With DB_HTTP_BLOCK_PRIVATE_HOSTS on, a connection through an SSH tunnel is refused at its local forward, as every engine that reads the egress decision is: every open through a tunnel while the flag is on.",
+      "why": "The egress service checks the address the socket dials, which under a tunnel is the local forward on loopback (src/egress.ts)."
+    },
+    {
+      "id": "opcua/readRootLoadSentences",
+      "engine": "opcua",
+      "surface": "readRootLoadSentences",
+      "openedBy": "#2920",
+      "legacy": "An empty or malformed read root list on a seed was refused in the legacy provider's own sentences (src/lib/db/providers/industrial/opcua/agent-roots.ts@afbd39ad6).",
+      "now": "The two load sentences on read roots are core's form rule's, such as read roots are a list of 1 to 64 texts, each of 1 to 1024 characters and not only white space: the seed loader and MCP's availability.",
+      "why": "Core checks the form of read roots for every engine, and the package's seed check reads only what a root names (readRootsShapeRefusal in src/lib/db/read-roots.ts, src/functions.ts)."
+    },
+    {
+      "id": "opcua/mcpRootsRefusal",
+      "engine": "opcua",
+      "surface": "mcpRootsRefusal",
+      "openedBy": "#2920",
+      "legacy": "A seed with mcp: true on OPC UA and no agentReadRoots failed the seed file at load (refuseMcpWithoutReadRoots in src/lib/seed/types.ts@afbd39ad6).",
+      "now": "The file loads with the connection, its mcp kept as written, and MCP refuses it when it lists or opens it, because its seed declares no read roots: the seed loader, the managed connections list and MCP's list_connections.",
+      "why": "A provider package engine's MCP opt-in is decided by MCP from the same grants when it lists or opens the connection (packageSeedSchema in src/lib/seed/types.ts, assertReadRootsWhereRequired in src/lib/mcp/context.ts)."
+    },
+    {
+      "id": "opcua/stateDirectoryRefusals",
+      "engine": "opcua",
+      "surface": "stateDirectoryRefusals",
+      "openedBy": "#2920",
+      "legacy": "The provider resolved its PKI root from LIBREDB_OPCUA_PKI_ROOT and Studio's data directory itself, refusing a relative value in its own sentence (src/lib/db/providers/industrial/opcua/pki.ts@afbd39ad6).",
+      "now": "A relative LIBREDB_OPCUA_PKI_ROOT is refused in core's state directory sentence, and an open handed no state directory is refused by the package naming that the host hands it: Test Connection and every open.",
+      "why": "Core resolves a package's state directory from its manifest's runtime.stateDirectory and hands it to the open (src/pki.ts)."
+    },
+    {
+      "id": "opcua/hostTypedOptions",
+      "engine": "opcua",
+      "surface": "hostTypedOptions",
+      "openedBy": "#2920",
+      "legacy": "The provider read its fields from Studio's typed connection record (src/lib/db/providers/industrial/opcua/connection.ts@afbd39ad6).",
+      "now": "A connection field of the wrong type is refused by the host in Studio's own sentence before the package is called: API callers, and stored or seeded records with a mistyped field.",
+      "why": "The host types a package's declared fields before its open (src/connection-options.ts)."
+    },
+    {
+      "id": "opcua/agentReadTimeBudget",
+      "engine": "opcua",
+      "surface": "agentReadTimeBudget",
+      "openedBy": "#2920",
+      "legacy": "An agent read's time budget was the server's fixed figure, and a caller's stop was not read (src/lib/db/providers/industrial/opcua/agent-read.ts@afbd39ad6).",
+      "now": "An agent read's time is the call's deadline in whole seconds, floored; under a second sends nothing, and a caller's stop answers cancelled: agent mode and run_opcua_read.",
+      "why": "The host hands every call its deadline and its signal, and the package reads both (src/time.ts, src/agent-read.ts)."
+    },
+    {
+      "id": "opcua/agentRefusalCode",
+      "engine": "opcua",
+      "surface": "agentRefusalCode",
+      "openedBy": "#2920",
+      "legacy": "The agent's admission answered every refusal under the reader's code with the reader's sentence, which could quote the request (src/lib/db/operations/opcuaread-admission.ts@afbd39ad6).",
+      "now": "Each refusal answers the code of the rule that refused it with the sentence the manifest declares, quoting nothing of the request, and blank text answers empty: agent mode, run_opcua_read and the repair ledger.",
+      "why": "A statement language stated as data declares one fixed sentence per refusal code (statementLanguageData.agent.request.readerRefusals)."
+    },
+    {
+      "id": "opcua/mcpReadPast",
+      "engine": "opcua",
+      "surface": "mcpReadPast",
+      "openedBy": "#2920",
+      "legacy": "run_opcua_read's read-past hint chose its clause by what cut the result (src/lib/agent/languages/opcuaread/mcp.ts@afbd39ad6).",
+      "now": "readPast is one sentence naming both ways to read on, fewer nodes, a narrower window or a browse further down: run_opcua_read.",
+      "why": "The MCP facet stated as data holds one readPast sentence (statementLanguageData.agent.mcp.text.readPast)."
+    },
+    {
+      "id": "opcua/readRootsRequiredKind",
+      "engine": "opcua",
+      "surface": "readRootsRequiredKind",
+      "openedBy": "#2920",
+      "legacy": "The legacy provider's refusal of a statement session without read roots carried the reason code of its own refusal (src/lib/db/providers/industrial/opcua/agent-roots.ts@afbd39ad6).",
+      "now": "The package's own refusal of a statement session without roots carries kind execution-profile and no reason code; core refuses such a session first: an embedder calling the package's open directly.",
+      "why": "A package's refusals are its kinds, and core's read roots check runs before the package's open (src/agent-roots.ts)."
+    },
+    {
+      "id": "opcua/operationsConsoleRefusal",
+      "engine": "opcua",
+      "surface": "operationsConsoleRefusal",
+      "openedBy": "#2920",
+      "legacy": "The operations profile's console execute raised a query error from the session (src/lib/db/providers/industrial/opcua/index.ts@afbd39ad6).",
+      "now": "It is refused before anything is sent, in the same sentence: an agent operations run.",
+      "why": "An agent-mode session answers each withheld surface with its reason before any request (src/agent-surface.ts)."
+    },
+    {
+      "id": "opcua/codeGeneration",
+      "engine": "opcua",
+      "surface": "codeGeneration",
+      "openedBy": "#2920",
+      "legacy": "Generate Request and a tree click wrote a comment saying a node's value is read from the node itself (src/lib/db/providers/industrial/opcua/generators.ts@afbd39ad6).",
+      "now": "Both answer DIALECT_GENERATORS_REFUSED_SENTENCE, as every package dialect that states no request functions does: the Generate Request route and its callers.",
+      "why": "The package states no request functions for its dialect, so Studio writes no request for it."
+    },
+    {
+      "id": "opcua/editorDeadline",
+      "engine": "opcua",
+      "surface": "editorDeadline",
+      "openedBy": "#2920",
+      "legacy": "The editor's console, Source, Keys panel and overview read no call deadline (src/lib/db/providers/industrial/opcua/index.ts@afbd39ad6).",
+      "now": "Each takes the call's deadline: under a second left is refused before anything is sent, the deadline is answered as timeout naming whole seconds, and a caller's stop answers cancelled; the overview passes those instead of its unknown card: the editor, the Keys panel and the overview panel.",
+      "why": "The host hands every call its deadline and signal (src/time.ts, editorRead in src/provider.ts)."
+    },
+    {
+      "id": "opcua/levelCursor",
+      "engine": "opcua",
+      "surface": "levelCursor",
+      "openedBy": "#2920",
+      "legacy": "The Keys panel's level cursor was after: followed by the entry (src/lib/db/providers/industrial/opcua/key-scan.ts@afbd39ad6).",
+      "now": "The level cursor is after: followed by the unpadded base64url of the entry's UTF-8 bytes: the Keys panel, which reads it as opaque, and /api/db/keys/scan callers.",
+      "why": "A cursor carries any entry text in one canonical spelling, and the package refuses every other (levelCursorAfter in src/key-scan.ts)."
+    },
+    {
+      "id": "opcua/keyScanDatabase",
+      "engine": "opcua",
+      "surface": "keyScanDatabase",
+      "openedBy": "#2920",
+      "legacy": "A key scan request naming a database was answered as one naming none (src/lib/db/providers/industrial/opcua/key-scan.ts@afbd39ad6).",
+      "now": "A key scan request naming a database is refused by the host: /api/db/keys/scan callers.",
+      "why": "The package's key scan states no container levels, so the host refuses a database it would not read."
+    },
+    {
+      "id": "opcua/endpointAddress",
+      "engine": "opcua",
+      "surface": "endpointAddress",
+      "openedBy": "#2920",
+      "legacy": "The library's URL reader dropped a typed port 80 as the http default and kept an IPv6 literal's brackets, which no resolver answers (src/lib/db/providers/industrial/opcua/library.ts@afbd39ad6).",
+      "now": "A typed port 80 dials 80, and an IPv6 literal endpoint dials its address: Test Connection and every open.",
+      "why": "The package's transport dials the host and port its endpoint reader read, the SDK's readHostEndpoint over the manifest's connection.hostEndpoint schemes (endpointSocketTarget in src/transport.ts, readEndpointUrl in src/security.ts)."
+    },
+    {
+      "id": "opcua/endpointHostAscii",
+      "engine": "opcua",
+      "surface": "endpointHostAscii",
+      "openedBy": "#2920",
+      "legacy": "A host name outside ASCII, written or percent-escaped, was dialled in its punycode form, as the library's own endpoint reader read it (src/lib/db/providers/industrial/opcua/library.ts@afbd39ad6, src/lib/db/providers/industrial/opcua/security.ts@afbd39ad6).",
+      "now": "Core's open check refuses such a host, written or escaped, with the SDK's endpoint URL or host sentence before the package's open; typed in its ASCII form it dials: Test Connection and every open.",
+      "why": "The manifest states the host is an endpoint URL, so core, the tunnel and the package read it with the SDK's one reader, whose host rule admits printable ASCII host names alone."
+    },
+    {
+      "id": "opcua/endpointNotAUrl",
+      "engine": "opcua",
+      "surface": "endpointNotAUrl",
+      "openedBy": "#2920",
+      "legacy": "Another scheme, a credential in the URL and a text no URL reader read were each refused with a sentence of their own, surrounding white space was trimmed, and a query or a fragment was dropped silently (src/lib/db/providers/industrial/opcua/security.ts@afbd39ad6, src/lib/db/providers/industrial/opcua/connection.ts@afbd39ad6).",
+      "now": "Each of these texts, surrounding white space included, is refused by core's open check with the SDK's one sentence naming the expected form and quoting nothing of the text: Test Connection and every open.",
+      "why": "One reader with core (readHostEndpoint in @libredb/provider-sdk/net), which refuses a text it would have to change to read."
+    },
+    {
+      "id": "opcua/endpointRefusalsInCore",
+      "engine": "opcua",
+      "surface": "endpointRefusalsInCore",
+      "openedBy": "#2920",
+      "legacy": "A URL with no host or a port outside 1 to 65,535 was refused inside the provider with its own sentences, and a numeric-label host such as 127.1 was admitted (src/lib/db/providers/industrial/opcua/security.ts@afbd39ad6).",
+      "now": "Core's open check answers the SDK's host and port sentences, 127.1 refused, before the package's open: Test Connection and every open.",
+      "why": "The SDK's host rule refuses a name a URL parser reads as an IPv4 address, as it does for every engine's host."
+    },
+    {
+      "id": "opcua/tunnelForward",
+      "engine": "opcua",
+      "surface": "tunnelForward",
+      "openedBy": "#2920",
+      "legacy": "A tunnelled connection with no port, as the dialog saves it, was refused as naming no Host and Port; with a port, the forward went to the host's whole URL text, and the provider rebuilt the URL from the far end, dot segments resolved (src/lib/db/tunnel-decision.ts@afbd39ad6, src/lib/db/providers/industrial/opcua/connection.ts@afbd39ad6).",
+      "now": "The forward goes to the URL's own host and port, the dialog's connection opens, and the package dials the URL Studio's host hands at the forward's local end, its path kept as typed: every tunnelled open.",
+      "why": "Core reads the endpoint URL the manifest states for the tunnel's far end and local rewrite (hostAtLocalEnd in src/lib/db/host-endpoint.ts), so the package reads no far end."
+    },
+    {
+      "id": "opcua/openPolicyWording",
+      "engine": "opcua",
+      "surface": "openPolicyWording",
+      "openedBy": "#2920",
+      "legacy": "An open's refusal quoted the policies the server offered as it listed them, and an agent-mode open's failure answered the editor's sentence (src/lib/db/providers/industrial/opcua/session.ts@afbd39ad6).",
+      "now": "An offers-no-endpoint refusal names only policies of the package's table and counts the rest, and an agent-mode open's failure answers the agent read's session sentence, kind query: the editor's open, the MCP metadata session and agent-mode opens.",
+      "why": "No refusal quotes server text the package did not review (src/session.ts)."
+    },
+    {
+      "id": "opcua/policyPreference",
+      "engine": "opcua",
+      "surface": "policyPreference",
+      "openedBy": "#2920",
+      "legacy": "With no policy named, a secured mode dialled the first policy the server listed for it (src/lib/db/providers/industrial/opcua/session.ts@afbd39ad6).",
+      "now": "With no policy named, a secured mode dials Aes256_Sha256_RsaPss, then Basic256Sha256, then Aes128_Sha256_RsaOaep; a deprecated policy only when named, and a mode offering nothing else is refused by name: every secured open.",
+      "why": "The package's own order, strongest first (OPCUA_SECURED_POLICY_PREFERENCE in src/constants.ts)."
+    },
+    {
+      "id": "opcua/credentialChannel",
+      "engine": "opcua",
+      "surface": "credentialChannel",
+      "openedBy": "#2920",
+      "legacy": "The credential rule was decided on the first dial's endpoints, over the first UserName token (src/lib/db/providers/industrial/opcua/security.ts@afbd39ad6).",
+      "now": "A username session on None or Sign reads its own channel's endpoints before ActivateSession, the rule reads every UserName token, and the session is refused, with no password sent, where the password would cross in the clear or the answer differs: the editor's open and agent reads with a username.",
+      "why": "The password is sent on the session's channel, so the rule is decided on that channel's answer (src/session.ts, src/security.ts)."
+    },
+    {
+      "id": "opcua/identityFiles",
+      "engine": "opcua",
+      "surface": "identityFiles",
+      "openedBy": "#2920",
+      "legacy": "A supplied certificate or key path was handed to the library as it was, which wrote a certificate of its own where none was, and an identity the library refused was answered as an endpoint fault (src/lib/db/providers/industrial/opcua/library.ts@afbd39ad6).",
+      "now": "A supplied certificate or key that is not a readable non-empty regular file is refused by field before any dial, naming no path, and an identity the library refuses is an identity fault naming no path: the seed-file operator.",
+      "why": "The package checks each admitted identity file before the client is built (requireIdentityFiles in src/library.ts)."
+    },
+    {
+      "id": "opcua/forcedDiscoveryRefusal",
+      "engine": "opcua",
+      "surface": "forcedDiscoveryRefusal",
+      "openedBy": "#2920",
+      "legacy": "While the library's NODEOPCUA_CLIENT_FORCE_ENDPOINT_DISCOVERY was set, the library fetched each server's certificate through a client of its own (src/lib/db/providers/industrial/opcua/library.ts@afbd39ad6).",
+      "now": "While it is set, every open is refused by name before anything is dialled: an operator who sets it.",
+      "why": "That client's socket bypasses the call's egress service, so the package opens nothing while the library would open it (src/connection-options.ts)."
+    },
+    {
+      "id": "opcua/grantReasonDocPath",
+      "engine": "opcua",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#2920",
+      "legacy": "Two reasons of OPC UA's register row named the legacy client module and the frozen provider document (packages/grant-register/src/register.json@afbd39ad6).",
+      "now": "writeReach names the package's src/client.ts and statementRead its document's Agent mode and MCP section: the grant register reader and the provider docs.",
+      "why": "The grants move into the package's manifest, whose reasons name the package's own files."
     }
   ]
 }
