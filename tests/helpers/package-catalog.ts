@@ -605,6 +605,31 @@ export function withDeclaredFields(declared: readonly PlantedDeclaredField[]): (
 }
 
 /**
+ * An engine edit that declares `fields` for the engine alone with no dialog (`dialog: null`), each identity, framed in
+ * the provider cache key and in no other role, and states them as its seed-only fields: fields only the operator's
+ * seed file sets, which no connection dialog draws and the engine's `fields` does not list.
+ */
+export function withOperatorOnlyFields(fields: readonly string[]): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.connection.declaredFields = fields.map((name) => ({
+      name,
+      class: "identity",
+      cacheKey: true,
+      resolvable: false,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog: null,
+    }));
+    engine.connection.seedOnly = {
+      fields: [...fields],
+      scope: "each",
+      refusal: "{field} is set only by the operator's seed file.",
+      projectionRefusal: null,
+    };
+  };
+}
+
+/**
  * An engine edit that states the engine opens a local file (docs/providers/CONTRACT.md, clause M-53): its one field is
  * `database`, it accepts a connection string, and it offers no SSH tunnel, since a file has no address to forward to.
  */
@@ -679,30 +704,35 @@ export function withFieldRules(engine: EditableEngine): void {
 }
 
 /**
- * The host path fields the SDK's manifest schema states (`$defs.hostPathField`), in its order: the one place the tests
- * of a package engine's host files name them.
+ * The host path fields a planted engine declares for itself with no dialog, in its order: the one place the tests of a
+ * package engine's host files name them, names of the planted engine's own.
  */
-export const PLANTED_HOST_PATH_FIELDS = Object.freeze(["clientCertificatePath", "clientPrivateKeyPath"] as const);
-
-/** One host path field of `PLANTED_HOST_PATH_FIELDS`. */
-export type PlantedHostPathField = (typeof PLANTED_HOST_PATH_FIELDS)[number];
+export const PLANTED_HOST_PATH_FIELDS = Object.freeze(["acmeCertificatePath", "acmeKeyPath"] as const);
 
 /**
- * An engine edit that states `fields` as the engine's seed-only fields and as its host path fields
- * (`connection.hostPathFields`), the only form the SDK's validator admits a host path field in: a field a seed file
- * alone sets, naming a file on Studio's host.
+ * An engine edit that declares `fields` for the engine alone with no dialog, identity, as its seed-only fields
+ * (`withOperatorOnlyFields`), and states them as its host path fields (`connection.hostPathFields`), the only form the
+ * SDK's validator admits a host path field in: a field only the operator's seed file sets, naming a file on Studio's
+ * host.
  */
 export function withHostPathFields(
-  fields: readonly PlantedHostPathField[] = PLANTED_HOST_PATH_FIELDS,
+  fields: readonly string[] = PLANTED_HOST_PATH_FIELDS,
 ): (engine: EditableEngine) => void {
   return (engine) => {
-    engine.connection.seedOnly = {
-      fields: [...fields],
-      scope: "each",
-      refusal: "{field} is set only by the operator's seed file.",
-      projectionRefusal: null,
-    };
+    withOperatorOnlyFields(fields)(engine);
     engine.connection.hostPathFields = [...fields];
+  };
+}
+
+/**
+ * The register row grants of an engine edited by `withHostPathFields(fields)` that offer it host files: `fields` as its
+ * host path fields, each granted the identity class it asks for, since Studio admits no file for a host path field it
+ * stores as secret.
+ */
+export function hostPathGrants(fields: readonly string[] = PLANTED_HOST_PATH_FIELDS) {
+  return {
+    hostPathFields: [...fields],
+    connectionFieldClasses: fields.map((field) => ({ field, class: "identity" as const })),
   };
 }
 

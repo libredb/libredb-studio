@@ -76,6 +76,7 @@ import {
   admittedManifest,
   opensLocalFile,
   packageRow,
+  hostPathGrants,
   PLANTED_HOST_PATH_FIELDS,
   SASL_MECHANISM_GRANTS,
   withEngineRecord,
@@ -204,8 +205,11 @@ beforeAll(() => {
           packageRow(tunnelled, "acmetunnelled", { sshTunnel: null }),
           packageRow(mechanism, "acmemechanism", SASL_MECHANISM_GRANTS),
           packageRow(filed, "acmefiled", { opensLocalFile: true }),
-          packageRow(hostGranted, "acmehostgranted", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] }),
-          packageRow(hostPartial, "acmehostpartial", { hostPathFields: ["clientCertificatePath"] }),
+          packageRow(hostGranted, "acmehostgranted", hostPathGrants()),
+          packageRow(hostPartial, "acmehostpartial", {
+            ...hostPathGrants(),
+            hostPathFields: [PLANTED_HOST_PATH_FIELDS[0]],
+          }),
         ]),
       ),
       "acmeone",
@@ -976,14 +980,15 @@ describe("the local file of a provider package's engine", () => {
       return open(...args);
     };
     const key = path.join(scratch.directory, "client-k.pem");
+    const [certificatePath, keyPath] = PLANTED_HOST_PATH_FIELDS;
     await getOrCreateEditorSession(
-      fileConnection("acmehostgranted", { clientCertificatePath: "pki/c.pem", clientPrivateKeyPath: key }),
+      fileConnection("acmehostgranted", { [certificatePath]: "pki/c.pem", [keyPath]: key }),
       engineOf("acmehostgranted"),
       ADMIN,
     );
-    expect(
-      contexts.map((ctx) => [ctx.admittedHostPaths, Object.hasOwn(ctx.connection, "clientPrivateKeyPath")]),
-    ).toEqual([[{ clientCertificatePath: path.resolve("pki/c.pem"), clientPrivateKeyPath: key }, false]]);
+    expect(contexts.map((ctx) => [ctx.admittedHostPaths, Object.hasOwn(ctx.connection, keyPath)])).toEqual([
+      [{ [certificatePath]: path.resolve("pki/c.pem"), [keyPath]: key }, false],
+    ]);
     await clearProviderCache();
   });
 

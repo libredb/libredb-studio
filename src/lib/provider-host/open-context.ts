@@ -9,8 +9,10 @@
  *   `seed:` id is resolved from the operator's seed file (`resolveServedConnection` in src/lib/seed/resolve-connection.ts),
  *   so a caller's own record never reaches the open with such an id, and a `seedId` an inline record carries is not
  *   handed on.
- * - `connection`: for each field the engine's declaration names (`connection.fields`), the connection's own value where
- *   it sets one, and nothing else, so a secret reaches a package only under a field name its declaration states. No SSH
+ * - `connection`: for each field the engine's declaration names (`connection.fields`) and each field it declares for
+ *   itself with no dialog (`connection.operatorOnlyFields`, set only by the operator's seed file), the connection's own
+ *   value where it sets one, and nothing else, so a secret reaches a package only under a field name its declaration
+ *   states. No SSH
  *   tunnel configuration, no agent credential field (`agentUser`, `agentPassword`), no field the declaration does not
  *   name and no host path field the record's grant names (`grants.hostPathFields`) is handed on: a host path reaches a
  *   package only as core admitted it, below. A read-only session's open is handed a copy whose `user` and `password` the factory set to
@@ -100,7 +102,6 @@ import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/d
 import { trustMaterial } from "@/lib/db/trust-material";
 import { DEFAULT_POOL_CONFIG, type EgressDecision, type ProviderExecutionContext } from "@/lib/db/types";
 import {
-  type HostPathField,
   LITERAL_SEED_FILE,
   TUNNEL_FAR_END,
   type TunnelFarEnd,
@@ -195,10 +196,11 @@ function isFieldValue(value: unknown): value is ConnectionFieldValue {
 }
 
 /**
- * The values of the fields `engine` declares that `connection` sets, and no other, and, where `farEnd` is set (core
- * opened the connection's tunnel), the connection's `host` and `port`, the tunnel's local end, whatever it declares. A
- * host path field the record's grant names is never one of them, even where the declaration lists it among its
- * fields: its file reaches the package only as core admitted it (`packageHostPaths`).
+ * The values of the fields `engine` declares that `connection` sets, its `fields` and the fields it declares with no
+ * dialog (`operatorOnlyFields`), and no other, and, where `farEnd` is set (core opened the connection's tunnel), the
+ * connection's `host` and `port`, the tunnel's local end, whatever it declares. A host path field the record's grant
+ * names is never one of them, even where the declaration lists it: its file reaches the package only as core admitted
+ * it (`packageHostPaths`).
  *
  * @throws {DatabaseConfigError} Not-sent, naming the field, for a value outside the contract's value forms.
  */
@@ -210,7 +212,7 @@ function declaredValues(
   const values: Record<string, ConnectionFieldValue> = {};
   const record = connection as unknown as Readonly<Record<string, unknown>>;
   const hostPathFields: readonly string[] = engine.grants.hostPathFields;
-  for (const field of engine.connection.fields) {
+  for (const field of [...engine.connection.fields, ...engine.connection.operatorOnlyFields]) {
     if (hostPathFields.includes(field)) continue;
     const value = Object.hasOwn(record, field) ? record[field] : undefined;
     if (value === undefined || value === null) continue;
@@ -306,10 +308,7 @@ function packageFile(connection: EngineConnection, engine: EngineRecord): string
  *
  * @throws {DatabaseConfigError} Not-sent, for a file the admission refuses.
  */
-function packageHostPaths(
-  connection: EngineConnection,
-  engine: EngineRecord,
-): Readonly<Partial<Record<HostPathField, string>>> | null {
+function packageHostPaths(connection: EngineConnection, engine: EngineRecord): Readonly<Record<string, string>> | null {
   if (!engine.offers.hostFiles) return null;
   try {
     return admittedHostPaths(engine, connection, PACKAGE_FILE_FORM);

@@ -108,7 +108,7 @@ export interface RegisterGrants {
   readonly metadataReadChangesState: boolean;
   readonly agentCredentialRequired: boolean;
   readonly opensLocalFile: boolean;
-  readonly hostPathFields: readonly ("clientCertificatePath" | "clientPrivateKeyPath")[];
+  readonly hostPathFields: readonly string[];
   readonly serverLevelWithoutDatabase: boolean;
   readonly sshTunnel: string | null;
   readonly agentCredential: {

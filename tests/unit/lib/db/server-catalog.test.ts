@@ -113,7 +113,9 @@ import {
   declaredLanguageSha256,
   type EditableEngine,
   generatedDigest,
+  hostPathGrants,
   packageRow,
+  PLANTED_HOST_PATH_FIELDS,
   PLANTED_TEXT_DIALOG,
   plantedPresentation,
   presenting,
@@ -1325,6 +1327,7 @@ describe("what the catalog composes", () => {
       "dialogOffersUri",
       "fields",
       "fingerprintFields",
+      "operatorOnlyFields",
       "readsTrustMaterial",
       "refused",
       "resolvableFields",
@@ -2745,11 +2748,14 @@ describe("a package engine's register row", () => {
       "tenantPhrase",
       "routeMap",
     ]);
-    // A legacy engine carries the fields its declaration declares for itself the same way, its name and dialog.
+    // A legacy engine carries the fields its declaration declares for itself the same way: each drawn one's name and
+    // dialog, and the names of those it declares with no dialog.
     for (const id of legacyEngineIds()) {
-      expect([id, servedRecord(id).client.connection.declaredFields]).toEqual([
+      const { declaredFields, operatorOnlyFields } = servedRecord(id).client.connection;
+      expect([id, declaredFields, operatorOnlyFields]).toEqual([
         id,
-        BUNDLED_DECLARED_FIELDS[id].map(({ name, dialog }) => ({ name, dialog })),
+        BUNDLED_DECLARED_FIELDS[id].flatMap(({ name, dialog }) => (dialog === null ? [] : [{ name, dialog }])),
+        BUNDLED_DECLARED_FIELDS[id].filter(({ dialog }) => dialog === null).map(({ name }) => name),
       ]);
     }
     forgetServerCatalog();
@@ -2764,10 +2770,10 @@ describe("a package engine's register row", () => {
     const plainRowless = admittedFor("acme-hostfiles-plainrowless", admittedManifest("acmehostplainrowless"));
     const twin = admittedFor("acme-hostfiles-twin", admittedManifest("acmehosttwin", withHostPathFields()));
     const register = registerOf(
-      packageRow(granted, "acmehostgranted", { hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"] }),
-      packageRow(partial, "acmehostpartial", { hostPathFields: ["clientCertificatePath"] }),
-      packageRow(plain, "acmehostplain", { hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"] }),
-      packageRow(twin, "acmehosttwin", { hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"] }),
+      packageRow(granted, "acmehostgranted", hostPathGrants()),
+      packageRow(partial, "acmehostpartial", { ...hostPathGrants(), hostPathFields: [PLANTED_HOST_PATH_FIELDS[0]] }),
+      packageRow(plain, "acmehostplain", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] }),
+      packageRow(twin, "acmehosttwin", hostPathGrants()),
     );
     const catalog = composeServerCatalog([granted, noRow, partial, plain, plainRowless, twin], [], register);
     const offers = (id: string) => (catalog.engines.get(id) as EngineRecord).offers;
@@ -2792,10 +2798,8 @@ describe("a package engine's register row", () => {
 
   test("a lock grant that admits a package engine's host files is named among the claims it loosens", () => {
     const declared = admittedFor("acme-hostfiles", admittedManifest("acmehostgranted", withHostPathFields()));
-    const both = packageRow(declared, "acmehostgranted", {
-      hostPathFields: ["clientCertificatePath", "clientPrivateKeyPath"],
-    });
-    const one = packageRow(declared, "acmehostgranted", { hostPathFields: ["clientCertificatePath"] });
+    const both = packageRow(declared, "acmehostgranted", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] });
+    const one = packageRow(declared, "acmehostgranted", { hostPathFields: [PLANTED_HOST_PATH_FIELDS[0]] });
     const none = packageRow(declared, "acmehostgranted");
 
     const named = (row: RegisterRow) => loosenedClaims(declared, "acmehostgranted", registerOf(row));

@@ -32,11 +32,14 @@
  * - `maskingExemptColumns`, unordered: the row where the request equals it, column pattern and reason, and null
  *   otherwise or where no row exists.
  * - `connection.opensLocalFile`, restrictive when true: true where the request or the row is, or no row exists.
- * - `connection.hostPathFields`, a set a gate admits: the union of the request and the row, the row's fields first and
- *   the request's others after them in its order, the row itself where the request adds nothing; where no row exists,
- *   the union of the request and every host path field among the engine's seed-only fields, the claim's restrictive
- *   value, which `grantEngineClaims` reads from the seed-only rows it is handed. Whether a row reviewed those fields,
- *   which a package engine's offer of host files follows, is `hostFilesGranted`: the union cannot say it.
+ * - `connection.hostPathFields`, a set a gate admits, each a field the engine declares for itself by its own name: the
+ *   union of the request and the row, the row's fields first and the request's others after them in its order, the row
+ *   itself where the request adds nothing; the request alone where no row exists. Whether a row reviewed those fields,
+ *   which a package engine's offer of host files follows, is `hostFilesGranted`: the union cannot say it. A granted
+ *   host path field that the engine does not declare with no dialog, or, under a row, that the row grants no class
+ *   other than secret, leaves the engine refused at every open with `UNGRANTED_HOST_PATH_SENTENCE`, held in
+ *   `ungrantedRefusals` after the single-writer and state-directory refusals, so Studio admits a file only for a field
+ *   no browser or client can set and stores readable.
  * - `connection.serverLevelWithoutDatabase`, read per gate, since its two gates refuse at opposite values: at
  *   governance admission, which never grants a definition with no database of such an engine, restrictive when true,
  *   true where the request or the row is or no row exists; at the choice of database, which honours a caller's choice
@@ -148,9 +151,9 @@ import {
   type RegisterRow,
   readGrantRegister,
 } from "@libredb/grant-register";
-import type { DatabaseConnection, HostPathField } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 import { SHIPPED_DATABASE_TYPES } from "./compatibility";
-import { BODY_CONNECTION_FIELDS, SEED_ONLY_FIELDS, type SeedAgentCredential } from "./connection-fields";
+import { BODY_CONNECTION_FIELDS, type SeedAgentCredential } from "./connection-fields";
 import type { BundledEngineId } from "./engine-catalog/catalog.generated";
 import { BUNDLED_CLAIM_REQUESTS } from "./engine-catalog/claims.generated";
 import { BUNDLED_DECLARED_FIELDS } from "./engine-catalog/connection.generated";
@@ -197,7 +200,7 @@ interface ClaimRecords {
   readonly metadataReadChangesState: Rows<boolean>;
   readonly agentCredentialRequired: Rows<boolean>;
   readonly opensLocalFile: Rows<boolean>;
-  readonly hostPathFields: Rows<readonly HostPathField[]>;
+  readonly hostPathFields: Rows<readonly string[]>;
   readonly serverLevelWithoutDatabase: Rows<boolean>;
   /** The sentence a tunnel that is on is refused with, or null where the engine takes one. */
   readonly sshTunnel: Rows<string | null>;
@@ -207,9 +210,6 @@ interface ClaimRecords {
   readonly catalogReadCommandShaped: Rows<boolean>;
   readonly connectionFieldClasses: Rows<readonly RegisterConnectionFieldClass[]>;
 }
-
-/** An engine's seed-only fields as `grantEngineClaims` reads them, or null where it has none. */
-type SeedOnlyRow = { readonly fields: readonly string[] } | null;
 
 /** Studio's grant of each claim for every engine of a set, each table keyed by the set's engines. */
 interface ClaimGrants<K extends string> {
@@ -229,7 +229,7 @@ interface ClaimGrants<K extends string> {
   /** The sentence every open of the engine is refused with, or null where its claims leave none. */
   readonly ungrantedRefusals: Readonly<Record<K, string | null>>;
   readonly opensLocalFile: Readonly<Record<K, boolean>>;
-  readonly hostPathFields: Readonly<Record<K, readonly HostPathField[]>>;
+  readonly hostPathFields: Readonly<Record<K, readonly string[]>>;
   /** `connection.serverLevelWithoutDatabase` as governance admission reads it. */
   readonly serverLevelAtAdmission: Readonly<Record<K, boolean>>;
   /** `connection.serverLevelWithoutDatabase` as the choice of database reads it. */
@@ -315,13 +315,10 @@ export function legacyAgentCredentials(
 }
 
 /**
- * The host path fields a declaration may name, the schema's `hostPathField` enum, in its order: the vocabulary of
- * `connection.hostPathFields`.
+ * The form of a host path field a declaration or a row may name, the SDK manifest's `declaredFieldName` pattern: a
+ * lower-case letter, then up to 63 letters or digits, the name of a field the engine declares for itself.
  */
-export const HOST_PATH_FIELD_NAMES: readonly HostPathField[] = Object.freeze([
-  "clientCertificatePath",
-  "clientPrivateKeyPath",
-]);
+export const HOST_PATH_FIELD_NAME_FORM = /^[a-z][A-Za-z0-9]{0,63}$/;
 
 /**
  * The form of a statement language a declaration may request, the schema's `statementLanguage` pattern: a lower-case
@@ -356,6 +353,34 @@ export const UNGRANTED_DENIED_FILE_ACCESS_SENTENCE =
 /** The sentence every open of an engine whose single-writer file request is not its grant is refused with. */
 export const UNGRANTED_SINGLE_WRITER_FILE_SENTENCE =
   "Studio opens no connection of this engine because its request for how many handles one file may hold is not the one Studio granted, and a second read-write handle on one file can lose committed rows";
+
+/**
+ * The sentence every open of an engine is refused with whose granted host path fields (`grants.hostPathFields`) name a
+ * field its declaration does not declare with no dialog, or, under a register row, one the row grants no class other
+ * than secret: a field a browser or a client could set, or one stored sealed, so Studio admits no file for it.
+ */
+export const UNGRANTED_HOST_PATH_SENTENCE =
+  "This engine's grant names a host path field that its declaration does not declare as set only by the operator's seed file and stored readable, so Studio admits no file for it and opens no connection of it.";
+
+/**
+ * Whether every field of `hostPathFields`, an engine's granted host path fields, is one its declaration declares with
+ * no dialog (`connectionFields`), so only the operator's seed file or an embedder's own code sets it, and, where `row`
+ * exists, one its granted classes (`classes`) do not store as secret, so the path it holds is stored readable. With no
+ * row every declared field is stored as secret and no host file is offered (`hostFilesGranted`), so the class is not
+ * read: the open check refuses a host path field such a connection sets.
+ */
+function hostPathFieldsFit(
+  hostPathFields: readonly string[],
+  connectionFields: ConnectionFieldRequest,
+  classes: readonly GrantedFieldClass[],
+  row: RegisterRow | null,
+): boolean {
+  return hostPathFields.every((field) => {
+    const declared = connectionFields.declaredFields.find(({ name }) => name === field);
+    if (declared === undefined || declared.dialog !== null) return false;
+    return row === null || classes.some((entry) => entry.field === field && entry.class !== "secret");
+  });
+}
 
 /**
  * The sentence every open of an engine is refused with whose provider package states a state directory
@@ -441,11 +466,10 @@ function maskingExemptionRequest(engine: string, value: unknown): MaskingExempti
   return refused(engine, "policy.maskingExemptColumns", value);
 }
 
-/** Whether `value` is a list of host path fields, each of `HOST_PATH_FIELD_NAMES`. */
-function isHostPathFieldList(value: unknown): value is readonly HostPathField[] {
+/** Whether `value` is a list of host path fields, each a text of `HOST_PATH_FIELD_NAME_FORM`. */
+function isHostPathFieldList(value: unknown): value is readonly string[] {
   return (
-    Array.isArray(value) &&
-    value.every((field) => typeof field === "string" && (HOST_PATH_FIELD_NAMES as readonly string[]).includes(field))
+    Array.isArray(value) && value.every((field) => typeof field === "string" && HOST_PATH_FIELD_NAME_FORM.test(field))
   );
 }
 
@@ -624,19 +648,13 @@ function grantPolicy(engine: string, policy: PolicyClaims, records: ClaimRecords
 
 /**
  * The host path fields granted to `engine` requesting `requested`: the union of the request and the row of `records`,
- * or of the request and every host path field among `seedOnly`'s fields where no row exists, the row's or those fields
- * first; the row itself where the request adds nothing.
+ * the row's fields first, the row itself where the request adds nothing; the request alone where no row exists.
  */
-function grantedHostPathFields(
-  engine: string,
-  requested: unknown,
-  records: ClaimRecords,
-  seedOnly: SeedOnlyRow,
-): readonly HostPathField[] {
+function grantedHostPathFields(engine: string, requested: unknown, records: ClaimRecords): readonly string[] {
   if (!isHostPathFieldList(requested)) refused(engine, "connection.hostPathFields", requested);
-  const row = rowOf<readonly HostPathField[], undefined>(records.hostPathFields, engine, undefined);
+  const row = rowOf<readonly string[], undefined>(records.hostPathFields, engine, undefined);
   if (row !== undefined && !isHostPathFieldList(row)) refusedRow(engine, "connection.hostPathFields", row);
-  const base = row ?? Object.freeze(HOST_PATH_FIELD_NAMES.filter((field) => (seedOnly?.fields ?? []).includes(field)));
+  const base: readonly string[] = row ?? Object.freeze([]);
   const added = requested.filter((field, index) => !base.includes(field) && requested.indexOf(field) === index);
   return added.length === 0 ? base : Object.freeze([...base, ...added]);
 }
@@ -647,18 +665,18 @@ function grantedHostPathFields(
  * field, and the row's `hostPathFields` names every field of `granted`, the engine's `grants.hostPathFields`. All or
  * nothing: a grant holding a field the row does not name, which the union holds where the declaration requests it,
  * turns no host file on, and an engine whose declaration requests none is offered none whatever its row names. The
- * grant's value cannot answer this alone, since with no row it is the union of the request and the engine's seed-only
- * host path fields, the same names a row naming them answers. The server catalog's composer reads it for a package
+ * grant's value cannot answer this alone, since with no row it is the request, the same names a row naming them
+ * answers. The server catalog's composer reads it for a package
  * engine's `offers.hostFiles` and for the claims an operator's lock grant loosens (`loosenedClaims` in
  * ./server-catalog-compose).
  */
 export function hostFilesGranted(
-  requested: readonly HostPathField[],
-  granted: readonly HostPathField[],
+  requested: readonly string[],
+  granted: readonly string[],
   row: RegisterRow | null,
 ): boolean {
   if (row === null || requested.length === 0) return false;
-  const reviewed: readonly HostPathField[] = row.grants.hostPathFields;
+  const reviewed: readonly string[] = row.grants.hostPathFields;
   return granted.every((field) => reviewed.includes(field));
 }
 
@@ -684,7 +702,10 @@ export interface GrantedFieldClass {
 /** The storage classes a declared field may request, `secret` the restrictive one. */
 const DECLARED_FIELD_CLASSES: readonly GrantedFieldClass["class"][] = Object.freeze(["secret", "public", "identity"]);
 
-/** Whether `value` is a list of declared fields, each a name and a class of `DECLARED_FIELD_CLASSES`. */
+/**
+ * Whether `value` is a list of declared fields, each a name, a class of `DECLARED_FIELD_CLASSES` and a dialog, an object
+ * or null.
+ */
 function isDeclaredFieldList(value: unknown): value is ConnectionFieldRequest["declaredFields"] {
   return (
     Array.isArray(value) &&
@@ -693,7 +714,8 @@ function isDeclaredFieldList(value: unknown): value is ConnectionFieldRequest["d
         typeof entry === "object" &&
         entry !== null &&
         typeof entry.name === "string" &&
-        DECLARED_FIELD_CLASSES.includes(entry.class),
+        DECLARED_FIELD_CLASSES.includes(entry.class) &&
+        typeof entry.dialog === "object",
     )
   );
 }
@@ -719,14 +741,14 @@ function grantedFieldClasses(engine: string, requested: unknown, records: ClaimR
 }
 
 /** The grant of the connection claims `connection` that `engine` requests, against `records`. */
-function grantConnection(engine: string, connection: ConnectionClaims, records: ClaimRecords, seedOnly: SeedOnlyRow) {
+function grantConnection(engine: string, connection: ConnectionClaims, records: ClaimRecords) {
   const tunnel = sshTunnelRequest(engine, connection.sshTunnel);
   const credential = agentCredentialRequest(engine, connection.agentCredential);
   const credentialRow = rowOf<SeedAgentCredential | null, null>(records.agentCredential, engine, null);
   const serverLevel = "connection.serverLevelWithoutDatabase";
   return {
     opensLocalFile: grantedTrue(engine, "connection.opensLocalFile", connection.opensLocalFile, records.opensLocalFile),
-    hostPathFields: grantedHostPathFields(engine, connection.hostPathFields, records, seedOnly),
+    hostPathFields: grantedHostPathFields(engine, connection.hostPathFields, records),
     serverLevelAtAdmission: grantedTrue(
       engine,
       serverLevel,
@@ -765,18 +787,10 @@ function grantAgentMode(engine: string, facets: FacetClaims, agent: AgentClaims,
   } as const;
 }
 
-/** The grant of every claim `requested` by `engine`, against `records`, its seed-only fields `seedOnly`. */
-function grantEngine(
-  engine: string,
-  requested: ClaimRequestEntry,
-  records: ClaimRecords,
-  seedOnly: Rows<SeedOnlyRow>,
-): EngineGrant {
-  if (!Object.hasOwn(seedOnly, engine)) {
-    throw new Error(`${engine} has no seed-only row, so Studio cannot grant its host path fields`);
-  }
+/** The grant of every claim `requested` by `engine`, against `records`. */
+function grantEngine(engine: string, requested: ClaimRequestEntry, records: ClaimRecords): EngineGrant {
   const policy = grantPolicy(engine, requested.policy, records);
-  const connection = grantConnection(engine, requested.connection, records, seedOnly[engine] ?? null);
+  const connection = grantConnection(engine, requested.connection, records);
   const mcp: McpClaims = requested.mcp;
   const agentCredentialRequired = grantedTrue(
     engine,
@@ -844,7 +858,15 @@ export interface LanguageDataRequest {
  * (`legacyConnectionFieldRequest`).
  */
 export interface ConnectionFieldRequest {
-  readonly declaredFields: readonly { readonly name: string; readonly class: GrantedFieldClass["class"] }[];
+  /**
+   * Each field the engine declares for itself: its name, the class it asks for, and its dialog, null where no
+   * connection dialog draws it and only the operator's seed file sets it, which a host path field must be.
+   */
+  readonly declaredFields: readonly {
+    readonly name: string;
+    readonly class: GrantedFieldClass["class"];
+    readonly dialog: object | null;
+  }[];
 }
 
 /**
@@ -1033,8 +1055,7 @@ function rowRecords(engine: string, grants: RegisterGrants): ClaimRecords {
  * Studio's grant of every policy, MCP, connection, agent mode and SQL text claim `requested` and `sqlText` by engine
  * `engine`, with `languageData` the digest of the statement language data it states and `connectionFields` the fields it
  * declares for itself, against `row`, the engine's row of
- * the grant register, or null where the register holds none, so every claim is read at its restrictive value; with
- * `seedOnly` the seed-only fields of every engine, read for the host path fields where no row exists, and with
+ * the grant register, or null where the register holds none, so every claim is read at its restrictive value; and with
  * `stateDirectory` whether its package states a state directory and is one Studio's distribution ships. The one call
  * that grants an engine's claims, for a legacy engine and a package's alike: a legacy engine is handed its legacy row,
  * a package's engine its row keyed by the package's name, version and digest. The answer is frozen, each value the
@@ -1043,8 +1064,7 @@ function rowRecords(engine: string, grants: RegisterGrants): ClaimRecords {
  * @throws {Error} Naming both engines, for a row of another engine: a host defect, the row is never read. Naming the
  * engine, the claim and the value, for a request value outside its claim's vocabulary, the language data digest among
  * them; naming Studio's record, the claim, the value and the engine, for a row value outside it; naming the engine and
- * the field, for a row's superseding field that is not a text field a connection form draws; naming the engine, for an
- * engine `seedOnly` holds no row for.
+ * the field, for a row's superseding field that is not a text field a connection form draws.
  */
 export function grantEngineClaims(
   engine: string,
@@ -1053,7 +1073,6 @@ export function grantEngineClaims(
   languageData: LanguageDataRequest,
   connectionFields: ConnectionFieldRequest,
   row: RegisterRow | null,
-  seedOnly: Rows<SeedOnlyRow>,
   stateDirectory: StateDirectoryClaim,
 ): EngineGrants {
   if (row !== null && row.engine !== engine) {
@@ -1062,12 +1081,17 @@ export function grantEngineClaims(
   const languageSha256 = languageSha256Request(engine, languageData.languageSha256);
   const reviewedLanguage = row !== null && languageSha256 === row.grants.languageSha256;
   const records = row === null ? NO_ROW : rowRecords(engine, row.grants);
-  const granted = grantEngine(engine, requested, records, seedOnly);
+  const granted = grantEngine(engine, requested, records);
   const unshippedState = stateDirectory.stated && !stateDirectory.shipped;
+  const connectionFieldClasses = grantedFieldClasses(engine, connectionFields.declaredFields, records);
+  const hostPathUnfit = !hostPathFieldsFit(granted.hostPathFields, connectionFields, connectionFieldClasses, row);
   return Object.freeze({
     ...granted,
-    ungrantedRefusals: granted.ungrantedRefusals ?? (unshippedState ? UNGRANTED_STATE_DIRECTORY_SENTENCE : null),
-    connectionFieldClasses: grantedFieldClasses(engine, connectionFields.declaredFields, records),
+    ungrantedRefusals:
+      granted.ungrantedRefusals ??
+      (unshippedState ? UNGRANTED_STATE_DIRECTORY_SENTENCE : null) ??
+      (hostPathUnfit ? UNGRANTED_HOST_PATH_SENTENCE : null),
+    connectionFieldClasses,
     statementLanguage: reviewedLanguage ? granted.statementLanguage : null,
     ownWords: row === null ? "code-only" : row.grants.ownWords,
     servesOneSession: row === null ? null : row.grants.servesOneSession,
@@ -1117,7 +1141,6 @@ const LEGACY_ENGINE_GRANTS: ReadonlyMap<string, EngineGrants> = new Map(
       legacyLanguageDataRequest(id),
       legacyConnectionFieldRequest(id),
       LEGACY_GRANT_ROWS[id],
-      SEED_ONLY_FIELDS,
       LEGACY_STATE_DIRECTORY_CLAIM,
     ),
   ]),

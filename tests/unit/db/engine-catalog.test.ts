@@ -1421,7 +1421,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const tables = projectConnectionTables(admitted);
       // Each entry as the declaration states it, frozen at every level, beside every committed engine's list.
       expect(tables.declaredFields.acmedecl).toEqual([BROKER_PORT]);
-      expect(Object.isFrozen(tables.declaredFields.acmedecl[0].dialog.control)).toBe(true);
+      expect(Object.isFrozen(tables.declaredFields.acmedecl[0].dialog?.control)).toBe(true);
       expect(tables.fields.acmedecl).toContain("brokerPort");
       for (const { id } of ADMITTED)
         expect([id, tables.declaredFields[id]]).toEqual([id, BUNDLED_DECLARED_FIELDS[id as BundledEngineId]]);
@@ -2545,8 +2545,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("bun run engines:generate exits 1 with the validator's refusal when Studio's tables do not follow an authored change", () => {
     const copy = generatingCopy();
     try {
-      // The authored side drops a host path field from OPC UA's seed-only fields, and its authored host path fields
-      // still list it: every generator writes, and the final admission refuses the declaration the run wrote.
+      // The authored side drops a host path field from OPC UA's seed-only fields, and its authored declared fields still
+      // declare it with no dialog: the run's admission refuses the declaration, naming the field nothing could set.
       const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "opcua.json");
       const opcua = JSON.parse(readFileSync(file, "utf8"));
       const seedOnly = {
@@ -2557,7 +2557,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const untracked = copy.generate();
       expect(untracked.exitCode).toBe(1);
       expect(untracked.stderr).toContain(
-        "opcua.json is refused by the provider manifest schema: The host path field at /connection/hostPathFields/1 is not one of the engine's seed-only fields.",
+        "opcua.json is refused by the provider manifest schema: The declared field at /connection/declaredFields/4/name states no dialog, so only the operator's seed file sets it, and it is not one of the engine's seed-only fields, so nothing could set it.",
       );
     } finally {
       copy.remove();

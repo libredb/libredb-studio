@@ -567,10 +567,11 @@
           "type": "boolean"
         },
         "hostPathFields": {
-          "description": "The connection fields that name a file on Studio's own host which the provider reads.",
+          "description": "The connection fields that name a file on Studio's own host which the provider reads, each by the name the engine declares it under for itself with no dialog, which connectionFieldClasses grants a class other than secret.",
           "type": "array",
           "items": {
-            "enum": ["clientCertificatePath", "clientPrivateKeyPath"]
+            "type": "string",
+            "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
           },
           "uniqueItems": true
         },
@@ -853,7 +854,7 @@
           "uniqueItems": true
         },
         "declaredFields": {
-          "description": "The connection fields the engine alone uses, which the contract's closed vocabulary does not name, each with every fact core reads about it; empty where the engine declares none. Each entry's name is one of fields, and every name of fields outside the closed vocabulary has exactly one entry.",
+          "description": "The connection fields the engine alone uses, which the contract's closed vocabulary does not name, each with every fact core reads about it; empty where the engine declares none. Each entry with a dialog names one of fields, each entry with none names one of seedOnly.fields and none of fields, and every name of fields outside the closed vocabulary has exactly one entry.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/declaredConnectionField"
@@ -893,10 +894,10 @@
           ]
         },
         "hostPathFields": {
-          "description": "The seed-only fields that name a file on Studio's own host the provider reads.",
+          "description": "The fields that name a file on Studio's own host the provider reads, which core admits through its reserved-path refusal before the provider reads it: each a field the engine declares for itself with no dialog, so only the operator's seed file sets it, and of a class other than secret, since the path is stored readable and the file it names holds the secret. The provider receives the admitted paths, never the field's own value.",
           "type": "array",
           "items": {
-            "$ref": "#/$defs/hostPathField"
+            "$ref": "#/$defs/declaredFieldName"
           },
           "uniqueItems": true
         },
@@ -1727,9 +1728,6 @@
         "localDataCenter",
         "serviceName",
         "instanceName",
-        "securityPolicyUri",
-        "clientCertificatePath",
-        "clientPrivateKeyPath",
         "agentReadRoots"
       ]
     },
@@ -1739,7 +1737,7 @@
       "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
     },
     "declaredConnectionField": {
-      "description": "One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. resolvable: whether a whole-value environment or vault reference written in the field on a seed of this engine is resolved, as in Studio's own resolvable fields. fingerprint: whether another value of the field reaches another server, so the server fingerprint frames it. agentIdentity: whether another value of the field is another catalog, so the agent's connection identity frames it. Studio frames no field it stores as secret, an ungranted readable one included, in the fingerprint or the agent identity, since both leave the place a secret is kept, so a field declared secret states false for both. dialog: how the connection dialog draws and saves the field.",
+      "description": "One connection field an engine declares for itself. name: the field's name, listed in fields where the field has a dialog, and in seedOnly.fields and not in fields where it has none. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. resolvable: whether a whole-value environment or vault reference written in the field on a seed of this engine is resolved, as in Studio's own resolvable fields. fingerprint: whether another value of the field reaches another server, so the server fingerprint frames it. agentIdentity: whether another value of the field is another catalog, so the agent's connection identity frames it. Studio frames no field it stores as secret, an ungranted readable one included, in the fingerprint or the agent identity, since both leave the place a secret is kept, so a field declared secret states false for both. dialog: how the connection dialog draws and saves the field, or null where no connection dialog draws it: then only the operator's seed file or an embedder's own code sets it, a connection a browser or a client supplies that sets it is refused, and the list of connections sent to a browser never holds it.",
       "type": "object",
       "properties": {
         "name": {
@@ -1762,7 +1760,14 @@
           "type": "boolean"
         },
         "dialog": {
-          "$ref": "#/$defs/declaredFieldDialog"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/declaredFieldDialog"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["name", "class", "cacheKey", "resolvable", "fingerprint", "agentIdentity", "dialog"],
@@ -1902,7 +1907,7 @@
     "seedOnlyFieldName": {
       "description": "The field names only a seed file or an embedder's own code sets, which no connection dialog draws.",
       "type": "string",
-      "enum": ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath", "agentReadRoots"]
+      "enum": ["agentReadRoots"]
     },
     "secretFieldName": {
       "description": "The secret class: a stored value is encrypted, never sent to a browser, and moves the provider cache key.",
@@ -1923,10 +1928,7 @@
         "tlsServerName",
         "authSource",
         "serviceName",
-        "instanceName",
-        "securityPolicyUri",
-        "clientCertificatePath",
-        "clientPrivateKeyPath"
+        "instanceName"
       ]
     },
     "publicFieldName": {
@@ -1943,11 +1945,6 @@
         "localDataCenter",
         "agentReadRoots"
       ]
-    },
-    "hostPathField": {
-      "description": "A field that names a file on Studio's own host, which core admits through its reserved-path refusal before the provider reads it.",
-      "type": "string",
-      "enum": ["clientCertificatePath", "clientPrivateKeyPath"]
     },
     "facets": {
       "description": "What the engine offers beyond its queries.",

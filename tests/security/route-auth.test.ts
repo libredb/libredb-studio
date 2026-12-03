@@ -411,7 +411,7 @@ describe("routes that reach a provider require a session", () => {
     "@/lib/auth-cookies":
       "the Secure decision and the name and path each Studio cookie takes from it; computation only, opens nothing",
     "@/lib/auth-errors": "the auth failure taxonomy",
-    "@/lib/catalog/served-client-catalog": `composes the client catalog from the served records, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/server-catalog, @/lib/db/canonical-json, @/lib/db/compatibility) for the records' data and the wire-compatible names alone; it opens no session or provider`,
+    "@/lib/catalog/served-client-catalog": `composes the client catalog from the served records and answers the operator-only field names of a listed connection's record, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/server-catalog, @/lib/db/canonical-json, @/lib/db/compatibility) for the records' data and the wire-compatible names alone; it opens no session or provider`,
     "@/lib/config/auth-env": "reads JWT_SECRET and AUTH_SESSION_TTL_SECONDS from process.env; opens nothing",
     "@/lib/config/base-path": "prefixes redirect URLs and cookie paths; these routes use no fetch or provider",
     "@/lib/config/auth-provider":

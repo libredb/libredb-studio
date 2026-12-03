@@ -9,7 +9,6 @@ import { codeStatementLanguageRow } from "@/lib/db/destructive-commands";
 import { BUNDLED_CLAIM_REQUESTS } from "@/lib/db/engine-catalog/claims.generated";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
@@ -335,7 +334,6 @@ describe("a statement language row's readers", () => {
           { languageSha256: languageDataSha256(data) },
           { declaredFields: [] },
           row,
-          SEED_ONLY_FIELDS,
           { stated: false, shipped: true },
         );
       // Vacuity: the committed data grants exactly the legacy record's grants.

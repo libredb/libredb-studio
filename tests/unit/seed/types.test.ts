@@ -717,13 +717,18 @@ describe("SeedConnectionSchema: Db2's consent to a cleartext password (#786)", (
 
 /**
  * A field a legacy engine declares for itself: Studio's catalog with PostgreSQL's record planted to declare
- * `brokerLane`, as a bundled declaration's `connection.declaredFields` projects onto its legacy record.
+ * `brokerLane`, as a bundled declaration's `connection.declaredFields` projects onto its legacy record, with the class
+ * its register row grants it, which lists every declared field.
  */
 describe("SeedConfigSchema: a field a legacy engine declares for itself", () => {
   beforeEach(() => {
     installServerCatalog(
       withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
         ...engine,
+        grants: Object.freeze({
+          ...engine.grants,
+          connectionFieldClasses: Object.freeze([Object.freeze({ field: "brokerLane", class: "identity" as const })]),
+        }),
         client: Object.freeze({
           ...engine.client,
           connection: Object.freeze({

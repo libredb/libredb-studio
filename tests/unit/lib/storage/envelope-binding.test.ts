@@ -119,7 +119,7 @@ describe("the binding of a version 2 envelope", () => {
     visit(SSL_FIELDS, "ssl");
     visit(SSH_TUNNEL_FIELDS, "sshTunnel");
 
-    expect(Object.values(expected).filter(Boolean)).toHaveLength(25);
+    expect(Object.values(expected).filter(Boolean)).toHaveLength(22);
     expect(outcomes).toEqual(expected);
   });
 

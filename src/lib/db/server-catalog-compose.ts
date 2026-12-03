@@ -421,8 +421,7 @@ function editorFactClaimants(
  * The grants of admitted engine `engine` of package `pkg`: its row of `register`, keyed by its package's name, version
  * and digest, read by Studio's grant reader. The one reading of an admitted engine's grants, at the set rules and at
  * composition. Each projection reads the engine's own declaration alone, so a set still holding a repeated engine id is
- * read (the projections refuse a repeated id), and `grantEngine` reads only the engine's own seed-only row, so it grants
- * exactly what a projection over the whole set grants.
+ * read (the projections refuse a repeated id), so it grants exactly what a projection over the whole set grants.
  */
 function packageEngineGrants(claim: Claim, register: GrantRegister): EngineGrants {
   return grantsUnderRow(claim, claimRow(claim, register));
@@ -446,7 +445,6 @@ function grantsUnderRow({ pkg, engine }: Claim, row: RegisterRow | null): Engine
     declaredLanguageDataRequest(engine),
     declaredConnectionFieldRequest(engine),
     row,
-    projectConnectionTables([engine]).seedOnly,
     { stated: pkg.manifest.runtime.stateDirectory !== undefined, shipped: pkg.bundled },
   );
 }

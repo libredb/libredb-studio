@@ -448,12 +448,10 @@ export interface WithAdmittedFile {
   readonly [ADMITTED_FILE]?: string;
 }
 
-/** A connection field that names a file on Studio's own host which the provider reads (a `hostPathFields` grant). */
-export type HostPathField = "clientCertificatePath" | "clientPrivateKeyPath";
-
 /**
  * The files on Studio's own host a connection's `hostPathFields` grant names, as Studio's provider factory admitted
- * them: an absolute path per field the connection sets, resolved against the working directory when the provider was
+ * them, keyed by field name, each a field the connection's engine declares for itself with no dialog: an absolute path
+ * per field the connection sets, resolved against the working directory when the provider was
  * built and checked against Studio's own storage files there, so the provider reads them and resolves nothing itself.
  * A field the connection leaves absent, `null` or empty has no entry.
  *
@@ -469,7 +467,7 @@ export const ADMITTED_HOST_PATHS: unique symbol = Symbol("libredb.admittedHostPa
 
 /** Carries {@link ADMITTED_HOST_PATHS} alongside a connection, deliberately not a field of `DatabaseConnection`. */
 export interface WithAdmittedHostPaths {
-  readonly [ADMITTED_HOST_PATHS]?: Readonly<Partial<Record<HostPathField, string>>>;
+  readonly [ADMITTED_HOST_PATHS]?: Readonly<Record<string, string | undefined>>;
 }
 
 export interface DatabaseConnection {
@@ -596,22 +594,6 @@ export interface DatabaseConnection {
    * no other engine.
    */
   tlsServerName?: string;
-  /**
-   * OPC UA only, and a SEED FILE'S field rather than a dialog's: the security policy to insist on,
-   * and the client certificate and private key to present.
-   *
-   * There is no box for these three in the connection dialog and there is not meant to be. A policy
-   * URI is a string nobody types correctly from memory, and a certificate and key are files on the
-   * host the server runs against: both are deployment facts, which is what `seed-connections.json`
-   * is for (`docs/SEED_CONNECTIONS.md`). The pair is supplied together or not at all - a certificate
-   * with no key cannot open a secured channel - and absent, the library generates a client
-   * certificate under the PKI root, which is stable for as long as that directory is.
-   *
-   * Read by no other engine.
-   */
-  securityPolicyUri?: string;
-  clientCertificatePath?: string;
-  clientPrivateKeyPath?: string;
   /**
    * BigQuery only: where its jobs run (`EU`, `US`, `europe-west3`, ...). Absent, the provider takes the default
    * dataset's location, else the one most datasets share. Absent and empty are one value. Read by no other engine.

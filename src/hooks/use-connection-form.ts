@@ -77,8 +77,9 @@ import { credentialWarningFor } from "@/lib/db/credential-warnings";
  *
  * A field an engine declares for itself (`declaredFields` of its form) is no member of `DatabaseConnection`, so it has
  * no row here: the form owns every field the chosen engine declares, as `edited`, and writes it by its declared save
- * rule (`buildConnection`); a key the target holds that its engine does not declare is not carried, as no key outside
- * this record is.
+ * rule (`buildConnection`); a field the chosen engine declares with no dialog (`operatorOnlyFields` of its form) has no
+ * box, so it is `preserved` by rule: an edit carries the value the target holds (`preservedOperatorOnlyFields`). A key
+ * the target holds that the chosen engine does not declare is not carried, as no key outside this record is.
  */
 type FieldOwnership = "edited" | "preserved" | "conditional";
 
@@ -113,12 +114,6 @@ const FIELD_OWNERSHIP: Record<keyof DatabaseConnection, FieldOwnership> = {
   // The checkbox owns it, so unticking it has to CLEAR it (#786): `preserved` would keep a Db2
   // connection sending its password without TLS after the user took the consent back.
   allowInsecureAuth: "edited",
-  // OPC UA's three deployment fields have no box in this dialog: only the operator's seed file sets them, the managed
-  // listing never sends them to the browser, and an inline connection that sets one is refused. Preserved, which is
-  // what every field the form does not own is.
-  securityPolicyUri: "preserved",
-  clientCertificatePath: "preserved",
-  clientPrivateKeyPath: "preserved",
   group: "preserved",
   managed: "preserved",
   seedId: "preserved",
@@ -158,6 +153,25 @@ function preservedFields<T extends object>(
     if (ownership[key] !== "preserved") continue;
     const value = source[key];
     if (value !== undefined) carried[key] = value;
+  }
+  return carried;
+}
+
+/**
+ * The fields the chosen engine declares for itself with no dialog (`operatorOnlyFields` of its form) that the edited
+ * connection holds, each as it holds it: no box draws one, so an edit carries it, as every field the form does not own
+ * is carried. Empty for a new connection and for an engine that declares none, so a connection switched to another
+ * engine carries none of the earlier engine's.
+ */
+function preservedOperatorOnlyFields(
+  config: Pick<ConnectionFormSpec, "operatorOnlyFields">,
+  source: DatabaseConnection | null | undefined,
+): Readonly<Record<string, unknown>> {
+  if (!source) return {};
+  const held = source as unknown as Readonly<Record<string, unknown>>;
+  const carried: Record<string, unknown> = {};
+  for (const field of config.operatorOnlyFields ?? []) {
+    if (Object.hasOwn(held, field) && held[field] !== undefined) carried[field] = held[field];
   }
   return carried;
 }
@@ -1138,6 +1152,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
     return withoutHiddenFields(config, {
       // First, so a form-owned field always wins.
       ...preservedFields(editConnection, FIELD_OWNERSHIP),
+      ...preservedOperatorOnlyFields(config, editConnection),
       id: editConnection?.id || newLocalId(),
       name: name || `${engine}-connection`,
       type: engine,

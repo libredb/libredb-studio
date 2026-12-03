@@ -3791,12 +3791,25 @@ describe("schema refusals", () => {
       serverLevelWithoutDatabase: true,
       sshTunnel: { offered: false, refusal: "Kafka does not run through an SSH tunnel. Turn the tunnel off." },
       seedOnly: {
-        fields: ["clientCertificatePath"],
+        fields: ["acmeCertificatePath"],
         scope: "each",
         refusal: "{field} is Kafka only.",
         projectionRefusal: null,
       },
-      hostPathFields: ["clientCertificatePath"],
+      // Kafka's own declared fields, and one more it declares with no dialog: its host path field.
+      declaredFields: [
+        ...connectionOf(restrictive).declaredFields,
+        {
+          name: "acmeCertificatePath",
+          class: "identity",
+          cacheKey: true,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: null,
+        },
+      ],
+      hostPathFields: ["acmeCertificatePath"],
       agentCredential: null,
     });
     restrictive.engines[0].agent.statementLanguage = null;
@@ -4717,6 +4730,8 @@ describe("rules the schema cannot state", () => {
         ]),
       ),
     ).toEqual([refusal("missing-key", `${DECLARED}/0`, "dialog")]);
+    // A dialog is an object or null, so a dialog that is neither a well-formed one nor null is one no-variant refusal
+    // at the member, as every nullable member of the schema is refused.
     const { save: _save, ...withoutSave } = TEXT_DIALOG;
     expect(
       refusalsFor(
@@ -4732,7 +4747,7 @@ describe("rules the schema cannot state", () => {
           },
         ]),
       ),
-    ).toEqual([refusal("missing-key", `${DECLARED}/0/dialog`, "save")]);
+    ).toEqual([refusal("no-variant", `${DECLARED}/0/dialog`)]);
     // A control outside the three, a text box asking to be masked, a compact text box (the smaller box with no label
     // association, which would draw a declared secret unmasked), and a text area of one row or of 21 rows.
     for (const control of [
@@ -4757,7 +4772,7 @@ describe("rules the schema cannot state", () => {
       );
       expect({ control, refusals }).toEqual({
         control,
-        refusals: [refusal("no-variant", `${DECLARED}/0/dialog/control`)],
+        refusals: [refusal("no-variant", `${DECLARED}/0/dialog`)],
       });
     }
     // A save rule and an icon outside the dialog's own.
@@ -4775,7 +4790,7 @@ describe("rules the schema cannot state", () => {
           },
         ]),
       ),
-    ).toEqual([refusal("value-not-allowed", `${DECLARED}/0/dialog/save`)]);
+    ).toEqual([refusal("no-variant", `${DECLARED}/0/dialog`)]);
     expect(
       refusalsFor(
         declaringFields([
@@ -4790,7 +4805,7 @@ describe("rules the schema cannot state", () => {
           },
         ]),
       ),
-    ).toEqual([refusal("value-not-allowed", `${DECLARED}/0/dialog/icon`)]);
+    ).toEqual([refusal("no-variant", `${DECLARED}/0/dialog`)]);
   });
 
   test("a declared field needs a label, a declared select needs its choices, and a declared secret is a text box", () => {
@@ -5169,6 +5184,98 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(declaring)).toEqual([]);
   });
 
+  test("an engine may declare securityPolicyUri, clientCertificatePath and clientPrivateKeyPath for itself, names core's field vocabularies no longer hold", () => {
+    const names = ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"];
+    const declaring = manifest((m) => {
+      const connection = connectionOf(m);
+      connection.declaredFields = names.map((name) => ({
+        name,
+        class: "identity",
+        cacheKey: true,
+        resolvable: false,
+        fingerprint: false,
+        agentIdentity: false,
+        dialog: null,
+      }));
+      connection.seedOnly = { ...SEED_ONLY, fields: names };
+      connection.hostPathFields = ["clientCertificatePath", "clientPrivateKeyPath"];
+    });
+
+    expect(refusalsFor(declaring)).toEqual([]);
+  });
+
+  test("a declared field may state no dialog, and is then one of the engine's seed-only fields and none of its fields", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const operatorOnly = (overrides: Json = {}) => ({
+      name: "acmePolicy",
+      class: "identity",
+      cacheKey: true,
+      resolvable: false,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog: null,
+      ...overrides,
+    });
+    const declaring = (entries: Json[], seedOnlyFields: string[] | null, listed: string[] = []) =>
+      manifest((m) => {
+        const connection = connectionOf(m);
+        connection.fields.push(...listed);
+        connection.declaredFields = entries;
+        connection.seedOnly = seedOnlyFields === null ? null : { ...SEED_ONLY, fields: seedOnlyFields };
+      });
+
+    // Set only by the operator's seed file: no dialog, no label, a seed-only field and none of fields.
+    expect(refusalsFor(declaring([operatorOnly()], ["acmePolicy"]))).toEqual([]);
+    // A secret field with no dialog needs no rule of its own: it is sealed at rest and refused inline like any other.
+    expect(refusalsFor(declaring([operatorOnly({ class: "secret" })], ["acmePolicy"]))).toEqual([]);
+
+    // Listed in fields, it would be one the dialog draws and a save writes, which it has no control for.
+    const listed = declaring([operatorOnly()], ["acmePolicy"], ["acmePolicy"]);
+    expect(refusalsFor(listed)).toEqual([refusal("operator-only-field-listed", `${DECLARED}/0/name`)]);
+    expect(refusalSentence(refusal("operator-only-field-listed", `${DECLARED}/0/name`))).toBe(
+      `The declared field at ${DECLARED}/0/name states no dialog, so only the operator's seed file sets it, and it is also one of the engine's connection fields, which the dialog draws.`,
+    );
+
+    // Outside the seed-only list, nothing could set it: no dialog draws it and a seed file would be refused for it.
+    for (const seedOnly of [null, ["database"]]) {
+      expect({ seedOnly, refusals: refusalsFor(declaring([operatorOnly()], seedOnly)) }).toEqual({
+        seedOnly,
+        refusals: [refusal("operator-only-field-not-seed-only", `${DECLARED}/0/name`)],
+      });
+    }
+    expect(refusalSentence(refusal("operator-only-field-not-seed-only", `${DECLARED}/0/name`))).toBe(
+      `The declared field at ${DECLARED}/0/name states no dialog, so only the operator's seed file sets it, and it is not one of the engine's seed-only fields, so nothing could set it.`,
+    );
+  });
+
+  test("a label is required only of a declared field with a dialog", () => {
+    const DECLARED = "/engines/0/connection/declaredFields";
+    const entry = (dialog: Json | null) => ({
+      name: "acmePolicy",
+      class: "public",
+      cacheKey: false,
+      resolvable: false,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog,
+    });
+    const drawn = declaringFields([entry(TEXT_DIALOG)], false);
+    const operatorOnly = manifest((m) => {
+      connectionOf(m).declaredFields = [entry(null)];
+      connectionOf(m).seedOnly = { ...SEED_ONLY, fields: ["acmePolicy"] };
+    });
+
+    expect(refusalsFor(drawn)).toEqual([refusal("declared-field-label-missing", `${DECLARED}/0`)]);
+    expect(refusalsFor(operatorOnly)).toEqual([]);
+    // A label may name only a field the dialog draws, so an operator-only field can carry none.
+    const labelled = manifest((m) => {
+      connectionOf(m).declaredFields = [entry(null)];
+      connectionOf(m).seedOnly = { ...SEED_ONLY, fields: ["acmePolicy"] };
+      connectionOf(m).dialog.labels = [{ field: "acmePolicy", text: "Policy" }];
+    });
+    expect(refusalsFor(labelled)).toEqual([refusal("field-undeclared", "/engines/0/connection/dialog/labels/0/field")]);
+  });
+
   test("secretFields is no name an engine declares", () => {
     const reserved = declaringFields([
       {
@@ -5276,19 +5383,57 @@ describe("rules the schema cannot state", () => {
     ]);
   });
 
-  test("a host path field that is not a seed-only field of its engine is refused as host-path-field-undeclared", () => {
-    const changed = manifest((m) => {
-      m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["clientCertificatePath"] };
-      m.engines[0].connection.hostPathFields = ["clientCertificatePath", "clientPrivateKeyPath"];
+  test("a host path field is a field the engine declares with no dialog and a class other than secret", () => {
+    const HOST_PATHS = "/engines/0/connection/hostPathFields";
+    const field = (name: string, overrides: Json = {}) => ({
+      name,
+      class: "identity",
+      cacheKey: true,
+      resolvable: false,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog: null,
+      ...overrides,
     });
-    const withoutSeedOnly = manifest((m) => (m.engines[0].connection.hostPathFields = ["clientPrivateKeyPath"]));
+    /** The fixture declaring `declared`, its operator-only ones as seed-only fields, naming `hostPaths`. */
+    const claiming = (declared: Json[], hostPaths: string[]) =>
+      manifest((m) => {
+        const connection = connectionOf(m);
+        const drawn = declared.filter((entry) => entry.dialog !== null);
+        connection.fields.push(...drawn.map((entry) => entry.name));
+        connection.dialog.labels = drawn.map((entry) => ({ field: entry.name, text: `The ${entry.name}` }));
+        connection.declaredFields = declared;
+        const operatorOnly = declared.filter((entry) => entry.dialog === null).map((entry) => entry.name);
+        connection.seedOnly = operatorOnly.length === 0 ? null : { ...SEED_ONLY, fields: operatorOnly };
+        connection.hostPathFields = hostPaths;
+      });
 
-    expect(refusalsFor(changed)).toEqual([
-      refusal("host-path-field-undeclared", "/engines/0/connection/hostPathFields/1"),
+    // Admitted: two operator-only fields of the engine's own names, identity and public.
+    expect(
+      refusalsFor(
+        claiming(
+          [field("acmeCertificatePath"), field("acmeKeyPath", { class: "public" })],
+          ["acmeCertificatePath", "acmeKeyPath"],
+        ),
+      ),
+    ).toEqual([]);
+    // A name the engine does not declare, and a field the dialog draws, which a browser could set.
+    expect(refusalsFor(claiming([field("acmeCertificatePath")], ["acmeCertificatePath", "acmeKeyPath"]))).toEqual([
+      refusal("host-path-field-undeclared", `${HOST_PATHS}/1`),
     ]);
-    expect(refusalsFor(withoutSeedOnly)).toEqual([
-      refusal("host-path-field-undeclared", "/engines/0/connection/hostPathFields/0"),
+    expect(refusalsFor(claiming([field("acmeKeyPath", { dialog: TEXT_DIALOG })], ["acmeKeyPath"]))).toEqual([
+      refusal("host-path-field-undeclared", `${HOST_PATHS}/0`),
     ]);
+    expect(refusalSentence(refusal("host-path-field-undeclared", `${HOST_PATHS}/0`))).toBe(
+      `The host path field at ${HOST_PATHS}/0 is not a field the engine declares with no dialog, which only the operator's seed file sets.`,
+    );
+    // A field declared secret: its path would be sealed at rest and quoted by no refusal.
+    expect(refusalsFor(claiming([field("acmeKeyPath", { class: "secret" })], ["acmeKeyPath"]))).toEqual([
+      refusal("host-path-field-secret", `${HOST_PATHS}/0`),
+    ]);
+    expect(refusalSentence(refusal("host-path-field-secret", `${HOST_PATHS}/0`))).toBe(
+      `The host path field at ${HOST_PATHS}/0 is declared secret, but a host path is stored readable: the file it names holds the secret, never the path.`,
+    );
   });
 
   test.each([
@@ -6251,7 +6396,7 @@ describe("rules the schema cannot state", () => {
     const otherField = kafkaManifest();
     policyOf(otherField).readRootsRequired = true;
     connectionOf(otherField).seedOnly = {
-      fields: ["securityPolicyUri"],
+      fields: ["host"],
       scope: "each",
       refusal: "{field} is Kafka only.",
       projectionRefusal: null,

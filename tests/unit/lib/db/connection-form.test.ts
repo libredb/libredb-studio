@@ -481,9 +481,11 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
 
   test("a form entry for a field the connection dialog does not draw is refused by name when its form is composed", () => {
     const opcua = formOf("opcua");
-    // OPC UA's own declared fields, which its entry's labels, hints and options name.
-    const declared = BUNDLED_DECLARED_FIELDS.opcua.map(({ name }) => name);
-    // A seed-only field, which the SDK's validator refuses in a dialog entry of an admitted declaration.
+    // OPC UA's own declared fields its dialog draws, which its entry's labels, hints and options name: the names the
+    // browser's record lists, so a field OPC UA declares with no dialog is none of them.
+    const declared = BUNDLED_DECLARED_FIELDS.opcua.filter(({ dialog }) => dialog !== null).map(({ name }) => name);
+    // A field set only by the operator's seed file, which the SDK's validator refuses in a dialog entry of an admitted
+    // declaration.
     const entries: readonly ConnectionFormEntry[] = [
       { ...opcua, dialog: { ...opcua.dialog, hints: [{ field: "clientCertificatePath", text: "A path." }] } },
       { ...opcua, dialog: { ...opcua.dialog, order: ["host", "clientCertificatePath"] } },

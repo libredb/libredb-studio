@@ -18,7 +18,6 @@
 import { isPlainRecord, pointerTo, readOwn } from "../calls/records";
 import type { SessionState } from "../errors";
 import type {
-  AdmittedHostPaths,
   BatchLimit,
   CallContext,
   CancelAnswer,
@@ -1045,9 +1044,6 @@ const CONNECTION = Object.freeze<ShapeOf<ContractFieldValues>>({
   localDataCenter: field,
   serviceName: field,
   instanceName: field,
-  securityPolicyUri: field,
-  clientCertificatePath: field,
-  clientPrivateKeyPath: field,
   agentReadRoots: field,
 });
 
@@ -1063,9 +1059,8 @@ const openContext = record<ContextData<OpenContext>>({
   tunnelFarEnd: optional(record<TunnelFarEnd>({ host: required(text), port: required(number) })),
   tunnelRoute: optional(text),
   admittedFile: optional(text),
-  admittedHostPaths: optional(
-    record<AdmittedHostPaths>({ clientCertificatePath: optional(text), clientPrivateKeyPath: optional(text) }),
-  ),
+  // A record keyed by the engine's own host path field names, each an admitted path (`AdmittedHostPaths`).
+  admittedHostPaths: optional(mapOf(text)),
   stateDirectory: optional(text),
   tls: optional(
     record<TlsSettings>({

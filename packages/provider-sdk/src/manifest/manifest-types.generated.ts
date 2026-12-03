@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "7887d3ead14465df58abd4baddefd8a33a532ba3af10a76f512287645a5b3103";
+export const MANIFEST_SCHEMA_SHA256 = "fcf67bba0dbc935bce7ca31693a540f3a721bedd7d0c270ac3eecaf46de2ba9d";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -226,8 +226,8 @@ export interface GrantClaims {
   readonly agentCredentialRequired: boolean;
   /** Whether a connection of the engine opens a file on Studio's own host rather than reach a server. */
   readonly opensLocalFile: boolean;
-  /** The connection fields that name a file on Studio's own host which the provider reads. */
-  readonly hostPathFields: readonly ("clientCertificatePath" | "clientPrivateKeyPath")[];
+  /** The connection fields that name a file on Studio's own host which the provider reads, each by the name the engine declares it under for itself with no dialog, which connectionFieldClasses grants a class other than secret. */
+  readonly hostPathFields: readonly string[];
   /** Whether a connection that names no database reaches the whole server. */
   readonly serverLevelWithoutDatabase: boolean;
   /** The sentence a connection with an SSH tunnel is refused with, or null where the engine takes one. */
@@ -338,7 +338,7 @@ export type EngineLocation = "external" | "embedded";
 export interface Connection {
   /** The fields the connection dialog draws and a save writes, in the order the VS Code extension prompts in: each a field of the contract's closed vocabulary, or a field the engine declares for itself in declaredFields. */
   readonly fields: readonly (FieldName | DeclaredFieldName)[];
-  /** The connection fields the engine alone uses, which the contract's closed vocabulary does not name, each with every fact core reads about it; empty where the engine declares none. Each entry's name is one of fields, and every name of fields outside the closed vocabulary has exactly one entry. */
+  /** The connection fields the engine alone uses, which the contract's closed vocabulary does not name, each with every fact core reads about it; empty where the engine declares none. Each entry with a dialog names one of fields, each entry with none names one of seedOnly.fields and none of fields, and every name of fields outside the closed vocabulary has exactly one entry. */
   readonly declaredFields: readonly DeclaredConnectionField[];
   readonly defaults: ConnectionDefaults;
   readonly seedOnly: SeedOnly;
@@ -349,8 +349,8 @@ export interface Connection {
   /** Whether the engine's provider is handed the CA certificates of the file NODE_EXTRA_CA_CERTS names, as data: true where its TLS library does not read Node.js's trust store, so the variable never reaches it on its own. Not a claim: no gate reads it, the certificates are the operator's public ones, and a provider that needs them and does not ask fails to verify, never verifies less. */
   readonly readsTrustMaterial: boolean;
   readonly sshTunnel: SshTunnelOffered | SshTunnelRefused;
-  /** The seed-only fields that name a file on Studio's own host the provider reads. */
-  readonly hostPathFields: readonly HostPathField[];
+  /** The fields that name a file on Studio's own host the provider reads, which core admits through its reserved-path refusal before the provider reads it: each a field the engine declares for itself with no dialog, so only the operator's seed file sets it, and of a class other than secret, since the path is stored readable and the file it names holds the secret. The provider receives the admitted paths, never the field's own value. */
+  readonly hostPathFields: readonly DeclaredFieldName[];
   /** Whether the engine opens a file on Studio's own host as its database. */
   readonly opensLocalFile: boolean;
   /** Whether a connection that names no database reaches every database of the server. */
@@ -647,15 +647,12 @@ export type FieldName =
   | "localDataCenter"
   | "serviceName"
   | "instanceName"
-  | "securityPolicyUri"
-  | "clientCertificatePath"
-  | "clientPrivateKeyPath"
   | "agentReadRoots";
 
 /** The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is none of fieldName, seedOnlyFieldName and connectionRecordMember, and no name of Object.prototype, which the validator refuses by name. */
 export type DeclaredFieldName = string;
 
-/** One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. resolvable: whether a whole-value environment or vault reference written in the field on a seed of this engine is resolved, as in Studio's own resolvable fields. fingerprint: whether another value of the field reaches another server, so the server fingerprint frames it. agentIdentity: whether another value of the field is another catalog, so the agent's connection identity frames it. Studio frames no field it stores as secret, an ungranted readable one included, in the fingerprint or the agent identity, since both leave the place a secret is kept, so a field declared secret states false for both. dialog: how the connection dialog draws and saves the field. */
+/** One connection field an engine declares for itself. name: the field's name, listed in fields where the field has a dialog, and in seedOnly.fields and not in fields where it has none. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. cacheKey: whether a connection that differs in this field alone is opened as another provider, so the provider cache key frames the field; Studio frames every field it stores as secret, an ungranted readable one included, so a field declared secret states true. resolvable: whether a whole-value environment or vault reference written in the field on a seed of this engine is resolved, as in Studio's own resolvable fields. fingerprint: whether another value of the field reaches another server, so the server fingerprint frames it. agentIdentity: whether another value of the field is another catalog, so the agent's connection identity frames it. Studio frames no field it stores as secret, an ungranted readable one included, in the fingerprint or the agent identity, since both leave the place a secret is kept, so a field declared secret states false for both. dialog: how the connection dialog draws and saves the field, or null where no connection dialog draws it: then only the operator's seed file or an embedder's own code sets it, a connection a browser or a client supplies that sets it is refused, and the list of connections sent to a browser never holds it. */
 export interface DeclaredConnectionField {
   readonly name: DeclaredFieldName;
   readonly class: "secret" | "public" | "identity";
@@ -663,7 +660,7 @@ export interface DeclaredConnectionField {
   readonly resolvable: boolean;
   readonly fingerprint: boolean;
   readonly agentIdentity: boolean;
-  readonly dialog: DeclaredFieldDialog;
+  readonly dialog: DeclaredFieldDialog | null;
 }
 
 /** How the connection dialog draws and saves a field an engine declares for itself, always in the open. control: the box drawn. save: what a save writes to the connection property of the field's name: always, the text as typed, even when empty; nonEmpty, the text unless it is empty; typed, the text unless it holds only spaces; trimmed, the trimmed text unless that leaves nothing; a box that writes nothing leaves the property out. icon: the icon drawn beside the label, or null for none. The field's label, which the engine must declare, and its hint, placeholder, choices, rule and condition are the engine's connection.dialog and connection.fieldRules entries naming it. A text box is masked exactly where Studio stores the field as secret, whatever its typing. */
@@ -727,11 +724,7 @@ export type ConnectionRecordMember =
   | "secretFields";
 
 /** The field names only a seed file or an embedder's own code sets, which no connection dialog draws. */
-export type SeedOnlyFieldName =
-  | "securityPolicyUri"
-  | "clientCertificatePath"
-  | "clientPrivateKeyPath"
-  | "agentReadRoots";
+export type SeedOnlyFieldName = "agentReadRoots";
 
 /** The secret class: a stored value is encrypted, never sent to a browser, and moves the provider cache key. */
 export type SecretFieldName =
@@ -754,10 +747,7 @@ export type IdentityFieldName =
   | "tlsServerName"
   | "authSource"
   | "serviceName"
-  | "instanceName"
-  | "securityPolicyUri"
-  | "clientCertificatePath"
-  | "clientPrivateKeyPath";
+  | "instanceName";
 
 /** The public class: a value that grants nothing. */
 export type PublicFieldName =
@@ -770,9 +760,6 @@ export type PublicFieldName =
   | "role"
   | "localDataCenter"
   | "agentReadRoots";
-
-/** A field that names a file on Studio's own host, which core admits through its reserved-path refusal before the provider reads it. */
-export type HostPathField = "clientCertificatePath" | "clientPrivateKeyPath";
 
 /** What the engine offers beyond its queries. */
 export interface Facets {

@@ -29,7 +29,7 @@ import {
   type EngineGrants,
   grantEngineClaims,
   type LanguageDataRequest,
-  HOST_PATH_FIELD_NAMES,
+  HOST_PATH_FIELD_NAME_FORM,
   legacyAgentCredentials,
   legacyEngineGrants,
   legacyGrantRows,
@@ -38,6 +38,7 @@ import {
   STUDIO_GRANT_REGISTER,
   type StatementLanguageRequest,
   UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
+  UNGRANTED_HOST_PATH_SENTENCE,
   type StateDirectoryClaim,
   UNGRANTED_SINGLE_WRITER_FILE_SENTENCE,
   UNGRANTED_SSH_TUNNEL_SENTENCE,
@@ -45,7 +46,7 @@ import {
 } from "@/lib/db/claim-grants";
 import * as claimGrants from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { BODY_CONNECTION_FIELDS, SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
+import { BODY_CONNECTION_FIELDS } from "@/lib/db/connection-fields";
 import { BUNDLED_CLAIM_REQUESTS } from "@/lib/db/engine-catalog/claims.generated";
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
@@ -106,9 +107,6 @@ function request(
     agent: { ...BASE.agent, ...agent },
   };
 }
-
-/** The seed-only fields `grantEngineClaims` reads the restrictive host path fields from: the shipped ones by default. */
-type SeedOnlyRows = Parameters<typeof grantEngineClaims>[6];
 
 /**
  * The SQL text request of `engine` as the grant reader makes a legacy engine's: its bundled readsSqlText and exempt
@@ -176,7 +174,7 @@ function legacyGrantTable<M extends keyof EngineGrants>(member: M): Readonly<Rec
 
 /**
  * The grants of one engine `engine` requesting `requested` against the register row `row`, its legacy row by default
- * and none for an id with none, with `seedOnly` as its seed-only rows, `sqlTextOf(engine)` as its SQL text request,
+ * and none for an id with none, with `sqlTextOf(engine)` as its SQL text request,
  * `languageDataOf(engine)` as its statement language data request, `connectionFields` as the fields it declares for
  * itself, none by default, as every legacy engine declares, and `stateDirectory` as its state directory claim, stating
  * none by default, as a legacy engine's.
@@ -185,7 +183,6 @@ function grantOf(
   engine: string,
   requested: ClaimRequestEntry,
   row: RegisterRow | null = shippedRow(engine),
-  seedOnly: SeedOnlyRows = { ...SEED_ONLY_FIELDS, [UNRECORDED]: null },
   connectionFields: ConnectionFieldRequest = { declaredFields: [] },
   stateDirectory: StateDirectoryClaim = { stated: false, shipped: true },
 ) {
@@ -196,7 +193,6 @@ function grantOf(
     languageDataOf(engine),
     connectionFields,
     row,
-    seedOnly,
     stateDirectory,
   );
 }
@@ -348,7 +344,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
 
   test("a state directory an engine states is refused at every open unless Studio's distribution ships its package", () => {
     const of = (engine: string, stateDirectory: StateDirectoryClaim, singleWriterFile = false) =>
-      grantOf(engine, request({ singleWriterFile }), undefined, undefined, undefined, stateDirectory).ungrantedRefusals;
+      grantOf(engine, request({ singleWriterFile }), undefined, undefined, stateDirectory).ungrantedRefusals;
 
     for (const engine of [UNRECORDED, "postgres"]) {
       expect(of(engine, { stated: true, shipped: false })).toBe(UNGRANTED_STATE_DIRECTORY_SENTENCE);
@@ -494,16 +490,29 @@ describe("Studio's grant of each policy and MCP claim", () => {
   });
 });
 
-/** The schema's `hostPathField` enum, the host path field vocabulary a declaration may name. */
-function schemaHostPathFields(): readonly string[] {
+/** The schema's `declaredFieldName` pattern, the form of a host path field a declaration may name. */
+function schemaDeclaredFieldNameForm(): string {
   const schema = JSON.parse(
     readFileSync(
       path.resolve(import.meta.dir, "../../../packages/provider-sdk/src/manifest/manifest.schema.json"),
       "utf8",
     ),
-  ) as { $defs: { hostPathField: { enum: string[] } } };
-  return schema.$defs.hostPathField.enum;
+  ) as { $defs: { declaredFieldName: { pattern: string } } };
+  return schema.$defs.declaredFieldName.pattern;
 }
+
+/** The storage class a declared field asks for. */
+type GrantedClass = ConnectionFieldRequest["declaredFields"][number]["class"];
+
+/** A field `name` declared for the engine alone, of class `asked`, with no dialog: set only by the operator's seed. */
+const operatorOnly = (name: string, asked: GrantedClass = "identity") => ({ name, class: asked, dialog: null });
+
+/** A field `name` declared for the engine alone, of class `asked`, which its connection dialog draws as a text box. */
+const drawn = (name: string, asked: GrantedClass = "identity") => ({
+  name,
+  class: asked,
+  dialog: { control: { kind: "text" } },
+});
 
 /** Vacuity over the shipped engines: `holds` is true for some engine and false for some other. */
 function expectSomeNotAll(holds: readonly boolean[]): void {
@@ -560,7 +569,7 @@ describe("Studio's grant of each connection claim", () => {
     },
   );
 
-  test("the host path fields granted are the union of the request and the record, and every host path field among the seed-only fields where no record exists", () => {
+  test("the host path fields granted are the union of the request and the record, and the request alone where no record exists", () => {
     const of = (
       engine: string,
       hostPathFields: ConnectionClaims["hostPathFields"],
@@ -573,32 +582,115 @@ describe("Studio's grant of each connection claim", () => {
     expect(of("opcua", [])).toBe(row);
     expect(of("opcua", ["clientPrivateKeyPath"])).toBe(row);
     // A request naming a field the record does not: the record's fields first, then the request's others.
-    const certificate = rowWith("postgres", { hostPathFields: ["clientCertificatePath"] });
-    expect(of("postgres", ["clientPrivateKeyPath"], certificate)).toEqual([
-      "clientCertificatePath",
-      "clientPrivateKeyPath",
-    ]);
-    expect(of("postgres", ["clientPrivateKeyPath", "clientCertificatePath"], certificate)).toEqual([
-      "clientCertificatePath",
-      "clientPrivateKeyPath",
+    const certificate = rowWith("postgres", { hostPathFields: ["acmeCertificatePath"] });
+    expect(of("postgres", ["acmeKeyPath"], certificate)).toEqual(["acmeCertificatePath", "acmeKeyPath"]);
+    expect(of("postgres", ["acmeKeyPath", "acmeCertificatePath"], certificate)).toEqual([
+      "acmeCertificatePath",
+      "acmeKeyPath",
     ]);
     expect(of("postgres", [])).toEqual([]);
-    // No record: every host path field among the engine's seed-only fields, OPC UA's two, or none.
-    const opcuaSeedOnly = { ...SEED_ONLY_FIELDS, [UNRECORDED]: SEED_ONLY_FIELDS.opcua };
-    expect(grantOf(UNRECORDED, request({}, {}, { hostPathFields: [] }), null, opcuaSeedOnly).hostPathFields).toEqual([
-      "clientCertificatePath",
-      "clientPrivateKeyPath",
-    ]);
-    expect(of(UNRECORDED, [])).toEqual([]);
-    expect(of(UNRECORDED, ["clientPrivateKeyPath"])).toEqual(["clientPrivateKeyPath"]);
     // Every answer frozen.
-    expect(Object.isFrozen(of("postgres", ["clientPrivateKeyPath"], certificate))).toBe(true);
+    expect(Object.isFrozen(of("postgres", ["acmeKeyPath"], certificate))).toBe(true);
     expect(Object.isFrozen(of(UNRECORDED, []))).toBe(true);
   });
 
-  test("the host path field vocabulary is the schema's hostPathField enum", () => {
-    expect<readonly string[]>([...HOST_PATH_FIELD_NAMES]).toEqual([...schemaHostPathFields()]);
-    expect(Object.isFrozen(HOST_PATH_FIELD_NAMES)).toBe(true);
+  test("with no row the granted host path fields are the request's, whatever names the engine's seed-only fields hold", () => {
+    const of = (hostPathFields: ConnectionClaims["hostPathFields"]) =>
+      grantOf(UNRECORDED, request({}, {}, { hostPathFields }), null, {
+        declaredFields: [operatorOnly("clientCertificatePath"), operatorOnly("clientPrivateKeyPath")],
+      }).hostPathFields;
+
+    // An engine that declares OPC UA's two names for itself and claims neither has no host path field: a name is a
+    // host path only where the engine's own declaration claims it.
+    expect(of([])).toEqual([]);
+    expect(of(["clientPrivateKeyPath"])).toEqual(["clientPrivateKeyPath"]);
+    expect(of(["clientPrivateKeyPath", "clientPrivateKeyPath"])).toEqual(["clientPrivateKeyPath"]);
+  });
+
+  test("a host path grant names fields by the engine's own names, of the SDK's declared field name form", () => {
+    expect(HOST_PATH_FIELD_NAME_FORM.source).toBe(schemaDeclaredFieldNameForm());
+    const of = (hostPathFields: ConnectionClaims["hostPathFields"]) =>
+      grantOf(UNRECORDED, request({}, {}, { hostPathFields }), null).hostPathFields;
+    // Any name of the form, OPC UA's or a package's own.
+    expect(of(["acmeCertificatePath", "clientPrivateKeyPath"])).toEqual([
+      "acmeCertificatePath",
+      "clientPrivateKeyPath",
+    ]);
+    // A name outside the form is refused by name, naming the claim and the engine.
+    for (const name of ["AcmePath", "acme_path", "", `a${"b".repeat(64)}`]) {
+      expect(() => of([name])).toThrow(
+        `${UNRECORDED} requests connection.hostPathFields ${JSON.stringify([name])}, which is not a value of the claim`,
+      );
+    }
+  });
+
+  test("a host path grant on a field that is not operator-only refuses every open", () => {
+    const claims = request({}, {}, { hostPathFields: ["acmeCertificatePath"] });
+    const granting = rowWith("postgres", {
+      hostPathFields: ["acmeCertificatePath"],
+      connectionFieldClasses: [{ field: "acmeCertificatePath", class: "identity" }],
+    });
+    const refusalOf = (declaredFields: ConnectionFieldRequest["declaredFields"], row: RegisterRow | null = granting) =>
+      grantOf("postgres", claims, row, { declaredFields }).ungrantedRefusals;
+
+    // Declared with no dialog and granted identity: only the operator's seed file sets it, so Studio may admit a file.
+    expect(refusalOf([operatorOnly("acmeCertificatePath")])).toBeNull();
+    // Drawn in the dialog, so a browser could type the path: every open is refused, nothing admitted.
+    expect(refusalOf([drawn("acmeCertificatePath")])).toBe(UNGRANTED_HOST_PATH_SENTENCE);
+    // Not declared at all.
+    expect(refusalOf([])).toBe(UNGRANTED_HOST_PATH_SENTENCE);
+    expect(refusalOf([operatorOnly("acmeKeyPath")])).toBe(UNGRANTED_HOST_PATH_SENTENCE);
+    // With no row, a field that is operator-only is not refused here: no host file is offered and the open check
+    // refuses a connection that sets it.
+    expect(
+      grantOf(UNRECORDED, claims, null, { declaredFields: [operatorOnly("acmeCertificatePath")] }).ungrantedRefusals,
+    ).toBeNull();
+    expect(
+      grantOf(UNRECORDED, claims, null, { declaredFields: [drawn("acmeCertificatePath")] }).ungrantedRefusals,
+    ).toBe(UNGRANTED_HOST_PATH_SENTENCE);
+    // The single-writer and state-directory refusals keep their place before it.
+    expect(
+      grantOf(
+        "postgres",
+        request({ singleWriterFile: true }, {}, { hostPathFields: ["acmeCertificatePath"] }),
+        granting,
+        { declaredFields: [drawn("acmeCertificatePath")] },
+      ).ungrantedRefusals,
+    ).toBe(UNGRANTED_SINGLE_WRITER_FILE_SENTENCE);
+    expect(
+      grantOf(
+        "postgres",
+        claims,
+        granting,
+        { declaredFields: [drawn("acmeCertificatePath")] },
+        {
+          stated: true,
+          shipped: false,
+        },
+      ).ungrantedRefusals,
+    ).toBe(UNGRANTED_STATE_DIRECTORY_SENTENCE);
+    expect(UNGRANTED_HOST_PATH_SENTENCE).toBe(
+      "This engine's grant names a host path field that its declaration does not declare as set only by the operator's seed file and stored readable, so Studio admits no file for it and opens no connection of it.",
+    );
+  });
+
+  test("a host path grant on a field its row grants no class other than secret refuses every open", () => {
+    const claims = request({}, {}, { hostPathFields: ["acmeCertificatePath"] });
+    const refusalOf = (row: RegisterRow, asked: GrantedClass = "identity") =>
+      grantOf("postgres", claims, row, { declaredFields: [operatorOnly("acmeCertificatePath", asked)] })
+        .ungrantedRefusals;
+    const rowGranting = (classes: RegisterGrants["connectionFieldClasses"]) =>
+      rowWith("postgres", { hostPathFields: ["acmeCertificatePath"], connectionFieldClasses: classes });
+
+    // Granted identity or public: the path is stored readable.
+    expect(refusalOf(rowGranting([{ field: "acmeCertificatePath", class: "identity" }]))).toBeNull();
+    expect(refusalOf(rowGranting([{ field: "acmeCertificatePath", class: "public" }]), "public")).toBeNull();
+    // Granted no class, or asked as secret, which no row loosens: the path would be stored sealed, so no file is
+    // admitted for it.
+    expect(refusalOf(rowGranting([]))).toBe(UNGRANTED_HOST_PATH_SENTENCE);
+    expect(refusalOf(rowGranting([{ field: "acmeCertificatePath", class: "identity" }]), "secret")).toBe(
+      UNGRANTED_HOST_PATH_SENTENCE,
+    );
   });
 
   const SERVER_LEVEL_CASES = [
@@ -646,13 +738,12 @@ describe("Studio's grant of each connection claim", () => {
   });
 
   test("a legacy engine's declared field is granted its class only where its register row grants that class", () => {
-    const seedOnly = { ...SEED_ONLY_FIELDS, [UNRECORDED]: null };
     for (const type of SHIPPED_DATABASE_TYPES) {
       const declared = BUNDLED_DECLARED_FIELDS[type];
       // The legacy grant is the grant of the fields the engine's declaration declares, read against its register row,
       // as a package engine's manifest fields are read against its row.
-      const expected = grantOf(type, BASE, shippedRow(type), seedOnly, {
-        declaredFields: declared.map(({ name, class: asked }) => ({ name, class: asked })),
+      const expected = grantOf(type, BASE, shippedRow(type), {
+        declaredFields: declared.map(({ name, class: asked, dialog }) => ({ name, class: asked, dialog })),
       }).connectionFieldClasses;
       expect({ type, classes: legacyEngineGrants(type).connectionFieldClasses }).toEqual({ type, classes: expected });
       expect(legacyEngineGrants(type).connectionFieldClasses.map(({ field }) => field)).toEqual(
@@ -660,19 +751,17 @@ describe("Studio's grant of each connection claim", () => {
       );
       // Read against no row, every one of them is secret.
       expect(
-        grantOf(type, BASE, null, seedOnly, { declaredFields: declared }).connectionFieldClasses.map(
-          (granted) => granted.class,
-        ),
+        grantOf(type, BASE, null, { declaredFields: declared }).connectionFieldClasses.map((granted) => granted.class),
       ).toEqual(declared.map(() => "secret"));
     }
   });
 
   test("a declared connection field is granted its class only where the row grants that class, and secret otherwise", () => {
     const declaredFields: ConnectionFieldRequest["declaredFields"] = [
-      { name: "brokerMode", class: "identity" },
-      { name: "shownNote", class: "public" },
-      { name: "tenantToken", class: "secret" },
-      { name: "plannedRoute", class: "identity" },
+      drawn("brokerMode"),
+      drawn("shownNote", "public"),
+      drawn("tenantToken", "secret"),
+      operatorOnly("plannedRoute"),
     ];
     const granting = rowWith("postgres", {
       connectionFieldClasses: [
@@ -681,9 +770,8 @@ describe("Studio's grant of each connection claim", () => {
         { field: "tenantToken", class: "public" },
       ],
     });
-    const seedOnly = { ...SEED_ONLY_FIELDS, [UNRECORDED]: null };
     const classesOf = (row: RegisterRow | null, engine = "postgres") =>
-      grantOf(engine, BASE, row, seedOnly, { declaredFields }).connectionFieldClasses;
+      grantOf(engine, BASE, row, { declaredFields }).connectionFieldClasses;
 
     // brokerMode: requested and granted identity. shownNote: requested public, granted identity, a different class.
     // tenantToken: requested secret, which no row loosens. plannedRoute: requested identity, which the row does not list.
@@ -711,11 +799,19 @@ describe("Studio's grant of each connection claim", () => {
     expect(granted.every((entry) => Object.isFrozen(entry))).toBe(true);
     // A class outside the declared vocabulary is refused by name, naming the claim and the engine.
     expect(() =>
-      grantOf("postgres", BASE, shippedRow("postgres"), seedOnly, {
-        declaredFields: [{ name: "brokerMode", class: "nested" as "secret" }],
+      grantOf("postgres", BASE, shippedRow("postgres"), {
+        declaredFields: [{ name: "brokerMode", class: "nested" as "secret", dialog: null }],
       }),
     ).toThrow(
-      'postgres requests connection.declaredFields [{"name":"brokerMode","class":"nested"}], which is not a value of the claim',
+      'postgres requests connection.declaredFields [{"name":"brokerMode","class":"nested","dialog":null}], which is not a value of the claim',
+    );
+    // A dialog that is neither an object nor null, or none stated, is refused the same way.
+    expect(() =>
+      grantOf("postgres", BASE, shippedRow("postgres"), {
+        declaredFields: [{ name: "brokerMode", class: "identity" } as never],
+      }),
+    ).toThrow(
+      'postgres requests connection.declaredFields [{"name":"brokerMode","class":"identity"}], which is not a value of the claim',
     );
   });
 
@@ -786,8 +882,8 @@ describe("Studio's grant of each connection claim", () => {
 
     refused({ opensLocalFile: wrong("yes") }, "connection.opensLocalFile", '"yes"');
     refused({ serverLevelWithoutDatabase: wrong(null) }, "connection.serverLevelWithoutDatabase", "null");
-    refused({ hostPathFields: wrong(["caCertPath"]) }, "connection.hostPathFields", '["caCertPath"]');
-    refused({ hostPathFields: wrong("clientCertificatePath") }, "connection.hostPathFields", '"clientCertificatePath"');
+    refused({ hostPathFields: wrong(["CaCertPath"]) }, "connection.hostPathFields", '["CaCertPath"]');
+    refused({ hostPathFields: wrong("acmeCertificatePath") }, "connection.hostPathFields", '"acmeCertificatePath"');
     refused({ sshTunnel: wrong({ offered: "no" }) }, "connection.sshTunnel", '{"offered":"no"}');
     refused({ sshTunnel: wrong({ offered: false }) }, "connection.sshTunnel", '{"offered":false}');
     refused({ sshTunnel: wrong(null) }, "connection.sshTunnel", "null");
@@ -816,24 +912,13 @@ describe("Studio's grant of each connection claim", () => {
       'Studio\'s record of policy.writeReach holds "partial" for postgres, which is not a value of the claim',
     );
     expect(() =>
-      grantOf("postgres", request(), rowWith("postgres", { hostPathFields: wrong(["caCertPath"]) })),
+      grantOf("postgres", request(), rowWith("postgres", { hostPathFields: wrong(["ca_cert_path"]) })),
     ).toThrow(
-      'Studio\'s record of connection.hostPathFields holds ["caCertPath"] for postgres, which is not a value of the claim',
+      'Studio\'s record of connection.hostPathFields holds ["ca_cert_path"] for postgres, which is not a value of the claim',
     );
     // A request outside the vocabulary still names the request.
     expect(() => grantOf("postgres", request({ writeReach: wrong("partial") }))).toThrow(
       'postgres requests policy.writeReach "partial", which is not a value of the claim',
-    );
-  });
-
-  test("an engine whose seed-only row is missing is refused by name", () => {
-    expect(() => grantOf(UNRECORDED, request(), null, SEED_ONLY_FIELDS)).toThrow(
-      `${UNRECORDED} has no seed-only row, so Studio cannot grant its host path fields`,
-    );
-    // A row on the prototype chain is no row.
-    const inherited = Object.create({ [UNRECORDED]: null }) as SeedOnlyRows;
-    expect(() => grantOf(UNRECORDED, request(), null, inherited)).toThrow(
-      `${UNRECORDED} has no seed-only row, so Studio cannot grant its host path fields`,
     );
   });
 });
@@ -1159,7 +1244,6 @@ describe("Studio's grant of each SQL text claim", () => {
       languageDataOf("postgres"),
       { declaredFields: [] },
       row,
-      SEED_ONLY_FIELDS,
       { stated: false, shipped: true },
     );
     return { redaction, readsSqlText, confirmExemptForms, decidesAlone, reviewedGrammar };
@@ -1283,7 +1367,6 @@ describe("Studio's grant of each SQL text claim", () => {
         languageDataOf(UNRECORDED),
         { declaredFields: [] },
         row,
-        { ...SEED_ONLY_FIELDS, [UNRECORDED]: null },
         { stated: false, shipped: true },
       ).redaction;
 
@@ -1323,7 +1406,6 @@ describe("Studio's grant of each SQL text claim", () => {
           languageDataOf("postgres"),
           { declaredFields: [] },
           legacyRow("postgres"),
-          SEED_ONLY_FIELDS,
           { stated: false, shipped: true },
         ),
       ).toThrow(`postgres requests ${refusal}, which is not a value of the claim`);
@@ -1341,8 +1423,6 @@ describe("Studio's grant of an engine's statement language data", () => {
   const GRAMMAR = digest();
   /** The planted engine's requests: postgres's, requesting the statement language `acmeread`, no language of Studio's. */
   const REQUESTED = request({}, {}, {}, {}, { statementLanguage: "acmeread" as never });
-  /** The seed-only rows, holding none for the planted engine. */
-  const SEED_ONLY = { ...SEED_ONLY_FIELDS, [UNRECORDED]: null };
   /**
    * A register row for the planted engine granting its language `acmeread`, `readsSqlText: false` and `decidesAlone`
    * for the grammar it reviewed, with a redaction and an exempt form, and the grants `changes` names changed.
@@ -1372,7 +1452,6 @@ describe("Studio's grant of an engine's statement language data", () => {
         { languageSha256: requested as string | null },
         { declaredFields: [] },
         plantedRow({ languageSha256: reviewed }),
-        SEED_ONLY,
         { stated: false, shipped: true },
       );
     return { statementLanguage, decidesAlone, readsSqlText, redaction, confirmExemptForms, reviewedGrammar };
@@ -1406,7 +1485,6 @@ describe("Studio's grant of an engine's statement language data", () => {
       { languageSha256: reviewed },
       { declaredFields: [] },
       null,
-      SEED_ONLY,
       { stated: false, shipped: true },
     );
     expect([unrowed.statementLanguage, unrowed.decidesAlone, unrowed.readsSqlText]).toEqual([null, false, true]);
@@ -1441,7 +1519,6 @@ describe("Studio's grant of an engine's statement language data", () => {
         { languageSha256: requested },
         { declaredFields: [] },
         row,
-        SEED_ONLY,
         { stated: false, shipped: true },
       );
       return { decidesAlone, readsSqlText, redaction, confirmExemptForms, reviewedGrammar };
@@ -1479,7 +1556,6 @@ describe("Studio's grant of an engine's statement language data", () => {
       { languageSha256: reviewed },
       { declaredFields: [] },
       plantedRow({ grammarSha256: null, languageSha256: reviewed }),
-      SEED_ONLY,
       { stated: false, shipped: true },
     );
     expect([stating.readsSqlText, stating.decidesAlone, stating.reviewedGrammar]).toEqual([true, false, false]);
@@ -1495,7 +1571,6 @@ describe("Studio's grant of an engine's statement language data", () => {
         { languageSha256: requested },
         { declaredFields: [] },
         row,
-        SEED_ONLY,
         { stated: false, shipped: true },
       ).reviewedLanguage;
 
@@ -1696,8 +1771,6 @@ describe("the grant reader's inputs", () => {
       "the request: every bundled engine's SQL text, read for its readsSqlText and its exempt forms",
     "BUNDLED_DECLARED_FIELDS from ./engine-catalog/connection.generated":
       "the request: every bundled engine's own connection fields, each the class it asks to be stored as",
-    "SEED_ONLY_FIELDS from ./connection-fields":
-      "the request: each declaration's seed-only fields, read where no review row exists",
     "LEGACY_KEY from @libredb/grant-register": "the register: the key of a legacy row",
     "readGrantRegister from @libredb/grant-register": "the register: its reader",
     "SHIPPED_DATABASE_TYPES from ./compatibility":

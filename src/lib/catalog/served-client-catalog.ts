@@ -32,8 +32,12 @@
  *   order; and the showcase, every served engine in the order distribution/showcase-order.json states
  *   (`loginShowcaseOf` in ./login-showcase), the file imported here so the server's bundle carries it and read once
  *   when this module loads.
+ * - `operatorOnlyFieldsOf` answers the fields the served record of a connection's type declares for itself with no
+ *   dialog, the names the browser's record lists as operator-only, which the managed connection list withholds from
+ *   the browser (src/app/api/connections/managed/route.ts). It reads the one record by the connection's type
+ *   (`serverEngine`) and composes nothing.
  *
- * Each is composed once per installed catalog, keyed by the Map of served records (`servedEngines`), so a catalog
+ * The first two are composed once per installed catalog, keyed by the Map of served records (`servedEngines`), so a catalog
  * installed later is never answered from an earlier composition and nothing is composed at load. Both read the boot's
  * state first: a read while boot has begun and not installed the catalog is a defect of Studio's own composition order
  * (`ClientCatalogOrderError`), and a read after a boot that ended unfinished is that boot's failure
@@ -51,6 +55,7 @@ import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import {
   type EngineRecord,
   serverCatalogBooting,
+  serverEngine,
   serverCatalogBootUnfinished,
   servedEngines,
   unavailableEngines,
@@ -162,4 +167,15 @@ export function loginCatalogFacts(): LoginCatalogFacts {
       showcase: loginShowcaseOf(records, SHOWCASE_ORDER),
     });
   });
+}
+
+/**
+ * The fields the server's record of `type`, a connection's type, declares for itself with no dialog
+ * (`connection.operatorOnlyFields`), in declaration order: fields only the operator's seed file or an embedder's own code
+ * sets, which no listing sent to a browser holds. None for a type the server serves no record of: a connection of such
+ * a type holds no field Studio copied for an engine.
+ */
+export function operatorOnlyFieldsOf(type: unknown): readonly string[] {
+  const engine = serverEngine(type);
+  return engine.kind === "served" ? engine.engine.connection.operatorOnlyFields : [];
 }

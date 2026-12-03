@@ -76,12 +76,15 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "seed-only-field-undeclared",
   "field-seed-only",
   "host-path-field-undeclared",
+  "host-path-field-secret",
   "field-undeclared",
   "field-not-declared",
   "declared-field-reserved",
   "declared-field-duplicate",
   "declared-field-unlisted",
   "declared-field-label-missing",
+  "operator-only-field-listed",
+  "operator-only-field-not-seed-only",
   "declared-secret-control",
   "declared-secret-cache-key",
   "declared-secret-fingerprint",
@@ -403,7 +406,7 @@ function dialogRuleRefusals(
   const base = `${at}/connection/dialog`;
   const fields = new Set<string>(connection.fields);
   const declaredSelects = new Set<string>(
-    connection.declaredFields.filter((entry) => entry.dialog.control.kind === "select").map(({ name }) => name),
+    connection.declaredFields.filter((entry) => entry.dialog?.control.kind === "select").map(({ name }) => name),
   );
   const isSelect = (field: string) => vocabularies.select.has(field) || declaredSelects.has(field);
   const entryLists = [
@@ -1934,11 +1937,14 @@ const PROTOTYPE_NAMES: readonly string[] = Object.freeze(Object.getOwnPropertyNa
  * name is none of the contract's field names, the seed-only field names, the members of a stored or listed connection
  * core reads itself (the server markers it sets on a listed connection in code included) and the names of
  * `Object.prototype` (`declared-field-reserved`), and is declared once
- * (`declared-field-duplicate`); every declared name is one of the engine's `fields` (`declared-field-unlisted`), and
- * every name of `fields` outside the contract's field names has an entry (`field-not-declared`). Every declared field
- * has a label in the engine's dialog, since the dialog has no word of its own for it
- * (`declared-field-label-missing`), and a field declared secret is drawn by a text box, the one control the dialog
- * masks (`declared-secret-control`); a field declared public or identity may take any control, and is drawn unmasked
+ * (`declared-field-duplicate`); every declared name with a dialog is one of the engine's `fields`
+ * (`declared-field-unlisted`), and every name of `fields` outside the contract's field names has an entry
+ * (`field-not-declared`). A declared field with no dialog is set only by the operator's seed file, so it is none of
+ * `fields` (`operator-only-field-listed`), which the dialog draws, and one of the engine's seed-only fields
+ * (`operator-only-field-not-seed-only`), without which nothing could set it. Every declared field with a dialog has a
+ * label in the engine's dialog, since the dialog has no word of its own for it (`declared-field-label-missing`), and
+ * one declared secret is drawn by a text box, the one control the dialog masks (`declared-secret-control`); a field
+ * declared public or identity may take any control, and is drawn unmasked
  * where Studio grants its class, masked where Studio stores it as secret and its control is a text box. A field
  * declared secret states that the provider cache key frames it (`declared-secret-cache-key`), since Studio frames every
  * field it stores as secret whatever the declaration says, and a declaration does not state what Studio overrides. For
@@ -1955,10 +1961,11 @@ function declaredFieldRefusals(
   const fields = new Set<string>(connection.fields);
   const declared = new Set<string>();
   const labelled = new Set<string>(connection.dialog.labels.map(({ field }) => field));
+  const seedOnly = new Set<string>(connection.seedOnly?.fields ?? []);
   connection.declaredFields.forEach(({ name, dialog, class: declaredClass, cacheKey, ...roles }, index) => {
     const entry = `${at}/connection/declaredFields/${index}`;
-    if (!labelled.has(name)) refusals.push(schemaRefusal("declared-field-label-missing", entry));
-    if (declaredClass === "secret" && dialog.control.kind !== "text") {
+    if (dialog !== null && !labelled.has(name)) refusals.push(schemaRefusal("declared-field-label-missing", entry));
+    if (dialog !== null && declaredClass === "secret" && dialog.control.kind !== "text") {
       refusals.push(schemaRefusal("declared-secret-control", `${entry}/dialog/control`));
     }
     if (declaredClass === "secret" && !cacheKey) {
@@ -1979,7 +1986,11 @@ function declaredFieldRefusals(
     if (reserved) refusals.push(schemaRefusal("declared-field-reserved", pointer));
     if (declared.has(name)) refusals.push(schemaRefusal("declared-field-duplicate", pointer));
     declared.add(name);
-    if (!fields.has(name)) refusals.push(schemaRefusal("declared-field-unlisted", pointer));
+    if (dialog !== null && !fields.has(name)) refusals.push(schemaRefusal("declared-field-unlisted", pointer));
+    if (dialog === null && fields.has(name)) refusals.push(schemaRefusal("operator-only-field-listed", pointer));
+    if (dialog === null && !seedOnly.has(name)) {
+      refusals.push(schemaRefusal("operator-only-field-not-seed-only", pointer));
+    }
   });
   connection.fields.forEach((field, index) => {
     if (!vocabularies.fieldNames.has(field) && !declared.has(field)) {
@@ -2004,16 +2015,20 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   connection.fields.forEach((field, index) => {
     if (seedOnlyNames.has(field)) refusals.push(schemaRefusal("field-seed-only", `${at}/connection/fields/${index}`));
   });
-  const seedOnly = new Set<string>(connection.seedOnly?.fields ?? []);
+  const operatorOnly = new Set<string>(
+    connection.declaredFields.filter(({ dialog }) => dialog === null).map(({ name }) => name),
+  );
   connection.seedOnly?.fields.forEach((field, index) => {
-    if (!fields.has(field) && !seedOnlyNames.has(field)) {
+    if (!fields.has(field) && !seedOnlyNames.has(field) && !operatorOnly.has(field)) {
       refusals.push(schemaRefusal("seed-only-field-undeclared", `${at}/connection/seedOnly/fields/${index}`));
     }
   });
   connection.hostPathFields.forEach((field, index) => {
-    if (!seedOnly.has(field)) {
-      refusals.push(schemaRefusal("host-path-field-undeclared", `${at}/connection/hostPathFields/${index}`));
-    }
+    const declared = connection.declaredFields.find(({ name }) => name === field);
+    const pointer = `${at}/connection/hostPathFields/${index}`;
+    if (declared === undefined || declared.dialog !== null) {
+      refusals.push(schemaRefusal("host-path-field-undeclared", pointer));
+    } else if (declared.class === "secret") refusals.push(schemaRefusal("host-path-field-secret", pointer));
   });
   refusals.push(...declaredFieldRefusals(connection, at, vocabularies));
   refusals.push(...dialogRuleRefusals(connection, at, vocabularies));
@@ -2350,11 +2365,13 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "refused-field-duplicate":
       return `The refused field at ${at} is already refused by an earlier entry.`;
     case "seed-only-field-undeclared":
-      return `The seed-only field at ${at} is neither one of the engine's connection fields nor a seed-only field name.`;
+      return `The seed-only field at ${at} is neither one of the engine's connection fields, nor a seed-only field name, nor a field the engine declares with no dialog.`;
     case "field-seed-only":
       return `The connection field at ${at} is a seed-only field name, which no connection dialog draws.`;
     case "host-path-field-undeclared":
-      return `The host path field at ${at} is not one of the engine's seed-only fields.`;
+      return `The host path field at ${at} is not a field the engine declares with no dialog, which only the operator's seed file sets.`;
+    case "host-path-field-secret":
+      return `The host path field at ${at} is declared secret, but a host path is stored readable: the file it names holds the secret, never the path.`;
     case "field-undeclared":
       return `The field named at ${at} is not one of the engine's connection fields.`;
     case "field-not-declared":
@@ -2367,6 +2384,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The declared field at ${at} is not one of the engine's connection fields.`;
     case "declared-field-label-missing":
       return `The declared field at ${at} has no label in the engine's connection dialog, and the dialog has no word of its own for it.`;
+    case "operator-only-field-listed":
+      return `The declared field at ${at} states no dialog, so only the operator's seed file sets it, and it is also one of the engine's connection fields, which the dialog draws.`;
+    case "operator-only-field-not-seed-only":
+      return `The declared field at ${at} states no dialog, so only the operator's seed file sets it, and it is not one of the engine's seed-only fields, so nothing could set it.`;
     case "declared-secret-control":
       return `The declared field at ${at} is declared secret and drawn by a control other than a text box, which the dialog cannot mask.`;
     case "declared-secret-cache-key":

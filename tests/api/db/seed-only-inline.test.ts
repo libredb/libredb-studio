@@ -19,6 +19,7 @@ import {
   admittedFor,
   admittedManifest,
   packageRow,
+  hostPathGrants,
   PLANTED_HOST_PATH_FIELDS,
   withCatalog,
   withHostPathFields,
@@ -89,13 +90,11 @@ describe("Test Connection refuses an inline connection that sets a seed-only fie
 describe("Test Connection refuses a provider package's engine's host path field on an inline connection", () => {
   test("an inline connection of a provider package's engine that sets a host path field is refused before any open", async () => {
     const pkg = admittedFor("acme-hostfiles", admittedManifest("acmehostgranted", withHostPathFields()));
+    const other = admittedFor("acme-hostfiles-other", admittedManifest("acmehostother"));
     const catalog = composeServerCatalog(
-      [pkg],
+      [pkg, other],
       [],
-      parseGrantRegister(
-        [packageRow(pkg, "acmehostgranted", { hostPathFields: [...PLANTED_HOST_PATH_FIELDS] })],
-        LEGACY_ENGINE_IDS,
-      ),
+      parseGrantRegister([packageRow(pkg, "acmehostgranted", hostPathGrants())], LEGACY_ENGINE_IDS),
     );
     for (const field of PLANTED_HOST_PATH_FIELDS) {
       const connection = {
@@ -119,5 +118,23 @@ describe("Test Connection refuses a provider package's engine's host path field 
       });
     }
     expect(mockOpenEngineOnce).not.toHaveBeenCalled();
+
+    // An engine that does not declare the name is not refused for it: no provider of it is handed the field, and no
+    // file is admitted for it, since the admission reads the connection's own engine's grant.
+    const [field] = PLANTED_HOST_PATH_FIELDS;
+    const connection = {
+      id: "inline-other",
+      name: "Other",
+      type: "acmehostother",
+      host: "acme.internal",
+      [field]: "x",
+    };
+    const response = await withCatalog(catalog, () =>
+      testConnectionPost(
+        createMockRequest("/api/db/test-connection", { method: "POST", body: { connection } }) as never,
+      ),
+    );
+    expect(response.status).not.toBe(400);
+    expect(mockOpenEngineOnce).toHaveBeenCalledTimes(1);
   });
 });

@@ -165,13 +165,6 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   // The namespace list changes only which namespaces the tree draws, so a run may still be started on the seed's id.
   apiPath: "resolution",
   tlsServerName: "resolution",
-  // Each one changes which channel is opened and which identity it is opened with, and the browser never holds them:
-  // only the operator's seed file sets them, the managed listing strips them, an inline connection that sets one is
-  // refused, and a run on a seed resolves the seed's own on the server. So, as for `agentReadRoots`, an editable copy
-  // saved while the listing still carried them is still the seed.
-  securityPolicyUri: "cosmetic",
-  clientCertificatePath: "cosmetic",
-  clientPrivateKeyPath: "cosmetic",
   namespaces: "cosmetic",
   ssl: "nested",
   sshTunnel: "nested",

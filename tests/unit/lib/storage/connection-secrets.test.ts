@@ -174,12 +174,6 @@ describe("the classification is exhaustive by construction", () => {
         "privateKey",
         "privateKeyPassphrase",
         "role",
-        // OPC UA's three deployment fields, seed-file only. A policy URI is published by the server,
-        // and the other two are PATHS: the private key stays in the file the path names, which is
-        // the reason this provider takes a path rather than a key.
-        "securityPolicyUri",
-        "clientCertificatePath",
-        "clientPrivateKeyPath",
         // Modbus's register map: addresses on a device the user wrote down. Modbus TCP defines no
         // authentication at all, so there is nothing here to leak, and masking a document would
         // stop the person who wrote it from fixing it.
@@ -215,7 +209,7 @@ describe("the classification is exhaustive by construction", () => {
     );
   });
 
-  test("exactly the twenty-five identity fields are classified identity", () => {
+  test("exactly the twenty-two identity fields are classified identity", () => {
     // The identity set is part of the stored envelope format: moving an existing field into or out of it changes the
     // digest every sealed value of a record carrying that field was bound to, and those values then read as
     // undecryptable. A change to this list is a new envelope version with its own re-seal (docs/STORAGE.md).
@@ -243,9 +237,6 @@ describe("the classification is exhaustive by construction", () => {
         "dataServers",
         "apiPath",
         "tlsServerName",
-        "securityPolicyUri",
-        "clientCertificatePath",
-        "clientPrivateKeyPath",
         "agentUser",
         "ssl.mode",
         "ssl.rejectUnauthorized",
@@ -258,7 +249,7 @@ describe("the classification is exhaustive by construction", () => {
         "sshTunnel.hostKeyFingerprint",
       ].sort(),
     );
-    expect(identity).toHaveLength(25);
+    expect(identity).toHaveLength(22);
   });
 
   test("a certificate is not a secret and stays readable for diagnosis", () => {
@@ -642,7 +633,7 @@ describe("the binding", () => {
       }
     }
 
-    expect(Object.keys(outcomes)).toHaveLength(25);
+    expect(Object.keys(outcomes)).toHaveLength(22);
     expect(Object.values(outcomes).every((count) => count === SECRET_PATHS.length)).toBe(true);
   });
 

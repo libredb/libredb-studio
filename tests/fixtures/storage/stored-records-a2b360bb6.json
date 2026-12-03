@@ -1,5 +1,5 @@
 {
-  "about": "Connection records sealed by encryptConnections on a2b360bb6, the base of the declared connection fields change, for owner corpus-owner: each record's stored form, the canonical JSON of its identity projection, that projection's digest as the envelope binding states it, and the SHA-256 of each sealed value's plaintext, and for each Kafka, RabbitMQ, Modbus, NETCONF and OPC UA record the base's server fingerprint, agent identity and provider cache key of its plaintext record, Kafka's bundled package admitted. seedCopies holds, for each seed entry, the base's listed connection as JSON without createdAt (its references resolved, CORPUS_AMQP_LISTENER set to 5672, CORPUS_HOST_KEY_PIN to SHA256:corpus-host-key-pin, CORPUS_SERVER_CERTIFICATE_PIN to 634eb186ec2366f4063b4c4f224174b66d6fa7c6f25495398d46d21437bb5b71 and CORPUS_SECURITY_MODE to Sign), or the issues it was refused with. Every plaintext was a generated UUID and is not kept. The STORAGE_ENCRYPTION_KEY the values were sealed under is the base64url SHA-256 of sealingSeed, a word that is not a secret, derived by the corpus test the same way.",
+  "about": "Connection records sealed by encryptConnections on a2b360bb6, the base of the declared connection fields change, for owner corpus-owner: each record's stored form, the canonical JSON of its identity projection, that projection's digest as the envelope binding states it, and the SHA-256 of each sealed value's plaintext, and for each Kafka, RabbitMQ, Modbus, NETCONF and OPC UA record the base's server fingerprint, agent identity and provider cache key of its plaintext record, Kafka's bundled package admitted. seedCopies holds, for each seed entry, the base's listed connection as JSON without createdAt (its references resolved, CORPUS_AMQP_LISTENER set to 5672, CORPUS_HOST_KEY_PIN to SHA256:corpus-host-key-pin, CORPUS_SERVER_CERTIFICATE_PIN to 634eb186ec2366f4063b4c4f224174b66d6fa7c6f25495398d46d21437bb5b71, CORPUS_SECURITY_MODE to Sign, CORPUS_SECURITY_POLICY to http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256, CORPUS_CLIENT_CERTIFICATE_PATH to /run/secrets/opcua/client.der and CORPUS_CLIENT_KEY_PATH to /run/secrets/opcua/client.pem), or the issues it was refused with. Every plaintext was a generated UUID and is not kept. The STORAGE_ENCRYPTION_KEY the values were sealed under is the base64url SHA-256 of sealingSeed, a word that is not a secret, derived by the corpus test the same way.",
   "base": "a2b360bb6",
   "owner": "corpus-owner",
   "sealingSeed": "corpus",
@@ -11,18 +11,18 @@
         "name": "Corpus bigquery",
         "type": "bigquery",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-bbc73e6b-b6df-48b4-8805-a441ff8673f1",
-        "agentPassword": "v2:84GFH1o1LJeerVuv:U13mVj47YgIt-XZ4BDFP8_2wzKwJBkw0zKnSeytuICo6rTcSTZxCeHGiElTYFQOFmIsbGg",
-        "database": "database-06201bb3-a297-484b-8e42-5fbec5354d36",
-        "schema": "schema-4a4cb5ef-4361-482a-92c4-4524d85c04e3",
-        "password": "v2:kVItZIr67pEyCSO2:M93rV11Q7p99R55Z3NwyrYQXZBU5pJVOOXXvB0ZZYPxOSYWEEDxKpxfVMN2Mn_urlk0HjnINCRBDK3tDNg",
-        "location": "location-f2086705-cf30-4c5d-b992-89d726b59b34"
+        "agentUser": "agent-fc458c35-3141-4012-bd02-69a2021643f2",
+        "agentPassword": "v2:z2eQtrOlLqZnM5JE:Ok-NgE4ukpTbvYs-tACZ6DMfhra7ONxAxinVVO3dhyQUUqIV3nOomq6MWM0GbQvcFeQzxQ",
+        "database": "database-87e0f592-33c3-4a46-b10b-5eee417512db",
+        "schema": "schema-1fd4e596-ec15-4027-bf30-beb18a1b5023",
+        "password": "v2:RiUpeJG5_gnKJgbl:dhdGIKN9Hwkhjk7RwmffJQdBVgMQLz0h0B-jnJvGFl_VWcUZU3UcyomwdHQ0SaPxGT1NtHGjIkSU9aUulQ",
+        "location": "location-a0d3ae06-ea22-41fa-864e-5ca8234f6eca"
       },
-      "identity": "{\"agentUser\":\"agent-bbc73e6b-b6df-48b4-8805-a441ff8673f1\",\"database\":\"database-06201bb3-a297-484b-8e42-5fbec5354d36\",\"type\":\"bigquery\"}",
-      "digest": "v9KWkIhUeoYqaJ5X3UiIkWyBzqdN19RbX1LGi8841q4",
+      "identity": "{\"agentUser\":\"agent-fc458c35-3141-4012-bd02-69a2021643f2\",\"database\":\"database-87e0f592-33c3-4a46-b10b-5eee417512db\",\"type\":\"bigquery\"}",
+      "digest": "9aTI6356MCCU99UbJ6NnmaTbbbMhRpmauA8jN9tJYSk",
       "plaintextSha256": {
-        "password": "sha256:9ef6487184d116c89f45c994249282b07ead3af5e2f7df4a6f2b298d3c0d039c",
-        "agentPassword": "sha256:5e7a09f32f942074b33d4b405b47ef22fc139fc9120b42d796463ab1df7e4763"
+        "password": "sha256:2fb592f7739b4ced3c627c52bd83bc711f28011a0c9d6125bdf482a834b8d8cc",
+        "agentPassword": "sha256:5174db9eb21f8cb192cc7d4c172fa44af76440a40c01c7722e8918fa1bfa6a30"
       },
       "keysOutsideTheRecordType": []
     },
@@ -33,20 +33,20 @@
         "name": "Corpus cassandra",
         "type": "cassandra",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-20806ad0-bf83-455e-a01d-7180fd5e1587",
-        "agentPassword": "v2:zGlP1d2Do4kgdlgT:TXaSUkgqau2u_tVJ_R4ZwIzZsOL2VQK9F8RyWtrbB-nyuYzKJbxipLj9H2R7dNXzomjrcA",
-        "host": "host-15a273eb-82be-4fb7-8024-9d8b02349c7c",
+        "agentUser": "agent-a3b0aafd-fb45-487d-8389-6196ca80ebbf",
+        "agentPassword": "v2:CX3Z7nY33vNxlBwv:QJ4rFbV83X8gXcvIdpuzHx-SJeMhxKCIJ33cRagb7evJ8m0C45PS5HwrG2gN_H8F6oj1sw",
+        "host": "host-2d038496-ae16-457c-9652-3ce82743d4e3",
         "port": 1001,
-        "user": "user-bfed84b5-5aea-499a-8c3a-57026e45d743",
-        "password": "v2:V7cTzemdPdiQCQw-:qTY-n_dtmTum_SMhp9XbZz7CeDSnahfYEvn6_s1x5hHk0lYqfY6PSIZ1I0rF8sfvVvrjJxIMPvqsnPws6w",
-        "database": "database-47dde061-a7c3-4712-93eb-aabca7883abf",
-        "localDataCenter": "localDataCenter-40967170-096d-4c99-82ae-aa8a28ea8cda"
+        "user": "user-c380dc9e-49ab-4069-819e-e537e8a179b0",
+        "password": "v2:tx0yvcR6elGqA6VN:8CdTSvIazWwgQYBIUaIBFqCw7IIuUBQsJZ-35MyxEaefvFUnhHOAMmsOQDjuZ64uHvhri2RmRnEhMAb6Ag",
+        "database": "database-bfd600cc-c864-434a-ac6c-94c5349c8690",
+        "localDataCenter": "localDataCenter-36fec574-7b05-4c4b-a1e0-b169e5b6f6f8"
       },
-      "identity": "{\"agentUser\":\"agent-20806ad0-bf83-455e-a01d-7180fd5e1587\",\"database\":\"database-47dde061-a7c3-4712-93eb-aabca7883abf\",\"host\":\"host-15a273eb-82be-4fb7-8024-9d8b02349c7c\",\"port\":1001,\"type\":\"cassandra\",\"user\":\"user-bfed84b5-5aea-499a-8c3a-57026e45d743\"}",
-      "digest": "6NXhPgHQqKgGsW5LSdujcJirlLuwMiHakSwrIlxC4io",
+      "identity": "{\"agentUser\":\"agent-a3b0aafd-fb45-487d-8389-6196ca80ebbf\",\"database\":\"database-bfd600cc-c864-434a-ac6c-94c5349c8690\",\"host\":\"host-2d038496-ae16-457c-9652-3ce82743d4e3\",\"port\":1001,\"type\":\"cassandra\",\"user\":\"user-c380dc9e-49ab-4069-819e-e537e8a179b0\"}",
+      "digest": "C_V6xruW0CHOkPH8JFJcFCw2h3LM2zn8r9Jx73EhQ6I",
       "plaintextSha256": {
-        "password": "sha256:f0205179a884b8b0423d2d37260fb9f2470744a06cd3eb3953f81a716156c1df",
-        "agentPassword": "sha256:c05c9f8eb025d107c71e481df85fda543bed69dfd6b746bd1fc87026876fa44d"
+        "password": "sha256:d07f5d9f5ee9491a12407fce812ab96564627031336e09a92fb4400a32cd63a9",
+        "agentPassword": "sha256:5fddcc780bf82f056fffa0837917cf6b2813c283eee44fe9e5289043c2c7eb51"
       },
       "keysOutsideTheRecordType": []
     },
@@ -57,21 +57,21 @@
         "name": "Corpus clickhouse",
         "type": "clickhouse",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-99879968-815f-4d37-ad9a-b55bc0977f4e",
-        "agentPassword": "v2:1oOOJQfDOo1kUCuW:pJkt73hk9jxM0jnQP4qwX0Edaf4XarVh8EhJz7Q5RFY7IaUNtRNlRZa2FbPPjFrAET9zkQ",
-        "host": "host-84133b1a-5654-458a-a0d5-58a7457bb821",
+        "agentUser": "agent-3cc563e8-40a8-4327-9f86-0b01e1f8d2a2",
+        "agentPassword": "v2:HCkxNvhDGwDmH3fq:zBFUBoGvy9BZoNZQodKm4kw4jB3-ePgaRg1tWcToV4jpnNbqKdkeAaQx260uKBvQHv4XHg",
+        "host": "host-e9ea76a0-22bc-4675-b6e1-9082802d09bf",
         "port": 1002,
-        "user": "user-159db910-1ce1-4268-9022-3be9209b1331",
-        "password": "v2:iACBwGjBi4HstDUo:kcacoa-PCPXiu0gsrgXpIp4dzYop4OzRgihoBtuiEBZQdEeIm7W4GguVbus-reMeEt6b_4mn7HOGrtS63g",
-        "database": "database-d9f15769-52e3-425c-9637-dd02bcfc2400",
-        "connectionString": "v2:PT6_aC06GdU9MkyP:K1P-D4tVs82wo72kAfq2cdwCR_-id6V5Bwizk_NTpIxifSZQwQxPEHnaXI5o36Ziwk99mrX4ZlylSWVToLKkIZyA0C85"
+        "user": "user-89a1d0fe-c073-4449-9d1a-3d188c62b25e",
+        "password": "v2:zdTGpQPbEK3EeaIm:K2PBLYMavMeRePQMPkNmIyZKvwisoB0sLiVSmIZipie_zPs-BE_m9iBU-Nn-__WC_oF84sWTGZlUvL8faA",
+        "database": "database-84203241-2c73-42f8-b38e-7d77cb8d0e83",
+        "connectionString": "v2:84ryE5Xn9qrfySYt:09izopIRkFw59NqjdM2Oh0hCbLIMJ_W0a6t_IeS97TbT0aPfLJPjpJqpnz23GmDxtiNucSXFn6hKJ39Ps1weQeHMIPYE"
       },
-      "identity": "{\"agentUser\":\"agent-99879968-815f-4d37-ad9a-b55bc0977f4e\",\"database\":\"database-d9f15769-52e3-425c-9637-dd02bcfc2400\",\"host\":\"host-84133b1a-5654-458a-a0d5-58a7457bb821\",\"port\":1002,\"type\":\"clickhouse\",\"user\":\"user-159db910-1ce1-4268-9022-3be9209b1331\"}",
-      "digest": "ugA5iBaWtcO7bkgmTTiNU0TqIQOnd6iNp40sP8-nxnM",
+      "identity": "{\"agentUser\":\"agent-3cc563e8-40a8-4327-9f86-0b01e1f8d2a2\",\"database\":\"database-84203241-2c73-42f8-b38e-7d77cb8d0e83\",\"host\":\"host-e9ea76a0-22bc-4675-b6e1-9082802d09bf\",\"port\":1002,\"type\":\"clickhouse\",\"user\":\"user-89a1d0fe-c073-4449-9d1a-3d188c62b25e\"}",
+      "digest": "ScmUUyUyuNgUkNcqRbgCEgfwHV18tlJeQkXz-NYu5LY",
       "plaintextSha256": {
-        "password": "sha256:9d1a924dfb0cc5c3126a9aa0b932e9ab08e143fb86030812aed14378ecdebc32",
-        "connectionString": "sha256:33bb3e36fa28ef4ba60684eb3280e2d6f50cbfa294a97c7e1e7e9a7183c6f5b5",
-        "agentPassword": "sha256:5522f806ac88c4c6ae751fc0be7e4f568993f7a9cccdb327f1d651356bf1066a"
+        "password": "sha256:b7e7f455660eeb5035085bb68a95edc48d7efc8c9d196c6011ce19a72376b082",
+        "connectionString": "sha256:dec7f28f413cac3f2361c785ca3f3ea5e24a3f0f47ae15f9eb234359917dbef9",
+        "agentPassword": "sha256:0b2c7699c823dd1953861d51ce7fff6778f8559072d1744bebfdf3811e57818f"
       },
       "keysOutsideTheRecordType": []
     },
@@ -82,21 +82,21 @@
         "name": "Corpus couchbase",
         "type": "couchbase",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-ecfcfebd-02d3-4552-8632-b167fec7557b",
-        "agentPassword": "v2:Wb6dZI21feu5F3_m:P1hNfsIk0NMwp_tDaAXm0Una-3edPeSoyW99Ofo2euhAEjZOzIchc34SwXPE2GfqW8ZCSA",
-        "host": "host-d099ff71-e580-4d1d-bdb2-a7352f7fb592",
+        "agentUser": "agent-cbe3c8fe-acbc-4ec5-b1eb-808d9a74e049",
+        "agentPassword": "v2:KVXg-6TTaO3-X50b:mu5VWOPZka8n5V2i6G4gQStDdqPFhYy99uHtEnFk10NnQj_-sMm0wYj16GT3TjPGRsow_w",
+        "host": "host-38521f92-dba9-4736-9f8a-67d9529f087a",
         "port": 1003,
-        "user": "user-fe78bd15-05da-4cbd-81eb-7450c858128f",
-        "password": "v2:L5SUXq5kN8nYrKqE:JQuUrqU-2XQ8eB7eQ6Ay5qtjoWDi524wEJsU1xPiMUe-hQcMhZPfltyxOlLL1pT0LNyixQPhQ3SeMzkJCw",
-        "database": "database-8a29f580-aac1-42ad-acd3-e717f8e56b61",
-        "connectionString": "v2:Zj2g568i57_6jqj-:fXf7GXjLR50flQw-WTgmgQEXHh-QGZ5qYh9qT8kUu3Cm2hNwBmsg8fqDBfX1NwohnmTO9Tf_3DOk7nZDXzYRZHHaFp4_"
+        "user": "user-b6fc8df8-b156-4589-bfec-4975f8bba136",
+        "password": "v2:iWQY8hq3csxVq43L:25co1k8rVv0q0kwl9CYuN7CszpnzIoKdeXDFRkLs8V9iedr-cFK4w5BeJ0yLLjczsMbc9TfmEIr2J5PiGw",
+        "database": "database-e3015a31-6268-49f2-8763-ca3f694fb08e",
+        "connectionString": "v2:Vqzd0-YUEssiLYc5:bCvC5v4EFDVjbW-Mxf-uDFJwBN-ZZU16MZpka5PsJ6bl3QypLkqGvcqIDSqfzAhZgbB88KGwi4AThsBbCDASL_b6iGIM"
       },
-      "identity": "{\"agentUser\":\"agent-ecfcfebd-02d3-4552-8632-b167fec7557b\",\"database\":\"database-8a29f580-aac1-42ad-acd3-e717f8e56b61\",\"host\":\"host-d099ff71-e580-4d1d-bdb2-a7352f7fb592\",\"port\":1003,\"type\":\"couchbase\",\"user\":\"user-fe78bd15-05da-4cbd-81eb-7450c858128f\"}",
-      "digest": "yP-1QWEZqyRaPfBl8SrVBHGR5fmT6uBPYsKkzbvZs_4",
+      "identity": "{\"agentUser\":\"agent-cbe3c8fe-acbc-4ec5-b1eb-808d9a74e049\",\"database\":\"database-e3015a31-6268-49f2-8763-ca3f694fb08e\",\"host\":\"host-38521f92-dba9-4736-9f8a-67d9529f087a\",\"port\":1003,\"type\":\"couchbase\",\"user\":\"user-b6fc8df8-b156-4589-bfec-4975f8bba136\"}",
+      "digest": "XqR51uaDpa15aZ5Bc0Fyce_MnsBProQpYWqr7vb5GeA",
       "plaintextSha256": {
-        "password": "sha256:4bd7db42337cf2b3f964743c404577277956bd472e0d93d9125489c97fc855ef",
-        "connectionString": "sha256:e7bcc0392403549b8e5b5ddf168b2ed19889f1956bff364f75f5fd98341bc40d",
-        "agentPassword": "sha256:ac9a1da80004d91d9dd7babb8121dd19959ceabd07d0119d5ba2a36e96f13a8a"
+        "password": "sha256:1d2d6d0b24ce373af9ed83a3a71bd8e56617aa6361058441424cbdfe689dcf56",
+        "connectionString": "sha256:70f48fe59c18d7883c6c3d31673a65bd8872f71d079ba687517c9bde1b164f13",
+        "agentPassword": "sha256:cfed1853b1543f4278ecc5951cd417099cd955f0d5500f10c1a7412bb4e104e1"
       },
       "keysOutsideTheRecordType": []
     },
@@ -107,21 +107,21 @@
         "name": "Corpus databend",
         "type": "databend",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-6871c3e9-7afe-498e-b165-39ed0309cc10",
-        "agentPassword": "v2:raeLPZhlm-tFdOtF:y7OAcJT7RF7f_e2cclmZPuZcrUuJ7IAaULD4rx4hxnzZMySuy4KMRgyF5eU9HL88AYIrPQ",
-        "host": "host-abcdef19-870a-4ba9-bfcf-8f8b29c70ba9",
+        "agentUser": "agent-a1201991-10e9-4a79-99a5-9c4518e85b44",
+        "agentPassword": "v2:zA4ZodIGmx2U7V81:vs0qKeeDxfgzRI-w_HSx4-xiT3l-8zYLjXE0LUJapXH8pQKSDmpfmLP7ldKkDUL-CxdHQg",
+        "host": "host-1591dfc9-b58e-48b7-9369-2c5c070ae1b0",
         "port": 1004,
-        "user": "user-d8956bdd-6fe9-43af-ae12-3feb4a0d5518",
-        "password": "v2:sXCkPWWNPgvNHsgl:ITKk0C9H6oXx7DlnGFgsXxBZvjuxHN4B9KDgNz_H0cqBws8ytzqFp7ghK3bX4eAT73zEE9MYxr8tCE-7QQ",
-        "database": "database-e399ae19-bce2-4125-8c03-bb99bd0baa8f",
-        "warehouse": "warehouse-8567f80f-ce9f-400d-98f5-0222af86ed86",
+        "user": "user-1e83088b-76db-4dc2-a023-84f8bfee97f9",
+        "password": "v2:aQ6jpD0Pli8z5Ktl:QS1nTzh8fRRqR8753WJTNePXjUDgjyFf6HXtS5JXh83avLvoVlEhRQV9hIjkBCg-uKQEbYQm2BI0-Wjqkg",
+        "database": "database-5da3ecee-d9f6-4fcc-b4a8-7825c4fc17c0",
+        "warehouse": "warehouse-38b412aa-2d2d-42b0-be4f-e70870a478e2",
         "allowInsecureAuth": true
       },
-      "identity": "{\"agentUser\":\"agent-6871c3e9-7afe-498e-b165-39ed0309cc10\",\"allowInsecureAuth\":true,\"database\":\"database-e399ae19-bce2-4125-8c03-bb99bd0baa8f\",\"host\":\"host-abcdef19-870a-4ba9-bfcf-8f8b29c70ba9\",\"port\":1004,\"type\":\"databend\",\"user\":\"user-d8956bdd-6fe9-43af-ae12-3feb4a0d5518\"}",
-      "digest": "-KxcIzfayF878-K-KhWsY4LN72hFe5a6USqfr8fDm2c",
+      "identity": "{\"agentUser\":\"agent-a1201991-10e9-4a79-99a5-9c4518e85b44\",\"allowInsecureAuth\":true,\"database\":\"database-5da3ecee-d9f6-4fcc-b4a8-7825c4fc17c0\",\"host\":\"host-1591dfc9-b58e-48b7-9369-2c5c070ae1b0\",\"port\":1004,\"type\":\"databend\",\"user\":\"user-1e83088b-76db-4dc2-a023-84f8bfee97f9\"}",
+      "digest": "jIzRiBMLpY5P3Wziam4ojjVQgUXujM7fxNzVh0nrrWg",
       "plaintextSha256": {
-        "password": "sha256:9f18e89714d8462da973e131034aac0205fd7085fe8408b8a79403b2eadca918",
-        "agentPassword": "sha256:7cf5747e3d10b82896823b449d898590e101e0dad480deb94757356f670e8c66"
+        "password": "sha256:d854a3abba24df80721482ee3f1f86d0e3e757bf0b3636100c68aef5e64f8f07",
+        "agentPassword": "sha256:c90ead20d831ad44e1eb8817f393a3cb85d325d446cc80365bf3dad518c2991d"
       },
       "keysOutsideTheRecordType": []
     },
@@ -132,20 +132,20 @@
         "name": "Corpus db2",
         "type": "db2",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-fc42e672-5669-4e82-ab44-c1b2aaff2121",
-        "agentPassword": "v2:_sOotb--cbdzN_M7:07AkNZ4LqSnlQAacyWZSJ05qEnLxxP0RIPvbB2atjD62mEix70Wg6uAmVHe9LxFSdryhRA",
-        "host": "host-1077f450-65fa-4e4a-91e5-71cac034d3a0",
+        "agentUser": "agent-c8f88b48-c379-49c2-a7eb-ce9c22fb72d9",
+        "agentPassword": "v2:a52VoiI0Si-b9O1E:TmV05BF746Cf21S0U9f_OFe5D8qijRGtR6CYqa-xuceC73CYAq1hJAj4o3vd2f_Kt1pwxQ",
+        "host": "host-d37c86c6-ee41-4d61-a8eb-fcfa81f04850",
         "port": 1005,
-        "user": "user-d5fb747e-d719-4a7c-971f-5f59f16b642a",
-        "password": "v2:P9ALAYEJKL2Li0Qm:Aqeqo-ia3t5yGUs6QBKijkGTK1f03J3TwgXtIXRqnvBWqMGqfBvjEDXIj_OpYtzrkVixS6dAz4EyVKscAA",
-        "database": "database-67c05720-de60-4575-80d0-3bc8e5a31218",
+        "user": "user-c24fb3e5-52b3-41f0-bf9b-8630ec82a27c",
+        "password": "v2:4v1szen7YSKQifwy:wTT1wPPDISOxmLpNSUxIaJ1hbm4hJi-iQ1sczJM0rX90AbZwo5R9KOlF99TRPCCaJjQsc3Mc2zZPwNUnoA",
+        "database": "database-6b631610-e41b-4e42-bbff-4bfce786b364",
         "allowInsecureAuth": false
       },
-      "identity": "{\"agentUser\":\"agent-fc42e672-5669-4e82-ab44-c1b2aaff2121\",\"allowInsecureAuth\":false,\"database\":\"database-67c05720-de60-4575-80d0-3bc8e5a31218\",\"host\":\"host-1077f450-65fa-4e4a-91e5-71cac034d3a0\",\"port\":1005,\"type\":\"db2\",\"user\":\"user-d5fb747e-d719-4a7c-971f-5f59f16b642a\"}",
-      "digest": "k6GQtmEDXb7vb5wYWT1cbh9H0Vbgs8up88DeN7FywsM",
+      "identity": "{\"agentUser\":\"agent-c8f88b48-c379-49c2-a7eb-ce9c22fb72d9\",\"allowInsecureAuth\":false,\"database\":\"database-6b631610-e41b-4e42-bbff-4bfce786b364\",\"host\":\"host-d37c86c6-ee41-4d61-a8eb-fcfa81f04850\",\"port\":1005,\"type\":\"db2\",\"user\":\"user-c24fb3e5-52b3-41f0-bf9b-8630ec82a27c\"}",
+      "digest": "5u1kZ-1k3tBwJMwWMtOLfhP_YJzQFTginei1VdOXMWI",
       "plaintextSha256": {
-        "password": "sha256:841466c88a0d520bde14f37bf3c96aa1833fc504d14827ced5179861fccb1c4f",
-        "agentPassword": "sha256:3ef171bc24ead6d30dc8986eceb627a36e625f55940311c789df52351606193e"
+        "password": "sha256:5dacd112223a4e1101fcaec332811e5056552bd96914ce779ac2e35cdc9e01c6",
+        "agentPassword": "sha256:54ee1e10e5e66b01c2796a3a9433a55c57bdb352f89290122344a65b8743255d"
       },
       "keysOutsideTheRecordType": []
     },
@@ -156,18 +156,18 @@
         "name": "Corpus druid",
         "type": "druid",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-21bf2dc8-22fb-4fec-9461-927655051e36",
-        "agentPassword": "v2:T-JZTp7_sBCSvDeZ:pKFxjKfx3fpjEQkj8Zo-5b31HLaDUHnC4zmboCkSqzf_W7iHa3g9nlvcFZLxSmFnd1cGlg",
-        "host": "host-7e6a197d-2ec4-4162-80da-2d507a0da595",
+        "agentUser": "agent-dcb1f3d6-ba55-46f8-baba-248d47ba6bbb",
+        "agentPassword": "v2:qV4qXJuadOro3urw:eZQ6_NZI_emJnePpv0ceHugy2UiWujBeefgeDRMCefcgMZezKkAlNlVAq09w8DAaKE5BNQ",
+        "host": "host-038f15e6-b428-49ef-9368-e4794dab42b7",
         "port": 1006,
-        "user": "user-c850e828-c11f-4452-913c-16913ebe90c5",
-        "password": "v2:9LIS-4m26qVKnde4:tqyk5Tol--XIyfko5XH_Rd9maXbGTNQzNsbLX4_nYSCM_4DMY5uSHOgrARDfoSdmBKV1uiD7ZIAlkzkgaw"
+        "user": "user-44b86c6d-9054-455b-8c24-21ec6111cc86",
+        "password": "v2:g4kdVvAk4mBbMebO:hIr7myCVK1H1QV_wmCIW8BJxKd53rwkBSbWgH23MjXwnWPvbkvZluLHBOQm_BdyYZ0bPdvOWerbND4KgFQ"
       },
-      "identity": "{\"agentUser\":\"agent-21bf2dc8-22fb-4fec-9461-927655051e36\",\"host\":\"host-7e6a197d-2ec4-4162-80da-2d507a0da595\",\"port\":1006,\"type\":\"druid\",\"user\":\"user-c850e828-c11f-4452-913c-16913ebe90c5\"}",
-      "digest": "_UDKFpX_-lJg-DTJ8Xh6OUfLNIF0owWlYOLU-6bePGE",
+      "identity": "{\"agentUser\":\"agent-dcb1f3d6-ba55-46f8-baba-248d47ba6bbb\",\"host\":\"host-038f15e6-b428-49ef-9368-e4794dab42b7\",\"port\":1006,\"type\":\"druid\",\"user\":\"user-44b86c6d-9054-455b-8c24-21ec6111cc86\"}",
+      "digest": "Deq0QOEj8JEwY7Yu1F1c4ApQ6qfaHZfHRht4I_RqGwI",
       "plaintextSha256": {
-        "password": "sha256:4db352995246ff7ea1a9137e8d255e42a620fe55bb053f5cfc14b4f679db3d44",
-        "agentPassword": "sha256:433aad66a682695d25a49c5aad7bc5120db02eaf75cbe4692ad3b68848765589"
+        "password": "sha256:6e5f88c0cb00c9cc161a73962bbcef570747d7f9f18ac198021115efb4490647",
+        "agentPassword": "sha256:55b50aad79f603fec72d4ec186c5ea9baaf60a2cf4ed2a658a5603c625dccc0a"
       },
       "keysOutsideTheRecordType": []
     },
@@ -178,14 +178,14 @@
         "name": "Corpus duckdb",
         "type": "duckdb",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-f60a3cea-b2fb-4672-b2eb-53cd7e8d3e77",
-        "agentPassword": "v2:-JjMPrqzmOLJxuo1:ppEmma3k8Vw4X07ktcjxZ7_AWgzV2HiOo23Zqz4G9Qbt_G4p2VXkWkvjF2mt5mbjD7Mq9w",
-        "database": "database-ac259c17-843d-46e5-aed8-6f8afc9276e0"
+        "agentUser": "agent-3e2eb4a9-6131-4f97-99dd-a098f3e95b51",
+        "agentPassword": "v2:hSRZ1Yn7zKbIzyFu:qL2GhijGONA10YOQtx-7yq3EnYwvIefAzrnzHQOAmqEBxCDag7xtrn_q-72rlqNXF0BG1A",
+        "database": "database-d5e9106c-dd0d-4b7e-8969-9e59db988c32"
       },
-      "identity": "{\"agentUser\":\"agent-f60a3cea-b2fb-4672-b2eb-53cd7e8d3e77\",\"database\":\"database-ac259c17-843d-46e5-aed8-6f8afc9276e0\",\"type\":\"duckdb\"}",
-      "digest": "OYeKoaoM2ImLGdSP0Gw8XCFCKHX161iqiNaHS_TW5lc",
+      "identity": "{\"agentUser\":\"agent-3e2eb4a9-6131-4f97-99dd-a098f3e95b51\",\"database\":\"database-d5e9106c-dd0d-4b7e-8969-9e59db988c32\",\"type\":\"duckdb\"}",
+      "digest": "pNVKeQzWE-zu4FQHSjjH4JjxMX3LgedmwHTwQeO57qw",
       "plaintextSha256": {
-        "agentPassword": "sha256:1873b482211cfb82404fb88dd4083add89cc4ec2203256171b534d7bada412a4"
+        "agentPassword": "sha256:f2870b8e6fc7256f168e9c6e2d977743de0b7a8b543398bb5295aa96ac5ce800"
       },
       "keysOutsideTheRecordType": []
     },
@@ -196,22 +196,22 @@
         "name": "Corpus elasticsearch",
         "type": "elasticsearch",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-0d715957-29ff-4acc-9348-e0aec14cf461",
-        "agentPassword": "v2:9bWixxZChtnvkD0r:l8caR783iPYDVN57EdzgQp-xqgcg7gP6msqTZsCHW1rIMJ4HmaYBSdckSORddkxgRhFq_w",
-        "host": "host-dc8f1232-9ee2-45ae-b4ff-94f8e02adf34",
+        "agentUser": "agent-1179a7a5-9921-442f-90bd-1d479051fe52",
+        "agentPassword": "v2:nrRiF6sro_Wd0V50:UDZohiWQvayveVRNRsjF6xpJ80EWfgh4eIV91XeftD6CSad4XzfQfT4X8RfxoOYT6lK6Kg",
+        "host": "host-dddd8d8f-3994-4ee9-b668-0eccad5324ec",
         "port": 1008,
-        "user": "user-7450a1f9-2bb7-41a1-8c33-5b91fddd1e3b",
-        "password": "v2:oReXj9pqX-FprGoY:4YiSOKkLAxTbdi4bLqxVj9GLQlQQZUXOQ06N7Yh6KTChqbho1WG1QjZWXTJ4fGOlMPAud4Gy9rifo7alHg",
-        "apiKeyId": "v2:cyPmCyF9yCbuIYAX:rT4KiwiL8KjPCQYMStd8SgyReqlWZd0mTvc31bMHEexDPVtxp34zjH-vaGu4DzWkD1ScuIuNrJlVLq7Vhg",
-        "apiKeySecret": "v2:d6Xlh1kO63ayiGol:pT7HoGnGxm7iXIFh2WUx3jycxQ8N4-MdFdAAlkS99du1ba-G3dhHYf4STIs1z-Q7KuW59MvcaI8ywFF0KFmAAcQ"
+        "user": "user-8101664a-bdf3-43a4-bbfb-942dad9861a5",
+        "password": "v2:U2T5ikV-QP7y2qQf:ndOJjypte26HeXGCXwu_q_TXEGhZa5pOqXCJ-ApUA-fGdkxixJPlXm_C3fhrbsT2WEWnzi5Qw5LhnwEwDA",
+        "apiKeyId": "v2:neeARA2ly374joV3:zyXIOfxeubqW7rgzvZ7PSzoaN7MJLCd3G7U8iDFDAF0m8z0udYpCcanPBmZ6wpLBVYqG_utpTLIiEHgxnw",
+        "apiKeySecret": "v2:OtutwAKXqM-Nj1Rl:LeJKgF8R-i6ZebXb08nvqqR2QSJMY51i-CC5WTVFS-7qg-7qW0G4qZbikJ4E9eRuyPx9AIQiHqnT4k7NZ2sGutI"
       },
-      "identity": "{\"agentUser\":\"agent-0d715957-29ff-4acc-9348-e0aec14cf461\",\"host\":\"host-dc8f1232-9ee2-45ae-b4ff-94f8e02adf34\",\"port\":1008,\"type\":\"elasticsearch\",\"user\":\"user-7450a1f9-2bb7-41a1-8c33-5b91fddd1e3b\"}",
-      "digest": "e4jbVV8Tzo_Des8gXZYBa0_hGgN2DL2N0hA7Hx5_d10",
+      "identity": "{\"agentUser\":\"agent-1179a7a5-9921-442f-90bd-1d479051fe52\",\"host\":\"host-dddd8d8f-3994-4ee9-b668-0eccad5324ec\",\"port\":1008,\"type\":\"elasticsearch\",\"user\":\"user-8101664a-bdf3-43a4-bbfb-942dad9861a5\"}",
+      "digest": "UixQHQ2SOHZv9Rn0K45jBkkT3hih5xfXKdtZDWFqf0s",
       "plaintextSha256": {
-        "password": "sha256:2fb81849fe9c06699dccdbc70c409923b9a8cac65b897d078c708f6089574886",
-        "agentPassword": "sha256:6b8c798f763cd1190ef25e039e9321e181701de47fe0f254e49809f28db9b7ce",
-        "apiKeyId": "sha256:fe677c810b3c481fb5f39682600dcc7513ffd49cbebacaace16b06e218775f5f",
-        "apiKeySecret": "sha256:d5d5820c88aded74497145202e834a79642db79561bc55b1894452b7e04cdb85"
+        "password": "sha256:049ad592673e5864642553b488734df5596cf4883448fd582bc7621160a21df7",
+        "agentPassword": "sha256:3d57edf7e0ffd8ec9b544ee1cbefdfd57b6e90d1928512d76ee76b5f28335166",
+        "apiKeyId": "sha256:056acc6f7b00c0ae508a3e136fbc49815f610e1115fa195fdb3e0492fc3ef6aa",
+        "apiKeySecret": "sha256:d34c50a6c298629b8508e31956de19fdef3e3159dff0848edc1dca27fb6fc019"
       },
       "keysOutsideTheRecordType": []
     },
@@ -222,18 +222,18 @@
         "name": "Corpus etcd",
         "type": "etcd",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-93a2ced9-fd3e-4b77-a7e7-216b08c9d615",
-        "agentPassword": "v2:fspcTiTqn-LFuxT6:23o9a6vKsxiLB9MnFUFku3zZ7cUq3aMPK7f3c6XkKc9nkMWcH5x6pAX3KYFeoYcGPuv_xA",
-        "host": "host-d3313053-a838-45df-b1d1-bc402525f57a",
+        "agentUser": "agent-9b86da72-55f8-428d-bffa-4a7edfdf2f13",
+        "agentPassword": "v2:QDMJlRhRdcMto_3D:Sl2eIBSIyrXopxSdoA51AXoOM22gGyo0YuqFtzduPQ_VWa4yppsnAD9u0OCMDHYb0k6dkg",
+        "host": "host-f13041c3-d547-4d99-87ef-3cff9ca80690",
         "port": 1009,
-        "user": "user-65076b09-2115-4dea-b10a-19d17bbbc73a",
-        "password": "v2:Xvyn1vObMJI0igQP:y_IQs7n15yA7DWFRFSpmuEELem9nNC7Gto2UJujp7K0JOoRpaxbmGsEr1fnqlAS3AENongGGrox8wGBfrQ"
+        "user": "user-2bbbf7db-4e12-40a6-a37c-99ba58074f3e",
+        "password": "v2:-olhyIucm8en5hi3:9cYq3Uh2-wrsjWuBOcwQXgbYLlrERkrA7HgWUnbUQihOfN1wG8ccu8PmRK37i-rfBkpYiEsYYz9Y1Dx3jw"
       },
-      "identity": "{\"agentUser\":\"agent-93a2ced9-fd3e-4b77-a7e7-216b08c9d615\",\"host\":\"host-d3313053-a838-45df-b1d1-bc402525f57a\",\"port\":1009,\"type\":\"etcd\",\"user\":\"user-65076b09-2115-4dea-b10a-19d17bbbc73a\"}",
-      "digest": "F0-WrlYYz-HGUbNojKNm0uzP3ra2JO_R9zJYXL4TtAo",
+      "identity": "{\"agentUser\":\"agent-9b86da72-55f8-428d-bffa-4a7edfdf2f13\",\"host\":\"host-f13041c3-d547-4d99-87ef-3cff9ca80690\",\"port\":1009,\"type\":\"etcd\",\"user\":\"user-2bbbf7db-4e12-40a6-a37c-99ba58074f3e\"}",
+      "digest": "e_-HZyZr5bC3Uld8r6IqdhOmogW5Jpw0RJlVv8G5WO0",
       "plaintextSha256": {
-        "password": "sha256:3e0106a2c91a44c249a52e419ed8447594eb6484f15d88a726f498ac8942602c",
-        "agentPassword": "sha256:a0b6a66bec33a89a9575548c758277b8b0a0fe42504c27a48b15ed438ae24303"
+        "password": "sha256:518e2b56797b38ca9c1ea2d60274be104cd5c2f71a2a9968d5daef95b057e1bb",
+        "agentPassword": "sha256:dbe6acc37159b1616bacca3f761105c907aea2d4e27cca20e4df19b1b87e34fd"
       },
       "keysOutsideTheRecordType": []
     },
@@ -244,17 +244,17 @@
         "name": "Corpus firestore",
         "type": "firestore",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-362e29a3-ab79-433a-b239-ad304708dfc6",
-        "agentPassword": "v2:lLmcbb6UvmHSkvgI:K6-sZN3Qe4cbPIK5Lnafou-7iTcWp0cMn0x31ZLQN-cG3_wTXE397Wo1TDzeA45lzy3S6A",
-        "database": "database-fee6a860-6b89-4c52-b923-2b9c131d7d5b",
-        "schema": "schema-1e2d46f7-52e7-4791-a713-62ab9a1ff753",
-        "password": "v2:zq3QyI8vjAdV_xOa:cb811yoTaKkzJan7kx_4AX2PG-3q1T3Ge-V8F_gVtS4Yf22-35EV3-ct0zlvvbZyrts4wEt-ASoiMlUw3Q"
+        "agentUser": "agent-874ce46b-8135-4394-9be7-93391cb24803",
+        "agentPassword": "v2:7hhYo2SJR4G7expn:D8Y9ICyM1OQk8AS9amBU0wkvTm5HAaXPKpXnTKIRGZ0Y7OsFjfeUNBGUwZYzIJMN4fcaKw",
+        "database": "database-18f7e621-ceea-40a2-831f-10a0dc385010",
+        "schema": "schema-9931ecd8-306c-479a-8e27-c01c6cd1beac",
+        "password": "v2:OlVz1isyuV5OcfSl:-e6to3JpdcWV33-pfCaT5iQMS-4DoOQyfawEBvuuwHTlEC7TW6hP9QqN2174lpQgb9tlqRsKHWO7jyS1pQ"
       },
-      "identity": "{\"agentUser\":\"agent-362e29a3-ab79-433a-b239-ad304708dfc6\",\"database\":\"database-fee6a860-6b89-4c52-b923-2b9c131d7d5b\",\"type\":\"firestore\"}",
-      "digest": "41Ss1EOaX63X5_UcSLEA1ikX3jsu4tiOFZhXC1HeB_s",
+      "identity": "{\"agentUser\":\"agent-874ce46b-8135-4394-9be7-93391cb24803\",\"database\":\"database-18f7e621-ceea-40a2-831f-10a0dc385010\",\"type\":\"firestore\"}",
+      "digest": "9ysN2usHvizsqmhrxRHRUENjvPBMxY1nA3VpYoewa_c",
       "plaintextSha256": {
-        "password": "sha256:be368af613c12e1b9a3ff0ef7bdfcfa54ab02522827431b6f8cb88dc7677079c",
-        "agentPassword": "sha256:e00a2285ed79daa30c6bf852e84737fa807b6523c1583efea6e81bc48b3c3592"
+        "password": "sha256:bd99512f33dbcc15b03b9b7d0924812f956bec8d294682521d6daf9fd2bc84a1",
+        "agentPassword": "sha256:38b6d1f061c6ebdbc96471979a0134b0a70b3337235392653238a9dc729941a2"
       },
       "keysOutsideTheRecordType": []
     },
@@ -265,20 +265,20 @@
         "name": "Corpus influxdb",
         "type": "influxdb",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-97d5c66f-b6dc-4f98-b1e3-4ccf9554dd89",
-        "agentPassword": "v2:EBsFx8cpP0m6-KY0:mCCi86Nj-_kcBvhQz4S4olEAFivAou-OK-Nq-4OhfEbl0xq5Fvry4uNELIXhinCYMDcWxg",
-        "host": "host-1fa8a0f3-03ca-4360-99bc-4b43a6967ad4",
+        "agentUser": "agent-33d87ab3-8342-423c-ab08-bcaf0cd84acd",
+        "agentPassword": "v2:iHXRNTyg1QGFBiXt:vTKTmF48ww8Wd8kfsgG3nOdVLykjGh8yuysH8Rb3iCUAS92KnY2xEg-MUR5Rz3WpAC_v1A",
+        "host": "host-ba6e6a9f-f4e3-4082-ae05-15cf6cccb5ca",
         "port": 1011,
-        "user": "user-835de590-c87d-4093-94fc-af72cac9eb59",
-        "password": "v2:uZLsWmiRPbOFzMjn:PzeQbQyl97kPVc7d-CcPwkJlIukE7MXuuoYJkuusWv1ptUfaa6vfDxxxAgSNcUVrqov1DkCKXEhLMjXiKA",
-        "database": "database-41e22782-3dae-42f0-8498-89894c2ed0f6",
+        "user": "user-74efebd6-811d-444c-b985-7b302772f0ab",
+        "password": "v2:XLQi8JSa7mo9pb5u:y_4rOoYWb_CKYhl6HpppbQBFcd4DMWgG1FEtSumc2AF1B8fP8Yd-h5BFoY-in3oSzqoDtgSBR_BkihADJQ",
+        "database": "database-d34bdb5c-afdc-4eac-9d52-e0d689a28810",
         "allowInsecureAuth": false
       },
-      "identity": "{\"agentUser\":\"agent-97d5c66f-b6dc-4f98-b1e3-4ccf9554dd89\",\"allowInsecureAuth\":false,\"database\":\"database-41e22782-3dae-42f0-8498-89894c2ed0f6\",\"host\":\"host-1fa8a0f3-03ca-4360-99bc-4b43a6967ad4\",\"port\":1011,\"type\":\"influxdb\",\"user\":\"user-835de590-c87d-4093-94fc-af72cac9eb59\"}",
-      "digest": "wYHSsbXH0BlhI44qRIx0272ZIeox4Cy-7m_rfIkWJQg",
+      "identity": "{\"agentUser\":\"agent-33d87ab3-8342-423c-ab08-bcaf0cd84acd\",\"allowInsecureAuth\":false,\"database\":\"database-d34bdb5c-afdc-4eac-9d52-e0d689a28810\",\"host\":\"host-ba6e6a9f-f4e3-4082-ae05-15cf6cccb5ca\",\"port\":1011,\"type\":\"influxdb\",\"user\":\"user-74efebd6-811d-444c-b985-7b302772f0ab\"}",
+      "digest": "f49sG70AcW_0XVeB_EcPfFUmyeNrg_GlLJrSiPCL09E",
       "plaintextSha256": {
-        "password": "sha256:72043def66e04dedc3d00fc5de4d3a82602bdbd5131c154ee818869c1d0a59d9",
-        "agentPassword": "sha256:564975d3e2a58dfa7cc60dd27cb102e58027abb5a474785c7fd559f1973ee4c6"
+        "password": "sha256:49ab728c93bf3087faec59e7bd487b6b4a262342318f36d75da2a9aac00e8f6e",
+        "agentPassword": "sha256:9419d0e10051ac6a09c8e53071bd900c19ee5803cb9afc75cbf165ff3ffe166a"
       },
       "keysOutsideTheRecordType": []
     },
@@ -289,19 +289,19 @@
         "name": "Corpus influxdb3",
         "type": "influxdb3",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-eca9e06e-7967-4b7c-8ca3-fbce622890e5",
-        "agentPassword": "v2:jG1W9slA0l5RAPpc:qrgiKDgB63Pi1FHlKHb3itBzrwsbcCb0qkgcsGatYhD6Iv2e_85bSkCoPEps_yIGSGG2lQ",
-        "host": "host-6e2a435c-ae5f-416d-a099-93fc7ab257aa",
+        "agentUser": "agent-2c3b034a-4fc2-443b-9a99-c5330d16185c",
+        "agentPassword": "v2:p8q55tfj6ABbCRI0:mmSWTwBWFlrTn-zw70tTEpPGkIb32d8KwrV0h72UzeXXCliZiECKtZPsm2n32FGr85A6eQ",
+        "host": "host-f1b93dcb-5a26-4c58-a3bc-b8295d48a82d",
         "port": 1012,
-        "password": "v2:thEjMrun0_VTjHru:5BensPOJGelsr0DmV2bKQjCcATwsdHhKQioWhwtAMHTV-8wjKyh7J69ida2Jn1R06enWR84jzH_TM9BU_w",
-        "database": "database-709236df-018b-47a4-b573-82ab327457c6",
+        "password": "v2:YwLuW-XL6X_dAo96:n8o_bmYkybdujDh6FbSyUSLve2bWYEpm5XTvUhHF_gFO4hLoNS4Ipq4go1rc9Y9VVOjnsGtgTMpSwxXXrg",
+        "database": "database-d8b23021-5e3c-4e0c-a70f-c2087f0d4a3c",
         "allowInsecureAuth": true
       },
-      "identity": "{\"agentUser\":\"agent-eca9e06e-7967-4b7c-8ca3-fbce622890e5\",\"allowInsecureAuth\":true,\"database\":\"database-709236df-018b-47a4-b573-82ab327457c6\",\"host\":\"host-6e2a435c-ae5f-416d-a099-93fc7ab257aa\",\"port\":1012,\"type\":\"influxdb3\"}",
-      "digest": "USt4gTUPN9Nt5RPkyeoOFUP8eshmcRQChH0ASh-s-d4",
+      "identity": "{\"agentUser\":\"agent-2c3b034a-4fc2-443b-9a99-c5330d16185c\",\"allowInsecureAuth\":true,\"database\":\"database-d8b23021-5e3c-4e0c-a70f-c2087f0d4a3c\",\"host\":\"host-f1b93dcb-5a26-4c58-a3bc-b8295d48a82d\",\"port\":1012,\"type\":\"influxdb3\"}",
+      "digest": "bv1it3108w-oQEMnGlaFqcfVb1nSsIqjXZigYIhDaTc",
       "plaintextSha256": {
-        "password": "sha256:9f156e928f84ad4b1c7081541c48c66d3819c2c01e8e796e9b5697c8c1cb35e3",
-        "agentPassword": "sha256:b34bde30848157df3230c76fc964d8fbfcac22e1a8c1c3c030e442a618f6aed8"
+        "password": "sha256:fb52a1ffab27351a7b43a9ccd45e163155b4bec646149b835540a861049b0696",
+        "agentPassword": "sha256:548404f43c0f8a5725798870da8aa1d719e76a3b7e2f3c3217f0d9b9e9813aef"
       },
       "keysOutsideTheRecordType": []
     },
@@ -312,21 +312,21 @@
         "name": "Corpus kubernetes",
         "type": "kubernetes",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-8ef8a97a-1138-4a03-a6c5-fddfccf31695",
-        "agentPassword": "v2:QQ4Iz7PSABfmiF5U:TWL4X_XhC3ghI5nX-QuIstLMrwadcmlJAMXE26mNbtUpqpTMtLitmp1mUqee9NlTG7-GKQ",
-        "host": "host-dd3f9532-b775-489f-8048-4487eb76eab6",
+        "agentUser": "agent-bb84a5e3-e5fb-4344-bb24-d1365cc82833",
+        "agentPassword": "v2:Y35Qj9qsCpAhBmCi:ca9hZbF9XESCR-gyO3ZDYo4OdmsZLYZsiqPQn_7NLfg1Nv9weJs3Y9WgGc2Q1EJ32ttG1w",
+        "host": "host-006cff13-0325-4be6-9991-5ea57ccf8fd9",
         "port": 1013,
-        "password": "v2:HAbQNa_C5qvJO0Cl:0q-em8YAhjX9GXd25Iu5Qycj4DqGMk950xF0-aVBFrnK3SjAwtvV2-8onH-aZO9wx8ql77hPuLYyxOmXJQ",
-        "database": "database-89730d67-336d-4e0c-a987-3faa5b23d5c4",
-        "namespaces": "namespaces-66c9ae56-bccc-4096-975a-b112e35e87e4",
-        "apiPath": "apiPath-ee9bdc4f-f9fd-4dc4-9537-905bb1e1000e",
-        "tlsServerName": "tlsServerName-23614bea-9453-474f-a01d-82d6edf78122"
+        "password": "v2:zb9pdtGE7ifxIrfh:ZlxN_WKkWiJWNG41O6VEoJkTm_caFTEtphv-R_PZOWgWP7WeSYWfZ9J815JW-mwEy6XMJClyq7FWaOMCwg",
+        "database": "database-b498a0fb-971e-42d6-b038-bec8708d111f",
+        "namespaces": "namespaces-19639042-4116-4499-909d-5046b157ad17",
+        "apiPath": "apiPath-2c817af3-b3ca-401e-8134-00ed79e5f80a",
+        "tlsServerName": "tlsServerName-90c0a074-4395-4e83-a841-b788967b6242"
       },
-      "identity": "{\"agentUser\":\"agent-8ef8a97a-1138-4a03-a6c5-fddfccf31695\",\"apiPath\":\"apiPath-ee9bdc4f-f9fd-4dc4-9537-905bb1e1000e\",\"database\":\"database-89730d67-336d-4e0c-a987-3faa5b23d5c4\",\"host\":\"host-dd3f9532-b775-489f-8048-4487eb76eab6\",\"port\":1013,\"tlsServerName\":\"tlsServerName-23614bea-9453-474f-a01d-82d6edf78122\",\"type\":\"kubernetes\"}",
-      "digest": "DORixnFL1ayAMI_MWpUgIwDMom8E2nwcbSU3YxtrkXA",
+      "identity": "{\"agentUser\":\"agent-bb84a5e3-e5fb-4344-bb24-d1365cc82833\",\"apiPath\":\"apiPath-2c817af3-b3ca-401e-8134-00ed79e5f80a\",\"database\":\"database-b498a0fb-971e-42d6-b038-bec8708d111f\",\"host\":\"host-006cff13-0325-4be6-9991-5ea57ccf8fd9\",\"port\":1013,\"tlsServerName\":\"tlsServerName-90c0a074-4395-4e83-a841-b788967b6242\",\"type\":\"kubernetes\"}",
+      "digest": "S8pfuLGquvTynzxdIjI6djJdi7LB_yrr-ANITZLr4KY",
       "plaintextSha256": {
-        "password": "sha256:273703ad3c1ba8657ae56e1280ac1c95c9ad0c3c3684e378271ad0aa92d5df6d",
-        "agentPassword": "sha256:b9e683259efbc3af76854873ac0fa1404b30f3ae08e26467fc2b9be0a72a41d1"
+        "password": "sha256:a8643a0b8b50f27807da5a04a926c5babc34bd1b8f5964a3270d271ed604f66c",
+        "agentPassword": "sha256:d078b549110adb43cf0d3e92fee8fe5daddabc02e585eef9bece19901fd0c63e"
       },
       "keysOutsideTheRecordType": []
     },
@@ -337,14 +337,14 @@
         "name": "Corpus libredb",
         "type": "libredb",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-d48181cd-e11f-40ad-a778-e5e8b5470954",
-        "agentPassword": "v2:9A3q4WMY7ZIUdz0h:wCsS7hPfgIf-NQwyun_T1VvFHDB7XYCwlsv64nPH20Rddn-QZ9KJHQd3B3fDI9dE8NHrbA",
-        "database": "database-c42a642d-3c93-475a-905c-da9e6cde5154"
+        "agentUser": "agent-fa10db80-2b28-4b2d-a654-95aa43235ba5",
+        "agentPassword": "v2:WAuJRrE99ZpKpMEY:W8jydVq_6NBO0bJmI4tzfhdAFaSfKVUewNzU-rltbmW3m-SlvX2JzGwGYOzPXLzxyDgxYw",
+        "database": "database-6ace1131-dbce-465b-9786-30c330b7abca"
       },
-      "identity": "{\"agentUser\":\"agent-d48181cd-e11f-40ad-a778-e5e8b5470954\",\"database\":\"database-c42a642d-3c93-475a-905c-da9e6cde5154\",\"type\":\"libredb\"}",
-      "digest": "1-cTShvbSKYF7Wr_R7gFuHA1S4Cnq27ec4JUK2vUksk",
+      "identity": "{\"agentUser\":\"agent-fa10db80-2b28-4b2d-a654-95aa43235ba5\",\"database\":\"database-6ace1131-dbce-465b-9786-30c330b7abca\",\"type\":\"libredb\"}",
+      "digest": "ofFAzA_E-LfVuwuYpdFqO0kPwfHbcFJEn4lMh9Dorj0",
       "plaintextSha256": {
-        "agentPassword": "sha256:260969d378b46976b23e584c5882f50eb1b169a69f42671ccd532503a2bfa977"
+        "agentPassword": "sha256:39c81acca501c5d3572545c805d275d373504e98f99881928377dc868cbd40b5"
       },
       "keysOutsideTheRecordType": []
     },
@@ -355,19 +355,19 @@
         "name": "Corpus milvus",
         "type": "milvus",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-1aebf56c-2111-472e-8403-9c308341c008",
-        "agentPassword": "v2:TRf8ftY5arj1-gVr:R11E2kI9S8r5s6yTRziheBoGtbOT6U0vi1M9VsppYxvm6Y5cswr_qGC--PiugFu12-BsOA",
-        "host": "host-d0d9a625-6c57-47c1-9f2c-a1217bd573c4",
+        "agentUser": "agent-f0c5db0c-c13b-45b4-9821-3c9de3b3a2ab",
+        "agentPassword": "v2:eN0MZSRdkb4cAOjz:8jrGqqXy0uZrbLs8r-oqETJKIVizvyyqY_OAQD9We67cS8NEQmr-aQVaO_45pfTbga05pA",
+        "host": "host-6d1151fa-f316-4192-b439-c51a897ee560",
         "port": 1015,
-        "user": "user-140f14ab-bfeb-4a16-bc27-9a9fd0227a02",
-        "password": "v2:9CCTZYQi_ic-ntl7:oqyT6zmxeDE7aBknTK0ObyoeZ3YpzySfOuOHcDymENBVidXlyT2KX0-70yceuaM9CPg2GHG26UFX8lpO9Q",
-        "database": "database-21eccc53-752e-40c6-b0a1-a076d6b7e860"
+        "user": "user-ff085ff4-4040-49ab-bea7-d9bec6dc3f97",
+        "password": "v2:VfR14n1ngyj-DW3T:i7prXqKfP8xwb-HEeFD5eOeqyer1LxCGvvj1TNJsyZPVYnIKWpadQbm5tBXRsnD6txTI6lk4WHDKr3H8bA",
+        "database": "database-99ff34b3-644c-439e-a243-1bab88cce4c3"
       },
-      "identity": "{\"agentUser\":\"agent-1aebf56c-2111-472e-8403-9c308341c008\",\"database\":\"database-21eccc53-752e-40c6-b0a1-a076d6b7e860\",\"host\":\"host-d0d9a625-6c57-47c1-9f2c-a1217bd573c4\",\"port\":1015,\"type\":\"milvus\",\"user\":\"user-140f14ab-bfeb-4a16-bc27-9a9fd0227a02\"}",
-      "digest": "vapFcl6KduOAjPYX-34wohjxLUpcMGaa7nHxFrCitRc",
+      "identity": "{\"agentUser\":\"agent-f0c5db0c-c13b-45b4-9821-3c9de3b3a2ab\",\"database\":\"database-99ff34b3-644c-439e-a243-1bab88cce4c3\",\"host\":\"host-6d1151fa-f316-4192-b439-c51a897ee560\",\"port\":1015,\"type\":\"milvus\",\"user\":\"user-ff085ff4-4040-49ab-bea7-d9bec6dc3f97\"}",
+      "digest": "SA6X_DwoJOhHwE3a2e2QM-sqsE7094ppOLVjlpbQMIs",
       "plaintextSha256": {
-        "password": "sha256:214d25cebd47cf2ac5aa1371fe5237d107a1fcac2114c95364d1b0af15b4c15c",
-        "agentPassword": "sha256:69213ba65d46a756a2f25d103055d4b17ac986dc08ab85eb3957e236c980702e"
+        "password": "sha256:810ff582ea9878a686e0f162b4091f3a3342d166e8b286e3070e35b95fa3a0c5",
+        "agentPassword": "sha256:5054e74f1d3b088ee0340a3be85d059e102fac8fb7182ba351001ce62daac45b"
       },
       "keysOutsideTheRecordType": []
     },
@@ -378,22 +378,22 @@
         "name": "Corpus modbus",
         "type": "modbus",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-6a9ffc7f-be89-44ac-bf91-98a7a7263cfd",
-        "agentPassword": "v2:CVrJnKieqL7M60q_:ebm28LLON7HdcF2HYHg2N8lB5l9jC1dCMY1TYflqb7KnEe_rO_Yz_Hb4Td7KmnuCaOxRNg",
-        "host": "host-310b4699-b2c5-4e88-8999-d5775261a25d",
+        "agentUser": "agent-d7f6e2db-fbc3-48d8-88fe-3959fbe8aedf",
+        "agentPassword": "v2:g8WU2CGdoIyjKhCu:Qcvn8cd5l9N9cwwTFUXSmOvcDknf-A3MpdroFlF7mvpLRtctqLo4r_DjmOKWEkm9usceMQ",
+        "host": "host-73b15fc1-ce4c-4c06-b692-44644f8491f7",
         "port": 1016,
-        "registerMap": "registerMap-e9535b59-74fb-46c2-aed8-7153e11c75f5"
+        "registerMap": "registerMap-a93d8e4a-9181-4cc9-8a80-ba0f0c8f2811"
       },
-      "identity": "{\"agentUser\":\"agent-6a9ffc7f-be89-44ac-bf91-98a7a7263cfd\",\"host\":\"host-310b4699-b2c5-4e88-8999-d5775261a25d\",\"port\":1016,\"type\":\"modbus\"}",
-      "digest": "eoCHJdvi6mavWDvLUqyeFDjOOdfI5rNtiyllhSueg24",
+      "identity": "{\"agentUser\":\"agent-d7f6e2db-fbc3-48d8-88fe-3959fbe8aedf\",\"host\":\"host-73b15fc1-ce4c-4c06-b692-44644f8491f7\",\"port\":1016,\"type\":\"modbus\"}",
+      "digest": "8GhF8-4C0-SJXEhlPp5RSsAnT9Tps7CDpQzu1zhRkos",
       "plaintextSha256": {
-        "agentPassword": "sha256:2eace66c8246ca3f40bc54fb9dcd5678c5ed5954846088b4d293081acc81ded4"
+        "agentPassword": "sha256:48758ae648cdfb82732657ae5c052a8c4547d431d2622b8d2aa92002f2dde952"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
-        "fingerprint": "a54a9c62b97117a0d125c20db02b66003b97f02b44a21d198a6d321d266a5a1d",
-        "agentIdentity": "59e47b748790338f6c682ecd00c35e8443921a85fb0f681c19f3ab9a7a52f2cb",
-        "providerKey": "13:corpus-modbus64:a54a9c62b97117a0d125c20db02b66003b97f02b44a21d198a6d321d266a5a1d64:f7803fc44176d3f5a704f256b26a2c575257bbb7e97dc769feaaeb59c9b87e0b10:read-write"
+        "fingerprint": "6ae95cd054f8b3d8fae2d17c6e4a4edc3d4b3935512c9b6f641c8b069e9b33b9",
+        "agentIdentity": "247769759257462ee3f0aaf3dfbab8354899c3f816d3276a1c9a7c4e577eca37",
+        "providerKey": "13:corpus-modbus64:6ae95cd054f8b3d8fae2d17c6e4a4edc3d4b3935512c9b6f641c8b069e9b33b964:b44ba7c09433e97499a9dd53dfaf2d193cc0ed662d1837c9773805f38c9e083d10:read-write"
       }
     },
     {
@@ -403,22 +403,22 @@
         "name": "Corpus mongodb",
         "type": "mongodb",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-2be79135-50e5-4d3e-bfb4-31a93e375cea",
-        "agentPassword": "v2:YeQlurpodinO2wxa:V1iq5DQ31MXp2mO8FaNePNQ_G3akOaifdoDYcLtjjLVyIb94OODAewxJPgBFqbtu0oGtCg",
-        "host": "host-1c25af87-8b56-4d3f-8d13-542000e7c3ba",
+        "agentUser": "agent-dfb5eae7-d607-4d9d-b3bb-54f56edc4170",
+        "agentPassword": "v2:ogN-JSfpPwVTxRAZ:IIcsOwPKioeNK2RgusJ11BiA14zoadjZlHu0B_l_wEXoZEWhO-YHmJjh-69VBmaPlUsz8A",
+        "host": "host-461601b4-579b-490e-99ff-17be4d112c22",
         "port": 1017,
-        "user": "user-2d08c211-43ad-4d3c-ad2d-9a703ab8bc74",
-        "password": "v2:YAnPtFhPVhMrbKt_:QmF2Ns24BAop1gN97ZOG1fZQpD9pF_C6IqQZB039mlWRUtusxJRWZ3rxQb6Ip4sf4rFh5hZSPtUQcq6MEA",
-        "database": "database-f7c6e819-84e4-4acc-934f-647c2efa8f7f",
-        "connectionString": "v2:d8uXSagEFST0Sv75:BBWm8lSnkSNgOSEuGl8-G8_kbPy4TBL5TovUGshSK0Ze__zkxiWQu2pjRE8Yzm6LYMX1OxL1RC6bVk0MkLthjXxWo1fy",
-        "authSource": "authSource-3a0cb775-e7b0-4c67-973b-82cfe564968d"
+        "user": "user-0e1d79e6-64e4-4cbd-8d92-33c66ec23a40",
+        "password": "v2:T82OScsVxo6qz3Ti:Lm1oVsN04nAohvzun8z8CPtpENv6cQE4Zd2YCcSUXxoPwHvA4D3d0SX9bDItD62fnEM6ZTWwVTRtfvLFeQ",
+        "database": "database-38ecc3dc-d0e7-466a-baff-38f0aa2718de",
+        "connectionString": "v2:tZnSh05VovVAwAQV:Ofj0QARIPJgOaX5rJwz1WoYyBaWJItEC1IkI7mDpcg3Ey1u5hj6gHVFrAyNhI4dbp50SJyIwoJyzjAyAMnxE_7PyneaC",
+        "authSource": "authSource-9b5c866e-5515-411e-b398-bfe9c355479a"
       },
-      "identity": "{\"agentUser\":\"agent-2be79135-50e5-4d3e-bfb4-31a93e375cea\",\"authSource\":\"authSource-3a0cb775-e7b0-4c67-973b-82cfe564968d\",\"database\":\"database-f7c6e819-84e4-4acc-934f-647c2efa8f7f\",\"host\":\"host-1c25af87-8b56-4d3f-8d13-542000e7c3ba\",\"port\":1017,\"type\":\"mongodb\",\"user\":\"user-2d08c211-43ad-4d3c-ad2d-9a703ab8bc74\"}",
-      "digest": "m0Ik76w-ZRELP6G2gTZfNNvIm4FoQg53in_vwEQ5UIQ",
+      "identity": "{\"agentUser\":\"agent-dfb5eae7-d607-4d9d-b3bb-54f56edc4170\",\"authSource\":\"authSource-9b5c866e-5515-411e-b398-bfe9c355479a\",\"database\":\"database-38ecc3dc-d0e7-466a-baff-38f0aa2718de\",\"host\":\"host-461601b4-579b-490e-99ff-17be4d112c22\",\"port\":1017,\"type\":\"mongodb\",\"user\":\"user-0e1d79e6-64e4-4cbd-8d92-33c66ec23a40\"}",
+      "digest": "ZSo4efGZ0l_nhSd4qjVsZ0rWodJ6M6nL392A1Gyd2iE",
       "plaintextSha256": {
-        "password": "sha256:a1ede785e8ecd38e615beaab0d66ab737867168da16d01a6dd9b2f9ef8f2a1ae",
-        "connectionString": "sha256:cbe7afc352e86f933014207495084de9d48327507a2bb87ca330a9e46eaeb094",
-        "agentPassword": "sha256:c8d433aea4f8242d2ac5d2fc3a80eb929d373db4a56699e4a80e8fa2fcd93571"
+        "password": "sha256:2c2360a27143fc93862dee89578600ce02b78640e1f0bae8cf9db93eb93d5db3",
+        "connectionString": "sha256:520fe12d99ab9c1f8718181485b910ec4686a125399ead39097667ca00ff78e7",
+        "agentPassword": "sha256:88925fb4db022349ed2bbeec068f70aebb2389cadced3aef8c3520c3a6ac35b5"
       },
       "keysOutsideTheRecordType": []
     },
@@ -429,20 +429,20 @@
         "name": "Corpus mssql",
         "type": "mssql",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-48832943-1a12-4b89-8933-db114bca39e7",
-        "agentPassword": "v2:Mlt9kkArsnj38azn:Ftk4KvfnCs4Xs0g97ax77s4kQQxjWLL0TSWA7QPB5ERog8wH3xF1ETqWPAZ7CB4gFpOo6g",
-        "host": "host-c8ef3a08-9fc8-436f-a725-20c3415cec7d",
+        "agentUser": "agent-9479bff3-3dcb-4997-bceb-fd155a8fe098",
+        "agentPassword": "v2:WZqwMAgwRJPVNUqU:gHz28chR5-V0QCCOaPANxY1tB4iT4XYOpqf7XNktaNS3Vf6-55TfLFU2Unuu3oLFSr5pnw",
+        "host": "host-4d45e755-4039-47cd-b9d5-122234a5a2f0",
         "port": 1018,
-        "user": "user-59367b5c-81bc-408a-ba27-806be03dba95",
-        "password": "v2:KMaS5OlZFeg_-lV0:tdD2fPZPRG5Nc072fziLKqQDaarGF2rjegw2ADz7iTGal5-SrUq-3kRoJpzK3DdYjHoHGw0JqNPaJCy5ZQ",
-        "database": "database-d59725ed-e1c5-4e3e-8bd8-b87989eac5a8",
-        "instanceName": "instanceName-0f230755-8702-4f36-9b1b-4f0cda874503"
+        "user": "user-13c119e7-a541-405a-b48c-c42460179318",
+        "password": "v2:0K_2d5z7nsOK2tIk:NFTuV6jUBAuqWb1-pNYhriLf80vQeiTEG289dUR6wyfVCJhIII_EDTatDNt6q8t7GZ-v1gvNeL2SQUXapw",
+        "database": "database-30ec448a-f021-4466-a098-24f215db01d7",
+        "instanceName": "instanceName-afcf3d08-3b7b-48f1-8132-d45611357ae1"
       },
-      "identity": "{\"agentUser\":\"agent-48832943-1a12-4b89-8933-db114bca39e7\",\"database\":\"database-d59725ed-e1c5-4e3e-8bd8-b87989eac5a8\",\"host\":\"host-c8ef3a08-9fc8-436f-a725-20c3415cec7d\",\"instanceName\":\"instanceName-0f230755-8702-4f36-9b1b-4f0cda874503\",\"port\":1018,\"type\":\"mssql\",\"user\":\"user-59367b5c-81bc-408a-ba27-806be03dba95\"}",
-      "digest": "LTG85U9HWr9pUhdHW5GkwYd0Unz7PFgfpL3xMNtw4pw",
+      "identity": "{\"agentUser\":\"agent-9479bff3-3dcb-4997-bceb-fd155a8fe098\",\"database\":\"database-30ec448a-f021-4466-a098-24f215db01d7\",\"host\":\"host-4d45e755-4039-47cd-b9d5-122234a5a2f0\",\"instanceName\":\"instanceName-afcf3d08-3b7b-48f1-8132-d45611357ae1\",\"port\":1018,\"type\":\"mssql\",\"user\":\"user-13c119e7-a541-405a-b48c-c42460179318\"}",
+      "digest": "BbGoDUAvY-hXRFFR1bitf0ixCkwr97Jq54FK-vjzPTs",
       "plaintextSha256": {
-        "password": "sha256:0eb9d2cead64ddc6f1bf22b24c16e8bd121295e9e0494464ad4108a666f3476e",
-        "agentPassword": "sha256:ba7b97bba335f0886bcaedfb46f1bcf3b012b83d367efefed43a9dfd014e8eda"
+        "password": "sha256:2a48e7c3dbb7670d71d2ce346237a0d0a33f1e02e48afb0b2e40c23c9cb93921",
+        "agentPassword": "sha256:a84b29b5dbcbfdfd071ce75f701d0ec5a35719153f884b6f4902fa9698341630"
       },
       "keysOutsideTheRecordType": []
     },
@@ -453,16 +453,16 @@
         "name": "Corpus mtconnect",
         "type": "mtconnect",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-e4d1ea03-174d-4c63-be76-cafb5f5974ab",
-        "agentPassword": "v2:zftkHFBWyi0yqkNh:eSDoi059CCFjj_n-DjZA0a2_9ZYzo87nXslIOW-6Ga2YgqncxYDBnW9oZG1rckdvZC8glg",
-        "host": "host-e6d4b0a5-c6fb-4fe5-b0b4-b86a45c4c922",
+        "agentUser": "agent-c852130e-1de0-4e5a-bf0f-cf3a4bd1d61d",
+        "agentPassword": "v2:tp2i6oeR3RBiojnx:HQemS7p52zXUYbBSmgkr0AsFGjw2I91_EwjxLzXDzs9fzjZBwg0Skb6HCCnU5pF0lB55GA",
+        "host": "host-e0d51251-9cde-41bf-99f0-3f6ae345450a",
         "port": 1019,
-        "apiPath": "apiPath-4b489bdb-9560-4edf-b2cb-e9407a69176e"
+        "apiPath": "apiPath-3ae27db5-6d7e-4101-a527-60f637b7d733"
       },
-      "identity": "{\"agentUser\":\"agent-e4d1ea03-174d-4c63-be76-cafb5f5974ab\",\"apiPath\":\"apiPath-4b489bdb-9560-4edf-b2cb-e9407a69176e\",\"host\":\"host-e6d4b0a5-c6fb-4fe5-b0b4-b86a45c4c922\",\"port\":1019,\"type\":\"mtconnect\"}",
-      "digest": "y5NVo43TOBZfTQCNmn80FQ2uN4q0ykoOBqKwaYus4_M",
+      "identity": "{\"agentUser\":\"agent-c852130e-1de0-4e5a-bf0f-cf3a4bd1d61d\",\"apiPath\":\"apiPath-3ae27db5-6d7e-4101-a527-60f637b7d733\",\"host\":\"host-e0d51251-9cde-41bf-99f0-3f6ae345450a\",\"port\":1019,\"type\":\"mtconnect\"}",
+      "digest": "NxVDOvQzx52JJMx0l-1ftMvQISXVjESOEnziCZigG8g",
       "plaintextSha256": {
-        "agentPassword": "sha256:94036a61e94cfc6e0867682d302a3dccc9ef4527e0fe4552b394196cc80c7b8e"
+        "agentPassword": "sha256:b3be3f68d17dafc68dcacc73e2bdf84b9c2b66c0848ebc368be9bda233071cc0"
       },
       "keysOutsideTheRecordType": []
     },
@@ -473,19 +473,19 @@
         "name": "Corpus mysql",
         "type": "mysql",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-f13fc6f3-f950-4802-be46-7998c66bc370",
-        "agentPassword": "v2:uqFV0AaSNfm-R_h-:zrTscBaDwjhhRG6fT6-xDH7OvI10j8kUsEymW-elikdeTmks2pOJmtvyIA87QdPa_bX5bQ",
-        "host": "host-94c90037-3754-4a3b-a330-7d434ce30ee3",
+        "agentUser": "agent-65957936-43be-44ec-9b56-97fbbe2b7444",
+        "agentPassword": "v2:hprb-HS56a9SyfJd:d21IMGkDGWogqOeEWpXCQTO9rxMSBRKDkeyDT3FGImOyVVgZF7PzEI77_IYSNU5N6YyB_Q",
+        "host": "host-2b157f4d-54b8-4269-a093-cebc242e7081",
         "port": 1020,
-        "user": "user-0372dbc0-ead5-4395-9764-052e2a9f5656",
-        "password": "v2:gjGUkOZp5yjfPyQw:Jtcy1jjdCetJh_4-jzh6w95ska8B3FNQkEghoe4EcMKjK-LvecJNRUPKP5K66GdgHJba8L5_cH32GpyjHg",
-        "database": "database-a85091e9-1f82-441c-aff5-c5bfe7f48a66"
+        "user": "user-3ac00424-8443-4fe3-a7c5-e87148f7cb73",
+        "password": "v2:2AaQfWaFpIcChnKN:B26xiUoqXMUoHTbJyPiIONlrTFOiFWpoI56LpwcH6O5ZAvZTNwJkLut_mXt7h9A6LgYyqSQguOmu_ux8fg",
+        "database": "database-9f691652-f112-467c-8c48-d92e38cff2ec"
       },
-      "identity": "{\"agentUser\":\"agent-f13fc6f3-f950-4802-be46-7998c66bc370\",\"database\":\"database-a85091e9-1f82-441c-aff5-c5bfe7f48a66\",\"host\":\"host-94c90037-3754-4a3b-a330-7d434ce30ee3\",\"port\":1020,\"type\":\"mysql\",\"user\":\"user-0372dbc0-ead5-4395-9764-052e2a9f5656\"}",
-      "digest": "YuCfRxYdcBtV3yR0K5GJcf7q_1uaQgNQPmD9zZppL2M",
+      "identity": "{\"agentUser\":\"agent-65957936-43be-44ec-9b56-97fbbe2b7444\",\"database\":\"database-9f691652-f112-467c-8c48-d92e38cff2ec\",\"host\":\"host-2b157f4d-54b8-4269-a093-cebc242e7081\",\"port\":1020,\"type\":\"mysql\",\"user\":\"user-3ac00424-8443-4fe3-a7c5-e87148f7cb73\"}",
+      "digest": "wwAY_e2EGdprnc1sjbaWvQ8i2OUnUMJEVUIZIwX7krE",
       "plaintextSha256": {
-        "password": "sha256:a20fab6de1e702ed69489c1af93e037fca3e221a760ef4c759be4b2c430dc043",
-        "agentPassword": "sha256:c8bb3b674e226b65820993488b4682015b9a7a95f69806d7954ec932a4be0a18"
+        "password": "sha256:51655afe7e5655e923b8f76aedf64fe9c0bf512d98a28f640d735f0b565a3418",
+        "agentPassword": "sha256:405499235dcd442cca794b4fa83618663c472e8d064e166b68456a3ec2bcec5c"
       },
       "keysOutsideTheRecordType": []
     },
@@ -496,19 +496,19 @@
         "name": "Corpus neo4j",
         "type": "neo4j",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-887cb8fa-dd5e-4913-afa7-255562d472db",
-        "agentPassword": "v2:d6KwB9yj8tG9K_iN:u0flBNCWDMb-yk_z36LJEF_E5VJLWsjbriBE45yZ4egcCdAGaq7V97-iiZz0xbmzL161fw",
-        "host": "host-c789ac9d-2a51-4106-882c-f533cf61eca1",
+        "agentUser": "agent-b1db915c-37da-4678-9e2b-9226f3f15f34",
+        "agentPassword": "v2:lNX7sARNpDc5UFtL:aBdZth96hYT3I4i3JEOjGulzP2PNtSHyiDL3tWhBc7fV7IhO98YsjpVs1BcVb3CM0mzXHQ",
+        "host": "host-7299d1a9-9de3-47b5-9bdc-a17f28e388f4",
         "port": 1021,
-        "user": "user-c415e08d-3f47-43a3-8c2e-9529841b84b3",
-        "password": "v2:d3HLBO4GB6Is8D3P:5l00I6X5Wf-z91tMBYht4giS8ry9VB9BjJGwwX18LtNtivadege9Eue0MdbenZPiNJwnOY3c35enBdD5VQ",
-        "database": "database-3a5ccbc4-c60d-45de-ab8f-b10f6dd0c8a0"
+        "user": "user-020ebea4-5d50-4545-9fc8-45a81d15ffdf",
+        "password": "v2:ivOROsXmmDlELcYD:NlIIXaCZBXNYEsz4qK5NF2CaOUrXFdnSNR0SYm_Rwzl0n6U5b3dWsOC68Ja7MiToPxH4uBRBc9gFtkTBaQ",
+        "database": "database-ad9d3d5d-0da1-412b-bb40-ad64f8128d0f"
       },
-      "identity": "{\"agentUser\":\"agent-887cb8fa-dd5e-4913-afa7-255562d472db\",\"database\":\"database-3a5ccbc4-c60d-45de-ab8f-b10f6dd0c8a0\",\"host\":\"host-c789ac9d-2a51-4106-882c-f533cf61eca1\",\"port\":1021,\"type\":\"neo4j\",\"user\":\"user-c415e08d-3f47-43a3-8c2e-9529841b84b3\"}",
-      "digest": "sKgsomc-VsnRsngDn5f8cxyPovWPAzlqhdnKD_xlT28",
+      "identity": "{\"agentUser\":\"agent-b1db915c-37da-4678-9e2b-9226f3f15f34\",\"database\":\"database-ad9d3d5d-0da1-412b-bb40-ad64f8128d0f\",\"host\":\"host-7299d1a9-9de3-47b5-9bdc-a17f28e388f4\",\"port\":1021,\"type\":\"neo4j\",\"user\":\"user-020ebea4-5d50-4545-9fc8-45a81d15ffdf\"}",
+      "digest": "l6_mLXLhax8digdFeB0HEl6mlAL3c1Xx0vRgA3oFLck",
       "plaintextSha256": {
-        "password": "sha256:b7c0e6c3670a9b38ba3bd3f205fb52ac8b8e1c1b9f2770724709c24dee3e9c72",
-        "agentPassword": "sha256:0f2801685e3a4d72fc08dc42a3572d6bab60a928c97a728c88cde1956e917e32"
+        "password": "sha256:2e38720846d292fd89dc45a92690d0f5926f8f63f7472856d8a7e5a8b7b33b1d",
+        "agentPassword": "sha256:5e097569796beabb60731c3a2c0facbd3432bb726b5f294b88c831dea0b3b156"
       },
       "keysOutsideTheRecordType": []
     },
@@ -519,29 +519,29 @@
         "name": "Corpus netconf",
         "type": "netconf",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-3345a4a8-feaf-49c3-a9cf-189bdf828947",
-        "agentPassword": "v2:ng9vU3zO-VlM4gMB:4a3CK8mKzh7igQbZBZnpe-Rz5Jjv3oJK6b4ugSiEkGsDJbXINLHL1OmN_DmWUQkHT87yqA",
-        "host": "host-c684fb15-aa57-44be-b0d4-640f74c2045d",
+        "agentUser": "agent-c39a259c-4995-45fb-b36b-845497105481",
+        "agentPassword": "v2:OKm4tHLLToFWVc9e:1nh8oofJjslD5JkevH-xMGUJRpNuxp_QdoMlQ5YPm14mZUBxVNTS7E0mxs5lygyBz8lG0g",
+        "host": "host-51d18b7f-de8b-4d99-9c9f-7001d6aab904",
         "port": 1022,
-        "user": "user-39465af1-a152-4f4c-962b-fdb3b4ce1933",
-        "password": "v2:lo6RjspOjuB-Ryen:PfYYquyc56dIU2PNq8O3qK6BfAlhCsyMFYX5lncoK4FYcSV5RcgDtOZQtxwbBI_mvs1FX6Iewfxd7Xd8Yw",
-        "privateKey": "v2:PNi9Jk1ajXO8VvOD:B1qNVkrk3wWC3GPv0J29WZ51MV-NHhdK7OZMnA5qJiquZqIdtw3-3Gn10ry3jRLqSpZ6e82J2RtYXzIci42P",
-        "privateKeyPassphrase": "v2:DrE9NY09U3g_AJ19:c2HbtVvQSll8UQ63q0ISF6WJuqdQ6YCJEylab4Ber3G73AXY1Q0PnvZufdwNiiQ4tbWBBpx7DUmUPsGYrjfeawCNv3nc-wPqCA",
-        "hostKeyFingerprint": "hostKeyFingerprint-4de892e3-1dbf-4eaa-a949-70e5e514b8c0"
+        "user": "user-c60284b1-9b16-4668-97e0-13603c712844",
+        "password": "v2:uqNbaV4PiWnXht25:cd6lEQX89p25BHbZXZmaPQJCeCUQZgfq7UfoGxuu-YkQgEOnLc4nxv_AefDGZnGr-RrYVodvipbGmt_Nmg",
+        "privateKey": "v2:O2DoAdZpE5dx9jHE:HIhmjnssHcIXsTd0F8QTozI15iCC7cOTSU2k70poalcZU_eAeVL2I11nixZPtzuQB_E1fMhBcY-o_4LFMjve",
+        "privateKeyPassphrase": "v2:PJM08ogCSHyo9JmA:r38ZHnOq0zVTtdZ-AEAFT3b72A2un8sWkxr-irRLuAzs28rN_rjyYP7z4IHqRSIMBP_75ZhxI2joVHkV-4eI95B971t3CN-fYg",
+        "hostKeyFingerprint": "hostKeyFingerprint-de591d4f-2e73-4094-bd62-07aa29cb8f00"
       },
-      "identity": "{\"agentUser\":\"agent-3345a4a8-feaf-49c3-a9cf-189bdf828947\",\"host\":\"host-c684fb15-aa57-44be-b0d4-640f74c2045d\",\"hostKeyFingerprint\":\"hostKeyFingerprint-4de892e3-1dbf-4eaa-a949-70e5e514b8c0\",\"port\":1022,\"type\":\"netconf\",\"user\":\"user-39465af1-a152-4f4c-962b-fdb3b4ce1933\"}",
-      "digest": "BuoPYnQnTCbTO4FlUxOssLN6TdMRlc4xVl_aw58kz34",
+      "identity": "{\"agentUser\":\"agent-c39a259c-4995-45fb-b36b-845497105481\",\"host\":\"host-51d18b7f-de8b-4d99-9c9f-7001d6aab904\",\"hostKeyFingerprint\":\"hostKeyFingerprint-de591d4f-2e73-4094-bd62-07aa29cb8f00\",\"port\":1022,\"type\":\"netconf\",\"user\":\"user-c60284b1-9b16-4668-97e0-13603c712844\"}",
+      "digest": "X2Een3wVvHj2fdoBi7o0RuH7eYFkdnOFPqvKITyn9Xw",
       "plaintextSha256": {
-        "password": "sha256:8dfa83fd9c26c9fe2472bec8bba6aa7f1919e66804228d980c0c89bdf8f6703f",
-        "privateKey": "sha256:a6ca7146abc5f5484a49feb854c77355dc0257df8cfd9d89bd6ba475d066a7c1",
-        "privateKeyPassphrase": "sha256:899ff0bc13c1c2c8d02361a25f45347b90c2e6607a0e49482def7e4a9ba4acff",
-        "agentPassword": "sha256:c4027f51042c73a176e613fdfddc20c57bbc384a799e50304caae770b5260843"
+        "password": "sha256:ddf7cdef76b62c30b6056adb85293b265812748e9a78df894f116a0c31b0d25f",
+        "privateKey": "sha256:b785db0dd67ab930e96dd1268f90aaa01567649f5636bfce992a199169d746dd",
+        "privateKeyPassphrase": "sha256:150ff46d2af282d61512add25ee8b149919d6992426a60ceb4b22c38146f90ec",
+        "agentPassword": "sha256:e4e7e40cd249f580e0a716b5cd40118341b68f62769269076434a5cfb54ec689"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
-        "fingerprint": "fad2c12a3fadc27975775f3441dd9a932926de1fcbba93958b24d5b57b5bb5c9",
-        "agentIdentity": "9c2aba803d4627cfe9fc40d2e493c01fa07f00ac52c8411aa8ce343a2d6dd176",
-        "providerKey": "14:corpus-netconf64:fad2c12a3fadc27975775f3441dd9a932926de1fcbba93958b24d5b57b5bb5c964:c2f5960a1ce3470336ac71dfd061c2a5724d0b49b3fa5668b6fe26affb51d6b310:read-write"
+        "fingerprint": "5b7dd6a38f4151306c5fa7dab0af0d0dc4723791139086e1c200ff7126e89654",
+        "agentIdentity": "01242f0757bc8f953ca6a25845eac3ef8b39626c3dc1c91c201299ce685fd06d",
+        "providerKey": "14:corpus-netconf64:5b7dd6a38f4151306c5fa7dab0af0d0dc4723791139086e1c200ff7126e8965464:3c7a809a67783e8d71e0b813f40b476772a17ddc9e16ff692790dcd426538d6310:read-write"
       }
     },
     {
@@ -551,31 +551,31 @@
         "name": "Corpus opcua",
         "type": "opcua",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-0dabfcb3-1f29-4750-9947-b6900d75c70a",
-        "agentPassword": "v2:9olOdaKvGk9hXOrL:LtvDZdUNVdvYIWdN6KSZ9mw7hakuqPUQSdcymMrlRl8P69Jzrfh7_2AjrWjGgJs6EsuIbw",
-        "host": "host-b63c59e4-4849-4736-b452-39246125741a",
-        "user": "user-9038b9b0-edb2-4657-b215-9f28760d25cd",
-        "password": "v2:pmEa09UHFQgqymoI:_5YFkYyNup-x8S4n5ISeZnqMaiaJWPmwFol_8ad60yHfOqh6IvUbpnRRXX3Mkn5Roy-L1QJcW8UfwT9pjQ",
-        "securityMode": "securityMode-132d51b5-842b-4477-bd7f-4cba51542297",
-        "serverCertificateThumbprint": "serverCertificateThumbprint-3a9ad663-6a73-4005-be63-adbd66edafe3",
-        "securityPolicyUri": "securityPolicyUri-609626ce-6cdb-407b-b1fc-945382846fbe",
-        "clientCertificatePath": "clientCertificatePath-a6e540ef-ad06-4ff3-8aaa-91b491840e4b",
-        "clientPrivateKeyPath": "clientPrivateKeyPath-64ed266b-51e2-4c50-bc33-f8b9605ec776",
+        "agentUser": "agent-ad6e074f-a5d2-40bd-82a2-7d62dc4cdfd0",
+        "agentPassword": "v2:viII3GMjESGaH37W:hBdItldy8EkGiJ0OpZj7lneVjBSqDCbzbx9Y2WUi2Jc6PWnIkrsTrcgFIU4Lxanbtdd7eQ",
+        "host": "host-5639ad73-5b4f-4765-9903-07c14a057898",
+        "user": "user-cd99d9f5-8152-47f2-b8fd-8e0f36dfb0f1",
+        "password": "v2:Zg-AASSqvAV7Vgs8:UK7pRYwqYDj5BrcwS59DChLvORvLscAeob01nVv1KfFBRGrn1rHUvCVQLt3osIReAQ-XxhYt4uWfgJKR_Q",
+        "securityMode": "securityMode-251d54ea-2ead-48e4-aebb-957add8f66c2",
+        "serverCertificateThumbprint": "serverCertificateThumbprint-a110d822-944b-40f0-9a60-7fd6fc2a22fa",
+        "securityPolicyUri": "securityPolicyUri-045b133d-d44f-4a6d-8859-d198abff0745",
+        "clientCertificatePath": "clientCertificatePath-b2167e48-6e68-454f-87cb-0f2647221823",
+        "clientPrivateKeyPath": "clientPrivateKeyPath-0e29fafd-ef44-4a3b-a762-afe00aee3af9",
         "agentReadRoots": [
           "ns=23;s=Root"
         ]
       },
-      "identity": "{\"agentUser\":\"agent-0dabfcb3-1f29-4750-9947-b6900d75c70a\",\"clientCertificatePath\":\"clientCertificatePath-a6e540ef-ad06-4ff3-8aaa-91b491840e4b\",\"clientPrivateKeyPath\":\"clientPrivateKeyPath-64ed266b-51e2-4c50-bc33-f8b9605ec776\",\"host\":\"host-b63c59e4-4849-4736-b452-39246125741a\",\"securityMode\":\"securityMode-132d51b5-842b-4477-bd7f-4cba51542297\",\"securityPolicyUri\":\"securityPolicyUri-609626ce-6cdb-407b-b1fc-945382846fbe\",\"serverCertificateThumbprint\":\"serverCertificateThumbprint-3a9ad663-6a73-4005-be63-adbd66edafe3\",\"type\":\"opcua\",\"user\":\"user-9038b9b0-edb2-4657-b215-9f28760d25cd\"}",
-      "digest": "pjXBuDdKnCNL3XpUXEfN5KDaw2NyYHBDiArTPdgM6Io",
+      "identity": "{\"agentUser\":\"agent-ad6e074f-a5d2-40bd-82a2-7d62dc4cdfd0\",\"clientCertificatePath\":\"clientCertificatePath-b2167e48-6e68-454f-87cb-0f2647221823\",\"clientPrivateKeyPath\":\"clientPrivateKeyPath-0e29fafd-ef44-4a3b-a762-afe00aee3af9\",\"host\":\"host-5639ad73-5b4f-4765-9903-07c14a057898\",\"securityMode\":\"securityMode-251d54ea-2ead-48e4-aebb-957add8f66c2\",\"securityPolicyUri\":\"securityPolicyUri-045b133d-d44f-4a6d-8859-d198abff0745\",\"serverCertificateThumbprint\":\"serverCertificateThumbprint-a110d822-944b-40f0-9a60-7fd6fc2a22fa\",\"type\":\"opcua\",\"user\":\"user-cd99d9f5-8152-47f2-b8fd-8e0f36dfb0f1\"}",
+      "digest": "PhDLTd1LD_HieF7N77yH0Lt0o_gYccXqGe0mUJrrS34",
       "plaintextSha256": {
-        "password": "sha256:49a17829c8018788e0c5b29e0e909cd7aa202efc2ac20e9421e5d40be733c49e",
-        "agentPassword": "sha256:37303091fd85cdb7c6bc9608bffbed749e222a261e212c4dbc4b81de3ab5b52c"
+        "password": "sha256:2294afea508c1a24cf2f033951a601a412de678885ae7662821322cba5501f70",
+        "agentPassword": "sha256:379a5ee11bdce113261ae3a1805fa133ad9cf7d98ba8029dbe840cee23d887cd"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
-        "fingerprint": "4520c9e4b610e127acfd1edce9c42b892825169a32398994accb8d93660998c7",
-        "agentIdentity": "e52127b40d2017feb25de060096ae9b9f45d79154bfc0bd5839e4c5090b464fa",
-        "providerKey": "12:corpus-opcua64:4520c9e4b610e127acfd1edce9c42b892825169a32398994accb8d93660998c764:c77af7fcae1ad21d1c14f48262b533a2fc597ff2394f880ad3eb8c1ec9efd88310:read-write"
+        "fingerprint": "a7dac934b61ae04aa0c27784a125c8366b82172723327519592cc63b256ad7c0",
+        "agentIdentity": "891f4516bd15db26732810e80eac48f6c6f1fea77172eb92218bf187272af9c4",
+        "providerKey": "12:corpus-opcua64:a7dac934b61ae04aa0c27784a125c8366b82172723327519592cc63b256ad7c064:b02e8b484213f30f55b7c1363d9a3735ecb3013b5b5d9f264594b388591e686a10:read-write"
       }
     },
     {
@@ -585,18 +585,18 @@
         "name": "Corpus opensearch",
         "type": "opensearch",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-9097561a-1b64-49c9-9c5c-1b6fd539b1c7",
-        "agentPassword": "v2:F-vP1h24BKBBpbUh:Q9MdE-CAK1dCq-9vptEajmzLwdYmPVzF02ZwNuAO3d9NTZMLYlHOn6-IFIWPSuQuQnlxWQ",
-        "host": "host-6e1ef4a3-cbaa-42e0-8676-e7a10d1774c8",
+        "agentUser": "agent-a6258a25-a7c8-4d94-869c-d9b9eef74419",
+        "agentPassword": "v2:cMy528Wt0gl7S_TG:zxQWVE2PJTp-DXKY-rGpEczvv17MHqJpqOYloEXc6-n425u0w64mcbuPkBv0UQQSnPkYMg",
+        "host": "host-dd278199-ed8f-44ae-8bfe-c2338ac5adc2",
         "port": 1024,
-        "user": "user-b5353956-6789-445e-98bd-082b19e42f46",
-        "password": "v2:V3mGIO1vsdN9SUov:UaEeG-TTmbjaa_xyCJJdwJpERMwHwJ5m7B7_OPzWbAVTgysCMX0N0JXaZSjKulsl2BEgj_2eYakHG7zuGw"
+        "user": "user-a8a7c5f3-af64-4dbf-b7d6-a77cb709cda7",
+        "password": "v2:p0NkgypD6NVPR3z2:fcdc9l2KXfIhDXwJkYfaakia8K_c_9Raopc0uzbRPiys8FRVGuJ2uJeFAroB09UQq0-Qhy6OiF9F70ZC8A"
       },
-      "identity": "{\"agentUser\":\"agent-9097561a-1b64-49c9-9c5c-1b6fd539b1c7\",\"host\":\"host-6e1ef4a3-cbaa-42e0-8676-e7a10d1774c8\",\"port\":1024,\"type\":\"opensearch\",\"user\":\"user-b5353956-6789-445e-98bd-082b19e42f46\"}",
-      "digest": "fqA7hdGgJJQWnD0dbx_5DQVkqTmMS-h_rhMbMMlBDT4",
+      "identity": "{\"agentUser\":\"agent-a6258a25-a7c8-4d94-869c-d9b9eef74419\",\"host\":\"host-dd278199-ed8f-44ae-8bfe-c2338ac5adc2\",\"port\":1024,\"type\":\"opensearch\",\"user\":\"user-a8a7c5f3-af64-4dbf-b7d6-a77cb709cda7\"}",
+      "digest": "QOBKUVit0QGuDUXBY7lEkNmnB1AAxeAvUfyXGqvQZvA",
       "plaintextSha256": {
-        "password": "sha256:57605846ee8e9fdac9cad6ed251897adcbe5acdee9704b8b83b81f13bb22c745",
-        "agentPassword": "sha256:d19db3b4ea9f2c5df68821cc9ef60ffa445b3638266de538c6d8899d75e3fbd4"
+        "password": "sha256:f2fe4b13ed5f1962a6e4eebe930f01da57c8ebb397dbe0e0337af415819a374d",
+        "agentPassword": "sha256:d6c3f5373d1f365523485eb597021c9e7f07f421789b6147526d78dd16b04328"
       },
       "keysOutsideTheRecordType": []
     },
@@ -607,20 +607,20 @@
         "name": "Corpus oracle",
         "type": "oracle",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-2839b6fe-0231-4fdc-92b9-6bf2a8383fda",
-        "agentPassword": "v2:BCJ-NHebQWqGHU9M:ZP8QJQPgkJVG0sajBVtsunAQPNVbhwd7YPghf8hKZk14S2yBrT3_SFoRVGom0r08toWB_Q",
-        "host": "host-77ff1fa2-4156-43f7-88bb-1e6dbe6273a8",
+        "agentUser": "agent-dc902139-4b03-4479-96e8-ef1e85b1f3b2",
+        "agentPassword": "v2:hhCNr3BywOjZS-2i:_lO3A5N1VoPUr8BUkqrUfFE3ueqbOPtDCELuLhfAfEipy-M_h8eh48NA35U7_F5I6rWu8w",
+        "host": "host-aad87108-d926-4440-9358-093731f606d6",
         "port": 1025,
-        "user": "user-62da4670-6c8a-4472-880c-1b8c33ca84e4",
-        "password": "v2:7Ph6Bkq2jCDyE5b1:SfvKXI4We7CRp5zK2iLcYlUfWmdSW5oCBA0X7VRAkXhQBvwzaZ87Kw2fKhwdV_dqAmJAZsecjSwnWbqHcg",
-        "database": "database-fe87cf37-3b1c-43f1-bf33-6119c5ddd034",
-        "serviceName": "serviceName-7ef20b6d-b35f-433d-984d-27795448d5a2"
+        "user": "user-39cee268-3f78-4978-896f-16d2cc832e85",
+        "password": "v2:H_8ocoBBtMQsiEmc:8DPKmREY0vlZ-rLHr-aamZpcb-SUbxWNBacP8F_brDl4ub4CJAHplVWVb_LHb2dAFR5Oo9rBNj1_SGcLYg",
+        "database": "database-d8b7f4f6-c852-46f7-8699-b93c30d83101",
+        "serviceName": "serviceName-d1d0c0df-e0b2-44a9-9b1a-3db058b8d756"
       },
-      "identity": "{\"agentUser\":\"agent-2839b6fe-0231-4fdc-92b9-6bf2a8383fda\",\"database\":\"database-fe87cf37-3b1c-43f1-bf33-6119c5ddd034\",\"host\":\"host-77ff1fa2-4156-43f7-88bb-1e6dbe6273a8\",\"port\":1025,\"serviceName\":\"serviceName-7ef20b6d-b35f-433d-984d-27795448d5a2\",\"type\":\"oracle\",\"user\":\"user-62da4670-6c8a-4472-880c-1b8c33ca84e4\"}",
-      "digest": "zSp0TLnDoFBBUpfSa1REwcfEpZorUYvUQRLVhS8HpBQ",
+      "identity": "{\"agentUser\":\"agent-dc902139-4b03-4479-96e8-ef1e85b1f3b2\",\"database\":\"database-d8b7f4f6-c852-46f7-8699-b93c30d83101\",\"host\":\"host-aad87108-d926-4440-9358-093731f606d6\",\"port\":1025,\"serviceName\":\"serviceName-d1d0c0df-e0b2-44a9-9b1a-3db058b8d756\",\"type\":\"oracle\",\"user\":\"user-39cee268-3f78-4978-896f-16d2cc832e85\"}",
+      "digest": "hWVHdBEE3ZT-Pde-PpMcm3TW2yczOyeXsYavaRW80Rs",
       "plaintextSha256": {
-        "password": "sha256:9c7c4f58a70c13a5b936ef25067f0955c2255d474a4e4b019cd392c0f77759fd",
-        "agentPassword": "sha256:faae3b29ed2cd440cde5b22bcf87e0d43c94435c86e87e2884e1bb0757449d8a"
+        "password": "sha256:7bcf00f5de4c3a83b7671396134c8e1ea070523997f23b78fb3a0edf31219111",
+        "agentPassword": "sha256:be06dc1d6523050fb58574c174b52f89b54ab30c4be44bbbec93c79e1e268a7c"
       },
       "keysOutsideTheRecordType": []
     },
@@ -631,20 +631,20 @@
         "name": "Corpus oxia",
         "type": "oxia",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-2b40c22e-ddc0-41ea-aeba-b4332ece5ac0",
-        "agentPassword": "v2:8hx4qCUAAoTxVh9P:VKQoYGeh-9MBjAYQUJ3xA7BEEUp1vfcpcEHVyiUxKLax2ACPi_AhZcY2hcUw2ZQZpyg_DQ",
-        "host": "host-e509d737-1e6e-4950-801f-0b6a778abb7a",
+        "agentUser": "agent-5d05697c-0e93-4b1b-a1f6-6b032143d69a",
+        "agentPassword": "v2:f3Npagh0_p5T--_H:e1Zm2ck_eTaRXQA2jge7LNIuAkXp2ndwcAO98mI9mUDTGFtShcQqpPrIN--GpgHShUPwoQ",
+        "host": "host-477f8b50-c3fb-436c-bbe7-0445da540087",
         "port": 1026,
-        "password": "v2:BY0HKEDkmrIKrCmF:-KUiR8S4jq_rg5T1NzpdNmgRUEdKjQbkcLNYry4T0TyuaYbLju7sMpiVouL7X7KmePCfFRBudAhiJGxB6A",
-        "database": "database-e70795ee-c9bb-46c3-b105-e9127d4b8822",
-        "dataServers": "dataServers-07333884-68e5-42d0-ae8e-57928339472e",
+        "password": "v2:ANX5rXfGKeOxJvwG:Fcnu3fJs7BokrrXlo71Lk0AIMJs-MycjbmMdmYfZuNgta3AJMAC2suhq4A2zL_PHoLdjxQp0AzlOaiCaaQ",
+        "database": "database-904b0dc9-723e-469d-9f92-e9530c0c2126",
+        "dataServers": "dataServers-db13c62d-26fc-4e92-a70a-41e2403327bb",
         "allowInsecureAuth": true
       },
-      "identity": "{\"agentUser\":\"agent-2b40c22e-ddc0-41ea-aeba-b4332ece5ac0\",\"allowInsecureAuth\":true,\"dataServers\":\"dataServers-07333884-68e5-42d0-ae8e-57928339472e\",\"database\":\"database-e70795ee-c9bb-46c3-b105-e9127d4b8822\",\"host\":\"host-e509d737-1e6e-4950-801f-0b6a778abb7a\",\"port\":1026,\"type\":\"oxia\"}",
-      "digest": "cCeR48q8YpzHk5zcbhs0rC0y0wkMl3RzU19_0SMAitc",
+      "identity": "{\"agentUser\":\"agent-5d05697c-0e93-4b1b-a1f6-6b032143d69a\",\"allowInsecureAuth\":true,\"dataServers\":\"dataServers-db13c62d-26fc-4e92-a70a-41e2403327bb\",\"database\":\"database-904b0dc9-723e-469d-9f92-e9530c0c2126\",\"host\":\"host-477f8b50-c3fb-436c-bbe7-0445da540087\",\"port\":1026,\"type\":\"oxia\"}",
+      "digest": "ncc6myBixoWILfXjpH6cHwTE6inxrdEBHko_NFYJfXM",
       "plaintextSha256": {
-        "password": "sha256:1bc9de4350aad997d30ff5a74d5f10a7c7916100daae68c04bb23c902baaaa4f",
-        "agentPassword": "sha256:df33817b6f2b7a7f18e243cdc2d2049a79bc5f700630b9e700ad39982c3ab948"
+        "password": "sha256:0bcdf69d5b13d2c14fd6026d0ad88cae2444b071dfa5dfd7399f63e8c1d16c00",
+        "agentPassword": "sha256:0cae50c272f58caf4d4a3f09e7a7542174daab2709007a66a1db0d4d21b8566d"
       },
       "keysOutsideTheRecordType": []
     },
@@ -655,19 +655,19 @@
         "name": "Corpus postgres",
         "type": "postgres",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-5400f358-068c-4d27-8210-9eb75f2d69de",
-        "agentPassword": "v2:AKGakXmWMWY_OYtD:kyjO6686Ff7BtabbZqOBDX7LEMt-UtAi5kRqTDOQscaMPFE4-v3v_8EuEbwobFf4RM4xjw",
-        "host": "host-4e1cd09f-81f2-4635-900b-b146e1b91d88",
+        "agentUser": "agent-a4c603a8-e12e-4063-80cc-fec0a95097ca",
+        "agentPassword": "v2:LviFVztVSi6Jqa86:-PVSMnfBE7U7SFXRwmBI2NqImTj0kNAb2qX-jqQDhFb93Q-yzaNrBTqjbshK6tZ-uB1nMg",
+        "host": "host-37fc8dc8-415b-4792-be6a-9ec70fab041a",
         "port": 1027,
-        "user": "user-d21a328a-96c3-4fe4-bc44-37aaf5d94e01",
-        "password": "v2:Y5juwVp0viBp-7Xq:Wrjzi9F896pPMLb6oaP3a9dXQ8K8fgjH8mIA33tgIX1tbejO40XzQFBa8b5XXNag_VsY6OhpVGFSAui93g",
-        "database": "database-1f694068-3374-44f3-8e41-360fc97be338"
+        "user": "user-27ecac85-8f52-497b-9c3d-15247c33d597",
+        "password": "v2:dHPvejs3fG8lOn3e:uBcCEGSDnYDd0x2FzXXHXsbMSX2NGngGLjmZkjuKt54kglfrPFu473adPYksYpIU_MPfVvMn-nvv6S8syw",
+        "database": "database-0f4a38cd-79bf-4d79-8b92-2bec6787cd70"
       },
-      "identity": "{\"agentUser\":\"agent-5400f358-068c-4d27-8210-9eb75f2d69de\",\"database\":\"database-1f694068-3374-44f3-8e41-360fc97be338\",\"host\":\"host-4e1cd09f-81f2-4635-900b-b146e1b91d88\",\"port\":1027,\"type\":\"postgres\",\"user\":\"user-d21a328a-96c3-4fe4-bc44-37aaf5d94e01\"}",
-      "digest": "h26x_7H2kfQ1QKCqEK1KYJh72w2RmzQDigVs07WxdfY",
+      "identity": "{\"agentUser\":\"agent-a4c603a8-e12e-4063-80cc-fec0a95097ca\",\"database\":\"database-0f4a38cd-79bf-4d79-8b92-2bec6787cd70\",\"host\":\"host-37fc8dc8-415b-4792-be6a-9ec70fab041a\",\"port\":1027,\"type\":\"postgres\",\"user\":\"user-27ecac85-8f52-497b-9c3d-15247c33d597\"}",
+      "digest": "AiJ4VB39cmZs2XM6rDstGTEK28cpJaZuRWEFSRnn6mw",
       "plaintextSha256": {
-        "password": "sha256:622e4d0fdcca621b77383754973f441da673efdd6705379b67dcc2ea27be8021",
-        "agentPassword": "sha256:1f0f2c5852e6c67eab72dd8cd5a6be08a8ee30fc21e08f866d22efae7cfc3be9"
+        "password": "sha256:7bb691bf32dc11b521dced6bea9855102646238124df4f994c89e2c196da748f",
+        "agentPassword": "sha256:4f3f66835bf82fb2adabeb5e8844412764f6bc981c2953e5c4c6c0dbf9dc1601"
       },
       "keysOutsideTheRecordType": []
     },
@@ -678,18 +678,18 @@
         "name": "Corpus prometheus",
         "type": "prometheus",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-26812272-e66d-416a-8f42-02b030bbc362",
-        "agentPassword": "v2:5kbw8X9YAgjXUZjN:84mRWz64GCAZcATcIOZ9zu4FfnEqNnij-6MdfiXx2fBRJiQGm-xXk8oE8VR11ERc0c6ELw",
-        "host": "host-4944206a-cb9d-4cf0-b14a-de6aa1c49073",
+        "agentUser": "agent-17f452a3-9e10-4a56-9ee5-cd73a41163e6",
+        "agentPassword": "v2:XDR4O84Vq4F7RnLi:_xiFFz-gQ2TEidGI4pfFFaBOUWMYwEWnYNY7YrUl6pJSaornd-fMBwuHFgXDV8psjWCHLg",
+        "host": "host-77fab3e5-bdce-4dd3-acda-07051ee9d75d",
         "port": 1028,
-        "user": "user-e4f00cf9-136b-434d-ab5f-ee3d7dbdbd84",
-        "password": "v2:x03FVX0gRXmLUgNj:6CzxcJHZ_OE4ieBksXXiex3BSmejHDC5kmY_dQXd2KUaLuy0Z3j6MNOCW5rZHvCoL-wGX_OWB7rPdX6lVA"
+        "user": "user-f7493a3a-afb0-428a-83d1-3d5a259d31b2",
+        "password": "v2:GM0SfnAyD6TVh27k:Y43NNpwOW_M_NEpeMErxWp0_0apMOoJ1YnhaLXtKaek8vfTMEmONkZlVD-A9DSxqcA88-MCDGSrLB5rVdw"
       },
-      "identity": "{\"agentUser\":\"agent-26812272-e66d-416a-8f42-02b030bbc362\",\"host\":\"host-4944206a-cb9d-4cf0-b14a-de6aa1c49073\",\"port\":1028,\"type\":\"prometheus\",\"user\":\"user-e4f00cf9-136b-434d-ab5f-ee3d7dbdbd84\"}",
-      "digest": "cdjZVJIVKFmG3umDuHkDrJCGI9kJ8k4dIxOSbuxzjo8",
+      "identity": "{\"agentUser\":\"agent-17f452a3-9e10-4a56-9ee5-cd73a41163e6\",\"host\":\"host-77fab3e5-bdce-4dd3-acda-07051ee9d75d\",\"port\":1028,\"type\":\"prometheus\",\"user\":\"user-f7493a3a-afb0-428a-83d1-3d5a259d31b2\"}",
+      "digest": "uPIwe3J8SqMG4g1ZSdiq_P9jNGR66H983Fs7WCIzuWE",
       "plaintextSha256": {
-        "password": "sha256:7ae4d3fb353052c146d20894113a2a01e57819fc075e457840f0955206890f60",
-        "agentPassword": "sha256:247eefa516eda9933e2e9d409017fa29344bad810c752df75ed24220038e9eb3"
+        "password": "sha256:7affdd293612998a2d40aa215bcfee4645be27ce2d33a75c090044a3708406bd",
+        "agentPassword": "sha256:60d3e99a7ca97254a20fd49370c7ce10e7942556b9930df1057cb72827886d89"
       },
       "keysOutsideTheRecordType": []
     },
@@ -700,17 +700,17 @@
         "name": "Corpus qdrant",
         "type": "qdrant",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-69652b13-681b-43a5-82ab-a0edbec2388f",
-        "agentPassword": "v2:4THwd_i6fDE1UZmb:Y26c-1MwdkXgjuoKvdUvGDPv6fFP01xcX4f5p5xN8SGvmTPpNFv565N28d6uJSeSlOpGqQ",
-        "host": "host-63ea2196-1fe5-4db6-80ec-a612e4d655f6",
+        "agentUser": "agent-3337c360-9cef-4cd0-9db5-61080d428a54",
+        "agentPassword": "v2:56bRbzRrYt_FB8Bg:caVDbTC3ewbrU6dyJG7EWtKmDqE7h1IuwJ2X97b0gfUZ0vQ7fU6mLyfNm9MJc76WqhjPRg",
+        "host": "host-76f3f774-8d23-4d07-b098-087978fd88fa",
         "port": 1029,
-        "password": "v2:jrWwqkfgc0RjmIwT:uBc286XK6tSaHcaVVcxTkuTOnnjX3QeMJNB8_atYl66k4eLly_nIAGlA6iUGCWdeQi-OUi9a04XiYiQOAg"
+        "password": "v2:0GBW3ZKL_rI9QaSI:9AIiCDXK9c7D2voJ_klURFlwMlkv3DGaQf0cjVJljLUTcxCX_lQBAtfE2txPQGP5hcpFFPcuhfDLnz06Ag"
       },
-      "identity": "{\"agentUser\":\"agent-69652b13-681b-43a5-82ab-a0edbec2388f\",\"host\":\"host-63ea2196-1fe5-4db6-80ec-a612e4d655f6\",\"port\":1029,\"type\":\"qdrant\"}",
-      "digest": "1b8uG9oD11tmTipysKppB1GUnl3KeqkoRKRGCsqxGG4",
+      "identity": "{\"agentUser\":\"agent-3337c360-9cef-4cd0-9db5-61080d428a54\",\"host\":\"host-76f3f774-8d23-4d07-b098-087978fd88fa\",\"port\":1029,\"type\":\"qdrant\"}",
+      "digest": "Xi14RSVDSuO-ClruakdZLK0ZRfYWZGoi4G31b9H0N34",
       "plaintextSha256": {
-        "password": "sha256:e3491b1eb9148f69390ac4ce1f191275e28981d95c9a484ddaa891c9a32dd74a",
-        "agentPassword": "sha256:769daddd5c195afb4c187e9a3e8886e72b6e26fb8ba7180d0cab6e256b256e87"
+        "password": "sha256:d6b911853b09dfea70705aa4d1e37541355e3e2db4fe859e7264e701392f6bb9",
+        "agentPassword": "sha256:133b82a55cf650927e0f9677474c7bbbec1d742ca0bb567f2b1731a3a8e813df"
       },
       "keysOutsideTheRecordType": []
     },
@@ -721,27 +721,27 @@
         "name": "Corpus rabbitmq",
         "type": "rabbitmq",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-d0229b43-f282-48f7-87cb-262d403f633e",
-        "agentPassword": "v2:8VYGiNU3a3E7tbEm:fU7fDwHWtK5xSWWa1_1XAnHKMhB3-UnyzWWtX0O7cwSafkcCEi3OZbBk3JFSd3HWADG2Pg",
-        "host": "host-f99f143d-86d0-49d7-8ba1-db6a85f9022e",
+        "agentUser": "agent-f64a9331-aed7-47ad-922b-7fe374bb3976",
+        "agentPassword": "v2:SY95zHMO-1V2GY2d:Fp_2mozi-mLEg_9PvPZ9zqG9ab9c1uC6bO8_20ybf5z7Zn8kPbyWGVG5rmPdxFovZ5x74Q",
+        "host": "host-81802eff-c292-4f65-b86a-7b0a04ab850c",
         "port": 1030,
-        "user": "user-a57ac2e6-75cf-4cea-9e10-d4f0c51768e1",
-        "password": "v2:rc_SlWCbcNc0OEn3:C40neHKXsiYJ-cLMa-JbBOwdjebZasY0VInzuWPuuQ82O4c9JzmZWyfMhXXw4sGnGEHssZgtJ1upVGJZTA",
-        "amqpPort": "amqpPort-10353d83-c590-4563-9e57-8acea06bf38b",
-        "apiPath": "apiPath-aa9a5367-0d9e-440f-87eb-ae711bee184e",
+        "user": "user-a3999add-79dd-4dd9-a551-1ae7e20fdefc",
+        "password": "v2:iiY1gXkF_m40o-zH:Xp-snTNQonJ5dHLWRNdKQDClRKHy0Ca-uKUpMF7SLpA2GZ4UE_jKGpeqhAHKPexJNS6yQ1nfMO8UUQFHnQ",
+        "amqpPort": "amqpPort-1abfd7f5-79b0-4118-b9c0-050eb4e3f3df",
+        "apiPath": "apiPath-453f16c9-33ac-47c5-a0bc-a9e423a9b599",
         "allowInsecureAuth": true
       },
-      "identity": "{\"agentUser\":\"agent-d0229b43-f282-48f7-87cb-262d403f633e\",\"allowInsecureAuth\":true,\"amqpPort\":\"amqpPort-10353d83-c590-4563-9e57-8acea06bf38b\",\"apiPath\":\"apiPath-aa9a5367-0d9e-440f-87eb-ae711bee184e\",\"host\":\"host-f99f143d-86d0-49d7-8ba1-db6a85f9022e\",\"port\":1030,\"type\":\"rabbitmq\",\"user\":\"user-a57ac2e6-75cf-4cea-9e10-d4f0c51768e1\"}",
-      "digest": "dq5K2NLxqw7a5XienLdwljTYd0ehlUO2RKvsM2l6_qU",
+      "identity": "{\"agentUser\":\"agent-f64a9331-aed7-47ad-922b-7fe374bb3976\",\"allowInsecureAuth\":true,\"amqpPort\":\"amqpPort-1abfd7f5-79b0-4118-b9c0-050eb4e3f3df\",\"apiPath\":\"apiPath-453f16c9-33ac-47c5-a0bc-a9e423a9b599\",\"host\":\"host-81802eff-c292-4f65-b86a-7b0a04ab850c\",\"port\":1030,\"type\":\"rabbitmq\",\"user\":\"user-a3999add-79dd-4dd9-a551-1ae7e20fdefc\"}",
+      "digest": "L_FusGNe5XlTe13BTW5-jAkmI7pC6IxnGRitN284bsw",
       "plaintextSha256": {
-        "password": "sha256:3709fd1df6cf445d7df74dd988ace77a9a1e155de2760eaf06e462760e38a008",
-        "agentPassword": "sha256:17f25d50135094a3afc7de35d0e8700a8c6faa43322c3c7dbb5aeb24a4f40ead"
+        "password": "sha256:bae32fa94c79910237772c28211c34a4ac8c409430d9bc760a3d9c10977b64f8",
+        "agentPassword": "sha256:85b551329089a4c079d27641357d5c58a6c0b4e2575619e3040a79026c5d35d3"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
-        "fingerprint": "15b48a234b930952c34f298062f3704a660744dbd5414257ac569e97e3320f6e",
-        "agentIdentity": "63977c4c399492fb583f17b5bfc0a41fc17e062cb24ffed2e6cba99d9bccb4c9",
-        "providerKey": "15:corpus-rabbitmq64:15b48a234b930952c34f298062f3704a660744dbd5414257ac569e97e3320f6e64:3580b39cb28c13d3dc6e7a829ced8d8016bd860f86770126b88f2af91bd331a010:read-write"
+        "fingerprint": "be3214b276096ba298168876de4fb9739e7890e97c3058448eba2cc9b3bd306f",
+        "agentIdentity": "49cfb6eb0e98970660e30af457e95871df7522776902accd792989d1d5b0b0d9",
+        "providerKey": "15:corpus-rabbitmq64:be3214b276096ba298168876de4fb9739e7890e97c3058448eba2cc9b3bd306f64:bb785ff653b9811cae35ca86993221b1aad9b6c25cb96a38feed1f62cb249be210:read-write"
       }
     },
     {
@@ -751,19 +751,19 @@
         "name": "Corpus redis",
         "type": "redis",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-55cefbbd-432b-4adf-8c44-589a781737d3",
-        "agentPassword": "v2:-3qCoZdTPi2fhA33:X4VGzXxl2zE-54u13UnjarzaoE6Te8FXATCVIEvvR2oGQiygdBb4BnA5feDbqnt25Xrtsw",
-        "host": "host-eecb633e-1246-431a-888a-b219b5eb745d",
+        "agentUser": "agent-f1b463f9-0d6d-48a3-95c1-a534cb9f1cf9",
+        "agentPassword": "v2:oka_5QSfgohuNHlx:Wn6Sb8Ryfz8ZnznliwDMwV3frCmAHoIABaOGDerycGc7ZbnI8CkXnTQMifZhLXfZ6L85cw",
+        "host": "host-425b03f6-37a6-43dc-bdf4-a30566d6a030",
         "port": 1031,
-        "user": "user-3d607ece-1cd1-43ee-931f-a96ee52b1dcf",
-        "password": "v2:2n9Bu9uJuiEkImOF:d7kV8uEbWOpJLyb9WEAPA1phGzDVxeJ9cweKs6mzYglrSKs5d_cvIXZ_of-JOUhDUmJE5pVIQi_U472pPg",
-        "database": "database-23e4d95a-3cff-4eda-bd28-2e8d01d9b7e1"
+        "user": "user-c0458048-af45-4d20-9087-8b29d3e0333c",
+        "password": "v2:QvRSu9_RREKp4BDv:4mee575AyGy4C_WnabOC-jtC7VGbHwj-nhDjtrTDhlbQANkKETuLidjUg_IQeWVHtEL-IvucBjmt3UZpGQ",
+        "database": "database-4d1ead3b-85a0-4836-add7-6d761ba04dce"
       },
-      "identity": "{\"agentUser\":\"agent-55cefbbd-432b-4adf-8c44-589a781737d3\",\"database\":\"database-23e4d95a-3cff-4eda-bd28-2e8d01d9b7e1\",\"host\":\"host-eecb633e-1246-431a-888a-b219b5eb745d\",\"port\":1031,\"type\":\"redis\",\"user\":\"user-3d607ece-1cd1-43ee-931f-a96ee52b1dcf\"}",
-      "digest": "Sy1BBWrB6AA28zhdDTRw1EByCJcNkm59-E94IAEZjbw",
+      "identity": "{\"agentUser\":\"agent-f1b463f9-0d6d-48a3-95c1-a534cb9f1cf9\",\"database\":\"database-4d1ead3b-85a0-4836-add7-6d761ba04dce\",\"host\":\"host-425b03f6-37a6-43dc-bdf4-a30566d6a030\",\"port\":1031,\"type\":\"redis\",\"user\":\"user-c0458048-af45-4d20-9087-8b29d3e0333c\"}",
+      "digest": "XmdEzx2VTY1qhlXyNVmn7rrbDwbQKzp_fC-jmn5XfY0",
       "plaintextSha256": {
-        "password": "sha256:2b272ca8c9485f9c4637749e3857e1664c7260c8d74965bbfffa597cb2a7b7ae",
-        "agentPassword": "sha256:a75d20e3bb545e02a18aae70475e03b063052b8ea755fae4172bcddc558762fe"
+        "password": "sha256:a24c05d61992cdbbde00fe2cf19f08316f70a37735e285b20261381ce3ecd6e1",
+        "agentPassword": "sha256:2fccc35536ec2b9b442aa7f77fef996b4da9b18f9729a15b7f46eb5ad146001e"
       },
       "keysOutsideTheRecordType": []
     },
@@ -774,21 +774,21 @@
         "name": "Corpus s3",
         "type": "s3",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-4374da0c-c8cf-485b-8a5d-1a888c68e4c2",
-        "agentPassword": "v2:7hvDWKOUt4Iyd61M:XiZJZNxImjlqnumCZz4UzC6t_cKZISzgAoWomCeaHPcXEbhJY44sB_AO_Ak8QqW-MvYI6A",
-        "host": "host-6ecda7b3-b67e-4ed7-aa8a-c598f6d16bb7",
+        "agentUser": "agent-c0248936-b80d-457a-8ac3-e422cdfa215a",
+        "agentPassword": "v2:3tmUQdmAa2V6diz5:3jA3bEXcoi4dpoxTA6dNBU7o0uA4fvfJS5D7dnf0zfr6IooiYVz7SBjPxT0ABSYl5-HFYQ",
+        "host": "host-5feb370a-cf32-449d-a570-a068ebf286d1",
         "port": 1032,
-        "user": "user-db0d6738-5148-4e2a-b3bb-58835555ce76",
-        "password": "v2:MVZdqMsoaLYC2-Fa:67_G6fgm7vS4AHV0hpnEqWZNqqzdEODE2F1SzWwPrcYcg_Ps_QEdpZMq6Wy1wMMQik3JW0Bg7hn7LqAvxg",
-        "database": "database-bd52126b-6640-4cd5-97ec-4b4841c8299b",
-        "region": "region-6b7ba30e-a96f-4a75-ad96-16e5a10608e3",
+        "user": "user-62889fd6-a730-4247-b9e8-a343ebb7a425",
+        "password": "v2:28vX0uWv8q4QrYas:-IT-AkiEVgrCi5nstJpeny6cPVqip0cWlSll-KCGpRRc5GqKwLd1ToePbcS2mAoGPSJEck2dvEpEDLyjhw",
+        "database": "database-aadc553f-9339-4da2-b8b0-d0f4abdbe366",
+        "region": "region-a5c4c1c2-42fc-4c9e-bc10-c32f66b5a41e",
         "allowInsecureAuth": true
       },
-      "identity": "{\"agentUser\":\"agent-4374da0c-c8cf-485b-8a5d-1a888c68e4c2\",\"allowInsecureAuth\":true,\"database\":\"database-bd52126b-6640-4cd5-97ec-4b4841c8299b\",\"host\":\"host-6ecda7b3-b67e-4ed7-aa8a-c598f6d16bb7\",\"port\":1032,\"type\":\"s3\",\"user\":\"user-db0d6738-5148-4e2a-b3bb-58835555ce76\"}",
-      "digest": "CQyR5-D5uAGpXnI72RFxWfBLInnKSta0NGeqCflKHNw",
+      "identity": "{\"agentUser\":\"agent-c0248936-b80d-457a-8ac3-e422cdfa215a\",\"allowInsecureAuth\":true,\"database\":\"database-aadc553f-9339-4da2-b8b0-d0f4abdbe366\",\"host\":\"host-5feb370a-cf32-449d-a570-a068ebf286d1\",\"port\":1032,\"type\":\"s3\",\"user\":\"user-62889fd6-a730-4247-b9e8-a343ebb7a425\"}",
+      "digest": "MUe_w_Uk6VvlV9gZgwKn_TLgolZXF3bqlcLcxS-kW4s",
       "plaintextSha256": {
-        "password": "sha256:327b98477e5ca120f6af6f9090bb21134ee1825ecd95fd846ebd98dd635406c8",
-        "agentPassword": "sha256:077ae4f0c378472f8f1588bbd89097acb61773fae64cb85816c075692fbe348b"
+        "password": "sha256:c2dccb116670be16b15de6d8d98fd29b4abce4d51dc80b77c7aeadf17dbf0b92",
+        "agentPassword": "sha256:6d5ac3ef64d6100b426db55478d5428a6524e940214739aa25957afeafb97560"
       },
       "keysOutsideTheRecordType": []
     },
@@ -799,18 +799,18 @@
         "name": "Corpus snmp",
         "type": "snmp",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-8fe8c3c9-b96a-4593-add0-1b512a44803e",
-        "agentPassword": "v2:kn6VqhH-H3cLklsc:7zT1YqDmzC3VnU8Qw3tOjiblojtYLiJQIwa8BIAXfPVA-Wb-4dLkjxwgpKU_DKRHcUhSWA",
-        "host": "host-7d20a17c-9b3f-466c-b45d-7c9cb6b41468",
+        "agentUser": "agent-666159ea-cb2b-49af-ad83-ff314a16bfc0",
+        "agentPassword": "v2:5085zJX9BCUDdvhC:E1XAlPG73W7I3qpm_mTdDGknUiW7z5hBP7pb3akhSLYRh06eRjDKJoYEjWfatnymBU6JXQ",
+        "host": "host-daf22cef-7e3c-4a20-9d7e-226b305e4b1c",
         "port": 1033,
-        "password": "v2:Uqmw7iFGs0HBQsqm:F-ER8hREf5xFlRJnw0A9_fdzORqXeWQF5EHyfzjxtziP4gA37fivfDWGQarJiTq36gzFStKGxJCKp9__YA",
+        "password": "v2:E4f2WDVj7ALMMk-k:8CqwXhuNpLfhnJ3w40a2JbX5pe7h5OFH8rWL-YOknRhYOryk3ivjKoqLDZKg2sH3gmEhy2TFCvsFzcH1Pw",
         "allowInsecureAuth": false
       },
-      "identity": "{\"agentUser\":\"agent-8fe8c3c9-b96a-4593-add0-1b512a44803e\",\"allowInsecureAuth\":false,\"host\":\"host-7d20a17c-9b3f-466c-b45d-7c9cb6b41468\",\"port\":1033,\"type\":\"snmp\"}",
-      "digest": "_nQDOM8iHS5VG31JrSouCDFMcfywSameylUpgl89xRs",
+      "identity": "{\"agentUser\":\"agent-666159ea-cb2b-49af-ad83-ff314a16bfc0\",\"allowInsecureAuth\":false,\"host\":\"host-daf22cef-7e3c-4a20-9d7e-226b305e4b1c\",\"port\":1033,\"type\":\"snmp\"}",
+      "digest": "YT3ZxjQHQpIguF-skjUTf3GiVqnP0QpZoH0WuCwU6OQ",
       "plaintextSha256": {
-        "password": "sha256:c14ee0fa838ae2bdbada5b285906db987a0dd80a1b95fe6c324d621d55bbf2dc",
-        "agentPassword": "sha256:1764805e3865b0c417d6d5d99db162733c09b3537a357e9edcea6c69770d5a4c"
+        "password": "sha256:959df6e0961b6262903234d26e481ad636e70353dbc7a57d3c67a1f7742685cb",
+        "agentPassword": "sha256:c7213e15cae03dc61dc85a1f54227f407c401f6ac92842cad73aff6f90dd3868"
       },
       "keysOutsideTheRecordType": []
     },
@@ -821,26 +821,26 @@
         "name": "Corpus snowflake",
         "type": "snowflake",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-8999a21f-bdee-4604-a673-1bcfd2f11dc2",
-        "agentPassword": "v2:b0IRpocApgOvxIuP:P_cttHIxAAAhkQpRkjR9X79f2XEor6TSAiEb8aV_UkyAwywCmOJK_yatqtwJGtuLFadM0Q",
-        "host": "host-37a9c366-6be6-4908-b835-02fb14b396ae",
-        "user": "user-a5cabbd6-f529-40a6-a6ec-a7beeb773317",
+        "agentUser": "agent-dcf254c2-5575-4cbf-8eec-0f258cbda400",
+        "agentPassword": "v2:MNQRJia9jW1RT_uF:jKJDueDt2M4ZPxSgtDHt6h5mYcID4qI1nmbA4as7dN_bf9IgIGEZSAxWW4fE6vOgRhf3kA",
+        "host": "host-7a22fee8-762b-45da-8bc3-19a8e68c3da2",
+        "user": "user-6abf1962-ee86-44ee-85be-677883f9ff8b",
         "authMethod": "keypair",
-        "privateKey": "v2:otrrdhCTuUOY5YrO:BRS6pEJ_NvuYJDhqGNCpcj-1ity0UwPWMDbL7XgDnonHWdK-ZIq7x5C79Z-y3pEkM_cpOS5w7VRdqdLF2jPE",
-        "privateKeyPassphrase": "v2:v_-wVWhY-BK_FHP_:5XxotMEZ5SRV9h7exE-LdaeCD58SdOsK8DVbDVh2ook8bzoW-rNVctQxG_27569-erDrrcwgK5_b9zeUXh8gyKEuXUpaDIFNEg",
-        "password": "v2:7xS_Uf1M8aGMeYfU:_kBBgHbHI9slPm82QNqb2-D2UP_--44vApG4fo4Epu5ras4TYXOY3SSlrOVAF2CJ3IdF6GGy7NOKA0UwjA",
-        "warehouse": "warehouse-48cc1968-f85f-4083-9e1e-6994c095a60d",
-        "database": "database-414618fe-67dd-43b7-bd8f-9bf4cf1a878a",
-        "schema": "schema-f076065c-1308-4f0f-9cc8-32359ed161f9",
-        "role": "role-353e9564-2d21-42c6-a5fc-0d3d6dc2bc01"
+        "privateKey": "v2:_nB5fWn3mWUZ5dAF:S-R8cvMqQXV_c8vOV79OZJJV67h3e5-JUJ6QPgUg03Pyy6kf52Hony_L4h_O0Jn2uYmlD5IjEhXf9GCP7KOn",
+        "privateKeyPassphrase": "v2:S-0fbk6aK6ix6uFp:_zGdtWUTiOc4TXVRkr4TY3gaU2XShSkpcEPQFkzuVi7SN-4VcG2njh7KEHVU_zmRTIkZD64Uu1RYx6DRQB9oTl3rB0Xk3bV52A",
+        "password": "v2:Pkgy6O58u6YYTIbO:gEqbvj_ZJW1QEfaM0gIxqz5cT-odF8jElJJh7ks8UUQva9zLoiZmas3SPuUnKhPcnDf9AS6Wc16Auzx1XA",
+        "warehouse": "warehouse-8fb6c22d-bd76-41a2-9f09-75333acc1a1e",
+        "database": "database-a86f7672-512d-46fc-9c00-8ee89fbca9ca",
+        "schema": "schema-bc7d948e-0dc7-45b4-9ef5-cb7ba913e04c",
+        "role": "role-e96cc928-6d6f-4124-9f0a-ceb7203f354c"
       },
-      "identity": "{\"agentUser\":\"agent-8999a21f-bdee-4604-a673-1bcfd2f11dc2\",\"database\":\"database-414618fe-67dd-43b7-bd8f-9bf4cf1a878a\",\"host\":\"host-37a9c366-6be6-4908-b835-02fb14b396ae\",\"type\":\"snowflake\",\"user\":\"user-a5cabbd6-f529-40a6-a6ec-a7beeb773317\"}",
-      "digest": "fwI5ctLlMc3ZplxVETPgRgTaku6q9fqB0pGqYoDR60k",
+      "identity": "{\"agentUser\":\"agent-dcf254c2-5575-4cbf-8eec-0f258cbda400\",\"database\":\"database-a86f7672-512d-46fc-9c00-8ee89fbca9ca\",\"host\":\"host-7a22fee8-762b-45da-8bc3-19a8e68c3da2\",\"type\":\"snowflake\",\"user\":\"user-6abf1962-ee86-44ee-85be-677883f9ff8b\"}",
+      "digest": "bq8p_ZVg82syERvVL9vHO3Pt5Ws_vvLv813WUJsoA10",
       "plaintextSha256": {
-        "password": "sha256:81125d8335485e50fb1ee5307764ec82617ad31f682eceeada9759473cf38458",
-        "privateKey": "sha256:0138539f3afa50cd04e0ffab4bd76e2f939963a775142a67fd3e35d65aacfbeb",
-        "privateKeyPassphrase": "sha256:00a6dbdf6ac9263aff90173085c378097c818faa7f971ec195bc93dd94c066a5",
-        "agentPassword": "sha256:2cd06b509d831daeb892cb256168377638f8f2345e6168eb39af3014bd675562"
+        "password": "sha256:58bed5c610207365bf49851b547367ff08c09df6e8632c70ca46a39eb65fe93b",
+        "privateKey": "sha256:a0bc145b2a536b222ed70f7929a5a18d0588745515097da225f8c7f4b1b3a815",
+        "privateKeyPassphrase": "sha256:270b02029a6c93c80a7def1993e3ba019491ad2dd02ab5681f30b0f6e426f334",
+        "agentPassword": "sha256:1efb21f842a6a7bb9216030fd41f8443c8496c9bd98502c8969c016fdaaed2d0"
       },
       "keysOutsideTheRecordType": []
     },
@@ -851,19 +851,19 @@
         "name": "Corpus spark",
         "type": "spark",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-fdb9dbc3-f643-4b49-bd74-52d079446142",
-        "agentPassword": "v2:aCY3TXPj0F1KFEP0:6mMvaCAmcayU2fUdGNZpNk66mW7q5lwZdX-qWd9fU8DRied81iim9u-u30s0IxVfy9IIdw",
-        "host": "host-0fdf89c2-3562-44d7-aabf-eda4ecbcd440",
+        "agentUser": "agent-b0a71a4e-a30e-406a-93e2-55213cb06fe6",
+        "agentPassword": "v2:57qpQiA3ZvrJG1Gh:mNMJhLuMwH_do4xDXWhfHs0XUY7VmI0mSawrYt9yThrO9sBbK7cnzStotvA3owt_kk_Caw",
+        "host": "host-3b22a81d-9861-4f1f-a6b9-6edf2b4beca1",
         "port": 1035,
-        "password": "v2:X8PmwkFrffjocc5j:rtbpQz8ENhIEAP3kXdobAkorVT1kGrpAB0RYulBCrrKE3iph0SaIcU9TBZP2pE0f1cNjHJbFV-ODzVZfdw",
-        "database": "database-b7c4c2bf-201c-4ec6-b711-a5749c94c02f",
-        "schema": "schema-fd61d249-e2a5-481b-9e6f-cccd37f799b3"
+        "password": "v2:bho4-iaYlPdAL10e:xYWtknch2Qfd_Z65mHuhP4E37iGDv9vP4Df-sXiDvv9exr7EuGnjjvb7TXBuo3IrmiIorO1O0617TLtGYQ",
+        "database": "database-ebc8450a-584c-41ee-a546-2e683a5d947b",
+        "schema": "schema-72a5df71-623f-49e0-b546-f6ad6e3f61cd"
       },
-      "identity": "{\"agentUser\":\"agent-fdb9dbc3-f643-4b49-bd74-52d079446142\",\"database\":\"database-b7c4c2bf-201c-4ec6-b711-a5749c94c02f\",\"host\":\"host-0fdf89c2-3562-44d7-aabf-eda4ecbcd440\",\"port\":1035,\"type\":\"spark\"}",
-      "digest": "1LGBuFfDKfspN7zJpSrC97rw77ctShsAN5CVscukp9Y",
+      "identity": "{\"agentUser\":\"agent-b0a71a4e-a30e-406a-93e2-55213cb06fe6\",\"database\":\"database-ebc8450a-584c-41ee-a546-2e683a5d947b\",\"host\":\"host-3b22a81d-9861-4f1f-a6b9-6edf2b4beca1\",\"port\":1035,\"type\":\"spark\"}",
+      "digest": "DfXB95SEEQNnR8lAK_D9XYZIZk55-cpf7rHffUE5pJY",
       "plaintextSha256": {
-        "password": "sha256:e9f3b20a3d796cb7c596ea135bddde9024d88a5aa83d8654a78f014efefaf9e8",
-        "agentPassword": "sha256:adf57c8480c4a262653a3129a061d98b938e03d38927b192ed6cf60d643eef97"
+        "password": "sha256:f44d9dec947c63c8029e33c8d70c8c46b9a5a66f9639fb29232b7222a1d586ef",
+        "agentPassword": "sha256:9fc111ce099d6ea5b866382e96902fa0d1840b01e0875d76c869cd42e7e864a5"
       },
       "keysOutsideTheRecordType": []
     },
@@ -874,20 +874,20 @@
         "name": "Corpus trino",
         "type": "trino",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-01040c44-2cf8-4e17-ac0c-e36f2b889da6",
-        "agentPassword": "v2:MdLq8NEXjhCWaMwd:EbvFMsrlFbd_uPn4zxCB-KvQAmFZabnyYVq4vGCf5dUXWsiZgl-pefohfhCXDonF6e_oTw",
-        "host": "host-55d97094-164c-49f3-8de3-8c847184cdce",
+        "agentUser": "agent-913b39a4-c283-4240-baad-a576ef1d9080",
+        "agentPassword": "v2:QIeP_064myLlHam_:TaFSeC1J56xiGtLHIbaf3rCmw2Y4fdLTYFATW5EW6ZqD66oa8-NRrVLnIsoY3Af_80DnKQ",
+        "host": "host-f82d27b2-afe5-485d-95c4-fa721a55ac96",
         "port": 1036,
-        "user": "user-5d1b78ee-0003-4391-bab4-4f5d7f6efe27",
-        "password": "v2:LqhFZntN2xyoIsCv:ggSSLx5kLjeJfherwlWCyitJqxKsr3-8P37RNctUlvNAZg-QDJzSE-MrSsYhpidZv-zQA9xayzgsFDvrdg",
-        "database": "database-7785ff76-f335-4c32-95f6-7f8c2d802c58",
-        "schema": "schema-c8339680-6a13-4c93-b586-3a2cb9a57add"
+        "user": "user-c0792acc-2ffc-423b-b885-af7cd6b3d27a",
+        "password": "v2:BgZxs1l95ZSgJQS6:Yg0TxzP4yKURhQbAmDEYTzYQw7O6ixoZ2Z8a6Ro7Kogbq9Y94WCQ_01h3Z_Z5-TcTvzKXpoPmxoEgK6zRw",
+        "database": "database-cffa2018-c6ed-46e9-81a3-dad5bf7efc01",
+        "schema": "schema-a9b4f28d-a4fa-41e4-8839-1f66d7339e80"
       },
-      "identity": "{\"agentUser\":\"agent-01040c44-2cf8-4e17-ac0c-e36f2b889da6\",\"database\":\"database-7785ff76-f335-4c32-95f6-7f8c2d802c58\",\"host\":\"host-55d97094-164c-49f3-8de3-8c847184cdce\",\"port\":1036,\"type\":\"trino\",\"user\":\"user-5d1b78ee-0003-4391-bab4-4f5d7f6efe27\"}",
-      "digest": "cqWV7DZqPihvDzN7UB0Rv8CY0omWK3sVsZoKmGifyno",
+      "identity": "{\"agentUser\":\"agent-913b39a4-c283-4240-baad-a576ef1d9080\",\"database\":\"database-cffa2018-c6ed-46e9-81a3-dad5bf7efc01\",\"host\":\"host-f82d27b2-afe5-485d-95c4-fa721a55ac96\",\"port\":1036,\"type\":\"trino\",\"user\":\"user-c0792acc-2ffc-423b-b885-af7cd6b3d27a\"}",
+      "digest": "yxYaWexzIv-VjRI-k5jPR06WEGTr8AdNnWBU-_HCVxQ",
       "plaintextSha256": {
-        "password": "sha256:672a4728a0089de7bda2161fdb891597e53abf6457e1566804d4d28bd1fa7c8d",
-        "agentPassword": "sha256:bf266932f4d9177f7f90736d015a02ee01a679f0285bfe482b914ee64470c1ce"
+        "password": "sha256:1505f0e4835077871717683c9c6453c0f90c68d3f1a3ec0a3b77a49804193c19",
+        "agentPassword": "sha256:2a5e19cc923377d03ecacfb274a5204e6776a1b5cedf945546de65f455984c30"
       },
       "keysOutsideTheRecordType": []
     },
@@ -898,17 +898,17 @@
         "name": "Corpus weaviate",
         "type": "weaviate",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-3c8c9358-cf3c-471b-8306-e2da54b900bf",
-        "agentPassword": "v2:Ovi8q1tM_T5FFiN5:DxSenwmWlAduuOHgtk3htWbrIQEZstrQCpMf8Ks76GDr4bCrAXkbjC2kCYeb40L8gObfZA",
-        "host": "host-ad795528-7230-4c5b-89c9-de02b6a8a7df",
+        "agentUser": "agent-980c4836-b2c7-4e37-945a-8eeec955006a",
+        "agentPassword": "v2:oI8ddP5CnIS8femU:qXCiXemT7n-k4vwCu6RoTXGPYSG1VkH72FiP9XbaUXIbGZ8_ajrdVMs9R0avx28YyqjbXQ",
+        "host": "host-9727b2eb-9f82-429c-bcc6-a5d759e30497",
         "port": 1037,
-        "password": "v2:YYV7oovamsQ0LjHX:bULSLKox4tkDtmWPCnMRiXcU5lLlwW3OeTYOevgQglxK3pYW6aT8CZPZiiQp5FKhylnsmqGpvTiTSwavhw"
+        "password": "v2:tPGIzX-zYkXKEvIi:UpJHjEb9gjW890Vem8wEPnYYLvFRd-Q0wzpCPCBb6MeH8s9QGan8KZY_QozcqQAy_iJ_d0O9aiJRwcGrQA"
       },
-      "identity": "{\"agentUser\":\"agent-3c8c9358-cf3c-471b-8306-e2da54b900bf\",\"host\":\"host-ad795528-7230-4c5b-89c9-de02b6a8a7df\",\"port\":1037,\"type\":\"weaviate\"}",
-      "digest": "O4aV7u1XHotjBTt6FQSH5YPMPEBLwaM_3Jw9uWcJobc",
+      "identity": "{\"agentUser\":\"agent-980c4836-b2c7-4e37-945a-8eeec955006a\",\"host\":\"host-9727b2eb-9f82-429c-bcc6-a5d759e30497\",\"port\":1037,\"type\":\"weaviate\"}",
+      "digest": "E07_LG97ohLoxYt19eWeaQ7BTD1E91onKjuav6g3_9M",
       "plaintextSha256": {
-        "password": "sha256:16b8e40d1dbfb6c94714a2a3dfb86e7fbeb50a0220b73b22e775438cf3c4634e",
-        "agentPassword": "sha256:e7c9f991d44a8df366674dad7b0ddb1bb8d2c91af7f5760f76d4d9a074fefb25"
+        "password": "sha256:2b3327e793851b763d4be258a018d9fb6609afb22dc91a9e2b6905e7d4b80022",
+        "agentPassword": "sha256:a10bc35b6905721bbb3d9889f42d42357a8544f40611f5135964705b017280c9"
       },
       "keysOutsideTheRecordType": []
     },
@@ -919,25 +919,25 @@
         "name": "Corpus kafka",
         "type": "kafka",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-234c2020-0750-4d99-8cc7-f8fdd21bd85d",
-        "agentPassword": "v2:0DGs3Uz1TPIuMT8D:NciRrdq2v19UNI4BuWsJlCml1aBOhwxRSniEjbGDOrkIEQma6Cxuqu3IHU4UKdITp-OlhA",
-        "host": "host-e5cd1c1e-2d21-4e9b-a6a7-1574d5d7cf7c",
+        "agentUser": "agent-d45e845d-889f-47bc-ace6-3b7e824acde2",
+        "agentPassword": "v2:UnaMMIfer282B-m5:ASV55-pVD2GTFcc1WPn78CELWsf84dudzBfdikAC9FdGwIfnn_32rmXqaTf2-I9A68tySw",
+        "host": "host-eafcb13e-2398-4fd7-b64d-2f2366a4bb19",
         "port": 1038,
-        "saslMechanism": "saslMechanism-376ab0db-c7cd-46ee-92d6-9bed3df0a88f",
-        "user": "user-64d416c7-54f1-4a19-9b7e-9bd2b2c5fac0",
-        "password": "v2:6crTgs4JnYiCiwkC:vVGVBez7OlNuULBHjBGdWGHeb4kqvErjJ0CeECmRAjRRbDi5RyfE_O2TgnP2QWsn8ZSrIVtNVCqM16H8ag"
+        "saslMechanism": "saslMechanism-bab9bca3-ecc5-447e-90f2-c90beaf27a81",
+        "user": "user-4bffac01-61f2-48f1-9819-2ee07a788e62",
+        "password": "v2:v9RLS-Td84HHNEHE:LZp5jtSWnDhUaZCYTQh5JhC6aniNL12i1Jnwb8Non46CybMvzx3ArOUx3Y8bKmMJQFcj3PRo_1gZzSGG-A"
       },
-      "identity": "{\"agentUser\":\"agent-234c2020-0750-4d99-8cc7-f8fdd21bd85d\",\"host\":\"host-e5cd1c1e-2d21-4e9b-a6a7-1574d5d7cf7c\",\"port\":1038,\"saslMechanism\":\"saslMechanism-376ab0db-c7cd-46ee-92d6-9bed3df0a88f\",\"type\":\"kafka\",\"user\":\"user-64d416c7-54f1-4a19-9b7e-9bd2b2c5fac0\"}",
-      "digest": "b8jqXivK5KppScV_s-yzBbJWoK17EVIbpm7P2TApKco",
+      "identity": "{\"agentUser\":\"agent-d45e845d-889f-47bc-ace6-3b7e824acde2\",\"host\":\"host-eafcb13e-2398-4fd7-b64d-2f2366a4bb19\",\"port\":1038,\"saslMechanism\":\"saslMechanism-bab9bca3-ecc5-447e-90f2-c90beaf27a81\",\"type\":\"kafka\",\"user\":\"user-4bffac01-61f2-48f1-9819-2ee07a788e62\"}",
+      "digest": "kkh_8oD0sndvYzV7qf9xENg-gp-xUQ_q63UZowcAQ6o",
       "plaintextSha256": {
-        "password": "sha256:371988ea3758709e874da62db2ff3ebb814853d05cdf9e2bb74a6e9fc74ef4f1",
-        "agentPassword": "sha256:900c6acc002dd6293a03f4d23757be54e3577067d3b547f4483308ddc8921b0f"
+        "password": "sha256:467dac92c0d10143c404aeb0b1669f4fe18578f87c02d4f04e6e894d35ae4317",
+        "agentPassword": "sha256:b2fed1746228ed64b91d54c2f986b2cfec7aa6c9438dc3fb31dbb3d13686d1e1"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
-        "fingerprint": "689f0b9488795c4ed209229b75d81d0216d1db2931c3976a1df75ab3283447d2",
-        "agentIdentity": "4d81fdaed9abe3551d544bd9249c9ece7d3a1538f30b3c7789d1bc40865476ab",
-        "providerKey": "12:corpus-kafka64:689f0b9488795c4ed209229b75d81d0216d1db2931c3976a1df75ab3283447d264:92e402d4ce4949cb5389dd3b693bc261493d2da4909a47488f0b835c9fbf1ea610:read-write"
+        "fingerprint": "3e9062f1f8fd36149c1b7b8cea32845457779d976c8acb7f845794e4cb6a2f7e",
+        "agentIdentity": "76316f061061cc0e75ebb546ba6261fa66dbc5bc1201aef2a9ede36583856530",
+        "providerKey": "12:corpus-kafka64:3e9062f1f8fd36149c1b7b8cea32845457779d976c8acb7f845794e4cb6a2f7e64:f729727468bd06fcfed8faef6467e114f644e68c36d150eac69d4d0b8cde496310:read-write"
       }
     },
     {
@@ -947,20 +947,20 @@
         "name": "Corpus libsql",
         "type": "libsql",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-ef402a35-43dd-44ba-a6c0-f395b8f2e68a",
-        "agentPassword": "v2:d4s-aPJlwnQJMzy4:FuQZG_Y_Hk7hTQ68MtDIvrWU3_Q8vwuFzVXTWZbpXGMshcMY4E24Pm2PEaPkQxvO6efXtg",
-        "host": "host-c86deb2f-81d9-4f64-920a-3ad97cdc9065",
+        "agentUser": "agent-9d5bf92d-33de-4159-844f-d5ff3075e92c",
+        "agentPassword": "v2:6Oa0I0iRj2nMym-3:HahkLLZA1RK2jfgUG_03RrDFSHQE20VBKKP9RIu1uQ0lVt3ZM0HzGEpX5RbuXrIG8j10dA",
+        "host": "host-4dc9bfe7-b846-4b79-aa5c-8880b5cf954d",
         "port": 1039,
-        "user": "user-bdb261b4-e7e0-41a8-9b02-236b0d2e3c87",
-        "password": "v2:RdwtlyxdmLJuN0Hk:9hoslyjDu6eQGyoxLIYkKZiUAgWL4RiIE4ZzwMObmEViDG5qLtqd8kjMicJzXjiedX_EOnxsg9MVnz-RhA",
-        "connectionString": "v2:8soeLZwjuSNtiK-M:wg-0qCmzKbux0Ecvw_PPe-2T9UpVx30c4PxaGMwSQcWfeqPTHTfpH_xmC9Idu8zwFnG060nqb_fqEGv6fSlBc3hzPofs"
+        "user": "user-8e5c3925-4433-4184-a607-f00cc9dc0303",
+        "password": "v2:S6dRkNc6nBkXyjL2:r2uaH4o4jWc_pPamDB3ke1Z-M53Uo_UCLYte9En9OH41hPPVapzc5DxwyB35uJ-Wgte0UG7c4a8_zd5xDw",
+        "connectionString": "v2:adLOcU6dySiPhQdn:OPkMKFkcl0Rkeg2Ight1n6M4T2LBv6gNuCuQZZ3MUw_O21OUEZiIq3drxgb15_RW2FAFzf4aurUtd-1ajWakq4Rh2cXu"
       },
-      "identity": "{\"agentUser\":\"agent-ef402a35-43dd-44ba-a6c0-f395b8f2e68a\",\"host\":\"host-c86deb2f-81d9-4f64-920a-3ad97cdc9065\",\"port\":1039,\"type\":\"libsql\",\"user\":\"user-bdb261b4-e7e0-41a8-9b02-236b0d2e3c87\"}",
-      "digest": "PRjoJ_gQvIXZIkIca9g5sMCqbSSgbKb9CR8MdjvymFA",
+      "identity": "{\"agentUser\":\"agent-9d5bf92d-33de-4159-844f-d5ff3075e92c\",\"host\":\"host-4dc9bfe7-b846-4b79-aa5c-8880b5cf954d\",\"port\":1039,\"type\":\"libsql\",\"user\":\"user-8e5c3925-4433-4184-a607-f00cc9dc0303\"}",
+      "digest": "z_gNcCzaMvF5BxI98dhswqkAndlLx5w8DEb3IW8yOFs",
       "plaintextSha256": {
-        "password": "sha256:e845a0e91dbd4c295c5f0f5b9c1bcce3ff3a26926836f6fe9b8b4513c9875c8d",
-        "connectionString": "sha256:2e8966d31ed7f38b20b6e19f92dee90227b9efc097dbf31fe392e1595e6ab31e",
-        "agentPassword": "sha256:2276c6002311bcbf1135634d751c2b1adb53849de861ec962c9d99f3b9ffc5a6"
+        "password": "sha256:e2d9ebc1a885fc3a20959dc6e13564e52910d48496dd224aee1349f7737b4dbe",
+        "connectionString": "sha256:949f2af9babdbc1a9984e549ae760b3d0476437d33153e15db02bc11ac8480ab",
+        "agentPassword": "sha256:8ce539f2289a06b2f908ee493b2d69fa10b478326f69420ae0a2261e088b4008"
       },
       "keysOutsideTheRecordType": []
     },
@@ -971,20 +971,20 @@
         "name": "Corpus mqtt",
         "type": "mqtt",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-b522776e-6b99-416e-82ed-a3e10304c8e5",
-        "agentPassword": "v2:pqwQCmoKUgDMQeGi:OjeFThULej_yqK8BN2GQpb5PU0oQpYkGKRtJXVimIdshBRN9YLbYrZ-dRynuqzN0npSbJQ",
-        "host": "host-3262f3d9-5954-4d2f-a6d7-c413ce6ec46f",
+        "agentUser": "agent-4241875f-62a5-43e5-8b34-519a0e5b7fe8",
+        "agentPassword": "v2:nvtqZ43jrxhdvVq2:yxs1NbV9EMFWfaq546z4VckDbvoyfCiQna7TSPUd0t_ImdJtu0CBJL1NtGBuHrBDcuH5Iw",
+        "host": "host-7f5b51b5-85af-49fb-ad20-c8d58f5eb017",
         "port": 1040,
-        "user": "user-cddcf1d2-2351-495f-9702-35ad9c04df85",
-        "password": "v2:Cfwv8j8zJ2GCOi3M:8LVY9nNj30_0mS1u8puyrDP0_THzRJVQPMEhgo0xBiwkaFyMpQs7b_-zaluwnTCNpvlyCy8o-UXRBSbUwg",
-        "database": "database-93b39896-d821-4ebf-bc79-b9a08c0b8d37",
+        "user": "user-c0774827-a461-4345-8978-b67e0e1e062f",
+        "password": "v2:fTuTSGGQwLP4d_ex:OGo1Rtenv8oerKmbYdNEnCiRRXftHbr10gvG6KZioGYgrHF1qwEGA-DzjHZFT-wno1O1Wd2kZhWM4WXeGQ",
+        "database": "database-24953f3d-327d-4c0a-8e16-74ee8d4c6c30",
         "allowInsecureAuth": true
       },
-      "identity": "{\"agentUser\":\"agent-b522776e-6b99-416e-82ed-a3e10304c8e5\",\"allowInsecureAuth\":true,\"database\":\"database-93b39896-d821-4ebf-bc79-b9a08c0b8d37\",\"host\":\"host-3262f3d9-5954-4d2f-a6d7-c413ce6ec46f\",\"port\":1040,\"type\":\"mqtt\",\"user\":\"user-cddcf1d2-2351-495f-9702-35ad9c04df85\"}",
-      "digest": "M86cluhcqtq39boijHCE_Sdshj_aLeoIn2xg5te9mxM",
+      "identity": "{\"agentUser\":\"agent-4241875f-62a5-43e5-8b34-519a0e5b7fe8\",\"allowInsecureAuth\":true,\"database\":\"database-24953f3d-327d-4c0a-8e16-74ee8d4c6c30\",\"host\":\"host-7f5b51b5-85af-49fb-ad20-c8d58f5eb017\",\"port\":1040,\"type\":\"mqtt\",\"user\":\"user-c0774827-a461-4345-8978-b67e0e1e062f\"}",
+      "digest": "2_lRejRISs0S30SO5TbpuAG5qU4eX7wJFEO072bCczU",
       "plaintextSha256": {
-        "password": "sha256:81c3e86bd7895efefa1883a98c5b6f2771810482d184e24e5e93680a20338f93",
-        "agentPassword": "sha256:59473b800f4d8f16a4e39a11a6583119670383d3de2050f2496f6bea714a44d4"
+        "password": "sha256:1ab8436d5e5f7f4ca0c0e4f27da2166add33e5937788272e230f8504be686443",
+        "agentPassword": "sha256:604542c5d3eac4cb243ceb89ab57a98852159da472ef177936838d5ae4fbed5b"
       },
       "keysOutsideTheRecordType": []
     },
@@ -995,16 +995,16 @@
         "name": "Corpus sparkplug",
         "type": "sparkplug",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-81206683-d566-4d3c-8c18-bcfa11aea3db",
-        "agentPassword": "v2:S8ztuEgxGZsyDlNU:SR9JRqzccBTb2zhashu_BvEC_UMGMKDAqZT_-tZqP0ZpClHgH_AZ5-2_8gosLLWusS23-g",
-        "host": "host-f2cbd57e-c652-4157-a484-0f469bf1eee4",
+        "agentUser": "agent-762dc27d-6eff-4089-b5ed-0def4256e4b3",
+        "agentPassword": "v2:zhxn4Ab0KJQ-ja3v:SsK3RJ6mim51ng8bOtAq9lB1leJVmZPT1vtDTcFRm6VUnUxDg0KoXhahP80vRStLhZ8wiw",
+        "host": "host-f4cadda4-b016-46f9-a79c-7e1313df3e36",
         "port": 1041,
-        "database": "database-f2f87c49-49e0-48e3-988f-f0fc4808cb7d"
+        "database": "database-709e24ec-0cab-4af0-b09d-a91815b28a3e"
       },
-      "identity": "{\"agentUser\":\"agent-81206683-d566-4d3c-8c18-bcfa11aea3db\",\"database\":\"database-f2f87c49-49e0-48e3-988f-f0fc4808cb7d\",\"host\":\"host-f2cbd57e-c652-4157-a484-0f469bf1eee4\",\"port\":1041,\"type\":\"sparkplug\"}",
-      "digest": "Y_a7TiVyNOm2xqixnbP7TSsi6g2C9-76O9InUSp7aoA",
+      "identity": "{\"agentUser\":\"agent-762dc27d-6eff-4089-b5ed-0def4256e4b3\",\"database\":\"database-709e24ec-0cab-4af0-b09d-a91815b28a3e\",\"host\":\"host-f4cadda4-b016-46f9-a79c-7e1313df3e36\",\"port\":1041,\"type\":\"sparkplug\"}",
+      "digest": "Yj0ABlbFtv9z5irZ1NwCc8_pVOsXq_smcIUf6KXDFPM",
       "plaintextSha256": {
-        "agentPassword": "sha256:174a965ababae8e66a5089e1babc7536ceec32c2f62a4d98e67cef14ef03f9f9"
+        "agentPassword": "sha256:7ddf0cb592cb7c72241f9d40466affe118fbc25223f9da5bd6a6c34caae88968"
       },
       "keysOutsideTheRecordType": []
     },
@@ -1015,14 +1015,14 @@
         "name": "Corpus sqlite",
         "type": "sqlite",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "agentUser": "agent-8ddb30c8-ab94-40d5-8527-1d5f2d9043f8",
-        "agentPassword": "v2:nrtB3dtSwWifNliT:vbqD_AjuVQPWtop9dJ8mu4lQcXXhCPEIdeWzkBxjhcWYaC8klAyDS530YoR3PqIeowSxng",
-        "database": "database-509fe501-87a7-4118-84eb-f16152c76684"
+        "agentUser": "agent-35275086-780d-49d6-a52c-d00a3910635d",
+        "agentPassword": "v2:rAJUTapV0tvIcdJy:ZADX967g993zGd5RcfViIlp8krlBVbe0ECpyE6eCfAO5pnZfKi1tLH7LPUI6QuKlC0B2rQ",
+        "database": "database-6764a54e-cd70-447c-b6be-c23b909f1b4f"
       },
-      "identity": "{\"agentUser\":\"agent-8ddb30c8-ab94-40d5-8527-1d5f2d9043f8\",\"database\":\"database-509fe501-87a7-4118-84eb-f16152c76684\",\"type\":\"sqlite\"}",
-      "digest": "ToBq2XWcJwNj4OYa8Wc9iNstsUu-mPLeGqU9bxR26gY",
+      "identity": "{\"agentUser\":\"agent-35275086-780d-49d6-a52c-d00a3910635d\",\"database\":\"database-6764a54e-cd70-447c-b6be-c23b909f1b4f\",\"type\":\"sqlite\"}",
+      "digest": "HLdn22HJ1Cqx2wpd20jGI3CTiaO1v2kJJYcaNw8d4kg",
       "plaintextSha256": {
-        "agentPassword": "sha256:3b548f365066ef14ba746462914a18e06ef0d53afdbdd288d27372d3b45dcaec"
+        "agentPassword": "sha256:c510637488f94a324ab45242677e725c508504a5cbed57616fb6e4463ef994c1"
       },
       "keysOutsideTheRecordType": []
     },
@@ -1035,7 +1035,7 @@
         "host": "db.internal",
         "port": 5432,
         "user": "app",
-        "password": "v2:glC0UOSZzsOkXNj0:sK0yuYr3JGR9we1w7ZCFJ1x45S9kRKZFDT5qYvt3pqRQW9BxCppO_a5D9i2vCboFC42dkw",
+        "password": "v2:e2YoDZHlf2RVHrPW:pMuaFvZHQl8HZSElOgeYixV8-nczX5OvGlJDE9IdxausGxMlxXPduv_jxnwMr9gWI4S9Pw",
         "database": "orders",
         "createdAt": "2026-12-01T00:00:00.000Z",
         "managed": false,
@@ -1047,9 +1047,9 @@
         "mcp": true,
         "ssl": {
           "mode": "verify-full",
-          "caCert": "ca-bc52e329-2ebe-42ac-aaca-66cbb37cadef",
-          "clientCert": "cert-96427f4d-06e3-45c3-9686-933479001ced",
-          "clientKey": "v2:bFv6e9382dhKS_Gd:pBT0iYECm9wL66Z5Mx19wbE4CwIj6kpfbC8fbUzaxqFIHLhypep89tQ9qgnlb04jjHQ_sw",
+          "caCert": "ca-c8990bb4-edce-4e15-a00a-c09590c75f8e",
+          "clientCert": "cert-f5232dc4-2ae3-43bf-a282-213c336151cf",
+          "clientKey": "v2:QJq4WmINOhuzh4-M:L-EcLTuv8eVEz1RUtksVZ4drFWHGVXpuhX1ObVmzMazOi4G0jz7FArhNHEzBSMxNvcTPGA",
           "rejectUnauthorized": true
         },
         "sshTunnel": {
@@ -1058,20 +1058,20 @@
           "port": 22,
           "username": "tunnel",
           "authMethod": "privateKey",
-          "password": "v2:XRmeW49N45edawvq:RojIRNXj7OMtJB5HbNI4qv1TdGG9FgXWGRJBvCxoSsfmIcXtvojRpW1Hb8JE4kPHRqCKDg",
-          "privateKey": "v2:epN5rLQdWOtfpugM:WYMtdQ7UPnOwrzJ6pJ6Yxn1JG1dG7OV2ibiq9uUt8vB5Men9hXcCgXkeP85FnR53oK8zSA",
-          "passphrase": "v2:9145vAIGh0x-yy5t:fXgZoDOxBFQJQUIlYdd2yXSjG_4WhLGm5C1_f7Ij60BnD0_oBXtMauAHLUqbG_Bpj6XFXg",
-          "hostKeyFingerprint": "SHA256:e15ca882-7847-447d-88ed-3358f2f70cd7"
+          "password": "v2:B5a5tOh-GnAYsb6v:Q30y6KNQfnl7agzN4CPHr9TGV-UYyvdJDPQoyTQoHMG8V6DgrUF-8DkiPTp-p4KK77uuzQ",
+          "privateKey": "v2:RlqzzB8PTr5Dbnv9:sU7Eul-AgBF9lXngs7KBJhegNxiB5WeOAFEsUOAUs7sVUfUvIX3dSBR3bvIrIxD5vkOmUQ",
+          "passphrase": "v2:doUcMnUnrQwdeKnY:oDtdW-dn6wtr2Yq9qHRiWmnys2griWxt8w_o399BeOUy9OfETgGB7oMFHGaJVuRfFfCeoQ",
+          "hostKeyFingerprint": "SHA256:d77bd6f1-9b51-489d-b54c-9c03fc72d7fb"
         }
       },
-      "identity": "{\"database\":\"orders\",\"host\":\"db.internal\",\"port\":5432,\"sshTunnel\":{\"enabled\":true,\"host\":\"bastion.internal\",\"hostKeyFingerprint\":\"SHA256:e15ca882-7847-447d-88ed-3358f2f70cd7\",\"port\":22,\"username\":\"tunnel\"},\"ssl\":{\"caCert\":\"ca-bc52e329-2ebe-42ac-aaca-66cbb37cadef\",\"clientCert\":\"cert-96427f4d-06e3-45c3-9686-933479001ced\",\"mode\":\"verify-full\",\"rejectUnauthorized\":true},\"type\":\"postgres\",\"user\":\"app\"}",
-      "digest": "VeBSl6sHI4IPf8m5Um105CCTcfXQ81TBAlIOpP8-su4",
+      "identity": "{\"database\":\"orders\",\"host\":\"db.internal\",\"port\":5432,\"sshTunnel\":{\"enabled\":true,\"host\":\"bastion.internal\",\"hostKeyFingerprint\":\"SHA256:d77bd6f1-9b51-489d-b54c-9c03fc72d7fb\",\"port\":22,\"username\":\"tunnel\"},\"ssl\":{\"caCert\":\"ca-c8990bb4-edce-4e15-a00a-c09590c75f8e\",\"clientCert\":\"cert-f5232dc4-2ae3-43bf-a282-213c336151cf\",\"mode\":\"verify-full\",\"rejectUnauthorized\":true},\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "LE1RNVSSVjGsWecGdpr3fwxVh8mWMPQY9eUzU5LHSM0",
       "plaintextSha256": {
-        "password": "sha256:641919ed68d86c887166b76182c95927949da0fb972fd4142dc342be125009b7",
-        "ssl.clientKey": "sha256:034f19d732f9aed1375df1f70895806e6b3dd6107c0c5f15126b0769390fd071",
-        "sshTunnel.password": "sha256:888877bc2f1ba12f8bd44caf25d93334dd66bb59b8b891061bb56a62cc23138c",
-        "sshTunnel.privateKey": "sha256:cd5b2da25b7384bd2cc8f92196250dde8fe09f3d1888dc86c63b8aa6a8da9a56",
-        "sshTunnel.passphrase": "sha256:a91653fd0a8bcd4b1968251f01c7305f2b546e044e8e9d935b9a6ab1ba89c116"
+        "password": "sha256:3f872129cf0f0c676055d1ad1d317b861bb5880dee10d9dc470e905282bb6de8",
+        "ssl.clientKey": "sha256:03f86139aa0b96104086602468c3a30ce9518fa32294217b36b631b0638deba8",
+        "sshTunnel.password": "sha256:13fd166253dd3750f40f5128f798182ae49ac4db67d2e714eae03579e486e1c9",
+        "sshTunnel.privateKey": "sha256:bfebf1e6352e164320efa42fe1aaf9bf5f3ca13e12eeb21df0c7b7526876843c",
+        "sshTunnel.passphrase": "sha256:c35133a34199180067bf21997a3ddc0cb7cfc1e9ae40f4e2bf0b60c0ddc59fab"
       },
       "keysOutsideTheRecordType": [
         "roles",
@@ -1088,19 +1088,19 @@
         "port": 9092,
         "saslMechanism": "PLAIN",
         "user": "reader",
-        "password": "v2:NF1A-yYtfQNSeJl2:xRlR3z_wMPhkJ6jYJjGYdGkq1_1e4W6NzOpiMDj0X1Mdvn_IPKHLHE-Plg_YNn_9khnx-g",
+        "password": "v2:zWVFphxTahzoxoV4:4Cqf8AgtENpEV6_-gkt_O28cUZBQHA3hyIRemK0dAbe-dtvyVNlDEFsPura_v4ezY2VqlA",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"broker.internal\",\"port\":9092,\"saslMechanism\":\"PLAIN\",\"type\":\"kafka\",\"user\":\"reader\"}",
       "digest": "isZMPUguHaoXUPigcpQMfiOktQAXpeHwneY72v4QrOc",
       "plaintextSha256": {
-        "password": "sha256:3477aaf06479ea5a34d0dd416eb18291d50853acf821bbb11aafb422f695b921"
+        "password": "sha256:3a457d07d5077ca03e740375477e73c02de38d213a6b1caf35f086c66c119808"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "ae0fddfe5909983935cd9b93dd2cada1e1254f59b5fec1dfcb290b65187e9094",
         "agentIdentity": "92d96e45a03b6ef76be1d7bb6a79523518d16bc7e2e2de788127ec6b5adbada7",
-        "providerKey": "11:kafka-PLAIN64:ae0fddfe5909983935cd9b93dd2cada1e1254f59b5fec1dfcb290b65187e909464:2c067fa338939b97625c54cda82f2decb1d2f6127a37621ad6a3946320c69e6310:read-write"
+        "providerKey": "11:kafka-PLAIN64:ae0fddfe5909983935cd9b93dd2cada1e1254f59b5fec1dfcb290b65187e909464:2df57d5c9244e2234c2577738f565c409774ab087f00183d534641c9538d56a110:read-write"
       }
     },
     {
@@ -1113,19 +1113,19 @@
         "port": 9092,
         "saslMechanism": "SCRAM-SHA-256",
         "user": "reader",
-        "password": "v2:ZyPPUrvfTLz9-pbT:I0aINa10pH6xlSQyP3tWFxRmFpkzGXqtRfHQiVPd8np5_uJUsbT5XoF6xfSaNd-YKRD2nA",
+        "password": "v2:PkgeV2HYekJeaC6o:l6SJXm6Ainosmn9XwdpFfkS-wIwYCQNjWqGUfHbn55NSbPLbrClg4_66Q_d3GIo8Ed7ZvA",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"broker.internal\",\"port\":9092,\"saslMechanism\":\"SCRAM-SHA-256\",\"type\":\"kafka\",\"user\":\"reader\"}",
       "digest": "jbzf3KPVG9OxU6Yz-ktieJEj43lmO3DocnpmAkAulmA",
       "plaintextSha256": {
-        "password": "sha256:8733f891aa252b9a20b66d57d87ae832fe4f2c722cd9b9498a5423174efa8c55"
+        "password": "sha256:f06d4b46a30785dbac3f636671798c0118a5338f7f9df2647302858f416cd04e"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "ae0fddfe5909983935cd9b93dd2cada1e1254f59b5fec1dfcb290b65187e9094",
         "agentIdentity": "5501ff16ce05b426de03b78546bb1ec85159e2a9771a6106004fbd0b178e5110",
-        "providerKey": "19:kafka-SCRAM-SHA-25664:ae0fddfe5909983935cd9b93dd2cada1e1254f59b5fec1dfcb290b65187e909464:8d17860e1cded6a07d14245d235792d7b82c231c8e3a4acb207db292d2c4a1e510:read-write"
+        "providerKey": "19:kafka-SCRAM-SHA-25664:ae0fddfe5909983935cd9b93dd2cada1e1254f59b5fec1dfcb290b65187e909464:2bfe0a13dcc543e00e17ece3f1f59e691b1e1a756e88cb41df4e85600ef1a33f10:read-write"
       }
     },
     {
@@ -1138,19 +1138,19 @@
         "port": 9092,
         "saslMechanism": "SCRAM-SHA-512",
         "user": "reader",
-        "password": "v2:grdBK93atgKJyPJn:XDuv4aE9GX2o80OOOxgXXWlnfZ8IuKsA_ICRXwJrC9hRNdMI_UrnyKfgT77jayDdOnNURw",
+        "password": "v2:fCJdOtFZocwE0nJo:Focvdoi8PZdb_yWWKPZ77O8D5kBLPiowDVEAGkxPdTBOMAbtWItg8Qtd01HHkrb9O_rcUg",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"broker.internal\",\"port\":9092,\"saslMechanism\":\"SCRAM-SHA-512\",\"type\":\"kafka\",\"user\":\"reader\"}",
       "digest": "Au6CmOAn5l2vpaXjvLRruETl9D3quasx87bNQAeNkNk",
       "plaintextSha256": {
-        "password": "sha256:7f0ea3614f8a41983ab53440348795ab1cfa7fd0c979c56fd765f152d564e960"
+        "password": "sha256:19e7cdbc4bfcaf30659bb9ae057dd22b07037d6faa83791bcf2fe0b8ca3ea7d2"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "ae0fddfe5909983935cd9b93dd2cada1e1254f59b5fec1dfcb290b65187e9094",
         "agentIdentity": "46750015bdd753586b8ebe0163d69ee7187a4ded72139f5b797f7fe3a1953b66",
-        "providerKey": "19:kafka-SCRAM-SHA-51264:ae0fddfe5909983935cd9b93dd2cada1e1254f59b5fec1dfcb290b65187e909464:f9c32f25f27e93a060a5532775c0afe85c18402218c4ff1a9d32ce6cb90afe9810:read-write"
+        "providerKey": "19:kafka-SCRAM-SHA-51264:ae0fddfe5909983935cd9b93dd2cada1e1254f59b5fec1dfcb290b65187e909464:ce1538bb28a26a8c8346882bb2fc86fddd1d084e5cfea67817385e175be07ab510:read-write"
       }
     },
     {
@@ -1162,19 +1162,19 @@
         "host": "broker.internal",
         "port": 9092,
         "user": "reader",
-        "password": "v2:bQ3nn4u5wJHY2Yum:aXW2700YF0QDdA-xy_vRDc0HdbP5F5W_exo_8E_qmaiLas-jNZpvnN_K-uJvET6QgRvyTQ",
+        "password": "v2:z5C7YH_q8OkEswHu:E6PdHvvRqOoWLmDEiFhrgoXbwKm1RdZHgbvgqn6kVnDXLDO81XrHQtQmOtS9BqALmzBREQ",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"broker.internal\",\"port\":9092,\"type\":\"kafka\",\"user\":\"reader\"}",
       "digest": "cMilk86TObtTbEdQR38PsqWbAqf-JIyo4MQE_o5tlu8",
       "plaintextSha256": {
-        "password": "sha256:464d44f5deda81e37b799e446ee697bef309efb307b797483ba229acf0b73b77"
+        "password": "sha256:1d280f9d5594dce32149da2b6d431e25f6fc0268b0db97659fd7c6408bf3f0cd"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "ae0fddfe5909983935cd9b93dd2cada1e1254f59b5fec1dfcb290b65187e9094",
         "agentIdentity": "2e31e050b5b35f9de54ee17148046718d1ce7504eaa86085a83faf4cbd76d92e",
-        "providerKey": "10:kafka-none64:ae0fddfe5909983935cd9b93dd2cada1e1254f59b5fec1dfcb290b65187e909464:8ce16ff7410deb25618bb2abf331e9a809e043ebbd7294caee9b2aacf22bd3d910:read-write"
+        "providerKey": "10:kafka-none64:ae0fddfe5909983935cd9b93dd2cada1e1254f59b5fec1dfcb290b65187e909464:d1dacce3c0bb60fc7a157d5466cd8833a0b223ddf1997d3f3c754b0585ca04a810:read-write"
       }
     },
     {
@@ -1187,7 +1187,7 @@
         "port": 9093,
         "saslMechanism": "SCRAM-SHA-512",
         "user": "reader",
-        "password": "v2:uez-bw0b0IdvmLWz:qlaXBuKcvp-1fzCW06AWF0w239sOsaIKDnuM8r9h9B3au5_ipcgpYB3X0zhOb4PJQh3A8w",
+        "password": "v2:aixZe6MEP_QowmGo:GJg7CRbMZUA_ZSm0HSB0qv1Qow6BjP98VosINPmdF8aSei_KjBe87UNnt7zF_VhbT9NlMw",
         "createdAt": "2026-12-01T00:00:00.000Z",
         "managed": false,
         "seedId": "events",
@@ -1199,7 +1199,7 @@
       "identity": "{\"host\":\"broker.internal\",\"port\":9093,\"saslMechanism\":\"SCRAM-SHA-512\",\"type\":\"kafka\",\"user\":\"reader\"}",
       "digest": "CwxmzHoDdeDAsM_G-9GBN8aEHUxU2PIZMVWkVWBuhF4",
       "plaintextSha256": {
-        "password": "sha256:d4235c04490471e585f83ddd0de2dc23c7717ada5351107fe4b42add6571d7ec"
+        "password": "sha256:f5fc057c251e1c20fa751a544fab5f38ced6ccfbfa0664ccc9ee33ace18a4c2f"
       },
       "keysOutsideTheRecordType": [
         "roles",
@@ -1208,7 +1208,7 @@
       "frames": {
         "fingerprint": "d03eb9afa7a1933704b0fa84a4febde219fdf717b4a609044c408b92ebc5c2f5",
         "agentIdentity": "0794bbfd4591c98d5833aa169479a84ae3ac7285220992f6b64b26f03b842f4d",
-        "providerKey": "11:seed:events64:d03eb9afa7a1933704b0fa84a4febde219fdf717b4a609044c408b92ebc5c2f564:45aecfd00914e6d631ee5baf8fcf5171bc0264cc6f083fea41dedf9317ff5e7010:read-write"
+        "providerKey": "11:seed:events64:d03eb9afa7a1933704b0fa84a4febde219fdf717b4a609044c408b92ebc5c2f564:40f659dc032b39cdd89f60effed14f4934f5175072fa46d53891e283495c2c2510:read-write"
       }
     },
     {
@@ -1220,14 +1220,14 @@
         "host": "db.internal",
         "port": 5432,
         "user": "app",
-        "password": "v2:dI__bp7kAkuDbfF7:BHyXgd0IvxGdjw0xghbWOby4OwgVu_-RuX48ZWKIcfj6rbzPt_4HjLMOCDcLa7MWdJstgA",
+        "password": "v2:zsSvc9l2-cupkOIn:ql-5c0lL1-YmH2uSrQG5vfshWH-O5Hsiysjpw3IjU8iWw7kRuFsoWXFSGFk9LueGr6v6uw",
         "saslMechanism": "PLAIN",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"db.internal\",\"port\":5432,\"saslMechanism\":\"PLAIN\",\"type\":\"postgres\",\"user\":\"app\"}",
       "digest": "0vnubiDmh_l5Fe8hGJlrsiNJink3D0hDFUwNIhgHhz4",
       "plaintextSha256": {
-        "password": "sha256:a163f9d3554b97451bedf73dc19dad2cecfdc3a888badad5e3860fffd3f6506b"
+        "password": "sha256:701bd5f95da7aedcd8846e97e56a34525118fe10a0d5210db6d34a2714f38806"
       },
       "keysOutsideTheRecordType": []
     },
@@ -1241,19 +1241,19 @@
         "port": 15672,
         "amqpPort": "5672",
         "user": "guest",
-        "password": "v2:ga7cg0o1M7MIVLI1:Bncpezjb93OrFFYjAKwYcCQd1GzNW-qoX1XyJ4M6pbm5vtfL6S5A49UqhomtI5Ax4Kdj-Q",
+        "password": "v2:peF8PlRqbmWgNq-G:cb4OoL5nG60rWs0sfV3YQQoVNwjOndy8colKel17ZADTnBSKir5QJqiB9nZpSLc-5Y_Snw",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"amqpPort\":\"5672\",\"host\":\"mq.internal\",\"port\":15672,\"type\":\"rabbitmq\",\"user\":\"guest\"}",
       "digest": "ZY37CUqedl0B2LqW3y5g6GSmoPt2Ma8h9GjMDDErbH0",
       "plaintextSha256": {
-        "password": "sha256:1842d1f266488248f022b355e7c4b67979c9f902ec52aa055342d2ea7b787cfe"
+        "password": "sha256:9a4e4d8a48b88e3113ccfa70025f9665bc7f68addb9269e748b868b5f09253bf"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "1249f253c8eaa83401e43d273e23e09a9232e3bf9d0234edb562278432fda9eb",
         "agentIdentity": "f771ebb46a859a49843529d390ffdd3404fa490fe10e587aeca68ba1bcd968f9",
-        "providerKey": "11:rabbit-amqp64:1249f253c8eaa83401e43d273e23e09a9232e3bf9d0234edb562278432fda9eb64:e4399330e3f12b68e2c281b192110acb61493895e42993b24334a9b061fd840110:read-write"
+        "providerKey": "11:rabbit-amqp64:1249f253c8eaa83401e43d273e23e09a9232e3bf9d0234edb562278432fda9eb64:7ab4eb160d1937a8b0f4e2797609eb19af45ac22eb0740c0575cde772c86626c10:read-write"
       }
     },
     {
@@ -1264,7 +1264,7 @@
         "type": "modbus",
         "host": "plc.internal",
         "port": 502,
-        "registerMap": "holding:0-9 58426ac9-2375-4524-953a-45ef3806c718",
+        "registerMap": "holding:0-9 3172d6fa-2f1a-4997-8747-860fa558905f",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"plc.internal\",\"port\":502,\"type\":\"modbus\"}",
@@ -1286,19 +1286,19 @@
         "host": "mq.internal",
         "port": 15672,
         "user": "guest",
-        "password": "v2:AHL9TZ-GcVB88Qr7:hqTX9CdlhSl6glNBrzqLsjjqX5zdES8_9OdoE51pYuJUU9zwaBZKne2L5_zVSleyGD7O5A",
+        "password": "v2:VNpBLZk_KsN6_Myo:2Y7HXRKht3dNFmiKfasnQniYLtL1KEDm8QQcpADHSesFJWjUobgs5eINDlysCboCNPhHnA",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"mq.internal\",\"port\":15672,\"type\":\"rabbitmq\",\"user\":\"guest\"}",
       "digest": "eHL5fpwpw0Ebneij9ng6rxlt9GgzRywjHZaP-YH0vdY",
       "plaintextSha256": {
-        "password": "sha256:bc65c30032de480f36084e3dc4defc9ea22801c0c410f9e8f6f76b9898ee5242"
+        "password": "sha256:a175584f90c4f2db789d2bb8ed457654dee91118ea1aecc4ff8bc2f0457d1f3b"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "b981ed8faddc2b6b09c3cfae272becbfa887e4e2ba7ba9e8564596e83c71d9b0",
         "agentIdentity": "3fb34806212ce91eaf05111b1fa9696dc8278e7dc90754e985636d6bccc161e6",
-        "providerKey": "11:rabbit-none64:b981ed8faddc2b6b09c3cfae272becbfa887e4e2ba7ba9e8564596e83c71d9b064:491ea9915a99a2d6eb9c87717131286c366bcccb9071d9f5b8e5757b85f0a42e10:read-write"
+        "providerKey": "11:rabbit-none64:b981ed8faddc2b6b09c3cfae272becbfa887e4e2ba7ba9e8564596e83c71d9b064:46cbd887a5bb196678bcb94dfe8c9f9d47996493cc530ac1b2d68e75c65e4c9c10:read-write"
       }
     },
     {
@@ -1312,7 +1312,7 @@
         "amqpPort": "5671",
         "apiPath": "/rabbit",
         "user": "guest",
-        "password": "v2:fYqz6pFUgfmJSq8q:xITMj06PSbNRELgaOtYu9tx-B-gSWPEIdZGY-dsrgRU_UN2S867qgX7REzgW7s89GVdYIQ",
+        "password": "v2:FbNVsudosKj2Skkj:JrX4Vfv3Px5Oezc2V8APhakPoJuHWnvJmP3pIUz3EGqhNHzaqwUF7sY-KTw1UFBpWi7HoQ",
         "role": "reader",
         "authMethod": "keypair",
         "location": "eu",
@@ -1326,7 +1326,7 @@
       "identity": "{\"amqpPort\":\"5671\",\"apiPath\":\"/rabbit\",\"host\":\"mq.internal\",\"port\":15672,\"type\":\"rabbitmq\",\"user\":\"guest\"}",
       "digest": "cQxj1kCGvmhD_TjEezKGfDdWFnl1yYYaQjwzwwgNUHE",
       "plaintextSha256": {
-        "password": "sha256:9278a1fb343a08fd35a08fe1fb68fe28bccf2bbd5a0e8be8d013c33fdbc49953"
+        "password": "sha256:ad5be78a454bead9ed0b7b8deb4b6aa9f9c742b357b22262f2aeb33bb76ccae7"
       },
       "keysOutsideTheRecordType": [
         "roles"
@@ -1334,7 +1334,7 @@
       "frames": {
         "fingerprint": "c753bd60ec870bb0574d489a5d535c1621c5615ea4ddfc45f6a90522ad0f1fff",
         "agentIdentity": "d4f5507353a4b21066e1b2ccdf97f048a652c5af7c80856087d9cd6da0369186",
-        "providerKey": "11:rabbit-role64:c753bd60ec870bb0574d489a5d535c1621c5615ea4ddfc45f6a90522ad0f1fff64:a5ff89e6e06c47fe9afb325d402285758d6beb4daebdf1f78fd8e20b257f87d310:read-write"
+        "providerKey": "11:rabbit-role64:c753bd60ec870bb0574d489a5d535c1621c5615ea4ddfc45f6a90522ad0f1fff64:cff8e3a199db4b47907345d8d31724c4e5bfdbd311c905dc6b60c41e991ba6d610:read-write"
       }
     },
     {
@@ -1347,7 +1347,7 @@
         "port": 15672,
         "amqpPort": "5672",
         "user": "guest",
-        "password": "v2:JvghIRtGXbIRM36O:NoqLNU8pqvFv1Fs5MqdPtC1Y-HUN7jUVozOebyOD9uAtcB4zZ9Zx6ptoKUHR0j0XQAYd2Q",
+        "password": "v2:IQul6VI4VYSJsciz:BatyI37E-4_4irrJdaCe_jQ0dOMjLJLbBfQiJkailXIoZetbh_AB4HhKbjoso5_KkWBdnQ",
         "createdAt": "2026-12-01T00:00:00.000Z",
         "managed": false,
         "seedId": "broker",
@@ -1360,7 +1360,7 @@
       "identity": "{\"amqpPort\":\"5672\",\"host\":\"mq.internal\",\"port\":15672,\"type\":\"rabbitmq\",\"user\":\"guest\"}",
       "digest": "ZY37CUqedl0B2LqW3y5g6GSmoPt2Ma8h9GjMDDErbH0",
       "plaintextSha256": {
-        "password": "sha256:1fe22929da521767a2881d44f948eaeac16281e5d0ef97d24948643f367825c4"
+        "password": "sha256:092b6a7d52a79a170d05668be4854699f4336008e663614e507c5322e25adc26"
       },
       "keysOutsideTheRecordType": [
         "roles",
@@ -1369,7 +1369,7 @@
       "frames": {
         "fingerprint": "1249f253c8eaa83401e43d273e23e09a9232e3bf9d0234edb562278432fda9eb",
         "agentIdentity": "156538cd5bcd3676351050824adc4f3ed9bd72fa6f33ded52506fffd289ba73b",
-        "providerKey": "11:seed:broker64:1249f253c8eaa83401e43d273e23e09a9232e3bf9d0234edb562278432fda9eb64:f63c9e6ee1f6569c990b19d130de47831dac02f22d1c1a77e7910214b36b697a10:read-write"
+        "providerKey": "11:seed:broker64:1249f253c8eaa83401e43d273e23e09a9232e3bf9d0234edb562278432fda9eb64:d6fb0f54950f813eeafe1c2cd3dd68a0fb9f594a41f803f4e7e1853f8e127f3f10:read-write"
       }
     },
     {
@@ -1380,7 +1380,7 @@
         "type": "modbus",
         "host": "plc.internal",
         "port": 502,
-        "registerMap": "holding:0-9 34646587-f41e-4181-906e-d6a8411e9d68",
+        "registerMap": "holding:0-9 e9fbed23-7725-45ab-8213-6d818f63739d",
         "createdAt": "2026-12-01T00:00:00.000Z",
         "managed": false,
         "seedId": "plc",
@@ -1411,14 +1411,14 @@
         "host": "db.internal",
         "port": 5432,
         "user": "app",
-        "password": "v2:2T5VlnwcCy6nZz2C:dTslnOxk6R-tuyRCoulJ2_ZanaSgtGHdWODJ0_s0bwilrEtnD5hRbJ5XVAzGbGI0zRSSNQ",
+        "password": "v2:EFcwCJo8VlEw6EcF:5Z3beVrQ-qEF5q1hHhyJmqMlC2b2Q0_mcKAjs6nWHCMujORRqd63te5bVmxsMo_z9nxo9A",
         "amqpPort": "5672",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"amqpPort\":\"5672\",\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
       "digest": "pLuOJUG2dU0kcngyxlYKPZLceZP4cC7pYiDhhmGKDZ0",
       "plaintextSha256": {
-        "password": "sha256:d75e1b542c1ca5bfaf1f09c76cdd869926763341a70869ed1532ce23c1d66b98"
+        "password": "sha256:1e6ec8168bab01b0fd50966771bd5dcb56ae3f75a9f8be9ebca40ecfc82c1734"
       },
       "keysOutsideTheRecordType": []
     },
@@ -1431,14 +1431,14 @@
         "host": "db.internal",
         "port": 5432,
         "user": "app",
-        "password": "v2:JgiAl8yhPhowoZF3:9NT-pX4zhlRNuDOk2HW9HTHPX0qTiritiIEVwmsk6ZY9vp1aVYFWP-n3dqTgxjLPKJ1sqA",
-        "registerMap": "holding:0-9 6b6ca630-df5e-408a-a1c0-a2cb6ec09392",
+        "password": "v2:Wrjj9CwKrJ94DCEO:SHuxgQykfli0mEc1Zv62oC6gKE0JAtQMR3-bQ_7uRkBf5RakrRnixtC2hp6YvdGyrcSdlw",
+        "registerMap": "holding:0-9 12d34ca8-3a02-4231-bdb2-08998a350bf4",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
       "digest": "Gf6ubYARU6xPuUc5hKHobET_T2FWkmDTCHa7zmRg4HM",
       "plaintextSha256": {
-        "password": "sha256:66de5d09d4ee435af02d66ca974dc36f3b4a46366db24eecd98283af96929a31"
+        "password": "sha256:2276cd2ee92dc0ace1638d80c2da66318904f9fd8859d0c2ff229b3d7eb1bf71"
       },
       "keysOutsideTheRecordType": []
     },
@@ -1451,20 +1451,20 @@
         "host": "router.internal",
         "port": 830,
         "user": "operator",
-        "password": "v2:nQ41FwznF2RGuHlj:EmQG3zSOV6vhTMd66VeUhIx1l8B5LHLdxTtg7tBW1jX9MmwrZ_x8RLa6cYFDRwfy_1bboQ",
-        "hostKeyFingerprint": "SHA256:c1273e58-d76a-4a84-af42-71d3e2fd66a9",
+        "password": "v2:Mv43E-Ru-DZZtrzx:rNaI6zCe8MKgdI4tMVHbPRdIndUb5i2P7KFzd_fiSfGgGc26iKqrkkIQzXkpIeLvfdFJXA",
+        "hostKeyFingerprint": "SHA256:ca42bb3f-998d-4e1f-bddf-4061b448c0d7",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
-      "identity": "{\"host\":\"router.internal\",\"hostKeyFingerprint\":\"SHA256:c1273e58-d76a-4a84-af42-71d3e2fd66a9\",\"port\":830,\"type\":\"netconf\",\"user\":\"operator\"}",
-      "digest": "kEuSRI7NZoRDGS-F0nGfHUwgxaNnmo5vAk3RanuSk_Q",
+      "identity": "{\"host\":\"router.internal\",\"hostKeyFingerprint\":\"SHA256:ca42bb3f-998d-4e1f-bddf-4061b448c0d7\",\"port\":830,\"type\":\"netconf\",\"user\":\"operator\"}",
+      "digest": "0AMbNe_z4HsXBO-LshUdJeUNY4-kpEPtvKMvCx1BDkc",
       "plaintextSha256": {
-        "password": "sha256:670fd144fefc5132b4c08071a17a5259ffbd39f4f41758500ea3c13331daa974"
+        "password": "sha256:4921217323d3d96026b4ece9d65d46ee8055bb44d438abbf915e380c0e58901d"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "5fc9b81887b8787fd4fa9d328570adb9ff523836c255ac76dc3e6cf9472204dc",
         "agentIdentity": "51b41f498cde12920ba5f3385268efdadd4b7c3f6a656015c0aa6573e18bc317",
-        "providerKey": "11:netconf-pin64:5fc9b81887b8787fd4fa9d328570adb9ff523836c255ac76dc3e6cf9472204dc64:4199ecd9a44f8bf1cc97d8633837b5a21f76b89fb4c728f8ed1599401e71874c10:read-write"
+        "providerKey": "11:netconf-pin64:5fc9b81887b8787fd4fa9d328570adb9ff523836c255ac76dc3e6cf9472204dc64:5512c27f7228d0b55d9ec63077daa68b3d79feb455fea00f4a6c1c9b8e9fcaa510:read-write"
       }
     },
     {
@@ -1476,19 +1476,19 @@
         "host": "router.internal",
         "port": 830,
         "user": "operator",
-        "password": "v2:QI3LZLqmw_AHcyy-:wDjbfjlq-tz8Izq89cVMX5SYTw5zLKX8TeM1s1KCxtiC6L3Mqh5_HNw_NoO97KEbvtxmDg",
+        "password": "v2:ybJD-pBHtNxXURFA:IqJK3sVh9ZubJChwZGk3-lovQNVA89Cuq5xj3c3K0PH9iQCr3K1bzsMetgfYTDf7cPsBgQ",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"router.internal\",\"port\":830,\"type\":\"netconf\",\"user\":\"operator\"}",
       "digest": "yC1AuPvCtckv1rL_eH6O2-78zSqdQYLRvKgK0K72HlY",
       "plaintextSha256": {
-        "password": "sha256:a514b59899d720eac70ea5477db290f66d72eb0c8fb82d6a46390a8e903fced2"
+        "password": "sha256:7ba4c8fd5de2027320deda803e658d8a58969ebbf716574ce6f604d6fe47bae6"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "5fc9b81887b8787fd4fa9d328570adb9ff523836c255ac76dc3e6cf9472204dc",
         "agentIdentity": "ace1fc61c108bb0ffc9ad296e91239cbf61068a4c0b4cb1314b1bbdc5406ef7a",
-        "providerKey": "12:netconf-none64:5fc9b81887b8787fd4fa9d328570adb9ff523836c255ac76dc3e6cf9472204dc64:c29f6feff5e2e4649beae431723a098517f4fa3df2da086a5ad9aa32869e459b10:read-write"
+        "providerKey": "12:netconf-none64:5fc9b81887b8787fd4fa9d328570adb9ff523836c255ac76dc3e6cf9472204dc64:3c1671d5c1a1b6ccdd457fd5876b58d96417f50874d7a2c8c5f75f2bc317eb2910:read-write"
       }
     },
     {
@@ -1500,9 +1500,9 @@
         "host": "router.internal",
         "port": 830,
         "user": "operator",
-        "privateKey": "v2:NKgg_4rhCs9auk97:u34tnhnkWQTN0-cJgwCBUgSPPVmKD5xo0kCDyDOBlth4c-YpNOBRvYs1AwW9GhXUhc0KNQ",
-        "privateKeyPassphrase": "v2:k1cyLzmXdqr3MaHo:rK3TlaFkidp2NKNcKUQRxyciRE8KphGJBsj862di_ZoyiRTu15RmmZwu75V_F0BNrM0mDQ",
-        "hostKeyFingerprint": "SHA256:3a7ec052-344a-4349-af51-6df3f5a81c04",
+        "privateKey": "v2:dOHx8_ZlLUMxl9qT:ZsJ1xgPh4_hP0dfQn9bcKe7PRKX7WzXm5jvJsWoeNr_NNf-4lyvG7OjNAv5trsObIJPT8A",
+        "privateKeyPassphrase": "v2:T1H2HQPHA83eq0Pt:Icb1F4rffRniPPf1m1KD2_YScOQs7b3mShWosfEGd-wgqqdHngril8AtzQG7b4KGadejVw",
+        "hostKeyFingerprint": "SHA256:3e101d33-f959-490a-8d19-5b73de7fb9c2",
         "createdAt": "2026-12-01T00:00:00.000Z",
         "sshTunnel": {
           "enabled": true,
@@ -1510,22 +1510,22 @@
           "port": 22,
           "username": "tunnel",
           "authMethod": "password",
-          "password": "v2:_3TV7sFMmMuYcytV:mg5sMY3QZ3EnnLMzyxn3_xbkqxnxhCZkPKQX3iXQcVvWQFNkCU0Y1VfRi9S1QHKt72-GPQ",
-          "hostKeyFingerprint": "SHA256:63822180-ef8e-44e3-b079-0fa19273587c"
+          "password": "v2:Pcil3vc1p0yEfoCT:Sj4GRPdgXIfIrwmXHaXcX9UaBJo2wCDEOV2attqQEIY6lCmbSVK1mgQi0zg635oLweQ7cQ",
+          "hostKeyFingerprint": "SHA256:9e4493a6-a7eb-44b1-a900-732c5bf364e0"
         }
       },
-      "identity": "{\"host\":\"router.internal\",\"hostKeyFingerprint\":\"SHA256:3a7ec052-344a-4349-af51-6df3f5a81c04\",\"port\":830,\"sshTunnel\":{\"enabled\":true,\"host\":\"bastion.internal\",\"hostKeyFingerprint\":\"SHA256:63822180-ef8e-44e3-b079-0fa19273587c\",\"port\":22,\"username\":\"tunnel\"},\"type\":\"netconf\",\"user\":\"operator\"}",
-      "digest": "5t5-MjsPVORMzYsRIg2SdCx2RiIdsoBdUaVfQy1Tr6U",
+      "identity": "{\"host\":\"router.internal\",\"hostKeyFingerprint\":\"SHA256:3e101d33-f959-490a-8d19-5b73de7fb9c2\",\"port\":830,\"sshTunnel\":{\"enabled\":true,\"host\":\"bastion.internal\",\"hostKeyFingerprint\":\"SHA256:9e4493a6-a7eb-44b1-a900-732c5bf364e0\",\"port\":22,\"username\":\"tunnel\"},\"type\":\"netconf\",\"user\":\"operator\"}",
+      "digest": "YB-owDnkKEsR8lZdyPMRlmvAQ_7RD6rXF_Tg0xBo7pE",
       "plaintextSha256": {
-        "privateKey": "sha256:a85bbcf6f7e58e237875c5b3e778bdf443343909583aa00f311bbb3ae4bb2297",
-        "privateKeyPassphrase": "sha256:be7d30c98418949cce401a3f1161724b65953291e4487bbbcc0a9bd6eac0900e",
-        "sshTunnel.password": "sha256:a166a4fc2a02ba0aa454d5d29716237c732809c29e36073c136fa8de2aa38a4d"
+        "privateKey": "sha256:524b618f9cee4808e1ffdf8d46233f60379467a566ef3835053e0c52ff043dd9",
+        "privateKeyPassphrase": "sha256:33be48dcc455f258184d267d57cfccdd28dad72dd29bb7f50286b54fb2ca8855",
+        "sshTunnel.password": "sha256:9d85b1a629b78894d690d0983a303acfde87c34c7025ba6a24655239e6f94524"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "4c92f7233dd5fcbe810fe852d57b748691f86727ffc2501b13db5cc3bc98c787",
         "agentIdentity": "80026b47eb7672e89ce7ab52213ed1c7f879a64725469a787e4c2f3d1b513495",
-        "providerKey": "14:netconf-tunnel64:4c92f7233dd5fcbe810fe852d57b748691f86727ffc2501b13db5cc3bc98c78764:9f1e6d840af8438cce55001c6e24a95228131009b78ebc244e9f07ab8f76f64810:read-write"
+        "providerKey": "14:netconf-tunnel64:4c92f7233dd5fcbe810fe852d57b748691f86727ffc2501b13db5cc3bc98c78764:11044c222d5b09f10532d14a68acb33443a00128c418cbe95ddc5aaf081f9a4a10:read-write"
       }
     },
     {
@@ -1537,8 +1537,8 @@
         "host": "router.internal",
         "port": 830,
         "user": "operator",
-        "password": "v2:CjTwM-yO-bI2BWet:mDqIOL3bZrtJtKAqaWXUCQXhCf1LvTr2sqRwBrSjOAu-0TMkglDzzu41Jiv7U-IdwjkNLQ",
-        "hostKeyFingerprint": "SHA256:22611bd4-c360-42b4-87ee-bcd43fad5f69",
+        "password": "v2:U8nk7iCggcdL0ws9:DpPePMiNG5H92rMlwUGQ3nKJtfAb1QIa--xeE2HFWd5T6tpEzrO-paSYkx6BP6LRWY0H4A",
+        "hostKeyFingerprint": "SHA256:5f004339-ec0c-4d1b-baec-7f0b4c3f099b",
         "createdAt": "2026-12-01T00:00:00.000Z",
         "managed": false,
         "seedId": "router",
@@ -1548,10 +1548,10 @@
         ],
         "mcp": true
       },
-      "identity": "{\"host\":\"router.internal\",\"hostKeyFingerprint\":\"SHA256:22611bd4-c360-42b4-87ee-bcd43fad5f69\",\"port\":830,\"type\":\"netconf\",\"user\":\"operator\"}",
-      "digest": "7jTyU2gvoNkXQUNJKokh-GGPr6ywLWMgT52VWpn5bMk",
+      "identity": "{\"host\":\"router.internal\",\"hostKeyFingerprint\":\"SHA256:5f004339-ec0c-4d1b-baec-7f0b4c3f099b\",\"port\":830,\"type\":\"netconf\",\"user\":\"operator\"}",
+      "digest": "ZwgwQTPEvG2sB2zIzXE80IiEDtlf04P5fso6_caJUpc",
       "plaintextSha256": {
-        "password": "sha256:5f078b5dd61ccae9a37d97feeee67e415618490df70782da4fcc65eb272f1ecf"
+        "password": "sha256:ba89b5f28e88a5b9b3da632f36768b8aa8f29f4c7ccd54d3289a53ea235abe0f"
       },
       "keysOutsideTheRecordType": [
         "roles",
@@ -1560,7 +1560,7 @@
       "frames": {
         "fingerprint": "5fc9b81887b8787fd4fa9d328570adb9ff523836c255ac76dc3e6cf9472204dc",
         "agentIdentity": "539ffd7ed37c4cfb29fdfd3033d2f9c012d0d1b7337e7f20a36c7b36492d1489",
-        "providerKey": "11:seed:router64:5fc9b81887b8787fd4fa9d328570adb9ff523836c255ac76dc3e6cf9472204dc64:54295650a0e4e0e87b251f5236c4794179a417de1b6428bdedcd583a4839a5ea10:read-write"
+        "providerKey": "11:seed:router64:5fc9b81887b8787fd4fa9d328570adb9ff523836c255ac76dc3e6cf9472204dc64:b75fa9280e56a6e35b3557618f651856d9d826509c4cc5a822867cdd5f75766c10:read-write"
       }
     },
     {
@@ -1572,14 +1572,14 @@
         "host": "db.internal",
         "port": 5432,
         "user": "app",
-        "password": "v2:KrQQdZ4rH912Glv9:P12TV0q0-OJV_GcdBW9cdwztqqBIWCGQ91eYeUHTxdxqc9nR0eW1m88XmXcsdurAe12Z2Q",
-        "hostKeyFingerprint": "SHA256:6c4c4f03-1ea3-4b33-873b-1bdc4a3f39a5",
+        "password": "v2:5-J3q2Id2uMeQrTS:1EN-nhP_rnNMP5OkGxDgriJWFX5vWLuofAvYmzH_RCZntl-2Z1ORCM24H6-WCAFC5HdsmA",
+        "hostKeyFingerprint": "SHA256:9ad39cb5-5a1a-4d58-a72f-e2088a5da450",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
-      "identity": "{\"host\":\"db.internal\",\"hostKeyFingerprint\":\"SHA256:6c4c4f03-1ea3-4b33-873b-1bdc4a3f39a5\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
-      "digest": "9QSZAILvUQf3C7LMMH5DFZFNgSwZgvHKUuEJa6aPMbA",
+      "identity": "{\"host\":\"db.internal\",\"hostKeyFingerprint\":\"SHA256:9ad39cb5-5a1a-4d58-a72f-e2088a5da450\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "VmFnskPWJyyLndHeiFGH1InDYQ6cj9XlGPSjiWXwbuQ",
       "plaintextSha256": {
-        "password": "sha256:4209befbd65bdbca78c3ed170ebc8ad3938362e058435f9a79232e5ba776a250"
+        "password": "sha256:0041b883d366958107cf02ff569301b2282ead72399f5d4f0a702941bf55456b"
       },
       "keysOutsideTheRecordType": []
     },
@@ -1591,19 +1591,19 @@
         "type": "opcua",
         "host": "opc.tcp://plc.internal:4840/",
         "user": "operator",
-        "password": "v2:xTl8dIaWj68iEa3N:migHx76Zw0DzB-YOlOE73G4jwhBRvE7RXjMFspurfrkbzhKZnmRVQbTUq2nDaP8dFtbWNg",
+        "password": "v2:hC8zjpLHBuMPgEWZ:8TUqlsCn4kAf_O1Q1oOKBdwTDycwr5Wjv5qa4SowCAvXywBRebUpajPs0qVtMQSUR4k9VA",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"type\":\"opcua\",\"user\":\"operator\"}",
       "digest": "H0eFGzMxM3u1bKTTe43rjvLp2k0kivd3cZkNDPQsxkA",
       "plaintextSha256": {
-        "password": "sha256:a4dea70d90dac64c638a53ab13574bbf1f1f7fc6187a72f0ec95941a495dab1c"
+        "password": "sha256:a0c715fc0286f110535e22ff3640e252f87012da536903a97721d796c105b69a"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
         "agentIdentity": "875d9ced187b5d85fef48c9a7d5301af5e6b27b5ba66f1e4287fab5d0878e5cb",
-        "providerKey": "10:opcua-none64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:218c84bf658a8dec9dbc4bd163a5cef43bddca10dc7266f359a23a3eaae74ce810:read-write"
+        "providerKey": "10:opcua-none64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:0da57a00eea848c2b818646904748b728b1997e270d43526b0baa16f6746b2c910:read-write"
       }
     },
     {
@@ -1614,21 +1614,21 @@
         "type": "opcua",
         "host": "opc.tcp://plc.internal:4840/",
         "user": "operator",
-        "password": "v2:zJdH5fm9YJHrP8ln:dJmzcTohsrMRM9K_74wOsdKtCRJB1xWP5vmt3VSin9z0qmTTweVuiK6z67utY8dRrq-HIw",
+        "password": "v2:0Q3SMEitQTKhKBT5:yaw9qDouFWieIXS4KGlGqZUC_gesxxo9ewsBt26aIV5cQb5rFxJix8W6wDn6PvlvKOoU4Q",
         "securityMode": "SignAndEncrypt",
-        "serverCertificateThumbprint": "a2f7b0c55ed52b729f42d122168ee61b25fbd58d9ff15155bd808612310bdace",
+        "serverCertificateThumbprint": "ebd812a09cf009826023fc2cf3827a0a0ce1022d231f54e9a80058e436260ef4",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
-      "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"securityMode\":\"SignAndEncrypt\",\"serverCertificateThumbprint\":\"a2f7b0c55ed52b729f42d122168ee61b25fbd58d9ff15155bd808612310bdace\",\"type\":\"opcua\",\"user\":\"operator\"}",
-      "digest": "q85_jkBD7s2V0a7TfK5-x86qvYtPxjmd1gbsRsfzkQw",
+      "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"securityMode\":\"SignAndEncrypt\",\"serverCertificateThumbprint\":\"ebd812a09cf009826023fc2cf3827a0a0ce1022d231f54e9a80058e436260ef4\",\"type\":\"opcua\",\"user\":\"operator\"}",
+      "digest": "b34OtZLXyd_vElXQ5kdLa9LNKRSzgzkRtk6bFoXFik4",
       "plaintextSha256": {
-        "password": "sha256:7846febdc2e7b1714e3a4cef584303beddbbc125410877a6874facf081aa8b01"
+        "password": "sha256:856f65203d9dfb7df87b32ee8c6e03a6dc21dd1cb71fbb6b09cf97ec73624008"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
         "agentIdentity": "7f9030a248c9649d8b2846e84e7d3ddfb82a611c7d6205272c8663e5f2baf4e6",
-        "providerKey": "22:opcua-default-explicit64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:7086893e527e98e8ac4d571186b9ad20d3fe736135d9441b6bd9803beef96e6210:read-write"
+        "providerKey": "22:opcua-default-explicit64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:d4c4a6959c436ecb59dc539fde4129824bc303d27bbfb779f322bafb8c43bec910:read-write"
       }
     },
     {
@@ -1639,20 +1639,20 @@
         "type": "opcua",
         "host": "opc.tcp://plc.internal:4840/",
         "user": "operator",
-        "password": "v2:U5BJ33FeQB9FaHJH:d3pg0p9wGrDWzcVItZD5uOXD4XcgODVOiufu2MCjRisliF5ponN3R9YfxM3rgXkOB77FGA",
+        "password": "v2:eDVcAJVjliy1Wrqc:BHfOPiTQGV4RHQiP3ENwIwn0nNT71_nVy3BAbhjoBXO-hlIs9JsqE4-cu7cM7BePE9xrug",
         "securityMode": "Sign",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"securityMode\":\"Sign\",\"type\":\"opcua\",\"user\":\"operator\"}",
       "digest": "TTWyg8tnT52PCh7HW0AWDIOCCU-UD8ERO2RExvJoa_c",
       "plaintextSha256": {
-        "password": "sha256:076b293ab1ff7d6759b2412147494df02383a0515a266c308b11ab500f593f21"
+        "password": "sha256:cc4ff1e891880f5fa73aadaa2ef2756b779ee0af9a6e51b49e9eac241239b718"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
         "agentIdentity": "71c158d3c4dbe04867cbf5e2e23d4c9f5cc52d97186a145aaa4bac7053c8391c",
-        "providerKey": "10:opcua-sign64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:3f790036f770368fbef21afd1b21f07bc664f17429e19d5316b25601eb1985e510:read-write"
+        "providerKey": "10:opcua-sign64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:fee3f86557801d561abea43cd7c7d91169b9208d6f2fbaf3e9934ef1a453fac510:read-write"
       }
     },
     {
@@ -1663,20 +1663,20 @@
         "type": "opcua",
         "host": "opc.tcp://plc.internal:4840/",
         "user": "operator",
-        "password": "v2:AWi6yAXX4M4cBmVo:GRCsRLvkfAL-4l785KoQz2QhthuLNwmj-BhU5q_Uz_8RZnxM6Ldggnm3ag7Iz7KK5xvl2g",
+        "password": "v2:3leI0NxhwjsgBAHT:KGfi0fFaSi0Ve8x8QEIPBbdtkEHK529iRjzomuK_m_ARKTeiJPy0ZKY50xsbkXFl46_mMA",
         "securityMode": "None",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"securityMode\":\"None\",\"type\":\"opcua\",\"user\":\"operator\"}",
       "digest": "aD4SAu87Y0xpG3e5ThuYUI4Y76L_XpUlBMSPp2jTHIk",
       "plaintextSha256": {
-        "password": "sha256:8d5fcc0c32a419b725c52a6f324496bc1edbcc6ed8a6e510ba316fd6b19cf3da"
+        "password": "sha256:016d8cfd1e6c6b63aeff45155ce5812e532f95e396e9effc33aba664ecd6a834"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
         "agentIdentity": "41e4b79988d6f55caa3acef66f7fb90596b533691d530beaf35d4567b467306a",
-        "providerKey": "15:opcua-unsecured64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:438f45c2b1efd0bc7850f12e182080ee7ae1915189dcb49ff243c38b5badc5ff10:read-write"
+        "providerKey": "15:opcua-unsecured64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:916324a3ac23b31f7bccf4e528873bf43c05a882a1dffd306fd804c6934cecc710:read-write"
       }
     },
     {
@@ -1687,20 +1687,20 @@
         "type": "opcua",
         "host": "opc.tcp://plc.internal:4840/",
         "user": "operator",
-        "password": "v2:rgpt-ns1Eou0YowD:E3C-AggNV_eLJn3YBxQ9YBu1OBF8j0puCT7IWCgKmA0mXkVynFqwzz6WJLDssdeyjzOsrw",
-        "serverCertificateThumbprint": "cc613ab442b6f4eae2854578f70a115cae8fa71451f377932f0cfb517d653cfb",
+        "password": "v2:RCnDcVfDWqeBjyLV:YPu1k4YaMSedBTZcWuaWKwQZNGjiNCQ4WmQ0l9sVN73tsDeRbuqhKOdh4_FuA-x1lJ5hkg",
+        "serverCertificateThumbprint": "c9f434ad9ba80067af1d346a14192843228cd4c50caa2a275bb6a87f959e959f",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
-      "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"serverCertificateThumbprint\":\"cc613ab442b6f4eae2854578f70a115cae8fa71451f377932f0cfb517d653cfb\",\"type\":\"opcua\",\"user\":\"operator\"}",
-      "digest": "xL_pi5OVXPObv-Z6vS3Y80SeBXbrxBU8axgSixZhN7A",
+      "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"serverCertificateThumbprint\":\"c9f434ad9ba80067af1d346a14192843228cd4c50caa2a275bb6a87f959e959f\",\"type\":\"opcua\",\"user\":\"operator\"}",
+      "digest": "H8f2O1jUQJaCYAjjoswPuJQZQTU9JlJuAGk56FlCdNs",
       "plaintextSha256": {
-        "password": "sha256:0f4da100a222c101f2f9d3a69eab0072b468d8b14c15e2529f0ef9df4703ca3e"
+        "password": "sha256:f4490f19ef4274d17e7f0f86de11560aca2908139ec6fcb823931ef8cc08dbb7"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
         "agentIdentity": "12617f0fe3a8144684f21213b80db789c4cf1a28281686e31b04f412c72bb17d",
-        "providerKey": "9:opcua-pin64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:44fbc95e3ba9f5fc82304c07a13ed1bcdfc6145a732a5157d594abb0be70d6ff10:read-write"
+        "providerKey": "9:opcua-pin64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:fbbb462690041b226d8e53e1ddaf94d2416717a2f1314363018be61ec474d81310:read-write"
       }
     },
     {
@@ -1711,7 +1711,7 @@
         "type": "opcua",
         "host": "opc.tcp://plc.internal:4840/",
         "user": "operator",
-        "password": "v2:BlG5Yl4r8Cc7o-xV:f4mYK8aQWH5o1b63ObjPu6LAzv-Ky7jlapiUgWwoVv1wsE9qMXPtRC_5J6y_8Ujt2Kmdsw",
+        "password": "v2:kq8GfltVUO2i04SJ:H6sVcwyi3lCz8g4QabKrlcUqnbhBKMLy7Ho1p8gdNFaHyqQ-7CArkYG_qRYeryGbHkzKEg",
         "securityMode": "",
         "serverCertificateThumbprint": "",
         "createdAt": "2026-12-01T00:00:00.000Z"
@@ -1719,13 +1719,13 @@
       "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"securityMode\":\"\",\"serverCertificateThumbprint\":\"\",\"type\":\"opcua\",\"user\":\"operator\"}",
       "digest": "h3XDl4eUGih7b3YuiRNNW2g_eS48B4vAjqZKE0dsfbk",
       "plaintextSha256": {
-        "password": "sha256:cc48e4dccb164436250b0cb4c2c17a1aaf49844d6acaa8dac927484dbdf9d89e"
+        "password": "sha256:3a43da2500a899b16ade8347a59021164e01c97cf5083432b59478835847c8fd"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
         "agentIdentity": "f8b428d93b2b2ed63aef1a63637d42894c7bc03b919581b90fe1ca4d1c15d781",
-        "providerKey": "11:opcua-empty64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:bf73d86cf23bfd8ba9e82d0b752e196ce75dcf38215ec90314b9cd08155516af10:read-write"
+        "providerKey": "11:opcua-empty64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:6997cd67f75ce3f513eeb7c2c895197dfaf96e3a8521a86f6d3ebfb8f79fa5ec10:read-write"
       }
     },
     {
@@ -1736,31 +1736,31 @@
         "type": "opcua",
         "host": "opc.tcp://plc.internal:4840/",
         "user": "operator",
-        "password": "v2:NiPPp0pDNB5nAmVb:pd2Vu1ejRkRqSkn1NEXOuygLAq8UF0Kr7sCa2xcV8WwzvTiiCAOMObfv_Ml3S45rmxZ4ow",
+        "password": "v2:3nvgMCvr8eAII0bM:5YKZRcQSEfJh1BKbBBJc5AiAokWP4qY_noJfxf1We6U1FoGRZYwgxezZL5oM16EVbQdeAA",
         "securityMode": "Sign",
-        "serverCertificateThumbprint": "2873e7ce967df5ad5d181b5c8d31a5bcaeaedd4d3a6730a58b544f5557b57e9a",
+        "serverCertificateThumbprint": "797d8f94d84358fad456b9bf631d8f1614c2c6ba5dadec129fb60de94f3e1eec",
         "sshTunnel": {
           "enabled": true,
           "host": "bastion.internal",
           "port": 22,
           "username": "tunnel",
           "authMethod": "password",
-          "password": "v2:2Y0ecdxkEFhVP5jX:0cH65GusmsMMFW-h6mAY-WHJ47YHwC7ClNee-vDp1O0DhQiXT1sft9usy5u-VYFshmipeA",
-          "hostKeyFingerprint": "SHA256:5525fec2-455a-4f1d-92b8-ec806919c204"
+          "password": "v2:6DAexbwvPN7MUvqN:A2Ps24YTB9OUSAanPujaqzSoliIN-wBXwfMtiCJM7MoGB4DMOJQtIUm6aoKYyzynvdVSvw",
+          "hostKeyFingerprint": "SHA256:48058788-4719-4fc1-a46c-5701b69183bd"
         },
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
-      "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"securityMode\":\"Sign\",\"serverCertificateThumbprint\":\"2873e7ce967df5ad5d181b5c8d31a5bcaeaedd4d3a6730a58b544f5557b57e9a\",\"sshTunnel\":{\"enabled\":true,\"host\":\"bastion.internal\",\"hostKeyFingerprint\":\"SHA256:5525fec2-455a-4f1d-92b8-ec806919c204\",\"port\":22,\"username\":\"tunnel\"},\"type\":\"opcua\",\"user\":\"operator\"}",
-      "digest": "QM6TJKEASFoEDFr47CVel7AKpT6wv_UXPDaYAo-pM9U",
+      "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"securityMode\":\"Sign\",\"serverCertificateThumbprint\":\"797d8f94d84358fad456b9bf631d8f1614c2c6ba5dadec129fb60de94f3e1eec\",\"sshTunnel\":{\"enabled\":true,\"host\":\"bastion.internal\",\"hostKeyFingerprint\":\"SHA256:48058788-4719-4fc1-a46c-5701b69183bd\",\"port\":22,\"username\":\"tunnel\"},\"type\":\"opcua\",\"user\":\"operator\"}",
+      "digest": "TARUYbXM8qb5v9Dr8VQ-1b7xUH8DkqBQX9DPrm--CdE",
       "plaintextSha256": {
-        "password": "sha256:ceba2e627829fa24725480a0a3c939b9b2c24c85f06fea075d7a61979c7c7c91",
-        "sshTunnel.password": "sha256:d7b2deb5cc9703d4a76156178cf188c2ba516103bdc66c2dc6ea07a8ef0115dd"
+        "password": "sha256:e85a35889233c1270e3f62812c01f31e1858995bca43d155807ad8f756665435",
+        "sshTunnel.password": "sha256:b52cd6e3282d156f5b854e32f6f622990103f4f312851c567d4cb6b6ba2f91e6"
       },
       "keysOutsideTheRecordType": [],
       "frames": {
         "fingerprint": "d2e94342b1de5940aa8136ed7d37487ab4f21ffbcf568952d9afe36f779c4b8a",
         "agentIdentity": "0192f1b9d0bef6c22439d7baeb9b0ade7d34521f482b524132448cc753991c9d",
-        "providerKey": "12:opcua-tunnel64:d2e94342b1de5940aa8136ed7d37487ab4f21ffbcf568952d9afe36f779c4b8a64:e39d0bd0d5ad9efdddd8e2a166213d27f4f9cafb7ac865d025f44aecf1c6f43110:read-write"
+        "providerKey": "12:opcua-tunnel64:d2e94342b1de5940aa8136ed7d37487ab4f21ffbcf568952d9afe36f779c4b8a64:8af353dd4a1aef667919aae9b186873d131f1b3bd6dab232fd65c0551b7b8f1910:read-write"
       }
     },
     {
@@ -1771,9 +1771,9 @@
         "type": "opcua",
         "host": "opc.tcp://plc.internal:4840/",
         "user": "operator",
-        "password": "v2:ptYeEkD7TfGX-PCF:XNa7ainUcWBWk22kIpKdjtc912Gua3apKDZlj2YxrpdPqH6VRd6F1r9dTel_B8dru_ZagQ",
+        "password": "v2:oNIFab1p-GNcHGcJ:iUInsv9YUwW0CI7uMYUVKsOitY-eNDTvJ3nG3TNxN4ASMXN1J9mhhNsi2trxhnnHkkrUVg",
         "securityMode": "SignAndEncrypt",
-        "serverCertificateThumbprint": "f74cfa1425474cbe8bb24138580b20ffa6da0968915db37caea0e6ba61b2ac74",
+        "serverCertificateThumbprint": "b910804e460c7293c34dfce30450c5c39a3e28daf73f4a7059e31f5064710552",
         "createdAt": "2026-12-01T00:00:00.000Z",
         "managed": false,
         "seedId": "plant",
@@ -1783,10 +1783,10 @@
         ],
         "mcp": true
       },
-      "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"securityMode\":\"SignAndEncrypt\",\"serverCertificateThumbprint\":\"f74cfa1425474cbe8bb24138580b20ffa6da0968915db37caea0e6ba61b2ac74\",\"type\":\"opcua\",\"user\":\"operator\"}",
-      "digest": "_U2xgi_GIT5Kvkf4y9WZH3HWixL-CmklelntH7gJv74",
+      "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"securityMode\":\"SignAndEncrypt\",\"serverCertificateThumbprint\":\"b910804e460c7293c34dfce30450c5c39a3e28daf73f4a7059e31f5064710552\",\"type\":\"opcua\",\"user\":\"operator\"}",
+      "digest": "88iwXyX1JOXhNpyqR305CT3jI4XBooLeFPlgNxCOs2Y",
       "plaintextSha256": {
-        "password": "sha256:e3fd0361156221dcd125be9adaf8470a22cff52f756d2dc8c6b28554f4ea85cf"
+        "password": "sha256:c93eb22bc04647623c40c15e8fbd0517583bf8ace4843ca72533d04883a6e943"
       },
       "keysOutsideTheRecordType": [
         "roles",
@@ -1795,7 +1795,7 @@
       "frames": {
         "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
         "agentIdentity": "974ef252ff6531b7140931495cc009e9ef7a317de587962567186ef9493ca669",
-        "providerKey": "10:seed:plant64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:95dbeb8337aa37b74e78e55f27213a1fb64e8d490709e17b21e0d6f5e8eb3b0210:read-write"
+        "providerKey": "10:seed:plant64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:0f9e7cfe424c48bea96241ca4fce9ac818be1a46d891c787d71ca4f32b07dabb10:read-write"
       }
     },
     {
@@ -1807,14 +1807,14 @@
         "host": "db.internal",
         "port": 5432,
         "user": "app",
-        "password": "v2:66KqkYhZzY3RZq_p:4pAV4sxNJxj_Xs1QuCQ65kxcNvG3kiGYJAtamjYcVbx7Ra9fAQLR2wakBVXzeI8gYwW9Tw",
+        "password": "v2:WapMl8F1C-MeTaOJ:7w83Ohw7rkw8F7D9AcNpCEURZglQjQOtrkDB3i7cTW4lmZvo9XTlcB_e4EFy79jBLGZqaA",
         "securityMode": "Sign",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"db.internal\",\"port\":5432,\"securityMode\":\"Sign\",\"type\":\"postgres\",\"user\":\"app\"}",
       "digest": "CaE9bJp5ufeLnuffJCmMb5NVN0DaWryTZ3E1sMvOziI",
       "plaintextSha256": {
-        "password": "sha256:38c8a01da2bf14b04c916710bb8a35c9144bff9d92fe7df7b2225aeb5ddf9f5b"
+        "password": "sha256:6eb89b005a4b05187dc6a6137df8b3dfc6fda6a5fa6fa82d7e05676e0bd1cdcb"
       },
       "keysOutsideTheRecordType": []
     },
@@ -1827,14 +1827,237 @@
         "host": "db.internal",
         "port": 5432,
         "user": "app",
-        "password": "v2:fjA1i8zg5DXga5o3:bNn9FisKn1mlrejNxwzDA4SpaUfUdYaBwQju_erN4BQtCGmwQrOLOXm29G-hbKg5BCgNlg",
-        "serverCertificateThumbprint": "92f050a61e0b96011196a0917ee44551df9fb974299bacd9e87e99cd21576249",
+        "password": "v2:MkTgJDe3I_aUuHYf:qFo8j3GiVKknr_MMXNDtQH3Ncast68-ymEpY7x8VDc-A1z2RTmKiol93QKgHof59iWbQEg",
+        "serverCertificateThumbprint": "540ed681ef5a24d6a41b48b50bd385bd7fc23c26bd1bda64bd6496faa2c764ec",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
-      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"serverCertificateThumbprint\":\"92f050a61e0b96011196a0917ee44551df9fb974299bacd9e87e99cd21576249\",\"type\":\"postgres\",\"user\":\"app\"}",
-      "digest": "My1VY37VAnHJSJYPzP03Fi1qWitZhFvXY9TbyrkmVyQ",
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"serverCertificateThumbprint\":\"540ed681ef5a24d6a41b48b50bd385bd7fc23c26bd1bda64bd6496faa2c764ec\",\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "KKqojbPuEyLZWN-bgRZcJ2Ovfua3iEl2WmP6dGfZujo",
       "plaintextSha256": {
-        "password": "sha256:49023997de8de9f0a8559668bc05def27545b410c8f5d5646ed09843b5e36b68"
+        "password": "sha256:5ef32964cbf937272272ba45185244a76e478e79235215d0d1519cb55931b4ff"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "an OPC UA connection with a password and a security policy URI",
+      "stored": {
+        "id": "opcua-policy",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "password": "v2:WySYczC1xm7ihj-8:URBq1BaruIL0mfGkVeI56VGdAxOsycd48ZwRC4jUHeOzv7l3F5Cl4bsCNl65XDN8Xx8Tmw",
+        "securityPolicyUri": "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"opc.tcp://plc.internal:4840/\",\"securityPolicyUri\":\"http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256\",\"type\":\"opcua\",\"user\":\"operator\"}",
+      "digest": "3JPwHbDAPQ7g8T5cEZCtnDusGcI8wzZsJMjIURk0stM",
+      "plaintextSha256": {
+        "password": "sha256:83af871c5354f127e8388a8ad5d3379ee691668c797b79326fced0b66939393b"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+        "agentIdentity": "022d63a289bbd5eb143e9ce9578c2d220b9720aaa8db6620c44acadd49d01a16",
+        "providerKey": "12:opcua-policy64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:d70055c1b1b6a65e5a1b5bb05909b50635f82083ca0823fdbeb3218e3fa2142c10:read-write"
+      }
+    },
+    {
+      "about": "an OPC UA connection with a client certificate path and its key path, and no policy",
+      "stored": {
+        "id": "opcua-client-pair",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "password": "v2:X_7ZmGXYazyekRoR:GiK3CsxJDC_jBIQ0w2tRfS7_fKoOkU3Nmw8xGgO3AMdJ_UrVit3Ld9620TXL5NgpVZa_Mw",
+        "clientCertificatePath": "/run/secrets/opcua/client.der",
+        "clientPrivateKeyPath": "/run/secrets/opcua/client.pem",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"clientCertificatePath\":\"/run/secrets/opcua/client.der\",\"clientPrivateKeyPath\":\"/run/secrets/opcua/client.pem\",\"host\":\"opc.tcp://plc.internal:4840/\",\"type\":\"opcua\",\"user\":\"operator\"}",
+      "digest": "Bk7UicwvXDsE4odaCmQAf29TclSER8ZuTpdcZstBJaE",
+      "plaintextSha256": {
+        "password": "sha256:389262562da1119b4921ddd34ad8afd98f35d809732fd8c55c7ca7f5d3ca6701"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+        "agentIdentity": "ed73cd1a3f0a84bc647dfd5737b2456ddff0122193f2d8ad7a2d071e74a74ac2",
+        "providerKey": "17:opcua-client-pair64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:8cc79a80a105393fd5156cf5c9ac3cc7dbf79aa736c1b4623a25809d32a65cf110:read-write"
+      }
+    },
+    {
+      "about": "an OPC UA connection with the mode Sign, a server certificate pin, a policy URI and the client certificate and key paths",
+      "stored": {
+        "id": "opcua-secured",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "password": "v2:4ZAP4qurJRfziiFN:Hrbz3iqHb7QICBPlClCiJRO_esjEBHtyIc7_r_9-DGw37jkfHohLx6D6DwKGW6cY8NKMKA",
+        "securityMode": "Sign",
+        "serverCertificateThumbprint": "86447c69a4d84f5be9f88a597a9b6bb1d1f8fa2c05b5e1bd4d79793177ec1161",
+        "securityPolicyUri": "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+        "clientCertificatePath": "/run/secrets/opcua/client.der",
+        "clientPrivateKeyPath": "/run/secrets/opcua/client.pem",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"clientCertificatePath\":\"/run/secrets/opcua/client.der\",\"clientPrivateKeyPath\":\"/run/secrets/opcua/client.pem\",\"host\":\"opc.tcp://plc.internal:4840/\",\"securityMode\":\"Sign\",\"securityPolicyUri\":\"http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256\",\"serverCertificateThumbprint\":\"86447c69a4d84f5be9f88a597a9b6bb1d1f8fa2c05b5e1bd4d79793177ec1161\",\"type\":\"opcua\",\"user\":\"operator\"}",
+      "digest": "9KIB3fUXNkEreDuUPW-EUrVu6ZC3fU9cWEBKVjFdBp8",
+      "plaintextSha256": {
+        "password": "sha256:44afdb47d1fd135e1a8d9aea82d716a85d7f4576337794d060ea1cb63d2010ac"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+        "agentIdentity": "c63365221aac4e55d51019c6f80deb65e37accd62964b050b1ac17c632f3c6c2",
+        "providerKey": "13:opcua-secured64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:68234f32d4df6d57a3005fa0de1bff5470ca3778859d582bd076ef1b3c26b22610:read-write"
+      }
+    },
+    {
+      "about": "an OPC UA connection whose policy URI and client certificate and key paths are the empty text",
+      "stored": {
+        "id": "opcua-three-empty",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "password": "v2:c8jOkJDqeSBywy-Y:pnsZanar866hWztvexxMgeJSQ5KaOL5csgbgG6HF17ay0SeuLT40SC_G6guaNOv0pqTY5g",
+        "securityPolicyUri": "",
+        "clientCertificatePath": "",
+        "clientPrivateKeyPath": "",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"clientCertificatePath\":\"\",\"clientPrivateKeyPath\":\"\",\"host\":\"opc.tcp://plc.internal:4840/\",\"securityPolicyUri\":\"\",\"type\":\"opcua\",\"user\":\"operator\"}",
+      "digest": "-l9TaxsYUfeRzt5ttW3NXj5yZKDaaxZau7bk2sJjOLc",
+      "plaintextSha256": {
+        "password": "sha256:a867fc76ebb726d716b947b84455afa9643cc6a986cafa11d82a43d68fd1e71d"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+        "agentIdentity": "315e196d488a7d18e23e7f94f124e4dc161c97277a7b7679b46925b99eea21d0",
+        "providerKey": "17:opcua-three-empty64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:e68cdd37ece61fb46f8f1c2ee181fd3c6d1332f2f91cfc9ee5d8a3a1aa533e9d10:read-write"
+      }
+    },
+    {
+      "about": "an OPC UA connection with a client certificate path and no key path",
+      "stored": {
+        "id": "opcua-certificate-alone",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "password": "v2:ZuPEc7eMV118Hvf4:EI7LJ-EklTm4PI78xk0mwg3U1LlWpdBKcCHoPJgUrJQyD8duc8AHoPYWy8TnDVfdq5pOCQ",
+        "clientCertificatePath": "/run/secrets/opcua/client.der",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"clientCertificatePath\":\"/run/secrets/opcua/client.der\",\"host\":\"opc.tcp://plc.internal:4840/\",\"type\":\"opcua\",\"user\":\"operator\"}",
+      "digest": "Q1ssEgywWQ6uUyOMB2xTJKHpSz95WK-MlMccLRMmbro",
+      "plaintextSha256": {
+        "password": "sha256:03609873e58df0078a49fb830a4acabe15c920a82965464e329a5dd3a4015659"
+      },
+      "keysOutsideTheRecordType": [],
+      "frames": {
+        "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+        "agentIdentity": "5d1bc180bdab8c8e105757c2548ad961307728376d72b7c6208323906819a5ad",
+        "providerKey": "23:opcua-certificate-alone64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:9b72dee9c4e456416c85f4d7bf6495eac18709fee3f21749d0652a3f28d16cdd10:read-write"
+      }
+    },
+    {
+      "about": "an editable seed copy of OPC UA that still carries its policy URI and client certificate and key paths, beside the managed payload's roles and mcp",
+      "stored": {
+        "id": "seed:plant-identity",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "password": "v2:wtnSEGluqYEx87qC:YtyqM41QEHhxSYEeoh8FShWUHKXHzh4Gxuu5txvo4hfcawqx0DflFSZcbQgdZ-ZAhKf3zg",
+        "securityPolicyUri": "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+        "clientCertificatePath": "/run/secrets/opcua/client.der",
+        "clientPrivateKeyPath": "/run/secrets/opcua/client.pem",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "managed": false,
+        "seedId": "plant-identity",
+        "roles": [
+          "analyst",
+          "admin"
+        ],
+        "mcp": true
+      },
+      "identity": "{\"clientCertificatePath\":\"/run/secrets/opcua/client.der\",\"clientPrivateKeyPath\":\"/run/secrets/opcua/client.pem\",\"host\":\"opc.tcp://plc.internal:4840/\",\"securityPolicyUri\":\"http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256\",\"type\":\"opcua\",\"user\":\"operator\"}",
+      "digest": "DT0VbGQPkb-wS5H5VOFeLMDCsoysnA0a-m414TD6DI8",
+      "plaintextSha256": {
+        "password": "sha256:b47dbac8d6f8bc37cfa32cac644ddc47927337bf0c3c3ae9f387a09e9b6fe685"
+      },
+      "keysOutsideTheRecordType": [
+        "roles",
+        "mcp"
+      ],
+      "frames": {
+        "fingerprint": "19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd0",
+        "agentIdentity": "b5719a01c78b249b18035fb6e7f69e148cf0d4eff741574ac209b12714577fcd",
+        "providerKey": "19:seed:plant-identity64:19823b1c4111ea5303a7fc2ba7245b7f9db6b256f50043534f98fb62b804bcd064:5dce4a52e6ac4b3a76ae62c73d8b5554335ae36a796a08bc8e4f6b23bc3da37410:read-write"
+      }
+    },
+    {
+      "about": "a record of another engine that holds a security policy URI, the eighth answer the corpus expects to change",
+      "stored": {
+        "id": "postgres-policy",
+        "name": "Policy",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:sPeWbiVe1T8DN5kP:_-Kh-kQBfEl6Qsn4n_wcmoSjMViVYFErAapGny90KrQEiBAbnONFKqi_UmM-6ZchVogKgg",
+        "securityPolicyUri": "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"db.internal\",\"port\":5432,\"securityPolicyUri\":\"http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256\",\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "qOukCXrF5PsPRSUu3filRXgI-QyqLM7HLZET13M_BFw",
+      "plaintextSha256": {
+        "password": "sha256:a1075c68f2246e825b744407f3fce11f5feef63c929aa560f8e911c318bffe8a"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "a record of another engine that holds a client certificate path, the ninth answer the corpus expects to change",
+      "stored": {
+        "id": "postgres-certificate",
+        "name": "Certificate",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:eeqnxsQQfwQKE0qr:QnwRnqqzLWd7SDrR-hb2-1n9iZZho_nGCaCKbhBOcESb_DY42lINKBcqJj7qtz1OGjoluQ",
+        "clientCertificatePath": "/run/secrets/opcua/client.der",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"clientCertificatePath\":\"/run/secrets/opcua/client.der\",\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "zcgQFjTlMAR_MhB0u_sELavtEAUHPN0ougi2fZ-aW44",
+      "plaintextSha256": {
+        "password": "sha256:0316ab831fd275239b5997aa216c507fa5ce8981076c656fcf21b7a23c3beaf2"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "a record of another engine that holds a client private key path, the tenth answer the corpus expects to change",
+      "stored": {
+        "id": "postgres-key",
+        "name": "Key",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:hM8hfAql2tgezhqd:qEPBiD1gyKd2Ai09Bt6dUI2v6rJuk9nrOeKVEV6vZoMeLdoObNzUwBH_1TXECOkw88Dkwg",
+        "clientPrivateKeyPath": "/run/secrets/opcua/client.pem",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"clientPrivateKeyPath\":\"/run/secrets/opcua/client.pem\",\"host\":\"db.internal\",\"port\":5432,\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "V1nJt08z74VwFmkgxw1QJadZJ4GI6FT3aPxWGzTmDGA",
+      "plaintextSha256": {
+        "password": "sha256:875e4c550b7a7f76bc4caa82582e614efece47ec554af0b02b6460337c27d547"
       },
       "keysOutsideTheRecordType": []
     },
@@ -1845,13 +2068,13 @@
         "name": "Nothing",
         "type": "acmenothing",
         "host": "nowhere.internal",
-        "password": "v2:6erhW_LRZkTY2kqE:1qIZR67PdmrAwHvKou8aYixa9hgKvmeK2Bb9jLqgZZwIfqjrwyNgjXCUzzuFX7xcarFfzA",
+        "password": "v2:lD_FwVvff2m8VWBY:Xg_Lk8hN8vjWwqGXP_V4m2pV4hATiMEEZ5axCFR7CIPIPJPLTI3VhcU_sBhGOSSCEWh3JA",
         "createdAt": "2026-12-01T00:00:00.000Z"
       },
       "identity": "{\"host\":\"nowhere.internal\",\"type\":\"acmenothing\"}",
       "digest": "_qJGkvZ9jkpP_7aI9whVxjkdtdqXjZOoQ_91BiCoUjw",
       "plaintextSha256": {
-        "password": "sha256:ea8110b1e05312eaf67525208ca57348c7ce2d42333f60b3c846c8e09ee451ed"
+        "password": "sha256:0117dac0b707afe70be22d3bebe9c87ba911250c3780e7d03119c71cff785f0e"
       },
       "keysOutsideTheRecordType": []
     },
@@ -1863,14 +2086,14 @@
         "type": "postgres",
         "host": "db.internal",
         "user": "app",
-        "password": "v2:IC5gahCZ7LWczoj2:Zxxbqhfem904Hn101lVghCRLL8KV7M9QSrAUWMRVnjETm3AKrvn1zhEVaTOWTyjeaWjGXw",
+        "password": "v2:FFiJtcDyXYqhLEaj:mpwFvYVM02V3n0hgoAgjwu_1uKGKXyjXE-Mg8FDinnQdwRprlQ4SDNRVAiDxStj4l0UO0g",
         "createdAt": "2026-12-01T00:00:00.000Z",
-        "strayNote": "stray-98937780-a25d-47db-ab8d-f92bf83f4e05"
+        "strayNote": "stray-5280f21a-d109-4c37-8702-6392746e2682"
       },
       "identity": "{\"host\":\"db.internal\",\"type\":\"postgres\",\"user\":\"app\"}",
       "digest": "uaxOE2FR4G4tMIu1xDjVDH_cwoa8i5R0ItpRrc5b6-M",
       "plaintextSha256": {
-        "password": "sha256:91a613cd685a4f19efd00b613fb5327411f9b179cadb811437c9831fb9e845bd"
+        "password": "sha256:1ba654d41c19b9a5a8874c06f48d931f82bbadfb3b21ddb546eb1147b2446fbf"
       },
       "keysOutsideTheRecordType": [
         "strayNote"
@@ -2129,7 +2352,7 @@
         "port": 3306,
         "hostKeyFingerprint": "SHA256:corpus-host-key-pin",
         "securityMode": "None",
-        "apiKeyId": "apiKeyId-6faa3a47-cae1-4f28-9318-d0c2fd6fe562",
+        "apiKeyId": "apiKeyId-649df765-d2b5-44f5-a8b1-c768de2bd0be",
         "roles": [
           "*"
         ]
@@ -2372,6 +2595,239 @@
         {
           "path": "connections.0.securityMode",
           "message": "Invalid option: expected one of \"None\"|\"Sign\"|\"SignAndEncrypt\""
+        }
+      ]
+    },
+    {
+      "about": "an OPC UA seed with a security policy URI alone",
+      "entry": {
+        "id": "plant-policy",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "securityPolicyUri": "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:plant-policy",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "securityPolicyUri": "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "plant-policy"
+      }
+    },
+    {
+      "about": "an OPC UA seed with a client certificate path and its key path alone",
+      "entry": {
+        "id": "plant-pair",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "clientCertificatePath": "/run/secrets/opcua/client.der",
+        "clientPrivateKeyPath": "/run/secrets/opcua/client.pem",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:plant-pair",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "clientCertificatePath": "/run/secrets/opcua/client.der",
+        "clientPrivateKeyPath": "/run/secrets/opcua/client.pem",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "plant-pair"
+      }
+    },
+    {
+      "about": "an OPC UA seed with the mode Sign, a policy URI and the client certificate and key paths",
+      "entry": {
+        "id": "plant-secured",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "securityMode": "Sign",
+        "securityPolicyUri": "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+        "clientCertificatePath": "/run/secrets/opcua/client.der",
+        "clientPrivateKeyPath": "/run/secrets/opcua/client.pem",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:plant-secured",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "securityMode": "Sign",
+        "securityPolicyUri": "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
+        "clientCertificatePath": "/run/secrets/opcua/client.der",
+        "clientPrivateKeyPath": "/run/secrets/opcua/client.pem",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "plant-secured"
+      }
+    },
+    {
+      "about": "an OPC UA seed whose policy URI and paths are whole-value environment references",
+      "entry": {
+        "id": "plant-identity-references",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "securityPolicyUri": "${CORPUS_SECURITY_POLICY}",
+        "clientCertificatePath": "${CORPUS_CLIENT_CERTIFICATE_PATH}",
+        "clientPrivateKeyPath": "${CORPUS_CLIENT_KEY_PATH}",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:plant-identity-references",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "securityPolicyUri": "${CORPUS_SECURITY_POLICY}",
+        "clientCertificatePath": "${CORPUS_CLIENT_CERTIFICATE_PATH}",
+        "clientPrivateKeyPath": "${CORPUS_CLIENT_KEY_PATH}",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "plant-identity-references"
+      }
+    },
+    {
+      "about": "an OPC UA seed whose client certificate path is a number",
+      "entry": {
+        "id": "plant-path-number",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "clientCertificatePath": 42,
+        "clientPrivateKeyPath": "/run/secrets/opcua/client.pem",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.clientCertificatePath",
+          "message": "Invalid input: expected string, received number"
+        }
+      ]
+    },
+    {
+      "about": "an OPC UA seed whose policy URI is a number",
+      "entry": {
+        "id": "plant-policy-number",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "securityPolicyUri": 7,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.securityPolicyUri",
+          "message": "Invalid input: expected string, received number"
+        }
+      ]
+    },
+    {
+      "about": "an OPC UA seed with a client certificate path and no key path",
+      "entry": {
+        "id": "plant-certificate-alone",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "clientCertificatePath": "/run/secrets/opcua/client.der",
+        "roles": [
+          "*"
+        ]
+      },
+      "listed": {
+        "id": "seed:plant-certificate-alone",
+        "name": "Plant",
+        "type": "opcua",
+        "host": "opc.tcp://plc.internal:4840/",
+        "user": "operator",
+        "clientCertificatePath": "/run/secrets/opcua/client.der",
+        "managed": true,
+        "roles": [
+          "*"
+        ],
+        "sharedWithNonAdminRoles": true,
+        "seedId": "plant-certificate-alone"
+      }
+    },
+    {
+      "about": "a PostgreSQL seed carrying a client private key path",
+      "entry": {
+        "id": "pg-key-path",
+        "name": "PG",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "clientPrivateKeyPath": "/run/secrets/opcua/client.pem",
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.clientPrivateKeyPath",
+          "message": "clientPrivateKeyPath is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove clientPrivateKeyPath from this connection."
+        }
+      ]
+    },
+    {
+      "about": "a PostgreSQL seed carrying a client certificate path that is a number",
+      "entry": {
+        "id": "pg-path-number",
+        "name": "PG",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "clientCertificatePath": 42,
+        "roles": [
+          "*"
+        ]
+      },
+      "issues": [
+        {
+          "path": "connections.0.clientCertificatePath",
+          "message": "Invalid input: expected string, received number"
         }
       ]
     }

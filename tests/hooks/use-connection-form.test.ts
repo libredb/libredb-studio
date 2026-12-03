@@ -3,7 +3,7 @@ import "../setup-dom";
 import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:test";
 import { useEffect, useRef } from "react";
 import { act } from "@testing-library/react";
-import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import { type ClientCatalog, declaredFieldNames } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { SASL_MECHANISM_GRANTS, withSaslMechanismField, withUrlForm } from "../helpers/package-catalog";
 import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
@@ -197,6 +197,13 @@ mock.module("@/lib/db-ui-config", () => ({
             },
           },
           fieldClasses: { saslMechanism: "identity" },
+        }
+      : {}),
+    // Mirrors the real config: the fields OPC UA declares with no dialog, read from its entry in the bundled catalog.
+    ...(type === "opcua"
+      ? {
+          operatorOnlyFields: bundledClientCatalog().engines.find(({ id }) => id === "opcua")?.client.connection
+            .operatorOnlyFields,
         }
       : {}),
     // Mirrors the real config: BigQuery and Firestore declare no TLS mode, so the dialog offers no SSL panel.
@@ -1278,7 +1285,53 @@ describe("useConnectionForm", () => {
       clientPrivateKeyPath: "/run/secrets/client.key",
       createdAt: new Date(served.createdAt),
     } as DatabaseConnection;
-    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] }, [])).toEqual({ id: "seed:plant" });
+    // OPC UA's drawn declared fields are the ones the key reads; the three it declares with no dialog are no part of it.
+    const declared = declaredFieldNames(bundledClientCatalog(), "opcua");
+    expect(declared).toEqual(["securityMode", "serverCertificateThumbprint"]);
+    expect(resolveAgentRunConnectionId(copy, { loaded: true, seeds: [served] }, declared)).toEqual({
+      id: "seed:plant",
+    });
+  });
+
+  test("an edit keeps the fields its engine declares with no dialog, and a change of engine does not carry them", async () => {
+    mockGlobalFetch({
+      "/api/db/test-connection": { ok: true, json: { success: true, latency: 10 } },
+    });
+    const policy = "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256";
+    const plant = {
+      id: "plant",
+      name: "Plant",
+      type: "opcua",
+      host: "opc.tcp://plc.ornek.net:4840/",
+      securityMode: "Sign",
+      securityPolicyUri: policy,
+      clientCertificatePath: "/run/secrets/client.pem",
+      clientPrivateKeyPath: "/run/secrets/client.key",
+      createdAt: new Date(0),
+    } as unknown as DatabaseConnection;
+    const savedBy = async (edit: (form: { setName(name: string): void; setType(type: string): void }) => void) => {
+      const onConnect = mock(() => {});
+      const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: plant, onConnect }));
+      act(() => edit(result.current as never));
+      await act(async () => {
+        await result.current.handleConnect();
+      });
+      return (onConnect.mock.calls as unknown[][])[0]?.[0] as Readonly<Record<string, unknown>>;
+    };
+
+    // No box draws them, so an edit of the connection saves them as they were.
+    const renamed = await savedBy((form) => form.setName("Line 1"));
+    expect([renamed.securityPolicyUri, renamed.clientCertificatePath, renamed.clientPrivateKeyPath]).toEqual([
+      policy,
+      "/run/secrets/client.pem",
+      "/run/secrets/client.key",
+    ]);
+    // They are the chosen engine's: a connection switched to another engine does not carry them.
+    const switched = await savedBy((form) => form.setType("postgres"));
+    expect(switched.type).toBe("postgres");
+    for (const field of ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"]) {
+      expect([field, Object.hasOwn(switched, field)]).toEqual([field, false]);
+    }
   });
 
   /*
