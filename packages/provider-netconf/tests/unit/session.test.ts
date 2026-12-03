@@ -108,8 +108,30 @@ test("a reply carrying another request's message-id ends the session", async () 
   const { session } = await opening;
   const reply = session.request({ operation: "get" }, untimed());
   transport.send(`<rpc-reply message-id="999"><data/></rpc-reply>${EOM}`);
-  await expectRejects(reply, /answered message-id 999 to request 1/);
+  await expectRejects(reply, /answered request 1 with another request's message-id/);
 });
+
+/**
+ * The message-id is text the device chose, so the sentence never quotes it: an id holding a bidi override or kilobytes
+ * of text would otherwise land in the editor's refusal as the device's words inside Studio's own sentence.
+ */
+for (const { name, id } of [
+  { name: "a bidi override", id: "7\u202eevil text the device chose" },
+  { name: "ten thousand characters", id: "x".repeat(10_000) },
+]) {
+  test(`a reply to another request whose message-id holds ${name} ends the session without quoting that id`, async () => {
+    const transport = new FakeTransport();
+    const opening = NetconfSession.open(transport, limits, untimed());
+    transport.send(helloWith([BASE10]));
+    const { session } = await opening;
+    const reply = session.request({ operation: "get" }, untimed()).catch((e: unknown) => e);
+    transport.send(`<rpc-reply message-id="${id}"><data/></rpc-reply>${EOM}`);
+    const ended = await reply;
+    expectTruthy(ended instanceof NetconfSessionError);
+    expectBe(ended.message.includes(id), false, "the refusal quoted the device's message-id");
+    expectMatch(ended.message, /answered request 1 with another request's message-id/);
+  });
+}
 
 test("a notification is not a reply, and it is counted rather than mistaken for one", async () => {
   const transport = new FakeTransport();
@@ -444,7 +466,7 @@ const endings: { name: string; end: (transport: FakeTransport) => void; sentence
   {
     name: "a reply to another request",
     end: (t) => t.send(frame('<rpc-reply message-id="999"><data/></rpc-reply>', "chunked")),
-    sentence: /answered message-id 999 to request 1/,
+    sentence: /answered request 1 with another request's message-id/,
   },
   {
     name: "the channel failed",
@@ -626,6 +648,6 @@ test("a late reply to a request whose wait ended is discarded by its message-id,
   // Each abandoned id is discarded once: a second reply carrying it is a reply to no request, and ends the session.
   const fifth = session.request({ operation: "get" }, untimed());
   transport.send(`<rpc-reply message-id="1"><data/></rpc-reply>${EOM}`);
-  await expectRejects(fifth, /answered message-id 1 to request 5/);
+  await expectRejects(fifth, /answered request 5 with another request's message-id/);
   expectBe(transport.closes, 1);
 });

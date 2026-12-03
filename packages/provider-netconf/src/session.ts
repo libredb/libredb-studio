@@ -203,7 +203,7 @@ function firstElementTag(message: string): string | null {
  *    either.
  * 3. The old pattern searched the WHOLE message, so a reply whose own id was single quoted while
  *    its DATA carried the text `message-id="999"` matched 999: the content. The session then ended
- *    with "the device answered message-id 999 to request 7", which accuses the device of a fault
+ *    saying the device answered request 7 with another request's message-id, which accuses the device of a fault
  *    that is this client's reading. Limiting the search to the first start tag is what makes the
  *    content unable to answer, and content is exactly what a device's data is.
  *
@@ -523,9 +523,11 @@ export class NetconfSession {
     if (id !== String(pending.messageId)) {
       pending.settle();
       this.pending = null;
+      // The id is text the device chose, so the sentence does not quote it: it reaches the editor's refusal, and a
+      // bidi override or kilobytes of text in it would read as part of Studio's own sentence.
       const end: SessionEnd = {
         reason: "protocol",
-        detail: `the device answered message-id ${id} to request ${pending.messageId}`,
+        detail: `the device answered request ${pending.messageId} with another request's message-id`,
       };
       this.end(end);
       pending.reject(new NetconfSessionError(end));

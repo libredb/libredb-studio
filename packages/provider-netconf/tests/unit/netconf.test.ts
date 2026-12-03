@@ -488,7 +488,7 @@ test("end-of-message framing refuses a payload that holds the separator, and chu
  * The first two cases are legal XML the old pattern did not match at all, and a reply it cannot
  * read ends the session with "the device sent no message-id". The third is the one that matters: a
  * reply whose own id is single quoted while its DATA carries the text `message-id="999"` matched
- * the content, and the session then ended with "the device answered message-id 999 to request 7",
+ * the content, and the session then ended saying the device answered request 7 with another request's message-id,
  * accusing the device of this client's reading.
  */
 test("the message-id is read from the first start tag, in either quote style, never from the data", () => {
