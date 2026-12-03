@@ -44,6 +44,7 @@ import { OPCUA_NO_EGRESS_SERVICE } from "../../src/egress";
 import { OpcuaConfigError, OpcuaUnansweredError } from "../../src/errors";
 import { readHistory } from "../../src/history";
 import { OPCUA_LIBRARY_BRIDGE, openLibrarySession } from "../../src/library";
+import { browseLevel, childBearingNodes, levelPage, levelSlice, resolvePath } from "../../src/key-scan";
 import { statedLimit } from "../../src/limits";
 import { openReadOnlySession } from "../../src/session";
 import { OpcuaSessionPool } from "../../src/session-pool";
@@ -329,6 +330,70 @@ describe("a session over the real library", () => {
       // window and a node that keeps no history look the same in the rows and nowhere else.
       expect(result.end).toBe("refused");
       expect(result.statusCode).toMatch(/^Bad/);
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("a level page is one Browse, by path, with its rows named as the panel names them", async () => {
+    const client = await session();
+    try {
+      const plant = await resolvePath(client, ["Plant"]);
+      const references = await browseLevel(client, plant);
+      /*
+       * THE PAGE IS CHOSEN FIRST AND MEASURED SECOND, which is the order the provider uses: the
+       * folder flag costs one Browse per row, so only the rows this page holds are asked about.
+       * `Temperature` holds nothing, so it is a leaf and says so.
+       */
+      const slice = levelSlice("Plant/", references, {
+        cursor: "0",
+        count: 200,
+      });
+      const folders = await childBearingNodes(client, slice.rows, await client.limits());
+      const page = levelPage(slice, folders);
+      expect(page.keys).toContain("Plant/Temperature");
+      expect(page.types["Plant/Temperature"]).toBe("variable");
+      expect(page.prefixes).toEqual([]);
+      expect(folders.has(references.find((row) => row.browseName === "Temperature")?.nodeId ?? "")).toBe(false);
+      expect(page.total).toBe(0);
+      // The level ends in this page, in the one spelling the panel reads as the end.
+      expect(page.cursor).toBe("0");
+
+      // One level up, the same two steps, where the measurement answers the other way: `Plant`
+      // really does hold children, so it is drawn as a folder the reader can open. Without the
+      // measurement no row is a folder at all, which is the choice this round of Browses buys.
+      const roots = await browseLevel(client, OPCUA_OBJECTS_FOLDER);
+      const rootSlice = levelSlice("", roots, { cursor: "0", count: 200 });
+      const rootFolders = await childBearingNodes(client, rootSlice.rows, await client.limits());
+      expect(levelPage(rootSlice, rootFolders).prefixes).toContain("Plant/");
+      expect(levelPage(rootSlice).keys).toContain("Plant");
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("a path that names nothing is refused by the walk down, not answered empty", async () => {
+    const client = await session();
+    try {
+      await expect(resolvePath(client, ["NoSuchFolder"])).rejects.toThrow(/No node named NoSuchFolder/);
+    } finally {
+      await client.close();
+    }
+  });
+
+  /*
+   * A SEGMENT THAT DIFFERS ONLY IN CASE IS THE READER'S OWN SPELLING, and the refusal says so rather
+   * than guessing that the server changed: measured in a browser, `telemetry` typed into the prefix
+   * box where the server named `Telemetry` answered a paragraph about the address space having
+   * changed since the folder was opened. Against a real server here, because a browse name is
+   * compared as the SERVER answered it.
+   */
+  test("a segment that differs only in case names the node the server really holds", async () => {
+    const client = await session();
+    try {
+      await expect(resolvePath(client, ["plant"])).rejects.toThrow(
+        /No node named plant under Objects\. This level holds Plant, which differs from it only in case or spacing/,
+      );
     } finally {
       await client.close();
     }
