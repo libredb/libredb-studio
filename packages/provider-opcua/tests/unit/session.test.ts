@@ -426,13 +426,14 @@ describe("the dial itself", () => {
 
   test("a username against a server that offers no UserName token is refused in our own words", async () => {
     const anonymousOnly = bridge([endpoint("None", PLC_THUMB)], fresh());
+    const password = crypto.randomUUID();
     const open = openReadOnlySession(
       anonymousOnly,
       options({
         mode: "None",
         identity: "username",
         user: "plant-reader",
-        password: "s3cret",
+        password,
         host: "127.0.0.1",
       }),
     );
@@ -442,7 +443,7 @@ describe("the dial itself", () => {
     try {
       await open;
     } catch (error) {
-      expect(String((error as Error).message)).not.toContain("s3cret");
+      expect(String((error as Error).message)).not.toContain(password);
       expect(String((error as Error).message)).not.toContain("plant-reader");
     }
   });
@@ -696,7 +697,7 @@ describe("a password that would cross the network unprotected", () => {
           mode: "None",
           identity: "username",
           user: "reader",
-          password: "secret",
+          password: crypto.randomUUID(),
           host: "plc.example.net",
         }),
       ),
@@ -718,7 +719,7 @@ describe("a password that would cross the network unprotected", () => {
         mode: "None",
         identity: "username",
         user: "reader",
-        password: "secret",
+        password: crypto.randomUUID(),
         host: "plc.example.net",
       }),
     );
@@ -732,7 +733,7 @@ describe("a password that would cross the network unprotected", () => {
       options({
         identity: "username",
         user: "reader",
-        password: "secret",
+        password: crypto.randomUUID(),
         host: "plc.example.net",
       }),
     );
@@ -748,7 +749,7 @@ describe("a password that would cross the network unprotected", () => {
           mode: "None",
           identity: "username",
           user: "reader",
-          password: "secret",
+          password: crypto.randomUUID(),
           ...over,
         }),
       );

@@ -446,7 +446,7 @@ describe("the factory's own arm, against the running server", () => {
    */
   test("a refused identity closes the channel it opened", async () => {
     await expect(
-      openLibrarySession(options({ identity: "username", user: "nobody", password: "wrong" })),
+      openLibrarySession(options({ identity: "username", user: "nobody", password: randomUUID() })),
     ).rejects.toThrow();
   });
 });

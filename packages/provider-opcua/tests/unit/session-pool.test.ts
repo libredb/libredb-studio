@@ -11,7 +11,18 @@ import { isStaleSession, OpcuaConfigError, OpcuaUnansweredError } from "../../sr
 import type { OpcuaReadOnlyClient } from "../../src/client";
 import { OpcuaSessionPool } from "../../src/session-pool";
 
-function fakeClient(record: { opened: number; closed: number }, failClose = false): OpcuaReadOnlyClient {
+/** A promise the test settles itself, so a step waits on a signal and never on a timer. */
+function signal(): { reached: Promise<void>; fire: () => void } {
+  let fire: () => void = () => {};
+  const reached = new Promise<void>((resolve) => (fire = resolve));
+  return { reached, fire };
+}
+
+function fakeClient(
+  record: { opened: number; closed: number },
+  failClose = false,
+  onClose: () => void = () => {},
+): OpcuaReadOnlyClient {
   record.opened += 1;
   return {
     endpoints: async () => [],
@@ -29,6 +40,7 @@ function fakeClient(record: { opened: number; closed: number }, failClose = fals
     releaseHistoryContinuationPoint: async () => {},
     close: async () => {
       record.closed += 1;
+      onClose();
       if (failClose)
         throw Object.assign(new Error("close refused"), {
           request: { userName: "okuyucu" },
@@ -49,11 +61,15 @@ describe("one session, reused", () => {
   /** Two reads arriving together is the case that fills a server's table fastest. */
   test("reads arriving together share one session rather than racing to open two", async () => {
     const record = { opened: 0, closed: 0 };
+    const opened = signal();
     const pool = new OpcuaSessionPool(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await opened.reached;
       return fakeClient(record);
     });
-    await Promise.all(Array.from({ length: 20 }, () => pool.acquire()));
+    // All twenty ask while the first open is still held, and only then is it let through.
+    const acquires = Array.from({ length: 20 }, () => pool.acquire());
+    opened.fire();
+    await Promise.all(acquires);
     expect(record.opened).toBe(1);
   });
 
@@ -105,14 +121,23 @@ describe("nothing is left behind", () => {
    */
   test("a session that arrives after the close is closed, not kept", async () => {
     const record = { opened: 0, closed: 0 };
+    const opened = signal();
+    const closed = signal();
     const pool = new OpcuaSessionPool(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      return fakeClient(record);
+      await opened.reached;
+      return fakeClient(record, false, closed.fire);
     });
     const opening = pool.acquire();
     await pool.close();
-    await expect(opening).rejects.toThrow(/closed while its session was opening/);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The session arrives only now, after the close, and the refusal is settled with a plain await.
+    opened.fire();
+    const refusal = await opening.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(refusal).toBeInstanceOf(OpcuaConfigError);
+    expect((refusal as Error).message).toMatch(/closed while its session was opening/);
+    await closed.reached;
     expect(record.closed).toBe(1);
     expect(pool.isOpen()).toBe(false);
   });
@@ -278,13 +303,17 @@ describe("a session the server no longer has", () => {
    */
   test("the pool reads as open while a stale session is being replaced", async () => {
     const record = { opened: 0, closed: 0 };
-    let release: (value: unknown) => void = () => {};
+    const replacementAsked = signal();
+    const release = signal();
     let asked = 0;
     const pool = new OpcuaSessionPool(async () => {
       asked += 1;
       // The replacement blocks until this test lets it through, which is the window. `fakeClient`
       // counts the opens itself, so the gate counts the ASKS - two different numbers on purpose.
-      if (asked === 2) await new Promise((resolve) => (release = resolve));
+      if (asked === 2) {
+        replacementAsked.fire();
+        await release.reached;
+      }
       return fakeClient(record);
     });
     const first = await pool.acquire();
@@ -294,7 +323,7 @@ describe("a session the server no longer has", () => {
       if (client === first) throw new Error("BadSessionIdInvalid");
       return "row";
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await replacementAsked.reached;
     // Mid-swap: the stale session is CLOSED and the replacement has been asked for and not yet
     // handed over, so the pool holds no session at all - and still reads as open, because the
     // connection IS open: it is between two sessions, not between two states.
@@ -303,7 +332,7 @@ describe("a session the server no longer has", () => {
     expect(record.closed).toBe(1);
     expect(pool.isOpen()).toBe(true);
 
-    release(undefined);
+    release.fire();
     expect(await read).toBe("row");
     expect(pool.isOpen()).toBe(true);
     expect(record.opened).toBe(2);

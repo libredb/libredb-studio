@@ -120,14 +120,15 @@ describe("no sentence leaks a credential (O-S8)", () => {
    * ActivateSessionRequest including `userName`. `messageOf` is what crosses out of the provider.
    */
   test("only the message crosses out, so a carried request cannot be logged with it", () => {
+    const password = crypto.randomUUID();
     const leaky = Object.assign(new Error(" serviceResult = BadUserAccessDenied (0x801f0000)"), {
-      request: { userName: "okuyucu", password: "Okuyucu.154515" },
+      request: { userName: "okuyucu", password },
       response: { serviceResult: "BadUserAccessDenied" },
     });
     const message = messageOf(leaky);
     expect(message).toBe("serviceResult = BadUserAccessDenied (0x801f0000)");
     expect(message).not.toContain("okuyucu");
-    expect(message).not.toContain("Okuyucu.154515");
+    expect(message).not.toContain(password);
     // And the proof that the object itself would have leaked, so the rule is not theoretical.
     expect(JSON.stringify(leaky)).toContain("okuyucu");
   });
