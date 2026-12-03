@@ -60,6 +60,13 @@ const PKI_ROOT = "/app/data/opcua-pki";
 /** Studio's default query timeout, which bounded every legacy call where the connection set none. */
 const DEFAULT_QUERY_TIMEOUT_MS = 60_000;
 
+/**
+ * How much later than the legacy statement timeout an agent read's deadline is set. The record floors the time a call
+ * has left to whole seconds and reads its clock after the helper wrote the deadline, so a legacy timeout of N seconds is
+ * a deadline N and a half seconds away: it floors to N seconds while the record reads its clock within half a second.
+ */
+const RECORD_CLOCK_MARGIN_MS = 500;
+
 /** A signal no timer aborts: a call's own stop, never its deadline. */
 const NEVER = new AbortController().signal;
 
@@ -212,7 +219,21 @@ export interface ServedProvider {
   readObjectSource(path: readonly string[], kind: string): Promise<ObjectSourceDocument>;
   getHealth(): Promise<HealthInfo>;
   getOverview(): Promise<DatabaseOverview>;
+  /**
+   * The editor's reads of this connection under a call of `deadlineMs` from now and the caller's `signal`, where a test
+   * gives a read less time than Studio's default or stops it as its caller.
+   */
+  within(call: EditorCall): EditorReads;
 }
+
+/** The time and the stop an editor's call is handed. */
+export interface EditorCall {
+  readonly deadlineMs?: number;
+  readonly signal?: AbortSignal;
+}
+
+/** The editor's reads a test runs under a call of its own. */
+export type EditorReads = Pick<ServedProvider, "query" | "readObjectSource" | "getOverview">;
 
 /**
  * One connection of `opening` to the record over `seams`, the package's own implementation built over them, or to
@@ -230,6 +251,20 @@ export function servedProvider(
     if (handle === undefined) throw new Error("Provider is not connected");
     return handle;
   };
+  /** The editor's reads, each handed the context `call` makes. */
+  const editorReads = (call: () => CallContext): EditorReads => ({
+    query: async (text) =>
+      legacyResult(
+        await own(record.console.execute(session(), { statement: text, page: { unlimited: true } }, call())),
+      ),
+    readObjectSource: (path, kind) => own(record.objects?.source?.(session(), { path, kind }, call())),
+    getOverview: async () =>
+      (
+        (await own(record.monitoring?.panel?.(session(), { panel: "overview" }, call()))) as {
+          overview: DatabaseOverview;
+        }
+      ).overview,
+  });
   return {
     record,
     async connect() {
@@ -240,8 +275,7 @@ export function servedProvider(
       handle = undefined;
       if (open !== undefined) await record.close(open, ctx());
     },
-    query: async (text) =>
-      legacyResult(await own(record.console.execute(session(), { statement: text, page: { unlimited: true } }, ctx()))),
+    query: (text) => editorReads(ctx).query(text),
     async queryReadOnly(statement, budget, mode, signal) {
       const answer = await own(
         record.console.execute(
@@ -254,18 +288,15 @@ export function servedProvider(
               ...(mode === undefined ? {} : { mode }),
             },
           },
-          callContext(budget.statementTimeoutMs, egress, signal),
+          callContext(budget.statementTimeoutMs + RECORD_CLOCK_MARGIN_MS, egress, signal),
         ),
       );
       return legacyResult(answer);
     },
-    readObjectSource: (path, kind) => own(record.objects?.source?.(session(), { path, kind }, ctx())),
+    readObjectSource: (path, kind) => editorReads(ctx).readObjectSource(path, kind),
     getHealth: () => own(record.health(session(), ctx())),
-    getOverview: async () =>
-      (
-        (await own(record.monitoring?.panel?.(session(), { panel: "overview" }, ctx()))) as {
-          overview: DatabaseOverview;
-        }
-      ).overview,
+    getOverview: () => editorReads(ctx).getOverview(),
+    within: (call) =>
+      editorReads(() => callContext(call.deadlineMs ?? DEFAULT_QUERY_TIMEOUT_MS, egress, call.signal ?? NEVER)),
   };
 }

@@ -25,6 +25,7 @@ export type OpcuaErrorKind = Extract<
   | "byte-budget-refusal"
   | "time-budget-refusal"
   | "execution-profile"
+  | "timeout"
   | "cancelled"
 >;
 
@@ -97,7 +98,15 @@ export class OpcuaTimeBudgetRefusal extends OpcuaQueryError {
   }
 }
 
-/** An agent read its caller stopped before it finished: the contract's `cancelled` kind. */
+/** An editor's read that did not finish within the call's time: the contract's `timeout` kind. */
+export class OpcuaTimeout extends OpcuaQueryError {
+  constructor(message: string) {
+    super(message, "timeout");
+    this.name = "OpcuaTimeout";
+  }
+}
+
+/** A read its caller stopped before it finished: the contract's `cancelled` kind. */
 export class OpcuaCancelled extends OpcuaQueryError {
   constructor(message: string) {
     super(message, "cancelled");

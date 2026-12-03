@@ -37,9 +37,11 @@
  * open to be sent statements under a read-only policy with no roots is refused before anything is dialled, as Studio's
  * core refuses it first.
  *
- * TIME. The agent's read takes the call's time in whole seconds (`time.ts`): a call with under half a second left sends
- * nothing, a read past its time is refused at its time budget, and a caller's stop before the deadline answers
- * cancelled. The editor's reads take the library's own request timeout, as the legacy provider's did.
+ * TIME. Every read takes the call's time in whole seconds, floored (`time.ts`): a call with under a second left sends
+ * nothing, and a read is answered at once when its time ends or its caller stops it, the agent's read at its time
+ * budget and an editor's read at the call's timeout, a caller's stop before the deadline as cancelled. A read so
+ * stopped sends no further request: a request already sent is the library's to finish within its own request timeout,
+ * and what it answers is dropped.
  *
  * Every refusal leaves the record as the SDK's error of its kind (`toThrown`); a refusal of the call's egress service is
  * Studio's own answer and passes on as the very object.
@@ -85,6 +87,7 @@ import {
   OpcuaQueryError,
   OpcuaRefusedBeforeSend,
   OpcuaTimeBudgetRefusal,
+  OpcuaTimeout,
   toThrown,
 } from "./errors";
 import { historyEndSentence, readHistory } from "./history";
@@ -139,8 +142,12 @@ interface Built {
 export const OPCUA_PROVIDER_SENTENCES = {
   noEstimate: "OPC UA composes no estimating plan for the agent",
   noTime:
-    "The read was not sent: Studio gives an OPC UA agent read a time budget in whole seconds, and the call had less than half a second left. Allow it more time.",
+    "The read was not sent: Studio gives an OPC UA agent read a time budget in whole seconds, and the call had less than a second left. Allow it more time.",
   cancelled: "The read was cancelled before it finished, so it was not answered.",
+  editorNoTime:
+    "The read was not sent: Studio gives an OPC UA read the call's time in whole seconds, and the call had less than a second left. Allow it more time.",
+  editorTimeout: (ms: number): string =>
+    `The read did not finish within ${ms / 1_000} s, the time the call had, so it was not answered. Read fewer nodes or a narrower window, or allow it more time.`,
   emptyConsole:
     'There is nothing to run. A read request names what to read: { "read": ["ns=3;s=SlowUInt1"] } for ' +
     'current values, or { "history": "ns=3;s=HistorianInt32", "limit": 500 } for raw history.',
@@ -224,15 +231,19 @@ function editorPool(session: OpcuaSession, withheld: string): OpcuaSessionPool {
  * makes the sentence `errors.ts` writes for BadSessionIdInvalid true: a session the server has forgotten is dropped and
  * the read runs once more on a fresh one.
  */
-async function editorExecute(built: Built, session: OpcuaSession, text: string): Promise<ExecuteAnswer> {
+async function editorExecute(
+  built: Built,
+  session: OpcuaSession,
+  text: string,
+  ctx: CallContext,
+): Promise<ExecuteAnswer> {
   if (session.agentProfile) throw new OpcuaRefusedBeforeSend(OPCUA_AGENT_WITHHELD.query);
-  const pool = editorPool(session, OPCUA_AGENT_WITHHELD.query);
   const trimmed = text.trim();
   if (trimmed === "") throw new OpcuaQueryError(OPCUA_PROVIDER_SENTENCES.emptyConsole);
   const request = readRequest(trimmed);
   const started = built.now();
   if (request.kind === "read") {
-    const result = await pool.withSession(async (client) => {
+    const result = await editorRead(built, session, ctx, OPCUA_AGENT_WITHHELD.query, async (client) => {
       const limits = await client.limits();
       const values = [];
       // Chunked by our own bound first: two of the four servers measured publish a limit they do not enforce, and one
@@ -245,7 +256,9 @@ async function editorExecute(built: Built, session: OpcuaSession, text: string):
     });
     return answerOf(result, [], built.now() - started);
   }
-  const history = await pool.withSession((client) => readHistory(client, request));
+  const history = await editorRead(built, session, ctx, OPCUA_AGENT_WITHHELD.query, (client) =>
+    readHistory(client, request),
+  );
   /*
    * The read's own account of itself travels with it, EMPTY OR NOT: a page of nothing is where the sentence matters
    * most. Measured, a node that keeps no history and a node that does not exist both answer zero values, and the
@@ -263,6 +276,106 @@ async function editorExecute(built: Built, session: OpcuaSession, text: string):
   return answerOf(result, warnings, built.now() - started);
 }
 
+/** What a read answers when it is stopped: at its deadline, or at its caller's stop before the deadline. */
+interface StopAnswers {
+  readonly timedOut: () => Error;
+  readonly cancelled: () => Error;
+}
+
+/**
+ * `work` raced against `ms` of the call's time and the caller's stop, `ctx.signal`. At the stop the read is answered at
+ * once, with `answers.timedOut` where it was the deadline (`stoppedAtDeadline`) and `answers.cancelled` otherwise;
+ * `work` is handed the stop's signal, so it sends nothing after it, and whatever it still answers is dropped.
+ */
+async function raceStop<T>(
+  work: (stop: AbortSignal) => Promise<T>,
+  ms: number,
+  ctx: CallContext,
+  now: () => number,
+  answers: StopAnswers,
+): Promise<T> {
+  const timer = AbortSignal.timeout(ms);
+  const stop = AbortSignal.any([timer, ctx.signal]);
+  let onStop: () => void = () => {};
+  const stopped = new Promise<never>((_, reject) => {
+    onStop = () => reject(stoppedAtDeadline(timer, ctx, now) ? answers.timedOut() : answers.cancelled());
+  });
+  if (stop.aborted) onStop();
+  else stop.addEventListener("abort", onStop, { once: true });
+  try {
+    return await Promise.race([work(stop), stopped]);
+  } finally {
+    stop.removeEventListener("abort", onStop);
+  }
+}
+
+/**
+ * `client` as a stopped read reaches it: every request is refused once `stop` has aborted, so nothing more is sent, and
+ * a continuation point a refused BrowseNext or continued HistoryRead was handed is given back first, so the server's
+ * slot is not held for the session's life. The releases themselves always pass: they hand a slot back.
+ */
+function stoppingClient(client: OpcuaReadOnlyClient, stop: AbortSignal): OpcuaReadOnlyClient {
+  const due = (): void => {
+    if (stop.aborted) throw new OpcuaCancelled(OPCUA_AGENT_FAILURE_SENTENCES.stopped);
+  };
+  return Object.freeze({
+    endpoints: async () => {
+      due();
+      return client.endpoints();
+    },
+    limits: async () => {
+      due();
+      return client.limits();
+    },
+    browse: async (nodeIds: readonly string[]) => {
+      due();
+      return client.browse(nodeIds);
+    },
+    browseNext: async (points: readonly Uint8Array[]) => {
+      if (stop.aborted) await client.releaseBrowseContinuationPoints(points);
+      due();
+      return client.browseNext(points);
+    },
+    releaseBrowseContinuationPoints: (points: readonly Uint8Array[]) => client.releaseBrowseContinuationPoints(points),
+    read: async (nodeIds: readonly string[], list?: Parameters<OpcuaReadOnlyClient["read"]>[1]) => {
+      due();
+      return list === undefined ? client.read(nodeIds) : client.read(nodeIds, list);
+    },
+    historyRead: async (options: Parameters<OpcuaReadOnlyClient["historyRead"]>[0]) => {
+      due();
+      return client.historyRead(options);
+    },
+    historyReadNext: async (options: Parameters<OpcuaReadOnlyClient["historyReadNext"]>[0]) => {
+      if (stop.aborted) await client.releaseHistoryContinuationPoint(options);
+      due();
+      return client.historyReadNext(options);
+    },
+    releaseHistoryContinuationPoint: (options: Parameters<OpcuaReadOnlyClient["releaseHistoryContinuationPoint"]>[0]) =>
+      client.releaseHistoryContinuationPoint(options),
+    close: () => client.close(),
+  });
+}
+
+/**
+ * One editor's read over the connection's one session, within the call's time in whole seconds and stopped by its
+ * caller (`raceStop`); an agent-mode session holds none and is refused with `withheld` before anything is sent.
+ */
+async function editorRead<T>(
+  built: Built,
+  session: OpcuaSession,
+  ctx: CallContext,
+  withheld: string,
+  read: (client: OpcuaReadOnlyClient) => Promise<T>,
+): Promise<T> {
+  const pool = editorPool(session, withheld);
+  const ms = callTimeMs(ctx.deadline, built.now);
+  if (ms === 0) throw new OpcuaRefusedBeforeSend(OPCUA_PROVIDER_SENTENCES.editorNoTime);
+  return raceStop((stop) => pool.withSession((client) => read(stoppingClient(client, stop))), ms, ctx, built.now, {
+    timedOut: () => new OpcuaTimeout(OPCUA_PROVIDER_SENTENCES.editorTimeout(ms)),
+    cancelled: () => new OpcuaCancelled(OPCUA_PROVIDER_SENTENCES.cancelled),
+  });
+}
+
 /**
  * One agent read over a session opened for it alone, raced against its time budget and the caller's stop. The session
  * is closed on every path out, the deadline's included: a read still running when the budget ends meets the deadline
@@ -278,38 +391,31 @@ async function agentRead(
 ): Promise<OpcuaAgentAnswer> {
   const ms = budget.statementTimeoutMs;
   let opened = false;
-  const work = (async () => {
+  const work = async (stop: AbortSignal) => {
     const client = await built.openSession(session.options);
     opened = true;
     try {
-      const bounded = boundedAgentClient(client, { deadlineAt: started + ms, timeoutMs: ms, now: built.now });
+      const bounded = boundedAgentClient(client, {
+        deadlineAt: started + ms,
+        timeoutMs: ms,
+        now: built.now,
+        signal: stop,
+      });
       return await runOpcuaAgentRead(bounded, plan, budget, session.roots);
     } finally {
       // The answer, or the failure, is the read's; a close the server refuses changes neither.
       await client.close().catch(() => undefined);
     }
-  })();
-  const timer = AbortSignal.timeout(ms);
-  const stop = AbortSignal.any([timer, ctx.signal]);
-  let onStop: () => void = () => {};
-  const stopped = new Promise<never>((_, reject) => {
-    onStop = () =>
-      reject(
-        stoppedAtDeadline(timer, ctx, built.now)
-          ? new OpcuaTimeBudgetRefusal(OPCUA_AGENT_FAILURE_SENTENCES.time(ms))
-          : new OpcuaCancelled(OPCUA_PROVIDER_SENTENCES.cancelled),
-      );
-  });
-  if (stop.aborted) onStop();
-  else stop.addEventListener("abort", onStop, { once: true });
+  };
   try {
-    return await Promise.race([work, stopped]);
+    return await raceStop(work, ms, ctx, built.now, {
+      timedOut: () => new OpcuaTimeBudgetRefusal(OPCUA_AGENT_FAILURE_SENTENCES.time(ms)),
+      cancelled: () => new OpcuaCancelled(OPCUA_PROVIDER_SENTENCES.cancelled),
+    });
   } catch (error) {
     // Studio's own answers pass on as they are: the egress service's refusal, and a caller's stop.
     if (isEgressRefusal(error) || error instanceof OpcuaCancelled) throw error;
     throw agentFailure(error, opened);
-  } finally {
-    stop.removeEventListener("abort", onStop);
   }
 }
 
@@ -356,7 +462,7 @@ async function execute(
     if (request.readOnly !== undefined) {
       return await readOnlyExecute(built, session, request.statement, request.readOnly, ctx);
     }
-    return await editorExecute(built, session, request.statement);
+    return await editorExecute(built, session, request.statement, ctx);
   } catch (error) {
     throw toThrown(error);
   }
@@ -366,9 +472,15 @@ async function execute(
  * One node's value and attributes, which is what clicking a key opens. Studio's host refuses an empty path and a kind
  * the object model does not state before the record is called.
  */
-async function source(session: OpcuaSession, request: SourceRequest): Promise<ObjectSourceDocument> {
+async function source(
+  built: Built,
+  session: OpcuaSession,
+  request: SourceRequest,
+  ctx: CallContext,
+): Promise<ObjectSourceDocument> {
   try {
-    const pool = editorPool(session, OPCUA_AGENT_WITHHELD.keys);
+    // An agent-mode session is refused with its reason before the path is read.
+    editorPool(session, OPCUA_AGENT_WITHHELD.keys);
     const { path, kind } = request;
     const segments = path.flatMap((part) => pathSegments(part));
     /*
@@ -382,7 +494,7 @@ async function source(session: OpcuaSession, request: SourceRequest): Promise<Ob
           "folder, as the Keys panel writes it.",
       );
     }
-    const { nodeId, value } = await pool.withSession(async (client) => {
+    const { nodeId, value } = await editorRead(built, session, ctx, OPCUA_AGENT_WITHHELD.keys, async (client) => {
       const found = await resolvePath(client, segments);
       // One Read brings the value and every attribute the document shows, in one round trip.
       const [read] = await client.read([found]);
@@ -452,14 +564,19 @@ function formatDuration(ms: number): string {
  * refuses `ServerStatus` answers the card it drew before rather than failing the dashboard: the card is a readout, and
  * an engine that will not say is not an engine that is broken.
  */
-async function panel(session: OpcuaSession, request: MonitoringPanelRequest): Promise<MonitoringPanelAnswer> {
+async function panel(
+  built: Built,
+  session: OpcuaSession,
+  request: MonitoringPanelRequest,
+  ctx: CallContext,
+): Promise<MonitoringPanelAnswer> {
   if (request.panel !== "overview") {
     // The host sends only a panel the manifest offers, so another one is a defect of the caller.
     throw new Error(`The OPC UA package offers no ${request.panel} panel.`);
   }
-  let pool: OpcuaSessionPool;
   try {
-    pool = editorPool(session, OPCUA_AGENT_WITHHELD.overview);
+    // An agent-mode session is refused with its reason here, since the card's own read answers every failure below.
+    editorPool(session, OPCUA_AGENT_WITHHELD.overview);
   } catch (error) {
     throw toThrown(error);
   }
@@ -472,12 +589,16 @@ async function panel(session: OpcuaSession, request: MonitoringPanelRequest): Pr
     indexCount: 0,
   };
   try {
-    const status = await pool.withSession(async (client) => {
+    const status = await editorRead(built, session, ctx, OPCUA_AGENT_WITHHELD.overview, async (client) => {
       const [answer] = await client.read([OPCUA_SERVER_STATUS]);
       return answer?.statusCode === "Good" ? serverStatusCard(answer.value, formatDuration) : undefined;
     });
     return { overview: { ...unknown, ...status } };
-  } catch {
+  } catch (error) {
+    // The call's own answers pass on: no time to send, its timeout and its caller's stop are not the server's.
+    if (error instanceof OpcuaRefusedBeforeSend || error instanceof OpcuaTimeout || error instanceof OpcuaCancelled) {
+      throw toThrown(error);
+    }
     // The dashboard reads this beside its other panels; a server that will not answer one node is not a reason to
     // take the others away.
     return { overview: unknown };
@@ -509,7 +630,7 @@ export function opcuaProviderImpl(seams: OpcuaSeams = {}): ProviderImpl<OpcuaSes
     },
     health: (session) => health(session),
     console: { execute: (session, request, ctx) => execute(built, session, request, ctx) },
-    objects: { source: (session, request) => source(session, request) },
-    monitoring: { panel: (session, request) => panel(session, request) },
+    objects: { source: (session, request, ctx) => source(built, session, request, ctx) },
+    monitoring: { panel: (session, request, ctx) => panel(built, session, request, ctx) },
   };
 }

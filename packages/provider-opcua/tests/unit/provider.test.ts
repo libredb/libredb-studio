@@ -12,8 +12,8 @@
 import { describe, expect, test } from "bun:test";
 import type { OpcuaDataValue, OpcuaNodeId, OpcuaReadOnlyClient, OpcuaReference } from "../../src/client";
 import { OpcuaConfigError, OpcuaQueryError } from "../../src/errors";
-import type { OpcuaWire } from "../../src/provider";
-import { type Opening, servedProvider } from "../helpers/served";
+import { OPCUA_PROVIDER_SENTENCES, type OpcuaWire } from "../../src/provider";
+import { kindOf, type Opening, servedProvider } from "../helpers/served";
 
 function child(name: string, mayHaveChildren = false): OpcuaReference {
   return {
@@ -297,6 +297,99 @@ describe("a server that publishes a limit below Studio's own bound", () => {
      */
     expect(batches).toEqual([3, 3, 3]);
     await provider.disconnect();
+  });
+});
+
+/**
+ * THE EDITOR'S READS TAKE THE CALL'S TIME. Studio hands every call one deadline and a signal that also aborts when the
+ * caller goes; an editor's read is given the call's time in whole seconds, floored (`time.ts`), sends nothing with
+ * under a second left, answers the call's timeout at its deadline and cancelled at its caller's stop, and a read so
+ * stopped sends no further request on the held session, though a request already sent is the library's to finish.
+ */
+describe("the call's time on the editor's reads", () => {
+  const NINE = Array.from({ length: 9 }, (_, at) => `ns=3;s=N${at}`);
+
+  /** Every macrotask's worth of work the stopped read still had queued, run to its end: its microtasks drain first. */
+  const afterPendingWork = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  /**
+   * A server whose first Read waits until the test releases it, signalling when it is reached, and that chunks nine
+   * nodes into three Reads, so a read stopped at its first chunk has two more it must not send.
+   */
+  function heldServer() {
+    const reads: number[] = [];
+    let release: () => void = () => {};
+    let reached: () => void = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const server: OpcuaReadOnlyClient = {
+      ...fakeServer({}, {}, fresh()),
+      limits: async () => ({ maxNodesPerRead: 30 }),
+      read: async (nodeIds: readonly OpcuaNodeId[]) => {
+        reads.push(nodeIds.length);
+        const answer = nodeIds.map((nodeId) => ({ nodeId, value: 1, statusCode: "Good" }));
+        if (reads.length > 1) return answer;
+        return new Promise((resolve) => {
+          release = () => resolve(answer);
+          reached();
+        });
+      },
+    };
+    return { server, reads, waiting, release: () => release() };
+  }
+
+  test("an editor read with under a second left sends nothing, the console, the Source and the overview alike", async () => {
+    const record = fresh();
+    const { provider } = await open({}, { "i=85": [child("OpcPlc")] }, {}, record);
+    const short = provider.within({ deadlineMs: 900 });
+    const refusals = [
+      await caught(short.query(JSON.stringify({ read: ["ns=3;s=OpcPlc"] }))),
+      await caught(short.readObjectSource(["OpcPlc"], "node")),
+      await caught(short.getOverview()),
+    ];
+    for (const refused of refusals) {
+      expect(refused.message).toBe(OPCUA_PROVIDER_SENTENCES.editorNoTime);
+      expect(kindOf(refused)).toBe("refused-before-send");
+    }
+    expect(record.readBatches).toEqual([]);
+  });
+
+  test("an editor read its call's deadline stops answers the timeout of the call's whole seconds, and sends nothing more", async () => {
+    let clock = Date.now();
+    const held = heldServer();
+    const provider = servedProvider({}, { openSession: async () => held.server, now: () => clock });
+    await provider.connect();
+    const caller = new AbortController();
+    const read = caught(
+      provider.within({ deadlineMs: 5_000, signal: caller.signal }).query(JSON.stringify({ read: NINE })),
+    );
+    await held.waiting;
+    // Studio's signal aborts at the deadline: the clock reads past it when the signal goes.
+    clock += 10_000;
+    caller.abort();
+    const refused = await read;
+    expect(refused.message).toBe(OPCUA_PROVIDER_SENTENCES.editorTimeout(5_000));
+    expect(kindOf(refused)).toBe("timeout");
+    held.release();
+    await afterPendingWork();
+    expect(held.reads).toEqual([3]);
+  });
+
+  test("a caller's stop of an editor read answers cancelled, and the read sends nothing more", async () => {
+    const held = heldServer();
+    const provider = servedProvider({}, { openSession: async () => held.server });
+    await provider.connect();
+    const caller = new AbortController();
+    const read = caught(provider.within({ signal: caller.signal }).query(JSON.stringify({ read: NINE })));
+    await held.waiting;
+    caller.abort();
+    const refused = await read;
+    expect(refused.message).toBe(OPCUA_PROVIDER_SENTENCES.cancelled);
+    expect(kindOf(refused)).toBe("cancelled");
+    held.release();
+    await afterPendingWork();
+    expect(held.reads).toEqual([3]);
   });
 });
 

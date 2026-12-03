@@ -376,8 +376,9 @@ describe("queryReadOnly answers only on a handle opened under the agent read-onl
     expect(exact.rowCount).toBe(5);
   });
 
-  test("a call with under half a second left is refused before anything is sent", async () => {
+  test("a call with under a second left is refused before anything is sent", async () => {
     const { provider, record } = await agentHandle();
+    // The helper sets the deadline half a second past the budget it is handed, so 400 ms is 900 ms of the call's time.
     const refused = await caught(
       provider.queryReadOnly('{"read": ["i=2256"]}', { ...BUDGET, statementTimeoutMs: 400 }),
     );
@@ -953,6 +954,49 @@ describe("the bounds", () => {
     expect(kindOf(refused)).toBe("cancelled");
     release();
     await closing;
+  });
+
+  test("an agent read its caller stopped sends no further request, and its session is closed", async () => {
+    let reached: () => void = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let closedSignal: () => void = () => {};
+    const closing = new Promise<void>((resolve) => {
+      closedSignal = resolve;
+    });
+    let release: () => void = () => {};
+    const record = fresh();
+    let opened = 0;
+    // The read's session holds its first request, the limits; everything the read would send after it is recorded.
+    const provider = servedProvider(opening(), {
+      openSession: async () => {
+        opened += 1;
+        if (opened === 1) return session(plant(), fresh());
+        return session(plant(), record, {
+          limits: () =>
+            new Promise((resolve) => {
+              release = () => resolve({});
+              reached();
+            }),
+          close: async () => {
+            record.closed += 1;
+            closedSignal();
+          },
+        });
+      },
+    });
+    await provider.connect();
+    const caller = new AbortController();
+    const read = caught(provider.queryReadOnly('{"read": ["ns=3;s=SlowUInt1"]}', BUDGET, undefined, caller.signal));
+    await waiting;
+    caller.abort();
+    expect(kindOf(await read)).toBe("cancelled");
+    const before = [...record.calls];
+    release();
+    await closing;
+    expect(record.calls).toEqual(before);
+    expect(record.closed).toBe(1);
   });
 
   test("an answer past the byte budget is refused rather than cut", async () => {

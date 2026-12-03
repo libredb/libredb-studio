@@ -296,7 +296,12 @@ describe("the agent's client", () => {
         throw new Error("not called");
       },
     });
-    const client = boundedAgentClient(session, { deadlineAt: Number.POSITIVE_INFINITY, timeoutMs: 1, now: () => 0 });
+    const client = boundedAgentClient(session, {
+      deadlineAt: Number.POSITIVE_INFINITY,
+      timeoutMs: 1,
+      now: () => 0,
+      signal: new AbortController().signal,
+    });
     expect(Object.keys(client).sort()).toEqual(
       [
         "historyRead",
@@ -328,7 +333,12 @@ describe("the agent's client", () => {
       },
     });
     let now = 0;
-    const client = boundedAgentClient(session, { deadlineAt: 10, timeoutMs: 10, now: () => now });
+    const client = boundedAgentClient(session, {
+      deadlineAt: 10,
+      timeoutMs: 10,
+      now: () => now,
+      signal: new AbortController().signal,
+    });
     await client.limits();
     now = 10;
     const error = await client.read(["i=2256"]).then(
@@ -371,7 +381,12 @@ describe("the agent's client", () => {
           return [];
         },
     });
-    const client = boundedAgentClient(session, { deadlineAt: Number.POSITIVE_INFINITY, timeoutMs: 1, now: () => 0 });
+    const client = boundedAgentClient(session, {
+      deadlineAt: Number.POSITIVE_INFINITY,
+      timeoutMs: 1,
+      now: () => 0,
+      signal: new AbortController().signal,
+    });
     await client.walk.read(["ns=3;s=A"]);
     await client.walk.browse(["ns=3;s=A"]);
     await client.read(["ns=3;s=A"]);

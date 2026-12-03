@@ -45,6 +45,7 @@ import {
   isBudgetRefusal,
   messageOf,
   OpcuaByteBudgetRefusal,
+  OpcuaCancelled,
   OpcuaConfigError,
   OpcuaQueryError,
   OpcuaRowBudgetRefusal,
@@ -104,6 +105,8 @@ export const OPCUA_AGENT_FAILURE_SENTENCES = {
   /** Studio's time budget ran out. */
   time: (ms: number): string =>
     `${TIME_BUDGET_PREFIX}: the read did not finish within ${ms}ms, Studio's time budget for one read, so it was refused rather than answered in part; ask for fewer nodes or a narrower window.`,
+  /** The read's caller stopped it, so it sends nothing more. */
+  stopped: "The read was stopped by its caller before it finished, so Studio sent nothing more for it.",
   /** The read needed more requests than one read may send. */
   requests: `Read-only execution exceeded the request bound: an agent read on OPC UA sends at most ${OPCUA_AGENT_MAX_REQUESTS} requests to the server for its answer, counting the lookup of engineering units, and this one needed more, so it was refused rather than answered in part or without its units; ask for fewer nodes or a narrower window.`,
   /** A browse holding more children than the row budget. */
@@ -184,18 +187,25 @@ export type OpcuaAgentClient = Pick<
 
 /**
  * The agent's client over one session: the read members of the seam an answer needs, the limits, Read and HistoryRead,
- * each counted against the request bound and checked against the deadline before it is sent, and beside them the
- * walk's client, forward Browse, BrowseNext, the facts Read and the release of a browse point, checked against the
- * same deadline and counted apart by the walk itself.
+ * each counted against the request bound and checked against the deadline and the caller's stop before it is sent,
+ * and beside them the walk's client, forward Browse, BrowseNext, the facts Read and the release of a browse point,
+ * checked against the same deadline and stop and counted apart by the walk itself. A read its caller stopped is
+ * answered at once, so whatever it still had queued sends nothing.
  * GetEndpoints and CloseSession are the provider's, not the read's, and are not in it.
  */
 export function boundedAgentClient(
   session: OpcuaReadOnlyClient,
-  bounds: { readonly deadlineAt: number; readonly timeoutMs: number; readonly now: () => number },
+  bounds: {
+    readonly deadlineAt: number;
+    readonly timeoutMs: number;
+    readonly now: () => number;
+    readonly signal: AbortSignal;
+  },
 ): OpcuaAgentClient & { readonly requests: () => number; readonly walk: OpcuaWalkClient } {
   let sent = 0;
   const due = (): void => {
     if (bounds.now() >= bounds.deadlineAt) throw new OpcuaTimeBudgetRefusal(F.time(bounds.timeoutMs));
+    if (bounds.signal.aborted) throw new OpcuaCancelled(F.stopped);
   };
   const charge = (): void => {
     due();
@@ -208,8 +218,9 @@ export function boundedAgentClient(
       return session.browse(nodeIds);
     },
     browseNext: async (points: readonly Uint8Array[]) => {
-      // A point the deadline stops is handed back before the refusal, so the server's slot is not held.
-      if (bounds.now() >= bounds.deadlineAt) await session.releaseBrowseContinuationPoints(points);
+      // A point the deadline or the stop ends is handed back before the refusal, so the server's slot is not held.
+      if (bounds.now() >= bounds.deadlineAt || bounds.signal.aborted)
+        await session.releaseBrowseContinuationPoints(points);
       due();
       return session.browseNext(points);
     },
