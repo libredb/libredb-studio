@@ -125,6 +125,15 @@ describe("the manifest", () => {
     expect(engine?.editor.schemaRefresh).toBeUndefined();
   });
 
+  test("the editor write path's proof names an export of the package's own module", async () => {
+    const legacyProof = legacyCapabilities.capabilities.writeReach.editor.proof;
+    expect(legacyProof.module).toBe("src/lib/db/providers/network/netconf/requests.ts");
+    const proof = (engine?.safeguards.writePaths.editor as { proof?: unknown } | undefined)?.proof;
+    expect(proof).toEqual({ module: "src/requests.ts", symbol: legacyProof.symbol });
+    const requests = (await import("../../src/requests")) as Record<string, unknown>;
+    expect(typeof requests[legacyProof.symbol]).toBe("function");
+  });
+
   test("the SSH tunnel is offered and granted", () => {
     // A NETCONF session runs over SSH to TCP port 830, which core's tunnel forwards, so the tunnel is offered and the
     // grant refuses nothing (a null refusal is the grant).
