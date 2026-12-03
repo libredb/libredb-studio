@@ -52,9 +52,11 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
     // and its presentation, the editor write path's proof, which names the package's own statement grammar, and the
-    // snmpget language the legacy agent leg stated in code. The connection, the SSH tunnel's refusal included, is the
+    // snmpget language the legacy agent leg stated in code, and the dialect's request functions, which name the package's
+    // own tree click where the legacy generators were Studio's code. The connection, the SSH tunnel's refusal included, is the
     // declaration's own.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/editor/dialect/requestFunctions (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
@@ -97,8 +99,12 @@ describe("the manifest", () => {
   test("the entry's record carries the function table its manifest names", () => {
     const { names, unread } = readFunctionSlots(engine);
     expect(unread).toEqual([]);
-    expect(names).toEqual([{ slot: "/statementLanguageData/agent/request/reader", name: "snmpAgentRequest" }]);
-    expect(Object.keys(record.functions?.snmp ?? {}).sort()).toEqual(["snmpAgentRequest"]);
+    expect(names).toEqual([
+      { slot: "/statementLanguageData/agent/request/reader", name: "snmpAgentRequest" },
+      { slot: "/editor/dialect/requestFunctions/table", name: "snmpTreeRequest" },
+      { slot: "/editor/dialect/requestFunctions/select", name: "snmpTreeRequest" },
+    ]);
+    expect(Object.keys(record.functions?.snmp ?? {}).sort()).toEqual(["snmpAgentRequest", "snmpTreeRequest"]);
     expect(record.functions?.snmp?.snmpAgentRequest).toBe(readSnmpAgentRequest);
     expect(checkProviderModule(record)).toEqual([]);
   });

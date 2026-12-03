@@ -361,7 +361,11 @@
           "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null
+          "generators": null,
+          "requestFunctions": {
+            "table": "snmpTreeRequest",
+            "select": "snmpTreeRequest"
+          }
         },
         "language": {
           "queryLanguage": "json",
