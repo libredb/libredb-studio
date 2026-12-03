@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "f8a0951dad1ae78fac4114d167a6ab9ace6941cc0a22c9a7021df66241383abe";
+export const MANIFEST_SCHEMA_SHA256 = "391aa38c4da34569bdf7b2233d3933edf8bdae6548c594b7a4020c0263294c76";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -85,7 +85,7 @@ export interface EnvDeclaration {
   readonly purpose: string;
 }
 
-/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan, whose absence reads as not-offered, console.execute.sessions, whose absence reads as its description says, and testConnection, whose absence reads as a check not offered. */
+/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan and objects.edit, whose absence reads as not-offered, console.execute.sessions, whose absence reads as its description says, and testConnection, whose absence reads as a check not offered. */
 export interface Calls {
   readonly console: ConsoleCalls;
   readonly objects: ObjectsCalls;
@@ -102,11 +102,12 @@ export interface ConsoleCalls {
   readonly transaction: FacetOffer;
 }
 
-/** The object facets: each optional call that reads what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. keyScan: page a walk of the engine's key space under the shape its object model states; added after M-8's amendment, so a package that leaves it out offers no key scan. */
+/** The object facets: each optional call that reads, or edits, what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. keyScan: page a walk of the engine's key space under the shape its object model states; added after M-8's amendment, so a package that leaves it out offers no key scan. edit: plan an edit of one editable part of one object of a kind whose object model states it accepts source edits, read the text that part holds now, and apply a plan Studio sealed; added after M-8's amendment, so a package that leaves it out offers no object edit. */
 export interface ObjectsCalls {
   readonly tree: FacetOffer;
   readonly source: FacetOffer;
   readonly keyScan?: FacetOffer;
+  readonly edit?: FacetOffer;
 }
 
 /** The maintenance facets: each optional call that runs or previews a maintenance operation an engine lists, keyed by the path to its function under the implementation's maintenance. run: run one operation on the object or session it targets, or over the whole database. preview: read what one per-row operation would do to the object its path addresses, before it runs. */

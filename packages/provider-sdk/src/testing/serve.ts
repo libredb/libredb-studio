@@ -30,8 +30,9 @@
  * every maintenance request to the session's maintenance (`checkMaintenanceRunRequest`,
  * `checkMaintenancePreviewRequest`), every monitoring panel request to the panels the session's engine offers and its
  * limit to its list's bound (`checkMonitoringPanelRequest`), every tree request to the object model the session's
- * engine states (`checkTreeRequest`, clause M-89), every source request to it (`checkSourceRequest`, clause C-115) and
- * every key scan request to the key scan shape it states (`checkKeyScanRequest`, clause C-117),
+ * engine states (`checkTreeRequest`, clause M-89), every source request to it (`checkSourceRequest`, clause C-115),
+ * every key scan request to the key scan shape it states (`checkKeyScanRequest`, clause C-117) and every object edit
+ * request to the model (`checkEditRequest`),
  * reads `open`'s refinement with `sessionCalls` and `sessionMaintenance`, the latter against the maintenance of the
  * engine the open context names, which it refuses before any frame when the module's manifest does not declare it,
  * then reads the cautions `open` answers against the ones that engine declares (`checkOpenCautions`, clause C-120), in
@@ -45,7 +46,8 @@
  * test refuses what Studio refuses. It reads a decoded tree answer the same way (`checkTreeAnswer`, clause C-62) and
  * throws an answer that is not its request's action's form as a `CallRefusalError`, a decoded source answer
  * (`checkSourceAnswer`, clause C-115), throwing one that is not the SDK's closed source document, a decoded key scan
- * page against its request and the engine's shape (`checkKeyScanAnswer`, clause C-117), and a decoded
+ * page against its request and the engine's shape (`checkKeyScanAnswer`, clause C-117), a decoded object edit answer
+ * against its request (`checkEditAnswer`), answering the frozen copy it reads, and a decoded
  * monitoring panel, pool statistics, health, maintenance run and maintenance preview answer (`checkPanelAnswer` with
  * the request it sent, `checkPoolStatsAnswer`, `checkHealthAnswer`, `checkMaintenanceRunAnswer`,
  * `checkMaintenancePreviewAnswer`, clause C-112), and a decoded Test Connection check answer
@@ -87,9 +89,11 @@ import {
   checkTreeAnswer,
 } from "../calls/answers";
 import { type CallRefusal, CallRefusalError } from "../calls/refusals";
+import { checkEditAnswer } from "../calls/object-edit";
 import { checkTestConnectionAnswer } from "../calls/test-connection-check";
 import {
   checkConsoleFacet,
+  checkEditRequest,
   checkExecuteRequest,
   checkKeyScanRequest,
   checkMaintenanceFacet,
@@ -112,6 +116,8 @@ import type {
   CancelRequest,
   ConsoleFacet,
   ConsoleImpl,
+  EditAnswer,
+  EditRequest,
   EndScopeAnswer,
   EngineMaintenance,
   EndScopeRequest,
@@ -268,6 +274,24 @@ function keyScanRefusals(session: HostSession, request: KeyScanRequest): readonl
 }
 
 /**
+ * The refusals of an object edit request on `session`: `objects.edit` not offered, else every way the request names
+ * what the engine's object model does not state for an edit (`checkEditRequest`).
+ *
+ * @throws {Error} When the session offers `objects.edit` and its engine states no object model, which the validator's
+ * `object-model-missing` refuses in an admitted manifest: the host's defect, as for a tree request.
+ */
+function editRefusals(session: HostSession, request: EditRequest): readonly CallRefusal[] {
+  const offered = checkObjectsFacet(session.calls, "edit");
+  if (offered.length > 0) return offered;
+  if (session.objectModel === undefined) {
+    throw new Error(
+      "The session offers objects.edit and its engine states no object model, a defect of the host's session.",
+    );
+  }
+  return checkEditRequest(session.objectModel, request);
+}
+
+/**
  * The key scan shape of `session`'s engine.
  *
  * @throws {Error} When its engine states none: the host's defect, since only a session that offers `objects.keyScan`
@@ -358,6 +382,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     tree: objectsImpl?.tree,
     source: objectsImpl?.source,
     keyScan: objectsImpl?.keyScan,
+    edit: objectsImpl?.edit,
     run: maintenanceImpl?.run,
     preview: maintenanceImpl?.preview,
     panel: monitoringImpl?.panel,
@@ -450,6 +475,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       | "objects.tree"
       | "objects.source"
       | "objects.keyScan"
+      | "objects.edit"
       | "maintenance.run"
       | "maintenance.preview"
       | "monitoring.panel",
@@ -464,6 +490,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       | TreeRequest
       | SourceRequest
       | KeyScanRequest
+      | EditRequest
       | MaintenanceRunRequest
       | MaintenancePreviewRequest
       | MonitoringPanelRequest,
@@ -789,7 +816,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
             consoleCall<TransactionAnswer>("console.transaction", "transaction", handle, request, ctx),
         }),
   };
-  const { tree, source, keyScan } = provider;
+  const { tree, source, keyScan, edit } = provider;
   const servedObjects: ObjectsImpl<ServedHandle> = {
     ...(tree === undefined
       ? {}
@@ -847,6 +874,22 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
             );
             // The check ran, and admitted the request, before the call was made, so it read the session's shape.
             return checkedAnswer(checkKeyScanAnswer(request, shape as KeyScanShape, answer));
+          },
+        }),
+    ...(edit === undefined
+      ? {}
+      : {
+          edit: async (handle: ServedHandle, request: EditRequest, ctx: CallContext) => {
+            const answer = await facetCall<EditAnswer>(
+              "objects.edit",
+              (session) => editRefusals(session, request),
+              edit as (handle: unknown, request: unknown, ctx: CallContext) => Promise<unknown>,
+              objectsImpl,
+              handle,
+              request,
+              ctx,
+            );
+            return checkedAnswer(checkEditAnswer(request, answer));
           },
         }),
   };

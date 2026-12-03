@@ -303,6 +303,83 @@ function panelAnswers(): readonly Json[] {
 }
 
 /** One well-formed value of each part of each call, and a second, minimal one where a part has optional members. */
+/** A well-formed request and answer of every action of `objects.edit`, each arm of its unions once. */
+function editFrames(): readonly (readonly ["objects.edit", "request" | "answer", unknown])[] {
+  const address = { path: [marker(), ""], kind: "routine", partId: "body" };
+  const step = {
+    text: "ab",
+    language: "sql",
+    segments: [
+      { from: "provider", text: "a" },
+      { from: "user", start: 0, end: 1 },
+    ],
+  };
+  const revision = { check: "guarded", token: marker(), basis: "xmin", scope: "server" };
+  const consequence = { loses: "forks-object", fact: { source: "pg_proc", observed: marker() } };
+  const refusal = {
+    refusal: "guard",
+    sentence: marker(),
+    code: "X",
+    hint: marker(),
+    at: { within: "user", line: 1, column: 1 },
+  };
+  const unit = {
+    medium: "command",
+    name: "FUNCTION",
+    arguments: ["LOAD"],
+    payload: step,
+    trailing: ["get"],
+    payloadLabel: "value",
+  };
+  return [
+    ["objects.edit", "request", { action: "plan", ...address, text: marker() }],
+    ["objects.edit", "request", { action: "current", ...address }],
+    [
+      "objects.edit",
+      "request",
+      {
+        action: "apply",
+        ...address,
+        strategy: "guarded-atomic-batch",
+        unit: { medium: "statement", steps: [step] },
+        session: [
+          { mode: "asserted", setting: "a", value: "" },
+          { mode: "pinned", setting: "b", value: "c" },
+        ],
+        revision: { check: "compared", token: marker(), basis: "b", scope: "connection" },
+        consequences: [consequence],
+      },
+    ],
+    [
+      "objects.edit",
+      "answer",
+      {
+        built: true,
+        strategy: "replace-in-place-command",
+        unit,
+        session: [],
+        revision,
+        consequences: [],
+        preimage: { text: marker(), language: "sql" },
+      },
+    ],
+    ["objects.edit", "answer", { built: false, refusal }],
+    ["objects.edit", "answer", { built: false, refusal: { ...refusal, at: { within: "outside" } } }],
+    ["objects.edit", "answer", { current: { text: "", language: "sql", truncated: { limit: 1, reason: marker() } } }],
+    ["objects.edit", "answer", { outcome: "applied", revision: { check: "unavailable", reason: marker() } }],
+    ["objects.edit", "answer", { outcome: "applied-with-collateral", lost: [consequence], revision }],
+    ["objects.edit", "answer", { outcome: "applied-elsewhere", undone: true, wrote: marker() }],
+    [
+      "objects.edit",
+      "answer",
+      { outcome: "conflict", conflict: "object-changed", current: { text: "", language: "x" } },
+    ],
+    ["objects.edit", "answer", { outcome: "conflict", conflict: "engine-refused-concurrent", sentence: marker() }],
+    ["objects.edit", "answer", { outcome: "refused", refusal: { ...refusal, at: { within: "none" } } }],
+    ["objects.edit", "answer", { outcome: "interrupted", committed: "unknown", sentence: marker() }],
+  ];
+}
+
 function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
   return [
     ["open", "context", openContext()],
@@ -449,6 +526,8 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
     ],
     ["objects.keyScan", "request", { cursor: "0", pattern: marker(), count: 10, level: true }],
     ["objects.keyScan", "answer", { keys: [marker()], prefixes: [marker()], cursor: "0", types: {}, total: 0 }],
+    ["objects.edit", "context", { deadline: 1 }],
+    ...editFrames(),
     ["maintenance.run", "context", { deadline: 1 }],
     ["maintenance.run", "request", { operation: "vacuum", target: marker(), container: marker() }],
     ["maintenance.run", "request", { operation: "kill", target: "4711" }],
@@ -574,6 +653,9 @@ describe("readFrame", () => {
       "objects.keyScan context",
       "objects.keyScan request",
       "objects.keyScan answer",
+      "objects.edit context",
+      "objects.edit request",
+      "objects.edit answer",
       "maintenance.run context",
       "maintenance.run request",
       "maintenance.run answer",
@@ -1377,6 +1459,42 @@ describe("readFrame", () => {
       missing("answer", "/parts/0/form", "form"),
       missing("answer", "/parts/0/origin", "origin"),
     ]);
+  });
+
+  test("the kit frames and serves objects.edit under the checks", () => {
+    const request = (value: unknown) => readFrame("objects.edit", "request", value);
+    const answer = (value: unknown) => readFrame("objects.edit", "answer", value);
+    const unreadable = (part: FramePart, pointer: string) =>
+      refusal("frame-value-unreadable", "objects.edit", part, pointer);
+    const unknown = (part: FramePart, pointer: string, key: string) =>
+      refusal("frame-key-unknown", "objects.edit", part, pointer, key);
+    const missing = (part: FramePart, pointer: string, key: string) =>
+      refusal("frame-key-missing", "objects.edit", part, pointer, key);
+
+    for (const [, part, value] of editFrames()) expect(readFrame("objects.edit", part, value)).toEqual([]);
+    // A request is the closed shape of the action it names.
+    expect(request({ action: "current", path: [], kind: "k", partId: "p", text: "t" })).toEqual([
+      unknown("request", "/text", "text"),
+    ]);
+    expect(request({ action: "rewrite", path: [], kind: "k", partId: "p" })).toEqual([
+      unreadable("request", "/action"),
+    ]);
+    expect(request({ path: [], kind: "k", partId: "p" })).toEqual([missing("request", "/action", "action")]);
+    // An answer is a plan, a current text or an apply outcome, each by the member that names it.
+    expect(answer({ built: true, refusal: {} })).toEqual([
+      unknown("answer", "/refusal", "refusal"),
+      missing("answer", "/strategy", "strategy"),
+      missing("answer", "/unit", "unit"),
+      missing("answer", "/session", "session"),
+      missing("answer", "/revision", "revision"),
+      missing("answer", "/consequences", "consequences"),
+      missing("answer", "/preimage", "preimage"),
+    ]);
+    expect(answer({ outcome: "applied", revision: { check: "unavailable", reason: "r" }, duration: 1 })).toEqual([
+      unknown("answer", "/duration", "duration"),
+    ]);
+    expect(answer({ outcome: "conflict", conflict: "elsewhere" })).toEqual([unreadable("answer", "/conflict")]);
+    expect(answer({ unit: {} })).toEqual([unreadable("answer", "")]);
   });
 
   test("a containers answer may carry needsConfiguration as text, read as part of its closed shape", () => {

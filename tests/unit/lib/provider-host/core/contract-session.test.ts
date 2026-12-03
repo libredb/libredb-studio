@@ -155,6 +155,10 @@ function implOf(
         log.push({ name: "keyScan", self: this === impl.objects, args });
         return Promise.resolve({ keys: [], cursor: "0", types: {}, total: 0 });
       } as never,
+      edit: function (this: unknown, ...args: unknown[]) {
+        log.push({ name: "edit", self: this === impl.objects, args });
+        return Promise.resolve({ current: { text: "", language: "sql" } });
+      } as never,
     },
     maintenance: {
       run: record("run", () => impl.maintenance as object) as never,
@@ -601,6 +605,36 @@ describe("a session opened on a provider package", () => {
     const ctx = callContext();
     await offering.keyScan?.(request, ctx);
     expect(log.at(-1)).toEqual({ name: "keyScan", self: true, args: [handle, request, ctx] });
+  });
+
+  test("a session binds edit exactly where its calls offer objects.edit", async () => {
+    const handle = { session: randomUUID() };
+    const log: Recorded[] = [];
+    const sourced = callsOf(["objects.source"]);
+    const editing: Calls = { ...sourced, objects: { ...sourced.objects, edit: OFFERED } };
+    const offering = await sessionOf(
+      implOf(async () => ({ handle }), log),
+      editing,
+    );
+    const withdrawn = await sessionOf(
+      implOf(async () => ({ handle, refine: { calls: { objects: { edit: NOT } } } }), log),
+      editing,
+    );
+    const leftOut = await sessionOf(
+      implOf(async () => ({ handle }), log),
+      sourced,
+    );
+
+    expect(offering.objectModel).toBe(MODEL);
+    expect(Object.hasOwn(offering, "edit")).toBe(true);
+    expect(Object.hasOwn(withdrawn, "edit")).toBe(false);
+    expect(Object.hasOwn(withdrawn, "source")).toBe(true);
+    expect(Object.hasOwn(leftOut, "edit")).toBe(false);
+
+    const request = { action: "current", path: ["a"], kind: "routine", partId: "body" } as const;
+    const ctx = callContext();
+    await offering.edit?.(request, ctx);
+    expect(log.at(-1)).toEqual({ name: "edit", self: true, args: [handle, request, ctx] });
   });
 
   test("a session holds its package's Test Connection check exactly where its calls offer it", async () => {

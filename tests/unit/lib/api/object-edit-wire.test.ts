@@ -906,6 +906,7 @@ describe("the wire module's import closure stays free of the server", () => {
       "packages/provider-sdk/src/calls/functions.ts",
       "packages/provider-sdk/src/calls/index.ts",
       "packages/provider-sdk/src/calls/metadata-only.ts",
+      "packages/provider-sdk/src/calls/object-edit.ts",
       "packages/provider-sdk/src/calls/records.ts",
       "packages/provider-sdk/src/calls/refusals.ts",
       "packages/provider-sdk/src/calls/results.ts",

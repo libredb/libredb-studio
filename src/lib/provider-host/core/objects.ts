@@ -1,6 +1,6 @@
 /**
- * The host's tree, source and key scan calls (docs/providers/CONTRACT.md, clauses C-64, C-62, C-27, C-17, C-28, C-115,
- * C-117 and M-89), part of the provider host core.
+ * The host's tree, source, key scan and edit calls (docs/providers/CONTRACT.md, clauses C-64, C-62, C-27, C-17, C-28,
+ * C-115, C-117 and M-89), part of the provider host core.
  *
  * `treeCall` makes one `objects.tree` call on a session and answers a record of how it ended. It is checked before it
  * is made: `checkCallStart` refuses a call whose deadline passed or whose signal aborted, then `checkObjectsFacet` a
@@ -45,7 +45,18 @@
  * `called` true, each refusal naming `key-scan-answer-unreadable` and its pointer; past the check the page is the
  * session's own, by reference, as the tree's. A stop, a late failure and a provider's error are answered as the tree's.
  *
- * The three calls read the core's call machinery from the console calls (src/lib/provider-host/core/console.ts):
+ * `editCall` makes one `objects.edit` call, of any of its three actions, the same way: `checkCallStart`, then
+ * `checkObjectsFacet` a session that does not offer `objects.edit`, a calls object that leaves the facet out included,
+ * then `checkEditRequest` a request naming a kind the session's object model does not state accepts source edits, an
+ * empty path, or a path deeper than the model admits, each refused as a record before the call. Its answer is read
+ * once with `checkEditAnswer` against the form of the request's action, a plan's steps against the request's text, and
+ * one that is not that form is refused as a record, `called` true, each refusal naming `edit-answer-unreadable` and its
+ * pointer. Unlike the tree's answer, a well-formed edit answer is not answered by reference: it is the frozen copy the
+ * check built from the values it read, so what Studio seals, compares and sends on is what it checked, whatever the
+ * package does with its answer afterwards. A stop, a late failure and a provider's error are answered as the tree's;
+ * whether the caller's leaving stops a call is the caller's, by the signal it puts in the context.
+ *
+ * The four calls read the core's call machinery from the console calls (src/lib/provider-host/core/console.ts):
  * `refusedBefore`, `stoppedBy`, `lateFailure`, `settledOf` and `startCall`, one definition for every call the core
  * makes. Like them they construct no class and keep no module state.
  */
@@ -54,6 +65,8 @@ import {
   boundSourceAnswer,
   type CallContext,
   checkCallStart,
+  checkEditAnswer,
+  checkEditRequest,
   checkKeyScanAnswer,
   checkKeyScanRequest,
   checkObjectsFacet,
@@ -61,10 +74,13 @@ import {
   checkSourceRequest,
   checkTreeAnswer,
   checkTreeRequest,
+  type EditAnswerOf,
+  type EditRequest,
   freezeContext,
   freezeData,
   type KeyScanAnswer,
   type KeyScanRequest,
+  type EditAnswer,
   type ObjectSourceDocument,
   type SourceRequest,
   type TreeAnswer,
@@ -85,13 +101,13 @@ import {
 
 /**
  * One session as the host core calls its object facets: its calls, the object model its engine is read through, and its
- * tree, source and key scan functions with the handle already bound.
+ * tree, source, key scan and edit functions with the handle already bound.
  */
 export interface ObjectsSession {
   readonly calls: Calls;
   /**
-   * The engine's object model the session's tree, source and key scan are read through; present where the session
-   * offers `objects.tree`, `objects.source` or `objects.keyScan`.
+   * The engine's object model the session's tree, source, key scan and edit are read through; present where the session
+   * offers `objects.tree`, `objects.source`, `objects.keyScan` or `objects.edit`.
    */
   readonly objectModel?: ObjectModel;
   /**
@@ -106,6 +122,8 @@ export interface ObjectsSession {
   source?(request: SourceRequest, ctx: CallContext): Promise<ObjectSourceDocument>;
   /** The engine's key scan (clause C-117); present exactly when the session offers `objects.keyScan`. */
   keyScan?(request: KeyScanRequest, ctx: CallContext): Promise<KeyScanAnswer>;
+  /** The engine's object edit, of its three actions; present exactly when the session offers `objects.edit`. */
+  edit?(request: EditRequest, ctx: CallContext): Promise<EditAnswer>;
 }
 
 /** A tree call that answered: the session's own answer, by reference, in the form its request's action answers. */
@@ -146,7 +164,7 @@ function sessionSource(
  */
 function sessionObjectModel(
   session: ObjectsSession,
-  facet: "objects.tree" | "objects.source" | "objects.keyScan",
+  facet: "objects.tree" | "objects.source" | "objects.keyScan" | "objects.edit",
 ): ObjectModel {
   if (session.objectModel === undefined) {
     throw new Error(`The session offers ${facet} and states no object model, a defect of the host's session.`);
@@ -330,9 +348,62 @@ export async function keyScanCall(
   }
 }
 
+/** The edit function of `session`, a host defect when the session offers it and holds no function for it. */
+function sessionEdit(session: ObjectsSession, request: EditRequest, ctx: CallContext): Promise<EditAnswer> {
+  if (session.edit === undefined) {
+    throw new Error("The session offers objects.edit and has no edit function, a defect of the host's session.");
+  }
+  return session.edit(request, ctx);
+}
+
+/** An edit call that answered: the frozen copy `checkEditAnswer` built, in the form its request's action answers. */
+export interface AnsweredEdit<Answer extends EditAnswer = EditAnswer> {
+  readonly kind: "answered";
+  readonly answer: Answer;
+}
+
+/** How an edit call ended: answered, refused before the call or for what it answered, or stopped. */
+export type EditRecord<Answer extends EditAnswer = EditAnswer> = RefusedRecord | StoppedRecord | AnsweredEdit<Answer>;
+
+/**
+ * One `objects.edit` call on `session`: checked, the facet and the session's object model included, frozen, waited for
+ * until `ctx.signal`, its answer read with `checkEditAnswer` and answered as a record holding the frozen copy the check
+ * built, or refused, `called` true, when it is not the form of `request`'s action. A failure after the wait ended
+ * reaches `ports.late` once, and a later answer is dropped.
+ *
+ * @throws The provider's error by reference, or a host defect when the session offers the facet and states no object
+ * model or holds no function.
+ */
+export async function editCall<R extends EditRequest>(
+  session: ObjectsSession,
+  request: R,
+  ctx: CallContext,
+  ports: Pick<HostCallPorts, "late">,
+): Promise<EditRecord<EditAnswerOf<R["action"]>>> {
+  const start = checkCallStart(ctx);
+  if (start.length > 0) return refusedBefore(start, ctx);
+  const facet = checkObjectsFacet(session.calls, "edit");
+  if (facet.length > 0) return refusedBefore(facet, ctx);
+  const unstated = checkEditRequest(sessionObjectModel(session, "objects.edit"), request);
+  if (unstated.length > 0) return refusedBefore(unstated, ctx);
+  freezeContext(ctx);
+  freezeData(request);
+  const call = startCall(() => sessionEdit(session, request, ctx));
+  try {
+    const answer = await awaitWithin(call, ctx.signal, lateFailure(ctx, ports.late));
+    const check = checkEditAnswer(request, answer);
+    if (check.kind === "refused") return { kind: "refused", called: true, refusals: check.refusals };
+    return { kind: "answered", answer: check.answer };
+  } catch (error) {
+    if (!stoppedBy(ctx, error)) throw error;
+    return { kind: "stopped", reason: error, settled: settledOf(call) };
+  }
+}
+
 /** The object calls one host core holds. */
 export interface ObjectsCalls {
   readonly treeCall: typeof treeCall;
   readonly sourceCall: typeof sourceCall;
   readonly keyScanCall: typeof keyScanCall;
+  readonly editCall: typeof editCall;
 }

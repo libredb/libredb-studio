@@ -140,7 +140,7 @@ function checked<Answer>(answer: unknown, refusals: readonly CallRefusal[]): Ans
  * a slow queries or active sessions panel request its list by its `limit`, which `checkMonitoringPanelRequest` holds
  * to at most the bound here, so their bounds here are a health answer's and the most a panel's limit may be.
  * An index's `columns`, of an object or of an index statistics row, takes the bound of `columns`, and the index
- * statistics panel's list the bound of `indexes`.
+ * statistics panel's list the bound of `indexes`, and an object edit outcome's `lost` the bound of `consequences`.
  */
 export const ANSWER_LIST_MAX = Object.freeze({
   results: 65_536,
@@ -163,6 +163,12 @@ export const ANSWER_LIST_MAX = Object.freeze({
   fields: 65_536,
   facts: 65_536,
   provenLoss: 65_536,
+  steps: 65_536,
+  segments: 65_536,
+  arguments: 65_536,
+  trailing: 65_536,
+  session: 65_536,
+  consequences: 65_536,
 });
 
 /** The members a warning can have: its message, and its optional code and severity. */

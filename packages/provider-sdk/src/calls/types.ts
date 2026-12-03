@@ -10,9 +10,10 @@
  * `EgressDecision`, `TrustMaterial`, `PoolSettings`, `TunnelFarEnd`, `AdmittedHostPaths`, and the tree's `Container`,
  * `DatabaseObject`, `KindCount`, `ObjectDetail` and the shapes they hold, the source document `ObjectSourceDocument`
  * and the shapes it holds, the maintenance run's answer and the
- * maintenance preview, the monitoring panels' answers and the pool statistics, and the health answer) itself, because a
- * package imports nothing from Studio; a census in Studio's tests holds each one mutually assignable with Studio's
- * type.
+ * maintenance preview, the monitoring panels' answers and the pool statistics, the health answer, and the object edit's
+ * members, its plan answer less the identity Studio writes and its outcomes less the duration Studio measures) itself,
+ * because a package imports nothing from Studio; a census in Studio's tests holds each one mutually assignable with
+ * Studio's type.
  */
 import type {
   AgentReading,
@@ -62,16 +63,25 @@ export type TransactionAction = (typeof TRANSACTION_ACTIONS)[number];
 
 /**
  * The optional object facets, the keys of `$defs/objectsCalls`, in schema order. Each is the path to its function under
- * the implementation's `objects`, and the manifest's `calls.objects` declares each as offered or not; `keyScan`, added
- * after M-8's amendment, may be left out, which reads as not offered.
+ * the implementation's `objects`, and the manifest's `calls.objects` declares each as offered or not; `keyScan` and
+ * `edit`, added after M-8's amendment, may be left out, which reads as not offered.
  */
 export const OBJECTS_FACETS = Object.freeze([
   "tree",
   "source",
   "keyScan",
+  "edit",
 ] as const) satisfies readonly (keyof ObjectsCalls)[];
 
 export type ObjectsFacet = (typeof OBJECTS_FACETS)[number];
+
+/**
+ * The actions an `objects.edit` request names: plan an edit of one part from the reader's text, read the text the part
+ * holds now, and apply a plan Studio sealed.
+ */
+export const EDIT_ACTIONS = Object.freeze(["plan", "current", "apply"] as const);
+
+export type EditAction = (typeof EDIT_ACTIONS)[number];
 
 /**
  * The actions an `objects.tree` request names: list the containers under a parent, count each kind's objects in one
@@ -394,6 +404,7 @@ export interface Refinement {
       readonly tree?: FacetOffer;
       readonly source?: FacetOffer;
       readonly keyScan?: FacetOffer;
+      readonly edit?: FacetOffer;
     };
     readonly maintenance?: {
       readonly run?: FacetOffer;
@@ -905,6 +916,233 @@ export interface KeyScanAnswer {
 }
 
 /**
+ * How an edit's apply sends what it sends, as the preview names it and the audit records it: a closed list, so a
+ * package names one of these and no other. Studio never branches on it.
+ */
+export type EditStrategy =
+  | "guarded-atomic-batch"
+  | "transactional-replace"
+  | "replace-in-place-statement"
+  | "replace-in-place-command"
+  | "alter-in-place"
+  | "temp-name-test-create";
+
+/**
+ * Where one piece of a step's text came from: text the package wrote, or the half-open range `start` to `end` of the
+ * reader's text, in 0-based UTF-16 code units.
+ */
+export type EditSegment =
+  | { readonly from: "provider"; readonly text: string }
+  | { readonly from: "user"; readonly start: number; readonly end: number };
+
+/**
+ * One round trip of an apply: the text that is sent, which is authoritative, the language the preview highlights it
+ * as, and the map of where each piece of it came from, laid end to end over the text exactly.
+ */
+export interface EditStep {
+  readonly text: string;
+  readonly language: string;
+  readonly segments: readonly [EditSegment, ...EditSegment[]];
+}
+
+/**
+ * What one apply sends: one or more statements, or one command whose payload carries the reader's text between the
+ * literal tokens before it and, where present, after it. `payloadLabel` names the payload in the preview and is never
+ * sent.
+ */
+export type EditUnit =
+  | { readonly medium: "statement"; readonly steps: readonly [EditStep, ...EditStep[]] }
+  | {
+      readonly medium: "command";
+      readonly name: string;
+      readonly arguments: readonly string[];
+      readonly payload: EditStep;
+      readonly trailing?: readonly string[];
+      readonly payloadLabel?: string;
+    };
+
+/**
+ * A session setting a plan depends on, in the engine's own spelling: `asserted` is read at the plan and compared at
+ * the apply, and never written; `pinned` is set for the apply's own round trip only.
+ */
+export type EditSessionPin =
+  | { readonly mode: "asserted"; readonly setting: string; readonly value: string }
+  | { readonly mode: "pinned"; readonly setting: string; readonly value: string };
+
+/**
+ * How an apply detects that the object moved since the plan read it: `guarded` closes the window, the compare and the
+ * write one atomic unit; `compared` narrows it, the apply comparing in its own round trip; `unavailable` says the
+ * package cannot produce a token, and why. `basis` names what the token is over.
+ */
+export type EditRevision =
+  | {
+      readonly check: "guarded";
+      readonly token: string;
+      readonly basis: string;
+      readonly scope: "server" | "connection";
+    }
+  | {
+      readonly check: "compared";
+      readonly token: string;
+      readonly basis: string;
+      readonly scope: "server" | "connection";
+    }
+  | { readonly check: "unavailable"; readonly reason: string };
+
+/** A catalog surface and the value it answered, both as the engine spells them, the value never empty. */
+export interface EditCatalogFact {
+  readonly source: string;
+  readonly observed: string;
+}
+
+/**
+ * What a successful apply of a plan destroys besides the part it edits: a closed list, whose sentence Studio writes
+ * from the class and the fact, so a package writes no prose for it.
+ */
+export type EditConsequenceClass =
+  | "replaces-whole-container"
+  | "destroys-sibling-part"
+  | "destroys-overloads"
+  | "destroys-index"
+  | "destroys-comment"
+  | "forks-object"
+  | "transfers-security-principal"
+  | "changes-module-semantics";
+
+/** One consequence of an apply: its class and the catalog fact it was read from. */
+export interface EditConsequence {
+  readonly loses: EditConsequenceClass;
+  readonly fact: EditCatalogFact;
+}
+
+/**
+ * Why a plan was not built, or an apply was refused: the text names another object (`identity`), the session may not
+ * write the object (`privilege`), the text is wrong (`definition`), a precondition the plan placed failed (`guard`),
+ * or the engine will not do this at all (`unsupported`).
+ */
+export type EditRefusalClass = "identity" | "privilege" | "definition" | "guard" | "unsupported";
+
+/**
+ * Where a refusal points, in the reader's text: a 1-based line and column within it, a place outside it, or none.
+ */
+export type EditPosition =
+  | { readonly within: "user"; readonly line: number; readonly column: number }
+  | { readonly within: "outside" }
+  | { readonly within: "none" };
+
+/**
+ * A refusal: its class, the engine's or the package's sentence, the engine's code and hint where it has them, and
+ * where it points.
+ */
+export interface EditRefusal {
+  readonly refusal: EditRefusalClass;
+  readonly sentence: string;
+  readonly code?: string;
+  readonly hint?: string;
+  readonly at: EditPosition;
+}
+
+/** A text a part holds, with the language it is highlighted as, and the bound that cut it where one did. */
+export interface EditText {
+  readonly text: string;
+  readonly language: string;
+  readonly truncated?: { readonly limit: number; readonly reason: string };
+}
+
+/**
+ * Plan an edit of the part `partId` of the object `path` names, of kind `kind`, from `text`, the reader's text for that
+ * part, never assembled, split or escaped.
+ */
+export interface EditPlanRequest {
+  readonly action: "plan";
+  readonly path: readonly string[];
+  readonly kind: string;
+  readonly partId: string;
+  readonly text: string;
+}
+
+/** Read the text the part `partId` of the object `path` names, of kind `kind`, holds now, as a plan's read would. */
+export interface EditCurrentRequest {
+  readonly action: "current";
+  readonly path: readonly string[];
+  readonly kind: string;
+  readonly partId: string;
+}
+
+/**
+ * Apply the plan the reader approved to the part `partId` of the object `path` names, of kind `kind`: its strategy,
+ * unit, session pins, revision and consequences as Studio sealed them, and never the reader's text again.
+ */
+export interface EditApplyRequest {
+  readonly action: "apply";
+  readonly path: readonly string[];
+  readonly kind: string;
+  readonly partId: string;
+  readonly strategy: EditStrategy;
+  readonly unit: EditUnit;
+  readonly session: readonly EditSessionPin[];
+  readonly revision: EditRevision;
+  readonly consequences: readonly EditConsequence[];
+}
+
+/** What `objects.edit` is asked to do: one request per action, each with its own members. */
+export type EditRequest = EditPlanRequest | EditCurrentRequest | EditApplyRequest;
+
+/**
+ * What a `plan` request answers: what an apply would send, the session pins and revision it depends on, what it would
+ * destroy, and the text the part holds as the plan read it, never cut; or why no plan was built. The plan's identity
+ * (its id, time, address, engine and server) is Studio's, so a package answers none of it.
+ */
+export type EditPlanAnswer =
+  | {
+      readonly built: true;
+      readonly strategy: EditStrategy;
+      readonly unit: EditUnit;
+      readonly session: readonly EditSessionPin[];
+      readonly revision: EditRevision;
+      readonly consequences: readonly EditConsequence[];
+      readonly preimage: EditText;
+    }
+  | { readonly built: false; readonly refusal: EditRefusal };
+
+/** What a `current` request answers: the text the part holds now, cut and marked where the package bounded its read. */
+export interface EditCurrentAnswer {
+  readonly current: EditText;
+}
+
+/**
+ * What an `apply` request answers: what the apply did, as the engine answered it, one of seven outcomes. Studio
+ * measures the apply's duration, so a package answers none.
+ */
+export type EditApplyAnswer =
+  | { readonly outcome: "applied"; readonly revision: EditRevision }
+  | {
+      readonly outcome: "applied-with-collateral";
+      readonly lost: readonly [EditConsequence, ...EditConsequence[]];
+      readonly revision: EditRevision;
+    }
+  | { readonly outcome: "applied-elsewhere"; readonly undone: boolean; readonly wrote?: string }
+  | { readonly outcome: "conflict"; readonly conflict: "object-changed"; readonly current: EditText }
+  | {
+      readonly outcome: "conflict";
+      readonly conflict: "engine-refused-concurrent";
+      readonly sentence: string;
+      readonly code?: string;
+    }
+  | { readonly outcome: "refused"; readonly refusal: EditRefusal }
+  | { readonly outcome: "interrupted"; readonly committed: "unknown" | "rolled-back"; readonly sentence: string };
+
+/** What `objects.edit` answers, one form per action. */
+export type EditAnswer = EditPlanAnswer | EditCurrentAnswer | EditApplyAnswer;
+
+/** The form a request of action `A` answers: the one `checkEditAnswer` holds the answer to. */
+export type EditAnswerOf<A extends EditAction> = {
+  readonly plan: EditPlanAnswer;
+  readonly current: EditCurrentAnswer;
+  readonly apply: EditApplyAnswer;
+}[A];
+
+/**
  * The object facets. Each is implemented exactly when the manifest's `calls.objects` offers it. Written as methods so
  * an implementation over its own handle type is a `ProviderImpl<unknown>` too.
  */
@@ -912,6 +1150,12 @@ export interface ObjectsImpl<Handle> {
   tree?(handle: Handle, request: TreeRequest, ctx: CallContext): Promise<TreeAnswer>;
   source?(handle: Handle, request: SourceRequest, ctx: CallContext): Promise<ObjectSourceDocument>;
   keyScan?(handle: Handle, request: KeyScanRequest, ctx: CallContext): Promise<KeyScanAnswer>;
+  /**
+   * The object edit: plan, read the part's current text, or apply, by the request's action. The package's own guard
+   * (its revision's check) is what closes the window between a read and a write; Studio's compare of the current text
+   * before an apply narrows it.
+   */
+  edit?(handle: Handle, request: EditRequest, ctx: CallContext): Promise<EditAnswer>;
 }
 
 /**

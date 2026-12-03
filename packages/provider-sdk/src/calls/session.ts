@@ -23,7 +23,8 @@
  * model states without source, or at a path deeper than its model admits for the kind, and every key scan request to
  * the key scan shape its model states with `checkKeyScanRequest`, so a package is never asked for a page from a cursor
  * outside the shape's spelling, of more keys than its maxCount, under an empty pattern, or for a level its shape does
- * not state.
+ * not state, and every object edit request to the model with `checkEditRequest`, so a package is never asked to plan,
+ * read or apply an edit of a kind its model does not state accepts source edits, or at a path its model does not admit.
  */
 import type {
   Calls,
@@ -35,6 +36,7 @@ import type {
   MaintenanceOperation,
   MaintenanceSpec,
   MonitoringPanels,
+  ObjectKind,
   ObjectModel,
 } from "../manifest/manifest-types.generated";
 import { ANSWER_LIST_MAX, isKeyScanCursor } from "./answers";
@@ -43,6 +45,7 @@ import { type CallRefusal, CallRefusalError } from "./refusals";
 import {
   CONSOLE_FACETS,
   type ConsoleFacet,
+  type EditRequest,
   type EngineMaintenance,
   EXECUTE_REQUEST_FIELDS,
   type ExecuteRequest,
@@ -124,8 +127,8 @@ export function checkConsoleFacet(calls: Calls, facet: ConsoleFacet): readonly C
 /**
  * The refusal of a call to the object facet `facet` when `calls`, the session's calls, do not offer it, a refinement's
  * narrowing included: one `facet-not-offered` at the facet's pointer into the calls, named by its call name; none when
- * the session offers it. A facet the calls leave out, which only `keyScan` can be, is not offered. The request is the
- * host's own typed object and is not read here.
+ * the session offers it. A facet the calls leave out, which only `keyScan` or `edit` can be, is not offered. The
+ * request is the host's own typed object and is not read here.
  */
 export function checkObjectsFacet(calls: Calls, facet: ObjectsFacet): readonly CallRefusal[] {
   if (calls.objects[facet] === "offered") return [];
@@ -248,18 +251,39 @@ export function checkTreeRequest(model: ObjectModel, request: TreeRequest): read
  * name. A refusal names a pointer into the request, never a value of it.
  */
 export function checkSourceRequest(model: ObjectModel, request: SourceRequest): readonly CallRefusal[] {
-  const refusals: CallRefusal[] = [];
   const kind = model.objectKinds.find((objectKind) => objectKind.id === request.kind);
-  const path: unknown = request.path;
-  if (Array.isArray(path)) {
-    const deepest = model.containerLevels.length + 1 + (kind === undefined || kind.attachedTo === null ? 0 : 1);
-    if (path.length === 0) refusals.push({ rule: "request-field-empty", pointer: "/path", name: "path" });
-    else if (kind !== undefined && kind.enumeratedBy !== "key-browser" && path.length > deepest) {
-      refusals.push({ rule: "request-path-not-admitted", pointer: "/path" });
-    }
-  }
+  const refusals = [...pathRefusals(model, kind, request.path)];
   if (kind === undefined) refusals.push({ rule: "request-kind-not-stated", pointer: "/kind" });
   else if (!kind.hasSource) refusals.push({ rule: "request-source-not-stated", pointer: "/kind" });
+  return refusals;
+}
+
+/**
+ * The refusals of `path`, a request's object path, for `kind`, the stated kind it names or undefined where the model
+ * states none, read as `checkSourceRequest` documents: no segment, or deeper than `model` admits for the kind.
+ */
+function pathRefusals(model: ObjectModel, kind: ObjectKind | undefined, path: unknown): readonly CallRefusal[] {
+  if (!Array.isArray(path)) return [];
+  const deepest = model.containerLevels.length + 1 + (kind === undefined || kind.attachedTo === null ? 0 : 1);
+  if (path.length === 0) return [{ rule: "request-field-empty", pointer: "/path", name: "path" }];
+  if (kind !== undefined && kind.enumeratedBy !== "key-browser" && path.length > deepest) {
+    return [{ rule: "request-path-not-admitted", pointer: "/path" }];
+  }
+  return [];
+}
+
+/**
+ * Every way `request`, an object edit request of any action, names what `model`, the object model of the session's
+ * engine, does not state for an edit, in request order: its path as a source read's path (`checkSourceRequest`), then
+ * a kind that is no stated kind's id, `request-kind-not-stated`, or a stated kind that does not accept source edits,
+ * `request-edit-not-stated`. Only the address is read here; an apply's plan is what Studio sealed, and a plan's text is
+ * the reader's. A refusal names a pointer into the request, never a value of it.
+ */
+export function checkEditRequest(model: ObjectModel, request: EditRequest): readonly CallRefusal[] {
+  const kind = model.objectKinds.find((objectKind) => objectKind.id === request.kind);
+  const refusals = [...pathRefusals(model, kind, request.path)];
+  if (kind === undefined) refusals.push({ rule: "request-kind-not-stated", pointer: "/kind" });
+  else if (!kind.acceptsSourceEdits) refusals.push({ rule: "request-edit-not-stated", pointer: "/kind" });
   return refusals;
 }
 
@@ -773,6 +797,11 @@ function keyScanOffer(offer: FacetOffer | undefined): { readonly keyScan?: Facet
   return offer === undefined ? {} : { keyScan: offer };
 }
 
+/** The session's `objects.edit` member, read as `keyScanOffer` reads the key scan's. */
+function editOffer(offer: FacetOffer | undefined): { readonly edit?: FacetOffer } {
+  return offer === undefined ? {} : { edit: offer };
+}
+
 /**
  * The session's `console.execute.sessions` member: a frozen copy of the statement sessions the manifest states, and no
  * member where it states none, which reads as the editor's session and, where execute honours readOnly, the read-only
@@ -825,6 +854,7 @@ export function sessionCalls(declared: Calls, refine: Refinement | undefined): C
       tree: narrowedObjects?.tree ?? declared.objects.tree,
       source: narrowedObjects?.source ?? declared.objects.source,
       ...keyScanOffer(narrowedObjects?.keyScan ?? declared.objects.keyScan),
+      ...editOffer(narrowedObjects?.edit ?? declared.objects.edit),
     }),
     maintenance: Object.freeze({
       run: narrowedMaintenance?.run ?? declared.maintenance.run,

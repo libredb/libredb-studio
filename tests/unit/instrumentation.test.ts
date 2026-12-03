@@ -509,6 +509,7 @@ describe("instrumentation register()", () => {
     const core = hostCore();
     expect(Object.keys(core).sort()).toEqual([
       "cancelCall",
+      "editCall",
       "endScopeCall",
       "executeCall",
       "healthCall",

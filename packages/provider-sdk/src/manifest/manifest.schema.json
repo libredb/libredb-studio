@@ -187,7 +187,7 @@
       "additionalProperties": false
     },
     "calls": {
-      "description": "What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan, whose absence reads as not-offered, console.execute.sessions, whose absence reads as its description says, and testConnection, whose absence reads as a check not offered.",
+      "description": "What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan and objects.edit, whose absence reads as not-offered, console.execute.sessions, whose absence reads as its description says, and testConnection, whose absence reads as a check not offered.",
       "type": "object",
       "properties": {
         "console": {
@@ -230,7 +230,7 @@
       "additionalProperties": false
     },
     "objectsCalls": {
-      "description": "The object facets: each optional call that reads what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. keyScan: page a walk of the engine's key space under the shape its object model states; added after M-8's amendment, so a package that leaves it out offers no key scan.",
+      "description": "The object facets: each optional call that reads, or edits, what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. keyScan: page a walk of the engine's key space under the shape its object model states; added after M-8's amendment, so a package that leaves it out offers no key scan. edit: plan an edit of one editable part of one object of a kind whose object model states it accepts source edits, read the text that part holds now, and apply a plan Studio sealed; added after M-8's amendment, so a package that leaves it out offers no object edit.",
       "type": "object",
       "properties": {
         "tree": {
@@ -240,6 +240,9 @@
           "$ref": "#/$defs/facetOffer"
         },
         "keyScan": {
+          "$ref": "#/$defs/facetOffer"
+        },
+        "edit": {
           "$ref": "#/$defs/facetOffer"
         }
       },

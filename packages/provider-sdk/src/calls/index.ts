@@ -17,6 +17,8 @@
  * `checkTestConnectionFacet`, which refuse a console, object, maintenance, monitoring or Test Connection facet the
  * session does not offer, `checkMaintenanceRunRequest` and
  * `checkMaintenancePreviewRequest`, which refuse a maintenance request the session's maintenance does not take,
+ * `checkEditRequest`, which refuses an object edit request naming a kind the session's object model does not state
+ * accepts source edits or a path it does not admit,
  * `checkMonitoringPanelRequest`, which refuses a panel the session's engine does not offer and a limit outside its
  * list's bound, `checkTreeRequest`, which refuses a tree request naming a level or a kind the session's object model
  * does not state, `checkSourceRequest`, which refuses a source request naming a kind the model states without source
@@ -56,7 +58,9 @@
  * and `cautionText`, which writes a named caution's declared sentence with its counts; and a Test Connection check's
  * answer: `checkTestConnectionAnswer`, which reads it into Studio's own frozen copy within its bounds,
  * `CHECK_CAUTIONS_MAX` and `CHECK_CAUTION_TEXT_MAX`, and `TEST_CONNECTION_CHECK_BUDGET_MS`, how long Studio waits for
- * a check at most.
+ * a check at most; and an object edit's answer: `checkEditAnswer`, which reads a plan, a current text or an apply
+ * outcome into Studio's own frozen copy, its steps held to the request's text, within the edit's bounds,
+ * `EDIT_CHARACTER_LIMIT` and `EDIT_PLAN_EXECUTABLE_LIMIT`, the latter measured by `editUnitExecutableLength`.
  */
 export {
   checkProviderModule,
@@ -172,6 +176,7 @@ export {
 export {
   checkConsoleFacet,
   checkExecuteRequest,
+  checkEditRequest,
   checkKeyScanRequest,
   checkMaintenanceFacet,
   checkMaintenancePreviewRequest,
@@ -201,5 +206,11 @@ export {
   checkTestConnectionAnswer,
   TEST_CONNECTION_CHECK_BUDGET_MS,
 } from "./test-connection-check";
+export {
+  checkEditAnswer,
+  EDIT_CHARACTER_LIMIT,
+  EDIT_PLAN_EXECUTABLE_LIMIT,
+  editUnitExecutableLength,
+} from "./object-edit";
 export { checkTransactionAnswer, checkTransactionStatement } from "./transaction";
 export * from "./types";

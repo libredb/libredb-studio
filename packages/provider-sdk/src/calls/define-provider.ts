@@ -192,7 +192,7 @@ type Offers = Partial<Record<string, boolean>>;
  * The facets the schema leaves optional, by contract name: each was added after M-8's amendment, so a manifest that
  * leaves one out does not offer it.
  */
-const OPTIONAL_FACETS: readonly string[] = Object.freeze(["objects.keyScan"]);
+const OPTIONAL_FACETS: readonly string[] = Object.freeze(["objects.keyScan", "objects.edit"]);
 
 /**
  * The offers of `facets` in `segment`, the manifest's `calls.<segment>`, each recorded under its contract name, with a

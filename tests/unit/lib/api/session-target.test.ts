@@ -31,6 +31,8 @@ import {
   providerSampleRead,
   providerTreeTarget,
   readOnlyPageResult,
+  recordingRaised,
+  type ObjectRead,
   type SessionTarget,
 } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
@@ -50,6 +52,7 @@ import {
 import { logger } from "@/lib/logger";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import type { ConsoleSession, PageRecord } from "@/lib/provider-host/core/console";
+import type { ObjectsSession } from "@/lib/provider-host/core/objects";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { bridgedConsole, bridgedMaintenance } from "@/lib/provider-host/legacy-bridge";
 import type { OpenedPackageSession } from "@/lib/provider-host/open-engine";
@@ -1316,5 +1319,74 @@ describe("the console target's run forms", () => {
         expect(untouched.entry.running).toBe(0);
       }
     });
+  });
+});
+
+describe("the object target a route records what a session raised on", () => {
+  test("recordingRaised keeps the session's edit and records what it raised as the edit's call", async () => {
+    const calls: Calls = {
+      console: { execute: { honours: [] }, cancel: "not-offered", endScope: "not-offered", transaction: "not-offered" },
+      objects: { tree: "not-offered", source: "offered", edit: "offered" },
+      maintenance: { run: "not-offered", preview: "not-offered" },
+      monitoring: { panel: "not-offered", poolStats: "not-offered" },
+    };
+    const failures = {
+      plan: new Error(randomUUID()),
+      current: new Error(randomUUID()),
+      apply: new Error(randomUUID()),
+    };
+    const answer = { current: { text: "", language: "sql" } } as const;
+    let calledOnSession = false;
+    const session: ObjectsSession = {
+      calls,
+      edit(request) {
+        calledOnSession = this === session;
+        if (request.partId === "fails") return Promise.reject(failures[request.action]);
+        return Promise.resolve(answer);
+      },
+    };
+    const target: SessionTarget<ObjectsSession> = {
+      session,
+      env: envReader([], () => undefined),
+      timeout: () => DEFAULT_QUERY_TIMEOUT,
+      started: () => {},
+      ended: () => {},
+    };
+    const raised = new Map<unknown, ObjectRead>();
+    const recorded = recordingRaised(target, raised);
+    const ctx = { deadline: Date.now() + 60_000, signal: new AbortController().signal, env: target.env };
+    const address = { path: ["a"], kind: "routine" } as const;
+
+    expect(Object.hasOwn(recorded.session, "edit")).toBe(true);
+    expect(await recorded.session.edit?.({ action: "current", ...address, partId: "body" }, ctx)).toBe(answer);
+    expect(calledOnSession).toBe(true);
+    const requests = {
+      plan: { action: "plan", ...address, partId: "fails", text: "t" },
+      current: { action: "current", ...address, partId: "fails" },
+      apply: {
+        action: "apply",
+        ...address,
+        partId: "fails",
+        strategy: "replace-in-place-statement",
+        unit: {
+          medium: "statement",
+          steps: [{ text: "", language: "sql", segments: [{ from: "provider", text: "" }] }],
+        },
+        session: [],
+        revision: { check: "unavailable", reason: "none" },
+        consequences: [],
+      },
+    } as const;
+    await expect(recorded.session.edit?.(requests.plan, ctx)).rejects.toBe(failures.plan);
+    await expect(recorded.session.edit?.(requests.current, ctx)).rejects.toBe(failures.current);
+    await expect(recorded.session.edit?.(requests.apply, ctx)).rejects.toBe(failures.apply);
+    expect([...raised.entries()]).toEqual([
+      [failures.plan, "object edit plan"],
+      [failures.current, "object edit current read"],
+      [failures.apply, "object edit apply"],
+    ]);
+    // A session that offers no edit keeps none.
+    const withoutEdit: ObjectsSession = { calls };
+    expect(Object.hasOwn(recordingRaised({ ...target, session: withoutEdit }, raised).session, "edit")).toBe(false);
   });
 });

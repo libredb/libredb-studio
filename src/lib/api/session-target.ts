@@ -47,6 +47,8 @@ import {
   BATCH_MAX_BYTES,
   type CallContext,
   type Column,
+  type EditAction,
+  type EditRequest,
   type EngineMaintenance,
   type EnvReader,
   type ExecuteAnswer,
@@ -958,12 +960,29 @@ function packageTarget<Session>(
   };
 }
 
-/** A read of an object facet a raised value is named by: the read of the session's member that raised it. */
-export type ObjectRead = "tree read" | "source read" | "key scan";
+/**
+ * A call of an object facet a raised value is named by: the call of the session's member that raised it, an edit's by
+ * its request's action.
+ */
+export type ObjectRead =
+  | "tree read"
+  | "source read"
+  | "key scan"
+  | "object edit plan"
+  | "object edit current read"
+  | "object edit apply";
+
+/** The noun of an edit call of each action, the one `recordingRaised` records what it raised by. */
+const EDIT_READS: Readonly<Record<EditAction, ObjectRead>> = Object.freeze({
+  plan: "object edit plan",
+  current: "object edit current read",
+  apply: "object edit apply",
+});
 
 /**
  * `target` with each function its session holds, the tree read where the session offers `objects.tree`, the source read
- * where it offers `objects.source` and the key scan where it offers `objects.keyScan`, recording in `raised` each value
+ * where it offers `objects.source`, the key scan where it offers `objects.keyScan` and the edit where it offers
+ * `objects.edit`, recording in `raised` each value
  * it threw or rejected with by the read of the member that raised it, passed on as the same value, so a caller answers
  * by the record only what the session's own calls raised, and the object routes as the read that raised it. The session
  * handed on holds exactly the members `target`'s session holds, so a function is present exactly where the session
@@ -975,7 +994,7 @@ export function recordingRaised<Target extends SessionTarget<ObjectsSession>>(
   raised: Map<unknown, ObjectRead>,
 ): Target {
   const { session } = target;
-  const { tree, source, keyScan } = session;
+  const { tree, source, keyScan, edit } = session;
   const recorded =
     <Request, Answer>(call: (request: Request, ctx: CallContext) => Promise<Answer>, read: ObjectRead) =>
     async (request: Request, ctx: CallContext): Promise<Answer> => {
@@ -995,6 +1014,11 @@ export function recordingRaised<Target extends SessionTarget<ObjectsSession>>(
       ...(tree === undefined ? {} : { tree: recorded(tree, "tree read") }),
       ...(source === undefined ? {} : { source: recorded(source, "source read") }),
       ...(keyScan === undefined ? {} : { keyScan: recorded(keyScan, "key scan") }),
+      ...(edit === undefined
+        ? {}
+        : {
+            edit: (request: EditRequest, ctx: CallContext) => recorded(edit, EDIT_READS[request.action])(request, ctx),
+          }),
     },
   };
 }

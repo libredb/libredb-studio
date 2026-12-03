@@ -26,6 +26,7 @@ import {
   CallRefusalError,
   callRefusalSentence,
   checkConsoleFacet,
+  checkEditRequest,
   checkExecuteRequest,
   checkKeyScanRequest,
   checkMaintenanceFacet,
@@ -38,6 +39,7 @@ import {
   checkSourceRequest,
   checkTestConnectionFacet,
   checkTreeRequest,
+  type EditRequest,
   type EngineMaintenance,
   KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
   type KeyScanRequest,
@@ -684,6 +686,60 @@ describe("checkSourceRequest", () => {
     expect(refusals).toEqual([PATH_NOT_ADMITTED, KIND_AT_KIND, PATH_EMPTY, SOURCE_KIND_AT_KIND]);
     expect(text).not.toContain(segment);
     expect(text).not.toContain(kind);
+  });
+});
+
+describe("checkEditRequest", () => {
+  /** A model of two exact levels stating a relation, a routine that takes no edit, and an editable routine. */
+  const editModel: ObjectModel = {
+    ...modelOf(2, "exact", ["item"]),
+    objectKinds: [kindOf("item"), sourceKindOf("routine"), { ...sourceKindOf("procedure"), acceptsSourceEdits: true }],
+  };
+  const EDIT_KIND_AT_KIND: CallRefusal = { rule: "request-edit-not-stated", pointer: "/kind" };
+  const requests = (path: readonly string[], kind: string): readonly EditRequest[] => [
+    { action: "plan", path, kind, partId: "definition", text: randomUUID() },
+    { action: "current", path, kind, partId: "definition" },
+    {
+      action: "apply",
+      path,
+      kind,
+      partId: "definition",
+      strategy: "replace-in-place-command",
+      unit: {
+        medium: "command",
+        name: "SET",
+        arguments: [],
+        payload: { text: "", language: "plaintext", segments: [{ from: "user", start: 0, end: 0 }] },
+      },
+      session: [],
+      revision: { check: "unavailable", reason: "no token" },
+      consequences: [],
+    },
+  ];
+
+  test("an edit request is held to the object model: an unstated kind, a kind that takes no edit, an empty path, a path too deep", () => {
+    for (const request of requests(pathOf(3), "procedure")) expect(checkEditRequest(editModel, request)).toEqual([]);
+    for (const request of requests(pathOf(3), "missing")) {
+      expect(checkEditRequest(editModel, request)).toEqual([KIND_AT_KIND]);
+    }
+    // A kind the model states without an edit is refused whether or not it has source.
+    for (const kind of ["routine", "item"]) {
+      for (const request of requests(pathOf(3), kind)) {
+        expect(checkEditRequest(editModel, request)).toEqual([EDIT_KIND_AT_KIND]);
+      }
+    }
+    for (const request of requests([], "procedure")) expect(checkEditRequest(editModel, request)).toEqual([PATH_EMPTY]);
+    for (const request of requests(pathOf(4), "procedure")) {
+      expect(checkEditRequest(editModel, request)).toEqual([PATH_NOT_ADMITTED]);
+    }
+    expect(checkEditRequest(editModel, requests([], "routine")[0] as EditRequest)).toEqual([
+      PATH_EMPTY,
+      EDIT_KIND_AT_KIND,
+    ]);
+    expect(callRefusalSentence(EDIT_KIND_AT_KIND)).toBe(
+      'The request names at "/kind" an object kind the engine\'s object model does not state accepts source edits, so the call was not made.',
+    );
+    expect(CALL_REFUSAL_RULES).toContain("request-edit-not-stated");
   });
 });
 

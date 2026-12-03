@@ -20,6 +20,7 @@ import {
   type CallRefusalRule,
   callRefusalSentence,
   checkCancelAnswer,
+  checkEditAnswer,
   checkEndScopeAnswer,
   checkExecuteAnswer,
   checkHealthAnswer,
@@ -30,6 +31,13 @@ import {
   checkPoolStatsAnswer,
   checkSourceAnswer,
   checkTreeAnswer,
+  EDIT_CHARACTER_LIMIT,
+  EDIT_PLAN_EXECUTABLE_LIMIT,
+  type EditApplyRequest,
+  type EditCurrentRequest,
+  type EditPlanRequest,
+  type EditRequest,
+  editUnitExecutableLength,
   isKeyScanCursor,
   KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
   type KeyScanAnswer,
@@ -2281,5 +2289,390 @@ describe("checkKeyScanAnswer", () => {
     expect(
       levelRefusals({ keys: [], prefixes: folders }, { ...LEVEL, count: folders.length }).map((r) => r.pointer),
     ).toEqual([""]);
+  });
+});
+
+describe("checkEditAnswer", () => {
+  // biome-ignore lint/suspicious/noExplicitAny: an answer each case bends into a form the check refuses.
+  type Json = Record<string, any>;
+  const PREFIX = "#!lua name=lib\n";
+  const text = `return ${marker()}`;
+  const ADDRESS = { path: ["app", "lib"], kind: "library", partId: "code" } as const;
+  const planRequest: EditPlanRequest = { action: "plan", ...ADDRESS, text };
+  const currentRequest: EditCurrentRequest = { action: "current", ...ADDRESS };
+  const step = (): Json => ({
+    text: PREFIX + text,
+    language: "lua",
+    segments: [
+      { from: "provider", text: PREFIX },
+      { from: "user", start: 0, end: text.length },
+    ],
+  });
+  const command = (): Json => ({
+    medium: "command",
+    name: "FUNCTION",
+    arguments: ["LOAD", "REPLACE"],
+    payload: step(),
+    trailing: ["get", "lib"],
+    payloadLabel: "library code",
+  });
+  const fact = (): Json => ({ source: "FUNCTION LIST", observed: `${marker()} functions` });
+  const revision = (): Json => ({ check: "compared", token: marker(), basis: "sha1(code)", scope: "server" });
+  const refusal = (): Json => ({
+    refusal: "definition",
+    sentence: `bad ${marker()}`,
+    code: "ERR",
+    hint: "fix it",
+    at: { within: "user", line: 1, column: 2 },
+  });
+  const built = (): Json => ({
+    built: true,
+    strategy: "replace-in-place-command",
+    unit: command(),
+    session: [{ mode: "asserted", setting: "check_function_bodies", value: "" }],
+    revision: revision(),
+    consequences: [{ loses: "replaces-whole-container", fact: fact() }],
+    preimage: { text: "return 1\n", language: "lua" },
+  });
+  const applyRequest: EditApplyRequest = {
+    action: "apply",
+    ...ADDRESS,
+    strategy: "replace-in-place-command",
+    unit: command() as EditApplyRequest["unit"],
+    session: [],
+    revision: revision() as EditApplyRequest["revision"],
+    consequences: [],
+  };
+  const edited = (base: Json, change: (answer: Json) => void): Json => {
+    change(base);
+    return base;
+  };
+  const at = (pointer: string, name?: string): CallRefusal =>
+    name === undefined
+      ? { rule: "edit-answer-unreadable", pointer }
+      : { rule: "edit-answer-unreadable", pointer, name };
+  const refusalsOf = (request: EditRequest, answer: unknown): readonly CallRefusal[] => {
+    const check = checkEditAnswer(request, answer);
+    return check.kind === "read" ? [] : check.refusals;
+  };
+  const readAs = (request: EditRequest, answer: Json): unknown => {
+    const check = checkEditAnswer(request, answer);
+    if (check.kind === "refused") throw new CallRefusalError(check.refusals);
+    return check.answer;
+  };
+
+  test("a plan answer is read, and each defect of its form is refused at its pointer", () => {
+    const statement = edited(built(), (a) => {
+      a.strategy = "guarded-atomic-batch";
+      a.unit = {
+        medium: "statement",
+        steps: [step(), { text: "", language: "sql", segments: [{ from: "provider", text: "" }] }],
+      };
+    });
+    const sample = built();
+    expect(readAs(planRequest, sample)).toEqual(sample);
+    expect(refusalsOf(planRequest, statement)).toEqual([]);
+    expect(refusalsOf(planRequest, { built: false, refusal: refusal() })).toEqual([]);
+    expect(refusalsOf(planRequest, { built: false, refusal: { ...refusal(), at: { within: "outside" } } })).toEqual([]);
+    const reads = { count: 0 };
+    const rows: readonly (readonly [Json | unknown, readonly CallRefusal[]])[] = [
+      [edited(built(), (a) => (a.refusal = refusal())), [at("/refusal", "refusal")]],
+      [{ built: false, refusal: refusal(), unit: command() }, [at("/unit", "unit")]],
+      [edited(built(), (a) => (a.built = "yes")), [at("/built")]],
+      [edited(built(), (a) => delete a.built), [at("/built")]],
+      [edited(built(), (a) => delete a.preimage), [at("/preimage")]],
+      [edited(built(), (a) => (a.planId = marker())), [at("/planId", "planId")]],
+      [edited(built(), (a) => (a.strategy = "rewrite")), [at("/strategy")]],
+      [edited(built(), (a) => (a.unit.medium = "rpc")), [at("/unit/medium")]],
+      [edited(built(), (a) => (a.unit.steps = [step()])), [at("/unit/steps", "steps")]],
+      [edited(built(), (a) => (a.unit.name = " ")), [at("/unit/name")]],
+      [edited(built(), (a) => (a.unit.arguments = "LOAD")), [at("/unit/arguments")]],
+      [edited(built(), (a) => (a.unit.arguments = [1])), [at("/unit/arguments/0")]],
+      [edited(built(), (a) => (a.unit.trailing = [null])), [at("/unit/trailing/0")]],
+      [edited(built(), (a) => (a.unit.payloadLabel = "")), [at("/unit/payloadLabel")]],
+      [edited(built(), (a) => (a.unit.payload.segments = [])), [at("/unit/payload/segments")]],
+      [edited(built(), (a) => (a.unit.payload.segments[0].from = "engine")), [at("/unit/payload/segments/0/from")]],
+      [edited(built(), (a) => (a.unit.payload.segments[1].start = -1)), [at("/unit/payload/segments/1/start")]],
+      [
+        edited(built(), (a) => Object.assign(a.unit.payload.segments[1], { start: 2, end: 1 })),
+        [at("/unit/payload/segments/1")],
+      ],
+      [edited(built(), (a) => (a.unit.payload.language = "")), [at("/unit/payload/language")]],
+      [edited(built(), (a) => (a.unit.payload.text = 7)), [at("/unit/payload/text")]],
+      [edited(built(), (a) => (a.session[0].mode = "set")), [at("/session/0/mode")]],
+      [edited(built(), (a) => (a.session[0].setting = "")), [at("/session/0/setting")]],
+      [edited(built(), (a) => (a.session = {})), [at("/session")]],
+      [
+        edited(built(), (a) => (a.revision = { check: "unavailable", reason: "none", token: "t" })),
+        [at("/revision/token", "token")],
+      ],
+      [edited(built(), (a) => (a.revision.scope = "cluster")), [at("/revision/scope")]],
+      [edited(built(), (a) => (a.revision.check = "hoped")), [at("/revision/check")]],
+      [edited(built(), (a) => (a.consequences[0].loses = "everything")), [at("/consequences/0/loses")]],
+      [edited(built(), (a) => (a.consequences[0].fact.observed = "")), [at("/consequences/0/fact/observed")]],
+      [edited(built(), (a) => (a.preimage.language = "")), [at("/preimage/language")]],
+      [{ built: false, refusal: { ...refusal(), refusal: "other" } }, [at("/refusal/refusal")]],
+      [{ built: false, refusal: { ...refusal(), sentence: "" } }, [at("/refusal/sentence")]],
+      [{ built: false, refusal: { ...refusal(), code: "" } }, [at("/refusal/code")]],
+      [
+        { built: false, refusal: { ...refusal(), at: { within: "user", line: 0, column: 1 } } },
+        [at("/refusal/at/line")],
+      ],
+      [
+        { built: false, refusal: { ...refusal(), at: { within: "user", line: 1, column: 1.5 } } },
+        [at("/refusal/at/column")],
+      ],
+      [{ built: false, refusal: { ...refusal(), at: { within: "none", line: 1 } } }, [at("/refusal/at/line", "line")]],
+      [{ built: false, refusal: { ...refusal(), at: { within: "far" } } }, [at("/refusal/at/within")]],
+      [withAccessor(built(), "strategy", reads), [at("/strategy")]],
+      [Object.create(built()), [at("")]],
+      [[built()], [at("")]],
+      [null, [at("")]],
+      [revoked(), [at("")]],
+    ];
+    for (const [answer, expected] of rows) expect(refusalsOf(planRequest, answer)).toEqual(expected);
+    expect(reads.count).toBe(0);
+    expect(callRefusalSentence(at("/strategy"))).toBe(
+      'The object edit answer value at "/strategy" is missing, an accessor, or not what the provider contract allows there for the request, so Studio did not read it.',
+    );
+  });
+
+  test("a plan answer whose user segments are not the request's text is refused", () => {
+    // A user range past the reader's text, a step whose text is not the segments rendered over the reader's text, and a
+    // provider segment that is not the step's text at its offset are each refused at the step.
+    const past = edited(built(), (a) => (a.unit.payload.segments[1].end = text.length + 1));
+    const other = edited(built(), (a) => (a.unit.payload.text = `${PREFIX}DROP ${marker()}`));
+    const shifted = edited(built(), (a) => (a.unit.payload.segments[0].text = "#!sh\n"));
+    expect(refusalsOf(planRequest, past)).toEqual([at("/unit/payload/segments/1")]);
+    expect(refusalsOf(planRequest, other)).toEqual([at("/unit/payload")]);
+    expect(refusalsOf(planRequest, shifted)).toEqual([at("/unit/payload")]);
+    // The same step over another reader's text is not the request's.
+    expect(refusalsOf({ ...planRequest, text: `return ${marker()}` }, built())).toEqual([at("/unit/payload")]);
+    // A user range may repeat or skip the reader's text, as long as the rendering is the step's text.
+    const twice = edited(built(), (a) => {
+      a.unit.payload.text = text + text;
+      a.unit.payload.segments = [
+        { from: "user", start: 0, end: text.length },
+        { from: "user", start: 0, end: text.length },
+      ];
+    });
+    expect(refusalsOf(planRequest, twice)).toEqual([]);
+  });
+
+  test("a plan answer past the executable bound, or with a preimage past the edit bound or cut, is refused", () => {
+    const whole = "x".repeat(EDIT_CHARACTER_LIMIT);
+    const request: EditPlanRequest = { ...planRequest, text: whole };
+    const withArgument = (length: number): Json =>
+      edited(built(), (a) => {
+        a.unit.trailing = [];
+        a.unit.arguments = ["a".repeat(length)];
+        a.unit.payload = { text: whole, language: "lua", segments: [{ from: "user", start: 0, end: whole.length }] };
+      });
+    const fits = withArgument(EDIT_PLAN_EXECUTABLE_LIMIT - EDIT_CHARACTER_LIMIT - "FUNCTION".length);
+    expect(editUnitExecutableLength(fits.unit)).toBe(EDIT_PLAN_EXECUTABLE_LIMIT);
+    expect(refusalsOf(request, fits)).toEqual([]);
+    expect(refusalsOf(request, withArgument(EDIT_PLAN_EXECUTABLE_LIMIT - EDIT_CHARACTER_LIMIT))).toEqual([at("/unit")]);
+    // A statement unit counts every step's text, and the trailing tokens count; the label is never sent.
+    expect(
+      editUnitExecutableLength({
+        medium: "statement",
+        steps: [
+          { text: "ab", language: "sql", segments: [{ from: "provider", text: "ab" }] },
+          { text: "c", language: "sql", segments: [{ from: "provider", text: "c" }] },
+        ],
+      }),
+    ).toBe(3);
+    expect(editUnitExecutableLength(command() as never)).toBe(
+      "FUNCTION".length + "LOADREPLACE".length + "getlib".length + PREFIX.length + text.length,
+    );
+    // The preimage is the text the plan read whole: at most the edit bound, and never cut.
+    expect(
+      refusalsOf(
+        planRequest,
+        edited(built(), (a) => (a.preimage.text = whole)),
+      ),
+    ).toEqual([]);
+    expect(
+      refusalsOf(
+        planRequest,
+        edited(built(), (a) => (a.preimage.text = `${whole}x`)),
+      ),
+    ).toEqual([at("/preimage/text")]);
+    expect(
+      refusalsOf(
+        planRequest,
+        edited(built(), (a) => (a.preimage.truncated = { limit: 10, reason: "cut" })),
+      ),
+    ).toEqual([at("/preimage/truncated", "truncated")]);
+    expect(EDIT_CHARACTER_LIMIT).toBe(SOURCE_CHARACTER_LIMIT);
+    expect(EDIT_PLAN_EXECUTABLE_LIMIT).toBe(1_200_000);
+  });
+
+  test("a current answer is read, cut or whole", () => {
+    const whole = { current: { text: `return ${marker()}`, language: "lua" } };
+    const cut = { current: { text: "ret", language: "lua", truncated: { limit: 3, reason: "the read was bounded" } } };
+    expect(readAs(currentRequest, whole)).toEqual(whole);
+    expect(readAs(currentRequest, cut)).toEqual(cut);
+    expect(refusalsOf(currentRequest, { current: { text: "", language: "lua" } })).toEqual([]);
+    const rows: readonly (readonly [unknown, readonly CallRefusal[]])[] = [
+      [{ current: { ...whole.current, truncated: { limit: 0, reason: "cut" } } }, [at("/current/truncated/limit")]],
+      [{ current: { ...whole.current, truncated: { limit: 3, reason: "" } } }, [at("/current/truncated/reason")]],
+      [{ current: { text: "x".repeat(EDIT_CHARACTER_LIMIT + 1), language: "lua" } }, [at("/current/text")]],
+      [{ current: { text: 1, language: "lua" } }, [at("/current/text")]],
+      [{ current: whole.current, built: true }, [at("/built", "built")]],
+      [{}, [at("/current")]],
+      [
+        { outcome: "applied", revision: revision() },
+        [at("/outcome", "outcome"), at("/revision", "revision"), at("/current")],
+      ],
+    ];
+    for (const [answer, expected] of rows) expect(refusalsOf(currentRequest, answer)).toEqual(expected);
+  });
+
+  test("each of the seven apply answers is read, and a hybrid of two is refused", () => {
+    const seven: readonly Json[] = [
+      { outcome: "applied", revision: revision() },
+      {
+        outcome: "applied-with-collateral",
+        lost: [{ loses: "destroys-overloads", fact: fact() }],
+        revision: revision(),
+      },
+      { outcome: "applied-elsewhere", undone: false, wrote: "otherlib" },
+      { outcome: "applied-elsewhere", undone: true },
+      { outcome: "conflict", conflict: "object-changed", current: { text: "", language: "lua" } },
+      { outcome: "conflict", conflict: "engine-refused-concurrent", sentence: "busy", code: "40001" },
+      { outcome: "refused", refusal: refusal() },
+      { outcome: "interrupted", committed: "unknown", sentence: "the socket closed" },
+      { outcome: "interrupted", committed: "rolled-back", sentence: "rolled back" },
+    ];
+    for (const answer of seven) expect(readAs(applyRequest, structuredClone(answer))).toEqual(answer);
+    const rows: readonly (readonly [unknown, readonly CallRefusal[]])[] = [
+      [
+        { outcome: "applied", revision: revision(), conflict: "object-changed", current: { text: "", language: "x" } },
+        [at("/conflict", "conflict"), at("/current", "current")],
+      ],
+      [{ outcome: "applied", revision: revision(), duration: 3 }, [at("/duration", "duration")]],
+      [{ outcome: "done" }, [at("/outcome")]],
+      [{ revision: revision() }, [at("/outcome")]],
+      [{ outcome: "conflict", conflict: "other", current: { text: "", language: "x" } }, [at("/conflict")]],
+      [{ outcome: "applied-with-collateral", lost: [], revision: revision() }, [at("/lost")]],
+      [{ outcome: "applied-elsewhere", undone: "no" }, [at("/undone")]],
+      [{ outcome: "applied-elsewhere", undone: true, wrote: "" }, [at("/wrote")]],
+      [{ outcome: "interrupted", committed: "maybe", sentence: "s" }, [at("/committed")]],
+      [{ outcome: "refused", refusal: { ...refusal(), refusal: "nope" } }, [at("/refusal/refusal")]],
+      [{ outcome: "conflict", conflict: "engine-refused-concurrent", sentence: "" }, [at("/sentence")]],
+      [{ built: true }, [at("/outcome")]],
+    ];
+    for (const [answer, expected] of rows) expect(refusalsOf(applyRequest, answer)).toEqual(expected);
+  });
+
+  test("a sentence or a one-line datum holding a control, separator or format character is refused", () => {
+    const characters = [
+      "\u0000",
+      "\n",
+      "\t",
+      "\u007f",
+      "\u0085",
+      "\u2028",
+      "\u2029",
+      "\u202e",
+      "\u2066",
+      "\u200b",
+      "\ufeff",
+      "\u061c",
+      "\u00ad",
+    ];
+    for (const character of characters) {
+      const word = `a${character}b`;
+      expect(refusalsOf(planRequest, { built: false, refusal: { ...refusal(), sentence: word } })).toEqual([
+        at("/refusal/sentence"),
+      ]);
+      expect(refusalsOf(planRequest, { built: false, refusal: { ...refusal(), hint: word } })).toEqual([
+        at("/refusal/hint"),
+      ]);
+      expect(
+        refusalsOf(
+          planRequest,
+          edited(built(), (a) => (a.unit.arguments = [word])),
+        ),
+      ).toEqual([at("/unit/arguments/0")]);
+      expect(
+        refusalsOf(
+          planRequest,
+          edited(built(), (a) => (a.unit.name = word)),
+        ),
+      ).toEqual([at("/unit/name")]);
+      expect(
+        refusalsOf(
+          planRequest,
+          edited(built(), (a) => (a.revision.token = word)),
+        ),
+      ).toEqual([at("/revision/token")]);
+      expect(
+        refusalsOf(
+          planRequest,
+          edited(built(), (a) => (a.session[0].value = word)),
+        ),
+      ).toEqual([at("/session/0/value")]);
+      expect(
+        refusalsOf(
+          planRequest,
+          edited(built(), (a) => (a.consequences[0].fact.source = word)),
+        ),
+      ).toEqual([at("/consequences/0/fact/source")]);
+      expect(refusalsOf(applyRequest, { outcome: "applied-elsewhere", undone: true, wrote: word })).toEqual([
+        at("/wrote"),
+      ]);
+      expect(refusalsOf(applyRequest, { outcome: "interrupted", committed: "unknown", sentence: word })).toEqual([
+        at("/sentence"),
+      ]);
+    }
+    // A step's text and a preimage's or current text are the reader's and the database's: lines and tabs are theirs.
+    const multiline = `line one\n\tline two ${marker()}`;
+    expect(
+      refusalsOf(
+        { ...planRequest, text: multiline },
+        edited(built(), (a) => {
+          a.unit.payload = {
+            text: multiline,
+            language: "lua",
+            segments: [{ from: "user", start: 0, end: multiline.length }],
+          };
+          a.preimage.text = multiline;
+        }),
+      ),
+    ).toEqual([]);
+    expect(refusalsOf(currentRequest, { current: { text: multiline, language: "lua" } })).toEqual([]);
+  });
+
+  test("checkEditAnswer answers a frozen copy built from what it read, which a later change of the answer does not reach", () => {
+    const answer = built();
+    const before = structuredClone(answer);
+    const check = checkEditAnswer(planRequest, answer);
+    if (check.kind === "refused") throw new CallRefusalError(check.refusals);
+    const copy = check.answer as Json;
+    expect(copy).not.toBe(answer);
+    expect(copy).toEqual(before);
+    const frozenAtEveryDepth = (value: unknown): boolean =>
+      typeof value !== "object" ||
+      value === null ||
+      (Object.isFrozen(value) && Object.values(value).every((member) => frozenAtEveryDepth(member)));
+    expect(frozenAtEveryDepth(copy)).toBe(true);
+    const unit = copy.unit;
+    answer.unit.arguments.push("FLUSH");
+    answer.unit.payload.text = "DROP";
+    answer.revision.token = marker();
+    answer.consequences.length = 0;
+    expect(copy.unit).toBe(unit);
+    expect(copy.unit.arguments).toEqual(["LOAD", "REPLACE"]);
+    expect(copy.unit.payload.text).toBe(PREFIX + text);
+    expect(copy.consequences).toHaveLength(1);
+    // No refusal carries a value of the answer.
+    const secret = marker();
+    const refused = refusalsOf(
+      planRequest,
+      edited(built(), (a) => (a.unit.arguments = [`${secret}\u0000`])),
+    );
+    expect(JSON.stringify(refused) + new CallRefusalError(refused).message).not.toContain(secret);
   });
 });
