@@ -11,7 +11,9 @@
  * decides whether a row is browsed as a folder.
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { generateKeyPairSync } from "node:crypto";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 // The guard before the library, as the driver chunk's entry (wire.ts) installs it, since this file imports the bridge
@@ -33,9 +35,12 @@ import {
   Variant,
   DataType,
 } from "node-opcua-client";
+import { OPCUACertificateManager } from "node-opcua-certificate-manager";
 import { readConnection } from "../../src/connection-options";
-import { OPCUA_LIBRARY_BRIDGE } from "../../src/library";
-import { passThroughEgress } from "../helpers/egress";
+import { OpcuaConfigError } from "../../src/errors";
+import { OPCUA_LIBRARY_BRIDGE, openLibrarySession } from "../../src/library";
+import { opcuaIdentityUnusable } from "../../src/session";
+import { loopbackEgress, passThroughEgress } from "../helpers/egress";
 import { declaredEnvironment } from "../helpers/environment";
 import { OPCUA_READ_ATTRIBUTES, OPCUA_WALK_ATTRIBUTES } from "../../src/constants";
 
@@ -413,6 +418,14 @@ describe("what the library is handed", () => {
     // bridge builds is handed the admitted paths and the state directory's root, never the connection's spelling.
     const root = mkdtempSync(path.join(tmpdir(), "opcua-library-pki-"));
     scratch.push(root);
+    // The admitted paths name files that are there, as the host's admission of a mounted pair leaves them; the client
+    // is not built here, so their bytes are never read as a certificate.
+    const mounted = mkdtempSync(path.join(tmpdir(), "opcua-library-identity-"));
+    scratch.push(mounted);
+    const certificate = path.join(mounted, "client.pem");
+    const key = path.join(mounted, "client.key");
+    writeFileSync(certificate, "certificate");
+    writeFileSync(key, "private key");
     const read = readConnection({
       env: declaredEnvironment(),
       connection: {
@@ -422,8 +435,8 @@ describe("what the library is handed", () => {
         clientPrivateKeyPath: "pki/client.key",
       },
       admittedHostPaths: {
-        clientCertificatePath: "/srv/studio/pki/client.pem",
-        clientPrivateKeyPath: "/srv/studio/pki/client.key",
+        clientCertificatePath: certificate,
+        clientPrivateKeyPath: key,
       },
       stateDirectory: root,
       socketEgress: passThroughEgress(),
@@ -441,11 +454,137 @@ describe("what the library is handed", () => {
       create.mockRestore();
     }
     expect(handed).toHaveLength(1);
-    expect(handed[0]?.certificateFile).toBe("/srv/studio/pki/client.pem");
-    expect(handed[0]?.privateKeyFile).toBe("/srv/studio/pki/client.key");
+    expect(handed[0]?.certificateFile).toBe(certificate);
+    expect(handed[0]?.privateKeyFile).toBe(key);
     // The certificate manager is rooted at the state directory, byte for byte.
     expect((handed[0]?.clientCertificateManager as { rootDir?: string } | undefined)?.rootDir).toBe(root);
     // And every socket of the client goes through the package's transport.
     expect(typeof (handed[0]?.transportFactory as { create?: unknown } | undefined)?.create).toBe("function");
   });
+});
+
+/**
+ * A SUPPLIED CLIENT IDENTITY IS THE PACKAGE'S TO CHECK FIRST. Studio's host admits a host path field's absolute path
+ * without reading the file, and the library, handed a certificate path that names nothing or an empty file, writes a
+ * certificate of its own there and a lock file beside it. So each supplied path must name a non-empty regular file
+ * before any certificate store or client is built (`stat`, which follows a link, so a mounted secret's link is read as
+ * its file); and a supplied identity the library then refuses while it sets the client up, before its transport is asked
+ * to connect, is answered as the identity's fault, naming the fields and neither the path nor the library's text.
+ */
+describe("a supplied client identity", () => {
+  /** A loopback port nothing listens on: the operating system's choice, released before it is dialled. */
+  async function closedPort(): Promise<number> {
+    const listener = createServer();
+    await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
+    const { port } = listener.address() as AddressInfo;
+    await new Promise<void>((resolve) => listener.close(() => resolve()));
+    return port;
+  }
+
+  function scratchDirectory(prefix: string): string {
+    const made = mkdtempSync(path.join(tmpdir(), prefix));
+    scratch.push(made);
+    return made;
+  }
+
+  async function opened(identity: { clientCertificatePath: string; clientPrivateKeyPath: string }) {
+    const port = await closedPort();
+    const egress = loopbackEgress();
+    const refused = await openLibrarySession({
+      endpointUrl: `opc.tcp://plc.example.invalid:${port}/`,
+      host: "plc.example.invalid",
+      port,
+      mode: "None",
+      identity: "anonymous",
+      pkiRoot: scratchDirectory("opcua-identity-pki-"),
+      tunnelled: false,
+      egress,
+      ...identity,
+    }).then(
+      async (client) => {
+        await client.close();
+        return undefined;
+      },
+      (error: unknown) => error,
+    );
+    return { refused, asked: egress.asked };
+  }
+
+  test("a supplied certificate or key that is not a non-empty regular file is refused by name before any client is built, and nothing is written beside it", async () => {
+    for (const field of ["clientCertificatePath", "clientPrivateKeyPath"] as const) {
+      for (const shape of ["missing", "empty", "directory"] as const) {
+        const mounted = scratchDirectory("opcua-identity-files-");
+        const paths = {
+          clientCertificatePath: path.join(mounted, "client.pem"),
+          clientPrivateKeyPath: path.join(mounted, "client.key"),
+        };
+        writeFileSync(paths.clientCertificatePath, "certificate");
+        writeFileSync(paths.clientPrivateKeyPath, "private key");
+        rmSync(paths[field]);
+        if (shape === "empty") writeFileSync(paths[field], "");
+        if (shape === "directory") mkdirSync(paths[field]);
+        const before = readdirSync(mounted).sort();
+        const { refused, asked } = await opened(paths);
+        const label = `${field} ${shape}`;
+        expect({ label, config: refused instanceof OpcuaConfigError }).toEqual({ label, config: true });
+        const message = (refused as Error).message;
+        const why = { missing: "nothing is there", empty: "it is empty", directory: "it is not a regular file" }[shape];
+        expect({ label, message }).toEqual({
+          label,
+          message: expect.stringContaining(
+            `The ${field} this connection supplies does not name a non-empty regular file: ${why}.`,
+          ),
+        });
+        expect(message).not.toContain(mounted);
+        expect({ label, asked }).toEqual({ label, asked: [] });
+        expect({ label, listing: readdirSync(mounted).sort() }).toEqual({ label, listing: before });
+      }
+    }
+  }, 60_000);
+
+  test("a supplied identity the library refuses is answered as an identity fault that names no path", async () => {
+    const issued = scratchDirectory("opcua-identity-issuer-");
+    const issuer = new OPCUACertificateManager({ rootFolder: issued, automaticallyAcceptUnknownCertificate: false });
+    await issuer.initialize();
+    const certificate = path.join(issued, "own", "certs", "client.pem");
+    await issuer.createSelfSignedCertificate({
+      outputFile: certificate,
+      subject: "/CN=libredb-identity-test",
+      applicationUri: "urn:libredb:identity-test",
+      dns: [],
+      startDate: new Date(),
+      validity: 30,
+    });
+    const mounted = scratchDirectory("opcua-identity-pair-");
+    const stranger = path.join(mounted, "stranger.key");
+    writeFileSync(
+      stranger,
+      generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }),
+    );
+    for (const [label, identity] of [
+      [
+        "a key named as the certificate",
+        { clientCertificatePath: issuer.privateKey, clientPrivateKeyPath: issuer.privateKey },
+      ],
+      [
+        "a certificate with a key that is not its pair",
+        { clientCertificatePath: certificate, clientPrivateKeyPath: stranger },
+      ],
+    ] as const) {
+      const { refused, asked } = await opened(identity);
+      const message = refused instanceof Error ? refused.message : String(refused);
+      expect({ label, message }).toEqual({ label, message: opcuaIdentityUnusable(identity) });
+      expect(message).not.toContain(issued);
+      expect(message).not.toContain(mounted);
+      expect({ label, asked }).toEqual({ label, asked: [] });
+    }
+    // The control: the issuer's own pair sets the client up, so a dial that then meets a closed port is the endpoint's
+    // fault, never the identity's, and the egress service was asked for the host.
+    const pair = { clientCertificatePath: certificate, clientPrivateKeyPath: issuer.privateKey };
+    const { refused, asked } = await opened(pair);
+    expect((refused as Error).message).toContain("This connection could not be opened to");
+    expect((refused as Error).message).not.toBe(opcuaIdentityUnusable(pair));
+    expect(asked).toEqual(["plc.example.invalid"]);
+    await issuer.dispose();
+  }, 60_000);
 });

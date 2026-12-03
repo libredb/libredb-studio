@@ -55,11 +55,25 @@ export function endpointSocketTarget(endpointUrl: string): { readonly host: stri
 }
 
 /**
- * One dial's record: the refusal of the egress service that stopped it, if one did. A dial is one client: the
- * GetEndpoints dial and the session's dial each keep their own.
+ * One dial's record of two facts: the refusal of the egress service that stopped it, if one did, and whether its
+ * transport was asked to connect at all. A dial is one client: the GetEndpoints dial and the session's dial each keep
+ * their own. A dial whose connect failed before its transport was asked failed in the client's own setup (its
+ * certificate and key are loaded first), which the library bridge tells apart by this record, never by the library's
+ * text.
  */
 export class OpcuaDial {
   #refusal: Error | undefined;
+  #reached = false;
+
+  /** Records that the dial's transport was asked to connect. */
+  connecting(): void {
+    this.#reached = true;
+  }
+
+  /** Whether the dial's transport was asked to connect. */
+  get reached(): boolean {
+    return this.#reached;
+  }
 
   /** Records the service's refusal, the first one only: a socket meets at most one. */
   refused(refusal: Error): void {
@@ -88,6 +102,7 @@ export class OpcuaEgressTransport extends ClientTransportBase {
   }
 
   connect(endpointUrl: string, callback: (error?: Error) => void): void {
+    this.#dial.connecting();
     this.endpointUrl = endpointUrl;
     let socket: ReturnType<typeof createConnection>;
     try {

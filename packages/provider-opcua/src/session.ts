@@ -197,7 +197,9 @@ function pkiRefusal(message: string, options: OpcuaSessionOptions): Error | unde
  * One library throw on the way to a session, as this provider's own sentence, or the egress service's refusal as the
  * very object it is (egress.ts).
  *
- * A status code in the message becomes that code's sentence from the error table. Anything else
+ * A refusal the package made inside the dial passes on as itself, and a failure in the client's own setup on a
+ * connection that supplies a client identity is the identity's (`OpcuaClientSetupError`). A status code in the message
+ * becomes that code's sentence from the error table. Anything else
  * names the endpoint, because what the reader can act on is the address: the library's own text is
  * kept after it rather than replaced, since it is often the only thing that says WHICH part of the
  * dial failed - but it is flattened to one line, because a newline in a JSON error field is read by
@@ -218,6 +220,20 @@ function dialRefusal(error: unknown, options: OpcuaSessionOptions): Error {
   // The egress service's refusal is Studio's own answer, never the server's, so it passes on as the very object, and a
   // refusal the package made inside the dial (the session's channel check) is its own sentence already.
   if (isEgressRefusal(error) || error instanceof OpcuaConfigError) return error;
+  /*
+   * A FAILURE IN THE CLIENT'S OWN SETUP IS THE SUPPLIED IDENTITY'S, not the endpoint's: the bridge marks a dial that
+   * failed before its transport was asked to connect, on a connection that supplies a client identity. A PKI root the
+   * setup could not write still names the root; anything else names the identity's fields, and neither the path nor the
+   * library's text. A PKI fault whose text lacks the root, on such a connection, is worded as the identity's.
+   */
+  if (error instanceof OpcuaClientSetupError) {
+    const cause = messageOf(error.cause).replaceAll(/\s+/g, " ").trim();
+    const unwritable = pkiRefusal(cause, options);
+    if (unwritable !== undefined) return unwritable;
+    if (options.clientCertificatePath !== undefined || options.clientPrivateKeyPath !== undefined)
+      return new OpcuaConfigError(opcuaIdentityUnusable(options));
+    return dialRefusal(error.cause, options);
+  }
   const message = messageOf(error).replaceAll(/\s+/g, " ").trim();
   const code = /\b(Bad[A-Za-z]+)\b/.exec(message)?.[1];
   if (code !== undefined) return errorForStatus(code, options.pkiRoot);
@@ -269,6 +285,37 @@ function policiesNamed(uris: readonly string[]): string {
  */
 export const OPCUA_PKI_ROOT_MISSING =
   "This OPC UA connection has no PKI root: Studio's host resolves the state directory where the client's key pair and trust list live and hands it to the open, and this open was handed none";
+
+/**
+ * The refusal of a dial that failed in the client's own setup, before its transport was asked to connect, on a
+ * connection that supplies a client identity: the supplied certificate and private key, named by field, could not be
+ * used. It names no path and quotes nothing of the library's text.
+ */
+export function opcuaIdentityUnusable(
+  identity: Pick<OpcuaSessionOptions, "clientCertificatePath" | "clientPrivateKeyPath">,
+): string {
+  const fields = [
+    ...(identity.clientCertificatePath === undefined ? [] : ["clientCertificatePath"]),
+    ...(identity.clientPrivateKeyPath === undefined ? [] : ["clientPrivateKeyPath"]),
+  ].join(" and ");
+  return (
+    `The client certificate and private key this connection supplies (${fields}) could not be used to set up the ` +
+    "OPC UA client, so no client was set up with them. Check that the certificate is an X.509 certificate in PEM or " +
+    "DER, that the private key is its own private key, unencrypted, in PEM, and that the two are a pair."
+  );
+}
+
+/**
+ * A dial that failed in the client's own setup, before its transport was asked to connect (`OpcuaDial.reached`), on a
+ * connection that supplies a client identity. The library's error is kept as the cause, for the PKI root's own
+ * refusal to read (`pkiRefusal`), and its message is never shown.
+ */
+export class OpcuaClientSetupError extends Error {
+  constructor(cause: unknown) {
+    super("The OPC UA client could not be set up before its dial.", { cause });
+    this.name = "OpcuaClientSetupError";
+  }
+}
 
 /**
  * The refusal of a session whose own channel lists no endpoint of the mode and policy this connection dialled, read

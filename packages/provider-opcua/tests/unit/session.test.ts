@@ -10,6 +10,8 @@ import type { OpcuaConnectionOptions } from "../../src/connection-options";
 import { OpcuaConfigError, OpcuaUnansweredError } from "../../src/errors";
 import { passThroughEgress } from "../helpers/egress";
 import {
+  OpcuaClientSetupError,
+  opcuaIdentityUnusable,
   OPCUA_CHANNEL_ANSWER_DIFFERS,
   OPCUA_CHANNEL_ENDPOINT_MISSING,
   openReadOnlySession,
@@ -1084,5 +1086,51 @@ describe("a library throw while the session is being opened", () => {
       expect(message).toContain("This connection could not be opened");
       expect(message).not.toContain("certificate directory");
     }
+  });
+
+  /**
+   * A dial that failed in the client's own setup, before its transport was asked to connect, is the supplied identity's
+   * fault where the connection supplies one: worded by the fields, never by the endpoint, the path or the library's text.
+   * A PKI root the setup could not write still names the root.
+   */
+  test("a dial that failed in the client's own setup is worded as the supplied identity's fault", async () => {
+    const identity = {
+      clientCertificatePath: "/srv/studio/pki/client.pem",
+      clientPrivateKeyPath: "/srv/studio/pki/client.key",
+    };
+    const setup = new OpcuaClientSetupError(
+      new Error(`Invalid certificate chain (length=0) ${identity.clientCertificatePath}`),
+    );
+    const supplied = await openReadOnlySession(
+      failingToOpen(setup, [endpoint("SignAndEncrypt", PLC_THUMB)]),
+      options(identity),
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(supplied).toBeInstanceOf(OpcuaConfigError);
+    expect((supplied as Error).message).toBe(opcuaIdentityUnusable(identity));
+    expect((supplied as Error).message).not.toContain("/srv/studio");
+
+    const plain = await openReadOnlySession(
+      failingToOpen(new Error("connect ECONNREFUSED 127.0.0.1:54840"), [endpoint("SignAndEncrypt", PLC_THUMB)]),
+      options(identity),
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect((plain as Error).message).toContain("This connection could not be opened to");
+
+    const root = "/app/data/opcua-pki";
+    const unwritable = await openReadOnlySession(
+      failingToOpen(new OpcuaClientSetupError(new Error(`EACCES: permission denied, mkdir '${root}/own'`)), [
+        endpoint("SignAndEncrypt", PLC_THUMB),
+      ]),
+      options({ ...identity, pkiRoot: root }),
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect((unwritable as Error).message).toContain("certificate directory could not be prepared");
   });
 });

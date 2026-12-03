@@ -37,6 +37,7 @@
  * dial and the session's dial alike, and a dial the service refused rejects with the service's refusal itself.
  */
 import { createHash } from "node:crypto";
+import { stat } from "node:fs/promises";
 // The certificate manager lives in its own package of the same library; it is the one the client
 // takes, and the strict construction below is the whole point of naming it here (O-S2).
 import { OPCUACertificateManager } from "node-opcua-certificate-manager";
@@ -59,7 +60,13 @@ import {
 import { OPCUA_LIMIT_NODES, OPCUA_POLICY_NONE, OPCUA_READ_ATTRIBUTES, OPCUA_WALK_ATTRIBUTES } from "./constants";
 import type { OpcuaDataValue, OpcuaEndpoint, OpcuaReadOnlyClient, OpcuaServerLimits } from "./client";
 import type { OpcuaConnectionOptions, OpcuaSessionOptions } from "./connection-options";
-import { openReadOnlySession, OPCUA_TRANSPORT_SETTINGS, type OpcuaLibraryBridge } from "./session";
+import { OpcuaConfigError } from "./errors";
+import {
+  OpcuaClientSetupError,
+  openReadOnlySession,
+  OPCUA_TRANSPORT_SETTINGS,
+  type OpcuaLibraryBridge,
+} from "./session";
 import { egressTransportFactory, OpcuaDial } from "./transport";
 
 /**
@@ -181,6 +188,7 @@ async function clientFor(
   policyUri: string,
   serverCertificate?: Buffer,
 ): Promise<Dial> {
+  await requireIdentityFiles(options);
   const store = await certificateStore(options.pkiRoot);
   const record = new OpcuaDial();
   try {
@@ -193,6 +201,7 @@ async function clientFor(
       transportFactory: egressTransportFactory(options.egress, record),
       applicationName: "LibreDB Studio",
       clientCertificateManager: store,
+      // The supplied identity, each file checked to be a non-empty regular file first (`requireIdentityFiles`).
       ...(options.clientCertificatePath === undefined ? {} : { certificateFile: options.clientCertificatePath }),
       ...(options.clientPrivateKeyPath === undefined ? {} : { privateKeyFile: options.clientPrivateKeyPath }),
       securityMode: mode,
@@ -213,6 +222,60 @@ async function clientFor(
     await releaseStore(store);
     throw error;
   }
+}
+
+/**
+ * Each client identity file the connection supplies must be a non-empty regular file, refused by field before any
+ * certificate store or client is built.
+ *
+ * THE LIBRARY WOULD WRITE THERE. Handed a `certificateFile` that names nothing or an empty file, node-opcua-client
+ * creates a certificate of its own at that path, and a lock file beside it, when the client connects
+ * (`createDefaultCertificate`): measured, against the manifest's grant of these fields as files read from the host.
+ * Studio's host admits a host path field's absolute path without reading the file, so this is the first check of it.
+ * `stat` follows a link, so a mounted secret's link is read as the file it names. The sentence names the field and
+ * neither the path nor anything of the file.
+ *
+ * @throws OpcuaConfigError naming the field, before anything is built or dialled.
+ */
+async function requireIdentityFiles(options: OpcuaSessionOptions): Promise<void> {
+  const supplied = [
+    ["clientCertificatePath", options.clientCertificatePath],
+    ["clientPrivateKeyPath", options.clientPrivateKeyPath],
+  ] as const;
+  for (const [field, file] of supplied) {
+    if (file === undefined) continue;
+    let why: string | undefined;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- the certificate is checked before the key, so the first fault is named.
+      const found = await stat(file);
+      if (!found.isFile()) why = "it is not a regular file";
+      else if (found.size === 0) why = "it is empty";
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      why =
+        code === "ENOENT"
+          ? "nothing is there"
+          : `it could not be read (${typeof code === "string" ? code : "no code"})`;
+    }
+    if (why !== undefined) {
+      throw new OpcuaConfigError(
+        `The ${field} this connection supplies does not name a non-empty regular file: ${why}. No OPC UA client is ` +
+          "set up and nothing is dialled. Point it at the certificate or private key file itself, in PEM or DER.",
+      );
+    }
+  }
+}
+
+/**
+ * The failure a dial rejects with: the egress service's refusal where one stopped it (`OpcuaDial.outcome`); else, on a
+ * connection that supplies a client identity, a failure before the dial's transport was asked to connect, which is the
+ * client's own setup, as `OpcuaClientSetupError` with the library's error as its cause; else the library's error.
+ */
+function dialFailure(dial: Dial, options: OpcuaSessionOptions, error: unknown): unknown {
+  const outcome = dial.record.outcome(error);
+  if (outcome !== error || dial.record.reached) return outcome;
+  const suppliesIdentity = options.clientCertificatePath !== undefined || options.clientPrivateKeyPath !== undefined;
+  return suppliesIdentity ? new OpcuaClientSetupError(error) : error;
 }
 
 /**
@@ -297,7 +360,7 @@ export const OPCUA_LIBRARY_BRIDGE: OpcuaLibraryBridge = {
       return shapedEndpoints(await dial.client.getEndpoints());
     } catch (error) {
       // The egress service's refusal in place of the library's wrapper of it, as the very object.
-      throw dial.record.outcome(error);
+      throw dialFailure(dial, options, error);
     } finally {
       await hangUp(dial).catch(() => undefined);
     }
@@ -342,7 +405,7 @@ export const OPCUA_LIBRARY_BRIDGE: OpcuaLibraryBridge = {
       session = await dial.client.createSession(identityOf(options));
     } catch (error) {
       await hangUp(dial).catch(() => undefined);
-      throw dial.record.outcome(error);
+      throw dialFailure(dial, options, error);
     }
     /*
      * A CHANNEL THAT LEFT A REQUEST UNANSWERED IS NOT WAITED ON TO CLOSE THE SESSION. Its answers may be late or
