@@ -95,8 +95,8 @@ export class OpcuaSessionPool {
       if (!isStaleSession(error)) throw error;
       /*
        * THE CONNECTION STAYS OPEN WHILE ITS SESSION IS REPLACED. `invalidate` clears the held
-       * client, so for the length of the close and the reopen `isOpen()` answered false - and
-       * `isConnected()` is derived from it. Measured: a second request arriving in that window was
+       * client, so for the length of the close and the reopen `isOpen()` answered false - and the legacy provider's
+       * `isConnected()` was derived from it. Measured: a second request arriving in that window was
        * handed a SECOND provider by Studio's provider cache (which read `isConnected()` to
        * decide), which opened a second session, and the first provider was dropped from the cache
        * with its own fresh session still up: a leak on the server's session table, which is the one
@@ -153,22 +153,11 @@ export class OpcuaSessionPool {
     await client.close().catch(() => undefined);
   }
 
-  /**
-   * Whether this pool has been closed, which is for ever: a closed pool opens no more sessions.
-   *
-   * The provider reads it to build a FRESH pool on a second `connect()`. A pool is deliberately
-   * single-use - the latch is what stops a session that arrives after the close from being kept -
-   * and a provider is not: `connect, disconnect, connect` on one instance used to be refused for
-   * ever, with a sentence that named the one remedy it had just made impossible.
-   */
-  public isSpent(): boolean {
-    return this.closed;
-  }
-
-  /** Whether a session is open, which `isConnected` answers from. */
+  /** Whether a session is open: one is held, or a forgotten one is being replaced. */
   public isOpen(): boolean {
     // `replacing` is what keeps a busy connection open while its stale session is swapped: see
-    // `withSession`, where the window used to make `isConnected()` answer false and cost a session.
+    // `withSession`, where the window used to make the legacy provider's `isConnected()` answer false and cost a
+    // session.
     return this.client !== undefined || this.replacing;
   }
 

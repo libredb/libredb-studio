@@ -64,6 +64,7 @@ import {
   type RecordingEgress,
   throwingEgress,
 } from "../helpers/egress";
+import { servedProvider } from "../helpers/served";
 import { howItFailed } from "../helpers/spawn-outcome";
 
 /**
@@ -503,6 +504,29 @@ describe("what this provider refuses against a real server", () => {
  * library's import is why).
  */
 describe("the factory's own arm, against the running server", () => {
+  /**
+   * The record as Studio's host reaches it, with no seam: its open loads the wire by its own `import("./wire")` and
+   * dials through the call's egress service, the state directory the host resolved is the client's PKI root, and the
+   * read and the close run on the session the open holds.
+   */
+  test("a connection built by the factory connects, reads and closes", async () => {
+    const egress = passThroughEgress();
+    const provider = servedProvider({
+      connection: { host: ENDPOINT, securityMode: "None" },
+      stateDirectory: pkiRoot(),
+      socketEgress: egress,
+    });
+    await provider.connect();
+    try {
+      const result = await provider.query('{ "read": ["i=2258"] }');
+      expect(result.rows).toHaveLength(1);
+      expect(result.rows[0]?.statusCode).toBe("Good");
+    } finally {
+      await provider.disconnect();
+    }
+    expect(egress.asked).toEqual(["127.0.0.1", "127.0.0.1"]);
+  }, 60_000);
+
   /** And `openLibrarySession` by its own name, which is what the wire hands the record. */
   test("openLibrarySession opens the same session the bridge does", async () => {
     const client = await openLibrarySession(options());

@@ -27,9 +27,10 @@
  *   the bundle meets Studio's admission rule, which refuses every bare specifier a package's modules import, before it
  *   is packed. The built-in list read here is the running Node.js's own; Studio's admission judges against its own
  *   committed list.
- * - `requireReadOnlyModules`: the bundle carries what makes the package read only by structure: src/client.ts, the
- *   eight read services the package's sessions offer and nothing else; src/library.ts, the only importer of the
- *   library; and src/read-request.ts, the console's read request, the editor write path's proof.
+ * - `requireReadOnlyModules`: the bundle carries what makes the package read only by structure: src/library.ts, the
+ *   only importer of the library, whose sessions offer the eight read services src/client.ts names and nothing else;
+ *   and src/read-request.ts, the console's read request, the editor write path's proof. src/client.ts states types
+ *   alone, which no bundle carries, so the seam guard (tests/unit/seam-guard.test.ts) holds it on the sources.
  *
  * The library reads a few environment variables of its own when it is evaluated or dials (its debug switches, such as
  * `NODEOPCUADEBUG`, and `GLOBAL_MUTEX_PROVIDER` of the certificate manager's lock): they are the operator's
@@ -252,8 +253,8 @@ export const DRIVER_PACKAGES = Object.freeze([
 /** The package's own modules the driver chunk must hold: the hostname guard, the library bridge and the transport. */
 const CHUNK_MODULES = ["src/hostname-guard.ts", "src/library.ts", "src/transport.ts"];
 
-/** The package's modules every bundle must carry: the eight-service seam, the library bridge and the read request. */
-const READ_ONLY_MODULES = ["src/client.ts", "src/library.ts", "src/read-request.ts"];
+/** The package's modules every bundle must carry: the library bridge and the read request. */
+const READ_ONLY_MODULES = ["src/library.ts", "src/read-request.ts"];
 
 /** The `node_modules` package an input belongs to, by its last `node_modules/<name>` or `@scope/<name>`, or undefined. */
 function packageOf(input) {
@@ -407,7 +408,7 @@ export function refuseBareImports(metafile) {
 }
 
 /**
- * Whether `metafile` holds the eight-service seam, the library bridge and the read request.
+ * Whether `metafile` holds the library bridge and the read request.
  *
  * @throws {Error} Naming each module the bundle would not carry, when there is one.
  */
@@ -416,7 +417,7 @@ export function requireReadOnlyModules(metafile) {
   const missing = READ_ONLY_MODULES.filter((module) => !inputs.has(module));
   if (missing.length > 0) {
     throw new Error(
-      `The bundle would not carry ${missing.join(" and ")}: the eight read services, the only bridge to the library and the console's read request keep every request a read, so the bundle must carry all three.`,
+      `The bundle would not carry ${missing.join(" and ")}: the only bridge to the library, whose client offers eight read services, and the console's read request keep every request a read, so the bundle must carry both.`,
     );
   }
 }

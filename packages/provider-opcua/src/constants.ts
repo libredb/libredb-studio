@@ -7,18 +7,6 @@
  * rather than theirs, because two of the four publish an operation limit they do not enforce.
  */
 
-/** The provider's database type, spelled once. */
-export const OPCUA_TYPE = "opcua" as const;
-
-/**
- * The IANA-registered port for `opc.tcp`, and the one every stack measured listened on.
- *
- * OPC PLC and Milo both ADVERTISE an endpoint URL carrying their own container hostname and their
- * internal port, which resolves nowhere outside the container. The provider never follows an
- * advertised URL, so this is the port a reader types and the only one dialled.
- */
-export const OPCUA_DEFAULT_PORT = 4840;
-
 /** The scheme this provider speaks, and the only one. There is no WebSocket or HTTPS transport here. */
 export const OPCUA_SCHEME = "opc.tcp:" as const;
 
@@ -70,15 +58,6 @@ export const OPCUA_DI_NAMESPACE = `${OPCUA_FOUNDATION_NAMESPACE}DI/` as const;
  * level listing that named them one by one would miss whatever a server's own model adds.
  */
 export const OPCUA_HIERARCHICAL_REFERENCES = "i=33" as const;
-
-/**
- * `CurrentSessionCount`, which the live check reads before and after a run (O-S6).
- *
- * NOT PORTABLE, and the spec says so: OPC PLC and open62541 answer it, asyncua answers Good with an
- * empty Variant, and Milo answers `BadNotReadable (0x803A0000)` even to an authenticated session.
- * A snapshot that cannot be read is reported as unavailable, never as zero.
- */
-export const OPCUA_CURRENT_SESSION_COUNT = "i=2277" as const;
 
 /**
  * `Server/ServerStatus`, the one node that answers what the Overview card asks for.

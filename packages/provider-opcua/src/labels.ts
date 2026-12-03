@@ -6,29 +6,6 @@
  * with no reason reads as a defect.
  */
 /**
- * Why the Tables, Indexes and Storage panels have nothing to draw, in this engine's own terms.
- *
- * Those three have no label of their own to fall back on, so the provider REJECTS their reads and
- * this sentence travels as the rejection to a direct caller; none of the three panels is offered in
- * the manifest's monitoring facets, so Studio never asks for them. An empty array there was drawn as a
- * measurement instead - "0 tables, 0 rows, 0 B" and "No tables found." against a server whose own
- * tree lists nine root folders, found by looking at the panel in a browser.
- */
-export const OPCUA_NO_TABLE_STATISTICS =
-  "An OPC UA server holds an address space of nodes rather than tables, and publishes no table, index " +
-  "or size statistics: there is nothing here to measure. The nodes themselves are in the Keys panel.";
-
-/**
- * The sentence the Objects tree shows instead of listing nodes.
- *
- * The Keys panel lists them, one level at a time, because the address space is deeper than the
- * object tree's container levels: measured at depth 7 on the documented fixture and larger again on
- * more on another.
- */
-export const OPCUA_NODES_LISTED_ELSEWHERE =
-  "Nodes are listed in the Keys panel, one level at a time, which is the only surface that browses them.";
-
-/**
  * What a Method node's SOURCE DOCUMENT says, which is where a reader meets it.
  *
  * METHODS ARE LISTED AND NEVER CALLED (O-S1), and the node says so rather than leaving a reader to

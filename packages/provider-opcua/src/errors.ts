@@ -13,10 +13,20 @@
  * `JSON.stringify(error)` emits the ActivateSessionRequest including `userName`. The message itself
  * is clean. Every caller logs `error.message`, never the error.
  */
-import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
+import { type ProviderErrorKind, providerError } from "@libredb/provider-sdk/errors";
 
 /** The contract kinds the package's own failures carry. */
-export type OpcuaErrorKind = Extract<ProviderErrorKind, "config" | "query">;
+export type OpcuaErrorKind = Extract<
+  ProviderErrorKind,
+  | "config"
+  | "query"
+  | "refused-before-send"
+  | "row-budget-refusal"
+  | "byte-budget-refusal"
+  | "time-budget-refusal"
+  | "execution-profile"
+  | "cancelled"
+>;
 
 /**
  * A failure of this package, carrying the contract kind Studio answers it as. The record turns each into the SDK's
@@ -44,12 +54,94 @@ export class OpcuaConfigError extends OpcuaError {
   }
 }
 
-/** A read the server refused or did not answer: the contract's `query` kind, where the legacy raised a query error. */
+/**
+ * A read the server refused or did not answer: the contract's `query` kind, where the legacy raised a query error. The
+ * refusals below that are a kind of their own extend it, as Studio's classes of those kinds extend Studio's query error.
+ */
 export class OpcuaQueryError extends OpcuaError {
-  constructor(message: string) {
-    super(message, "query");
+  constructor(message: string, kind: OpcuaErrorKind = "query") {
+    super(message, kind);
     this.name = "OpcuaQueryError";
   }
+}
+
+/** A request refused before anything is sent: the contract's `refused-before-send` kind. */
+export class OpcuaRefusedBeforeSend extends OpcuaQueryError {
+  constructor(message: string) {
+    super(message, "refused-before-send");
+    this.name = "OpcuaRefusedBeforeSend";
+  }
+}
+
+/** An agent read's answer past its row budget, refused rather than cut. */
+export class OpcuaRowBudgetRefusal extends OpcuaQueryError {
+  constructor(message: string) {
+    super(message, "row-budget-refusal");
+    this.name = "OpcuaRowBudgetRefusal";
+  }
+}
+
+/** An agent read's answer past its byte budget, refused rather than cut. */
+export class OpcuaByteBudgetRefusal extends OpcuaQueryError {
+  constructor(message: string) {
+    super(message, "byte-budget-refusal");
+    this.name = "OpcuaByteBudgetRefusal";
+  }
+}
+
+/** An agent read that did not finish within its time budget. */
+export class OpcuaTimeBudgetRefusal extends OpcuaQueryError {
+  constructor(message: string) {
+    super(message, "time-budget-refusal");
+    this.name = "OpcuaTimeBudgetRefusal";
+  }
+}
+
+/** An agent read its caller stopped before it finished: the contract's `cancelled` kind. */
+export class OpcuaCancelled extends OpcuaQueryError {
+  constructor(message: string) {
+    super(message, "cancelled");
+    this.name = "OpcuaCancelled";
+  }
+}
+
+/** Whether `error` is one of the three budget refusals, which an agent read passes on as they are. */
+export function isBudgetRefusal(
+  error: unknown,
+): error is OpcuaRowBudgetRefusal | OpcuaByteBudgetRefusal | OpcuaTimeBudgetRefusal {
+  return (
+    error instanceof OpcuaRowBudgetRefusal ||
+    error instanceof OpcuaByteBudgetRefusal ||
+    error instanceof OpcuaTimeBudgetRefusal
+  );
+}
+
+/**
+ * A session the open's policy cannot serve: the contract's `execution-profile` kind, where the legacy provider raised
+ * Studio's execution profile error. It carries no reason code, since the one the legacy carried is Studio's own.
+ */
+export class OpcuaProfileError extends OpcuaError {
+  constructor(message: string) {
+    super(message, "execution-profile");
+    this.name = "OpcuaProfileError";
+  }
+}
+
+/**
+ * A failure as the record throws it: one of the package's own failures as the SDK's `providerError` of its kind and
+ * words, with outcome not-sent on a refusal before anything was sent, carrying the own failure as its `cause`
+ * (installed as the `Error` constructor's `cause` option installs it: writable, configurable and not enumerable);
+ * anything else as itself: a refusal of the call's egress service, which is Studio's own answer and never the
+ * server's, and a defect of the package.
+ */
+export function toThrown(error: unknown): unknown {
+  if (!(error instanceof OpcuaError)) return error;
+  const thrown = providerError(error.kind, {
+    message: error.message,
+    ...(error.kind === "refused-before-send" ? { outcome: "not-sent" as const } : {}),
+  });
+  Object.defineProperty(thrown, "cause", { value: error, writable: true, enumerable: false, configurable: true });
+  return thrown;
 }
 
 /**

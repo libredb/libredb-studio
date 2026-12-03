@@ -13,7 +13,10 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { boundedAgentClient } from "../../src/agent-read";
+import type { OpcuaReadOnlyClient } from "../../src/client";
 import { OPCUA_READ_ATTRIBUTES, OPCUA_WALK_ATTRIBUTES } from "../../src/constants";
+import { OpcuaTimeBudgetRefusal } from "../../src/errors";
 
 const PROVIDER = path.join(import.meta.dir, "..", "..", "src");
 
@@ -79,10 +82,10 @@ function valueImporters(module: string): string[] {
 }
 
 /**
- * The modules that reach the wire, the driver chunk's entry: none yet, since the record that opens a session through it
- * is not yet in the package. Each later importer is a reviewed change to this list, and only by one literal `import()`.
+ * The modules that reach the wire, the driver chunk's entry: the record alone, which loads it when it opens the first
+ * session. Each other importer is a reviewed change to this list, and only by one literal `import()`.
  */
-const WIRE_IMPORTERS: readonly string[] = [];
+const WIRE_IMPORTERS: readonly string[] = ["provider.ts"];
 
 /**
  * The services OPC UA defines that change something, by their names in the specification and in
@@ -277,5 +280,102 @@ describe("the lazy boundary", () => {
     expect(rest.map(({ specifier }) => specifier)).toEqual(["./library"]);
     // The guard is the wire's to install: the bridge itself does not import it, so the order above is what holds.
     expect(valueImporters("./hostname-guard")).toEqual(["wire.ts (side-effect)"]);
+  });
+});
+
+/**
+ * The agent's client is narrower still. An agent read reaches the server only through `boundedAgentClient`, which holds
+ * the read members of the seam and nothing else: no GetEndpoints and no CloseSession of its own, and, since the seam has
+ * none, no Write, Call, AddNodes, DeleteNodes, AddReferences, DeleteReferences, HistoryUpdate, RegisterNodes,
+ * TranslateBrowsePathsToNodeIds, TransferSubscriptions or CreateSubscription.
+ */
+describe("the agent's client", () => {
+  test("holds exactly the read members an answer needs, its request count and the walk's client", () => {
+    const session = new Proxy({} as OpcuaReadOnlyClient, {
+      get: () => () => {
+        throw new Error("not called");
+      },
+    });
+    const client = boundedAgentClient(session, { deadlineAt: Number.POSITIVE_INFINITY, timeoutMs: 1, now: () => 0 });
+    expect(Object.keys(client).sort()).toEqual(
+      [
+        "historyRead",
+        "historyReadNext",
+        "limits",
+        "read",
+        "releaseHistoryContinuationPoint",
+        "requests",
+        "walk",
+      ].sort(),
+    );
+    expect(Object.isFrozen(client)).toBe(true);
+    // The read roots walk's client: forward Browse, BrowseNext, the facts Read and the release of a browse point.
+    expect(Object.keys(client.walk).sort()).toEqual([
+      "browse",
+      "browseNext",
+      "read",
+      "releaseBrowseContinuationPoints",
+    ]);
+    expect(Object.isFrozen(client.walk)).toBe(true);
+  });
+
+  test("refuses a request at or past its deadline before the session is asked anything but a release", async () => {
+    const asked: string[] = [];
+    const session = new Proxy({} as OpcuaReadOnlyClient, {
+      get: (_target, member) => async () => {
+        asked.push(String(member));
+        return [];
+      },
+    });
+    let now = 0;
+    const client = boundedAgentClient(session, { deadlineAt: 10, timeoutMs: 10, now: () => now });
+    await client.limits();
+    now = 10;
+    const error = await client.read(["i=2256"]).then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect((error as Error).message).toStartWith(
+      "Read-only execution exceeded the time budget: the read did not finish within 10ms",
+    );
+    expect(error).toBeInstanceOf(OpcuaTimeBudgetRefusal);
+    expect((error as OpcuaTimeBudgetRefusal).kind).toBe("time-budget-refusal");
+    expect(asked).toEqual(["limits"]);
+    expect(client.requests()).toBe(1);
+    // The walk meets the same deadline and is not counted against the answer's bound.
+    now = 0;
+    await client.walk.browse(["ns=3;s=A"]);
+    await client.walk.browseNext([new Uint8Array([1])]);
+    await client.walk.read(["ns=3;s=A"]);
+    await client.walk.releaseBrowseContinuationPoints([new Uint8Array([1])]);
+    expect(asked).toEqual(["limits", "browse", "browseNext", "read", "releaseBrowseContinuationPoints"]);
+    expect(client.requests()).toBe(1);
+    asked.length = 0;
+    now = 10;
+    await expect(client.walk.read(["ns=3;s=A"])).rejects.toThrow("Read-only execution exceeded the time budget");
+    await expect(client.walk.browse(["ns=3;s=A"])).rejects.toThrow("Read-only execution exceeded the time budget");
+    await expect(client.walk.browseNext([new Uint8Array([1])])).rejects.toThrow(
+      "Read-only execution exceeded the time budget",
+    );
+    // The one thing the deadline still sends is the release of the point a stopped BrowseNext held.
+    expect(asked).toEqual(["releaseBrowseContinuationPoints"]);
+  });
+
+  test("asks the walk's Read for the facts list and Browse forward only, with no direction", async () => {
+    const asked: unknown[][] = [];
+    const session = new Proxy({} as OpcuaReadOnlyClient, {
+      get:
+        () =>
+        async (...args: unknown[]) => {
+          asked.push(args);
+          return [];
+        },
+    });
+    const client = boundedAgentClient(session, { deadlineAt: Number.POSITIVE_INFINITY, timeoutMs: 1, now: () => 0 });
+    await client.walk.read(["ns=3;s=A"]);
+    await client.walk.browse(["ns=3;s=A"]);
+    await client.read(["ns=3;s=A"]);
+    await client.read(["ns=3;s=A"], "facts");
+    expect(asked).toEqual([[["ns=3;s=A"], "facts"], [["ns=3;s=A"]], [["ns=3;s=A"]], [["ns=3;s=A"], "facts"]]);
   });
 });
