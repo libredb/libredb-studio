@@ -8,13 +8,23 @@
 import { test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { classifyConnectThrow, classifyLibraryError, ENDED_SENTENCE, REFUSED_SENTENCE } from "../../src/auth";
 import { EOM, FrameReader, frame, MAX_CHUNK_SIZE } from "../../src/framing";
+import { checkHostKey, fingerprintOf, readPin } from "../../src/hostkey";
 import { buildKeyPath, compareUtf8, decodeSegment, encodeSegment, levelPage, parseKeyPath } from "../../src/keypath";
 import { QueryError } from "../../src/kinds";
 import { READER_LIMITS } from "../../src/reader-port";
 import { ALLOWED_OPERATIONS, buildRpc, escapeXml, rememberNamespace } from "../../src/requests";
 import { messageIdOf, readHello } from "../../src/session";
-import { expectBe, expectEqual, expectMatch, expectNotEqual, expectThrows, expectTruthy } from "../helpers/assertions";
+import {
+  expectBe,
+  expectEqual,
+  expectMatch,
+  expectNotBe,
+  expectNotEqual,
+  expectThrows,
+  expectTruthy,
+} from "../helpers/assertions";
 
 const limits = { maxMessageBytes: 1024 * 1024, maxBufferBytes: 4 * 1024 * 1024 };
 
@@ -605,4 +615,78 @@ test("a hello that really carries no session-id is still refused, and that is th
       ),
     /no session-id/,
   );
+});
+
+test("the two passphrase failures are configuration errors and are told apart", () => {
+  // ssh2 raises both synchronously from connect(), before it takes the socket, so they are sorted by
+  // ssh2's own words and no peer can have written them.
+  const missing = classifyConnectThrow(
+    new Error("Cannot parse privateKey: Encrypted private OpenSSH key detected, but no passphrase given"),
+  );
+  const wrong = classifyConnectThrow(
+    new Error("Cannot parse privateKey: OpenSSH key integrity check failed -- bad passphrase?"),
+  );
+  expectTruthy(missing !== null && wrong !== null);
+  expectBe(missing.kind, "configuration");
+  expectBe(wrong.kind, "configuration");
+  // The reason, not only the message: with only the messages asserted, removing either branch still
+  // produced two different sentences and the test passed. A planted mutation proved it.
+  expectBe(missing.kind === "configuration" ? missing.reason : "", "passphrase-missing");
+  expectBe(wrong.kind === "configuration" ? wrong.reason : "", "passphrase-wrong");
+  expectNotBe(missing.message, wrong.message);
+  // Any other option ssh2 refuses at connect() is the settings too, one fixed sentence quoting none of its words; a
+  // throw that is not ssh2's plain Error is no fact about the settings, and is raised as itself.
+  const refused = classifyConnectThrow(new Error("Invalid username"));
+  expectTruthy(refused !== null && refused.kind === "configuration");
+  expectBe(refused.reason, "settings-refused");
+  expectBe(refused.message, "the SSH library refused this connection's settings, so nothing was sent");
+  expectBe(classifyConnectThrow(new TypeError("Cannot read properties of undefined")), null);
+});
+
+test("every refused credential reads the same sentence and carries no detail, told apart by the library's level", () => {
+  const refused = classifyLibraryError(
+    Object.assign(new Error("All configured authentication methods failed"), { level: "client-authentication" }),
+  );
+  expectBe(refused.kind, "refused");
+  expectBe(refused.message, REFUSED_SENTENCE);
+  // The same words with no level are a peer's, and are no refused credential.
+  expectBe(classifyLibraryError(new Error("All configured authentication methods failed")).kind, "transport");
+});
+
+/**
+ * The host key mismatch is the dial's own record, made inside the verifier with both fingerprints
+ * (`dial.test.ts`), so no sentence is read as one.
+ */
+test("neither of ssh2's host key sentences is read as a host key mismatch, and a failed socket is the device that could not be reached", () => {
+  for (const text of ["Host denied (verification failed)", "verification failed"]) {
+    const failure = classifyLibraryError(new Error(text));
+    expectBe(failure.kind, "transport");
+    expectBe(failure.message, ENDED_SENTENCE);
+  }
+  const socket = classifyLibraryError(
+    Object.assign(new Error("connect ECONNREFUSED 198.51.100.7:830"), { level: "client-socket", code: "ECONNREFUSED" }),
+  );
+  expectBe(socket.kind, "transport");
+  expectBe(socket.message, "the device could not be reached (ECONNREFUSED)");
+});
+
+test("a pasted fingerprint is read, and the three wrong shapes each say what to paste", () => {
+  expectBe(readPin("  ").ok, false);
+  const md5 = readPin("MD5:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99");
+  expectBe(md5.ok, false);
+  expectMatch(md5.ok ? "" : md5.message, /SHA256:/);
+  expectBe(readPin("SHA256:short").ok, false);
+  const good = fingerprintOf(Buffer.from("a host key"));
+  expectBe(readPin(good).ok, true);
+});
+
+test("a mismatch names both fingerprints and both causes, and says nothing was sent", () => {
+  const pin = fingerprintOf(Buffer.from("the pinned key"));
+  const mismatch = checkHostKey(Buffer.from("another key"), pin);
+  expectTruthy(mismatch);
+  expectMatch(mismatch.message, /reinstalled/);
+  expectMatch(mismatch.message, /another host/);
+  expectMatch(mismatch.message, /Nothing was sent/);
+  expectTruthy(mismatch.message.includes(pin) && mismatch.message.includes(mismatch.seen));
+  expectBe(checkHostKey(Buffer.from("the pinned key"), pin), null);
 });
