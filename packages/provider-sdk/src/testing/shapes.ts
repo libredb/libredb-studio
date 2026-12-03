@@ -713,6 +713,7 @@ const keyScanRequest = record<KeyScanRequest>({
   pattern: optional(text),
   count: required(number),
   level: optional(exactlyTrue),
+  database: optional(number),
 });
 
 const READ_OUTCOME_SCOPES = Object.freeze<Record<NonNullable<KeyScanAnswer["readOutcome"]>["scope"], true>>({
@@ -721,8 +722,8 @@ const READ_OUTCOME_SCOPES = Object.freeze<Record<NonNullable<KeyScanAnswer["read
 });
 
 /**
- * A key scan page: its keys, a level page's folders, cursor, descriptors by key and total, and what it skipped and could
- * not establish.
+ * A key scan page: its keys, a level page's folders, cursor, descriptors by key and total, whether it describes one node
+ * of a clustered deployment, and what it skipped and could not establish.
  */
 const keyScanAnswer = record<KeyScanAnswer>({
   keys: required(listOf(text)),
@@ -730,6 +731,7 @@ const keyScanAnswer = record<KeyScanAnswer>({
   cursor: required(text),
   types: required(mapOf(text)),
   total: required(number),
+  clustered: optional(boolean),
   skipped: optional(record<NonNullable<KeyScanAnswer["skipped"]>>({ count: required(number), reason: required(text) })),
   readOutcome: optional(
     record<NonNullable<KeyScanAnswer["readOutcome"]>>({

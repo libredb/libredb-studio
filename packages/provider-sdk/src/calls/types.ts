@@ -874,26 +874,36 @@ export interface SourceRequest {
 
 /**
  * One page of a walk of the engine's key space, under the shape the engine's object model states (`keyScan`): from
- * `cursor`, in the shape's spelling (`"0"` starts a walk), at most `count` keys, from 1 to the shape's `maxCount`, and,
- * where `pattern` is sent, only keys that begin with it, under the shape's prefix pattern. An absent pattern walks
- * every key. The cursor is the one the previous page answered, sent back byte for byte; it crossed the browser, so
- * the package reads it as untrusted input: it parses it itself, refuses one it did not write, and takes the walk's
- * scope from `pattern` on every page, never from the cursor (`isKeyScanCursor` holds the spellings). `level`, sent only
- * as `true` and only to a shape that states `levels`, asks for one level of the key space under the pattern instead of
- * the walk of keys; its cursor is the one that level's previous page answered.
+ * `cursor`, in the shape's spelling (`"0"` starts a walk), `count` keys, from 1 to the shape's `maxCount`, at most that
+ * many or, under the shape's `count: "hint"`, about that many, and, where `pattern` is sent, only keys that begin with
+ * it under the shape's prefix pattern, or that match it under its glob pattern, which the engine matches. An absent
+ * pattern walks every key. The cursor is the one the previous page answered, sent back byte for byte; it crossed the
+ * browser, so the package reads it as untrusted input: it parses it itself, refuses one it did not write, and takes
+ * the walk's scope from `pattern` and `database` on every page, never from the cursor (`isKeyScanCursor` holds the
+ * spellings). `level`, sent only as `true` and only to a shape that states `levels`, asks for one level of the key
+ * space under the pattern instead of the walk of keys; its cursor is the one that level's previous page answered.
+ * `database`, sent only as a non-negative safe integer and only to a shape that states `database: "numbered"`, names
+ * the numbered database the page walks; a request that names none walks the database the session is in. Studio does
+ * not hold the number to the databases the server has: the package reaches it inside its own session, under the
+ * credential its open was handed, and refuses a number the server lacks in its own words.
  */
 export interface KeyScanRequest {
   readonly cursor: string;
   readonly pattern?: string;
   readonly count: number;
   readonly level?: true;
+  readonly database?: number;
 }
 
 /**
- * What one page of a key scan answers: the keys it read, each once, at most the request's count and each beginning
- * with its pattern; the cursor of the next page in the shape's spelling, `"0"` where the walk reached its end and
+ * What one page of a key scan answers: the keys it read, each once, at most the request's count, or under the shape's
+ * `count: "hint"` at most `ANSWER_LIST_MAX.keys`, and each beginning with its pattern under a prefix pattern (a glob
+ * pattern is the engine's to match, and Studio does not hold a key to it); the cursor of the next page in the shape's
+ * spelling, `"0"` where the walk reached its end and
  * nowhere else, which Studio hands back unchanged as the next request's and never reads; a short
- * descriptor of a key, by key, where the engine has one; the walk's total in the shape's `totalScope`, 0 under `none`;
+ * descriptor of a key, by key, where the engine has one; the walk's total in the shape's `totalScope`, 0 under `none`
+ * and a count under `database` and `walk`; under `database` alone, `clustered`, whether the keys and the total
+ * describe one node of a clustered deployment, left out where the deployment did not say;
  * where the page read keys it left out, how many and why; and, where the engine cannot establish that the read is
  * complete, what it can say about it: `incomplete` where it can prove the read short and `unknown` otherwise, why the
  * read stopped, and each loss it can prove, every one a sentence. A page of a request that asks for a level also answers
@@ -907,6 +917,7 @@ export interface KeyScanAnswer {
   readonly cursor: string;
   readonly types: Readonly<Record<string, string>>;
   readonly total: number;
+  readonly clustered?: boolean;
   readonly skipped?: { readonly count: number; readonly reason: string };
   readonly readOutcome?: {
     readonly scope: "incomplete" | "unknown";

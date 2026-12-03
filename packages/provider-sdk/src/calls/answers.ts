@@ -141,6 +141,8 @@ function checked<Answer>(answer: unknown, refusals: readonly CallRefusal[]): Ans
  * to at most the bound here, so their bounds here are a health answer's and the most a panel's limit may be.
  * An index's `columns`, of an object or of an index statistics row, takes the bound of `columns`, and the index
  * statistics panel's list the bound of `indexes`, and an object edit outcome's `lost` the bound of `consequences`.
+ * A key scan page's `keys` is bounded by its request's count, and by `keys` here only under a shape whose count is a
+ * hint.
  */
 export const ANSWER_LIST_MAX = Object.freeze({
   results: 65_536,
@@ -169,6 +171,7 @@ export const ANSWER_LIST_MAX = Object.freeze({
   trailing: 65_536,
   session: 65_536,
   consequences: 65_536,
+  keys: 65_536,
 });
 
 /** The members a warning can have: its message, and its optional code and severity. */
@@ -1412,12 +1415,15 @@ const READ_OUTCOME_SCOPES: Readonly<Record<NonNullable<KeyScanAnswer["readOutcom
 /**
  * Every way `answer`, what an `objects.keyScan` call answered `request` under `shape`, the key scan shape of the
  * session's engine (clause C-117), is not readable, as `key-scan-answer-unreadable` at a pointer into the answer: a
- * closed record of the SDK's `KeyScanAnswer`; `keys` a list of at most the request's count, each filled, well-formed
- * text no earlier key is, beginning with the request's pattern where one was sent; `cursor` in the shape's spelling
+ * closed record of the SDK's `KeyScanAnswer`; `keys` a list of at most the request's count, or under the shape's
+ * `count: "hint"` at most `ANSWER_LIST_MAX.keys`, each filled, well-formed text no earlier key is, beginning with the
+ * request's pattern where one was sent under the shape's `prefix` pattern (under `glob` the engine matched, and the
+ * host does not hold a key to the pattern); `cursor` in the shape's spelling
  * (`isKeyScanCursor`); `types` a plain record whose every own key is an answered key and every value, an own data
  * property, filled, well-formed text of at most `KEY_DESCRIPTOR_LIMIT` code units holding no control character, any
  * refusal of it pointed at `/types`, never at a key, and its keys held to the answered ones only where every key was
- * read; `total` 0 under the shape's `none`; `skipped` a positive count and
+ * read; `total` 0 under the shape's `none` and a count under `database` and `walk`; `clustered` an optional boolean
+ * under `database`, and a member a page under any other total cannot have, refused by name; `skipped` a positive count and
  * a sentence; `readOutcome` a scope of `incomplete` or `unknown`, a sentence and at most `ANSWER_LIST_MAX.provenLoss`
  * sentences; and the UTF-8 bytes of every text read, keys, descriptors, folders and sentences, at most
  * `PAGE_MAX_BYTES`, refused at the answer. A page of a walk of keys has no `prefixes`, refused by name. A page of a
@@ -1439,12 +1445,13 @@ function keyScanAnswerRefusals(request: KeyScanRequest, shape: KeyScanShape, ans
   const pattern = request.pattern ?? "";
   const level = request.level === true;
   const { separator } = shape;
+  const prefixed = shape.pattern === "prefix";
   const keyForm: Form = (value, pointer, into) => {
     if (
       typeof value !== "string" ||
       value === "" ||
       !value.isWellFormed() ||
-      !value.startsWith(pattern) ||
+      (prefixed && !value.startsWith(pattern)) ||
       (level && value.slice(pattern.length).includes(separator)) ||
       answered.has(value)
     ) {
@@ -1515,13 +1522,14 @@ function keyScanAnswerRefusals(request: KeyScanRequest, shape: KeyScanShape, ans
     else measured(value);
   };
   const members: AnswerShape<KeyScanAnswer> = {
-    keys: required(listForm(keyForm, request.count, true)),
+    keys: required(listForm(keyForm, shape.count === "hint" ? ANSWER_LIST_MAX.keys : request.count, true)),
     prefixes: optional(listForm(prefixForm, request.count, true)),
     cursor: required((value, pointer, into) => {
       if (!isKeyScanCursor(shape, value)) refuse(into, pointer);
     }),
     types: required(typesForm),
-    total: required(exactlyForm(0)),
+    total: required(shape.totalScope === "none" ? exactlyForm(0) : countForm),
+    clustered: optional(flagForm),
     skipped: optional(
       recordForm<NonNullable<KeyScanAnswer["skipped"]>>({
         count: required((value, pointer, into) => {
@@ -1539,8 +1547,10 @@ function keyScanAnswerRefusals(request: KeyScanRequest, shape: KeyScanShape, ans
     ),
   };
   // A level page states its folders; a page of the walk of keys has none, so `prefixes` is a member it cannot have.
-  const { prefixes, ...keyPage } = members;
-  closedForm(level ? { ...members, prefixes: required(prefixes.optional) } : keyPage, [])(answer, "", out);
+  // Only a total that counts the database is qualified by `clustered`, so a page under any other cannot have it.
+  const { prefixes, clustered, ...keyPage } = members;
+  const counted = shape.totalScope === "database" ? { ...keyPage, clustered } : keyPage;
+  closedForm(level ? { ...counted, prefixes: required(prefixes.optional) } : counted, [])(answer, "", out);
   if (level && answered.size + folders.size > request.count) refuse(out, "");
   // A descriptor's key is held to the answered keys only where every key was read, since a refused key is not answered.
   const keysRead = !out.list.some(({ pointer }) => pointer === "/keys" || pointer.startsWith("/keys/"));

@@ -314,6 +314,28 @@ function requestMember(request: unknown, key: string): { readonly value: unknown
 }
 
 /**
+ * Whether `request`'s own `database` names nothing, or names one numbered database as a data value that is a
+ * non-negative safe integer, of `shape`, which states `database: "numbered"`. An own data property whose value is
+ * `undefined` reads as absent, as the SDK's optional type admits it. An accessor is present and never called, so it is
+ * refused, as a reading that throws is.
+ */
+function databaseAdmitted(shape: KeyScanShape, request: unknown): boolean {
+  try {
+    const database = readOwn(request, "database");
+    if (database.kind === "absent" || (database.kind === "data" && database.value === undefined)) return true;
+    return (
+      database.kind === "data" &&
+      shape.database === "numbered" &&
+      typeof database.value === "number" &&
+      Number.isSafeInteger(database.value) &&
+      database.value >= 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Every way `request` asks `shape`, the key scan shape of the session's engine's object model, for a page it does not
  * state, in request order: a cursor that is not text in the shape's spelling (`isKeyScanCursor`: digits under
  * `decimal`, a bounded run of a closed character set under `opaque`), refused
@@ -322,7 +344,10 @@ function requestMember(request: unknown, key: string): { readonly value: unknown
  * pattern is never trimmed); and a count that is not a whole number from 1 to the shape's `maxCount`, refused
  * `request-limit-out-of-range` at `/count`, named `count`; and a level that is present as anything but the data value
  * `true`, an accessor included, or sent to a shape that does not state `levels`, refused
- * `request-key-scan-level-not-stated` at `/level` (an absent level asks for the walk of keys, under either shape). Each
+ * `request-key-scan-level-not-stated` at `/level` (an absent level asks for the walk of keys, under either shape); and
+ * a database that is present as anything but a non-negative safe integer data value, an accessor included, or sent to a
+ * shape that does not state `database: "numbered"`, refused `request-key-scan-database-not-stated` at `/database` (an
+ * absent database walks the one the session is in, under either shape). Each
  * member is read by its own descriptor, a getter never
  * called and a reading that throws refused at the member, so nothing throws. A refusal names a pointer into the
  * request, never a value of it.
@@ -351,6 +376,9 @@ export function checkKeyScanRequest(shape: KeyScanShape, request: KeyScanRequest
     refusals.push({ rule: "request-limit-out-of-range", pointer: "/count", name: "count" });
   }
   if (!levelAdmitted(shape, request)) refusals.push({ rule: "request-key-scan-level-not-stated", pointer: "/level" });
+  if (!databaseAdmitted(shape, request)) {
+    refusals.push({ rule: "request-key-scan-database-not-stated", pointer: "/database" });
+  }
   return refusals;
 }
 

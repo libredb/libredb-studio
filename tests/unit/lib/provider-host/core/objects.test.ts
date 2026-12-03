@@ -1026,6 +1026,37 @@ describe("keyScanCall", () => {
     expect(deeper.reads).toHaveLength(1);
   });
 
+  test("the host core refuses a database sent to a shape that states none before the call", async () => {
+    const { ports } = portsOf();
+    const NUMBERED: KeyScanShape = { ...SHAPE, pattern: "glob", totalScope: "database", database: "numbered" };
+    const counted: KeyScanAnswer = { keys: ["app:1"], cursor: "0", types: {}, total: 42, clustered: true };
+
+    // A shape that states no database is never handed one.
+    const plain = walkSessionOf(async () => counted);
+    expect(await keyScanCall(plain.session, { cursor: "0", count: 2, database: 3 }, contextOf(), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "request-key-scan-database-not-stated", pointer: "/database" }],
+    });
+    expect(plain.reads).toEqual([]);
+    // Nor a number that is no database, under the shape that states one.
+    const numbered = walkSessionOf(async () => counted, { shape: NUMBERED });
+    expect(await keyScanCall(numbered.session, { cursor: "0", count: 2, database: -1 }, contextOf(), ports)).toEqual({
+      kind: "refused",
+      called: false,
+      refusals: [{ rule: "request-key-scan-database-not-stated", pointer: "/database" }],
+    });
+    expect(numbered.reads).toEqual([]);
+
+    // The shape that states one is handed the number on the request as it was sent, and its page answered.
+    const request: KeyScanRequest = { cursor: "0", pattern: "app:*", count: 2, database: 3 };
+    expect(await keyScanCall(numbered.session, request, contextOf(), ports)).toEqual({
+      kind: "answered",
+      answer: counted,
+    });
+    expect(numbered.reads[0]?.request).toBe(request);
+  });
+
   test("a package session's key scan page is refused for what it answered, and a stopped call settles once", async () => {
     const { ports, late, firstLate } = portsOf();
     const pattern = `${marker()}/`;
