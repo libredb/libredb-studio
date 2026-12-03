@@ -11,7 +11,7 @@ import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { waitedSeconds } from "@/lib/db/errors";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
-import type { ObjectEditPlan, ObjectEditRefusal } from "@/lib/db/types";
+import type { ObjectEditOutcome, ObjectEditPlan, ObjectEditRefusal } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { type CallerView, refusalError, stopError } from "@/lib/provider-host/access";
 import type { EditRecord, ObjectsSession } from "@/lib/provider-host/core/objects";
@@ -55,7 +55,9 @@ import type { DatabaseType } from "@/lib/types";
  * Studio decides the rest. `stampPackagePlan` writes the plan's identity, its version, id, time, engine, address and
  * the fingerprint of the server the plan request resolved (`packageFingerprint`), so a package can neither address a
  * plan to another object nor name a server; `READ_ONLY_EDIT_REFUSAL` is Studio's refusal of an edit while the
- * connection's read-only mode holds, made by the routes before any open.
+ * connection's read-only mode holds, made by the routes before any open; `CURRENT_UNREAD_REFUSAL` is Studio's refusal of
+ * an apply whose part it could not read for the compare; `packageOutcome` writes the apply's duration, which Studio
+ * measures.
  *
  * This module value-imports no provider factory module, so a caller hands it a target of any session.
  */
@@ -68,6 +70,19 @@ import type { DatabaseType } from "@/lib/types";
 export const READ_ONLY_EDIT_REFUSAL: ObjectEditRefusal = Object.freeze({
   refusal: "privilege",
   sentence: "This connection is in read-only mode, so Studio refused this edit and sent nothing to the database.",
+  at: Object.freeze({ within: "none" }),
+});
+
+/**
+ * Studio's refusal of an apply whose part it could not read before sending anything: the current read that the apply
+ * compares with the text the plan read failed, stopped or answered off its form, so Studio sent nothing. Class `guard`,
+ * since the precondition Studio places, the compare, could not be made; the audit files it under its own reason
+ * (`auditReadingFor` in src/lib/db/object-edit.ts).
+ */
+export const CURRENT_UNREAD_REFUSAL: ObjectEditRefusal = Object.freeze({
+  refusal: "guard",
+  sentence:
+    "Studio could not read what this object holds now, so it could not compare it with the preview, and sent nothing to the database.",
   at: Object.freeze({ within: "none" }),
 });
 
@@ -209,4 +224,9 @@ export function stampPackagePlan(
     revision: answer.revision,
     consequences: answer.consequences,
   };
+}
+
+/** The outcome an apply answered, with `duration`, the milliseconds Studio measured for it. */
+export function packageOutcome(answer: EditApplyAnswer, duration: number): ObjectEditOutcome {
+  return { ...answer, duration };
 }

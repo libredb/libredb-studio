@@ -26,18 +26,23 @@ import {
   type EditRequest,
 } from "@libredb/provider-sdk/calls";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
-import { digestPreimage, verifyPlanToken } from "@/lib/api/object-edit-plan-token";
-import { READ_ONLY_EDIT_REFUSAL } from "@/lib/api/object-edit-session";
+import { digestPreimage, mintPlanToken, verifyPlanToken } from "@/lib/api/object-edit-plan-token";
+import { CURRENT_UNREAD_REFUSAL, READ_ONLY_EDIT_REFUSAL } from "@/lib/api/object-edit-session";
 import { isObjectEditBuildResponseShape } from "@/lib/api/object-edit-wire";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { type AuditEvent, getServerAuditBuffer } from "@/lib/audit";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { PACKAGE_SENTENCE_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { EngineRecord } from "@/lib/db/server-catalog";
+import { SeedConnectionError } from "@/lib/seed/resolve-connection";
 import type { ObjectEditPlan } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
+import * as admission from "@/lib/query-events/admission";
+import * as querySink from "@/lib/query-events/sink";
+import type { QueryEventInput } from "@/lib/query-events/types";
 import { parseResponseJSON } from "../../../helpers/mock-next";
 import { admitSessionPackages, setHooks } from "../../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
@@ -55,6 +60,7 @@ mock.module("@/lib/auth", () => ({
 }));
 
 const planRoute = await import("@/app/api/db/objects/edit-plan/route");
+const applyRoute = await import("@/app/api/db/objects/edit-apply/route");
 const factory = await import("@/lib/db/factory");
 
 /** One object kind of the model below: its source may be edited where `editable`. */
@@ -188,6 +194,7 @@ function connectionOf(engine: string, fields: Record<string, unknown> = {}): Rec
 async function post(
   route: { POST: (request: never) => Promise<Response> },
   body: Record<string, unknown>,
+  signal?: AbortSignal,
 ): Promise<{ status: number; body: unknown }> {
   clearRateLimitState();
   const response = await route.POST(
@@ -195,6 +202,7 @@ async function post(
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
+      ...(signal === undefined ? {} : { signal }),
     }) as never,
   );
   return { status: response.status, body: await parseResponseJSON<unknown>(response) };
@@ -264,12 +272,22 @@ describe("POST /api/db/objects/edit-plan on a provider package's engine", () => 
   });
 
   test("a package that does not offer the edit is refused by the record before any open, on both routes", async () => {
+    // A plan sealed on an engine that offers the edit, posted to the apply route on one that does not.
+    const built = await sealedPlan(EDIT, connectionOf(EDIT));
     const seen = hooksFor(NONE, async () => planOf("x", "y"));
     const connection = connectionOf(NONE);
     expect(await post(planRoute, planBody(connection, "k", "text"))).toEqual({
       status: 400,
       body: expect.objectContaining({
         error: "This connection's engine offers no object edit plan in this LibreDB Studio, so Studio opened nothing.",
+        code: "FACET_NOT_OFFERED",
+        outcome: "not-sent",
+      }),
+    });
+    expect(await post(applyRoute, applyBody(connection, built))).toEqual({
+      status: 400,
+      body: expect.objectContaining({
+        error: "This connection's engine offers no object edit in this LibreDB Studio, so Studio opened nothing.",
         code: "FACET_NOT_OFFERED",
         outcome: "not-sent",
       }),
@@ -426,5 +444,438 @@ describe("POST /api/db/objects/edit-plan on a provider package's engine", () => 
       }),
     });
     expect(names(seen)).toEqual(["open"]);
+  });
+});
+
+/** The object edit events the audit ring holds, oldest first. */
+const editEvents = (): AuditEvent[] =>
+  getServerAuditBuffer()
+    .getAll()
+    .filter((event) => event.type === "object_edit");
+
+/**
+ * `connection` under a new id: the same server by the fingerprint, which frames no id, and a new key of the editor
+ * cache, so a case that asserts the package was not opened sees an open the route would make.
+ */
+const reopened = (connection: Record<string, unknown>) => ({ ...connection, id: `conn-${randomUUID()}` });
+
+/** A sealed plan of `engine`'s entry on `connection`, over `preimage`, as the plan route answers it. */
+async function sealedPlan(
+  engine: string,
+  connection: Record<string, unknown>,
+  options: { readonly preimage?: string; readonly consequences?: unknown[] } = {},
+): Promise<Built & { readonly text: string; readonly stored: string }> {
+  const text = `value ${randomUUID()}`;
+  const stored = options.preimage ?? `stored ${randomUUID()}`;
+  hooksFor(engine, async () => ({ ...planOf(text, stored), consequences: options.consequences ?? [] }));
+  const planned = await post(planRoute, planBody(connection, `key-${randomUUID()}`, text));
+  if (planned.status !== 200) throw new Error(`the plan was not built: ${JSON.stringify(planned.body)}`);
+  return { ...(planned.body as Built), text, stored };
+}
+
+/**
+ * Hooks for `engine`'s package past its plan: the current read answers `current`, the part's text as it was read at
+ * the plan unless a case says otherwise, and the apply answers `apply`, applied unless a case says otherwise.
+ */
+function applyHooks(
+  engine: string,
+  stored: string,
+  options: { current?: () => Promise<unknown>; apply?: (request: EditRequest) => Promise<unknown> } = {},
+): Seen {
+  return hooksFor(engine, (request) => {
+    if (request.action === "current") {
+      return (options.current ?? (async () => ({ current: { text: stored, language: "plaintext" } })))();
+    }
+    if (request.action === "apply") {
+      return (options.apply ?? (async () => ({ outcome: "applied", revision: request.revision })))(request);
+    }
+    throw new Error("a plan is not asked past the plan");
+  });
+}
+
+/** The apply body of `built` on `connection`. */
+const applyBody = (connection: Record<string, unknown>, built: Built, extra: Record<string, unknown> = {}) => ({
+  connection,
+  plan: built.plan,
+  planToken: built.planToken,
+  ...extra,
+});
+
+describe("POST /api/db/objects/edit-apply on a provider package's engine", () => {
+  test("a planted package's plan applies, and the package is handed the sealed plan and never the text", async () => {
+    const connection = connectionOf(EDIT);
+    const built = await sealedPlan(EDIT, connection);
+    getServerAuditBuffer().clear();
+    const seen = applyHooks(EDIT, built.stored);
+
+    const applied = await post(applyRoute, applyBody(connection, built));
+    expect(applied).toEqual({
+      status: 200,
+      body: { outcome: "applied", revision: built.plan.revision, duration: expect.any(Number) },
+    });
+    const { plan } = built;
+    const address = { path: plan.path, kind: plan.kind, partId: plan.partId };
+    // The part's current text first, then the sealed plan, which carries no text of the reader's beside its unit.
+    expect(asked(seen)).toEqual([
+      { action: "current", ...address },
+      {
+        action: "apply",
+        ...address,
+        strategy: plan.strategy,
+        unit: plan.unit,
+        session: plan.session,
+        revision: plan.revision,
+        consequences: plan.consequences,
+      },
+    ]);
+    expect(Object.keys(asked(seen)[1] as object)).not.toContain("text");
+    // The decision event and the outcome event share the plan's id and carry none of its text.
+    const events = editEvents();
+    expect(events.map(({ action, result, correlationId }) => [action, result, correlationId])).toEqual([
+      ["PLAN", "success", plan.planId],
+      [plan.strategy, "success", plan.planId],
+    ]);
+    expect(JSON.stringify(events)).not.toContain(built.text);
+  });
+
+  test("read-only mode refuses the apply before the package is opened or called, with one audit event", async () => {
+    const connection = connectionOf(EDIT);
+    const built = await sealedPlan(EDIT, connection);
+    getServerAuditBuffer().clear();
+    const events = spyOn(querySink, "recordQueryEvent").mockImplementation(() => undefined);
+    try {
+      const seen = applyHooks(EDIT, built.stored);
+      const refused = await post(applyRoute, applyBody({ ...reopened(connection), readOnly: true }, built));
+      expect(refused).toEqual({
+        status: 200,
+        body: { outcome: "refused", refusal: READ_ONLY_EDIT_REFUSAL, duration: 0 },
+      });
+      expect(names(seen)).toEqual([]);
+      expect(editEvents().map(({ result, reason }) => [result, reason])).toEqual([["failure", "object_edit_refused"]]);
+      expect(events).not.toHaveBeenCalled();
+
+      // The control: the same plan and token without the mode reach the package.
+      expect((await post(applyRoute, applyBody(connection, built))).status).toBe(200);
+      expect(asked(seen).map(({ action }) => action)).toEqual(["current", "apply"]);
+    } finally {
+      events.mockRestore();
+    }
+  });
+
+  test("a plan token from another connection is refused", async () => {
+    const connection = connectionOf(EDIT);
+    const built = await sealedPlan(EDIT, connection);
+    getServerAuditBuffer().clear();
+    const seen = applyHooks(EDIT, built.stored);
+    // The same connection, id included, on another database: another server by the fingerprint.
+    expect(await post(applyRoute, applyBody({ ...connection, database: "two" }, built))).toEqual({
+      status: 400,
+      body: { error: "this preview was built against a different connection", code: "EDIT_PLAN_INVALID" },
+    });
+    expect(names(seen)).toEqual([]);
+    expect(editEvents().map(({ result, reason }) => [result, reason])).toEqual([
+      ["failure", "object_edit_plan_invalid"],
+    ]);
+    expect((await post(applyRoute, applyBody(connection, built))).status).toBe(200);
+  });
+
+  test("a plan token from another user is refused", async () => {
+    const connection = connectionOf(EDIT);
+    const built = await sealedPlan(EDIT, connection);
+    const seen = applyHooks(EDIT, built.stored);
+    const builder = studio.session;
+    try {
+      for (const other of [
+        { ...builder, username: "auditor" },
+        { ...builder, idpSubject: randomUUID() },
+      ]) {
+        studio.session = other;
+        expect(await post(applyRoute, applyBody(reopened(connection), built))).toEqual({
+          status: 400,
+          body: { error: "this preview was built in another Studio session", code: "EDIT_PLAN_INVALID" },
+        });
+      }
+    } finally {
+      studio.session = builder;
+    }
+    expect(names(seen)).toEqual([]);
+    expect((await post(applyRoute, applyBody(connection, built))).status).toBe(200);
+  });
+
+  test("a plan token for another object is refused", async () => {
+    const connection = connectionOf(EDIT);
+    const built = await sealedPlan(EDIT, connection);
+    const seen = applyHooks(EDIT, built.stored);
+    for (const moved of [{ path: ["another"] }, { kind: "note" }, { partId: "comment" }]) {
+      const body = applyBody(reopened(connection), { ...built, plan: { ...built.plan, ...moved } });
+      expect([moved, await post(applyRoute, body)]).toEqual([
+        moved,
+        {
+          status: 400,
+          body: { error: "this preview no longer matches the plan it was issued for", code: "EDIT_PLAN_INVALID" },
+        },
+      ]);
+    }
+    expect(names(seen)).toEqual([]);
+    expect((await post(applyRoute, applyBody(connection, built))).status).toBe(200);
+  });
+
+  test("a stale preimage is refused at apply, and the apply is never called", async () => {
+    const connection = connectionOf(EDIT);
+    const built = await sealedPlan(EDIT, connection);
+    const moved = `moved ${randomUUID()}`;
+    const changed: unknown[] = [
+      // Another text, and the text the plan read cut, whose digest Studio cannot hold equal to the sealed one.
+      { text: moved, language: "plaintext" },
+      { text: built.stored, language: "plaintext", truncated: { limit: built.stored.length, reason: "cut" } },
+    ];
+    for (const current of changed) {
+      getServerAuditBuffer().clear();
+      const seen = applyHooks(EDIT, built.stored, { current: async () => ({ current }) });
+      expect(await post(applyRoute, applyBody(connection, built))).toEqual({
+        status: 200,
+        body: {
+          outcome: "conflict",
+          conflict: "object-changed",
+          current:
+            (current as { truncated?: unknown }).truncated === undefined
+              ? current
+              : {
+                  ...(current as object),
+                  truncated: { limit: built.stored.length, reason: PACKAGE_SENTENCE_WITHHELD },
+                },
+          duration: expect.any(Number),
+        },
+      });
+      expect(asked(seen).map(({ action }) => action)).toEqual(["current"]);
+      expect(editEvents().map(({ result, reason }) => [result, reason])).toEqual([
+        ["success", undefined],
+        ["failure", "object_edit_conflict"],
+      ]);
+    }
+    // The control: the text the plan read, whole, lets the apply through.
+    const seen = applyHooks(EDIT, built.stored);
+    expect((await post(applyRoute, applyBody(connection, built))).status).toBe(200);
+    expect(asked(seen).map(({ action }) => action)).toEqual(["current", "apply"]);
+  });
+
+  test("a current read that fails or is off its form refuses the apply as a guard, and sends nothing", async () => {
+    const connection = connectionOf(EDIT);
+    const built = await sealedPlan(EDIT, connection);
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const current of [
+        () => Promise.reject(new Error(randomUUID())),
+        async () => ({ current: { text: built.stored } }),
+      ]) {
+        getServerAuditBuffer().clear();
+        const seen = applyHooks(EDIT, built.stored, { current });
+        expect(await post(applyRoute, applyBody(connection, built))).toEqual({
+          status: 200,
+          body: { outcome: "refused", refusal: CURRENT_UNREAD_REFUSAL, duration: expect.any(Number) },
+        });
+        expect(asked(seen).map(({ action }) => action)).toEqual(["current"]);
+        expect(editEvents().map(({ result, reason }) => [result, reason])).toEqual([
+          ["success", undefined],
+          ["failure", "object_edit_guard_refused"],
+        ]);
+      }
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a validly sealed plan above the executable bound is refused here too", async () => {
+    const connection = connectionOf(EDIT);
+    const built = await sealedPlan(EDIT, connection);
+    const seen = applyHooks(EDIT, built.stored);
+    // The bound moving after the mint, simulated as the legacy route's test does: a plan over it, sealed by Studio.
+    const over = "o".repeat(EDIT_PLAN_EXECUTABLE_LIMIT + 1);
+    const plan: ObjectEditPlan = {
+      ...built.plan,
+      unit: {
+        medium: "statement",
+        steps: [{ text: over, language: "plaintext", segments: [{ from: "provider", text: over }] }],
+      },
+    };
+    const planToken = await mintPlanToken(plan, {
+      session: { username: "admin" },
+      preimage: await digestPreimage(built.stored),
+    });
+    expect(await post(applyRoute, { connection: reopened(connection), plan, planToken })).toEqual({
+      status: 400,
+      body: {
+        error: `this apply would send ${over.length} characters and this server sends at most ${EDIT_PLAN_EXECUTABLE_LIMIT}`,
+      },
+    });
+    expect(names(seen)).toEqual([]);
+  });
+
+  test("an unacknowledged consequence is refused before any open", async () => {
+    const connection = connectionOf(EDIT);
+    const consequence = { loses: "replaces-whole-container", fact: { source: "KEYS", observed: "entry" } };
+    const built = await sealedPlan(EDIT, connection, { consequences: [consequence] });
+    const seen = applyHooks(EDIT, built.stored);
+    expect(await post(applyRoute, applyBody(reopened(connection), built))).toEqual({
+      status: 400,
+      body: {
+        error:
+          "this apply destroys something the plan warned about and the request did not acknowledge: replaces-whole-container",
+      },
+    });
+    expect(names(seen)).toEqual([]);
+    const acknowledged = applyBody(connection, built, { acknowledged: ["replaces-whole-container"] });
+    expect((await post(applyRoute, acknowledged)).status).toBe(200);
+  });
+
+  test("every outcome the package answers reaches the client, with Studio's duration", async () => {
+    const connection = connectionOf(WORDS);
+    const built = await sealedPlan(WORDS, connection);
+    const revision = built.plan.revision;
+    const lost = [{ loses: "replaces-whole-container", fact: { source: "KEYS", observed: "entry" } }];
+    const outcomes: unknown[] = [
+      { outcome: "applied", revision },
+      { outcome: "applied-with-collateral", lost, revision },
+      { outcome: "applied-elsewhere", undone: false, wrote: "entry" },
+      { outcome: "conflict", conflict: "object-changed", current: { text: "moved", language: "plaintext" } },
+      { outcome: "conflict", conflict: "engine-refused-concurrent", sentence: "another write won", code: "E1" },
+      { outcome: "refused", refusal: { refusal: "definition", sentence: "not a value", at: { within: "none" } } },
+      { outcome: "interrupted", committed: "rolled-back", sentence: "the write was undone" },
+    ];
+    for (const outcome of outcomes) {
+      applyHooks(WORDS, built.stored, { apply: async () => outcome });
+      const applied = await post(applyRoute, applyBody(connection, built));
+      expect(applied).toEqual({ status: 200, body: { ...(outcome as object), duration: expect.any(Number) } });
+      expect((applied.body as { duration: number }).duration).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  test("an apply answer off its form is interrupted, never trusted", async () => {
+    const connection = connectionOf(EDIT);
+    const built = await sealedPlan(EDIT, connection);
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      // A duration is Studio's, and a hybrid of two outcomes is no outcome.
+      for (const answer of [
+        { outcome: "applied", revision: built.plan.revision, duration: 1 },
+        { outcome: "applied", revision: built.plan.revision, undone: true },
+      ]) {
+        applyHooks(EDIT, built.stored, { apply: async () => answer });
+        const applied = await post(applyRoute, applyBody(connection, built));
+        expect(applied.status).toBe(200);
+        expect(applied.body).toMatchObject({ outcome: "interrupted", committed: "unknown" });
+      }
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("an apply that throws is interrupted, never a 500, and a caller that leaves does not stop it", async () => {
+    const connection = connectionOf(EDIT);
+    const built = await sealedPlan(EDIT, connection);
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      applyHooks(EDIT, built.stored, { apply: () => Promise.reject(new Error(randomUUID())) });
+      const thrown = await post(applyRoute, applyBody(connection, built));
+      expect(thrown.status).toBe(200);
+      expect(thrown.body).toMatchObject({ outcome: "interrupted", committed: "unknown" });
+    } finally {
+      error.mockRestore();
+    }
+
+    // The caller leaves once the apply has reached the package; the apply's answer is still the one answered.
+    const leaving = new AbortController();
+    let reached: () => void = () => undefined;
+    const atApply = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let finish: (answer: unknown) => void = () => undefined;
+    const answered = new Promise<unknown>((resolve) => {
+      finish = resolve;
+    });
+    applyHooks(EDIT, built.stored, {
+      apply: () => {
+        reached();
+        return answered;
+      },
+    });
+    const posting = post(applyRoute, applyBody(connection, built), leaving.signal);
+    await atApply;
+    leaving.abort(new Error("the reader closed the tab"));
+    finish({ outcome: "applied", revision: built.plan.revision });
+    expect(await posting).toEqual({
+      status: 200,
+      body: { outcome: "applied", revision: built.plan.revision, duration: expect.any(Number) },
+    });
+  });
+
+  test("the decision event precedes the apply call, and an unauditable apply never happens", async () => {
+    const connection = connectionOf(EDIT);
+    const built = await sealedPlan(EDIT, connection);
+    const seen = applyHooks(EDIT, built.stored);
+    const sink = spyOn(console, "log").mockImplementation(() => {
+      throw new Error("audit sink is down");
+    });
+    try {
+      expect((await post(applyRoute, applyBody(reopened(connection), built))).status).toBe(500);
+    } finally {
+      sink.mockRestore();
+    }
+    // The session was opened for the editability check, and nothing was read or sent.
+    expect(names(seen)).toEqual(["open"]);
+  });
+
+  test("governance: one object-edit event per apply, and refuse mode answers 503 before the decision event", async () => {
+    const connection = connectionOf(EDIT);
+    const built = await sealedPlan(EDIT, connection);
+    const events = spyOn(querySink, "recordQueryEvent").mockImplementation(() => undefined);
+    const recorded = () => events.mock.calls.map(([input]) => input as QueryEventInput);
+    try {
+      applyHooks(EDIT, built.stored);
+      expect((await post(applyRoute, applyBody(connection, built))).status).toBe(200);
+      expect(recorded()).toHaveLength(1);
+      expect(recorded()[0]).toMatchObject({
+        source: "object-edit",
+        status: "success",
+        correlationId: built.plan.planId,
+        statement: `PUT entry ${built.text}`,
+        connection: { id: connection.id, engine: EDIT },
+      });
+
+      // A refusal's engine code is recorded only where the record grants the package its words.
+      for (const engine of [EDIT, WORDS]) {
+        const own = connectionOf(engine);
+        const refusedPlan = await sealedPlan(engine, own);
+        events.mockClear();
+        const refusal = { refusal: "definition", sentence: "not a value", code: "E7", at: { within: "none" } };
+        applyHooks(engine, refusedPlan.stored, { apply: async () => ({ outcome: "refused", refusal }) });
+        expect((await post(applyRoute, applyBody(own, refusedPlan))).status).toBe(200);
+        expect(recorded().map(({ status, errorCode }) => [status, errorCode])).toEqual([
+          ["error", engine === WORDS ? "E7" : undefined],
+        ]);
+      }
+
+      // Refuse mode: 503 before the decision event, one refused event, and nothing read or sent.
+      events.mockClear();
+      getServerAuditBuffer().clear();
+      const gate = spyOn(admission, "admitQueryExecution").mockImplementation(() => {
+        throw new SeedConnectionError("Query execution is unavailable", 503, "AUDIT_UNAVAILABLE" as never);
+      });
+      try {
+        const seen = applyHooks(EDIT, built.stored);
+        const refused = await post(applyRoute, applyBody(connection, built));
+        expect(refused.status).toBe(503);
+        expect(refused.body).toMatchObject({ code: "AUDIT_UNAVAILABLE" });
+        expect(asked(seen)).toEqual([]);
+        expect(editEvents()).toEqual([]);
+        expect(recorded().map(({ status, errorCode }) => [status, errorCode])).toEqual([
+          ["refused", "AUDIT_UNAVAILABLE"],
+        ]);
+      } finally {
+        gate.mockRestore();
+      }
+    } finally {
+      events.mockRestore();
+    }
   });
 });

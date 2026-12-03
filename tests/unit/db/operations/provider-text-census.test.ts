@@ -592,6 +592,12 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [dbRoute("objects", "edit-apply"), "POST", "withholdProviderError"],
   [dbRoute("objects", "edit-apply"), "POST", "scrubObjectEditOutcome"],
   [dbRoute("objects", "edit-apply"), "POST", "recordedProviderCode"],
+  // A provider package's object edit: its sentences under the record's grant of its words, its failures withheld.
+  [dbRoute("objects", "edit-plan"), "packagePlan", "readObjectEditRefusal"],
+  [dbRoute("objects", "edit-plan"), "packagePlan", "readObjectEditPlan"],
+  [dbRoute("objects", "edit-apply"), "comparedApply", "withholdProviderError"],
+  [dbRoute("objects", "edit-apply"), "packageWords", "readObjectEditOutcome"],
+  [dbRoute("objects", "edit-apply"), "grantedCode", "recordedProviderCode"],
   [childHandlers, "runQuery", "providerTextScrub"],
   [childHandlers, "answeringFor", "providerTextScrub"],
   [childHandlers, "answeringFor", "toResponseError"],
@@ -706,6 +712,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "a drive's failure, which driveAgentRun already withheld",
   [`${mcp("output.ts")}: recordOrRefuse: logger.error(redactError(error))`]: "the audit sink's own failure",
   [`${mcp("preprocess.ts")}: meter: logger.error(auditError)`]: "the audit sink's own failure",
+  [`${dbRoute("objects", "edit-apply")}: recordOutcome: logger.error(auditError)`]: "the audit sink's own failure",
   [`${mcp("preprocess.ts")}: meter: createErrorResponse(new RateLimitError(decision.retryAfterSeconds))`]:
     "Studio's rate limit",
   [`${mcp("preprocess.ts")}: recordInvalidArguments: logger.error(auditError)`]: "the audit sink's own failure",

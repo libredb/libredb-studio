@@ -162,7 +162,7 @@ export async function handleObjectRequest(
   run: (provider: DatabaseProvider, body: Record<string, unknown>, context: ObjectRequestContext) => Promise<unknown>,
   options: {
     readonly request: EditRequestName;
-    readonly sessionRun?: EditSessionRun;
+    readonly sessionRun: EditSessionRun;
     readonly readBody?: (req: NextRequest) => Promise<Record<string, unknown>>;
   },
 ): Promise<NextResponse>;
@@ -237,9 +237,6 @@ export async function handleObjectRequest(
         return await readRun("key scan", walk, options.sessionRun as SourceRun, body, resolved, state);
       }
     } else if (!offersLegacyProvider(engine, connection)) {
-      if (options.sessionRun === undefined) {
-        throw new Error(`The ${route} route has no arm for a provider package's engine, a defect of Studio's route.`);
-      }
       const open = () => editorSourceTarget(guard.session, connection, engine);
       const read = EDIT_REQUEST_READS[options.request];
       return await editRun(read, open, options.sessionRun as EditSessionRun, body, resolved, state);
