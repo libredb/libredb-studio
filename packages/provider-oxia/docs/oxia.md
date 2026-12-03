@@ -133,6 +133,7 @@ The package pins grpc-js, proto-loader and protobufjs as exact devDependencies i
 ## Tests
 
 `bun tests/run-tests.ts packages/provider-oxia/tests` from the repository's root runs the package's unit and integration tests; the captures under `tests/fixtures/oxia/` are replayed through the record and held by the digests their README records.
+The package's two readers are held to the SDK's author-time reader checks in a bounded Node child: the agent's request reader by `tests/integration/reader-check.test.ts`, and the confirmation reader, at the language's `maxTextBytes`, by `tests/integration/confirmation-reader-check.test.ts`.
 Those captures are frozen: their writer drove Studio's legacy provider and was deleted with it (`tests/fixtures/oxia/README.md`).
 The fixture servers are the `oxia` services of Studio's `database-compose.yml`, which mounts `tests/fixtures/docker/`; `tests/unit/docker-kit.test.ts` holds the kit's scripts, README and the raw seeder (`bun run seed:raw`) as text.
 `bun run live:oxia` drives a built Studio that serves this package against those servers (`tests/live/oxia-live.ts`).
