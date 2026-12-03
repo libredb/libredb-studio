@@ -112,6 +112,7 @@ const REFUSAL_AUTHOR: Readonly<Record<CallRefusalRule, "studio" | "package">> = 
   "request-source-not-stated": "studio",
   "request-path-not-admitted": "studio",
   "request-cursor-unreadable": "studio",
+  "request-key-scan-level-not-stated": "studio",
   "facet-not-offered": "studio",
   "call-deadline-passed": "studio",
   "call-signal-aborted": "studio",

@@ -8,6 +8,7 @@ import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../
 
 import { useKeyScan, HELD_KEY_LIMIT, SCAN_ALL_MAX_KEYS } from "@/components/key-browser/use-key-scan";
 import { pathKey } from "@/components/key-browser/tree";
+import { capabilityKeyScan } from "@/lib/db/client-capabilities";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 
 /**
@@ -1625,6 +1626,29 @@ describe("a walk listed one level at a time", () => {
     const body = bodiesOf(fetchMock)[0];
     expect(body).toMatchObject({ cursor: "0", count: 500, level: true });
     expect("pattern" in body).toBe(false);
+    expect(result.current.folders).toEqual(["a/", "z/"]);
+    expect(result.current.keys).toEqual(["readme"]);
+    expect(result.current.scanned).toBe(3);
+  });
+
+  test("a package's projected level shape is asked for a level and its folders are held, as a legacy levels declaration's are", async () => {
+    const capability = capabilityKeyScan({
+      defaultCount: 200,
+      maxCount: 1000,
+      separator: "/",
+      cursor: "opaque",
+      pattern: "prefix",
+      totalScope: "none",
+      levels: true,
+    });
+    const fetchMock = mockGlobalFetch({ "/api/db/keys/scan": levelPage(["readme"], ["a/", "z/"], "0") });
+    const { result } = renderHook(() => useKeyScan({ connection: CONNECTION, capability, pattern: "" }));
+
+    await act(async () => {
+      await result.current.scanMore();
+    });
+
+    expect(bodiesOf(fetchMock)[0]).toMatchObject({ cursor: "0", count: 200, level: true });
     expect(result.current.folders).toEqual(["a/", "z/"]);
     expect(result.current.keys).toEqual(["readme"]);
     expect(result.current.scanned).toBe(3);

@@ -19,7 +19,7 @@ import { hostCore } from "@/lib/provider-host/instance";
  * carries the target's environment and socket egress service, is counted on the target from its start until it ended
  * (`started`, `ended`), and reads the core the process's composition root installed when it starts, so a read made
  * before the install fails by name as `HostCoreBootOrderError` and sends the session no call. It builds a fresh request for each read from the
- * caller's, so the core freezes nothing a caller holds.
+ * caller's, so the core freezes nothing a caller holds, with a `level` exactly where the caller's request has one.
  *
  * Deadline. Each read waits until its own deadline, taken at its start from `clock`, the target's statement timeout plus
  * `EXECUTE_SLACK_MS` (`executeDeadlineFor`), and until the caller's signal.
@@ -33,7 +33,7 @@ import { hostCore } from "@/lib/provider-host/instance";
  * slack. A session that does not offer `objects.keyScan`, a session whose open's refinement withdrew it included, is
  * refused before any call as `FacetNotOfferedError` naming the call, outcome not-sent. A request the engine's shape does
  * not admit, which its caller refuses in its own words before it calls the facade (`keyScanCountRefusal` for the count,
- * `keyScanCursorRefusal` for the cursor),
+ * `keyScanCursorRefusal` for the cursor, `keyScanLevelRefusal` for the level),
  * is a `HostDefectError` of Studio's,
  * and a page the core refuses is a `HostDefectError` naming the rule `key-scan-answer-unreadable` and its pointer,
  * never a value of the page. A provider's error passes as the same object. A read's failure after its wait ended is
@@ -70,6 +70,22 @@ export function keyScanCursorRefusal(shape: KeyScanShape, cursor: unknown): stri
     : '"cursor" must be the cursor the previous page answered with';
 }
 
+/**
+ * The sentence refusing a key scan's `level`, or undefined for an absent level or a `true` one asked of a walk that
+ * `stated` levels: a level other than the literal `true`, or one asked of a walk that states none, named by `type`, the
+ * engine's id. What the key scan route answers 400 for every walk, a legacy declaration's `levels` or a package shape's
+ * read as `stated`, and the published library's session-backed provider throws, each before calling this facade.
+ * Absent means a walk of keys, the walk every engine answers. Only the literal `true` asks for a level: `false`,
+ * `"true"`, `1` and `null` are values a caller can send, and reading any of them as a choice would forward a question
+ * the caller did not spell.
+ */
+export function keyScanLevelRefusal(type: string, stated: boolean, level: unknown): string | undefined {
+  if (level === undefined) return undefined;
+  if (level !== true) return '"level" must be true, or absent for a walk of keys only';
+  if (!stated) return `${type} declares no folder listing: its walk pages keys only, so "level" has nothing to ask for`;
+  return undefined;
+}
+
 /** The late port of a key scan: a failure after the caller stopped waiting, logged under `route` by its kind and code. */
 function keyScanLate(route: string): (failure: unknown) => void {
   return (failure) => {
@@ -103,6 +119,7 @@ export async function keyScanPage(
     cursor: request.cursor,
     ...(request.pattern === undefined ? {} : { pattern: request.pattern }),
     count: request.count,
+    ...(request.level === undefined ? {} : { level: request.level }),
   };
   target.started();
   let record: KeyScanRecord | undefined;

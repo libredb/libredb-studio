@@ -17,7 +17,12 @@ import { randomUUID } from "node:crypto";
 import { sessionCalls } from "@libredb/provider-sdk/calls";
 import type { Calls, ObjectModel } from "@libredb/provider-sdk/manifest";
 import { servesSqlText } from "@/lib/catalog/client-catalog-of";
-import { clientCapabilities, recordCapabilities, sessionRunControls } from "@/lib/db/client-capabilities";
+import {
+  capabilityKeyScan,
+  clientCapabilities,
+  recordCapabilities,
+  sessionRunControls,
+} from "@/lib/db/client-capabilities";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -1079,5 +1084,25 @@ describe("record capabilities", () => {
     ).toBe(false);
     // The legacy projection reads the model back without the walk, which stays its provider's.
     expect(declaredObjectModel(composed)).toStrictEqual(PLANTED_TREE_MODEL);
+  });
+
+  test("a key scan shape that states levels is projected with an empty levels declaration, and one that states none with no levels member", () => {
+    const shape = {
+      defaultCount: 200,
+      maxCount: 1_000,
+      separator: "/",
+      cursor: "opaque",
+      pattern: "prefix",
+      totalScope: "none",
+    } as const;
+
+    // A walk that also answers one level at a time reads as a legacy levels declaration with no root kind, so the Keys
+    // panel asks it for levels exactly as it asks a legacy engine that declares them.
+    const levelled = capabilityKeyScan({ ...shape, levels: true });
+    expect(levelled).toStrictEqual({ ...shape, levels: {} });
+    expect(Object.isFrozen(levelled)).toBe(true);
+    expect(Object.isFrozen(levelled.levels)).toBe(true);
+    // A walk of keys only has no levels member at all.
+    expect(Object.hasOwn(capabilityKeyScan(shape), "levels")).toBe(false);
   });
 });

@@ -40,6 +40,7 @@ import {
   checkTreeRequest,
   type EngineMaintenance,
   KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
+  type KeyScanRequest,
   type ExecuteRequest,
   type MaintenancePreviewRequest,
   type MaintenanceRunRequest,
@@ -699,6 +700,7 @@ describe("checkKeyScanRequest", () => {
   const CURSOR: CallRefusal = { rule: "request-cursor-unreadable", pointer: "/cursor" };
   const COUNT: CallRefusal = { rule: "request-limit-out-of-range", pointer: "/count", name: "count" };
   const PATTERN: CallRefusal = { rule: "request-field-empty", pointer: "/pattern", name: "pattern" };
+  const LEVEL: CallRefusal = { rule: "request-key-scan-level-not-stated", pointer: "/level" };
 
   test("a key scan request is checked against its declared shape", () => {
     expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 1 })).toEqual([]);
@@ -723,7 +725,7 @@ describe("checkKeyScanRequest", () => {
     expect(JSON.stringify(refusals) + new CallRefusalError(refusals).message).not.toContain(cursor);
     const { proxy, revoke } = Proxy.revocable({}, {});
     revoke();
-    expect(checkKeyScanRequest(SHAPE, proxy as never)).toEqual([CURSOR, PATTERN, COUNT]);
+    expect(checkKeyScanRequest(SHAPE, proxy as never)).toEqual([CURSOR, PATTERN, COUNT, LEVEL]);
     expect(callRefusalSentence(CURSOR)).toBe(
       'The request carries at "/cursor" a cursor that is not in the spelling the engine\'s key scan shape states, so the call was not made.',
     );
@@ -755,6 +757,45 @@ describe("checkKeyScanRequest", () => {
     }
     // The decimal spelling is unchanged: an opaque cursor is not one.
     expect(checkKeyScanRequest(SHAPE, { cursor: written, count: 10 })).toEqual([CURSOR]);
+  });
+
+  test("a level is asked only of a shape that states levels, and only as the literal true", () => {
+    const LEVELS: KeyScanShape = { ...SHAPE, levels: true };
+    // A walk of keys is asked of either shape; a level only of the one that states levels.
+    expect(checkKeyScanRequest(LEVELS, { cursor: "0", count: 10 })).toEqual([]);
+    expect(checkKeyScanRequest(LEVELS, { cursor: "0", pattern: "plant/", count: 10, level: true })).toEqual([]);
+    expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 10, level: true })).toEqual([LEVEL]);
+    // Anything but the literal true is no level, under either shape.
+    for (const level of [false, 1, "true", null, {}] as unknown as true[]) {
+      expect(checkKeyScanRequest(LEVELS, { cursor: "0", count: 10, level })).toEqual([LEVEL]);
+      expect(checkKeyScanRequest(SHAPE, { cursor: "0", count: 10, level })).toEqual([LEVEL]);
+    }
+    // A getter is never called, and a reading that throws is refused at the member.
+    let called = false;
+    const getter = Object.defineProperty({ cursor: "0", count: 10 }, "level", {
+      get: () => {
+        called = true;
+        return true;
+      },
+      enumerable: true,
+    }) as KeyScanRequest;
+    expect(checkKeyScanRequest(LEVELS, getter)).toEqual([LEVEL]);
+    expect(called).toBe(false);
+    const thrown = new Proxy(
+      { cursor: "0", count: 10 },
+      {
+        getOwnPropertyDescriptor: (target, key) => {
+          if (key === "level") throw new Error(randomUUID());
+          return Reflect.getOwnPropertyDescriptor(target, key);
+        },
+      },
+    );
+    expect(checkKeyScanRequest(LEVELS, thrown as never)).toEqual([LEVEL]);
+    // In request order, after the count.
+    expect(checkKeyScanRequest(SHAPE, { cursor: "", count: 0, level: true })).toEqual([CURSOR, COUNT, LEVEL]);
+    expect(callRefusalSentence(LEVEL)).toBe(
+      'The request asks at "/level" for one level of the key space, which the engine\'s key scan shape does not state, so the call was not made.',
+    );
   });
 
   test("objects.keyScan left out of the calls is not offered, and a session that offers it is called", () => {

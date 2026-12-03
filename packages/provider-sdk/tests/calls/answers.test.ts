@@ -2224,4 +2224,62 @@ describe("checkKeyScanAnswer", () => {
       'The key scan page has the key "prefixes" at "/prefixes", which the provider contract does not define there, so Studio did not read it.',
     );
   });
+
+  /** A walk that also answers one level at a time, and a request for the level under `a/`. */
+  const LEVELS: KeyScanShape = { ...SHAPE, levels: true };
+  const LEVEL: KeyScanRequest = { cursor: "0", pattern: "a/", count: 10, level: true };
+  const levelRefusals = (answer: Record<string, unknown>, request: KeyScanRequest = LEVEL): readonly CallRefusal[] => {
+    const check = checkKeyScanAnswer(request, LEVELS, { cursor: "0", types: {}, total: 0, ...answer });
+    return check.kind === "refused" ? check.refusals : [];
+  };
+
+  test("a level page answers the keys directly under the pattern and the folders one separator deeper, each once", () => {
+    // A key directly under the pattern, the pattern itself as a folder marker, a folder, an empty segment's folder,
+    // and a row that is both a key and a folder.
+    expect(levelRefusals({ keys: ["a/x", "a/", "a/b"], prefixes: ["a/b/", "a//"] })).toEqual([]);
+    expect(levelRefusals({ keys: [], prefixes: [] })).toEqual([]);
+    // The top level: no pattern, so a key holds no separator and a folder ends at its first one.
+    const top: KeyScanRequest = { cursor: "0", count: 10, level: true };
+    expect(levelRefusals({ keys: ["readme"], prefixes: ["x/", "/"] }, top)).toEqual([]);
+    expect(levelRefusals({ keys: ["x/y"], prefixes: [] }, top)).toEqual([at("/keys/0")]);
+    expect(levelRefusals({ keys: [""], prefixes: [] }, top)).toEqual([at("/keys/0")]);
+    expect(levelRefusals({ keys: [], prefixes: [""] }, top)).toEqual([at("/prefixes/0")]);
+    // A pattern that ends inside a segment lists that segment's names that begin with it.
+    const mid: KeyScanRequest = { cursor: "0", pattern: "a/or", count: 10, level: true };
+    expect(levelRefusals({ keys: ["a/orders"], prefixes: ["a/or-archive/"] }, mid)).toEqual([]);
+    // A key one level too deep or outside the pattern.
+    expect(levelRefusals({ keys: ["a/b/c"], prefixes: [] })).toEqual([at("/keys/0")]);
+    expect(levelRefusals({ keys: ["b/x"], prefixes: [] })).toEqual([at("/keys/0")]);
+    // A folder two levels deep, the pattern itself, outside the pattern, with no closing separator, twice, no text.
+    for (const prefix of ["a/b/c/", "a/", "b/x/", "a/b", "a/\uD800/", 7]) {
+      expect(levelRefusals({ keys: [], prefixes: [prefix] })).toEqual([at("/prefixes/0")]);
+    }
+    expect(levelRefusals({ keys: [], prefixes: ["a/b/", "a/b/"] })).toEqual([at("/prefixes/1")]);
+    // A level page states its folders, an empty list where the level holds none.
+    expect(levelRefusals({ keys: ["a/x"] })).toEqual([at("/prefixes")]);
+    expect(levelRefusals({ keys: ["a/x"], prefixes: "a/b/" })).toEqual([at("/prefixes")]);
+    // A walk of keys under the same shape is today's page: its folders are a member it cannot have.
+    const keysOnly: KeyScanRequest = { cursor: "0", pattern: "a/", count: 10 };
+    expect(levelRefusals({ keys: ["a/b/c"] }, keysOnly)).toEqual([]);
+    expect(levelRefusals({ keys: [], prefixes: [] }, keysOnly)).toEqual([at("/prefixes", "prefixes")]);
+    // No refusal carries a value of the page.
+    const secret = marker();
+    const refused = levelRefusals({ keys: [`a/${secret}/x`], prefixes: [`a/${secret}/y/`] });
+    expect(refused).toEqual([at("/keys/0"), at("/prefixes/0")]);
+    expect(JSON.stringify(refused) + new CallRefusalError(refused).message).not.toContain(secret);
+  });
+
+  test("a level page's keys and folders together fit the request's count, and its folders count toward the page's bytes", () => {
+    const three: KeyScanRequest = { ...LEVEL, count: 3 };
+    expect(levelRefusals({ keys: ["a/x"], prefixes: ["a/b/", "a/c/"] }, three)).toEqual([]);
+    expect(levelRefusals({ keys: ["a/x", "a/y"], prefixes: ["a/b/", "a/c/"] }, three)).toEqual([at("")]);
+    // Either list alone past the count is refused at the list.
+    expect(levelRefusals({ keys: [], prefixes: ["a/b/", "a/c/", "a/d/", "a/e/"] }, three)).toEqual([at("/prefixes")]);
+    // Folders long enough to pass PAGE_MAX_BYTES together, within the count, are refused at the answer.
+    const segment = "x".repeat(SOURCE_CHARACTER_LIMIT);
+    const folders = Array.from({ length: Math.ceil(PAGE_MAX_BYTES / segment.length) }, (_, n) => `a/${n}${segment}/`);
+    expect(
+      levelRefusals({ keys: [], prefixes: folders }, { ...LEVEL, count: folders.length }).map((r) => r.pointer),
+    ).toEqual([""]);
+  });
 });

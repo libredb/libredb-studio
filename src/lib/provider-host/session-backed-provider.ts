@@ -70,16 +70,18 @@
  * `DatabaseConfigError` "Provider is not connected. Call connect() first.", not-sent; `queryReadOnly` on a provider
  * not built as a read-only statement session answers the legacy providers' `QueryError` sentence, not-sent;
  * `getLabels` of an engine that declares no labels answers `PackageEngineUnsupportedError`; `scanKeysPage` with a
- * numbered database or a level answers `FacetNotOfferedError`, not-sent, since a package's key scan takes neither;
+ * numbered database answers `FacetNotOfferedError`, not-sent, since a package's key scan takes none;
  * `cancelQuery` on a held session whose open withdrew `console.cancel` answers `FacetNotOfferedError` naming the cancel,
  * not-sent, as `POST /api/db/cancel` refuses it;
  * `runMaintenance` of an operation the record's maintenance does not list answers `FacetNotOfferedError` naming it,
  * not-sent, before any maintenance session is asked for, as `POST /api/db/maintenance` refuses it
- * (`assertMaintenanceOffered`); a `scanKeysPage` cursor outside the spelling the engine's key scan shape states, or a
- * count outside the batch sizes it declares, answers a `QueryError` in the key scan route's words
- * (`keyScanCursorRefusal` and `keyScanCountRefusal` in src/lib/api/key-scan.ts), and a
+ * (`assertMaintenanceOffered`); a `scanKeysPage` cursor outside the spelling the engine's key scan shape states, a
+ * count outside the batch sizes it declares, or a level other than `true` or asked of a shape that states no levels,
+ * answers a `QueryError` in the key scan route's words (`keyScanCursorRefusal`, `keyScanCountRefusal` and
+ * `keyScanLevelRefusal` in src/lib/api/key-scan.ts), and a
  * `describeObjects` limit that is no positive whole
- * number one in the same words, each not-sent, before the facade, so the caller's value is never Studio's defect.
+ * number one in the same words, each not-sent, before the facade, so the caller's value is never Studio's defect. A
+ * level asked of a shape that states levels is handed to the package.
  * What is not read: `query`'s scope (the host mints and ends each run's scope itself, clause C-60), the tree reads'
  * billed-read allowance, which only the agent hands, and `readObjectSource`'s part limit.
  *
@@ -143,7 +145,7 @@ import { callStudioVersion } from "@/lib/app-version";
 import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
 import { type ObjectTree, objectTree } from "@/lib/api/object-tree";
 import { objectSource } from "@/lib/api/object-source";
-import { keyScanCountRefusal, keyScanCursorRefusal, keyScanPage } from "@/lib/api/key-scan";
+import { keyScanCountRefusal, keyScanCursorRefusal, keyScanLevelRefusal, keyScanPage } from "@/lib/api/key-scan";
 import { type PackageCall, packageAnswers, packageFailureAnswer } from "@/lib/api/package-errors";
 import { type ProviderMaintenance, providerMaintenance } from "@/lib/api/provider-maintenance";
 import { type ProviderMonitoring, providerMonitoring } from "@/lib/api/provider-monitoring";
@@ -262,9 +264,9 @@ const CANCEL_WITHDRAWN =
 const NO_LABELS =
   "This connection's provider package declares no presentation labels for its engine, so the provider answers none.";
 
-/** Studio's sentence for a key scan naming a numbered database or a level, which a package's key scan takes neither of. */
-const KEY_SCAN_FIELDS_NOT_TAKEN =
-  "This connection's provider package walks one key space at one level, so Studio sends no numbered database and no level.";
+/** Studio's sentence for a key scan naming a numbered database, which a package's key scan takes none of. */
+const KEY_SCAN_DATABASE_NOT_TAKEN =
+  "This connection's provider package walks one key space, so Studio sends no numbered database.";
 
 /** The limits a single slow query or active session panel read asks for when its caller names none: the dashboard's. */
 const SLOW_QUERY_LIMIT = 10;
@@ -760,8 +762,8 @@ function providerOver(
     }),
     ...(calls.objects.keyScan === "offered" && {
       scanKeysPage: async (options: KeyScanOptions): Promise<KeyScanPage> => {
-        if (options.database !== undefined || options.level !== undefined) {
-          throw notSent(new FacetNotOfferedError(KEY_SCAN_FIELDS_NOT_TAKEN, undefined, "objects", "keyScan"));
+        if (options.database !== undefined) {
+          throw notSent(new FacetNotOfferedError(KEY_SCAN_DATABASE_NOT_TAKEN, undefined, "objects", "keyScan"));
         }
         // Admission requires a key scan shape of every engine whose package offers the key scan (clause C-117).
         const shape = declaredSessionModel(engine)?.keyScan ?? null;
@@ -774,10 +776,13 @@ function providerOver(
         if (cursorRefusal !== undefined) throw notSent(new QueryError(cursorRefusal));
         const countRefusal = keyScanCountRefusal(options.count, shape.maxCount);
         if (countRefusal !== undefined) throw notSent(new QueryError(countRefusal));
+        const levelRefusal = keyScanLevelRefusal(engine.id, shape.levels === true, options.level);
+        if (levelRefusal !== undefined) throw notSent(new QueryError(levelRefusal));
         const request: KeyScanRequest = {
           cursor: options.cursor,
           ...(options.pattern === undefined ? {} : { pattern: options.pattern }),
           count: options.count,
+          ...(options.level === true ? { level: true } : {}),
         };
         return await objectRead(
           "scanKeysPage",

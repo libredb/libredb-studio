@@ -790,7 +790,9 @@ export interface KeyScanCapability {
    * last entry returned (start-after semantics), so a list that changes order between calls neither skips
    * nor repeats an entry. A level cursor is valid in every process that serves the connection: a provider
    * may bind it to the request's scope but not to its own instance. The route enforces the count and the
-   * no-repeat rule; the ordering and cursor rules are the provider's to meet.
+   * no-repeat rule, and for a provider package's walk, whose shape's `levels` reads as this member
+   * (`capabilityKeyScan`), the host core's `checkKeyScanAnswer` does; the ordering and cursor rules are the
+   * provider's to meet.
    */
   readonly levels?: KeyScanLevels;
 }
