@@ -7,7 +7,6 @@ import {
   OracleIcon,
   MSSQLIcon,
   LibreDBIcon,
-  OpcuaIcon,
   CouchbaseIcon,
   DruidIcon,
   ElasticsearchIcon,
@@ -168,12 +167,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // entry: lime-800 in light and lime-400 in dark leave both closest pairs where they were (0.0205 in light, 0.0160 in
   // dark), and the light step clears AA at 4.67 on every ground (tests/unit/theme-accent-contrast.test.ts).
   firestore: branded(CONNECTION_FORM.firestore, FirestoreIcon, "text-hue-lime"),
-  // A mark drawn for Studio, never the OPC Foundation's logo: a root with two branches and a leaf.
-  // A NEW hue, for the second time: every identity hue carried two engines by the time this one
-  // registered, and while it was being built Firestore took `lime` and RabbitMQ its `-alt` step,
-  // so the palette gains `slate` here (#1677). A steel grey is also the one colour a plant's
-  // address space can carry without borrowing the mark of an engine beside it.
-  opcua: branded(CONNECTION_FORM.opcua, OpcuaIcon, "text-hue-slate"),
   libredb: branded(CONNECTION_FORM.libredb, LibreDBIcon, "text-hue-violet"),
 };
 

@@ -239,6 +239,14 @@
           "absentValues": []
         },
         "hostUriSchemes": [],
+        "hostEndpoint": {
+          "schemes": [
+            {
+              "scheme": "opc.tcp",
+              "defaultPort": 4840
+            }
+          ]
+        },
         "credentialWarnings": [],
         "fieldRules": [],
         "hostHint": null,
@@ -838,9 +846,9 @@
         },
         "reasons": {
           "connectionFieldClasses": "The security mode names the channel protection the credential travels under, the thumbprint is the public fingerprint of the server's certificate, the policy URI, published by the server, names the channel's cryptography, and the two paths name files on Studio's host and hold no key material: none is a credential, and each was stored identity before OPC UA declared it for itself, so every stored record keeps the digest its sealed values were bound to.",
-          "writeReach": "Structural rather than a mode: the client seam names eight read services and none of them writes, so there is no write to enforce against (`src/lib/db/providers/industrial/opcua/client.ts`).",
+          "writeReach": "Structural rather than a mode: the client seam names eight read services and none of them writes, so there is no write to enforce against (`src/client.ts`).",
           "exposable": "Offered only beneath the read roots its seed declares, which its `policy.readRootsRequired` grant holds MCP to: an OPC UA server declares no relation kind, so `inspect_schema` refuses an OPC UA connection by name, and `run_opcua_read` answers every node outside the roots exactly as a missing one.",
-          "statementRead": "Opened on its own: run_opcua_read runs under the boundary agent mode uses, the provider's read-only client over a session opened per read, reading only beneath the seed's read roots, proved by a walk down from them on that session, with every other node id answered as a missing one and nothing sent for it (docs/providers/opcua.md section 15).",
+          "statementRead": "Opened on its own: run_opcua_read runs under the boundary agent mode uses, the provider's read-only client over a session opened per read, reading only beneath the seed's read roots, proved by a walk down from them on that session, with every other node id answered as a missing one and nothing sent for it (packages/provider-opcua/docs/opcua.md, \"Agent mode and MCP\").",
           "hostPathFields": "The client certificate and private key a seed connection names, read by the OPC UA library from the host.",
           "agentReadings": "`health` is withheld: the agent handle's health read refuses it, so no reading is offered.",
           "readsSqlText": "An OPC UA read request is one JSON object naming node ids, so no span of it is SQL (#1677).",
@@ -908,7 +916,7 @@
   "compatibility": [
     {
       "engine": "opcua",
-      "product": "OPC PLC",
+      "product": "OPC UA",
       "versions": {
         "kind": "list",
         "list": [

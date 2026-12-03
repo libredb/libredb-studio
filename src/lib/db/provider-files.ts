@@ -22,8 +22,8 @@
  * the engine declares for itself with no dialog, each naming a file on Studio's host the provider reads), admitted
  * the same way, read from the record alone, whichever source serves the
  * engine. `admittedHostPathConnection` is the legacy adapter's entry: the provider is handed them under
- * `ADMITTED_HOST_PATHS`, which it reads through `requireAdmittedHostPath` in `./utils/admitted-file`. A package's `open`
- * is handed them as `admittedHostPaths` where its record offers host files (`EngineOffers.hostFiles`).
+ * `ADMITTED_HOST_PATHS`; no legacy provider reads them now, since no legacy engine's grant names a host path field. A
+ * package's `open` is handed them as `admittedHostPaths` where its record offers host files (`EngineOffers.hostFiles`).
  *
  * Both admissions also refuse, by name, a path in the server's providers directory or its bundled providers directory
  * (`providersDirectoryCheck` in `@/lib/provider-host/providers-dir`): each directory, anything in it and its lock, from

@@ -1,7 +1,8 @@
 /**
- * What `run_opcua_read` answered on the pinned OPC PLC 2.15.10 fixture, held to the capture
- * `tests/live/opcua-mcp-boundary.ts` wrote (tests/fixtures/opcua/2.15.10/mcp-boundary/boundary.json), so the claims of
- * `docs/providers/opcua.md` section 15 and the OPC UA row of `docs/MCP.md`'s cancellation table stay tied to a
+ * What `run_opcua_read` answered on the pinned OPC PLC 2.15.10 fixture, held to the frozen capture Studio's legacy MCP
+ * boundary script wrote (tests/fixtures/opcua/2.15.10/mcp-boundary/boundary.json, whose provenance
+ * tests/fixtures/opcua/2.15.10/README.md states), so the claims of docs/opcua.md, "Agent mode and MCP", and the OPC UA
+ * row of Studio's MCP document's cancellation table stay tied to a
  * measurement: every identity read values with their units, history and browses beneath the read roots; every id
  * outside the roots, another client's session object included, answered as the missing twin did for every read kind; a
  * seed without roots was refused before anything was acquired; every refused form sent nothing; the unfenced write

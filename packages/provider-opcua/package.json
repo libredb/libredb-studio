@@ -10,7 +10,11 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "live:opcua": "bun tests/live/opcua-live.ts",
+    "live:mcp-read": "bun tests/live/opcua-mcp-read.ts",
+    "live:endpoints": "bun tests/live/opcua-endpoints-probe.ts",
+    "live:evidence": "bun tests/live/opcua-evidence.ts"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

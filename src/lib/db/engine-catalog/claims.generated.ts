@@ -551,32 +551,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
     }),
     agent: Object.freeze({ statementLanguage: "cypher", catalogReadCommandShaped: false }),
   }),
-  opcua: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "none",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: true,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({ offered: true }),
-      hostPathFields: Object.freeze(["clientCertificatePath", "clientPrivateKeyPath"] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze([] as const) }),
-    }),
-    facets: Object.freeze({ agentReadings: Object.freeze([] as const) }),
-    agent: Object.freeze({ statementLanguage: "opcuaread", catalogReadCommandShaped: false }),
-  }),
   opensearch: Object.freeze({
     policy: Object.freeze({
       writeReach: "open",

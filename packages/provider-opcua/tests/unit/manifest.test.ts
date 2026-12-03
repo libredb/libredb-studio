@@ -16,6 +16,7 @@ import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/ca
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import { OPCUA_HOST_ENDPOINT_SCHEMES } from "../../src/constants";
 import record from "../../src/index";
 import { OPCUA_KEY_SCAN } from "../../src/key-scan";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
@@ -52,8 +53,10 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
     // and its presentation, the editor write path's proof, which names the package's own read request module, and
-    // opcuaread, which the legacy leg stated in Studio's code and the package states as data.
+    // opcuaread, which the legacy leg stated in Studio's code and the package states as data; and that the connection's
+    // host is an endpoint URL, which the legacy provider read in its own code and the manifest states for core to read.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/hostEndpoint (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
@@ -67,7 +70,12 @@ describe("the manifest", () => {
     expect(engine?.statementLanguageData?.name).toBe("opcuaread");
   });
 
-  test("the grants equal the legacy register row's but the digest of the package's own language data, and the reasons but that digest's own", () => {
+  test("the manifest states that the host is an endpoint URL of opc.tcp with the default port 4840, the schemes the package's endpoint reader reads with", () => {
+    expect(engine?.connection.hostEndpoint).toEqual({ schemes: [{ scheme: "opc.tcp", defaultPort: 4840 }] });
+    expect(engine?.connection.hostEndpoint?.schemes).toEqual([...OPCUA_HOST_ENDPOINT_SCHEMES]);
+  });
+
+  test("the grants equal the legacy register row's but the digest of the package's own language data, and the reasons but that digest's own and the two that named Studio's files", () => {
     const stated = engine?.grants;
     if (stated === undefined || engine?.statementLanguageData == null)
       throw new Error("The manifest states no grants or no language data.");
@@ -78,8 +86,25 @@ describe("the manifest", () => {
       .digest("hex");
     expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
+    // The reasons are the legacy row's but two: writeReach names the package's own client where the legacy reason named
+    // the provider's file in Studio's tree, and statementRead names the package's own document where the legacy reason
+    // named a section of Studio's. The digest's own reason names what its review covered.
     const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
-    expect(reasons).toEqual(legacyRow.reasons as never);
+    const legacyReasons = legacyRow.reasons as Record<string, string>;
+    const packageDoc = "packages/provider-opcua/docs/opcua.md";
+    expect(reasons).toEqual({
+      ...legacyReasons,
+      writeReach: legacyReasons.writeReach.replace("src/lib/db/providers/industrial/opcua/client.ts", "src/client.ts"),
+      statementRead: legacyReasons.statementRead.replace(
+        "docs/providers/opcua.md section 15",
+        `${packageDoc}, "Agent mode and MCP"`,
+      ),
+    });
+    for (const name of ["writeReach", "statementRead"]) {
+      expect(reasons[name]).not.toBe(legacyReasons[name]);
+      expect(reasons[name]).not.toContain("src/lib");
+    }
+    expect(reasons.statementRead).toContain(packageDoc);
     expect(reviewed).toStartWith("OPC UA: the provider's structural closed seam");
     expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
     expect(stated.grants.hostPathFields).toEqual(engine?.connection.hostPathFields as never);
@@ -165,13 +190,18 @@ describe("the manifest", () => {
     expect(typeof exported[proof.symbol]).toBe("function");
   });
 
-  test("the compatibility names the one server image Studio's compose file pins, by its digest", () => {
-    // docker/opcua/compose-service.yml pins mcr.microsoft.com/iotedge/opc-plc:2.15.10 at this digest, the image every
-    // capture under tests/fixtures/opcua was taken from.
+  test("the compatibility names the one server image the package's compose file pins, by its digest, and so declares no relative", () => {
+    // tests/fixtures/docker/compose-service.yml pins mcr.microsoft.com/iotedge/opc-plc:2.15.10 at this digest, the image
+    // every capture under tests/fixtures/opcua was taken from; tests/unit/docker-kit.test.ts holds the two to one image.
+    // The product is the engine's own display name: a product of another name is read as a wire-compatible relative,
+    // which Studio's login line lists beside the engines, and the legacy engine had none. OPC PLC is the fixture server,
+    // named by its image and its version.
+    expect(engine?.displayName).toBe("OPC UA");
+    expect(manifest.compatibility?.[0]?.product).toBe(engine?.displayName);
     expect(manifest.compatibility).toEqual([
       {
         engine: "opcua",
-        product: "OPC PLC",
+        product: "OPC UA",
         versions: { kind: "list", list: ["2.15.10"] },
         tested: [
           {

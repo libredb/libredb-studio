@@ -1033,8 +1033,8 @@ describe("a library throw while the session is being opened", () => {
    * lazily - measured live, both its construction and `initialize()` succeed under a read-only
    * parent - so an unwritable PKI root arrives as the DIAL's throw, and was answered with "This
    * connection could not be opened to opc.tcp://... Check the endpoint URL" about a server that was
-   * listening. `tests/live/opcua-live-check.ts` makes the same measurement against a real server
-   * with a read-only directory; this is the rule without one.
+   * listening. Studio's legacy live check made the same measurement against a real server with a
+   * read-only directory; this is the rule without one.
    */
   test("a dial that failed on the PKI directory names the directory and the variable, not the endpoint", async () => {
     const root = "/app/data/opcua-pki";

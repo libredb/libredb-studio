@@ -389,15 +389,6 @@ describe("Studio's storage location and a declared state directory's variable ar
     expect(readsTheSetting(source, STORAGE_READER, STORAGE_VARIABLE)).toBe(true);
   });
 
-  test("the variable a legacy engine's state directory declares is named only by the provider modules under src/lib/db/providers/", () => {
-    const variables = declaredVariables();
-    expect(variables).not.toEqual([]);
-    for (const variable of variables) {
-      const readers = readersOtherThan("", variable);
-      expect([variable, readers.filter((name) => !name.startsWith(PROVIDERS))]).toEqual([variable, []]);
-    }
-  });
-
   test("src/lib/db/provider-files.ts names no declared variable, and reads process.env by the declaration's environment member", () => {
     const source = readFileSync(join(process.cwd(), STATE_READER), "utf8");
     for (const variable of declaredVariables()) {

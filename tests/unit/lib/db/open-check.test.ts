@@ -60,6 +60,7 @@ import {
   PHRASE_REQUIRED,
   withPlantedDeclaredFields,
 } from "../../../helpers/planted-declared-fields";
+import { publishedPackagesAdmitted } from "../../../helpers/planted-client-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
@@ -704,6 +705,37 @@ describe("a package's host stated as an endpoint URL", () => {
     expect(openRefusal(PACKAGE, connectionOf(PACKAGE, { host: "acme.tcp://plc.example.net:4840/milo" }))).toEqual(
       unnamed(INVALID_HOST),
     );
+  });
+});
+
+/**
+ * The published packages' records, composed from their committed manifests as boot admits the distribution's list
+ * (bundled, so a package that states a state directory passes the claims step), each opened with the host its
+ * connection form shows as the example: an example is what a reader types first, so a record core refuses it for could
+ * never open. Which engines have one is read from each manifest's `connection.dialog.placeholders`, never named here.
+ */
+describe("the published packages' records", () => {
+  test("a published package record opens through the open check with the host its connection form shows as the example, with a tunnel on and without one", () => {
+    const { admitted, rows } = publishedPackagesAdmitted({ bundled: true });
+    const catalog = composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER.withPackageRows(rows));
+    const opened: string[] = [];
+    for (const { manifest } of admitted) {
+      for (const declared of manifest.engines) {
+        const example = declared.connection.dialog.placeholders.find(({ field }) => field === "host")?.text;
+        if (example === undefined) continue;
+        const engine = catalog.engines.get(declared.id) as EngineRecord;
+        const port = engine.connection.fields.includes("port") ? { port: declared.connection.defaults.port } : {};
+        const fields = { host: example, ...port };
+        expect(() => assertOpenable(engine, connectionOf(engine, fields), {}, "connect")).not.toThrow();
+        if (engine.offers.sshTunnel) {
+          const on = connectionOf(engine, { ...fields, sshTunnel: tunnelOn() });
+          expect(() => assertOpenableBeforeTunnel(engine, on, {})).not.toThrow();
+        }
+        opened.push(declared.id);
+      }
+    }
+    // Not vacuous: at least one published engine shows an example host.
+    expect(opened.length).toBeGreaterThan(0);
   });
 });
 

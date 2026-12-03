@@ -17,7 +17,6 @@ import { MONGODB_SERVER_OVERLAY } from "@/lib/agent/languages/mongo/engines/mong
 import { MSSQL_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/mssql";
 import { MYSQL_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/mysql";
 import { NEO4J_SERVER_OVERLAY } from "@/lib/agent/languages/cypher/engines/neo4j";
-import { OPCUA_SERVER_OVERLAY } from "@/lib/agent/languages/opcuaread/engines/opcua";
 import { OPENSEARCH_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/opensearch";
 import { ORACLE_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/oracle";
 import { POSTGRES_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/postgres";
@@ -44,7 +43,6 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   mssql: Object.freeze({ ...MSSQL_SERVER_OVERLAY }),
   mysql: Object.freeze({ ...MYSQL_SERVER_OVERLAY }),
   neo4j: Object.freeze({ ...NEO4J_SERVER_OVERLAY }),
-  opcua: Object.freeze({ ...OPCUA_SERVER_OVERLAY }),
   opensearch: Object.freeze({ ...OPENSEARCH_SERVER_OVERLAY }),
   oracle: Object.freeze({ ...ORACLE_SERVER_OVERLAY }),
   postgres: Object.freeze({ ...POSTGRES_SERVER_OVERLAY }),

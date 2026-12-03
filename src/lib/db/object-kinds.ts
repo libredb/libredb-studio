@@ -490,7 +490,7 @@ export function offersTestDataGeneration(capabilities: ProviderCapabilities, id:
  * kind: "nothing declared a kind whose rows this list renders, so there is nothing to ask for and
  * nothing to show. It is not reported as an error, because no reading failed."
  *
- * ONE ENGINE'S ANSWER CHANGES, measured over all 33 shipped declarations: `opcua`, from `["node"]`
+ * ONE ENGINE'S ANSWER CHANGES, measured over all 33 shipped declarations: OPC UA's, from `["node"]`
  * to `[]`. MQTT's own kind declares `role: "config"` rather than `"relation"`, so it was never
  * among these and answers `[]` either way - what the two engines share is `enumerableKinds`, which
  * is the rule the sidebar and the tree read.

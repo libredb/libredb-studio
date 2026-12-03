@@ -11,7 +11,6 @@ import {
 } from "@/lib/db/providers/document/couchbase/generators";
 import { FIRESTORE_GENERATORS } from "@/lib/db/providers/document/firestore/console/generators";
 import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generators";
-import { OPCUA_GENERATORS } from "@/lib/db/providers/industrial/opcua/generators";
 import { ETCD_GENERATORS } from "@/lib/db/providers/keyvalue/etcd/generators";
 import { REDIS_GENERATORS } from "@/lib/db/providers/keyvalue/redis-generators";
 import { S3_GENERATORS } from "@/lib/db/providers/objectstore/s3/console/generators";
@@ -61,7 +60,6 @@ const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   firestore: FIRESTORE_GENERATORS,
   s3: S3_GENERATORS,
   kubectl: KUBECTL_GENERATORS,
-  opcua: OPCUA_GENERATORS,
 } satisfies Record<Exclude<BundledQueryDialect, TemplateDialect>, DialectGenerators>);
 
 /**

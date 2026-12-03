@@ -2200,7 +2200,8 @@ async function overBundledEngines(
     };
     const verdict = VALIDATOR.validate(JSON.parse(readFileSync(path.join(base, "libredb-provider.json"), "utf8")));
     if (!verdict.admitted) throw new Error(`${name}'s manifest is refused`);
-    const pkg = admittedFor(name, verdict.manifest, { version });
+    // Each is a package the distribution ships, so a state directory its manifest states is granted.
+    const pkg = admittedFor(name, verdict.manifest, { version, bundled: true });
     register = register.withPackageRows(manifestGrantRows(pkg, verdict.manifest));
     return Object.assign({}, pkg, {
       record: Object.assign({}, pkg.record, { impl: recordingImpl(verdict.manifest, seen) }),
@@ -2219,6 +2220,17 @@ async function overBundledEngines(
     error.mockRestore();
     warn.mockRestore();
   }
+}
+
+/**
+ * The address a bundled engine's connection names, on port 1 of loopback: where its manifest states that its host is
+ * an endpoint URL (`connection.hostEndpoint`), that URL of the first scheme it lists, which carries the port, else the
+ * bare host and the port.
+ */
+function loopbackAddress(declared: ProviderManifest["engines"][number]): Record<string, unknown> {
+  const endpoint = declared.connection.hostEndpoint;
+  const scheme = endpoint?.schemes[0]?.scheme;
+  return scheme === undefined ? { host: "127.0.0.1", port: 1 } : { host: `${scheme}://127.0.0.1:1/` };
 }
 
 /** Runs `member` and answers whether it reached the package's call `name`, refused not-sent where not. */
@@ -2290,7 +2302,7 @@ async function expectMembersReach(
 describe("the published library's session-backed provider over the distribution's bundled packages", () => {
   test("for every package the distribution bundles, createDatabaseProvider answers its engine a provider whose members reach the calls its manifest offers, and refuses or omits the others", async () => {
     await overBundledEngines(async (pkg, declared, seen) => {
-      const provider = await createDatabaseProvider(connectionOf(declared.id, { host: "127.0.0.1", port: 1 }));
+      const provider = await createDatabaseProvider(connectionOf(declared.id, loopbackAddress(declared)));
       expectMembersOffered(provider, pkg, declared);
       expect(await reaches(seen, "open", () => provider.connect())).toBe(true);
       await expectMembersReach(provider, pkg, declared, seen);
@@ -2300,7 +2312,7 @@ describe("the published library's session-backed provider over the distribution'
 
   test("for every package the distribution bundles, getOrCreateProvider answers its engine a connected provider over one cached session whose members reach the calls its manifest offers, and removeProvider closes it", async () => {
     await overBundledEngines(async (pkg, declared, seen) => {
-      const connection = connectionOf(declared.id, { host: "127.0.0.1", port: 1 });
+      const connection = connectionOf(declared.id, loopbackAddress(declared));
       // The full editor reach: the cached path reads an absent posture as denied, which a file engine's grant refuses.
       const trusted = { allowExternalFileAccess: true };
       let provider: DatabaseProvider | undefined;

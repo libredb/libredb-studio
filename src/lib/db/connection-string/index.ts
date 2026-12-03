@@ -4,7 +4,6 @@ import type { ConnectionStringEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, heldRowFunction } from "@/lib/db/function-table";
 import { COUCHBASE_PASTE_READER } from "@/lib/db/providers/document/couchbase/connection-string";
 import { MONGODB_PASTE_READER } from "@/lib/db/providers/document/mongodb/connection-string";
-import { OPCUA_SEED_CHECK } from "@/lib/db/providers/industrial/opcua/connection-string";
 import { ETCD_SEED_CHECK } from "@/lib/db/providers/keyvalue/etcd/connection-string";
 import { REDIS_PASTE_READER } from "@/lib/db/providers/keyvalue/redis-connection-string";
 import { DATABEND_PASTE_READER } from "@/lib/db/providers/sql/databend/connection-string";
@@ -74,7 +73,6 @@ export const CONNECTION_STRING_FUNCTIONS: ConnectionStringFunctions = Object.fre
   }),
   seedChecks: Object.freeze({
     etcd: Object.freeze({ seedCheck: ETCD_SEED_CHECK }),
-    opcua: Object.freeze({ seedCheck: OPCUA_SEED_CHECK }),
     snowflake: Object.freeze({ seedCheck: SNOWFLAKE_SEED_CHECK }),
   }),
 });

@@ -22,7 +22,6 @@ export const BUNDLED_CATALOG = Object.freeze({
   mssql: Object.freeze({ location: "external", connectBudgetMs: null }),
   mysql: Object.freeze({ location: "external", connectBudgetMs: null }),
   neo4j: Object.freeze({ location: "external", connectBudgetMs: null }),
-  opcua: Object.freeze({ location: "external", connectBudgetMs: null }),
   opensearch: Object.freeze({ location: "external", connectBudgetMs: null }),
   oracle: Object.freeze({ location: "external", connectBudgetMs: null }),
   postgres: Object.freeze({ location: "external", connectBudgetMs: null }),

@@ -117,7 +117,6 @@ describe("the legacy adapter's open", () => {
     };
     visit(source);
     expect(cases).toEqual([]);
-    expect(text.includes("opcuaPkiRoot")).toBe(false);
   });
 
   test("the open loads each legacy engine's build from the module the index names and calls it with the connection's copy, the options, the build context and the host, answering what it builds", async () => {

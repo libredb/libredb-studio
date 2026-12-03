@@ -6,12 +6,11 @@ import { builtinModules } from "node:module";
 import { posix } from "node:path";
 
 /** The imports the child leaves to a runtime require (part 5, "The child's externals"). */
-export const CHILD_EXTERNALS = ["@duckdb/*", "db2-node", "oracledb", "cpu-features", "proper-lockfile", "*.node"];
+export const CHILD_EXTERNALS = ["@duckdb/*", "db2-node", "oracledb", "cpu-features", "*.node"];
 
 /**
  * The child is CJS, where esbuild leaves import.meta empty, so a bundled module that reads it, such as a
- * createRequire(import.meta.url), throws at load: node-opcua-crypto's source_nodejs/read.js and open's index.js read
- * import.meta.url, and node-opcua-debug's make_loggers.js reads import.meta.filename. The injected module and the
+ * createRequire(import.meta.url), throws at load: open's index.js reads import.meta.url. The injected module and the
  * define give import.meta.url and filename the child's own file, and the override turns any import.meta still left
  * empty into a build error.
  */

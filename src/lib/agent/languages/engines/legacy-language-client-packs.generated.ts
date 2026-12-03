@@ -9,7 +9,6 @@ import { INFLUXQL_CLIENT_PACK } from "@/lib/agent/languages/influxql/client";
 import { KUBECTL_CLIENT_PACK } from "@/lib/agent/languages/kubectl/client";
 import { LIBREDBKV_CLIENT_PACK } from "@/lib/agent/languages/libredbkv/client";
 import { MONGO_CLIENT_PACK } from "@/lib/agent/languages/mongo/client";
-import { OPCUAREAD_CLIENT_PACK } from "@/lib/agent/languages/opcuaread/client";
 import { PROMQL_CLIENT_PACK } from "@/lib/agent/languages/promql/client";
 import { REDISCLI_CLIENT_PACK } from "@/lib/agent/languages/rediscli/client";
 import { S3API_CLIENT_PACK } from "@/lib/agent/languages/s3api/client";
@@ -23,7 +22,6 @@ export const LEGACY_LANGUAGE_CLIENT_PACKS = Object.freeze({
   kubectl: KUBECTL_CLIENT_PACK,
   libredbkv: LIBREDBKV_CLIENT_PACK,
   mongo: MONGO_CLIENT_PACK,
-  opcuaread: OPCUAREAD_CLIENT_PACK,
   promql: PROMQL_CLIENT_PACK,
   rediscli: REDISCLI_CLIENT_PACK,
   s3api: S3API_CLIENT_PACK,

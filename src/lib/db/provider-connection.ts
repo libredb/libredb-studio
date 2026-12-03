@@ -9,7 +9,7 @@ import type {
   WithTunnelRoute,
 } from "@/lib/types";
 import { CONNECTION_STRING_ACCEPTED } from "./compatibility";
-import { CONNECTION_FIELDS, SEED_ONLY_FIELDS } from "./connection-fields";
+import { CONNECTION_FIELDS } from "./connection-fields";
 import { offersSslPanel } from "./connection-form";
 import { tunnelRoute } from "./connection-fingerprint";
 import { DatabaseConfigError } from "./errors";
@@ -39,24 +39,23 @@ export const PROVIDER_CORE_FIELDS = Object.freeze([
 
 /**
  * The connection fields a provider of `type` receives (FND-2 slice 6, docs/SECURITY.md control 3.41), composed from
- * the contract rows that declare them. Rows 1, 2, 4 and 5 are projections of the engine's declaration, each read
- * through `typeIdRow` (docs/providers/CONTRACT.md, clauses M-71 and M-72), rows 3 and 6 are Studio's grants of the
+ * the contract rows that declare them. Rows 1, 3 and 4 are projections of the engine's declaration, each read
+ * through `typeIdRow` (docs/providers/CONTRACT.md, clauses M-71 and M-72), rows 2 and 5 are Studio's grants of the
  * engine's read roots and tunnel claims, read from its engine record (`servedEngineRecord` in ./server-catalog; clause
- * M-83 for the tunnel), and the seventh is Studio's:
+ * M-83 for the tunnel), and the sixth is Studio's:
  * 1. `CONNECTION_FIELDS`, the fields its connection dialog draws, its `connection.fields`;
- * 2. the fields of its `SEED_ONLY_FIELDS` row, the fields only its provider reads and only a seed names, its
- *    `connection.seedOnly`;
- * 3. `agentReadRoots` where the engine's grant states `readRootsRequired`: Studio's own member of the connection
+ * 2. `agentReadRoots` where the engine's grant states `readRootsRequired`: Studio's own member of the connection
  *    record, which a provider is handed only where its engine's grant holds agent and MCP reads to read roots;
- * 4. `connectionString` where `CONNECTION_STRING_ACCEPTED` answers true, the URI a seed or an embedder may hand it, its
+ * 3. `connectionString` where `CONNECTION_STRING_ACCEPTED` answers true, the URI a seed or an embedder may hand it, its
  *    `connection.connectionString.accepted`;
- * 5. `ssl` where the dialog offers the TLS panel (`offersSslPanel` in ./connection-form), its `connection.tls`;
- * 6. `host` and `port` where the engine takes an SSH tunnel (the `sshTunnel` grant of its engine record is null),
+ * 4. `ssl` where the dialog offers the TLS panel (`offersSslPanel` in ./connection-form), its `connection.tls`;
+ * 5. `host` and `port` where the engine takes an SSH tunnel (the `sshTunnel` grant of its engine record is null),
  *    because core writes the tunnel's local endpoint there; an engine whose tunnel the grant refuses has no tunnel, so
  *    nothing it receives is a tunnel's endpoint;
- * 7. `PROVIDER_CORE_FIELDS`, Studio's own fields every provider receives.
+ * 6. `PROVIDER_CORE_FIELDS`, Studio's own fields every provider receives.
  * Each field once, in that order, by name: a field of `DatabaseConnection` or one the engine declares for itself (the
- * first two rows hold such a name). The answer is frozen. A field its engine refuses by name (`REFUSED_CONNECTION_FIELDS`)
+ * first row holds such a name). Every served engine's seed-only row (`connection.seedOnly`) names fields its
+ * `connection.fields` holds too, so that row adds no field here. The answer is frozen. A field its engine refuses by name (`REFUSED_CONNECTION_FIELDS`)
  * is in none of those rows, so no provider receives one: the open check refuses a connection to be built to connect that
  * sets one (`assertOpenable` in ./open-check, which reads the record's `connection.refused`), and drops it otherwise.
  *
@@ -65,7 +64,6 @@ export const PROVIDER_CORE_FIELDS = Object.freeze([
 export function providerFields(type: DatabaseType): readonly string[] {
   const fields: string[] = [
     ...typeIdRow(CONNECTION_FIELDS, type),
-    ...(typeIdRow(SEED_ONLY_FIELDS, type)?.fields ?? []),
     ...(servedEngineRecord(type).grants.readRootsRequired ? (["agentReadRoots"] as const) : []),
     ...(typeIdRow(CONNECTION_STRING_ACCEPTED, type) ? (["connectionString"] as const) : []),
     ...(offersSslPanel(type) ? (["ssl"] as const) : []),

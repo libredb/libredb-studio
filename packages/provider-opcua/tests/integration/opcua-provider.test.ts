@@ -3,8 +3,9 @@
  *
  * THE RECORDING IS A SERVER'S OWN WORDS. Every answer replayed here was captured from Microsoft OPC PLC 2.15.10, pinned
  * by digest (`mcr.microsoft.com/iotedge/opc-plc:2.15.10`, started with `--pn=50000 --autoaccept --unsecuretransport
- * --ut --sph --hn --slownodes=3 --fastnodes=3`), by Studio's OPC UA evidence script, which drives the provider's own
- * library bridge against it; the files under tests/fixtures/opcua are byte copies of Studio's captures. The replay
+ * --ut --sph --hn --slownodes=3 --fastnodes=3`), by the OPC UA evidence script, now tests/live/opcua-evidence.ts,
+ * which drives the library bridge against it; the files under tests/fixtures/opcua are byte copies of Studio's
+ * captures. The replay
  * opens no socket, so it is deterministic and needs no plant in CI, and `mock.module()` is not used: the record is
  * handed a session opener through its `openSession` seam, which is what that seam is for.
  *

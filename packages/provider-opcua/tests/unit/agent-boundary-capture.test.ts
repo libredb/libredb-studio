@@ -1,7 +1,8 @@
 /**
- * What the OPC UA agent path answered on the pinned OPC PLC 2.15.10 fixture beneath read roots, held to the capture
- * `tests/live/opcua-agent-boundary.ts` wrote (tests/fixtures/opcua/2.15.10/agent-boundary/boundary.json), so the claims
- * of `docs/providers/opcua.md` section 14 and the walk's measured cost stay tied to a measurement: a statement profile
+ * What the OPC UA agent path answered on the pinned OPC PLC 2.15.10 fixture beneath read roots, held to the frozen
+ * capture Studio's legacy agent boundary script wrote (tests/fixtures/opcua/2.15.10/agent-boundary/boundary.json, whose
+ * provenance tests/fixtures/opcua/2.15.10/README.md states), so the claims of docs/opcua.md, "Agent mode and MCP", and
+ * the walk's measured cost stay tied to a measurement: a statement profile
  * without roots opened no session; every identity's walk took the same requests and read values with their units,
  * history and browses; every id outside the roots, a session object the administrator is shown included, answered as
  * the missing twin did and sent the same requests, none naming it; and the server's state did not move.
