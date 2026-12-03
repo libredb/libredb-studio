@@ -135,6 +135,7 @@ import {
   withUrlForm,
 } from "../../../helpers/package-catalog";
 import { acmereadData } from "../../../helpers/declared-agent-language";
+import { heldDialect } from "../../../helpers/package-engine-capabilities";
 import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
@@ -1629,26 +1630,40 @@ describe("the set rules", () => {
     // A dialect Studio's catalog states is read against its row there: a package stating it with another row is
     // refused, and one stating Studio's row is not, whatever another package states. A dialect Studio's catalog does
     // not state is read against the other packages stating it instead.
-    const redis = (offersCountQuery: boolean) => (engine: EditableEngine) => {
+    // The dialect is the first one Studio's catalog states (`heldDialect`), with Studio's tab editor and editor
+    // language for it; `offersCountQuery` is Studio's value, or its negation for a package stating another row.
+    const held = heldDialect();
+    const { monacoId } = BUNDLED_DIALECT_EDITORS[held.name];
+    const heldLanguage = BUNDLED_EDITOR_LANGUAGES[monacoId as keyof typeof BUNDLED_EDITOR_LANGUAGES];
+    const stating = (offersCountQuery: boolean) => (engine: EditableEngine) => {
       (engine.editor as Record<string, unknown>).dialect = {
-        name: "redis",
-        offersColumnProfiling: false,
-        offersCodeGeneration: true,
+        name: held.name,
+        offersColumnProfiling: held.row.offersColumnProfiling,
+        offersCodeGeneration: held.row.offersCodeGeneration,
         offersCountQuery,
-        offersSqlExport: true,
-        historyMask: null,
-        generators: null,
+        offersSqlExport: held.row.offersSqlExport,
+        historyMask: held.row.historyMask,
+        generators: held.row.generators,
       };
       (engine.editor as Record<string, unknown>).language = {
-        queryLanguage: "sql",
-        monacoId: "redis",
-        accent: "border-hue-fuchsia/40",
-        console: false,
+        queryLanguage: "json",
+        monacoId,
+        accent: heldLanguage.accent,
+        console: heldLanguage.console,
       };
     };
-    const studioRow = admittedFor("acme-dialect-a", admittedManifest("acmedialecta", redis(false)));
-    const otherRow = admittedFor("acme-dialect-b", admittedManifest("acmedialectb", redis(true)));
-    const otherRowToo = admittedFor("acme-dialect-c", admittedManifest("acmedialectc", redis(true)));
+    const studioRow = admittedFor(
+      "acme-dialect-a",
+      admittedManifest("acmedialecta", stating(held.row.offersCountQuery)),
+    );
+    const otherRow = admittedFor(
+      "acme-dialect-b",
+      admittedManifest("acmedialectb", stating(!held.row.offersCountQuery)),
+    );
+    const otherRowToo = admittedFor(
+      "acme-dialect-c",
+      admittedManifest("acmedialectc", stating(!held.row.offersCountQuery)),
+    );
     expect(named([studioRow, otherRow, otherRowToo])).toEqual([
       "acme-dialect-b 1.0.0 query-dialect",
       "acme-dialect-c 1.0.0 query-dialect",

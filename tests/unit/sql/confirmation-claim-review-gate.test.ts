@@ -184,11 +184,10 @@ describe("a listed claim", () => {
     expect(isDangerousQuery("ALTER SESSION POLICY p", "snowflake")).toBe(true);
   });
 
-  test("mongodb and redis text is not read as SQL", () => {
+  test("mongodb text is not read as SQL", () => {
     const find = '{"collection":"t","operation":"find","filter":{"msg":"say \\"hi\\""}}';
     expect(hasUnreadableRun(find, "mongodb")).toBe(false);
     expect(isDangerousQuery(find, "mongodb")).toBe(false);
-    expect(isDangerousQuery("MGET a b", "redis")).toBe(false);
   });
 });
 

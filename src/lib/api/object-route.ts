@@ -953,15 +953,15 @@ export function offeredSourceEdits(
  *
  * WHICH OF THE TWO RULES HAS A LIVE PRODUCER TODAY, measured by grep at this commit rather than
  * implied by the fact that both are tested. This paragraph counted ONE producer when PostgreSQL
- * was the only engine that had landed; the day-one set is now three and the count was re-measured
+ * was the only engine that had landed; the day-one set grew and the count was re-measured
  * rather than the digit bumped, because what it counts is what the paragraph is for.
  *
- * The day-one producers of `edit` are: `PostgresProvider.readObjectSource` in `providers/sql/postgres.ts`, gated on
- * `kindAcceptsSourceEdits(capabilities, kind)`; `TrinoProvider.readObjectSource` in `providers/sql/trino/index.ts` and
- * `RedisProvider.readObjectSource` in `providers/keyvalue/redis.ts`, both gated on `spec.acceptsSourceEdits === true`, which is the
- * same fact read through the same declaration. Later engines may produce it too, as etcd does for a
- * key in `providers/keyvalue/etcd/objects.ts`. Every producer sits on the READABLE arm, verified rather
- * than assumed: no producer attaches `edit` to a part carrying `unavailable`.
+ * The day-one producers of `edit` in core are: `PostgresProvider.readObjectSource` in `providers/sql/postgres.ts`,
+ * gated on `kindAcceptsSourceEdits(capabilities, kind)`, and
+ * `TrinoProvider.readObjectSource` in `providers/sql/trino/index.ts`, gated on `spec.acceptsSourceEdits === true`,
+ * which is the same fact read through the same declaration. Other engines produce it too, as etcd does for a key in `providers/keyvalue/etcd/objects.ts`, and
+ * an engine whose provider produces `edit` holds the same gates and bound in its own tests. Every producer sits on the
+ * READABLE arm, verified rather than assumed: no producer attaches `edit` to a part carrying `unavailable`.
  *
  * So rule 2 still has NO live producer, and for the same reason as before: the only thing that can
  * build its population is a DEFECTIVE or a future provider, and the unit tests construct it
@@ -970,12 +970,13 @@ export function offeredSourceEdits(
  *
  * Rule 1's producer set GREW and its character changed, which is the part a bumped digit would have
  * hidden. On PostgreSQL it is a by-product: that site spreads `truncated` and `edit` from a single
- * read, so a routine over `SOURCE_CHARACTER_LIMIT` reaches it. On Redis it is a DECIDED POSITION,
- * stated at `RedisProvider.readObjectSource` in `redis.ts`: the affordance is offered on a truncated part deliberately, because
- * the bound is the CALLER's and the same object read without one is whole, so a provider that withheld
- * it there would be answering a property of the REQUEST as a property of the object. Rule 1 is what
- * makes that position safe on the standalone path, and the pane's predicate and `buildObjectEdit`'s
- * re-read are what make it safe on the other two.
+ * read, so a routine over `SOURCE_CHARACTER_LIMIT` reaches it. A provider may instead take it as a
+ * DECIDED POSITION: the affordance offered on a truncated part deliberately, because the bound is the
+ * CALLER's and the same object read without one is whole, so a provider that withheld it there would
+ * be answering a property of the REQUEST as a property of the object. The engine taking that position
+ * states it at its reader and pins it beside that reader in its own tests. Rule 1 is what makes that
+ * position safe on the standalone path, and the pane's predicate and `buildObjectEdit`'s re-read are
+ * what make it safe on the other two.
  *
  * THE WRITE PATH IS NOT COVERED HERE AT ALL, and it never can be. Deleting a field from a READ
  * response cannot bind a caller: a client that never calls `/api/db/objects/source`, or that simply
@@ -990,10 +991,10 @@ export function offeredSourceEdits(
  * question of the plan's kind, so neither half of the write path takes a caller's word for it.
  *
  * THE BOUND, on both sides of the same constant. `POST` in `edit-plan/route.ts` refuses a SUBMITTED text
- * longer than `EDIT_CHARACTER_LIMIT`, and all three day-one providers refuse a READ definition longer
- * than it inside `buildObjectEdit`: `PostgresProvider.buildObjectEdit` in `providers/sql/postgres.ts`, `RedisProvider.buildObjectEdit` in `providers/keyvalue/redis.ts`
- * and `TrinoProvider.buildObjectEdit` in `providers/sql/trino/index.ts`. The second is what closes the class rather than narrowing
- * it: a plan is minted only from the build's own read, so a definition the pane could only have shown
+ * longer than `EDIT_CHARACTER_LIMIT`, and every builder that produces `edit` refuses a READ definition
+ * longer than it inside `buildObjectEdit`, as `PostgresProvider.buildObjectEdit` in `providers/sql/postgres.ts` and
+ * `TrinoProvider.buildObjectEdit` in `providers/sql/trino/index.ts` do. The second is what closes the class rather
+ * than narrowing it: a plan is minted only from the build's own read, so a definition the pane could only have shown
  * truncated never reaches a plan at all, whatever the client POSTs.
  *
  * EVERY SITE ABOVE IS NAMED, NOT NUMBERED, AND PINNED BY A TEST, because "measured at this commit" is a

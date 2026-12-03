@@ -166,12 +166,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("sql", BUNDLED_FENCE_TAGS)).toBeNull();
   });
 
-  test("rediscli names redis, the agent's name for the only command language redis runs", () => {
-    expect(fenceTagEngine("rediscli", BUNDLED_FENCE_TAGS)).toBe("redis");
-    expect(isQueryFenceTag("rediscli", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("redis", BUNDLED_FENCE_TAGS)).toBe("redis");
-  });
-
   test("libredbkv names libredb, the agent's name for the only command language libredb runs", () => {
     expect(fenceTagEngine("libredbkv", BUNDLED_FENCE_TAGS)).toBe("libredb");
     expect(isQueryFenceTag("libredbkv", BUNDLED_FENCE_TAGS)).toBe(true);

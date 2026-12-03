@@ -272,7 +272,7 @@ describe("runnableTarget", () => {
   });
 
   test("answers the whole text as written in an editor language other than sql, a comment included", () => {
-    expect(runnableTarget(sqlAt("# note", 6, { editorLanguage: "redis" }))).toEqual({ statement: "# note" });
+    expect(runnableTarget(sqlAt("# note", 6, { editorLanguage: "libredb" }))).toEqual({ statement: "# note" });
     expect(runnableTarget(sqlAt("-- note", 0, { editorLanguage: "json" }))).toEqual({ statement: "-- note" });
   });
 

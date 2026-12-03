@@ -11,6 +11,24 @@ import type { AgentInventory } from "@/lib/agent/types";
 import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
 import { BUNDLED_FENCE_TAGS, bundledDraftConnection } from "../../../helpers/bundled-fence-tags";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
+import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { codeStatementLanguageRow } from "@/lib/db/destructive-commands";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
+import type { DatabaseType } from "@/lib/types";
+
+/**
+ * An engine other than etcd whose statements are a code language of Studio's and whose record holds a statement
+ * grammar, read at run time so the etcd fence case is held by whichever such engine ships, throwing when none is left.
+ */
+function otherCodeEngine(): DatabaseType {
+  const found = SHIPPED_DATABASE_TYPES.find(
+    (type) =>
+      type !== "etcd" && codeStatementLanguageRow(type) !== null && servedEngineRecord(type).statementGrammar !== null,
+  );
+  if (found === undefined)
+    throw new Error("no shipped engine but etcd speaks a code language under a statement grammar");
+  return found;
+}
 
 /**
  * The statement a plan run drafted, made a fact rather than a parse (the plan-mode
@@ -387,7 +405,7 @@ describe("the drafted statement is read out of the closing prose", () => {
       sql: command,
       tag: "etcd",
     });
-    expect(readPlanStatement(etcd, BUNDLED_FENCE_TAGS, bundledDraftConnection("redis"))).toEqual({
+    expect(readPlanStatement(etcd, BUNDLED_FENCE_TAGS, bundledDraftConnection(otherCodeEngine()))).toEqual({
       kind: "absent",
     });
   });
@@ -697,8 +715,8 @@ describe("a drafted statement is validated before anything offers it", () => {
 
   The guard reads every string as SQL: `db.orders.aggregate([...])` leads with the word
   `DB`, `INFO memory` with `INFO`, `SCAN 0 MATCH ...` with `SCAN`, and none of those is
-  in its read allowlist — so a correct, purely-reading MongoDB or Redis draft came back
-  `NON_READ_STATEMENT` every time, and structurally so: no command of either engine can
+  in its read allowlist, so a correct, purely-reading MongoDB or another command
+  language's draft came back `NON_READ_STATEMENT` every time, and structurally so: no command of either engine can
   ever lead with SELECT, VALUES, TABLE or EXPLAIN. The identifier half is wrong in the
   opposite direction: `readStatementTables` finds no table keyword in any of them, so it
   answers `[]`, which `checked` renders as "every table it names is in the inventory".
@@ -724,14 +742,6 @@ describe("an engine whose statements are not SQL is not judged by a SQL reader (
     // engine's language.
     expect(validatePlanStatement(AGGREGATION, INVENTORY, "json").identifiers).toEqual({ kind: "not-applicable" });
     expect(validatePlanStatement(AGGREGATION, null, "json").identifiers).toEqual({ kind: "not-applicable" });
-  });
-
-  test("a Redis reading is treated the same way, whatever its leading word happens to be", () => {
-    for (const command of ["INFO memory", 'SCAN 0 MATCH "user:*" COUNT 100']) {
-      const validation = validatePlanStatement(command, INVENTORY, "json");
-      expect(validation.guardApplicable, command).toBe(false);
-      expect(validation.identifiers, command).toEqual({ kind: "not-applicable" });
-    }
   });
 
   test("the same text on a SQL engine IS judged, so the language is what decides and not the text", () => {

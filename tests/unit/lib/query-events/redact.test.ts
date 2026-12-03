@@ -121,13 +121,12 @@ describe("redactStatement", () => {
     }
   });
 
-  test("the vectors hold every literal form for postgres, mysql, mssql and oracle, and MongoDB and Redis commands", () => {
+  test("the vectors hold every literal form for postgres, mysql, mssql and oracle, and MongoDB commands", () => {
     for (const engine of SQL_ENGINES) {
       const forms = new Set(VECTORS.filter((vector) => vector.engine === engine).map((vector) => vector.form));
       expect(LITERAL_FORMS.filter((form) => !forms.has(form))).toEqual([]);
     }
     expect(VECTORS.some((vector) => vector.engine === "mongodb")).toBe(true);
-    expect(VECTORS.some((vector) => vector.engine === "redis")).toBe(true);
   });
 
   // Server side the statement is redacted only after `resolveServedConnection` admitted the
@@ -258,7 +257,6 @@ describe("maskCredentials", () => {
       "SELECT 1 -- via mysql://[REDACTED]@db\n",
     );
     expect(maskCredentials('{"uri": "mongodb://u:p@h/db"}', "mongodb")).toBe('{"uri": "mongodb://[REDACTED]@h/db"}');
-    expect(maskCredentials("SET k redis://u:p@h:6379", "redis")).toBe("SET k redis://[REDACTED]@h:6379");
     // An engine that reads the `//` as a line comment must not cut the URI in two.
     expect(maskRecordCredentials("\\connect postgres://u:p@h/db", slashCommentRecord())).toBe(
       "\\connect postgres://[REDACTED]@h/db",
@@ -352,8 +350,7 @@ describe("maskCredentials", () => {
     ["mysql", "SET PASSWORD FOR 'ann'@'%'"],
     // MySQL's own escape for an apostrophe: the run cannot be closed, and it names no password, so it is kept.
     ["mysql", "SELECT * FROM users WHERE name = 'O\\'Brien' AND age > 30"],
-    // Password words are SQL syntax: a Redis or MongoDB statement is read for its URIs alone.
-    ["redis", 'SET password "hunter2"'],
+    // Password words are SQL syntax: a MongoDB statement is read for its URIs alone.
     ["mongodb", '{"collection": "users", "operation": "updateOne", "update": {"$set": {"password": "hunter2"}}}'],
   ])("%s: %s names no secret and stays as written", (engine, statement) => {
     expect(maskCredentials(statement, engine)).toBe(statement);
@@ -399,10 +396,10 @@ describe("a package engine's command redaction", () => {
 
   test("a granted command reader's answer is kept as answered, with the userinfo of a URI masked", () => {
     const secret = randomUUID();
-    const statement = `MIGRATE redis://admin:${secret}@cache.internal:6379 0`;
+    const statement = `MIGRATE acme://admin:${secret}@cache.internal:6379 0`;
     const granted = commandRedactionRecord(plantedEngineId(), echoing as ProviderFunction);
     const kept = redactRecordStatement(statement, granted);
-    expect(kept.statement).toBe("MIGRATE redis://[REDACTED]@cache.internal:6379 0");
+    expect(kept.statement).toBe("MIGRATE acme://[REDACTED]@cache.internal:6379 0");
     expect(kept.statement_fingerprint).toBe(createHash("sha256").update(kept.statement, "utf8").digest("hex"));
     expect(JSON.stringify(kept)).not.toContain(secret);
   });

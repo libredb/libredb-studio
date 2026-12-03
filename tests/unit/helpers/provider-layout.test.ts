@@ -7,7 +7,9 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import path from "node:path";
+import type { DatabaseType } from "@/lib/types";
 import { plantedRoot, REPOSITORY_ROOT, removePlantedRoot } from "../../helpers/planted-package";
+import { legacyStatementLanguageTable } from "../../helpers/legacy-register";
 import { providerTriad, providerTriadViolations } from "../../helpers/provider-layout";
 
 const CODE = "export {};\n";
@@ -287,72 +289,88 @@ describe("a package serves one type-id", () => {
   });
 });
 
+/**
+ * The engine the agent leg's cases plant: the first legacy register row whose engine speaks a statement language,
+ * read at run time so the rule is held by whichever engine speaks one, and throwing by name when none is left.
+ */
+function speakingEngine(): { readonly type: DatabaseType; readonly language: string } {
+  const entry = Object.entries(legacyStatementLanguageTable()).find(([, language]) => language !== null);
+  if (entry === undefined || entry[1] === null) {
+    throw new Error("no legacy register row speaks a statement language, so the agent leg's cases have no engine");
+  }
+  return { type: entry[0] as DatabaseType, language: entry[1] };
+}
+
 describe("the agent leg", () => {
-  const redis = {
-    ...legacyTriad("redis", "src/lib/db/providers/keyvalue/redis.ts"),
-    ...declaration("redis", null),
+  const { type, language } = speakingEngine();
+  const code = `src/lib/db/providers/family/${type}.ts`;
+  const planted = {
+    ...legacyTriad(type, code),
+    ...declaration(type, null),
   };
-  const overlay = "src/lib/agent/languages/rediscli/engines/redis.ts";
+  const overlay = `src/lib/agent/languages/${language}/engines/${type}.ts`;
 
   test("refuses a legacy provider without its overlay module", () => {
-    expect(refusal(root(redis), "redis")).toContain(overlay);
+    expect(refusal(root(planted), type)).toContain(overlay);
   });
 
   test("resolves a legacy provider with its overlay module", () => {
-    const made = root({ ...redis, ...agentLeg("redis", "rediscli") });
-    const engines = path.join(made, "src", "lib", "agent", "languages", "rediscli", "engines");
+    const made = root({ ...planted, ...agentLeg(type, language) });
+    const engines = path.join(made, "src", "lib", "agent", "languages", language, "engines");
 
-    expect(providerTriad(made, "redis").agent).toEqual({ overlay: path.join(engines, "redis.ts") });
+    expect(providerTriad(made, type).agent).toEqual({ overlay: path.join(engines, `${type}.ts`) });
   });
 
   test("refuses a legacy provider that speaks a statement language with no declaration to read it from", () => {
-    const message = refusal(root({ ...legacyTriad("redis", "src/lib/db/providers/keyvalue/redis.ts") }), "redis");
+    const message = refusal(root({ ...legacyTriad(type, code) }), type);
 
-    expect(message).toContain("src/lib/db/engine-declarations/redis.json is missing");
+    expect(message).toContain(`src/lib/db/engine-declarations/${type}.json is missing`);
   });
 
   test("refuses a provider package whose type-id speaks a statement language", () => {
-    const message = refusal(root({ ...providerPackage("redis"), ...agentLeg("redis", "rediscli") }), "redis");
+    const message = refusal(root({ ...providerPackage(type), ...agentLeg(type, language) }), type);
 
-    for (const part of ["redis", "rediscli", "no place for its agent leg"]) expect(message).toContain(part);
+    for (const part of [type, language, "no place for its agent leg"]) expect(message).toContain(part);
   });
 });
 
 describe("the agent leg of a statement language declared as data", () => {
-  // Redis's legacy row grants rediscli, a module of Studio's; each case plants a declaration or a manifest that
-  // states it as data instead, so the rule is read apart from any engine that states its language as data today.
-  const legs = ["src/lib/agent/languages/rediscli/engines/redis.ts"];
-  const redis = {
-    ...legacyTriad("redis", "src/lib/db/providers/keyvalue/redis.ts"),
-    ...declaration("redis", { name: "rediscli" }),
+  // The picked engine's legacy row grants its language, a module of Studio's; each case plants a declaration or a
+  // manifest that states it as data instead, so the rule is read apart from any engine that states its language as
+  // data today.
+  const { type, language } = speakingEngine();
+  const legs = [`src/lib/agent/languages/${language}/engines/${type}.ts`];
+  const planted = {
+    ...legacyTriad(type, `src/lib/db/providers/family/${type}.ts`),
+    ...declaration(type, { name: language }),
   };
 
   test("resolves with no agent leg, its overlay being its declaration's", () => {
-    expect(providerTriad(root(redis), "redis").agent).toBeNull();
+    expect(providerTriad(root(planted), type).agent).toBeNull();
   });
 
   test("refuses, by name, an overlay module left for the declared language", () => {
     for (const leg of legs) {
-      const message = refusal(root({ ...redis, [leg]: CODE }), "redis");
+      const message = refusal(root({ ...planted, [leg]: CODE }), type);
 
       expect(message).toBe(
-        `redis declares rediscli as data, so ${leg} has no place: the change that writes a language as data deletes its agent leg.`,
+        `${type} declares ${language} as data, so ${leg} has no place: the change that writes a language as data deletes its agent leg.`,
       );
     }
   });
 
   test("a provider package whose manifest states its language as data resolves with no agent leg, its overlay being its manifest's", () => {
-    const made = root(providerPackage("redis", { name: "rediscli" }));
+    const made = root(providerPackage(type, { name: language }));
 
-    expect(providerTriad(made, "redis")).toMatchObject({ type: "redis", layout: "package", agent: null });
+    expect(providerTriad(made, type)).toMatchObject({ type, layout: "package", agent: null });
   });
 
   test("a provider package refuses a leg file left for the language its manifest declares as data", () => {
     for (const leg of legs) {
-      const message = refusal(root({ ...providerPackage("redis", { name: "rediscli" }), [leg]: CODE }), "redis");
+      const message = refusal(root({ ...providerPackage(type, { name: language }), [leg]: CODE }), type);
 
       expect(message).toBe(
-        `redis declares rediscli as data in packages/provider-redis/libredb-provider.json, so ${leg} has no place: the change that writes a language as data deletes its agent leg.`,
+        `${type} declares ${language} as data in packages/provider-${type}/libredb-provider.json, so ${leg} has no place: the change that writes a language as data deletes its agent leg.`,
       );
     }
   });

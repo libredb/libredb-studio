@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, mock, setSystemTime } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "path";
 
@@ -356,7 +357,7 @@ describe("GET /api/connections/managed", () => {
     process.env.TEST_PG_PASSWORD = "pg-pass";
     process.env.TEST_MYSQL_PASSWORD = "mysql-pass";
     process.env.TEST_MONGO_URI = "mongodb://host/db";
-    process.env.TEST_REDIS_PASSWORD = "redis-pass";
+    process.env.TEST_REPLICA_PASSWORD = randomUUID();
     resetCache();
 
     const res = await GET();
@@ -369,7 +370,7 @@ describe("GET /api/connections/managed", () => {
     delete process.env.TEST_PG_PASSWORD;
     delete process.env.TEST_MYSQL_PASSWORD;
     delete process.env.TEST_MONGO_URI;
-    delete process.env.TEST_REDIS_PASSWORD;
+    delete process.env.TEST_REPLICA_PASSWORD;
     resetCache();
   });
 

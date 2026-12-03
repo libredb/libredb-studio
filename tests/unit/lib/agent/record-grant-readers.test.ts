@@ -58,6 +58,18 @@ function expectNotReviewed(error: unknown, type: string): void {
   expect((error as ExecutionProfileError).message).toBe(notReviewedSentence(type));
 }
 
+/**
+ * A legacy engine with agent readings that the crafted catalog below leaves as it is (not postgres, mysql or spark), read
+ * at run time so the vacuity line is held by whichever such engine ships, throwing when none is left.
+ */
+function untouchedReadingEngine(): DatabaseType {
+  const found = [...LEGACY_ENGINE_IDS].find(
+    (id) => !["postgres", "mysql", "spark"].includes(id) && legacyEngineGrants(id).agentReadings.length > 0,
+  );
+  if (found === undefined) throw new Error("no legacy engine outside the crafted catalog holds agent readings");
+  return found as DatabaseType;
+}
+
 describe("the agent readers of a grant", () => {
   test("each agent reader answers the engine record's installed grant, not Studio's table", async () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
@@ -87,8 +99,9 @@ describe("the agent readers of a grant", () => {
       );
       expect(thrownBy(() => assertStatementsReviewed("spark"))).toBeNull();
       // Vacuity: an engine the crafted catalog leaves as it is reads its own grant.
-      expect(RUN_HEADER_VOCABULARY.hasReading("redis")).toBe(true);
-      expect(agentReadingsOf("redis" as DatabaseType)).toEqual(legacyEngineGrants("redis").agentReadings);
+      const untouched = untouchedReadingEngine();
+      expect(RUN_HEADER_VOCABULARY.hasReading(untouched)).toBe(true);
+      expect(agentReadingsOf(untouched)).toEqual(legacyEngineGrants(untouched).agentReadings);
     });
     expect(serverCatalogInstalled()).toBe(false);
   });

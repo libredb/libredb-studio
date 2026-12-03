@@ -19,3 +19,9 @@ The container is removed when the run ends; `REDIS_PREFIX` names it and `REDIS_P
 `editor-grammar.json` is Redis's editor grammar stated as data, in the form a package engine's manifest states `editor.language.tokenizerData`.
 It is written by hand from the Monarch grammar `registerRedisLanguage` registers, word lists in that grammar's order, and it is the data Redis's switch states.
 `tests/unit/editor/package-tokenizer.test.ts` holds it to the legacy grammar token by token, through the real Monaco editor.
+
+## The redaction vectors
+
+`redaction-vectors.json` holds Redis's cases of `redactStatement()` in src/lib/query-events/redact.ts, in the shape of `tests/fixtures/governance/redaction-vectors.json`, which held them before.
+They are written by hand: each pins a Redis command, the statement a query event stores under `redacted` capture, and its fingerprint.
+`tests/unit/db/redis/redact.test.ts` runs them, and the two package parity tests beside it read them.

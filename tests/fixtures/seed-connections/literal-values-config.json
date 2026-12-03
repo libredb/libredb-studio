@@ -23,9 +23,9 @@
     {
       "id": "cache",
       "name": "Cache",
-      "type": "redis",
+      "type": "postgres",
       "host": "cache",
-      "port": 6379,
+      "port": 5432,
       "password": "${vault:secret/data/platform/cache#password}",
       "roles": [
         "*"

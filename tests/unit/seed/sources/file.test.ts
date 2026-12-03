@@ -87,10 +87,10 @@ describe("the SEED_CONFIG_PATH source", () => {
       "test-postgres",
       "test-mysql",
       "test-mongo",
-      "test-redis",
+      "test-replica",
     ]);
     expect(result.entries.every((entry) => entry.origin === file && entry.literal === false)).toBe(true);
-    // test-redis sets no environment of its own: it comes from defaults.environment.
+    // test-replica sets no environment of its own: it comes from defaults.environment.
     expect(result.entries[3]?.connection.environment).toBe("production");
     // Unresolved: the loader resolves, not the source.
     expect(result.entries[0]?.connection.password).toBe("${TEST_PG_PASSWORD}");

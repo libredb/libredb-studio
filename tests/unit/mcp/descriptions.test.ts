@@ -48,7 +48,6 @@ const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
 const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
-const RUN_REDIS_READ_ARM = mcpStatementArm("run_redis_read");
 
 afterEach(async () => {
   await resetMcpTestState();
@@ -231,14 +230,6 @@ describe("the tool descriptions", () => {
     expect(RUN_ETCD_READ_ARM.description).toContain("Runs on etcd; other engines refuse it.");
     expect(RUN_ETCD_READ_ARM.description).toContain("names, counts and sizes only");
     expect(RUN_ETCD_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_redis_read names Redis, the one engine its handler gates on, and says its answer never repeats the key", () => {
-    expect(RUN_REDIS_READ_ARM.description).toContain("Runs on Redis; other engines refuse it.");
-    expect(RUN_REDIS_READ_ARM.description).toContain(
-      "Key names count as stored values, so the answer is one row of counts, types and sizes that never repeats the key",
-    );
-    expect(RUN_REDIS_READ_ARM.description).toContain("this tool takes no offset");
   });
 
   test("inspect_schema says an engine with no tables refuses it, and where to read it instead", () => {

@@ -686,7 +686,7 @@ describe("the formatters", () => {
   });
 
   test("answers none for a language without one, and for an id that is no key", () => {
-    for (const language of ["libredb", "redis", "promql", "etcd", "graph-cypher", "influxql"] as const) {
+    for (const language of ["libredb", "promql", "etcd", "graph-cypher", "influxql"] as const) {
       expect(formatterForLanguage(language)).toBeUndefined();
     }
     expect(formatterForLanguage("not-a-language" as EditorLanguage)).toBeUndefined();
@@ -807,7 +807,7 @@ describe("registerEditorCompletions", () => {
 
   test("registers nothing for a language without a source, nor for an id that is no key", () => {
     const { monaco, completions } = recordingMonaco();
-    for (const language of ["libredb", "redis", "promql", "etcd", "oxia", "kubectl"] as const) {
+    for (const language of ["libredb", "promql", "etcd", "oxia", "kubectl"] as const) {
       expect(registerEditorCompletions(monaco, language, EMPTY_CONTEXT)).toBeUndefined();
     }
     expect(registerEditorCompletions(monaco, "toString" as EditorLanguage, EMPTY_CONTEXT)).toBeUndefined();
