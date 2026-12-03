@@ -694,6 +694,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/db/types.ts", ids: ["milvus"], line: '| "milvus"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["rabbitmq"], line: '| "rabbitmq"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["rabbitmq"], line: '| "rabbitmq"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["oxia"], line: '| "oxia"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["oxia"], line: '| "oxia"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -711,10 +713,40 @@ export const PATH_EXCEPTIONS: readonly PathException[] = [
 /** The reviewed claims that a single-consumer contract member gains its second consumer with a legacy engine's move. */
 export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
   {
-    member: "engines[].objects.keyScan",
-    engines: ["etcd", "firestore", "netconf", "opcua", "oxia", "redis", "s3"],
+    member: "engines[].editor.language.tokenizerData",
+    engines: ["etcd"],
     reason:
-      "each legacy provider's getCapabilities() states a key scan: EtcdProvider's ETCD_KEY_SCAN, FirestoreProvider's FIRESTORE_KEY_SCAN, NetconfProvider's NETCONF_KEY_SCAN, OpcuaProvider's OPCUA_CAPABILITIES.keyScan (OPCUA_KEY_SCAN), OxiaProvider's OXIA_KEY_SCAN, RedisProvider's inline keyScan and S3Provider's S3_KEY_SCAN",
+      "etcd's legacy editor language is a tokens provider over its lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts), and tests/fixtures/editor-grammars/etcd.json states the same tokenizer as data, compared with the legacy language by tests/unit/editor/etcd-declared-grammar.test.ts",
+  },
+  {
+    member: "engines[].editor.language.tokenizerData.states[].lineEnd",
+    engines: ["etcd"],
+    reason:
+      "etcd's legacy editor language is a tokens provider over its lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts), and tests/fixtures/editor-grammars/etcd.json states the same tokenizer as data with a state's lineEnd, compared with the legacy language by tests/unit/editor/etcd-declared-grammar.test.ts",
+  },
+  {
+    member: "engines[].editor.language.tokenizerData.states[].rules[].pop",
+    engines: ["etcd"],
+    reason:
+      "etcd's legacy editor language is a tokens provider over its lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts), and tests/fixtures/editor-grammars/etcd.json states the same tokenizer as data with a rule's pop, compared with the legacy language by tests/unit/editor/etcd-declared-grammar.test.ts",
+  },
+  {
+    member: "engines[].editor.language.tokenizerData.states[].rules[].push",
+    engines: ["etcd"],
+    reason:
+      "etcd's legacy editor language is a tokens provider over its lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts), and tests/fixtures/editor-grammars/etcd.json states the same tokenizer as data with a rule's push, compared with the legacy language by tests/unit/editor/etcd-declared-grammar.test.ts",
+  },
+  {
+    member: "engines[].editor.language.tokenizerData.states[].rules[].switchTo",
+    engines: ["etcd"],
+    reason:
+      "etcd's legacy editor language is a tokens provider over its lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts), and tests/fixtures/editor-grammars/etcd.json states the same tokenizer as data with a rule's switchTo, compared with the legacy language by tests/unit/editor/etcd-declared-grammar.test.ts",
+  },
+  {
+    member: "engines[].statementLanguageData.confirmation.function",
+    engines: ["etcd", "redis"],
+    reason:
+      "each legacy confirmation row reads a statement with its engine's own parser (ETCD_DESTRUCTIVE_VOCABULARY in src/lib/db/providers/keyvalue/etcd/destructive.ts and REDIS_DESTRUCTIVE_VOCABULARY in src/lib/languages/rediscli/destructive.ts), which its move states as the package's confirmation reader, held to a planted package reader by tests/unit/db/etcd/package-confirmation-parity.test.ts and tests/unit/db/redis/package-confirmation-parity.test.ts",
   },
   {
     member: "engines[].cautions[].sentenceOne",

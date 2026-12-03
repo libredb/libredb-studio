@@ -13,7 +13,6 @@ import { FIRESTORE_GENERATORS } from "@/lib/db/providers/document/firestore/cons
 import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generators";
 import { OPCUA_GENERATORS } from "@/lib/db/providers/industrial/opcua/generators";
 import { ETCD_GENERATORS } from "@/lib/db/providers/keyvalue/etcd/generators";
-import { OXIA_GENERATORS } from "@/lib/db/providers/keyvalue/oxia/generators";
 import { REDIS_GENERATORS } from "@/lib/db/providers/keyvalue/redis-generators";
 import { NETCONF_GENERATORS } from "@/lib/db/providers/network/netconf/generators";
 import { SNMP_GENERATORS } from "@/lib/db/providers/network/snmp/generators";
@@ -61,7 +60,6 @@ const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   libredb: LIBREDB_GENERATORS,
   redis: REDIS_GENERATORS,
   etcd: ETCD_GENERATORS,
-  oxia: OXIA_GENERATORS,
   firestore: FIRESTORE_GENERATORS,
   s3: S3_GENERATORS,
   kubectl: KUBECTL_GENERATORS,

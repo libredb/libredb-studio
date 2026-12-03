@@ -28,6 +28,7 @@ COPY packages/provider-milvus/package.json ./packages/provider-milvus/
 COPY packages/provider-modbus/package.json ./packages/provider-modbus/
 COPY packages/provider-mqtt/package.json ./packages/provider-mqtt/
 COPY packages/provider-mtconnect/package.json ./packages/provider-mtconnect/
+COPY packages/provider-oxia/package.json ./packages/provider-oxia/
 COPY packages/provider-qdrant/package.json ./packages/provider-qdrant/
 COPY packages/provider-rabbitmq/package.json ./packages/provider-rabbitmq/
 COPY packages/provider-sparkplug/package.json ./packages/provider-sparkplug/

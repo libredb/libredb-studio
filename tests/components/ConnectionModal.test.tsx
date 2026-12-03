@@ -1964,13 +1964,13 @@ describe("ConnectionModal", () => {
     test("the derivation found the real table, so every case below walks a full list", () => {
       // If the table the list is read from went short or empty, every case that walks it would
       // certify nothing. So the derivation is held to a count and to
-      // three names it must contain, and the whole table to the fields this derivation exists for, which NETCONF,
-      // OPC UA and Oxia now declare for themselves, so their declared descriptors draw them.
+      // three names it must contain, and the whole table to the fields this derivation exists for, which NETCONF and
+      // OPC UA now declare for themselves, so their declared descriptors draw them.
       expect(EVERY_FIELD.length).toBeGreaterThanOrEqual(24);
       expect(EVERY_FIELD).toContain("host");
       expect(EVERY_FIELD).toContain("connectionString");
       expect(EVERY_FIELD).toContain("tlsServerName");
-      for (const own of ["hostKeyFingerprint", "securityMode", "serverCertificateThumbprint", "dataServers"]) {
+      for (const own of ["hostKeyFingerprint", "securityMode", "serverCertificateThumbprint"]) {
         expect(EVERY_FIELD).not.toContain(own);
         expect(EVERY_ENGINE_FIELD).toContain(own);
       }

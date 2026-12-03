@@ -253,7 +253,6 @@ describe("the statement-read operations", () => {
       "mongo.query.read",
       "netconfrpc.query.read",
       "opcuaread.query.read",
-      "oxiacli.query.read",
       "promql.query.read",
       "rediscli.query.read",
       "s3api.query.read",

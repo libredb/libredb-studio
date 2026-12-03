@@ -3,7 +3,8 @@ import { type ShellLineState, shellLineStatesEqual } from "@libredb/provider-sdk
 import { INITIAL_KUBECTL_LEX_STATE, type KubectlTokenRole, tokenizeKubectlLine } from "@/lib/languages/kubectl/lexer";
 
 /**
- * Monaco language for the Kubernetes console text, one kubectl read command, in Oxia's shape (`keyvalue/oxia/editor-syntax.ts`).
+ * Monaco language for the Kubernetes console text, one kubectl read command, in the shape of Oxia's tokens provider,
+ * which its provider package now states as data (`editor.language.tokenizerData` of packages/provider-oxia).
  *
  * Not a Monarch grammar: the tokens provider calls the console's own lexer, `tokenizeKubectlLine`, one physical line
  * at a time, and the parser reads the text through the same shell-word reader, so a word the editor draws as one word

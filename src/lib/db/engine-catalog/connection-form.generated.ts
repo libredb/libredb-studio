@@ -737,53 +737,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  oxia: Object.freeze({
-    displayName: "Oxia",
-    defaults: Object.freeze({ port: 6648 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([
-        Object.freeze({ field: "password", text: "Token" }),
-        Object.freeze({ field: "database", text: "Namespace" }),
-        Object.freeze({ field: "dataServers", text: "Data servers" }),
-      ] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "host",
-          text: "A name or address only. For Pulsar's oxia://host:6648/ns, type host here, 6648 in Port and ns in Namespace. If Studio runs in a container, localhost is that container: use host.docker.internal.",
-        }),
-        Object.freeze({
-          field: "password",
-          text: "An OIDC token, sent as a bearer token on every call; empty for a server without authentication. A token grants read and write on every namespace: Oxia has no authorization. A token needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection.",
-        }),
-        Object.freeze({
-          field: "database",
-          text: "Empty means default, the only namespace of oxia standalone. Names are case sensitive, and a cluster's namespaces are in its coordinator configuration.",
-        }),
-        Object.freeze({
-          field: "dataServers",
-          text: "Only for a cluster that advertises other addresses: every data server's public address (servers[].public in the coordinator configuration) as host:port, separated by commas or spaces, at most 64. List every server, not only today's leaders. Patterns are not accepted, because the token would follow any address a pattern matches. Leave empty for oxia standalone.",
-        }),
-        Object.freeze({
-          field: "allowInsecureAuth",
-          text: "Oxia receives the token on every call, so with no SSL mode it crosses the network in cleartext, to the host and to every data server. A token sent without TLS to a host that is not this machine is refused unless this is ticked. Choose an SSL mode under SSL / TLS instead wherever the server offers one.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([Object.freeze({ field: "database", text: "default" })] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   postgres: Object.freeze({
     displayName: "PostgreSQL",
     defaults: Object.freeze({ port: 5432 }),

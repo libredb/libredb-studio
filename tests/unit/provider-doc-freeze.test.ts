@@ -39,8 +39,6 @@ const ALLOWED: Readonly<Record<string, string>> = {
     "the triad builds each type-id's doc path to check the file exists and reads no text",
   "tests/unit/helpers/provider-layout.test.ts": "plants provider docs in a temporary root for the triad's rules",
   "tests/unit/isolation-ratchet.test.ts": "plants doc paths in a temporary tree for the provider docs counter",
-  "tests/live/oxia-live-check.ts":
-    "hand-run live check, not in `bun run test`, that runs the doc's console examples against a live server",
   "tests/live/s3-live-support.ts": "names the doc as evidence in its acceptance rows and reads no doc text",
   "tests/unit/db/errors.test.ts": "asserts that a load-failure message names the doc's path and reads no doc",
   "tests/unit/doc-links.test.ts":

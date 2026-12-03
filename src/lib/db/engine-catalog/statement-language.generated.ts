@@ -27,7 +27,6 @@ export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngin
   opcua: null,
   opensearch: null,
   oracle: null,
-  oxia: null,
   postgres: null,
   prometheus: null,
   redis: null,

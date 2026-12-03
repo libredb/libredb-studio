@@ -11,7 +11,6 @@ import { LIBREDBKV_CLIENT_PACK } from "@/lib/agent/languages/libredbkv/client";
 import { MONGO_CLIENT_PACK } from "@/lib/agent/languages/mongo/client";
 import { NETCONFRPC_CLIENT_PACK } from "@/lib/agent/languages/netconfrpc/client";
 import { OPCUAREAD_CLIENT_PACK } from "@/lib/agent/languages/opcuaread/client";
-import { OXIACLI_CLIENT_PACK } from "@/lib/agent/languages/oxiacli/client";
 import { PROMQL_CLIENT_PACK } from "@/lib/agent/languages/promql/client";
 import { REDISCLI_CLIENT_PACK } from "@/lib/agent/languages/rediscli/client";
 import { S3API_CLIENT_PACK } from "@/lib/agent/languages/s3api/client";
@@ -28,7 +27,6 @@ export const LEGACY_LANGUAGE_CLIENT_PACKS = Object.freeze({
   mongo: MONGO_CLIENT_PACK,
   netconfrpc: NETCONFRPC_CLIENT_PACK,
   opcuaread: OPCUAREAD_CLIENT_PACK,
-  oxiacli: OXIACLI_CLIENT_PACK,
   promql: PROMQL_CLIENT_PACK,
   rediscli: REDISCLI_CLIENT_PACK,
   s3api: S3API_CLIENT_PACK,

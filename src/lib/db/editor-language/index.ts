@@ -4,7 +4,6 @@ import { FIRESTORE_EDITOR_LANGUAGE } from "@/lib/db/providers/document/firestore
 import { LIBREDB_EDITOR_LANGUAGE } from "@/lib/db/providers/embedded/libredb-editor-language";
 import { CYPHER_EDITOR_LANGUAGE } from "@/lib/db/providers/graph/neo4j/editor-language";
 import { ETCD_EDITOR_LANGUAGE } from "@/lib/db/providers/keyvalue/etcd/editor-language";
-import { OXIA_EDITOR_LANGUAGE } from "@/lib/db/providers/keyvalue/oxia/editor-language";
 import { REDIS_EDITOR_LANGUAGE } from "@/lib/db/providers/keyvalue/redis-editor-language";
 import { S3_EDITOR_LANGUAGE } from "@/lib/db/providers/objectstore/s3/editor-language";
 import { KUBECTL_EDITOR_LANGUAGE } from "@/lib/db/providers/platform/kubernetes/editor-language";
@@ -44,7 +43,6 @@ const EDITOR_LANGUAGE_CODE = Object.freeze({
   redis: REDIS_EDITOR_LANGUAGE,
   promql: PROMQL_EDITOR_LANGUAGE,
   etcd: ETCD_EDITOR_LANGUAGE,
-  oxia: OXIA_EDITOR_LANGUAGE,
   s3: S3_EDITOR_LANGUAGE,
   kubectl: KUBECTL_EDITOR_LANGUAGE,
   firestore: FIRESTORE_EDITOR_LANGUAGE,

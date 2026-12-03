@@ -3,7 +3,6 @@ import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { NEO4J_DESTRUCTIVE_VOCABULARY } from "@/lib/db/graph/cypher/destructive";
 import { FIRESTORE_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/document/firestore/destructive";
 import { ETCD_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/keyvalue/etcd/destructive";
-import { OXIA_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/oxiacli/destructive";
 import { S3_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/objectstore/s3/destructive";
 import { KUBERNETES_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/kubectl/destructive";
 import { INFLUXDB_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/influxql/destructive";
@@ -73,7 +72,6 @@ export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseTyp
   neo4j: NEO4J_DESTRUCTIVE_VOCABULARY,
   netconf: NETCONF_DESTRUCTIVE_VOCABULARY,
   opcua: OPCUA_DESTRUCTIVE_VOCABULARY,
-  oxia: OXIA_DESTRUCTIVE_VOCABULARY,
   prometheus: PROMETHEUS_DESTRUCTIVE_VOCABULARY,
   redis: REDIS_DESTRUCTIVE_VOCABULARY,
   s3: S3_DESTRUCTIVE_VOCABULARY,

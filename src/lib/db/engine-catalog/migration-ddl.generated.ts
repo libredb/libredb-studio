@@ -292,15 +292,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
     dropTable: "dropTable",
     reasons: Object.freeze([] as const),
   }),
-  oxia: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- Oxia: Cannot generate table DDL. Oxia stores opaque values under string keys and has no schema, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "Oxia stores opaque values under string keys and has no schema, so there is no column definition to change.",
-    ] as const),
-  }),
   postgres: Object.freeze({
     tableDdl: "written",
     transactionWrapper: Object.freeze({ begin: "BEGIN;", commit: "COMMIT;" }),

@@ -57,7 +57,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
     selectList: "generatorSelectList",
     countExpression: "COUNT(*)",
   }),
-  oxia: null,
   postgres: null,
   prometheus: null,
   redis: null,

@@ -180,7 +180,6 @@ describe("the plan-estimate operation of each language", () => {
       cypher: null,
       rediscli: null,
       etcdctl: null,
-      oxiacli: null,
       s3api: null,
       fsquery: null,
       snmpget: null,

@@ -203,14 +203,16 @@ const sealingKeyOf = (seed: string) => sha256Url(seed);
  * manifest grants as its package rows (`withManifestGrants`).
  */
 function installBundledPackages(): void {
-  const admitted = ["clickhouse", "kafka", "libsql", "modbus", "mqtt", "rabbitmq", "sparkplug", "sqlite"].map((id) => {
-    const json = JSON.parse(
-      readFileSync(path.join(REPOSITORY_ROOT, `packages/provider-${id}/libredb-provider.json`), "utf8"),
-    );
-    const verdict = VALIDATOR.validate(json);
-    if (!verdict.admitted) throw new Error(`the bundled manifest of ${id} is refused`);
-    return admittedFor(`@libredb/provider-${id}`, verdict.manifest);
-  });
+  const admitted = ["clickhouse", "kafka", "libsql", "modbus", "mqtt", "oxia", "rabbitmq", "sparkplug", "sqlite"].map(
+    (id) => {
+      const json = JSON.parse(
+        readFileSync(path.join(REPOSITORY_ROOT, `packages/provider-${id}/libredb-provider.json`), "utf8"),
+      );
+      const verdict = VALIDATOR.validate(json);
+      if (!verdict.admitted) throw new Error(`the bundled manifest of ${id} is refused`);
+      return admittedFor(`@libredb/provider-${id}`, verdict.manifest);
+    },
+  );
   const register = admitted.reduce(
     (granted, pkg) => withManifestGrants(granted, pkg, pkg.manifest),
     STUDIO_GRANT_REGISTER,
@@ -296,6 +298,9 @@ const NETCONF_RECORDS = CORPUS.records.filter((record) => record.stored.type ===
 
 /** The corpus's Oxia records, each with the frames the capture kept. */
 const OXIA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "oxia");
+
+/** The Oxia records that hold data servers, a field only Oxia's package classifies. */
+const DATA_SERVERS_RECORDS = OXIA_RECORDS.filter((record) => Object.hasOwn(record.stored, "dataServers"));
 
 /** The corpus's Oxia seed entries, in the capture's order: a listed copy, or the issues the base refused it with. */
 const OXIA_SEED_IDS = ["cluster-literal", "cluster-reference", "cluster-none", "cluster-number"] as const;
@@ -456,7 +461,9 @@ describe("the stored-record corpus of the base", () => {
     [
       "nothing installed",
       () => undefined,
-      [...MECHANISM_RECORDS, ...REGISTER_MAP_RECORDS, ...AMQP_PORT_RECORDS].map((record) => record.stored.id),
+      [...MECHANISM_RECORDS, ...REGISTER_MAP_RECORDS, ...AMQP_PORT_RECORDS, ...DATA_SERVERS_RECORDS].map(
+        (record) => record.stored.id,
+      ),
     ],
     ["the bundled packages admitted", installBundledPackages, []],
   ])(
@@ -589,6 +596,39 @@ describe("the stored-record corpus of the base", () => {
     // Served again, each opens as on the base.
     installBundledPackages();
     for (const record of AMQP_PORT_RECORDS) {
+      const answer = readBack(record);
+      const id = record.stored.id;
+      expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
+        id,
+        digest: record.digest,
+        omitted: [],
+        opened: record.plaintextSha256,
+      });
+    }
+  });
+
+  test("an Oxia record that holds data servers is kept exactly as stored while Oxia's package is not served, and opens again once it is", () => {
+    expect(DATA_SERVERS_RECORDS.map((record) => record.stored.id)).toEqual([
+      "corpus-oxia",
+      "oxia-list",
+      "oxia-list-consent",
+      "oxia-empty",
+      "oxia-tls",
+      "seed:cluster",
+    ]);
+    for (const record of DATA_SERVERS_RECORDS) {
+      const id = record.stored.id;
+      const read = decryptConnections(CORPUS.owner, [record.stored as never], "v1-retired", storedFieldClasses);
+      // Nothing opens: the record comes back byte for byte, the list named as a field only its engine classifies.
+      expect({ id, connections: read.connections }).toEqual({ id, connections: [record.stored as never] });
+      expect({ id, omitted: read.omitted }).toEqual({
+        id,
+        omitted: [{ id, path: "dataServers", reason: "engine-unserved" }],
+      });
+    }
+    // Served again, each opens as on the base.
+    installBundledPackages();
+    for (const record of DATA_SERVERS_RECORDS) {
       const answer = readBack(record);
       const id = record.stored.id;
       expect({ id, digest: answer.digest, omitted: answer.omitted, opened: answer.openedSecrets }).toEqual({
@@ -904,27 +944,25 @@ describe("the stored-record corpus of the base", () => {
       "oxia-tls",
       "seed:cluster",
     ]);
-    for (const install of [() => undefined, installBundledPackages]) {
-      install();
-      for (const record of OXIA_RECORDS) {
-        const { opened } = readBack(record);
-        const id = record.stored.id;
-        const { fingerprint, agentIdentity } = await frameRolesOf(opened);
-        const base = framesOf(record, "fingerprint", "agentIdentity", "providerKey");
-        expect({ id, fingerprint }).toEqual({ id, fingerprint: base.fingerprint });
-        // Oxia's declaration frames the list at the declared place of the agent identity and the provider cache key,
-        // and the place core framed it at stays an empty part: a record listing data servers answers an identity and a
-        // key of its own, and a record with no list, or the empty text, keeps the base's, byte for byte.
-        const frames = { agentIdentity, providerKey: await providerCacheKey(opened) };
-        const lists = typeof record.stored.dataServers === "string" && record.stored.dataServers !== "";
-        if (lists) {
-          expect({ id, agentIdentity }).not.toEqual({ id, agentIdentity: base.agentIdentity });
-          expect({ id, providerKey: frames.providerKey }).not.toEqual({ id, providerKey: base.providerKey });
-        } else {
-          expect({ id, ...frames }).toEqual({ id, agentIdentity: base.agentIdentity, providerKey: base.providerKey });
-        }
+    // Oxia is served only by its package, so its records frame with the bundled packages admitted.
+    installBundledPackages();
+    for (const record of OXIA_RECORDS) {
+      const { opened } = readBack(record);
+      const id = record.stored.id;
+      const { fingerprint, agentIdentity } = await frameRolesOf(opened);
+      const base = framesOf(record, "fingerprint", "agentIdentity", "providerKey");
+      expect({ id, fingerprint }).toEqual({ id, fingerprint: base.fingerprint });
+      // Oxia's declaration frames the list at the declared place of the agent identity and the provider cache key,
+      // and the place core framed it at stays an empty part: a record listing data servers answers an identity and a
+      // key of its own, and a record with no list, or the empty text, keeps the base's, byte for byte.
+      const frames = { agentIdentity, providerKey: await providerCacheKey(opened) };
+      const lists = typeof record.stored.dataServers === "string" && record.stored.dataServers !== "";
+      if (lists) {
+        expect({ id, agentIdentity }).not.toEqual({ id, agentIdentity: base.agentIdentity });
+        expect({ id, providerKey: frames.providerKey }).not.toEqual({ id, providerKey: base.providerKey });
+      } else {
+        expect({ id, ...frames }).toEqual({ id, agentIdentity: base.agentIdentity, providerKey: base.providerKey });
       }
-      forgetServerCatalog();
     }
     // Two connections that differ only in the list answer an identity and a key of their own.
     const { opened } = readBack(corpusRecord("oxia-list"));
@@ -935,6 +973,8 @@ describe("the stored-record corpus of the base", () => {
   });
 
   test("each seed copy of an Oxia seed is the base's, and each refusal keeps its path", () => {
+    // A seed file is read once boot admission has installed the catalog, so Oxia's package is served here.
+    installBundledPackages();
     expectSeedCopiesOfTheBase(OXIA_SEED_IDS);
   });
 

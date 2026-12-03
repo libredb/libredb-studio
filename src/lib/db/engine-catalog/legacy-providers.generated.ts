@@ -33,7 +33,6 @@ export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<Le
   opcua: () => import("@/lib/db/providers/industrial/opcua/index").then((loaded) => loaded.OPCUA_LEGACY_PROVIDER),
   opensearch: () => import("@/lib/db/providers/sql/search/index").then((loaded) => loaded.OPENSEARCH_LEGACY_PROVIDER),
   oracle: () => import("@/lib/db/providers/sql/oracle/index").then((loaded) => loaded.ORACLE_LEGACY_PROVIDER),
-  oxia: () => import("@/lib/db/providers/keyvalue/oxia/index").then((loaded) => loaded.OXIA_LEGACY_PROVIDER),
   postgres: () => import("@/lib/db/providers/sql/postgres").then((loaded) => loaded.POSTGRES_LEGACY_PROVIDER),
   prometheus: () =>
     import("@/lib/db/providers/timeseries/prometheus/index").then((loaded) => loaded.PROMETHEUS_LEGACY_PROVIDER),

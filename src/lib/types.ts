@@ -154,9 +154,10 @@ export type DatabaseType =
   // optional database, the one session database whose tables are top-level objects (R1, R16); there is no user.
   // Served from the same directory as `influxdb` (I2, I23), and read-only whatever `readOnly` says.
   | "influxdb3"
-  // Oxia (CNCF Sandbox), a sharded key-value store read over its gRPC client API by its provider's own client. Its
-  // editor text is one `oxia client` read command. Read-only in this version whatever `readOnly` says. The
-  // connection's Database field is the namespace and Password is a bearer token.
+  // Oxia (CNCF Sandbox), a sharded key-value store read over its gRPC client API, served from its provider package by
+  // the package's own client. Its editor text is one `oxia client` read command, which the package states as data.
+  // Read-only in this version whatever `readOnly` says. The connection's Database field is the namespace and Password
+  // is a bearer token.
   | "oxia"
   // Databend, a cloud data warehouse read and written over its HTTP query API (`POST /v1/query`) by a client of this
   // repository's own (`src/lib/db/providers/sql/databend/`), extending `SQLBaseProvider`. Self-hosted Databend and

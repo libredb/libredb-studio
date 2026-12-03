@@ -23,7 +23,6 @@ export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
   mongo: MONGO_MCP_FACET,
   netconfrpc: null,
   opcuaread: OPCUAREAD_MCP_FACET,
-  oxiacli: null,
   promql: null,
   rediscli: REDISCLI_MCP_FACET,
   s3api: S3API_MCP_FACET,

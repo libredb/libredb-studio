@@ -1080,7 +1080,8 @@ export interface ProviderCapabilities {
    * server's version decides. It landed through one record in each registry and no arm anywhere else, and its provider
    * package now states the console as data.
    *
-   * `"oxia"` is the Oxia provider's: one `oxia client` read command per run (O10).
+   * `"oxia"` is the Oxia provider's: one `oxia client` read command per run (O10), the command language its provider
+   * package states as data; no arm of Studio's names it.
    *
    * `"s3"` is the S3 provider's: one AWS CLI read command per run, `aws s3 ls`, the `aws s3api` reads its table names,
    * or Studio's own `preview`.

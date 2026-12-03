@@ -768,8 +768,13 @@ describe("planted violations: each rule fails by name", () => {
   test(
     "G4: a comment naming an engine fails, in any case; a word that only holds one passes",
     () => {
-      expect(planted({ [TLS]: "// as Oxia's server does\nexport {};\n" }, g4NoEngineName)).toEqual([
-        `no engine name: ${TLS}:1 names oxia`,
+      // The example is read from the external engines this build ships, so a move out of core changes no row here.
+      const example = EXTERNAL_DATABASE_TYPES.find((name) => /^[a-z]+$/.test(name));
+      if (example === undefined)
+        throw new Error("G4's planted comment needs an external engine id of letters, and none is left");
+      const capitalised = `${example[0]?.toUpperCase()}${example.slice(1)}`;
+      expect(planted({ [TLS]: `// as ${capitalised}'s server does\nexport {};\n` }, g4NoEngineName)).toEqual([
+        `no engine name: ${TLS}:1 names ${example}`,
       ]);
       expect(planted({ [TLS]: "export {};\n/** The ETCD and libredb rule. */\n" }, g4NoEngineName)).toEqual([
         `no engine name: ${TLS}:2 names etcd`,

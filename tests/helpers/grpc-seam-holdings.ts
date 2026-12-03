@@ -47,18 +47,9 @@ export const GRPC_SEAM_HOLDINGS: Readonly<Record<string, GrpcSeamHolding>> = {
     providerDirectory: "packages/provider-milvus/src",
   },
   oxia: {
-    held: [
-      /^src\/lib\/db\/providers\/keyvalue\/oxia\//,
-      /^scripts\/generate-oxia-descriptor\.mjs$/,
-      /^tests\/unit\/db\/oxia\//,
-      /^tests\/helpers\/oxia-/,
-      /^tests\/live\/oxia-/,
-    ],
-    transportImporters: [
-      "src/lib/db/providers/keyvalue/oxia/connection-options.ts",
-      "src/lib/db/providers/keyvalue/oxia/grpc-client.ts",
-    ],
-    providerDirectory: "src/lib/db/providers/keyvalue/oxia",
+    held: [/^packages\/provider-oxia\//],
+    transportImporters: [],
+    providerDirectory: "packages/provider-oxia/src",
   },
   spark: {
     held: [
