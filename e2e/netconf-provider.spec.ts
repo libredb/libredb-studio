@@ -295,7 +295,10 @@ test.describe("the Keys panel, as a reader reaches it", () => {
     // One entry, and it is a FOLDER: `LevelEntry.kind` says which, and both kinds used to be sent
     // as keys, so the panel offered nothing to open on an engine whose key space is a tree.
     await expect(panel).toContainText("interface/", { timeout: 30000 });
-    await expect(panel).toContainText("1 entry listed");
+    // The level's one page is its last, so its cursor is "0": the panel lists the one folder and offers no row to load
+    // more of the level, whose count read "1 entry listed" while every page answered another cursor.
+    await expect(panel).toContainText("Listed 1");
+    await expect(page.getByTestId("key-browser-load-more-count")).toHaveCount(0);
     // No error at all, which is the half the route decides: a row outside the level is a 500 and
     // the panel would be showing that sentence instead of a folder.
     await expect(page.getByTestId("key-browser-error")).toHaveCount(0);
