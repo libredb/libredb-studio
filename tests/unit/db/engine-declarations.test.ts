@@ -129,10 +129,8 @@ import {
   PLACEABLE_FIELDS,
   type PlaceableField,
   REFUSED_CONNECTION_FIELDS,
-  SEED_ONLY_FIELD_NAMES,
   SEED_ONLY_FIELDS,
   type SeedAgentCredential,
-  type SeedOnlyField,
   seedOnlyProjectionRefusal,
   seedOnlyRefusal,
 } from "@/lib/db/connection-fields";
@@ -4613,11 +4611,11 @@ type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ?
 
 describe("the vocabularies", () => {
   const enumOf = (name: string): unknown[] => SCHEMA.$defs[name]?.enum ?? [];
-  const contractFields = [...Object.keys(CONNECTION_FIELD_DESCRIPTORS), ...SEED_ONLY_FIELD_NAMES];
+  const contractFields = Object.keys(CONNECTION_FIELD_DESCRIPTORS);
 
-  test("the schema's field names are the connection fields and the seed-only fields", () => {
+  test("the schema's field names are the connection fields, and it names no seed-only field", () => {
     expect(sorted(enumOf("fieldName"))).toEqual(sorted(contractFields));
-    expect(sorted(enumOf("seedOnlyFieldName"))).toEqual(sorted(SEED_ONLY_FIELD_NAMES));
+    expect(Object.hasOwn(SCHEMA.$defs, "seedOnlyFieldName")).toBe(false);
   });
 
   test("the schema's secret, identity and public lists are the storage layer's classes of those fields", () => {
@@ -4651,7 +4649,7 @@ describe("the vocabularies", () => {
   test("the generated unions are Studio's own types", () => {
     const parity: [
       Equal<ManifestMaintenanceOperation, MaintenanceOperation>,
-      Equal<FieldName, ConnectionField | SeedOnlyField>,
+      Equal<FieldName, ConnectionField>,
       Equal<AgentCredentialForm, SeedAgentCredential["form"]>,
       Equal<ManifestFieldPlacement, FieldPlacement>,
       Equal<ManifestHostUriScheme, HostUriScheme>,

@@ -413,13 +413,36 @@ const READ_ROOTS_SEED_IDS = [
   "defaults-roots",
 ] as const;
 
+/** The load's refusal of read roots on a seed of an engine whose grant reads none. */
+const unreadRootsSentence = (id: string, type: string) =>
+  `Seed connection "${id}": agentReadRoots is refused: agent mode and MCP read a ${type} connection beneath no read roots, so the roots would bound nothing. Remove agentReadRoots from this connection.`;
+
 /**
  * The read roots seed entries whose refusal keeps the base's paths in today's issues, each listed in today's order with
- * its sentence.
+ * its sentence: read roots on a PostgreSQL or a Kafka seed, refused by the grant's rule after every seed-only row's
+ * issue, and read roots in a file's defaults, refused in a sentence that names no engine.
  */
 const READ_ROOTS_RESENTENCED_SEEDS: Readonly<
   Record<string, (id: string) => readonly { readonly path: string; readonly message: string }[]>
-> = {};
+> = {
+  "pg-roots": (id) => [{ path: "connections.0.agentReadRoots", message: unreadRootsSentence(id, "postgres") }],
+  "pg-roots-and-api-key": (id) => [
+    {
+      path: "connections.0.apiKeyId",
+      message:
+        "apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password.",
+    },
+    { path: "connections.0.agentReadRoots", message: unreadRootsSentence(id, "postgres") },
+  ],
+  "kafka-roots": (id) => [{ path: "connections.0.agentReadRoots", message: unreadRootsSentence(id, "kafka") }],
+  "defaults-roots": () => [
+    {
+      path: "defaults.agentReadRoots",
+      message:
+        "agentReadRoots is set per connection and never in defaults: add the read roots to each seed connection whose agent and MCP reads they bound.",
+    },
+  ],
+};
 
 /** The corpus record `id`. */
 function corpusRecord(id: string): CorpusRecord {
@@ -952,14 +975,11 @@ describe("the stored-record corpus of the base", () => {
       for (const { roots, ...base } of variants) {
         const { agentReadRoots: _roots, ...without } = opened;
         const variant: DatabaseConnection = roots === undefined ? without : { ...without, agentReadRoots: roots };
-        const providerKey = await providerCacheKey(variant);
+        const [providerKey, roles] = await Promise.all([providerCacheKey(variant), frameRolesOf(variant)]);
         keys.push(providerKey);
         // The roots change neither the server nor the agent principal, and frame the provider's key in their own place.
-        expect({ roots, ...(await frameRolesOf(variant)), providerKey }).toEqual({ roots, ...base });
-        expect({ roots, ...(await frameRolesOf(variant)) }).toEqual({
-          roots,
-          ...framesOf(record, "fingerprint", "agentIdentity"),
-        });
+        expect({ roots, ...roles, providerKey }).toEqual({ roots, ...base });
+        expect({ roots, ...roles }).toEqual({ roots, ...framesOf(record, "fingerprint", "agentIdentity") });
       }
       expect(new Set(keys).size).toBe(variants.length);
       forgetServerCatalog();

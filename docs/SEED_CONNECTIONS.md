@@ -444,7 +444,7 @@ connections:
 | `connections[].mcp` | No | absent | `true` makes the connection visible to MCP clients whose token's role the connection's `roles` admit ([docs/MCP.md](MCP.md)). Anything but a boolean fails the whole file. A Firestore, Modbus, NETCONF or Oxia connection refuses `mcp: true` when the file loads: MCP is not offered for it. An S3 connection with `mcp: true` and no agent credential is refused too, since MCP reads S3 only under an agent read key of its own ([An agent credential](#an-agent-credential)), and so is an OPC UA connection with `mcp: true` and no `agentReadRoots`, since MCP reads OPC UA only beneath read roots its seed declares ([An OPC UA connection's read roots](#an-opc-ua-connections-read-roots)). An etcd connection with `mcp: true` whose effective MCP principal is `root`, its `agentUser` where it sets one and its `user` otherwise, is refused too, since MCP reads etcd only under a user the server proves reads only ([providers/etcd.md](providers/etcd.md), section 15.7) |
 | `connections[].agentUser` | No | absent | The principal every agent execution profile and every MCP call on this connection signs in as, in the engine's own user field: a database role, an etcd user, an S3 access key ID. Set with `agentPassword` on an engine that takes a user and a password, and never on one that takes the agent's secret alone. Resolved like `user`. Public, as `user` is ([An agent credential](#an-agent-credential)) |
 | `connections[].agentPassword` | No | absent | That principal's secret, or on an engine that takes the agent's secret alone the whole credential: a bearer token, a service-account key JSON. Resolved like `password`, and stripped from `GET /api/connections/managed` as `password` is. Only on a managed connection, and never in `defaults` ([An agent credential](#an-agent-credential)) |
-| `connections[].agentReadRoots` | No | absent | OPC UA only: a list of 1 to 32 node ids, each written with its namespace URI (`nsu=<uri>;s=<name>`), beneath which agent mode and MCP read. A literal, never resolved from a reference; on a managed or an unmanaged connection, never in `defaults`, and stripped from `GET /api/connections/managed` ([An OPC UA connection's read roots](#an-opc-ua-connections-read-roots)) |
+| `connections[].agentReadRoots` | No | absent | On an engine whose grant holds agent mode and MCP to read roots, OPC UA alone of the bundled engines: a list of 1 to 32 node ids, each written with its namespace URI (`nsu=<uri>;s=<name>`), beneath which agent mode and MCP read. A literal, never resolved from a reference; on a managed or an unmanaged connection, never in `defaults`, and stripped from `GET /api/connections/managed` ([An OPC UA connection's read roots](#an-opc-ua-connections-read-roots)) |
 
 ### MCP opt-in
 
@@ -537,7 +537,7 @@ The file is refused when it loads, naming the connection, the field and the elem
 - an element in the OPC Foundation diagnostics namespace (`http://opcfoundation.org/UA/Diagnostics`);
 - a namespace-0 node outside the table above, the Objects folder and the Server object among them;
 - two elements that name one node;
-- the field on a connection of another type, or in `defaults`.
+- the field on a connection of an engine whose grant holds agent mode and MCP to no read roots, every bundled engine but OPC UA, or in `defaults`.
 
 A root beneath another root is not refused, since that is the server's to say.
 Whether a root is on the server is decided on every read's own session, never from the file.

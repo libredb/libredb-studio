@@ -318,6 +318,29 @@ export function refuseMcpWithoutReadRoots<T extends string = DatabaseType>(
   };
 }
 
+/**
+ * The load's refusal of read roots on a seed of an engine whose grant does not hold agent mode and MCP to them, read from
+ * `grantsOf(conn.type).readRootsRequired`, the reader it is handed (`servedGrants` in `SeedConnectionSchema` and in a
+ * provider package engine's seed schema), never a type-id branch; what the reader throws propagates. The roots are a
+ * member of the connection record core reads itself, as the agent credential is, so a seed of every engine may write
+ * them, and only an engine whose grant states the claim reads beneath them: on any other the roots would bound
+ * nothing, and the connection would be listed as bounded when it is not. One issue at `agentReadRoots`, naming the
+ * connection and the engine, never the roots.
+ */
+function refuseReadRootsWhereNotRead<T extends string = DatabaseType>(grantsOf: GrantReader<"readRootsRequired", T>) {
+  return (
+    conn: { readonly id: string; readonly type: T; readonly agentReadRoots?: unknown },
+    ctx: z.RefinementCtx,
+  ): void => {
+    if (conn.agentReadRoots === undefined || grantsOf(conn.type).readRootsRequired) return;
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Seed connection "${conn.id}": agentReadRoots is refused: agent mode and MCP read a ${conn.type} connection beneath no read roots, so the roots would bound nothing. Remove agentReadRoots from this connection.`,
+      path: ["agentReadRoots"],
+    });
+  };
+}
+
 /** The credential a read-only refusal reads, as the file writes it. */
 interface SeedCredential {
   readonly user?: string;
@@ -390,11 +413,11 @@ export const SeedDefaultsSchema = z.object({
   agentUser: z.never({ error: AGENT_CREDENTIAL_IN_DEFAULTS }).optional(),
   agentPassword: z.never({ error: AGENT_CREDENTIAL_IN_DEFAULTS }).optional(),
   // Refused rather than stripped, like the agent credential: read roots name nodes on one server, so a default would
-  // hand one server's roots to every OPC UA connection of the file.
+  // hand one server's roots to every later connection of the file.
   agentReadRoots: z
     .never({
       error:
-        "agentReadRoots is set per connection and never in defaults: add the read roots to each OPC UA seed connection whose agent and MCP reads they bound.",
+        "agentReadRoots is set per connection and never in defaults: add the read roots to each seed connection whose agent and MCP reads they bound.",
     })
     .optional(),
 });
@@ -506,17 +529,19 @@ export const SeedConnectionSchema = z
     // (SeedConfigSchema), and never in defaults.
     agentUser: z.string().optional(),
     agentPassword: z.string().optional(),
-    // OPC UA only: the read roots, the node ids beneath which agent mode and MCP read. Declared for the reason
-    // skipObjectScan is: zod strips an undeclared key silently, and a seed's roots would validate and vanish, leaving
-    // every agent and MCP read refused for roots the file did declare. Accepted here whatever it holds, so that the
-    // engine's load check (OPCUA_SEED_CHECK, which runs readRootRefusals) answers every case in
-    // its own words, a value that is not a list of strings included, framed with the connection's id. Never resolved
-    // from a reference, and refused on every other type through SEED_ONLY_FIELDS.opcua.
+    // The read roots, the node ids beneath which agent mode and MCP read, a member core reads itself on an engine whose
+    // grant states readRootsRequired. Declared for the reason skipObjectScan is: zod strips an undeclared key
+    // silently, and a seed's roots would validate and vanish, leaving every agent and MCP read refused for roots the
+    // file did declare. Accepted here whatever it holds, so that the engine's load check (its validateSeed) answers
+    // every case in its own words, a value that is not a list of strings included, framed with the connection's id.
+    // Never resolved from a reference, and refused on an engine whose grant reads none (refuseReadRootsWhereNotRead).
     agentReadRoots: z.custom<readonly string[]>(() => true).optional(),
   })
   // A field only one engine's provider reads, refused at load on every other type: why, at that engine's row of
   // SEED_ONLY_FIELDS in src/lib/db/connection-fields.ts, or a provider package engine's `connection.seedOnly`.
   .superRefine(refuseSeedOnlyFields)
+  // Read roots on an engine whose grant holds agent mode and MCP to none, read from the engine record's grant.
+  .superRefine(refuseReadRootsWhereNotRead(servedGrants))
   // The type's own checks before any socket (SF-038), from the validateSeed of its row in CONNECTION_STRING, so an entry
   // that can never open is refused with the file, by name, instead of loading and failing only when it is opened. A
   // type without one is not checked here. The message names the connection and the field, never the value, since a
@@ -670,7 +695,7 @@ function servedSeedEngine(type: unknown): EngineRecord | undefined {
 /**
  * The members a seed entry of a provider package's engine may write whatever its engine declares: what every seed entry
  * is (its id, name, type, roles and where it is listed), the operator's grant and the opt-ins Studio decides by the
- * engine's grants (`managed`, `mcp`, `readOnly`, the agent credential), its TLS settings, which the open context hands
+ * engine's grants (`managed`, `mcp`, `readOnly`, the agent credential, the read roots), its TLS settings, which the open context hands
  * the package only in a mode its declaration lists (src/lib/provider-host/open-context.ts), and `skipObjectScan`.
  */
 const COMMON_SEED_MEMBERS: readonly string[] = [
@@ -688,6 +713,7 @@ const COMMON_SEED_MEMBERS: readonly string[] = [
   "skipObjectScan",
   "agentUser",
   "agentPassword",
+  "agentReadRoots",
 ];
 
 /**
@@ -733,10 +759,19 @@ const SEED_CHECK_COMMON_MEMBERS: readonly string[] = ["mcp", "agentUser", "agent
 
 /**
  * The members a seed check of `engine`, a provider package's engine, reads, in this order: its own
- * (`packageSeedFields`), then `mcp`, `agentUser` and `agentPassword`. A refusal of the check names one of them.
+ * (`packageSeedFields`), then `mcp`, `agentUser` and `agentPassword`, then `agentReadRoots` where the engine's grant
+ * states `readRootsRequired`. Where it does not, the load refuses the roots (`refuseReadRootsWhereNotRead`), and zod
+ * runs every refinement of an entry whatever an earlier one refused, so the check is never handed roots Studio
+ * refuses. A refusal of the check names one of them.
  */
 function seedCheckMembers(engine: EngineRecord): readonly string[] {
-  return [...new Set([...packageSeedFields(engine), ...SEED_CHECK_COMMON_MEMBERS])];
+  return [
+    ...new Set([
+      ...packageSeedFields(engine),
+      ...SEED_CHECK_COMMON_MEMBERS,
+      ...(engine.grants.readRootsRequired ? (["agentReadRoots"] as const) : []),
+    ]),
+  ];
 }
 
 /**
@@ -935,7 +970,9 @@ const PACKAGE_SEED_SCHEMAS: Readonly<Record<"resolved" | "literal", WeakMap<Engi
  *   engine declares for itself (its grants' `connectionFieldClasses`, which list every one) as optional text, so zod
  *   keeps it for the copy rather than stripping a name core's schema does not hold;
  * - `entry`: `fields` with the engine's own rules, in this order: its field rules in that mode (`refuseByFieldRules`), its
- *   declared choices of each select field in that mode (`refuseUndeclaredChoices`), its seed check in that mode (`refuseBySeedCheck`), the agent credential and read-only refusals over the record's grants
+ *   declared choices of each select field in that mode (`refuseUndeclaredChoices`), the read roots refusal over the
+ *   record's grants (`refuseReadRootsWhereNotRead`), its seed check in that mode (`refuseBySeedCheck`), the agent
+ *   credential and read-only refusals over the record's grants
  *   (`servedGrants`), and the read-only credential refusal over the record's declared warnings (clause M-30). No
  *   bundled table is read: an entry of a package's engine is checked by what its package declares and Studio grants.
  *   Its MCP opt-in is kept as written and decided by MCP itself, by the same grants, when it lists or opens the
@@ -961,6 +998,7 @@ function packageSeedSchema(engine: EngineRecord, literalValues: boolean): Packag
         engine.client.connection.form.dialog.options.map(({ field }) => field),
       ),
     )
+    .superRefine(refuseReadRootsWhereNotRead(servedGrants))
     .superRefine(refuseBySeedCheck(engine, literalValues))
     .superRefine(refuseInvalidAgentCredential(servedGrants))
     .superRefine(refuseReadOnlyWhereOpen(servedGrants))

@@ -74,7 +74,6 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "refused-field-declared",
   "refused-field-duplicate",
   "seed-only-field-undeclared",
-  "field-seed-only",
   "host-path-field-undeclared",
   "host-path-field-secret",
   "field-undeclared",
@@ -135,7 +134,6 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "statement-read-unexposed",
   "agent-credential-form-missing",
   "agent-credential-seed-form-differs",
-  "read-roots-field-undeclared",
   "denied-file-access-unread",
   "masking-exemption-unanchored",
   "write-reach-summary-differs",
@@ -371,13 +369,12 @@ export function refusalsOf(errors: readonly AjvError[]): SchemaRefusal[] {
 
 /**
  * The vocabularies of the schema the rules read: the contract's connection field names, the members of a stored
- * connection that are no field, the seed-only, placeable and select field names, the generic fence tags, the kinds of
- * a bare type family in the schema's order, and the TLS modes in the schema's order.
+ * connection that are no field, the placeable and select field names, the generic fence tags, the kinds of a bare type
+ * family in the schema's order, and the TLS modes in the schema's order.
  */
 interface FieldVocabularies {
   readonly fieldNames: ReadonlySet<string>;
   readonly recordMembers: ReadonlySet<string>;
-  readonly seedOnly: ReadonlySet<string>;
   readonly placeable: ReadonlySet<string>;
   readonly select: ReadonlySet<string>;
   readonly genericFenceTags: ReadonlySet<string>;
@@ -990,9 +987,8 @@ const SEED_FORM_OF_REQUEST: Readonly<Record<Exclude<AgentCredentialFormClaim, "n
  * The rules of one engine's policy and MCP claims the schema cannot state, at pointers under `at`. Each checks a
  * request, never the value Studio grants it: a statement read only on an engine exposed to MCP, an agent credential
  * required only of an engine whose seeds take one, a seed agent credential only in the form the agent credential form
- * request names unless that request is `none`, read roots required only of an engine whose seeds can declare them, a
- * denied file access refusal only on an engine that reads the file-access posture, and a masking exemption only of
- * whole column names, in a pattern that compiles.
+ * request names unless that request is `none`, a denied file access refusal only on an engine that reads the
+ * file-access posture, and a masking exemption only of whole column names, in a pattern that compiles.
  */
 function claimRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -1009,9 +1005,6 @@ function claimRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal
     connection.agentCredential.form !== SEED_FORM_OF_REQUEST[policy.agentCredentialForm]
   ) {
     refusals.push(schemaRefusal("agent-credential-seed-form-differs", `${at}/connection/agentCredential/form`));
-  }
-  if (policy.readRootsRequired && !(connection.seedOnly?.fields ?? []).includes("agentReadRoots")) {
-    refusals.push(schemaRefusal("read-roots-field-undeclared", `${at}/policy/readRootsRequired`));
   }
   if (policy.deniedFileAccessRefusal !== null && !policy.readsFileAccessPosture) {
     refusals.push(schemaRefusal("denied-file-access-unread", `${at}/policy/deniedFileAccessRefusal`));
@@ -1934,12 +1927,11 @@ const PROTOTYPE_NAMES: readonly string[] = Object.freeze(Object.getOwnPropertyNa
 
 /**
  * The rules of the fields an engine declares for itself the schema cannot state, at pointers under `at`: a declared
- * name is none of the contract's field names, the seed-only field names, the members of a stored or listed connection
- * core reads itself (the server markers it sets on a listed connection in code included) and the names of
- * `Object.prototype` (`declared-field-reserved`), and is declared once
- * (`declared-field-duplicate`); every declared name with a dialog is one of the engine's `fields`
- * (`declared-field-unlisted`), and every name of `fields` outside the contract's field names has an entry
- * (`field-not-declared`). A declared field with no dialog is set only by the operator's seed file, so it is none of
+ * name is none of the contract's field names, the members of a stored or listed connection core reads itself (the
+ * server markers it sets on a listed connection in code and the read roots included) and the names of
+ * `Object.prototype` (`declared-field-reserved`), and is declared once (`declared-field-duplicate`); every declared
+ * name with a dialog is one of the engine's `fields` (`declared-field-unlisted`), and every name of `fields` outside
+ * the contract's field names has an entry (`field-not-declared`). A declared field with no dialog is set only by the operator's seed file, so it is none of
  * `fields` (`operator-only-field-listed`), which the dialog draws, and one of the engine's seed-only fields
  * (`operator-only-field-not-seed-only`), without which nothing could set it. Every declared field with a dialog has a
  * label in the engine's dialog, since the dialog has no word of its own for it (`declared-field-label-missing`), and
@@ -1979,10 +1971,7 @@ function declaredFieldRefusals(
     }
     const pointer = `${entry}/name`;
     const reserved =
-      vocabularies.fieldNames.has(name) ||
-      vocabularies.seedOnly.has(name) ||
-      vocabularies.recordMembers.has(name) ||
-      PROTOTYPE_NAMES.includes(name);
+      vocabularies.fieldNames.has(name) || vocabularies.recordMembers.has(name) || PROTOTYPE_NAMES.includes(name);
     if (reserved) refusals.push(schemaRefusal("declared-field-reserved", pointer));
     if (declared.has(name)) refusals.push(schemaRefusal("declared-field-duplicate", pointer));
     declared.add(name);
@@ -2001,7 +1990,6 @@ function declaredFieldRefusals(
 }
 
 function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
-  const seedOnlyNames = vocabularies.seedOnly;
   const refusals: SchemaRefusal[] = [];
   const { connection } = engine;
   const fields = new Set<string>(connection.fields);
@@ -2012,14 +2000,11 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
     if (refusedSeen.has(field)) refusals.push(schemaRefusal("refused-field-duplicate", pointer));
     refusedSeen.add(field);
   });
-  connection.fields.forEach((field, index) => {
-    if (seedOnlyNames.has(field)) refusals.push(schemaRefusal("field-seed-only", `${at}/connection/fields/${index}`));
-  });
   const operatorOnly = new Set<string>(
     connection.declaredFields.filter(({ dialog }) => dialog === null).map(({ name }) => name),
   );
   connection.seedOnly?.fields.forEach((field, index) => {
-    if (!fields.has(field) && !seedOnlyNames.has(field) && !operatorOnly.has(field)) {
+    if (!fields.has(field) && !operatorOnly.has(field)) {
       refusals.push(schemaRefusal("seed-only-field-undeclared", `${at}/connection/seedOnly/fields/${index}`));
     }
   });
@@ -2260,7 +2245,6 @@ interface ServedSchema {
   readonly $defs: {
     readonly fieldName: { readonly enum: readonly string[] };
     readonly connectionRecordMember: { readonly enum: readonly string[] };
-    readonly seedOnlyFieldName: { readonly enum: readonly string[] };
     readonly placeableFieldName: { readonly enum: readonly string[] };
     readonly selectFieldName: { readonly enum: readonly string[] };
     readonly genericFenceTag: { readonly enum: readonly string[] };
@@ -2292,7 +2276,6 @@ export function compileManifestValidator(schemaBytes: Uint8Array): ManifestValid
   const vocabularies: FieldVocabularies = {
     fieldNames: new Set(schema.$defs.fieldName.enum),
     recordMembers: new Set(schema.$defs.connectionRecordMember.enum),
-    seedOnly: new Set(schema.$defs.seedOnlyFieldName.enum),
     placeable: new Set(schema.$defs.placeableFieldName.enum),
     select: new Set(schema.$defs.selectFieldName.enum),
     genericFenceTags: new Set(schema.$defs.genericFenceTag.enum),
@@ -2365,9 +2348,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "refused-field-duplicate":
       return `The refused field at ${at} is already refused by an earlier entry.`;
     case "seed-only-field-undeclared":
-      return `The seed-only field at ${at} is neither one of the engine's connection fields, nor a seed-only field name, nor a field the engine declares with no dialog.`;
-    case "field-seed-only":
-      return `The connection field at ${at} is a seed-only field name, which no connection dialog draws.`;
+      return `The seed-only field at ${at} is neither one of the engine's connection fields nor a field the engine declares with no dialog.`;
     case "host-path-field-undeclared":
       return `The host path field at ${at} is not a field the engine declares with no dialog, which only the operator's seed file sets.`;
     case "host-path-field-secret":
@@ -2377,7 +2358,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "field-not-declared":
       return `The connection field at ${at} is not a field of the provider contract and no entry of the engine's declaredFields declares it.`;
     case "declared-field-reserved":
-      return `The declared field name at ${at} is a name core reads itself: a connection field, a seed-only field, a member or server marker of a stored or listed connection, or a name of Object.prototype.`;
+      return `The declared field name at ${at} is a name core reads itself: a connection field, a member or server marker of a stored or listed connection, or a name of Object.prototype.`;
     case "declared-field-duplicate":
       return `The declared field name at ${at} is declared by an earlier entry.`;
     case "declared-field-unlisted":
@@ -2480,8 +2461,6 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The agent credential claim at ${at} is made for an engine whose seeds take no agent credential.`;
     case "agent-credential-seed-form-differs":
       return `The seed agent credential at ${at} is not in the form the engine's agent credential form request names.`;
-    case "read-roots-field-undeclared":
-      return `The read roots claim at ${at} is made for an engine whose seed-only fields do not name agentReadRoots.`;
     case "denied-file-access-unread":
       return `The denied file access refusal at ${at} is stated for an engine that reads no file-access posture.`;
     case "masking-exemption-unanchored":

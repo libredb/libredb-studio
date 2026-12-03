@@ -43,6 +43,7 @@ import { censusOf } from "../../../helpers/engine-census";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
+const readRootsRequired = legacyRegisterTable("readRootsRequired");
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const TYPES_MODULE = "src/lib/types.ts";
 
@@ -398,6 +399,7 @@ describe("a provider module reads only the connection fields its engine declares
       const expected = new Set<string>([
         ...CONNECTION_FIELDS[type],
         ...(SEED_ONLY_FIELDS[type]?.fields ?? []),
+        ...(readRootsRequired[type] ? ["agentReadRoots"] : []),
         ...(CONNECTION_STRING_ACCEPTED[type] ? ["connectionString"] : []),
         ...(offersSslPanel(type) ? ["ssl"] : []),
         ...(sshTunnel[type] === null ? ["host", "port"] : []),
@@ -412,7 +414,7 @@ describe("a provider module reads only the connection fields its engine declares
     expect(Object.isFrozen(PROVIDER_CORE_FIELDS)).toBe(true);
   });
 
-  test("providerFields composes each engine's declared connection fields, seed-only fields, accepted connection string and TLS offer, and Studio's tunnel record", () => {
+  test("providerFields composes each engine's declared connection fields, seed-only fields, accepted connection string and TLS offer, and Studio's read roots and tunnel records", () => {
     // Read from the committed declaration files themselves, not from any projection of them, so a term that read a
     // hand table instead of its engine's declaration differs here for the engines where the two disagree.
     const differing = SHIPPED_DATABASE_TYPES.flatMap((type) => {
@@ -423,6 +425,7 @@ describe("a provider module reads only the connection fields its engine declares
         ...new Set<string>([
           ...connection.fields,
           ...(connection.seedOnly?.fields ?? []),
+          ...(readRootsRequired[type] ? ["agentReadRoots"] : []),
           ...(connection.connectionString.accepted ? ["connectionString"] : []),
           ...(connection.tls.modes.length > 0 ? ["ssl"] : []),
           ...(sshTunnel[type] === null ? ["host", "port"] : []),

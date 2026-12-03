@@ -100,8 +100,6 @@ export const census = {
       "clientCertificatePath is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove clientCertificatePath from this connection.",
     clientPrivateKeyPath:
       "clientPrivateKeyPath is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove clientPrivateKeyPath from this connection.",
-    agentReadRoots:
-      "agentReadRoots is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove agentReadRoots from this connection.",
   },
   fieldRuleBaseOverrides: null,
   groundingWalkScope: null,

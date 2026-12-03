@@ -154,7 +154,8 @@ function refuseCustomConnection(session: Principal): void {
 /**
  * Refuses a connection the caller supplied that sets a field only the operator's seed file sets.
  *
- * Read roots bound what agent mode and MCP read on OPC UA, and only the operator's seed file declares them. No inline
+ * Read roots bound what agent mode and MCP read on an engine whose grant states `readRootsRequired`, and only the
+ * operator's seed file declares them. No inline
  * connection reaches an agent execution profile or MCP today, so this guards no agent path: it tells a client that
  * writes the field that it binds nothing, rather than drop it in silence and let the client believe a root it wrote
  * bounds an agent, and it keeps a later surface that admits an inline connection on an agent path from inheriting

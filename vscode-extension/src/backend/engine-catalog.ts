@@ -30,9 +30,9 @@ function isPlaceable(field: string): field is PlaceableField {
  * entry lists, with whether it offers None.
  *
  * @throws {Error} Naming the engine and the field, for a field the dialog does not draw, neither one of Studio's own nor
- * declared by the engine: a seed-only field, which the SDK's validator refuses in an engine's `connection.fields` (`field-seed-only`),
- * or an undeclared name (`field-not-declared`), so only a record no admission composed reaches this refusal; no legacy
- * engine does. Naming the engine and the field too, for a declared field the record's grants give no class, which the
+ * declared by the engine: a name the engine does not declare, such as a member of the connection record, which the SDK's
+ * validator refuses in an engine's `connection.fields` (`field-not-declared`), so only a record no admission composed
+ * reaches this refusal; no legacy engine does. Naming the engine and the field too, for a declared field the record's grants give no class, which the
  * grant composition gives every declared field, and for a declared select its form lists no choices for, which the SDK's
  * validator refuses (`options-missing`).
  */

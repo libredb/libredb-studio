@@ -73,6 +73,7 @@ const RECORD_MEMBERS: Readonly<Record<ConnectionRecordMember, true>> = Object.fr
   seedId: true,
   agentUser: true,
   agentPassword: true,
+  agentReadRoots: true,
   mcp: true,
   roles: true,
   literal: true,
@@ -86,7 +87,7 @@ const RECORD_MEMBERS: Readonly<Record<ConnectionRecordMember, true>> = Object.fr
 /**
  * Whether `path` can name a field an engine declares for itself, the names the SDK's validator admits
  * (`declared-field-reserved`): a root path of the declared form that is none of Studio's connection fields (every
- * member P7's root map classifies, the seed-only fields among them), no member of a stored connection, and no name of
+ * member P7's root map classifies, the read roots among them), no member of a stored connection, and no name of
  * Object.prototype.
  */
 export function isDeclaredFieldPath(path: string): boolean {

@@ -353,7 +353,11 @@ const CONNECTION_CENSUS = {
     where: "host",
     reason: "Core resolves the agent credential and hands it to the provider as the user and password fields.",
   },
-  agentReadRoots: connectionField(),
+  agentReadRoots: {
+    where: "host",
+    reason:
+      "Core reads the read roots itself where the engine's grant holds agent and MCP reads to them; no provider package is handed them.",
+  },
   apiKeyId: connectionField(),
   apiKeySecret: connectionField(),
 } as const satisfies ConnectionCensus;

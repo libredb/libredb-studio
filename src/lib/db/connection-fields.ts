@@ -78,17 +78,6 @@ export type ConnectionField =
   | "privateKeyPassphrase"
   | "role";
 /**
- * The fields of core's own a seed file may carry that no connection dialog draws: an OPC UA seed's read roots. Only the
- * operator's seed file or an embedder's own code sets one: `resolveServedConnection` (src/lib/seed/resolve-connection.ts)
- * refuses by name a connection a browser or a client supplies inline that sets one, and the managed connection list
- * (src/app/api/connections/managed/route.ts) never sends one to the browser. A field an engine declares for itself with
- * no dialog is held to the same rules by its engine record (`connection.operatorOnlyFields`).
- */
-export const SEED_ONLY_FIELD_NAMES = Object.freeze(["agentReadRoots"] as const);
-/** A field a seed file may carry that no connection dialog draws (`SEED_ONLY_FIELD_NAMES`). */
-export type SeedOnlyField = (typeof SEED_ONLY_FIELD_NAMES)[number];
-
-/**
  * The fields the connection dialog draws either in the open or behind its Advanced accordion, as the engine's
  * `fieldPlacement` in src/lib/db/connection-form.ts says. Every other field is drawn in the open by the dialog's own
  * layout.
@@ -442,7 +431,7 @@ export const CONNECTION_FIELDS: Readonly<Record<BundledEngineId, readonly (Conne
 /** The fields only one engine's provider reads, and how a seed of another type that carries one is refused. */
 export interface SeedOnlyFields {
   /** The fields only this engine's provider reads, in the order a seed of another type is refused for them. */
-  readonly fields: readonly (ConnectionField | SeedOnlyField | DeclaredFieldName)[];
+  readonly fields: readonly (ConnectionField | DeclaredFieldName)[];
   /** "each": one issue per present field at its path; "set": one issue for the whole set at the first present field. */
   readonly kind: "each" | "set";
   /** The refusal's template, in which `{field}` stands for the field refused; `seedOnlyRefusal` renders it. */

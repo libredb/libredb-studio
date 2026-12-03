@@ -1,9 +1,9 @@
 /**
  * Core's stored connection record and the SDK's names for it: every member core's storage classification names
  * (`CONNECTION_FIELDS` in src/lib/storage/secret-fields.ts, one per member of `DatabaseConnection`) is a connection
- * field of the contract's vocabulary, a seed-only field name or a member of a stored connection that is no field
- * (`connectionRecordMember`). The validator refuses a field an engine declares for itself under any of those names, so
- * this holds that the three enums cover every name core reads itself, and a member added to the record type without
+ * field of the contract's vocabulary or a member of a stored connection that is no field (`connectionRecordMember`),
+ * the read roots among them. The validator refuses a field an engine declares for itself under any of those names, so
+ * this holds that the two enums cover every name core reads itself, and a member added to the record type without
  * its name in the SDK fails here. It holds the same for the members a listed connection carries beyond the record, the
  * server markers core sets in code and reads back (`literal`, `kubernetesSecret` and the rest): an engine's field under
  * one of those names would be read as the marker.
@@ -45,17 +45,15 @@ const LISTED_CONNECTION_MEMBERS: Record<
 };
 
 describe("the names of a stored connection", () => {
-  test("every member of core's stored connection record is a field name, a seed-only name or a record member of the SDK schema", () => {
-    const named = new Set([
-      ...enumOf("fieldName"),
-      ...enumOf("seedOnlyFieldName"),
-      ...enumOf("connectionRecordMember"),
-    ]);
+  test("every member of core's stored connection record is a field name or a record member of the SDK schema", () => {
+    const named = new Set([...enumOf("fieldName"), ...enumOf("connectionRecordMember")]);
 
     expect(Object.keys(CONNECTION_FIELDS).filter((member) => !named.has(member))).toEqual([]);
-    // The record members are no field: a name in two of the enums would be both.
-    const fields = new Set([...enumOf("fieldName"), ...enumOf("seedOnlyFieldName")]);
+    // The record members are no field: a name in both enums would be both.
+    const fields = new Set(enumOf("fieldName"));
     expect(enumOf("connectionRecordMember").filter((member) => fields.has(member))).toEqual([]);
+    // Read roots are a member core reads itself, as the agent credential is, and no field.
+    expect(enumOf("connectionRecordMember")).toEqual(expect.arrayContaining(["agentUser", "agentReadRoots"]));
     // The managed payload's two members outside the record type are named too.
     expect(enumOf("connectionRecordMember")).toEqual(expect.arrayContaining(["roles", "mcp"]));
   });

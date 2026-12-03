@@ -307,8 +307,9 @@ export const CONNECTION_FORM_FUNCTIONS: ConnectionFormFunctions = Object.freeze(
  * `field` as a field of Studio's connection dialog: one of its own, or one of `declared`, the names the engine declares
  * for itself.
  *
- * @throws {Error} Naming the engine and the field, for a field the dialog does not draw, such as a seed-only field,
- * which the SDK's validator already refuses among an admitted declaration's fields, dialog entries and field rules.
+ * @throws {Error} Naming the engine and the field, for a field the dialog does not draw, such as the read roots or a
+ * field the engine declares with no dialog, which the SDK's validator already refuses among an admitted declaration's
+ * fields, dialog entries and field rules.
  */
 function dialogField(id: string, field: string, declared: ReadonlySet<string>): DialogField {
   if (!Object.hasOwn(CONNECTION_FIELD_DESCRIPTORS, field) && !declared.has(field)) {

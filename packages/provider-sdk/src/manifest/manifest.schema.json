@@ -1726,12 +1726,11 @@
         "apiKeySecret",
         "localDataCenter",
         "serviceName",
-        "instanceName",
-        "agentReadRoots"
+        "instanceName"
       ]
     },
     "declaredFieldName": {
-      "description": "The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is none of fieldName, seedOnlyFieldName and connectionRecordMember, and no name of Object.prototype, which the validator refuses by name.",
+      "description": "The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is neither one of fieldName nor one of connectionRecordMember, and no name of Object.prototype, which the validator refuses by name.",
       "type": "string",
       "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
     },
@@ -1893,6 +1892,7 @@
         "seedId",
         "agentUser",
         "agentPassword",
+        "agentReadRoots",
         "mcp",
         "roles",
         "literal",
@@ -1902,11 +1902,6 @@
         "grantLevel",
         "secretFields"
       ]
-    },
-    "seedOnlyFieldName": {
-      "description": "The field names only a seed file or an embedder's own code sets, which no connection dialog draws.",
-      "type": "string",
-      "enum": ["agentReadRoots"]
     },
     "secretFieldName": {
       "description": "The secret class: a stored value is encrypted, never sent to a browser, and moves the provider cache key.",
@@ -1940,8 +1935,7 @@
         "namespaces",
         "schema",
         "role",
-        "localDataCenter",
-        "agentReadRoots"
+        "localDataCenter"
       ]
     },
     "facets": {

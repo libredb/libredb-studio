@@ -6,10 +6,13 @@
  * by hand, never derived with `tunnelRoute`, so a change to what reaches a provider fails here by name.
  */
 import { describe, expect, test } from "bun:test";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { assertTunnelRecordIsPlainData, providerConnection, providerFields } from "@/lib/db/provider-connection";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { DatabaseConnection } from "@/lib/db/types";
 import {
   ADMITTED_FILE,
@@ -23,6 +26,7 @@ import {
   type WithTunnelRoute,
 } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
+import { withEngineRecord } from "../../../helpers/package-catalog";
 
 const TUNNEL_MARKER_ONE = "not-a-real-tunnel-marker-7f3a";
 const TUNNEL_MARKER_TWO = "not-a-real-tunnel-marker-91c2";
@@ -346,6 +350,66 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
         extra: [],
       });
       for (const key of Object.keys(projected)) expect(Reflect.get(projected, key)).toBe(given[key]);
+    }
+  });
+
+  test("a provider is handed the read roots only where its engine's grant holds agent and MCP reads to them", () => {
+    // OPC UA's grant states the claim: its list is the one the base handed, element for element, the roots in the
+    // place its seed-only row held them.
+    expect(providerFields("opcua")).toEqual([
+      "host",
+      "user",
+      "password",
+      "securityMode",
+      "serverCertificateThumbprint",
+      "securityPolicyUri",
+      "clientCertificatePath",
+      "clientPrivateKeyPath",
+      "agentReadRoots",
+      "port",
+      "id",
+      "name",
+      "type",
+      "queryTimeout",
+      "readOnly",
+      "managed",
+      "seedId",
+    ]);
+    const roots = ["nsu=urn:plant;s=Line1"];
+    const plant = { ...censusConnection("opcua"), agentReadRoots: roots };
+    expect(providerConnection(plant).agentReadRoots).toEqual(roots);
+    // PostgreSQL's grant does not: neither its list nor its connection holds the member.
+    expect(providerFields("postgres")).not.toContain("agentReadRoots");
+    const store = { ...censusConnection("postgres"), agentReadRoots: roots };
+    expect(Object.hasOwn(providerConnection(store), "agentReadRoots")).toBe(false);
+    // A crafted row that states the grant for PostgreSQL hands it the member, after its dialog's fields.
+    installServerCatalog(
+      withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+        ...engine,
+        grants: Object.freeze({ ...engine.grants, readRootsRequired: true }),
+      })),
+    );
+    try {
+      expect(providerFields("postgres")).toEqual([
+        "host",
+        "port",
+        "user",
+        "password",
+        "database",
+        "agentReadRoots",
+        "connectionString",
+        "ssl",
+        "id",
+        "name",
+        "type",
+        "queryTimeout",
+        "readOnly",
+        "managed",
+        "seedId",
+      ]);
+      expect(providerConnection(store).agentReadRoots).toEqual(roots);
+    } finally {
+      forgetServerCatalog();
     }
   });
 

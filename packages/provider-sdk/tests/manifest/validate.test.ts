@@ -499,9 +499,8 @@ const DENIED_FILE_ACCESS_REFUSAL =
 
 /**
  * Every claim of the fixture's one engine at its restrictive value, the value under which every gate that reads the
- * claim refuses, withholds or keeps apart the most, with the seeds declaring read roots so the rules hold on an engine
- * that has an agent credential form, as Kafka's has, and every write path open, the paths the write reach `open` is the
- * summary of.
+ * claim refuses, withholds or keeps apart the most, on an engine that has an agent credential form, as Kafka's has, and
+ * every write path open, the paths the write reach `open` is the summary of.
  */
 function restrictiveClaims(m: Json): void {
   Object.assign(policyOf(m), {
@@ -520,12 +519,6 @@ function restrictiveClaims(m: Json): void {
     metadataReadChangesState: true,
     agentCredentialRequired: true,
   });
-  connectionOf(m).seedOnly = {
-    fields: ["agentReadRoots"],
-    scope: "each",
-    refusal: "{field} is Kafka only.",
-    projectionRefusal: null,
-  };
 }
 
 /** The agent segment of the fixture's one engine. */
@@ -4423,30 +4416,51 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(changed)).toEqual([refusal("refused-field-duplicate", "/engines/0/connection/refused/2")]);
   });
 
-  test("a seed-only field neither declared nor a seed-only name is refused as seed-only-field-undeclared", () => {
+  test("a seed-only field the engine neither takes nor declares is refused as seed-only-field-undeclared", () => {
     const changed = manifest(
-      (m) => (m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["database", "agentReadRoots", "region"] }),
+      (m) => (m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["database", "region"] }),
     );
 
     expect(refusalsFor(changed)).toEqual([
-      refusal("seed-only-field-undeclared", "/engines/0/connection/seedOnly/fields/2"),
+      refusal("seed-only-field-undeclared", "/engines/0/connection/seedOnly/fields/1"),
     ]);
+    expect(refusalSentence(refusal("seed-only-field-undeclared", "/engines/0/connection/seedOnly/fields/1"))).toBe(
+      "The seed-only field at /engines/0/connection/seedOnly/fields/1 is neither one of the engine's connection fields nor a field the engine declares with no dialog.",
+    );
   });
 
-  test("a seed-only field name among an engine's connection fields is refused as field-seed-only at its pointer", () => {
-    const changed = manifest((m) => {
-      m.engines[0].connection.fields.push("agentReadRoots");
-      m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["agentReadRoots"] };
-    });
-    const seedOnlyOnly = manifest(
+  test("read roots are a member of the connection record: a manifest that lists agentReadRoots as a field, as a seed-only field or as a declared field is refused by name", () => {
+    const asField = manifest((m) => m.engines[0].connection.fields.push("agentReadRoots"));
+    const asSeedOnly = manifest(
       (m) => (m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["agentReadRoots"] }),
     );
+    const asDeclared = manifest((m) => {
+      m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["agentReadRoots"] };
+      m.engines[0].connection.declaredFields = [
+        {
+          name: "agentReadRoots",
+          class: "public",
+          cacheKey: true,
+          resolvable: false,
+          fingerprint: false,
+          agentIdentity: false,
+          dialog: null,
+        },
+      ];
+    });
 
-    expect(refusalsFor(changed)).toEqual([refusal("field-seed-only", "/engines/0/connection/fields/5")]);
-    expect(refusalSentence(refusal("field-seed-only", "/engines/0/connection/fields/5"))).toBe(
-      "The connection field at /engines/0/connection/fields/5 is a seed-only field name, which no connection dialog draws.",
-    );
-    expect(refusalsFor(seedOnlyOnly)).toEqual([]);
+    expect(refusalsFor(asField)).toEqual([refusal("field-not-declared", "/engines/0/connection/fields/5")]);
+    expect(refusalsFor(asSeedOnly)).toEqual([
+      refusal("seed-only-field-undeclared", "/engines/0/connection/seedOnly/fields/0"),
+    ]);
+    expect(refusalsFor(asDeclared)).toEqual([
+      refusal("declared-field-reserved", "/engines/0/connection/declaredFields/0/name"),
+    ]);
+    const definitions = JSON.parse(SCHEMA_BYTES.toString("utf8")).$defs;
+    expect(Object.hasOwn(definitions, "seedOnlyFieldName")).toBe(false);
+    expect(definitions.connectionRecordMember.enum).toContain("agentReadRoots");
+    expect(definitions.fieldName.enum).not.toContain("agentReadRoots");
+    expect(definitions.publicFieldName.enum).not.toContain("agentReadRoots");
   });
 
   test("a declared field names its class, and a declared name that is a core field, a record member, a seed-only field or a prototype name is refused", () => {
@@ -4558,8 +4572,8 @@ describe("rules the schema cannot state", () => {
       refusal("pattern-mismatch", `${DECLARED}/0/name`),
       refusal("no-variant", "/engines/0/connection/fields/5"),
     ]);
-    // A name core already owns: a connection field, a seed-only field, a member of the stored record, a server marker
-    // core sets on a listed connection in code, and a name of Object.prototype, each refused at the entry's name.
+    // A name core already owns: a connection field, a member of the stored record (read roots among them), a server
+    // marker core sets on a listed connection in code, and a name of Object.prototype, each refused at the entry's name.
     for (const name of [
       "region",
       "agentReadRoots",
@@ -4596,7 +4610,7 @@ describe("rules the schema cannot state", () => {
       });
     }
     expect(refusalSentence(refusal("declared-field-reserved", `${DECLARED}/0/name`))).toBe(
-      `The declared field name at ${DECLARED}/0/name is a name core reads itself: a connection field, a seed-only field, a member or server marker of a stored or listed connection, or a name of Object.prototype.`,
+      `The declared field name at ${DECLARED}/0/name is a name core reads itself: a connection field, a member or server marker of a stored or listed connection, or a name of Object.prototype.`,
     );
     // A name declared twice is refused at the second entry.
     expect(
@@ -6412,7 +6426,9 @@ describe("rules the schema cannot state", () => {
     for (const value of ["pair", "token"]) expect(sentence).not.toContain(` ${value}`);
   });
 
-  test("read roots required of an engine whose seeds cannot declare them are refused as read-roots-field-undeclared", () => {
+  test("read roots may be required of any engine", () => {
+    // The roots are a member of every seed's connection record, and Studio's grant is what holds an engine to them, so
+    // the claim needs no seed-only row.
     const unseeded = manifest((m) => (policyOf(m).readRootsRequired = true));
     const otherField = kafkaManifest();
     policyOf(otherField).readRootsRequired = true;
@@ -6424,8 +6440,8 @@ describe("rules the schema cannot state", () => {
     };
 
     expect(connectionOf(unseeded).seedOnly).toBeNull();
-    expect(refusalsFor(unseeded)).toEqual([refusal("read-roots-field-undeclared", `${POLICY}/readRootsRequired`)]);
-    expect(refusalsFor(otherField)).toEqual([refusal("read-roots-field-undeclared", `${POLICY}/readRootsRequired`)]);
+    expect(refusalsFor(unseeded)).toEqual([]);
+    expect(refusalsFor(otherField)).toEqual([]);
   });
 
   test("a denied file access refusal on an engine that reads no file-access posture is refused as denied-file-access-unread", () => {
@@ -8883,7 +8899,6 @@ describe("one engine declaration", () => {
         refusal("agent-credential-form-missing", "/mcp/agentCredentialRequired"),
         refusal("statement-read-unexposed", "/mcp/statementRead"),
         refusal("denied-file-access-unread", "/policy/deniedFileAccessRefusal"),
-        refusal("read-roots-field-undeclared", "/policy/readRootsRequired"),
       ],
     });
 
