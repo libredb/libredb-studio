@@ -65,7 +65,6 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
     }),
   }),
   neo4j: Object.freeze({ family: "cypher", overlay: Object.freeze({}) }),
-  netconf: Object.freeze({ family: "netconfrpc", overlay: Object.freeze({}) }),
   opcua: Object.freeze({ family: "opcuaread", overlay: Object.freeze({}) }),
   opensearch: Object.freeze({
     family: "sql",

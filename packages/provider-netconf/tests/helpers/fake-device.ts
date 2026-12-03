@@ -3,7 +3,7 @@
  * and the data reads from fixed text, and records every request it was asked, so a test can pin that the agent path
  * sends only reads and see what each one was.
  *
- * Its modules are shaped like the RFC modules the docker/netconf fixture serves: a keyed interface list with a
+ * Its modules are shaped like the RFC modules the package's fixture (tests/fixtures/docker) serves: a keyed interface list with a
  * description, a leaf its module marks nacm:default-deny-all and a leaf typed iana-crypt-hash crypt-hash, plus
  * ietf-keystore and ietf-netconf-acm, which are withheld whole. Every value it holds is an obvious fake, and the two
  * withheld values are generated per run.

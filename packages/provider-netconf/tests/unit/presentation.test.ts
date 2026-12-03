@@ -1,6 +1,6 @@
 /**
- * NETCONF's presentation, as its manifest states it: the labels, the icon and the identity colour Studio draws for it
- * before it moves into this package. The legacy values are read from Studio's tree at afbd39ad6: the labels from
+ * NETCONF's presentation, as its manifest states it: the labels, the icon and the identity colour Studio drew for it
+ * before it moved into this package. The legacy values are read from Studio's tree at afbd39ad6: the labels from
  * `legacy-capabilities.json` (the legacy `NetconfProvider.getLabels()`), the `NetconfIcon` component's eight shapes in
  * element order (src/components/icons/db-icons.tsx) and its `DB_UI_CONFIG` row's colour, `text-hue-neutral`
  * (src/lib/db-ui-config.ts). The package imports nothing of Studio's core, so the icon and colour are literals.

@@ -29,7 +29,6 @@ export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<Le
   mssql: () => import("@/lib/db/providers/sql/mssql").then((loaded) => loaded.MSSQL_LEGACY_PROVIDER),
   mysql: () => import("@/lib/db/providers/sql/mysql").then((loaded) => loaded.MYSQL_LEGACY_PROVIDER),
   neo4j: () => import("@/lib/db/providers/graph/neo4j/index").then((loaded) => loaded.NEO4J_LEGACY_PROVIDER),
-  netconf: () => import("@/lib/db/providers/network/netconf/index").then((loaded) => loaded.NETCONF_LEGACY_PROVIDER),
   opcua: () => import("@/lib/db/providers/industrial/opcua/index").then((loaded) => loaded.OPCUA_LEGACY_PROVIDER),
   opensearch: () => import("@/lib/db/providers/sql/search/index").then((loaded) => loaded.OPENSEARCH_LEGACY_PROVIDER),
   oracle: () => import("@/lib/db/providers/sql/oracle/index").then((loaded) => loaded.ORACLE_LEGACY_PROVIDER),

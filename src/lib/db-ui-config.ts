@@ -7,7 +7,6 @@ import {
   OracleIcon,
   MSSQLIcon,
   LibreDBIcon,
-  NetconfIcon,
   OpcuaIcon,
   CouchbaseIcon,
   DruidIcon,
@@ -175,15 +174,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // so the palette gains `slate` here (#1677). A steel grey is also the one colour a plant's
   // address space can carry without borrowing the mark of an engine beside it.
   opcua: branded(CONNECTION_FORM.opcua, OpcuaIcon, "text-hue-slate"),
-  // A mark drawn for Studio, never a vendor's: a device with the configuration tree it serves
-  // above it, forking once, because a datastore holds modules and a module holds nodes and those
-  // two levels are what the browser draws.
-  // A NEW hue, and the step was chosen by SEPARATION rather than contrast. `neutral-600`, `-700`
-  // and `-800` all clear AA in light by a wide margin (6.85, 9.12, 13.27), so contrast alone would
-  // have allowed any of them; in OKLab distance `neutral-700` sits 0.0166 from Snowflake's
-  // `mist-700`, nearer than the closest identity pair this palette had (0.0205), while
-  // `neutral-600` stands 0.0368 from its own nearest.
-  netconf: branded(CONNECTION_FORM.netconf, NetconfIcon, "text-hue-neutral"),
   libredb: branded(CONNECTION_FORM.libredb, LibreDBIcon, "text-hue-violet"),
 };
 

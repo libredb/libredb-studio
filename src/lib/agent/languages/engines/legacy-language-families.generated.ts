@@ -16,7 +16,6 @@ export interface LegacyLanguageFamilies {
   readonly kubectl: KubectlFamily;
   readonly libredbkv: ModuleLanguageFamily<"libredbkv">;
   readonly mongo: MongoFamily;
-  readonly netconfrpc: ModuleLanguageFamily<"netconfrpc">;
   readonly opcuaread: ModuleLanguageFamily<"opcuaread">;
   readonly promql: ModuleLanguageFamily<"promql">;
   readonly rediscli: ModuleLanguageFamily<"rediscli">;

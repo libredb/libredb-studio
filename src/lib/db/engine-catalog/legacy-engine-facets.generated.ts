@@ -20,7 +20,6 @@ import { MONGODB_ENGINE_FACETS } from "@/lib/db/providers/document/mongodb/engin
 import { MSSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/mssql-engine-facets";
 import { MYSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/mysql-engine-facets";
 import { NEO4J_ENGINE_FACETS } from "@/lib/db/providers/graph/neo4j/engine-facets";
-import { NETCONF_ENGINE_FACETS } from "@/lib/db/providers/network/netconf/engine-facets";
 import { OPCUA_ENGINE_FACETS } from "@/lib/db/providers/industrial/opcua/engine-facets";
 import { OPENSEARCH_ENGINE_FACETS } from "@/lib/db/providers/sql/search/opensearch-engine-facets";
 import { ORACLE_ENGINE_FACETS } from "@/lib/db/providers/sql/oracle-engine-facets";
@@ -52,7 +51,6 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   mssql: MSSQL_ENGINE_FACETS,
   mysql: MYSQL_ENGINE_FACETS,
   neo4j: NEO4J_ENGINE_FACETS,
-  netconf: NETCONF_ENGINE_FACETS,
   opcua: OPCUA_ENGINE_FACETS,
   opensearch: OPENSEARCH_ENGINE_FACETS,
   oracle: ORACLE_ENGINE_FACETS,

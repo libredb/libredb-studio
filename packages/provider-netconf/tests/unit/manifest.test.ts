@@ -66,7 +66,7 @@ describe("the manifest", () => {
     expect(legacyDeclaration.statementLanguageData).toBeNull();
   });
 
-  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data and its reason", () => {
+  test("the grants equal the legacy register row, and the reasons but the two that named Studio's files, but the digest of the package's own language data and its reason", () => {
     const stated = engine?.grants;
     const data = engine?.statementLanguageData;
     if (stated === undefined || data == null) throw new Error("The manifest states no grants or no language data.");
@@ -76,10 +76,25 @@ describe("the manifest", () => {
     const digest = createHash("sha256").update(canonicalJsonText(data, "statement language")).digest("hex");
     expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
-    // The reasons are the legacy row's, kept until the switch rewords the two that name Studio's files; the digest's own
-    // reason names what its review covered.
+    // The reasons are the legacy row's but two: writeReach names the package's own request builder where the legacy
+    // reason named the provider's file in Studio's tree, and exposable names the package's own document where the legacy
+    // reason named a section of Studio's. The digest's own reason names what its review covered.
     const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
-    expect(reasons).toEqual(legacyRow.reasons as never);
+    const legacyReasons = legacyRow.reasons as Record<string, string>;
+    const packageDoc = "packages/provider-netconf/docs/netconf.md";
+    expect(reasons).toEqual({
+      ...legacyReasons,
+      writeReach: legacyReasons.writeReach.replace(
+        "src/lib/db/providers/network/netconf/requests.ts",
+        "src/requests.ts",
+      ),
+      exposable: legacyReasons.exposable.replace("docs/providers/netconf.md 6.3", `${packageDoc}, "Agent mode"`),
+    });
+    for (const name of ["writeReach", "exposable"]) {
+      expect(reasons[name]).not.toBe(legacyReasons[name]);
+      expect(reasons[name]).not.toContain("src/lib");
+    }
+    expect(reasons.exposable).toContain(packageDoc);
     expect(reviewed).toContain("src/requests.ts");
     expect(reviewed).toContain("src/agent-client.ts");
     // The agent names the language the grant names and the data states.

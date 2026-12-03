@@ -1282,20 +1282,38 @@ jobs:
 
       - name: NETCONF live check
         run: |
+          # NETCONF is served from its provider package, so its live check drives a Studio server over HTTP against the
+          # Netopeer2 fixture, importing nothing of Studio (packages/provider-netconf/tests/live/netconf-live.ts).
+          # The server starts from the build the "Run functional smoke" step left in .next, through the launcher
+          # `bun start` runs, which packs the bundled providers; it runs on Node, the runtime the server ships on, so no
+          # second runtime leg is needed. The package's replay of a real device's bytes runs with its suite in the
+          # required unit job, so this step holds only what needs the device.
+          if [ ! -f .next/BUILD_ID ]; then
+            echo "NOT MEASURED: .next/BUILD_ID is missing, so the functional smoke step left no Studio build to serve the package."
+            exit 1
+          fi
+          fixture="packages/provider-netconf/tests/fixtures/docker"
           # The port the probes use AND the sentences name, from one place. MEASURED elsewhere in
           # this repository, on the Modbus fixture's step: that step was
           # measured saying "on 1502" while its probe read another variable, so a run against a
           # different port was refused with a sentence naming a port it had never asked.
           export NETCONF_PROBE_PORT="${NETCONF_PROBE_PORT:-1830}"
           export NETCONF_PROBE="${NETCONF_PROBE:-127.0.0.1:$NETCONF_PROBE_PORT}"
-          trap 'docker rm -f libredb-ci-netconf > /dev/null 2>&1' EXIT
+          # The trap, not a last line: a `docker rm` written at the end does not run when a check above
+          # it fails, which is exactly the run that leaves a container behind.
+          server=""
+          key=""
+          trap '[ -z "$server" ] || kill "$server" 2> /dev/null; [ -z "$key" ] || rm -f "$key"; docker rm -f libredb-ci-netconf > /dev/null 2>&1' EXIT
+          # The fixture's three credentials are made for this run and never leave it: setup.sh refuses to
+          # start without them, and no committed file carries one (the package's docker-kit test holds it).
+          export LIBREDB_NETCONF_RO_PASSWORD="$(openssl rand -hex 16)"
+          export LIBREDB_NETCONF_ROOT_PASSWORD="$(openssl rand -hex 16)"
+          export LIBREDB_NETCONF_KEY_PASSPHRASE="$(openssl rand -hex 16)"
           # Built from the repository, so the tag below names this build and never a registry's.
-          docker build -t libredb-fixture/netconf:2.8.7 docker/netconf
-          docker run -d --name libredb-ci-netconf \
+          docker build -t libredb-fixture/netconf:2.8.7 "$fixture"
+          docker run -d --name libredb-ci-netconf --memory 512m \
             -e LIBREDB_NETCONF_INTERFACES=5000 \
-            -e LIBREDB_NETCONF_RO_PASSWORD=fixture-password \
-            -e LIBREDB_NETCONF_ROOT_PASSWORD=fixture-root \
-            -e LIBREDB_NETCONF_KEY_PASSPHRASE=fixture-passphrase \
+            -e LIBREDB_NETCONF_RO_PASSWORD -e LIBREDB_NETCONF_ROOT_PASSWORD -e LIBREDB_NETCONF_KEY_PASSPHRASE \
             -p "127.0.0.1:$NETCONF_PROBE_PORT:830" libredb-fixture/netconf:2.8.7
           # The first question is asked inside the container, where 127.0.0.1 is the server itself
           # and the answer cannot be Docker's. The second is asked from the HOST, over the published
@@ -1337,52 +1355,53 @@ jobs:
             docker logs --tail 80 libredb-ci-netconf
             exit 1
           fi
-          # The deliverable has to be here to be measured. Without this the step would report
-          # success on a missing file: `bun` would fail with a module error, which reads as a broken
-          # step rather than as a deliverable that never landed.
-          test -f tests/live/netconf-live-check.ts || {
-            echo "NOT MEASURED: tests/live/netconf-live-check.ts is absent, so the fixture above was"
-            echo "built and started and nothing was asked of it."
-            exit 1
-          }
-          # The check exits 2 before dialling anything without these two, so they are set from the
-          # fixture rather than defaulted inside the check: a password with a default in a committed
-          # file is a published credential whatever it unlocks. `fixture-password` is this image's
-          # own read-only account, named in docker/netconf/README.md, and it unlocks nothing else.
           # The fingerprint is read out of band because the image generates its host key at BUILD
           # time, so it is this build's key and not a value any file could carry.
-          # The image this run is against, declared rather than assumed. The check carries its own
-          # pin and exits 2 without dialling anything if the two disagree, so a tag changed in one
-          # place and not the other is reported instead of being measured as though it were the
-          # same device. Without it the summary line reads "image not declared".
-          export NETCONF_LIVE_IMAGE=libredb-fixture/netconf:2.8.7
-          export NETCONF_LIVE_PASSWORD=fixture-password
-          NETCONF_LIVE_FINGERPRINT="$(docker exec libredb-ci-netconf sh -c \
+          fingerprint="$(docker exec libredb-ci-netconf sh -c \
             'ssh-keyscan -T 5 -p 830 127.0.0.1 2> /dev/null | ssh-keygen -lf - | awk "{print \$2}"' | head -1)"
-          export NETCONF_LIVE_FINGERPRINT
-          if [ -z "$NETCONF_LIVE_FINGERPRINT" ]; then
+          if [ -z "$fingerprint" ]; then
             echo "NOT MEASURED: the fixture answered a banner but its host key fingerprint could not"
             echo "be read, so the check would have had nothing to pin the device to."
             exit 1
           fi
-          # The public-key account, extracted the way docker/netconf/README.md extracts it. Without
-          # it the check still runs and reports `NOT MEASURED the public-key account`, which is an
-          # honest line and a thinner run: the password path would be the only one dialled.
+          # The passphrase account's encrypted key, extracted the way the fixture's README extracts a key.
           key="$(mktemp)"
-          docker exec libredb-ci-netconf cat /fixture/ro-key > "$key"
+          docker exec libredb-ci-netconf cat /fixture/ro-passphrase > "$key"
           chmod 600 "$key"
-          bun tests/live/netconf-live-check.ts --target "$NETCONF_PROBE" --key "$key"
-          # `--outdir`, as on the OPC UA step and for the same measured reason: where the runner has
-          # compiled ssh2's optional `sshcrypto.node`, bun emits it as an asset beside the bundle, and
-          # `--outfile` then exits 1 with `cannot write multiple output files without an output
-          # directory` after the Bun run above passed (run 39807979304). Without the addon, as on a
-          # machine that never built it, the same command emits the one file.
-          out="$(mktemp -d)"
-          bun build tests/live/netconf-live-check.ts --target=node --external cpu-features --outdir "$out"
-          node "$out/netconf-live-check.js" --target "$NETCONF_PROBE" --key "$key"
-          # Then the house's own layer, on the bytes a real device sent and with no container in
-          # reach: the one check here that still measures something where Docker is unavailable.
-          bun tests/run-tests.ts tests/integration/db/netconf-provider.test.ts
+
+          # The server's credentials are made for this run and never leave it.
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          export ADMIN_EMAIL=admin@libredb.org
+          admin_secret="$(openssl rand -hex 16)"
+          export ADMIN_PASSWORD="$admin_secret"
+          export USER_EMAIL=user@libredb.org
+          export USER_PASSWORD="$(openssl rand -hex 16)"
+          PORT=3035 node scripts/next-with-seed-assets.mjs start > "$RUNNER_TEMP/netconf-studio.log" 2>&1 &
+          server=$!
+          up=""
+          end=$((SECONDS + 120))
+          while [ "$SECONDS" -lt "$end" ]; do
+            if curl -fsS -o /dev/null http://127.0.0.1:3035/api/health; then
+              up=yes
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$up" ]; then
+            echo "NOT MEASURED: Studio did not answer /api/health on 127.0.0.1:3035 within 120 s, so the live check never ran."
+            tail -n 50 "$RUNNER_TEMP/netconf-studio.log"
+            exit 1
+          fi
+          LIBREDB_LIVE_BASE_URL=http://127.0.0.1:3035 \
+          LIBREDB_LIVE_ADMIN_EMAIL="$ADMIN_EMAIL" \
+          LIBREDB_LIVE_ADMIN_PASSWORD="$admin_secret" \
+          LIBREDB_LIVE_NETCONF_HOST=127.0.0.1 \
+          LIBREDB_LIVE_NETCONF_PORT="$NETCONF_PROBE_PORT" \
+          LIBREDB_LIVE_NETCONF_PASSWORD="$LIBREDB_NETCONF_RO_PASSWORD" \
+          LIBREDB_LIVE_NETCONF_FINGERPRINT="$fingerprint" \
+          LIBREDB_LIVE_NETCONF_KEY_FILE="$key" \
+          LIBREDB_LIVE_NETCONF_KEY_PASSPHRASE="$LIBREDB_NETCONF_KEY_PASSPHRASE" \
+            bun packages/provider-netconf/tests/live/netconf-live.ts
 
       - name: Upload Playwright report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

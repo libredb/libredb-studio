@@ -22,7 +22,8 @@ import { untimed } from "../helpers/time";
  * WHAT RUNS. Everything but the socket: the dial, the host key check against the key the device
  * actually presented, the session's hello and chunked framing, the reader's YANG scan and path
  * handling, and the record's own rules. The replies are `tests/fixtures/session.json`, a byte copy of
- * the capture Studio's evidence script recorded from Netopeer2 2.8.7, chunk for chunk as the
+ * the capture Studio's evidence script recorded from Netopeer2 2.8.7 (now the package's own writer,
+ * `tests/live/netconf-evidence.ts`), chunk for chunk as the
  * transport received them - 13 of the 14 exchanges arrive in more than one chunk, up to nine, so
  * the framing is reached rather than stepped over.
  *

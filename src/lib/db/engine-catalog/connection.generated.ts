@@ -35,15 +35,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   mssql: Object.freeze(["host", "port", "user", "password", "database", "instanceName"] as const),
   mysql: Object.freeze(["host", "port", "user", "password", "database"] as const),
   neo4j: Object.freeze(["host", "port", "user", "password", "database"] as const),
-  netconf: Object.freeze([
-    "host",
-    "port",
-    "user",
-    "password",
-    "privateKey",
-    "privateKeyPassphrase",
-    "hostKeyFingerprint",
-  ] as const),
   opcua: Object.freeze(["host", "user", "password", "securityMode", "serverCertificateThumbprint"] as const),
   opensearch: Object.freeze(["host", "port", "user", "password"] as const),
   oracle: Object.freeze(["host", "port", "user", "password", "database", "serviceName"] as const),
@@ -87,21 +78,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   mssql: Object.freeze([] as const),
   mysql: Object.freeze([] as const),
   neo4j: Object.freeze([] as const),
-  netconf: Object.freeze([
-    Object.freeze({
-      name: "hostKeyFingerprint",
-      class: "identity",
-      cacheKey: true,
-      resolvable: false,
-      fingerprint: false,
-      agentIdentity: false,
-      dialog: Object.freeze({
-        control: Object.freeze({ kind: "text", typing: "verbatim", monospace: true, numeric: false }),
-        save: "trimmed",
-        icon: "shield",
-      }),
-    }),
-  ] as const),
   opcua: Object.freeze([
     Object.freeze({
       name: "securityMode",
@@ -195,13 +171,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   mssql: null,
   mysql: null,
   neo4j: null,
-  netconf: Object.freeze({
-    fields: Object.freeze(["hostKeyFingerprint"] as const),
-    kind: "each",
-    refusal:
-      "{field} is NETCONF only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove {field} from this connection.",
-    projectionRefusal: null,
-  }),
   opcua: Object.freeze({
     fields: Object.freeze([
       "securityMode",
@@ -248,7 +217,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   mssql: Object.freeze({}),
   mysql: Object.freeze({}),
   neo4j: Object.freeze({}),
-  netconf: Object.freeze({}),
   opcua: Object.freeze({}),
   opensearch: Object.freeze({
     apiKeyId:

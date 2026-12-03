@@ -246,15 +246,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "A node label groups nodes whose properties are not declared columns, so there is no column definition to change.",
     ] as const),
   }),
-  netconf: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- NETCONF: Cannot generate table DDL. A NETCONF node's shape is declared in the device's YANG module, which the device serves and a client reads, and this provider builds four read operations and a close, and nothing else, so there is no column definition here for anything to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "A NETCONF node's shape is declared in the device's YANG module, which the device serves and a client reads, and this provider builds four read operations and a close, and nothing else, so there is no column definition here for anything to change.",
-    ] as const),
-  }),
   opcua: Object.freeze({
     tableDdl: "refused",
     refusal:
