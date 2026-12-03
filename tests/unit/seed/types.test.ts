@@ -2481,8 +2481,8 @@ describe("SeedConnectionSchema: the grants it reads", () => {
 /**
  * A seed entry whose type is an engine an admitted provider package serves is parsed by that engine's record: its
  * declared connection fields and seed-only names, its field rules (M-33) and seed check (M-43) as the dialog's are,
- * its credential warnings (M-30) and its grants, so a package's engine is configured in a seed file as a bundled one
- * is. Each case installs a catalog composed in memory (tests/helpers/package-catalog.ts) and forgets it after.
+ * save a required user or password its complete agent credential meets, its credential warnings (M-30) and its grants,
+ * so a package's engine is configured in a seed file as a bundled one is. Each case installs a catalog composed in memory (tests/helpers/package-catalog.ts) and forgets it after.
  */
 describe("SeedConfigSchema: a seed of a provider package's engine", () => {
   afterEach(() => {
@@ -2636,6 +2636,89 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
       ]);
       expect(JSON.stringify(refused)).not.toContain(password);
     }
+  });
+
+  it("a package seed whose own login is blank loads where its agent credential is complete, and is refused by the field's sentence where it is not", () => {
+    /** An engine edit requiring the user and the password, and declaring the agent credential `form` takes. */
+    const requiringLogin =
+      (form: ReturnType<typeof plantedAgentCredential> | null) =>
+      (engine: EditableEngine): void => {
+        engine.connection.fieldRules = ["user", "password"].map((field) => ({
+          field,
+          required: `Enter the ${field}. Nothing was sent.`,
+          format: null,
+          charRange: null,
+          check: null,
+        }));
+        form?.edit(engine);
+      };
+    const pair = plantedAgentCredential("pair");
+    install("acmeseedlogin", requiringLogin(pair), pair.row);
+    const agentUser = `agent-${randomUUID().slice(0, 8)}`;
+    const agentPassword = randomUUID();
+    const entry = { id: "acme", name: "Acme", type: "acmeseedlogin", host: "acme.internal", roles: ["admin"] };
+    const userRefused = ["connections.0.user", 'Seed connection "acme": user is refused: Enter the user.'];
+    const passwordRefused = [
+      "connections.0.password",
+      'Seed connection "acme": password is refused: Enter the password.',
+    ];
+
+    // No own login, a complete agent pair: the read-only sessions open as the agent, so the entry loads as written.
+    const agentOnly = { ...entry, agentUser, agentPassword };
+    const loaded = parsed([agentOnly]);
+    expect(loaded.error?.issues).toBeUndefined();
+    expect(loaded.data?.connections).toEqual([agentOnly]);
+    // An own user, no own password or an empty one, beside the pair: the shape the open path pins, loaded too.
+    expect(issues([{ ...agentOnly, user: "owner" }])).toEqual([]);
+    expect(issues([{ ...agentOnly, user: "owner", password: "" }])).toEqual([]);
+    // An own password beside no own user: the open check would open the editor's session with the blank user, so the
+    // pair stands in for nothing and the user is refused by its sentence, as before.
+    expect(issues([{ ...agentOnly, password: randomUUID() }])).toEqual([userRefused]);
+    // A reference in the agent's password stands in as the value it names, in literal mode as the text written.
+    const referenced = { ...agentOnly, agentPassword: "${ACME_AGENT_SECRET}" };
+    expect(issues([referenced])).toEqual([]);
+    expect(
+      (LiteralSeedConfigSchema.safeParse({ version: "1", connections: [referenced] }).error?.issues ?? []).map(
+        (issue) => [issue.path.join("."), issue.message],
+      ),
+    ).toEqual([]);
+
+    // No agent credential: refused at the first required field, by its sentence, as before.
+    expect(issues([entry])).toEqual([userRefused]);
+    expect(issues([{ ...entry, user: "owner" }])).toEqual([passwordRefused]);
+    // Half a pair stands in for nothing, and the agent credential's own refusal names the missing half beside it.
+    expect(issues([{ ...entry, agentUser }])).toEqual([
+      userRefused,
+      [
+        "connections.0.agentUser",
+        'Seed connection "acme" sets agentUser without agentPassword: an agent credential on acmeseedlogin is a user and a password together. Set both, or remove agentUser.',
+      ],
+    ]);
+
+    // An engine whose grant takes no agent credential: nothing stands in, beside the refusal of the credential itself.
+    forgetServerCatalog();
+    install("acmeseednoagent", requiringLogin(null));
+    expect(issues([{ ...agentOnly, type: "acmeseednoagent" }])).toEqual([
+      userRefused,
+      ...["agentUser", "agentPassword"].map((field) => [
+        `connections.0.${field}`,
+        `Seed connection "acme": ${field} is refused: a acmeseednoagent seed takes no agent credential, so the agent and MCP could not run under one. Remove ${field} from this connection.`,
+      ]),
+    ]);
+
+    // A secret alone: the agent's secret meets the password and never the user, so the user's own refusal answers; an
+    // own user beside the secret leaves the password met and is refused by the agent credential's own sentence.
+    forgetServerCatalog();
+    const token = plantedAgentCredential("token");
+    install("acmeseedtoken", requiringLogin(token), token.row);
+    const tokened = { ...entry, type: "acmeseedtoken", agentPassword };
+    expect(issues([tokened])).toEqual([userRefused]);
+    expect(issues([{ ...tokened, user: "owner" }])).toEqual([
+      [
+        "connections.0.agentPassword",
+        "Seed connection \"acme\" sets an agent credential beside user: the acmeseedtoken provider keeps the connection's user beside the agent's secret and signs in with both, which has no read-only form, so every agent profile would be refused. Remove user from this connection, or remove the agent credential.",
+      ],
+    ]);
   });
 
   /**

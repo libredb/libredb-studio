@@ -629,6 +629,38 @@ describe("testConnection", () => {
     expect(steps).toEqual([]);
     expect(created).toEqual([]);
   });
+
+  // A pin, green before and after the seed load's stand-in: Test Connection opens the connection's own login, so its
+  // path hands the evaluator no stand-in, and an agent credential beside a blank user meets nothing here.
+  test("an agent credential on the connection does not meet a required field on Test Connection's path, refused not-sent before any open", async () => {
+    built = recording();
+    const engine = servedEngineRecord(connection.type);
+    // The record's own grant takes an agent pair, which the seed load would read as a stand-in: vacuity.
+    expect(engine.grants.agentCredential).not.toBeNull();
+    const required = `Enter the user (${crypto.randomUUID()}).`;
+    const requiresUser = {
+      ...engine,
+      fieldRules: { connectionFields: ["user"], fieldRules: { user: { required } } },
+    } as typeof engine;
+    const agentOnly = {
+      ...connection,
+      agentUser: `agent-${crypto.randomUUID()}`,
+      agentPassword: crypto.randomUUID(),
+    } as DatabaseConnection;
+    let thrown: unknown;
+    try {
+      await core.testConnection(agentOnly, requiresUser, execution, route, { logged: false });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(DatabaseConfigError);
+    expect([(thrown as DatabaseConfigError).message, (thrown as DatabaseConfigError).outcome]).toEqual([
+      required,
+      "not-sent",
+    ]);
+    expect(steps).toEqual([]);
+    expect(created).toEqual([]);
+  });
 });
 
 describe("the core's import closure stays free of Next", () => {

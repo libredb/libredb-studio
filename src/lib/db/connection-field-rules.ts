@@ -5,7 +5,10 @@
  * anything else (`connectionFieldRefusal`, read by `testConnection` in src/lib/api/test-connection.ts), and the open
  * check reads it before any session of any engine opens to connect, for the required secrets (`requiredSecretOf`, read
  * by `assertOpenable` in ./open-check). The seed load reads it over a seed entry of a provider package's engine
- * (`connectionFieldRuleRefusal`, read in src/lib/seed/types.ts), so a seed file is refused what the dialog refuses.
+ * (`connectionFieldRuleRefusal`, read in src/lib/seed/types.ts), so a seed file is refused what the dialog refuses,
+ * except a required field the entry's agent credential meets where its own login leaves a required secret blank
+ * (`agentCredentialStandIn`): the load alone is handed that stand-in, since the dialog, the test-connection path and
+ * the open check of the editor's session read the connection's own login.
  * The rules themselves are data, the projection of each engine's declaration; this module only reads them, so every
  * reader answers the same refusal with the same sentence (docs/providers/CONTRACT.md, clause M-33).
  *
@@ -14,7 +17,8 @@
  * run-time graph.
  */
 import type { ConnectionFieldRule, DialogField, FieldRuleSpec } from "@/lib/db/connection-form";
-import type { ConnectionField } from "@/lib/db/connection-fields";
+import type { ConnectionField, SeedAgentCredential } from "@/lib/db/connection-fields";
+import type { AgentCredentialForm } from "@/lib/db/types";
 // The storage classification, aliased because ./connection-form's own `CONNECTION_FIELDS` is the field lists: whether
 // a core field is a credential is answered there once, for storage, the VS Code prompts and a required secret's blank
 // rule; whether a field an engine declares for itself is one is the class Studio grants it, which its form carries
@@ -108,16 +112,20 @@ export function connectionFieldRefusal(config: FieldRuleSpec, values: DialogFiel
  * `required` and its named check only, never by its format or its length range: the seed load hands it a credential
  * reference in a field the resolver resolves, in a file not read in literal mode, which names a value the file does not
  * hold (`refuseByFieldRules` in src/lib/seed/types.ts). Every field is judged whole when `judged` is left out.
+ * `standIn` answers, for a field, the value that stands in for it where the field's own value is blank, which meets
+ * its `required` rule when it is not blank by the same test: the seed load hands it the entry's agent credential
+ * (`agentCredentialStandIn`), and every other caller leaves it out, so nothing stands in.
  */
 export function connectionFieldRuleRefusal(
   config: FieldRuleSpec,
   values: DialogFieldValues,
   judged: (field: DialogField) => boolean = () => true,
+  standIn: (field: DialogField) => unknown = () => undefined,
 ): { readonly field: DialogField; readonly sentence: string } | undefined {
   for (const field of config.connectionFields) {
     const rule = config.fieldRules?.[field];
     if (rule === undefined || !connectionFieldShown(config, field, values)) continue;
-    const sentence = ruleRefusal(config, rule, field, valueOf(values, field), judged(field));
+    const sentence = ruleRefusal(config, rule, field, valueOf(values, field), judged(field), standIn(field));
     if (sentence !== undefined) return { field, sentence };
   }
   return undefined;
@@ -125,8 +133,10 @@ export function connectionFieldRuleRefusal(
 
 /**
  * The refusal of `rule` for `field` holding `value`, or `undefined` when every check of the rule passes: `required`
- * on a blank value (`blankForRequired`) first; then, on a value that holds one, its format and its length range where
- * the value is `judged`, and its named check, in that order.
+ * on a blank value (`blankForRequired`) first, met instead by `standIn` where that is not blank by the same test, and
+ * then no other check reads the blank value; then, on a value that holds one, its format and its length range where
+ * the value is `judged`, and its named check, in that order. A stand-in is never read beside a value that is not
+ * blank.
  */
 function ruleRefusal(
   config: Pick<FieldRuleSpec, "fieldClasses">,
@@ -134,8 +144,11 @@ function ruleRefusal(
   field: DialogField,
   value: unknown,
   judged: boolean,
+  standIn: unknown,
 ): string | undefined {
-  if (rule.required !== undefined && blankForRequired(config, field, value)) return rule.required;
+  if (rule.required !== undefined && blankForRequired(config, field, value)) {
+    return blankForRequired(config, field, standIn) ? rule.required : undefined;
+  }
   if (holdsNoValue(value)) return undefined;
   const text = String(value);
   if (!judged) return rule.check?.(text);
@@ -144,6 +157,60 @@ function ruleRefusal(
     return rule.charRange.sentence;
   }
   return rule.check?.(text);
+}
+
+/** What `agentCredentialStandIn` reads of an engine record: its `grants` and its `fieldRules`. */
+interface AgentCredentialEngine {
+  readonly grants: {
+    readonly agentCredential: SeedAgentCredential | null;
+    readonly agentCredentialForm: AgentCredentialForm | null;
+  };
+  readonly fieldRules: FieldRuleSpec;
+}
+
+/** Whether an agent field holds a value the overlay hands on: text that is not empty. */
+function agentFieldSet(value: unknown): value is string {
+  return typeof value === "string" && value !== "";
+}
+
+/**
+ * The value that stands in for each field of `values`, a seed entry, when the field's own value is blank: the agent
+ * credential, where the record's `grants` take one, the entry holds it complete in the form they take, and the entry's
+ * own login leaves a secret its `fieldRules` require blank (`requiredSecretOf`), else nothing. That last condition is
+ * what keeps the editor's session safe: the open check refuses it that blank secret, so only the read-only sessions,
+ * which open as the agent, ever open. Where every required secret is set, the editor's session opens with the entry's
+ * own login, so a blank required user beside it is refused as it is without an agent credential.
+ * It mirrors the overlay of a provider package's read-only sessions (`agentSessionConnection` in ./factory), which hands
+ * `agentUser` as `user` and `agentPassword` as `password`, the same for every engine; whether an engine takes one, and
+ * in which form, is its record's grant:
+ * - no agent credential granted (`agentCredential` null), or a granted form of `"none"`: nothing stands in;
+ * - a pair (`"pair"`, `"dedicated-pair"`): both `agentUser` and `agentPassword` set, each text that is not empty, then
+ *   `agentUser` stands in for `user` and `agentPassword` for `password`;
+ * - a secret alone (`"secret"`): `agentPassword` set and no `agentUser`, then `agentPassword` stands in for `password`
+ *   and nothing for `user`;
+ * - any other field: nothing.
+ * An incomplete or mis-formed credential stands in for nothing; the seed load refuses it by its own sentence. Only the
+ * seed load is handed it (`refuseByFieldRules` in src/lib/seed/types.ts): the load opens nothing, and each session it
+ * admits opens through the open check on the connection it opens with, the read-only sessions as the agent. The
+ * dialog, the test-connection path and the open check of the editor's session read the connection's own login, which
+ * an agent credential does not sign in.
+ */
+export function agentCredentialStandIn(
+  engine: AgentCredentialEngine,
+  values: DialogFieldValues,
+): (field: DialogField) => unknown {
+  const nothing = () => undefined;
+  const credential = engine.grants.agentCredential;
+  if (credential === null || engine.grants.agentCredentialForm === "none") return nothing;
+  if (requiredSecretOf(engine.fieldRules, values) === undefined) return nothing;
+  const agentUser = valueOf(values, "agentUser");
+  const agentPassword = valueOf(values, "agentPassword");
+  if (credential.form === "secret") {
+    if (agentUser !== undefined || !agentFieldSet(agentPassword)) return nothing;
+    return (field) => (field === "password" ? agentPassword : undefined);
+  }
+  if (!agentFieldSet(agentUser) || !agentFieldSet(agentPassword)) return nothing;
+  return (field) => (field === "user" ? agentUser : field === "password" ? agentPassword : undefined);
 }
 
 /**

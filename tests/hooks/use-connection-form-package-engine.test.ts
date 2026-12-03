@@ -14,7 +14,7 @@ import { useConnectionForm } from "@/hooks/use-connection-form";
 import { engineConnectionForm } from "@/lib/db-ui-config";
 import type { DatabaseConnection } from "@/lib/types";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { type EditableEngine, withDialogFacts } from "../helpers/package-catalog";
+import { type EditableEngine, plantedAgentCredential, withDialogFacts } from "../helpers/package-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 
 const PACKAGE_ENGINE = "acmeform";
@@ -48,6 +48,29 @@ function withSignInChoices(engine: EditableEngine): void {
     ],
   };
 }
+/**
+ * The planted engine requiring Username and Password, its manifest declaring an agent credential pair and its register
+ * row granting that pair, so the record grants the agent credential the seed load reads as a stand-in.
+ */
+const AGENT_PAIR = plantedAgentCredential("pair");
+function withRequiredLogin(engine: EditableEngine): void {
+  withDialogFacts(engine);
+  AGENT_PAIR.edit(engine);
+  engine.connection.fieldRules = ["user", "password"].map((field) => ({
+    field,
+    required: `Enter the ${field}. Nothing was sent.`,
+    format: null,
+    charRange: null,
+    check: null,
+  }));
+}
+const REQUIRED_LOGIN_CATALOG = plantedClientCatalog(
+  [PACKAGE_ENGINE],
+  [],
+  { [PACKAGE_ENGINE]: withRequiredLogin },
+  {},
+  { [PACKAGE_ENGINE]: AGENT_PAIR.row },
+).client;
 const SIGN_IN_CATALOG = plantedClientCatalog([PACKAGE_ENGINE], [], { [PACKAGE_ENGINE]: withSignInChoices }).client;
 
 /** `withSignInChoices` with the Sign-in select drawn only while the SASL mechanism is the key file. */
@@ -60,8 +83,8 @@ function withConditionedSignIn(engine: EditableEngine): void {
   };
 }
 
-/** The hook over the planted catalog, its probe and its save recorded. */
-function renderForm(catalog = CATALOG) {
+/** The hook over the planted catalog, editing `editConnection` where one is given, its probe and its save recorded. */
+function renderForm(catalog = CATALOG, editConnection: DatabaseConnection | null = null) {
   const sent: DatabaseConnection[] = [];
   const saved: DatabaseConnection[] = [];
   const onTestConnection = mock(async (connection: DatabaseConnection) => {
@@ -76,7 +99,7 @@ function renderForm(catalog = CATALOG) {
         onConnect: (connection: DatabaseConnection) => {
           saved.push(connection);
         },
-        editConnection: null,
+        editConnection,
         onTestConnection,
       }),
     { catalog },
@@ -162,6 +185,36 @@ describe("a provider package's engine in the connection form hook", () => {
     expect(result.current.fieldValues.authMethod).toBe("token");
     act(() => result.current.setFieldValue("saslMechanism", "secret"));
     expect(result.current.fieldValues.authMethod).toBe("password");
+  });
+
+  // A pin, green before and after the seed load's stand-in: the dialog's evaluator is handed no stand-in, since Save
+  // needs Test Connection and both dial as the connection's own login, never as the agent.
+  test("an agent credential the edit target carries does not meet a required field: Save and Test Connection test the connection's own login", async () => {
+    const editTarget = {
+      id: `conn-${randomUUID()}`,
+      name: "Acme",
+      type: PACKAGE_ENGINE,
+      host: "acme.example",
+      port: 7443,
+      user: "",
+      password: "",
+      agentUser: `agent-${randomUUID()}`,
+      agentPassword: randomUUID(),
+      createdAt: new Date(0),
+    } as unknown as DatabaseConnection;
+    const { result, saved, onTestConnection } = renderForm(REQUIRED_LOGIN_CATALOG, editTarget);
+    expect(result.current.type).toBe(PACKAGE_ENGINE);
+    const refused = { tone: "error", message: "Enter the user. Nothing was sent." } as const;
+    await act(async () => {
+      await result.current.handleTestConnection();
+    });
+    expect(result.current.testResult).toEqual(refused);
+    await act(async () => {
+      await result.current.handleConnect();
+    });
+    expect(result.current.testResult).toEqual(refused);
+    expect(onTestConnection).not.toHaveBeenCalled();
+    expect(saved).toEqual([]);
   });
 
   test("a package engine's paste that names a reader is never read and its formats never named", () => {
