@@ -133,7 +133,7 @@ describe("the explanation claim names only engines that return a plan", () => {
     // A regex that matched nothing would make every assertion below vacuous.
     expect(explainCapable.length).toBeGreaterThan(0);
     expect(explainCapable.length).toBeLessThan(explainIncapable.length + explainCapable.length);
-    for (const type of ["oracle", "mssql", "mongodb", "redis", "cassandra", "elasticsearch", "opensearch"]) {
+    for (const type of ["oracle", "mssql", "mongodb", "cassandra", "elasticsearch", "opensearch"]) {
       expect(explainCapable).not.toContain(type as DatabaseType);
     }
   });
@@ -269,7 +269,7 @@ describe("no listing claims data management on an engine that cannot edit", () =
     for (const type of ["postgres", "mysql"]) {
       expect<readonly string[]>(editable).toContain(type);
     }
-    for (const type of ["mongodb", "redis", "elasticsearch", "opensearch"]) {
+    for (const type of ["mongodb", "elasticsearch", "opensearch"]) {
       expect<readonly string[]>(notEditable).toContain(type);
     }
   });

@@ -170,9 +170,8 @@ describe("registerLibreDBLanguage", () => {
 
     // ── U10: this tokenizer deliberately has NO cross-line string state ───────
     //
-    // The Redis tokenizer grew one, because that provider's `readRedisCommandText()` carries
-    // quote state across the line break and stores a two-line value
-    // (docs/providers/redis.md §3.4a). This provider does not: `firstCommandLine()`
+    // A command language whose reader treats a newline inside an open quoted argument as data
+    // needs a tokenizer that carries the quote state across lines. This provider does not: `firstCommandLine()`
     // takes the first non-comment LINE and `tokenize()` rejects an unmatched quote
     // (*"Unmatched quote in command"*, docs/providers/libredb.md §5.1), so no
     // quoted value can span a line break here. Carrying a string state across lines
@@ -237,7 +236,7 @@ describe("registerLibreDBLanguage", () => {
     test("a bare `*` or a leading `:` matches no rule at all", () => {
       const rules = rootRules();
 
-      // Unlike the Redis tokenizer, this one has no punctuation-led rule, so
+      // Unlike a tokenizer with a punctuation-led rule, this one has none, so
       // `prefix *` paints `*` with Monaco's default token. Cosmetic only.
       for (const text of ["*", ":*", "-"]) {
         expect(rules.filter(([regex]) => new RegExp(`^(?:${regex.source})`, regex.flags).test(text))).toHaveLength(0);

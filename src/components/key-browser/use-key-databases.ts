@@ -9,7 +9,7 @@
  * database the session happened to be in, and a reader would have no way to reach the other fifteen.
  *
  * THE COUNT IS READ AND NEVER ASSUMED. `CONFIG GET databases` answers 16 on a stock server and 1 on
- * the same image started in cluster mode (measured 2026-09-11, see `docs/providers/redis.md`), and
+ * the same image started in cluster mode (measured 2026-09-11), and
  * an engine is not obliged to number its containers at all. So this reads the engine's own container
  * list — the same `POST /api/db/objects/containers` the object tree's top level comes from, because
  * a database on this engine IS that tree's container level — rather than inventing a range.

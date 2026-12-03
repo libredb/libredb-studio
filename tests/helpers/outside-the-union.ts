@@ -31,7 +31,7 @@ const MALFORMED_TYPE_VALUES: readonly (readonly [string, unknown])[] = [
   ["the number 5", 5],
   ['a String object of "mysql"', new String("mysql")],
   ['the array ["mongodb"]', ["mongodb"]],
-  ['an object whose toString answers "redis"', { toString: () => "redis" }],
+  ['an object whose toString answers "postgres"', { toString: () => "postgres" }],
 ];
 
 /** The three sets, unknown first. */

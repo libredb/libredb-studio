@@ -868,13 +868,13 @@ describe("server folders in the tree", () => {
   test("a tree built with no folders is today's tree, and no node carries the flag", () => {
     const keys = ["/apisix/routes/1", "/app/", "/app/cfg", "k3s/x", "plain"];
     const today = buildKeyTree(keys, ETCD);
-    const redis = buildKeyTree(["app:env", "app:cache:ttl"]);
+    const unshaped = buildKeyTree(["app:env", "app:cache:ttl"]);
 
     expect(buildKeyTree(keys, ETCD, [])).toEqual(today);
     expect("serverFolder" in today).toBe(false);
     expect(everyNode(today).some((node) => "serverFolder" in node)).toBe(false);
-    expect("serverFolder" in redis).toBe(false);
-    expect(everyNode(redis).some((node) => "serverFolder" in node)).toBe(false);
+    expect("serverFolder" in unshaped).toBe(false);
+    expect(everyNode(unshaped).some((node) => "serverFolder" in node)).toBe(false);
   });
 
   test("a folder with nothing listed under it is a folder, drawn before the leaves, with no keys counted", () => {
@@ -1114,8 +1114,8 @@ describe("server folders in the tree", () => {
       const folder = node.children.length > 0;
       expect(keyRowNames(node, folder, ETCD, false)).toEqual(keyRowNames(node, folder, ETCD));
     }
-    const redis = buildKeyTree(["app", "app:env", ":foo"]);
-    for (const node of everyNode(redis)) {
+    const unshaped = buildKeyTree(["app", "app:env", ":foo"]);
+    for (const node of everyNode(unshaped)) {
       const folder = node.children.length > 0;
       expect(keyRowNames(node, folder, undefined, false)).toEqual(keyRowNames(node, folder));
     }

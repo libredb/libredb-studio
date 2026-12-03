@@ -63,7 +63,7 @@ describe("a value that is not a string where a tab type or a dialect is expected
   // so neither is checked against the union at run time. Before the registries every such value missed every
   // `===` comparison; an own-key lookup would instead coerce it to a key, read `["etcd"]` as `etcd`, and throw on
   // an object whose `toString` is not callable, inside a render.
-  const NOT_STRINGS: readonly unknown[] = [{ toString: 0 }, ["etcd"], ["redis"], 42, true, null];
+  const NOT_STRINGS: readonly unknown[] = [{ toString: 0 }, ["etcd"], ["libredb"], 42, true, null];
 
   test("renders a restored tab in sql and never throws", () => {
     for (const type of NOT_STRINGS) {

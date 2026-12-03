@@ -1349,9 +1349,9 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
          *
          * WHOSE POPULATION GREW, SAID CORRECTLY THE SECOND TIME. The first spelling of this
          * comment said `3a4511a5` had made this OUTCOME more common, which was handed over and
-         * not checked. RUN, `git show 3a4511a5 -- src/lib/db/providers/keyvalue/redis.ts`: its
-         * one behavioural line is `functions.length < 2` becoming `functions.length === 0`
-         * inside `libraryCollateral`, which is the BUILD's warning. The producer of this outcome
+         * not checked. RUN, `git show 3a4511a5`: its one behavioural line is
+         * `functions.length < 2` becoming `functions.length === 0` inside the provider's
+         * library collateral reader, which is the BUILD's warning. The producer of this outcome
          * is `if (disappeared.length > 0)` in the same provider, landed in `1d6ac884` and
          * untouched since, so the set of applies that answer `applied-with-collateral` is
          * byte-identical either side of that fix. The WARNING population grew; this one did not,

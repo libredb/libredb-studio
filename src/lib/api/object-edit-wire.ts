@@ -96,8 +96,7 @@ function isFilledString(value: unknown): value is string {
  * EVERY STRING THIS MODULE ACCEPTS IS BOUNDED, and this pair of helpers is where (D80).
  *
  * The strings are not this application's prose. A refusal `sentence` is the ENGINE's own message,
- * `libraryFact` in `src/lib/db/providers/keyvalue/redis.ts` builds a consequence's `observed` from
- * `FUNCTION LIST`, and a `revision.basis` or a `truncated.reason` is whatever the provider wrote.
+ * a provider's catalog read builds a consequence's `observed`, and a `revision.basis` or a `truncated.reason` is whatever the provider wrote.
  * MEASURED 2026-09-14 and recorded in D80: every bound the two edit routes enforce is on what they
  * RECEIVE, so without these helpers a producer's answer reaches the dialog's DOM at whatever
  * length it was written at, on the standalone path as well as the embedded one.

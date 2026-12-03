@@ -132,16 +132,16 @@ describe("storage facade: MongoDB JSON round-trip", () => {
     expect(history[2].query).toContain("O''Brien");
   });
 
-  test("Redis JSON command round-trips correctly", () => {
-    const redisQuery = JSON.stringify({
+  test("a JSON command round-trips correctly", () => {
+    const commandQuery = JSON.stringify({
       command: "SET",
       args: ["mykey", '{"nested": "json", "arr": [1,2,3]}'],
     });
 
-    storage.addToHistory(makeHistoryItem({ id: "redis-1", query: redisQuery }));
+    storage.addToHistory(makeHistoryItem({ id: "json-command-1", query: commandQuery }));
     const result = storage.getHistory();
 
-    expect(result[0].query).toBe(redisQuery);
+    expect(result[0].query).toBe(commandQuery);
     const parsed = JSON.parse(result[0].query);
     expect(parsed.command).toBe("SET");
     // The nested JSON in args should also survive

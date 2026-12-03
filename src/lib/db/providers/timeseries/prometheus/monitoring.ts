@@ -108,7 +108,7 @@ export function metricNameCount(tsdb: PrometheusTsdbStatus, limit: number): numb
  * `maxConnections` is `--web.max-connections`, a real published ceiling. `databaseSize` is not
  * measurable through this API, so it reads "N/A" with `databaseSizeBytes` absent, the search
  * provider's shape (`SearchProvider.getOverview`); `indexCount` is 0 because the engine has no
- * index object, the Redis precedent (`RedisProvider.getOverview`); `activeConnections` is absent
+ * index object, as an engine with no index object reports it; `activeConnections` is absent
  * because nothing here counts open connections. `tableCount` is the metric count.
  */
 export function overviewFrom(input: {

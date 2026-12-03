@@ -8,8 +8,8 @@
  * cannot mistake them for something an assertion depends on.
  *
  * That the two real values are the real ones is pinned where they are declared:
- * `tests/unit/db/base-provider.test.ts` for "Table", and
- * `tests/integration/db/redis-provider.test.ts` for "Key Pattern".
+ * `tests/unit/db/base-provider.test.ts` for "Table", and the own tests of the key-value
+ * engine that declares it for "Key Pattern".
  */
 
 import type { ProviderLabels } from "@/lib/db/types";
@@ -49,7 +49,7 @@ export const SEARCH_INDEX_LABELS: ProviderLabels = {
   statementLanguage: "Elasticsearch SQL, the product's own SQL endpoint - NOT the JSON query DSL",
 };
 
-/** Redis, whose inventory rows are prefixes this server grouped, not objects. */
+/** An engine whose inventory rows are prefixes the server grouped, not objects. */
 export const KEY_PATTERN_LABELS: ProviderLabels = {
   ...UNREAD_BY_THE_AGENT_LAYER,
   entityName: "Key Pattern",

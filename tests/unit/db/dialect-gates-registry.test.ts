@@ -68,8 +68,8 @@ describe("the row-menu gates take a dialect's answers from the row their reader 
     expect(offersCountQuery(caps, OFFERS_EVERYTHING)).toBe(true);
   });
 
-  test("a record that offers nothing is offered nothing, Redis's dialect included", () => {
-    const caps = makeCaps({ queryDialect: "redis" });
+  test("a record that offers nothing is offered nothing, LibreDB's dialect included", () => {
+    const caps = makeCaps({ queryDialect: "libredb" });
     expect(offersColumnProfiling(caps, OFFERS_NOTHING)).toBe(false);
     expect(offersCodeGeneration(caps, OFFERS_NOTHING)).toBe(false);
     expect(offersCountQuery(caps, OFFERS_NOTHING)).toBe(false);
@@ -82,7 +82,7 @@ describe("the row-menu gates take a dialect's answers from the row their reader 
 
   test("the row passed decides, whatever dialect the capabilities name", () => {
     // The same capabilities, naming one dialect, answer each crafted row as the row says.
-    const caps = makeCaps({ queryDialect: "redis" });
+    const caps = makeCaps({ queryDialect: "libredb" });
     for (const row of everyRow()) {
       expect([row, offersColumnProfiling(caps, row)]).toEqual([row, row.offersColumnProfiling]);
       expect([row, offersCodeGeneration(caps, row)]).toEqual([row, row.offersCodeGeneration]);

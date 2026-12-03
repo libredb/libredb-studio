@@ -96,13 +96,13 @@ describe("StudioTabBar", () => {
 
   test("a PromQL tab takes the icon every non-SQL query tab takes, and a SQL tab keeps its own (#1085)", () => {
     // Decided rather than defaulted: the ladder draws `Hash` for SQL and the document braces for
-    // every other query language, Redis and LibreDB commands included, so PromQL joins that arm and
-    // the ladder gains nothing. The Redis tab is the control that the arm is the shared one.
+    // every other query language, LibreDB's commands included, so PromQL joins that arm and the
+    // ladder gains nothing. The LibreDB tab is the control that the arm is the shared one.
     const props = createDefaultProps({
       tabs: [
         createTab({ id: "tab-1", name: "Query 1", type: "sql" }),
         createTab({ id: "tab-2", name: "up", type: "promql" }),
-        createTab({ id: "tab-3", name: "session:*", type: "redis" }),
+        createTab({ id: "tab-3", name: "session:*", type: "libredb" }),
       ],
     });
     const { getAllByRole } = render(<StudioTabBar {...props} />);

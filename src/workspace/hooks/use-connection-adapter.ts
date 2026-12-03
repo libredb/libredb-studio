@@ -23,8 +23,8 @@ import type { WorkspaceConnection, WorkspaceObjectReader } from "@/workspace/typ
  * over `src/app/api/db/objects/edit-plan/route.ts` and `.../edit-apply/route.ts` finds exactly three
  * bounds and all three are inbound, the body bytes (`EDIT_BODY_BYTE_LIMIT`), the submitted text
  * (`EDIT_CHARACTER_LIMIT`) and the plan's executable length (`EDIT_PLAN_EXECUTABLE_LIMIT`). Nothing
- * there bounds what they ANSWER: `libraryFact` in `src/lib/db/providers/keyvalue/redis.ts` builds
- * `observed` straight from `FUNCTION LIST`, and a refusal sentence is whatever the engine said. So
+ * there bounds what they ANSWER: a provider's catalog read builds a consequence's `observed`, and a
+ * refusal sentence is whatever the engine said. So
  * the hazard is on BOTH shells and only its author differs: there a provider's catalog read, here a
  * plain JavaScript object an adopter constructed.
  *

@@ -378,7 +378,7 @@ export const FALSE_POSITIVES: readonly Listed[] = [
     declaration: "MONACO_OWN_LANGUAGES",
     count: 1,
     reason:
-      "the Monaco languages the installed editor registers itself, generated from monaco-editor: `mysql`, `redis` and the like name Monaco's own languages, not the engines",
+      "the Monaco languages the installed editor registers itself, generated from monaco-editor: `mysql` and the like name Monaco's own languages, not the engines",
   },
   {
     path: "src/lib/distribution/deploy-groups.ts",

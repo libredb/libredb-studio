@@ -10,8 +10,8 @@ import { editorLanguageForTabType } from "@/lib/editor/tab-language";
 import { type CorpusWord, GRAMMAR_CORPUS } from "../../fixtures/etcd/grammar-corpus";
 
 // ---------------------------------------------------------------------------
-// Mock Monaco: the harness of redis-language.test.ts, kept local for the reason that file gives, so no
-// mock module is shared between test files, with the tokens-provider call this language makes in place
+// Mock Monaco: a harness kept local so no mock module is shared between test files (bun's module mocks
+// are process-wide), with the tokens-provider call this language makes in place
 // of a Monarch grammar.
 // ---------------------------------------------------------------------------
 

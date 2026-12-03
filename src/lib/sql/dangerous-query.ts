@@ -968,7 +968,7 @@ export function statementAsks(statement: string, reading: StatementReading): boo
 
   if (grammars.some((grammar) => writesUnderGrammar(statement, grammar))) return true;
 
-  // A row that does not decide alone is read beside the SQL reading: MongoDB's and Redis's rows,
+  // A row that does not decide alone is read beside the SQL reading: a document or command language's row,
   // and a row whose decides-alone claim the register row does not grant. False for no row, so
   // for every SQL engine this reads nothing.
   if (rowNamesAsked(row, statement)) return true;

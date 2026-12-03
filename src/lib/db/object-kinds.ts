@@ -597,7 +597,7 @@ export function kindNamesWithheld(kind: ObjectKindView | undefined): boolean {
  * per call, and it is here rather than in each provider because fourteen copies of a
  * sentence is how the three phrasings happened.
  *
- * A provider that applies a SECOND bound of its own - redis and libredb walk a bounded
+ * A provider that applies a SECOND bound of its own - a provider that walks a bounded
  * keyspace - names that one in its own words and joins the two, because they are two
  * different bounds rather than two phrasings of one. The shared conformance guard asks
  * only that a caller-bounded batch's reason CONTAIN this sentence, never that it equal

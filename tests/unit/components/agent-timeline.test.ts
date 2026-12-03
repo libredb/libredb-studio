@@ -540,8 +540,8 @@ describe("foldLedgerEntries", () => {
           event: {
             kind: "plan-statement-drafted",
             atMs: 8,
-            sql: "INFO memory",
-            dialect: "redis",
+            sql: "prefix users:",
+            dialect: "libredb",
             readOnly: false,
             guardApplicable: false,
             identifiers: { kind: "not-applicable" },
@@ -591,8 +591,8 @@ describe("foldLedgerEntries", () => {
           event: {
             kind: "plan-statement-drafted",
             atMs: 8,
-            sql: "INFO memory",
-            dialect: "redis",
+            sql: "prefix users:",
+            dialect: "libredb",
             readOnly: false,
             guardApplicable: false,
             identifiers: { kind: "not-applicable" },
@@ -601,7 +601,7 @@ describe("foldLedgerEntries", () => {
       );
 
       expect(item?.planStatement).toEqual({
-        sql: "INFO memory",
+        sql: "prefix users:",
         readOnly: false,
         guardApplicable: false,
         identifiers: { kind: "not-applicable" },

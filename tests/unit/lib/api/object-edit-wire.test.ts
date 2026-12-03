@@ -567,8 +567,8 @@ describe("the refusals that had no population", () => {
 
 // D80. Every host-supplied string these four predicates accept is bounded, and each case below
 // feeds ONE CHARACTER over the bound with a control sitting exactly on it. The strings are not
-// this application's prose: a refusal sentence is the engine's own message and `libraryFact` in
-// `src/lib/db/providers/keyvalue/redis.ts` builds a consequence's `observed` from `FUNCTION LIST`.
+// this application's prose: a refusal sentence is the engine's own message and a provider's catalog
+// read builds a consequence's `observed`.
 
 const PROSE_AT_LIMIT = "x".repeat(SOURCE_CHARACTER_LIMIT);
 const PROSE_OVER_LIMIT = `${PROSE_AT_LIMIT}x`;

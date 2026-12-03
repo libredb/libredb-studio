@@ -11,7 +11,7 @@ import { KeyBrowser, type KeyPatternRequest } from "@/components/key-browser";
 import { KEY_ROW_HEIGHT } from "@/components/key-browser/tree";
 import { HELD_KEY_LIMIT, SCAN_ALL_MAX_KEYS } from "@/components/key-browser/use-key-scan";
 import type { ContainerLevelSpec, KeyScanCapability, KeyScanPage } from "@/lib/db/types";
-import type { DatabaseConnection } from "@/lib/types";
+import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 
 /**
  * The panel: a sampled walk drawn as the tree its names imply.
@@ -21,10 +21,13 @@ import type { DatabaseConnection } from "@/lib/types";
  * would pass every other test in this file while looking broken to everyone.
  */
 
+/** A type no engine owns: KeyBrowser, use-key-scan and use-key-databases never read the connection's type. */
+const KEY_STORE_TYPE: string = "acmekeys";
+
 const CONNECTION: DatabaseConnection = {
-  id: "redis-1",
-  name: "Local Redis",
-  type: "redis",
+  id: "keys-1",
+  name: "Local key store",
+  type: KEY_STORE_TYPE as DatabaseType,
   host: "127.0.0.1",
   port: 6380,
   createdAt: new Date(0),
@@ -32,7 +35,7 @@ const CONNECTION: DatabaseConnection = {
 
 const CAPABILITY = { defaultCount: 500, maxCount: 1000 };
 
-/** Redis's own word for its one container level, and the databases it answered for itself. */
+/** The engine's own word for its one container level, and the databases it answered for itself. */
 const LEVEL: ContainerLevelSpec = {
   id: "schema",
   label: "Database",
@@ -980,7 +983,7 @@ describe("KeyBrowser", () => {
 
       view.rerender(
         <KeyBrowser
-          connection={{ ...CONNECTION, id: "redis-2" }}
+          connection={{ ...CONNECTION, id: "keys-2" }}
           capability={CAPABILITY}
           databaseLevel={LEVEL}
           request={{ pattern: "", database: "1" }}
@@ -3046,7 +3049,7 @@ describe("a panel listed one level at a time", () => {
 
     // Another separator: a folder of the last walk is no prefix in this shape, so a tree built from it
     // on the first render of the new question would throw.
-    view.rerender(<KeyBrowser connection={{ ...CONNECTION, id: "redis-2" }} capability={CAPABILITY} />);
+    view.rerender(<KeyBrowser connection={{ ...CONNECTION, id: "keys-2" }} capability={CAPABILITY} />);
 
     await waitFor(() => {
       expect(rows()).toEqual(["app:*@0"]);
@@ -3085,7 +3088,7 @@ describe("a panel listed one level at a time", () => {
     // walk whose first page is still in the air.
     view.rerender(
       <KeyBrowser
-        connection={{ ...CONNECTION, id: "redis-2" }}
+        connection={{ ...CONNECTION, id: "keys-2" }}
         capability={CAPABILITY}
         databaseLevel={LEVEL}
         request={{ pattern: "", database: "1" }}

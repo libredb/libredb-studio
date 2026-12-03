@@ -74,6 +74,10 @@ describe("parseConnectionString: TLS parameters", () => {
     test("a rediss:// query string does not override the scheme's require", () => {
       expect(parseConnectionString("rediss://host:6379?sslmode=disable")!.sslMode).toBe("require");
     });
+
+    test("a redis:// query string does not override the scheme's plaintext", () => {
+      expect(parseConnectionString("redis://host:6379/0?sslmode=require")!.sslMode).toBe("disable");
+    });
   });
 });
 

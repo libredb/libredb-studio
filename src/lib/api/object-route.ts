@@ -675,8 +675,8 @@ export function requireString(body: Record<string, unknown>, name: string): stri
  * The database one read should reach, or undefined when the caller named none.
  *
  * ONE FUNCTION FOR THE TWO ROUTES THAT TAKE IT (`POST /api/db/keys/scan` and `POST /api/db/query`),
- * because they take it for the same reason and refuse it with the same sentence: Redis has no
- * database-qualified key syntax, so a run that must reach a key in another database has to say which
+ * because they take it for the same reason and refuse it with the same sentence: an engine of
+ * numbered databases has no database-qualified key syntax, so a run that must reach a key in another database has to say which
  * one, and two routes answering "what is an invalid database" differently would be two documents
  * about one rule.
  *
