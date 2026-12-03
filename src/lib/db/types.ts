@@ -3796,9 +3796,9 @@ export interface ObjectReadOptions {
  * exceeds `truncated.limit`.
  *
  * `limit` is the bound where the bound IS an object count, which is every caller-bounded
- * read. Where the bound is not one - redis and libredb stop a key walk after a fixed
- * number of KEYS and derive their objects from what it saw - there is no object count to
- * report, and those two answer `details.length`, the number the read actually produced. So
+ * read. Where the bound is not one - a provider that stops a key walk after a fixed
+ * number of KEYS and derives its objects from what it saw - there is no object count to
+ * report, and such a provider answers `details.length`, the number the read actually produced. So
  * read `limit` as an upper bound on `details.length` that a caller may not read back as a
  * cap somebody set: `reason` is the field that says WHICH bound bit, and it is the one to
  * show a person. Making the field optional was considered and refused: it is published

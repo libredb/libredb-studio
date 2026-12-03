@@ -15,8 +15,8 @@
  *   name end here where the confirmation gate and the statement splitter end them. A quoted run the reader cannot close, such as one whose
  *   closing quote stands behind a backslash that some sessions read as an escape, runs to the end of the text, so
  *   nothing after its opening quote is kept under either reading.
- * - A MongoDB command is the JSON document the provider parses, and a Redis command is the one command
- *   `readRedisCommandText()` reads for the provider; each engine's reader is bound by the SQL grammar's function
+ * - A MongoDB command is the JSON document the provider parses, and a command language's statement is the one
+ *   command its reader reads; each engine's reader is bound by the SQL grammar's function
  *   table. A package engine granted a command redaction is read by the reader its package's function table exports,
  *   and keeps nothing of the statement where that reader fails.
  * - Every other engine, and a SQL engine with no grammar of its own, keeps nothing: its statement is stored as
@@ -356,7 +356,7 @@ void everyRedactionRead;
  * For SQL, every string, dollar-quoted, alternate-quoted (`q'…'`) and prefixed literal, every number and every comment
  * (`--`, `/* … *\/`, and `#` or `//` where the engine reads one) becomes `?`, names and keywords stay, and white space
  * collapses to single spaces. A MongoDB command keeps its keys, its operation and the collection and database it
- * names, and a Redis command keeps its command name. The userinfo of a URI left in the text as code is masked.
+ * names, and a command keeps its command name. The userinfo of a URI left in the text as code is masked.
  *
  * `statement_fingerprint` is the lowercase hex SHA-256 of the UTF-8 bytes of `statement`, so two runs that differ
  * only in values and white space share it.

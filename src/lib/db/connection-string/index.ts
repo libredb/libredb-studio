@@ -347,7 +347,7 @@ export function connectionStringFor(type: string | undefined): ConnectionStringS
  * the login signature prints every scheme here with the tail `user@db.internal:<port>/app`, and Spark's grammar
  * refuses both a user part and a path, so the hero would show an address the product refuses.
  *
- * Aliases the parser also accepts (`postgresql://`, `mongodb+srv://`, `rediss://`,
+ * Aliases the parser also accepts (`postgresql://`, `mongodb+srv://`,
  * `sqlserver://` and `couchbases://`) are not listed: this map
  * answers "what is the one scheme to show a reader for this engine", not "what will parse".
  *

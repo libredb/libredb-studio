@@ -33,9 +33,9 @@ export function registerLibreDBLanguage(monaco: typeof Monaco): void {
         // A line is a comment only when it STARTS with `#` (after whitespace),
         // matching the provider's parser — `#` inside a key/value stays data.
         [/^\s*#.*$/, "comment"],
-        // Both quote rules are single-line on purpose. The Redis tokenizer carries
-        // a string state across the line break (U10) because its `readRedisCommandText()`
-        // treats a newline inside an open quoted argument as data; this provider is
+        // Both quote rules are single-line on purpose. A command language whose reader
+        // treats a newline inside an open quoted argument as data needs a tokenizer that
+        // carries the quote state across lines (U10); this provider is
         // line-based — `firstCommandLine()` takes the first non-comment LINE and
         // `tokenize()` rejects an unmatched quote (docs/providers/libredb.md §5.1)
         // — so a value here can never span a line, and a state carried across lines

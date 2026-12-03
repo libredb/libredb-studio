@@ -15,7 +15,7 @@ export interface GeneratorScope {
   /** The object's kind, `DatabaseObject.kind`, handed to `rowAction`, whose statement depends on what the row is. */
   readonly kind?: string;
   /**
-   * The path names one key the key browser listed, and never a prefix group. Read by the Redis arm alone: a key
+   * The path names one key the key browser listed, and never a prefix group. Read by a generator whose key and group can share a name: a key
    * may be named `cache:*`, which is how the tree spells the group of the same name, and only the caller knows
    * which of the two it activated.
    */

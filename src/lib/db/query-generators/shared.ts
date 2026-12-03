@@ -47,9 +47,9 @@ export function commentName(name: string): string {
  * prefix) or a bare single key with no colon. The `*` is stripped so the base is
  * the literal prefix used in commands (`users:*` -> `users:`).
  *
- * Shared by the LibreDB and Redis rows: both build their tree from the same
- * `keyGrouping` grouping, so a future change to what a prefix node looks like
- * must not be able to make the two dialects disagree (#427).
+ * Shared by the generator rows that build their tree from the same `keyGrouping`
+ * grouping, so a future change to what a prefix node looks like must not be able
+ * to make their dialects disagree (#427).
  */
 export function prefixGroup(name: string): { isPrefixGroup: boolean; base: string } {
   if (name.endsWith(":*")) return { isPrefixGroup: true, base: name.slice(0, -1) };

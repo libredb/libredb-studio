@@ -60,7 +60,7 @@ export interface ParsedConnection {
    * TLS the scheme asked for, when the fields alone could not express it.
    *
    * Set by every scheme that IS the transport - `https://` for ClickHouse,
-   * `rediss://`, `couchbases://` - and by their plaintext twins, because a paste
+   * `couchbases://` - and by their plaintext twins, because a paste
    * overwrites rather than merges. Dropping it leaves the form on its "disable"
    * default and the provider then speaks plaintext to a TLS port, which fails with a
    * bare "fetch failed" / "Connection is closed." and nothing pointing at the scheme.
@@ -229,7 +229,7 @@ export interface ConnectionStringSpec {
    * page that no row's `paste` reads - a claim the product does not honour,
    * which is the class of defect issue #425 exists to remove.
    *
-   * Aliases the parser also accepts (`postgresql://`, `mongodb+srv://`, `rediss://`,
+   * Aliases the parser also accepts (`postgresql://`, `mongodb+srv://`,
    * `sqlserver://`, `couchbases://`, and ClickHouse's `http(s)://`) are not listed: this field
    * answers "what is the one scheme to show a reader for this engine", not "what will parse".
    *

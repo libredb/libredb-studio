@@ -90,10 +90,9 @@ export function safeDecodeURIComponent(value: string): string {
  * decision rather than an artefact (D28). D26 settled the rule for a boolean parameter:
  * it maps onto the mode matching what the engine's own driver does with it, never onto a
  * weaker one. A scheme cannot answer to that rule, because the secure scheme is the only
- * spelling a self-hosted deployment has: `rediss://` and `couchbases://` both describe
- * servers that present a self-signed certificate by default, so
- * a verifying mode here would refuse the ordinary `--tls-port` install with a chain
- * error. `require` therefore encrypts without ever claiming to have checked a chain, and
+ * spelling a self-hosted deployment has: `couchbases://` describes servers that present
+ * a self-signed certificate by default, so a verifying mode here would refuse the
+ * ordinary self-hosted TLS install with a chain error. `require` therefore encrypts without ever claiming to have checked a chain, and
  * the connection panel stays the one place verification is turned on. The per-scheme
  * reason is recorded at each engine's paste reader; this is the rule they share.
  */
@@ -114,7 +113,7 @@ export function queryParamsOf(url: URL): QueryParams {
 /**
  * A URL with a host, port, user, password and database path, as the form's fields, or null when `new URL` rejects
  * it. The TLS its query string carries is read by the engine's own `readTls`, and with none it carries none: for
- * a scheme that IS the transport, `rediss://` for one, the caller has already decided it.
+ * a scheme that IS the transport, the caller has already decided it.
  */
 export function parseGenericURL(
   uri: string,
