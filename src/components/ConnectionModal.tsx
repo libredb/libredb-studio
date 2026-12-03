@@ -453,8 +453,8 @@ export function ConnectionModal({
                         if (cfg.defaultPort) setPort(cfg.defaultPort);
                         /*
                          * `localhost` IS NOT AN ENDPOINT URL, and this box held it. An engine whose whole
-                         * address is one URL - OPC UA is the only one that takes a host without a port -
-                         * was offered the generic host default, so a reader who picked it, typed nothing
+                         * address is one URL (its form lists no port) was offered the generic host
+                         * default, so a reader who picked it, typed nothing
                          * and pressed Test Connection was refused for a value Studio put there. Measured
                          * in a browser: the box read `localhost` under the label "Endpoint URL", beside a
                          * placeholder showing `opc.tcp://plc.example.net:4840/`. Only the UNTOUCHED default
@@ -506,7 +506,7 @@ export function ConnectionModal({
             this one the answer was painted under the footer: measured in a browser on OPC UA, 24 of
             its 163 pixels were on screen and not one character was readable, at every window size
             and in both themes - the reader pressed Test Connection and the screen did not change.
-            It is not this engine's defect (the same measurement reproduces on Redis and MQTT), and
+            It is no one engine's defect (the same measurement reproduces on Redis and MQTT), and
             it is the only feedback the connect path has, so it is fixed here rather than recorded:
             when a result arrives, the panel scrolls itself into view.
           */}
@@ -947,8 +947,8 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                           onDrop={(e) => {
                             if (takeHostAddress(e.dataTransfer.getData("text/plain"))) e.preventDefault();
                           }}
-                          // An engine whose address is not a bare host name says so: OPC UA's whole
-                          // address is one endpoint URL, and "localhost" would be a wrong example.
+                          // An engine whose address is not a bare host name says so: where an engine's
+                          // whole address is one endpoint URL, "localhost" would be a wrong example.
                           placeholder={connectionFieldPlaceholder(uiConfig, "host", "localhost")}
                           // An engine's Host box can take a pasted URL, Snowflake's an account URL among them.
                           autoComplete="off"
@@ -978,9 +978,9 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
                         />
                         {/*
                                 THE PORT BOX IS DRAWN ONLY WHERE THE ENGINE TAKES ONE, by the same rule as
-                                every other field rather than for every engine with a host. OPC UA's whole
-                                address is one endpoint URL, which carries its own port, and this box was
-                                drawn beside it holding 4840: measured in a browser, a reader could type
+                                every other field rather than for every engine with a host. An engine whose
+                                whole address is one endpoint URL carries its port in it, and this box was
+                                drawn beside OPC UA's holding 4840: measured in a browser, a reader could type
                                 54840 into it and the dial went to the port in the URL, so the box offered a
                                 correction it could not make. The host takes the full row where it is gone,
                                 and an engine that declares a port label of its own still gets it. Snowflake

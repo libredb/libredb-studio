@@ -74,9 +74,9 @@ function servedSeedOnlyRows(): readonly (readonly [string, NonNullable<EngineRec
 /**
  * Refuses each field of another served engine's seed-only row that `conn` carries, a field only that engine's provider
  * reads (`servedSeedOnlyRows`): one issue per present field of every "each" row, then one issue per "set" row with any
- * field present, at the first present field. The "each" pass runs first so the OPC UA issues keep their place before
- * the API-key issue. A field the entry's own engine takes (its record's `connection.fields` or its own seed-only row)
- * is never refused, so no engine's row refuses a field another engine's provider reads.
+ * field present, at the first present field. The "each" pass runs first so an "each" row's issues keep their place
+ * before a "set" row's. A field the entry's own engine takes (its record's `connection.fields` or its own seed-only
+ * row) is never refused, so no engine's row refuses a field another engine's provider reads.
  */
 function refuseSeedOnlyFields(conn: { readonly type: DatabaseType }, ctx: z.RefinementCtx): void {
   const own = servedEngines().get(conn.type)?.connection;

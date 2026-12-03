@@ -144,7 +144,7 @@ import * as path from "path";
  *   refused on every call. A SQLite, DuckDB or LibreDB connection is then admitted (`admittedFileConnection` in
  *   ./provider-files): the provider is handed, under `ADMITTED_FILE`, the file the connection names resolved against
  *   the working directory of this call, and opens that; `database` and `connectionString` stay as passed. The files
- *   an OPC UA connection's client certificate and private key paths name are admitted the same way
+ *   the host path fields an engine record's grant names (`hostPathFields`) name are admitted the same way
  *   (`admittedHostPathConnection`), under `ADMITTED_HOST_PATHS`; the fields stay as passed. Studio's
  *   storage location (`storageLocation` in @/lib/data-dir) is taken beside the egress decision, so the first call of
  *   a process with no boot hook takes it and keeps it, whatever engine that call builds.
@@ -193,8 +193,8 @@ import * as path from "path";
  *   path in a providers directory or in a state directory an engine declares, a path holding a NUL byte, a file name
  *   that is not text, a path the reserved check cannot read or, for SQLite, a connection string with no file after
  *   `file:`, before the provider is built (see admittedFileConnection),
- *   if an OPC UA connection's client certificate or private key path names one of Studio's own storage files, holds a
- *   NUL byte, is not text or cannot be checked, naming the field (see admittedHostPathConnection),
+ *   if a host path field an engine record's grant names holds a path that names one of Studio's own storage files,
+ *   holds a NUL byte, is not text or cannot be checked, naming the field (see admittedHostPathConnection),
  *   or if an engine whose record declares a state directory is built while the variable it declares is relative (see
  *   stateDirectoryRoot in ./provider-files)
  *

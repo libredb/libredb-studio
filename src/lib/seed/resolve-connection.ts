@@ -161,9 +161,9 @@ function refuseCustomConnection(session: Principal): void {
  * bounds an agent, and it keeps a later surface that admits an inline connection on an agent path from inheriting
  * roots from a caller.
  *
- * A field an engine declares for itself with no dialog, such as OPC UA's policy URI and its client certificate and
- * private key paths, is refused once the connection's engine is read (`refuseOperatorOnlyFields`). A `seed:` id is
- * resolved from the file by `resolveSeedConnection`, the caller's copy discarded.
+ * A field an engine declares for itself with no dialog, such as a host path field, is refused once the connection's
+ * engine is read (`refuseOperatorOnlyFields`). A `seed:` id is resolved from the file by `resolveSeedConnection`, the
+ * caller's copy discarded.
  *
  * @throws {SeedConnectionError} 400 when the connection sets `agentReadRoots`.
  */
@@ -179,7 +179,7 @@ function refuseReadRoots(connection: DatabaseConnection): void {
 /**
  * Refuses a connection the caller supplied that sets a field its engine declares for itself with no dialog
  * (`connection.operatorOnlyFields` of `engine`, the record its type names): a field only the operator's seed file or an
- * embedder's own code sets, such as OPC UA's security policy URI. The first such field the connection sets in
+ * embedder's own code sets, such as a host path field. The first such field the connection sets in
  * declaration order is refused by name, `null` and an empty string included, in core's one sentence. A connection of
  * another engine is not refused for the name: no provider of that engine is handed it (`providerFields` in
  * src/lib/db/provider-connection.ts reads the engine's own rows), and no host file is admitted for it, since the
