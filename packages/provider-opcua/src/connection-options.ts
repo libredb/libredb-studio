@@ -6,7 +6,8 @@
  * the server who is asking.
  *
  * The facts come from the call's context, never from Studio's types: the connection's fields as the host rewrote them
- * (`ctx.connection`), the tunnel's far end where the host opened one (`ctx.tunnelFarEnd`), the files the connection's
+ * (`ctx.connection`, whose `host` is the endpoint URL, at the tunnel's local end where the host opened one), whether
+ * the host opened a tunnel (`ctx.tunnelFarEnd`), the files the connection's
  * host path fields name as the host admitted them (`ctx.admittedHostPaths`), the PKI root the host resolved from the
  * manifest's state directory (`ctx.stateDirectory`) and the call's socket egress service (`ctx.socketEgress`), each
  * carried as it is, and the one variable of the library's environment the open refuses, read through the call's
@@ -19,7 +20,6 @@ import type {
   SocketEgress,
   TunnelFarEnd,
 } from "@libredb/provider-sdk/calls";
-import { OPCUA_SCHEME } from "./constants";
 import { OpcuaConfigError } from "./errors";
 import { clientIdentitySource } from "./pki";
 import { normaliseThumbprint, type OpcuaIdentityKind, type OpcuaSecurityMode, readEndpointUrl } from "./security";
@@ -38,15 +38,13 @@ export interface OpcuaConnectionInput {
 /** What the session is built from, with nothing left to be decided later. */
 export interface OpcuaConnectionOptions {
   /**
-   * The endpoint dialled: the one the reader typed, or the tunnel's local end carrying its path.
+   * The endpoint dialled: `host` as the open context hands it, the URL the reader typed or, through a tunnel, the same
+   * URL at the tunnel's local end.
    *
-   * A TUNNEL REWRITES THE ADDRESS BEFORE A PROVIDER SEES IT. Studio's host replaces `host` with the
-   * tunnel's local host and `port` with the local port, and hands the real pair as the open context's
-   * `tunnelFarEnd`. For this engine `host` IS the whole endpoint URL,
-   * so the rewrite leaves a bare address where a URL was: measured, a tunnelled connection was
-   * refused with "An endpoint URL reads opc.tcp://host:port/path, and this one could not be read at
-   * all". The URL is rebuilt here instead, keeping the path the reader typed and dialling the local
-   * end - which is what every other provider whose address is a URL does with the same far end.
+   * THE HOST HANDS THE URL AT THE TUNNEL'S LOCAL END. The manifest states that `host` holds an endpoint URL
+   * (`connection.hostEndpoint`), so Studio's host reads it with the SDK's reader, opens the forward for the URL's own
+   * host and port (the open context's `tunnelFarEnd`), and hands `host` as the same URL at the forward's local end, its
+   * scheme and path kept. Nothing is rebuilt here, and the far end is never read as a URL: it is a bare host and port.
    */
   readonly endpointUrl: string;
   readonly host: string;
@@ -171,20 +169,12 @@ export function readConnection(input: OpcuaConnectionInput): OpcuaConnectionOpti
   const config = input.connection;
   const pkiRoot = input.stateDirectory;
   // The endpoint is the whole address: host and port are read FROM it rather than beside it, so
-  // there is one place a reader can be wrong and one place to correct.
-  const typed = typeof config.host === "string" && config.host.trim() !== "" ? config.host.trim() : "";
+  // there is one place a reader can be wrong and one place to correct. Through a tunnel it is the URL at the local end.
+  const endpointUrl = config.host;
+  const endpoint = readEndpointUrl(endpointUrl);
   // Whether a tunnel carries the connection is its far end alone, which the host hands only when it opened the tunnel;
   // the host refuses a tunnel that is on and was not opened before any open (FND-2 slice 5).
-  const farEnd = input.tunnelFarEnd;
-  const tunnelled = farEnd !== undefined;
-  /**
-   * The URL a tunnelled connection dials.
-   *
-   * The far end holds the address the READER typed, because the rewrite already happened; the URL's
-   * own path and scheme are kept, and only the authority moves to the local end.
-   */
-  const endpointUrl = farEnd === undefined ? typed : tunnelledEndpointUrl(config, farEnd);
-  const endpoint = readEndpointUrl(endpointUrl);
+  const tunnelled = input.tunnelFarEnd !== undefined;
 
   /**
    * THE FIELD THE DIALOG WRITES, which is `securityMode` and not `sslMode`.
@@ -253,7 +243,8 @@ export function readConnection(input: OpcuaConnectionInput): OpcuaConnectionOpti
   const admittedKey = admittedPath(input, "clientPrivateKeyPath");
 
   return {
-    endpointUrl,
+    // A text: the reader refused anything else.
+    endpointUrl: endpointUrl as string,
     host: endpoint.host,
     port: endpoint.port,
     mode,
@@ -270,26 +261,4 @@ export function readConnection(input: OpcuaConnectionInput): OpcuaConnectionOpti
     tunnelled,
     ...(input.socketEgress === undefined ? {} : { egress: input.socketEgress }),
   };
-}
-
-/**
- * The endpoint URL to dial through an open tunnel: the reader's own URL at the local end.
- *
- * WHICH SIDE HOLDS WHAT, because getting it backwards is how this was wrong twice. Studio's host hands an open:
- *
- *   `connection.host` = the forward's LOCAL host, `connection.port` = its LOCAL port - the address to dial;
- *   `tunnelFarEnd` = the address the forward was opened FOR, which is the connection's own `host` and `port` as the
- *   reader typed them - and for this engine that `host` is the whole endpoint URL.
- *
- * So the URL is parsed from the FAR END, which is where the reader's text now lives, and dialled at
- * the local pair. Parsing the rewritten `host` instead reads a bare `127.0.0.1` as a URL and
- * refuses every tunnelled connection, which is exactly what the first attempt at this did.
- */
-function tunnelledEndpointUrl(config: ConnectionFieldValues, farEnd: TunnelFarEnd): string {
-  // The reader's own URL, validated as theirs: a mistyped scheme is heard as that rather than as a
-  // sentence about the tunnel. The path is theirs too - OPC PLC answers on `/`, a Milo demo on `/milo`.
-  const endpoint = readEndpointUrl(farEnd.host);
-  const localHost = typeof config.host === "string" && config.host.trim() !== "" ? config.host.trim() : "127.0.0.1";
-  const localPort = typeof config.port === "number" ? config.port : endpoint.port;
-  return `${OPCUA_SCHEME}//${localHost}:${localPort}${endpoint.path}`;
 }

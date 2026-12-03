@@ -3,6 +3,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { ConnectionFieldValues } from "@libredb/provider-sdk/calls";
+import { hostEndpointAt, readHostEndpoint } from "@libredb/provider-sdk/net";
 import {
   OPCUA_FORCED_ENDPOINT_DISCOVERY,
   OPCUA_HOST_PATH_NOT_ADMITTED,
@@ -360,9 +361,9 @@ describe("a pin and the mode it is pinned on", () => {
 
 describe("the tunnel", () => {
   test("an enabled tunnel is carried, because the plaintext rule reads it", () => {
-    // The far end carries the pair the reader typed, so for this engine its `host` is the endpoint URL.
+    // The far end is the endpoint URL's own host and port, the address the forward was opened for.
     const farEnd = {
-      tunnelFarEnd: { host: "opc.tcp://plc.example.net:4840", port: 4840 },
+      tunnelFarEnd: { host: "plc.example.net", port: 4840 },
     };
     expect(readConnection(connection({ sshTunnel: { enabled: true }, ...farEnd }), PKI_ROOT).tunnelled).toBe(true);
     expect(readConnection(connection({ sshTunnel: { enabled: false } }), PKI_ROOT).tunnelled).toBe(false);
@@ -381,30 +382,33 @@ describe("the tunnel", () => {
 });
 
 /**
- * A TUNNEL REWRITES THE ADDRESS BEFORE A PROVIDER SEES IT, and for this engine the address is a URL.
+ * A TUNNEL MOVES THE ADDRESS BEFORE A PROVIDER SEES IT, and for this engine the address is a URL.
  *
- * Studio's host replaces `host` with the local end and hands the real pair as `tunnelFarEnd`. Measured before this
- * was handled: `host` became a bare `127.0.0.1`, which is no
- * URL, and every tunnelled connection was refused with "An endpoint URL reads opc.tcp://host:port/path".
+ * The manifest states that `host` holds an endpoint URL (`connection.hostEndpoint`), so Studio's host reads that URL
+ * with the SDK's reader, opens the forward for the URL's own host and port, and hands the open `host` as the same URL at
+ * the forward's local end, its scheme and path kept, with the URL's host and port as `tunnelFarEnd`. The package dials
+ * the URL it is handed and never reads the far end as one.
  */
 describe("the endpoint URL through a tunnel", () => {
+  const SCHEMES = [{ scheme: "opc.tcp", defaultPort: 4840 }];
+
   /**
-   * THE FIXTURE IS BUILT THE WAY THE HOST BUILDS THE CONTEXT, and that is the whole point of this block:
-   * the first attempt at this read the two addresses the wrong way round, and a test whose fixture
-   * inverted them agreed with it. Studio's host hands an open `host`/`port` of the forward's LOCAL end
-   * and `tunnelFarEnd` holding the connection's own `host`/`port` as the reader typed them - which for
-   * this engine means the far end's `host` IS the endpoint URL, because the forward is opened for the
-   * connection's own host and port.
+   * THE FIXTURE IS BUILT THE WAY THE HOST BUILDS THE CONTEXT, and that is the whole point of this block: the first
+   * attempt at this read the two addresses the wrong way round, and a test whose fixture inverted them agreed with it.
+   * `host` is the typed URL at the forward's local end, written by the SDK function Studio's host calls for it
+   * (`hostEndpointAt`, which core's `hostAtLocalEnd` calls), `port` the local port, and `tunnelFarEnd` the URL's own
+   * host and port, the address the forward was opened for.
    */
-  function tunnelled(typedUrl: string, over: Record<string, unknown> = {}): TestRecord {
+  function tunnelled(typedUrl: string, farEnd?: { host: string; port: number }): TestRecord {
+    const refusal = (message: string): Error => new Error(message);
+    const typed = readHostEndpoint(typedUrl, SCHEMES, refusal);
     return {
       ...connection({
-        host: "127.0.0.1",
+        host: hostEndpointAt(typed, "127.0.0.1", 57_321, refusal),
         port: 57_321,
         sshTunnel: { enabled: true },
-        ...over,
       }),
-      tunnelFarEnd: { host: typedUrl, port: 4840 },
+      tunnelFarEnd: farEnd ?? { host: typed.host, port: typed.port },
     };
   }
 
@@ -421,8 +425,26 @@ describe("the endpoint URL through a tunnel", () => {
     expect(read.endpointUrl).toBe("opc.tcp://127.0.0.1:57321");
   });
 
-  test("the reader's own URL is still validated, so a wrong scheme says so", () => {
-    expect(() => readConnection(tunnelled("https://plc.example.net:4840/"), PKI_ROOT)).toThrow(/opc.tcp:\/\/ only/);
+  /**
+   * The far end is the URL's bare host and port, which is no URL, so a package that parsed it as one refused every
+   * tunnelled open; and `port` is read nowhere, since the URL the host hands carries the local port itself.
+   */
+  test("the far end is never read as the endpoint: the URL the host hands at the tunnel's local end is the one dialled", () => {
+    const handed = tunnelled("opc.tcp://plc.example.net:4840/milo");
+    for (const farEnd of [
+      { host: "plc.example.net", port: 4840 },
+      { host: "not a url", port: 1 },
+    ]) {
+      const read = readConnection({ ...handed, tunnelFarEnd: farEnd }, PKI_ROOT);
+      expect({ endpointUrl: read.endpointUrl, host: read.host, port: read.port, tunnelled: read.tunnelled }).toEqual({
+        endpointUrl: "opc.tcp://127.0.0.1:57321/milo",
+        host: "127.0.0.1",
+        port: 57_321,
+        tunnelled: true,
+      });
+    }
+    const { port: _port, ...portless } = handed;
+    expect(readConnection(portless, PKI_ROOT).port).toBe(57_321);
   });
 
   /** The control: with no tunnel, the typed URL is dialled unchanged. */

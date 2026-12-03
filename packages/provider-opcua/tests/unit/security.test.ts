@@ -9,6 +9,8 @@
  * policy as None on its only endpoint, where the password really would cross in the clear.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { readHostEndpoint } from "@libredb/provider-sdk/net";
 import { OpcuaConfigError } from "../../src/errors";
 import type { OpcuaEndpoint } from "../../src/client";
 import {
@@ -250,15 +252,83 @@ describe("the endpoint URL is what the reader typed (O-S7)", () => {
     }
   });
 
-  /** A credential in the URL would be written into a saved connection's address. */
-  test("a credential in the URL is refused and the reader is told where it goes instead", () => {
-    expect(() => readEndpointUrl("opc.tcp://user:pw@plc:4840/")).toThrow(/own fields/);
+  /** A credential in the URL would be written into a saved connection's address, and a refusal never repeats it. */
+  test("a credential in the URL is refused, and the refusal quotes nothing of it", () => {
+    const secret = randomUUID();
+    let thrown: unknown;
+    try {
+      readEndpointUrl(`opc.tcp://user:${secret}@plc:4840/`);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(OpcuaConfigError);
+    expect((thrown as Error).message).toMatch(/expected an endpoint URL/);
+    expect((thrown as Error).message).not.toContain(secret);
   });
 
   test("an empty, unparseable or portless-but-broken URL each name what was wrong", () => {
     expect(() => readEndpointUrl("")).toThrow(/needs an endpoint URL/);
-    expect(() => readEndpointUrl("not a url")).toThrow(/could not be read/);
-    expect(() => readEndpointUrl("opc.tcp://plc:0/")).toThrow(/between 1 and 65,535/);
+    expect(() => readEndpointUrl(undefined)).toThrow(/needs an endpoint URL/);
+    expect(() => readEndpointUrl(null)).toThrow(/needs an endpoint URL/);
+    expect(() => readEndpointUrl("not a url")).toThrow(/expected an endpoint URL/);
+    expect(() => readEndpointUrl("opc.tcp://plc:0/")).toThrow(/Invalid port/);
+  });
+
+  /**
+   * ONE READER WITH CORE. Studio's open check, the SSH tunnel's far end and its local rewrite read the endpoint URL in
+   * `host` with the SDK's `readHostEndpoint` over the manifest's `connection.hostEndpoint` schemes, so the package reads
+   * it with the same reader: a text core admits is read to the same host, port and path, and a text core refuses is
+   * refused here with the same sentence. Each row runs through both, with the schemes the manifest states.
+   */
+  test("the endpoint reader is the SDK's host endpoint reader over the manifest's schemes: it reads and refuses each text as core's open check does, quoting nothing of it", () => {
+    const schemes = [{ scheme: "opc.tcp", defaultPort: 4840 }];
+    const secret = randomUUID();
+    const admitted = [
+      "opc.tcp://plc.ornek.net:4841/UA/Server",
+      "opc.tcp://plc.ornek.net/",
+      "opc.tcp://plc.ornek.net:4841",
+      "OPC.TCP://PLC.Example.NET",
+      "opc.tcp://[::1]:4841/",
+    ];
+    const refused = [
+      " opc.tcp://plc.ornek.net/",
+      "opc.tcp://plc.ornek.net/ ",
+      "\u0009opc.tcp://plc.ornek.net/",
+      "http://plc.ornek.net/",
+      `opc.tcp://u:${secret}@plc.ornek.net/`,
+      "opc.tcp://plc.ornek.net/?x=1",
+      "opc.tcp://plc.ornek.net/#f",
+      "opc.tcp://127.1/",
+      "opc.tcp://b%C3%BCcher.example/",
+      "opc.tcp://b\u00fccher.example/",
+      "opc.tcp://plc.ornek.net:0/",
+      "opc.tcp://plc.ornek.net:65536/",
+    ];
+    const answer = (read: () => unknown): Record<string, unknown> => {
+      try {
+        return { read: read() };
+      } catch (error) {
+        return { refused: (error as Error).message, own: error instanceof OpcuaConfigError };
+      }
+    };
+    for (const text of admitted) {
+      const sdk = readHostEndpoint(text, schemes, (message) => new Error(message));
+      expect({ text, answer: answer(() => readEndpointUrl(text)) }).toEqual({
+        text,
+        answer: { read: { host: sdk.host, port: sdk.port, path: sdk.path } },
+      });
+    }
+    for (const text of refused) {
+      const sdk = answer(() => readHostEndpoint(text, schemes, (message) => new OpcuaConfigError(message)));
+      const own = answer(() => readEndpointUrl(text));
+      expect({ text, own }).toEqual({ text, own: sdk });
+      const message = (own as { refused: string }).refused;
+      expect({ text, own: (own as { own: boolean }).own }).toEqual({ text, own: true });
+      expect(message).not.toContain(secret);
+      expect(message).not.toContain("ornek");
+      expect(message).not.toContain("cher");
+      expect(message).not.toContain("127.1");
+    }
   });
 });
 

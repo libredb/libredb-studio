@@ -6,9 +6,20 @@
  * asyncua 2.1.0 and the Eclipse Milo demo 1.1.0-SNAPSHOT. Where they disagreed, the bound is ours
  * rather than theirs, because two of the four publish an operation limit they do not enforce.
  */
+import type { HostEndpointScheme } from "@libredb/provider-sdk/net";
 
 /** The scheme this provider speaks, and the only one. There is no WebSocket or HTTPS transport here. */
 export const OPCUA_SCHEME = "opc.tcp:" as const;
+
+/**
+ * The schemes the connection's `host` is an endpoint URL of, as the manifest states them (`connection.hostEndpoint`):
+ * `opc.tcp` alone, whose port is the IANA one, 4840, where the URL names none. The package's endpoint reader
+ * (security.ts, `readEndpointUrl`) reads with exactly these, so Studio's open check, its SSH tunnel and the package read
+ * one host and one port from one text.
+ */
+export const OPCUA_HOST_ENDPOINT_SCHEMES: readonly HostEndpointScheme[] = Object.freeze([
+  Object.freeze({ scheme: "opc.tcp", defaultPort: 4840 }),
+]);
 
 /**
  * The root the address space is browsed from: the Objects folder, `i=85` (Part 3 5.5.3).

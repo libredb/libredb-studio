@@ -424,7 +424,9 @@ describe("the connection's refusals happen before a socket exists", () => {
     const provider = servedProvider(opening({ host: "https://plc.example.net:4840/" }), {
       openSession: recordedOpener(seen),
     });
-    await expect(provider.connect()).rejects.toThrow(/opc.tcp:\/\/ only/);
+    await expect(provider.connect()).rejects.toThrow(
+      /expected an endpoint URL .* of a scheme this connection type takes/,
+    );
     expect(seen).toEqual([]);
   });
 });

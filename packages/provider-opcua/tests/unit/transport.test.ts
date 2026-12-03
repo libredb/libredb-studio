@@ -147,6 +147,23 @@ describe("the egress transport", () => {
   });
 
   /**
+   * The endpoint reader is the SDK's, the one Studio's open check reads the connection's host with, so a host name
+   * outside ASCII, written or percent-escaped, is refused with its sentence before any socket exists, and the egress
+   * service is never asked about it. Typed in its ASCII form, such a host dials as any other name.
+   */
+  test("a host outside ASCII, written or escaped, is refused with the reader's sentence before the egress service is asked", async () => {
+    for (const host of ["b\u00fccher.example", "b%C3%BCcher.example", "\u4f8b\u3048.jp", "a%zz.example"]) {
+      const egress = loopbackEgress();
+      const transport = new OpcuaEgressTransport(egress, new OpcuaDial());
+      const error = await connected(transport, `opc.tcp://${host}:4841/p`);
+      expect({ host, refused: error instanceof OpcuaConfigError }).toEqual({ host, refused: true });
+      expect(error?.message).toMatch(/^Invalid host: expected an endpoint URL|^Invalid host: expected a hostname/);
+      expect(egress.asked).toEqual([]);
+      transport.dispose();
+    }
+  });
+
+  /**
    * An IPv6 literal is dialled as an address: the socket is handed it without the brackets the URL writes around it,
    * and the egress service is asked about the same spelling. It relies on the IPv6 loopback address, which the three CI
    * runners have; a runner without it fails this test by name.

@@ -1,7 +1,9 @@
 /**
  * The call's socket egress service, as the package's OPC UA transport asks it (transport.ts): every socket the library
  * opens, the GetEndpoints dial and the session's dial alike, resolves its host through the lookup the service answered
- * for that host exactly as the transport dials it, so a call without the service dials nothing.
+ * for that host exactly as the transport dials it, so a call without the service dials nothing. That host is the one
+ * the package's endpoint reader read (security.ts, `readEndpointUrl`), which admits printable ASCII alone, so the service
+ * is asked the name a resolver answers, never a percent-encoded spelling.
  *
  * A refusal of the service is Studio's own answer, never the server's, so it reaches the caller as the very object on
  * every path. The service throws its refusal for a literal address it refuses, before any socket exists, and the lookup

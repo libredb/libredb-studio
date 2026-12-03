@@ -13,8 +13,9 @@
  * on lists of Certificates provided by the Administrator to determine trust."
  */
 import { BlockList, isIP } from "node:net";
+import { readHostEndpoint } from "@libredb/provider-sdk/net";
 import type { OpcuaEndpoint } from "./client";
-import { OPCUA_POLICY_NONE, OPCUA_SCHEME } from "./constants";
+import { OPCUA_HOST_ENDPOINT_SCHEMES, OPCUA_POLICY_NONE } from "./constants";
 import { OpcuaConfigError } from "./errors";
 
 /** The loopback networks: the only addresses a password may reach with nothing encrypting it. */
@@ -75,36 +76,31 @@ export type OpcuaIdentityKind = "anonymous" | "username";
  * redirected by the server; measured, this provider's dial makes zero DNS lookups of the
  * advertised host and opens one TCP connection, to the typed one, with a decoy listener never
  * touched. The package's transport dials the host and port read here (transport.ts, `endpointSocketTarget`).
+ *
+ * ONE READER WITH CORE. The manifest states that `host` holds an endpoint URL (`connection.hostEndpoint`, with
+ * `OPCUA_HOST_ENDPOINT_SCHEMES`), and Studio's open check, its SSH tunnel's far end and the tunnel's local rewrite read
+ * that URL with the SDK's `readHostEndpoint` over those schemes before the package's open; so the package reads it with
+ * the same reader and the same schemes, and a text reads to one host and one port everywhere. The reader refuses
+ * a text with any character outside printable ASCII (no surrounding white space is trimmed), another scheme, a
+ * credential, a query or a fragment, a host the host rule refuses (a name outside ASCII, a percent escape, a numeric
+ * label such as `127.1`) and a port outside 1 to 65,535, each with its own sentence, which quotes nothing of the text;
+ * the port is the IANA one, 4840, where the URL names none. The host is in URL form: lower case, an IPv6 literal in
+ * brackets. The one refusal of its own is an absent host, which core's host step does not read. Every reader of the
+ * host takes this one: the credential rule's loopback check, the transport and the egress service.
  */
-export function readEndpointUrl(raw: string): {
+export function readEndpointUrl(raw: unknown): {
   host: string;
   port: number;
   path: string;
 } {
-  const text = raw.trim();
-  if (text === "") throw new OpcuaConfigError("An OPC UA connection needs an endpoint URL.");
-  let url: URL;
-  try {
-    url = new URL(text);
-  } catch {
-    throw new OpcuaConfigError(
-      `An endpoint URL reads ${OPCUA_SCHEME}//host:port/path, and this one could not be read at all.`,
-    );
-  }
-  if (url.protocol !== OPCUA_SCHEME)
-    throw new OpcuaConfigError(
-      `This provider speaks ${OPCUA_SCHEME}// only. There is no WebSocket or HTTPS transport in this version.`,
-    );
-  if (url.username !== "" || url.password !== "")
-    throw new OpcuaConfigError(
-      "An endpoint URL carries no credential. Put the username and password in their own fields, where they are not written into a saved connection's address.",
-    );
-  const host = url.hostname;
-  if (host === "") throw new OpcuaConfigError("An endpoint URL needs a host.");
-  const port = url.port === "" ? 4840 : Number(url.port);
-  if (!Number.isInteger(port) || port < 1 || port > 65_535)
-    throw new OpcuaConfigError("An endpoint URL needs a port between 1 and 65,535.");
-  return { host, port, path: url.pathname };
+  if (raw === undefined || raw === null || raw === "")
+    throw new OpcuaConfigError("An OPC UA connection needs an endpoint URL.");
+  const { host, port, path } = readHostEndpoint(
+    raw,
+    OPCUA_HOST_ENDPOINT_SCHEMES,
+    (message) => new OpcuaConfigError(message),
+  );
+  return { host, port, path };
 }
 
 /**

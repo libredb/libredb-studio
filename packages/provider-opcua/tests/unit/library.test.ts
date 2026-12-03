@@ -11,7 +11,7 @@
  * decides whether a row is browsed as a folder.
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { generateKeyPairSync } from "node:crypto";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -541,6 +541,41 @@ describe("a supplied client identity", () => {
       }
     }
   }, 60_000);
+
+  /**
+   * A non-empty regular file Studio cannot read passes the stat checks, and the library's setup would fail on it later as
+   * a fault of the file's contents; the check opens each file for reading first, as the library will. It relies on POSIX
+   * permission bits and a user that is not root: on Windows `chmod` sets only the read-only attribute, which leaves a
+   * file readable, and root reads a file of mode 000, so the test is skipped on Windows and as root.
+   */
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "a supplied certificate or key Studio cannot read is refused by name before any client is built, naming no path (POSIX, not as root)",
+    async () => {
+      for (const field of ["clientCertificatePath", "clientPrivateKeyPath"] as const) {
+        const mounted = scratchDirectory("opcua-identity-unreadable-");
+        const paths = {
+          clientCertificatePath: path.join(mounted, "client.pem"),
+          clientPrivateKeyPath: path.join(mounted, "client.key"),
+        };
+        writeFileSync(paths.clientCertificatePath, "certificate");
+        writeFileSync(paths.clientPrivateKeyPath, "private key");
+        chmodSync(paths[field], 0o000);
+        const before = readdirSync(mounted).sort();
+        const { refused, asked } = await opened(paths);
+        chmodSync(paths[field], 0o600);
+        expect({ field, config: refused instanceof OpcuaConfigError }).toEqual({ field, config: true });
+        const message = (refused as Error).message;
+        expect({ field, message }).toEqual({
+          field,
+          message: `The ${field} this connection supplies names a file Studio cannot read (EACCES). No OPC UA client is set up and nothing is dialled. Give the user Studio runs as read access to it.`,
+        });
+        expect(message).not.toContain(mounted);
+        expect({ field, asked }).toEqual({ field, asked: [] });
+        expect({ field, listing: readdirSync(mounted).sort() }).toEqual({ field, listing: before });
+      }
+    },
+    60_000,
+  );
 
   test("a supplied identity the library refuses is answered as an identity fault that names no path", async () => {
     const issued = scratchDirectory("opcua-identity-issuer-");

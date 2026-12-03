@@ -37,10 +37,12 @@ import { readEndpointUrl } from "./security";
 
 /**
  * The host and port a socket dials for `endpointUrl`: the ones the package's own endpoint reader reads
- * (`readEndpointUrl`), so what the connection's rules were decided on is what is dialled. The library's own URL reader
- * is not used: it drops a typed port 80 as the `http:` default, and it keeps an IPv6 literal's brackets, which no
- * resolver answers. Here the brackets are stripped, so the socket is handed the address and the egress service is asked
- * about that same spelling.
+ * (`readEndpointUrl`), so what the connection's rules were decided on is what is dialled. That reader is the SDK's, the
+ * one Studio's open check reads the connection's host with, so a host it refuses (a name outside ASCII among them) is
+ * refused in its own sentence before any socket exists. The library's own URL reader is not used: it
+ * drops a typed port 80 as the `http:` default, and it keeps an IPv6 literal's brackets, which no resolver answers.
+ * Here the brackets are stripped, so the socket is handed the address and the egress service is asked about that same
+ * spelling.
  *
  * The scheme is checked first, by the URL's own reading, so a protocol other than `opc.tcp:` keeps the transport's
  * sentence naming it; the reader then refuses anything else it refuses, in its own words.

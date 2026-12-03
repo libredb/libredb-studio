@@ -37,7 +37,7 @@
  * dial and the session's dial alike, and a dial the service refused rejects with the service's refusal itself.
  */
 import { createHash } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 // The certificate manager lives in its own package of the same library; it is the one the client
 // takes, and the strict construction below is the whole point of naming it here (O-S2).
 import { OPCUACertificateManager } from "node-opcua-certificate-manager";
@@ -232,8 +232,10 @@ async function clientFor(
  * creates a certificate of its own at that path, and a lock file beside it, when the client connects
  * (`createDefaultCertificate`): measured, against the manifest's grant of these fields as files read from the host.
  * Studio's host admits a host path field's absolute path without reading the file, so this is the first check of it.
- * `stat` follows a link, so a mounted secret's link is read as the file it names. The sentence names the field and
- * neither the path nor anything of the file.
+ * `stat` follows a link, so a mounted secret's link is read as the file it names. A file that passes is then opened
+ * for reading and closed, the read the library will make: a file Studio cannot read is refused by field and error code
+ * here, not later inside the library's setup as a fault of its contents. Each sentence names the field and neither the
+ * path nor anything of the file.
  *
  * @throws OpcuaConfigError naming the field, before anything is built or dialled.
  */
@@ -261,6 +263,18 @@ async function requireIdentityFiles(options: OpcuaSessionOptions): Promise<void>
       throw new OpcuaConfigError(
         `The ${field} this connection supplies does not name a non-empty regular file: ${why}. No OPC UA client is ` +
           "set up and nothing is dialled. Point it at the certificate or private key file itself, in PEM or DER.",
+      );
+    }
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- the certificate is checked before the key, so the first fault is named.
+      const handle = await open(file, "r");
+      // oxlint-disable-next-line no-await-in-loop -- closed before the next file is opened.
+      await handle.close();
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      throw new OpcuaConfigError(
+        `The ${field} this connection supplies names a file Studio cannot read (${typeof code === "string" ? code : "no code"}). ` +
+          "No OPC UA client is set up and nothing is dialled. Give the user Studio runs as read access to it.",
       );
     }
   }
