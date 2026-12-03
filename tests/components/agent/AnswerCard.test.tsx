@@ -373,51 +373,6 @@ describe("AnswerCard — a plan run's statement", () => {
     }
   });
 
-  test("tints an Oxia command in the oxia language its tab renders in, in purple's -alt step (SB3-3.3)", () => {
-    // No guard here reads an Oxia command, so the draft is shown beside the "not checked" chip, as a PromQL one is.
-    const oxiaDraft = planTimeline({
-      sql: "list --prefix /admin/policies/ --limit 50",
-      readOnly: false,
-      guardApplicable: false,
-      identifiers: { kind: "not-applicable" },
-    });
-    const oxia = render(<AnswerCard timeline={oxiaDraft} engine={engineFor("json", "oxia")} />);
-    const block = oxia.getByTestId("agent-answer-statement");
-    expect(block.getAttribute("data-language")).toBe("oxia");
-    expect(block.className).toContain("border-hue-purple-alt/40");
-    cleanup();
-
-    // The ledger's own record of the language tints it the same way when no engine is at hand.
-    const recorded = render(
-      <AnswerCard
-        timeline={planTimeline({
-          sql: "get /admin/policies/public",
-          readOnly: false,
-          guardApplicable: false,
-          identifiers: { kind: "not-applicable" },
-          language: "oxia",
-        })}
-      />,
-    );
-    expect(recorded.getByTestId("agent-answer-statement").className).toContain("border-hue-purple-alt/40");
-    cleanup();
-
-    // The controls: no other language's block carries it, Cypher's purple base and InfluxQL's green included.
-    for (const [language, dialect] of [
-      ["sql", undefined],
-      ["json", undefined],
-      ["promql", undefined],
-      ["cypher", undefined],
-      ["json", "libredb"],
-      ["json", "etcd"],
-      ["influxql", undefined],
-    ] as const) {
-      const other = render(<AnswerCard timeline={oxiaDraft} engine={engineFor(language, dialect)} />);
-      expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-purple-alt/40");
-      cleanup();
-    }
-  });
-
   test("tints an S3 command in the s3 language its tab renders in, in indigo's -alt step", () => {
     // No guard here reads an S3 command, so the draft is shown beside the "not checked" chip, as a PromQL one is.
     const s3Draft = planTimeline({

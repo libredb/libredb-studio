@@ -34,12 +34,14 @@ const ADAPTER_TEST = "tests/unit/db/oxia/grpc-client.test.ts";
 const RAW_SEEDER = "tests/live/oxia-seed-raw.ts";
 /** Sends the agent's reads and every call its table refuses raw, past every Studio check, to its own throwaway servers. */
 const BOUNDARY_PROBE = "tests/live/oxia-agent-boundary.ts";
+/** Oxia's leader dial under the egress rule, which plants an Oxia server that lists a leader. */
+const EGRESS_DIAL_TEST = "tests/unit/db/oxia/egress-dial.test.ts";
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
 
 /** The files this guard holds; the etcd guard skips exactly these. */
 const OXIA_HELD: readonly RegExp[] = GRPC_SEAM_HOLDINGS.oxia.held;
 
-const GRPC_IMPORTERS: readonly string[] = [ADAPTER_TEST, RAW_SEEDER, BOUNDARY_PROBE];
+const GRPC_IMPORTERS: readonly string[] = [ADAPTER_TEST, RAW_SEEDER, BOUNDARY_PROBE, EGRESS_DIAL_TEST];
 const PROTO_LOADER_IMPORTERS: readonly string[] = [
   GENERATOR,
   DESCRIPTOR,

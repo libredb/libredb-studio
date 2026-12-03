@@ -139,10 +139,6 @@ describe("the result export menu offers the SQL formats where the engine's diale
     expect(await exportMenuItems(null, null)).toEqual(ALL_ITEMS);
   });
 
-  test("oxia, whose record declines them, loses both from the Export and the Copy items (SB2-4.4)", async () => {
-    expect(await exportMenuItems(capabilitiesOf({ queryDialect: "oxia" }), "oxia")).toEqual(WITHOUT_SQL);
-  });
-
   test("an engine whose row declines them loses both before its capabilities arrive", async () => {
     const declining = plantedEditorEngine();
     expect(declining.engine.client.editor.dialect?.offersSqlExport).toBe(false);

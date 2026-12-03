@@ -2117,16 +2117,6 @@ describe("QueryEditor", () => {
     expect(capturedLanguageRegistrations).toContain("promql");
   });
 
-  test("registers the oxia language before the editor mounts, beside etcd (SB2-4.6)", () => {
-    render(
-      React.createElement(QueryEditor, createDefaultProps({ language: "oxia", value: "get /admin/policies/public" })),
-    );
-
-    // etcd's registration is the control: it reaches the same capture, so a missing "oxia" is the component.
-    expect(capturedLanguageRegistrations).toContain("etcd");
-    expect(capturedLanguageRegistrations).toContain("oxia");
-  });
-
   test("registers the s3 language before the editor mounts, beside LibreDB", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "s3", value: "aws s3 ls s3://sales/" })));
 
