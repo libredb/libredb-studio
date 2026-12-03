@@ -757,12 +757,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
       "KubernetesProvider's connectWarnings() words its count of discovery entries left out apart for exactly one (entry, it is) and for any other count (entries, they are), which a one-count sentence states",
   },
   {
-    member: "engines[].presentation.icon.shapes[].circle.fill",
-    engines: ["cassandra", "duckdb", "mysql", "postgres", "trino"],
-    reason:
-      'each legacy mark draws a filled circle without its own stroke (fill="currentColor" stroke="none"): PostgreSQLIcon, MySQLIcon, TrinoIcon, CassandraIcon and DuckDBIcon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows',
-  },
-  {
     member: "engines[].presentation.icon.shapes[].circle.stroke",
     engines: ["cassandra", "duckdb", "mysql", "postgres", "trino"],
     reason:

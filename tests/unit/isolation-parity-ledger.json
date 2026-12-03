@@ -3052,6 +3052,105 @@
       "legacy": "A seed file whose Oxia connection set mcp: true failed as a whole at load: mcp is not offered for oxia (refuseMcpWhereNotOffered in src/lib/seed/types.ts@d2654e78b), so GET /api/connections/managed answered 500 seed-config-unreadable and MCP's list_connections answered that no connection was available.",
       "now": "The file loads with the connection, its mcp kept as written; GET /api/connections/managed lists it, and MCP's list_connections lists it with read_tool null and unavailable: This connection is not available to MCP: LibreDB Studio does not offer its engine to MCP clients, so an operator removes mcp from this seed. No MCP tool opens it (mcpConnectionUnavailable in src/lib/mcp/availability.ts): the seed loader, the managed connections list and MCP's list_connections.",
       "why": "A provider package engine's seed entry is checked by what its package declares and Studio grants, and its MCP opt-in is decided by MCP from the same exposable grant when it lists or opens the connection (packageSeedSchema in src/lib/seed/types.ts), as the out-of-tree acceptance's MCP step holds."
+    },
+    {
+      "id": "snmp/requestSilenceDeadline",
+      "engine": "snmp",
+      "surface": "requestSilenceDeadline",
+      "openedBy": "#2915",
+      "legacy": "Each request of the console, the connect probe, health and the overview waited the connection's query timeout where one was set, and five seconds otherwise (the exchange's deadlineMs in connect and SILENCE_DEADLINE_MS in src/lib/db/providers/network/snmp/index.ts@91593a3d5).",
+      "now": "Each request waits the shorter of five seconds and the time the call has left, so a connection whose query timeout is above five seconds stops waiting for one request at five: the console, Test Connection and the overview panel.",
+      "why": "A package reads a call's deadline, not the operator's query timeout, and cannot tell an operator's timeout from the host's default, so the five-second silence bound is the package's own (src/time.ts)."
+    },
+    {
+      "id": "snmp/hostTypedOptions",
+      "engine": "snmp",
+      "surface": "hostTypedOptions",
+      "openedBy": "#2915",
+      "legacy": "The provider read host, port, password and allowInsecureAuth from Studio's typed connection record (connectionInput in src/lib/db/providers/network/snmp/index.ts@91593a3d5).",
+      "now": "A connection field of the wrong type is refused by name, kind config, before any lookup, and its message never carries the value: API callers, and stored or seeded records with a mistyped field.",
+      "why": "The package receives the connection's field values as the host hands them and types each itself (snmpConnectionInput in src/connection-options.ts)."
+    },
+    {
+      "id": "snmp/zeroDeadlineSentence",
+      "engine": "snmp",
+      "surface": "zeroDeadlineSentence",
+      "openedBy": "#2915",
+      "legacy": "The provider read no call deadline: every statement was sent, each request waiting its exchange's deadline (run in src/lib/db/providers/network/snmp/index.ts@91593a3d5).",
+      "now": "An execute with no time left answers the timeout kind before anything is sent: the console, agent mode and run_snmp_read.",
+      "why": "The host hands every call its deadline, and the package sends nothing for a call that has none left (src/time.ts)."
+    },
+    {
+      "id": "snmp/callerStopCancelled",
+      "engine": "snmp",
+      "surface": "callerStopCancelled",
+      "openedBy": "#2915",
+      "legacy": "A walk ran on until its budget, the end of its subtree or the agent's silence, with no stop of its caller's (run in src/lib/db/providers/network/snmp/index.ts@91593a3d5).",
+      "now": "A caller's stop between two requests of a walk answers the cancelled kind, and nothing more is sent: the console and run_snmp_read's client cancel.",
+      "why": "The host hands every call a signal, and the package's walk sends each request only while the call goes on (src/time.ts)."
+    },
+    {
+      "id": "snmp/agentRefusalCode",
+      "engine": "snmp",
+      "surface": "agentRefusalCode",
+      "openedBy": "#2915",
+      "legacy": "The agent's admission answered every refusal under the reader's code request or withheld with the reader's sentence, which could quote a word, a figure or a module the request named (readSnmpAgentStatement in src/lib/db/providers/network/snmp/agent-statement.ts and admitSnmpgetStatement in src/lib/db/operations/snmpget-admission.ts@91593a3d5).",
+      "now": "Each refusal answers the code of the rule that refused it with the sentence the manifest declares for that code, which quotes no word, figure or module of the request and ends with the reads agent mode may send and Nothing was sent; the verdict of every request of the corpus is unchanged: agent mode and run_snmp_read.",
+      "why": "A statement language stated as data declares one fixed sentence per refusal code (statementLanguageData.agent.request.readerRefusals), so no admission answer quotes the request."
+    },
+    {
+      "id": "snmp/agentRowCapAdvice",
+      "engine": "snmp",
+      "surface": "agentRowCapAdvice",
+      "openedBy": "#2915",
+      "legacy": "A read past the row budget was answered with the row-cap advice, which wrote 1 row for a budget of one (snmpgetRowCapAdvice in src/lib/agent/languages/snmpget/adapter.ts@91593a3d5).",
+      "now": "The advice is the manifest's one text with the budget as its fill, so a budget of one reads 1 rows: agent mode and run_snmp_read.",
+      "why": "A language stated as data has no advice keys and no branch by count: its row-cap advice is one declared text (statementLanguageData.agent.text.advice.rowCap)."
+    },
+    {
+      "id": "snmp/unresolvedHostOutcome",
+      "engine": "snmp",
+      "surface": "unresolvedHostOutcome",
+      "openedBy": "#2915",
+      "legacy": "A host name that did not resolve was answered as the query kind, a transport error of the client (SnmpTransportError in src/lib/db/providers/network/snmp/client.ts@91593a3d5).",
+      "now": "It is refused before send, kind refused-before-send and outcome not-sent, in the client's words naming the host: Test Connection, the console, agent mode, run_snmp_read and the query event's outcome.",
+      "why": "The address comes from the call's egress service before any socket exists, so a name no resolver answers is known to have sent nothing (src/egress.ts, src/client.ts)."
+    },
+    {
+      "id": "snmp/consoleWarningsList",
+      "engine": "snmp",
+      "surface": "consoleWarningsList",
+      "openedBy": "#2915",
+      "legacy": "The console's answer left warnings out where there were none (query in src/lib/db/providers/network/snmp/index.ts@91593a3d5).",
+      "now": "The package's console answer carries warnings: [] where there are none; the host core's answer holds the empty list, and the editor route (src/lib/api/editor-query.ts) and run_snmp_read (src/lib/mcp/tools/run-statement.ts) write warnings only when the list is not empty, so no screen and no MCP answer shows it.",
+      "why": "The contract's execute answer requires its warnings list."
+    },
+    {
+      "id": "snmp/mcpReadPast",
+      "engine": "snmp",
+      "surface": "mcpReadPast",
+      "openedBy": "#2915",
+      "legacy": "run_snmp_read's answer cut at max_rows chose its advice by the cut, adding raise max_rows (at most 500) for a cut by rows, and named a single row as one row (the MCP facet's readPast in src/lib/agent/languages/snmpget/mcp.ts@91593a3d5).",
+      "now": "A cut answer carries one sentence naming both ways to read on, raising max_rows or walking a narrower subtree, with one fill, so a single row reads 1 rows: run_snmp_read's answers.",
+      "why": "A declared MCP facet's readPast is one text filled with the rows shown; it reads no cut reason and no count."
+    },
+    {
+      "id": "snmp/agentSurfaceRefusal",
+      "engine": "snmp",
+      "surface": "agentSurfaceRefusal",
+      "openedBy": "#2915",
+      "legacy": "The console on a handle opened for agent mode was refused with a sentence ending agent reads go through queryReadOnly (SNMP_AGENT_WITHHELD.query in src/lib/db/providers/network/snmp/agent-surface.ts@91593a3d5).",
+      "now": "The sentence ends agent mode reads through Studio's read-only execute, naming no Studio method: an agent-mode session's console call.",
+      "why": "The package names no host method in its sentences."
+    },
+    {
+      "id": "snmp/grantReasonDocPath",
+      "engine": "snmp",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#2915",
+      "legacy": "The reasons of SNMP's register row (packages/grant-register/src/register.json@91593a3d5): writeReach named src/lib/db/providers/network/snmp/valve.ts, statementRead docs/providers/snmp.md section 14, readsSqlText section 1.1 and decidesAlone section 5.3 of the same doc.",
+      "now": "writeReach names the package's src/valve.ts, and statementRead, readsSqlText and decidesAlone name packages/provider-snmp/docs/snmp.md, \"Agent mode and MCP\", \"Console execute\" and \"Read-only\"; the grants are unchanged: the grant register reader and the provider docs.",
+      "why": "The valve and the per-engine doc moved into the package with the engine."
     }
   ]
 }
