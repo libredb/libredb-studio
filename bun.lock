@@ -257,6 +257,14 @@
         "@grpc/grpc-js",
       ],
     },
+    "packages/provider-snmp": {
+      "name": "@libredb/provider-snmp",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-sparkplug": {
       "name": "@libredb/provider-sparkplug",
       "version": "0.1.0",
@@ -677,6 +685,8 @@
     "@libredb/provider-rabbitmq": ["@libredb/provider-rabbitmq@workspace:packages/provider-rabbitmq"],
 
     "@libredb/provider-sdk": ["@libredb/provider-sdk@workspace:packages/provider-sdk"],
+
+    "@libredb/provider-snmp": ["@libredb/provider-snmp@workspace:packages/provider-snmp"],
 
     "@libredb/provider-sparkplug": ["@libredb/provider-sparkplug@workspace:packages/provider-sparkplug"],
 

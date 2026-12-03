@@ -15,7 +15,6 @@ import { OPCUA_GENERATORS } from "@/lib/db/providers/industrial/opcua/generators
 import { ETCD_GENERATORS } from "@/lib/db/providers/keyvalue/etcd/generators";
 import { REDIS_GENERATORS } from "@/lib/db/providers/keyvalue/redis-generators";
 import { NETCONF_GENERATORS } from "@/lib/db/providers/network/netconf/generators";
-import { SNMP_GENERATORS } from "@/lib/db/providers/network/snmp/generators";
 import { S3_GENERATORS } from "@/lib/db/providers/objectstore/s3/console/generators";
 import { KUBECTL_GENERATORS } from "@/lib/db/providers/platform/kubernetes/generators";
 import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
@@ -65,7 +64,6 @@ const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   kubectl: KUBECTL_GENERATORS,
   opcua: OPCUA_GENERATORS,
   netconf: NETCONF_GENERATORS,
-  snmp: SNMP_GENERATORS,
 } satisfies Record<Exclude<BundledQueryDialect, TemplateDialect>, DialectGenerators>);
 
 /**

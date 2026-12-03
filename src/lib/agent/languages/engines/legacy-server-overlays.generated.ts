@@ -25,7 +25,6 @@ import { POSTGRES_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/postg
 import { PROMETHEUS_SERVER_OVERLAY } from "@/lib/agent/languages/promql/engines/prometheus";
 import { REDIS_SERVER_OVERLAY } from "@/lib/agent/languages/rediscli/engines/redis";
 import { S3_SERVER_OVERLAY } from "@/lib/agent/languages/s3api/engines/s3";
-import { SNMP_SERVER_OVERLAY } from "@/lib/agent/languages/snmpget/engines/snmp";
 import { TRINO_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/trino";
 
 /** Each legacy engine's agent server overlay, imported from its agent leg, read by `engines/server.ts`. */
@@ -54,6 +53,5 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   prometheus: Object.freeze({ ...PROMETHEUS_SERVER_OVERLAY }),
   redis: Object.freeze({ ...REDIS_SERVER_OVERLAY }),
   s3: Object.freeze({ ...S3_SERVER_OVERLAY }),
-  snmp: Object.freeze({ ...SNMP_SERVER_OVERLAY }),
   trino: Object.freeze({ ...TRINO_SERVER_OVERLAY }),
 } satisfies AgentEngineServerOverlays);

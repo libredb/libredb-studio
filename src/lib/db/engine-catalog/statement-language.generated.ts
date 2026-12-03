@@ -31,7 +31,6 @@ export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngin
   prometheus: null,
   redis: null,
   s3: null,
-  snmp: null,
   snowflake: null,
   spark: null,
   trino: null,

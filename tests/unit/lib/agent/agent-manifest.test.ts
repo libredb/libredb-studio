@@ -182,7 +182,6 @@ describe("the plan-estimate operation of each language", () => {
       etcdctl: null,
       s3api: null,
       fsquery: null,
-      snmpget: null,
       netconfrpc: null,
       promql: null,
       opcuaread: null,

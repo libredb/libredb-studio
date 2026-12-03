@@ -154,7 +154,6 @@ const MODULE_LANGUAGE_IDS: Readonly<Record<AgentModuleLanguageId, true>> = {
   promql: true,
   rediscli: true,
   s3api: true,
-  snmpget: true,
 };
 
 describe("the module language ids", () => {
@@ -547,7 +546,6 @@ describe("the client packs", () => {
       etcdctl: null,
       s3api: null,
       fsquery: null,
-      snmpget: null,
       netconfrpc: null,
       promql: null,
       opcuaread: null,

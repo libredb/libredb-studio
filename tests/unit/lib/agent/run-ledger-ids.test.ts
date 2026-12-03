@@ -60,7 +60,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   etcdctl: true,
   s3api: true,
   fsquery: true,
-  snmpget: true,
   netconfrpc: true,
   promql: true,
   opcuaread: true,

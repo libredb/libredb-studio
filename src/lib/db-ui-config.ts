@@ -9,7 +9,6 @@ import {
   LibreDBIcon,
   NetconfIcon,
   OpcuaIcon,
-  SnmpIcon,
   CouchbaseIcon,
   DruidIcon,
   ElasticsearchIcon,
@@ -185,17 +184,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // `mist-700`, nearer than the closest identity pair this palette had (0.0205), while
   // `neutral-600` stands 0.0368 from its own nearest.
   netconf: branded(CONNECTION_FORM.netconf, NetconfIcon, "text-hue-neutral"),
-  // A mark drawn for Studio: a trunk with three numbered stops descending from it, because an
-  // agent answers from a named tree and is read by walking it. Not a router silhouette, which
-  // would say what is being read rather than what the reading is.
-  // `mauve`, measured rather than chosen. Four grey hues were already spoken for by the time
-  // this registered (slate, mist, stone, neutral), and clearing AA stopped being the deciding
-  // test among them: `zinc`, `gray` and `taupe` all clear it and all sit closer to a
-  // neighbour. Against the declared identity set, `mauve-700` reads 9.51 on the worst light
-  // ground and leaves the closest pair in BOTH palettes exactly where it was, light 0.0166 and
-  // dark 0.0100, which none of the other three do. Putting `gray-800` in this slot instead
-  // fails the separation test (tests/unit/theme-accent-contrast.test.ts).
-  snmp: branded(CONNECTION_FORM.snmp, SnmpIcon, "text-hue-mauve"),
   libredb: branded(CONNECTION_FORM.libredb, LibreDBIcon, "text-hue-violet"),
 };
 

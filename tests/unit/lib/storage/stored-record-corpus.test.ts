@@ -203,16 +203,25 @@ const sealingKeyOf = (seed: string) => sha256Url(seed);
  * manifest grants as its package rows (`withManifestGrants`).
  */
 function installBundledPackages(): void {
-  const admitted = ["clickhouse", "kafka", "libsql", "modbus", "mqtt", "oxia", "rabbitmq", "sparkplug", "sqlite"].map(
-    (id) => {
-      const json = JSON.parse(
-        readFileSync(path.join(REPOSITORY_ROOT, `packages/provider-${id}/libredb-provider.json`), "utf8"),
-      );
-      const verdict = VALIDATOR.validate(json);
-      if (!verdict.admitted) throw new Error(`the bundled manifest of ${id} is refused`);
-      return admittedFor(`@libredb/provider-${id}`, verdict.manifest);
-    },
-  );
+  const admitted = [
+    "clickhouse",
+    "kafka",
+    "libsql",
+    "modbus",
+    "mqtt",
+    "oxia",
+    "rabbitmq",
+    "snmp",
+    "sparkplug",
+    "sqlite",
+  ].map((id) => {
+    const json = JSON.parse(
+      readFileSync(path.join(REPOSITORY_ROOT, `packages/provider-${id}/libredb-provider.json`), "utf8"),
+    );
+    const verdict = VALIDATOR.validate(json);
+    if (!verdict.admitted) throw new Error(`the bundled manifest of ${id} is refused`);
+    return admittedFor(`@libredb/provider-${id}`, verdict.manifest);
+  });
   const register = admitted.reduce(
     (granted, pkg) => withManifestGrants(granted, pkg, pkg.manifest),
     STUDIO_GRANT_REGISTER,

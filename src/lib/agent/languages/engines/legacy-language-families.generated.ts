@@ -21,7 +21,6 @@ export interface LegacyLanguageFamilies {
   readonly promql: ModuleLanguageFamily<"promql">;
   readonly rediscli: ModuleLanguageFamily<"rediscli">;
   readonly s3api: ModuleLanguageFamily<"s3api">;
-  readonly snmpget: ModuleLanguageFamily<"snmpget">;
 }
 
 /** The module languages besides Studio's reference language, one directory each under src/lib/agent/languages. */

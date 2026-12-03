@@ -84,15 +84,6 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     historyMask: null,
     generators: null,
   }),
-  snmp: Object.freeze({
-    tabType: "snmp",
-    offersColumnProfiling: false,
-    offersCodeGeneration: false,
-    offersCountQuery: false,
-    offersSqlExport: true,
-    historyMask: null,
-    generators: null,
-  }),
 });
 
 /** Each tab type's editor language, `editor.language.monacoId`, read by `DIALECT_EDITORS` (CONTRACT.md, M-77). */
@@ -109,7 +100,6 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
   promql: Object.freeze({ monacoId: "promql" }),
   redis: Object.freeze({ monacoId: "redis" }),
   s3: Object.freeze({ monacoId: "s3" }),
-  snmp: Object.freeze({ monacoId: "json" }),
   sql: Object.freeze({ monacoId: "sql" }),
 });
 
