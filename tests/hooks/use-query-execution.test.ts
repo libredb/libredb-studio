@@ -32,7 +32,9 @@ import { statementRefusal } from "../helpers/browser-gate-by-type";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { type EditableEngine, ownLanguagePlanFormat, withBlockComments, withPlan } from "../helpers/package-catalog";
-import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
+import type { ProviderFunction } from "@libredb/provider-sdk/calls";
+import { confirmationCatalog } from "../helpers/planted-confirmation-readers";
 import { readingOfEngine, statementAsks } from "@/lib/sql/dangerous-query";
 import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
 import { DATABEND_EXPLAIN_DECLINES } from "@/lib/explain/databend-text";
@@ -7338,5 +7340,219 @@ describe("a planted package engine's connection", () => {
       description: "Only a single statement can be explained.",
     });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+// =============================================================================
+// An engine whose confirmation reader is its package's
+// =============================================================================
+//
+// Such a reader runs on the server only, so this editor's own gate cannot tell what a statement of the engine runs: the
+// hook skips it and takes the verdict from the run's own answer, a 428 that asks (with a typed ask or without) or a 400
+// `STATEMENT_REFUSED` with the reader's sentence. The server here is a fetch mock that answers as the server's run gate
+// answers each reading of the planted reader (tests/unit/lib/api/run-confirmation-package-reader.test.ts holds the
+// gate).
+describe("an engine whose confirmation reader is its package's", () => {
+  let key: string;
+  let sentence: string;
+  let tokens: string[];
+
+  /** Every run request body sent to `route`, in order: no explain, and no begin, commit or rollback. */
+  function runsTo(fetchMock: ReturnType<typeof mockGlobalFetch>, route: string): Record<string, unknown>[] {
+    return bodiesTo(fetchMock, route).filter(
+      (body) => body.explain === undefined && (body.action === undefined || body.action === "query"),
+    );
+  }
+
+  /** Every request body sent to `route`, in order. */
+  function bodiesTo(fetchMock: ReturnType<typeof mockGlobalFetch>, route: string): Record<string, unknown>[] {
+    return fetchMock.mock.calls
+      .filter((call) => typeof call[0] === "string" && call[0].includes(route))
+      .map((call) => JSON.parse(String((call[1] as RequestInit).body)) as Record<string, unknown>);
+  }
+
+  /** A 428 for `typedConfirmation`, with a fresh token that `tokens` lists. */
+  function asked(typedConfirmation: TypedConfirmation | null): MockFetchResponse {
+    const token = crypto.randomUUID();
+    tokens.push(token);
+    return {
+      status: 428,
+      json: {
+        error: "This statement needs a confirmation before it runs.",
+        code: "CONFIRMATION_REQUIRED",
+        confirmation: { token, expiresAt: "2026-12-03T12:05:00.000Z", unreadable: false, typedConfirmation },
+      },
+    };
+  }
+
+  /**
+   * A server whose gate reads the planted reader: `drop all` asks for the key typed, `drop` asks one click, `refuse` is
+   * refused with the reader's sentence, and every other text runs; a run carrying a token issued for it runs.
+   */
+  function readerServer() {
+    return mockGlobalFetch({
+      "/api/db/": async (req) => {
+        const body = (await req.json()) as Record<string, unknown>;
+        if (body.action !== undefined && body.action !== "query") return { ok: true, json: { status: "ok" } };
+        const sql = String(body.sql);
+        if (sql.startsWith("refuse")) return { status: 400, json: { error: sentence, code: "STATEMENT_REFUSED" } };
+        const confirmation = body.confirmation as { token?: string; typed?: string } | string | undefined;
+        if (body.explain === undefined && confirmation === "ask") {
+          if (sql.startsWith("drop all")) return asked({ type: "text", expected: key });
+          if (sql.startsWith("drop")) return asked(null);
+        }
+        if (typeof confirmation === "object" && !tokens.includes(String(confirmation.token))) {
+          return { status: 400, json: { error: "not this token", code: "CONFIRMATION_INVALID" } };
+        }
+        return { ok: true, json: { ...mockQueryResult, inTransaction: true } };
+      },
+    });
+  }
+
+  /** The planted engine's connection and the page's catalog serving its entry alone. */
+  function plantedReaderEngine() {
+    const { entry } = confirmationCatalog(`acmehookreader${tokens.length}`, (() => {
+      throw new Error("the browser never calls a package's confirmation reader");
+    }) as ProviderFunction);
+    const catalog: ClientCatalog = { engines: [entry], unavailable: [] };
+    const connection = { ...mockConnection, id: `qe-${entry.id}`, type: entry.id } as DatabaseConnection;
+    return { catalog, connection };
+  }
+
+  beforeEach(() => {
+    mockToastError.mockClear();
+    isDangerousQueryMock.mockClear();
+    addToHistorySpy = spyOn(storage, "addToHistory").mockImplementation(() => {});
+    key = `/keys/${crypto.randomUUID()}`;
+    sentence = `The reader refuses this ${crypto.randomUUID()}.`;
+    tokens = [];
+  });
+
+  afterEach(() => {
+    addToHistorySpy.mockRestore();
+    restoreGlobalFetch();
+  });
+
+  test("a run on an engine whose reader is the package's is sent with ask and no local dialog", async () => {
+    const fetchMock = readerServer();
+    const { catalog, connection } = plantedReaderEngine();
+    const { result } = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: connection })), {
+      catalog,
+    });
+    // This file's gate stub asks about a text holding DROP, as the browser's fail-closed row asks about every text.
+    await act(async () => {
+      expect(await result.current.executeQuery("DROP TABLE kept")).toBe(true);
+    });
+    expect(isDangerousQueryMock).not.toHaveBeenCalled();
+    expect(result.current.safetyCheckQuery).toBeNull();
+    expect(runsTo(fetchMock, "/api/db/query").map((body) => [body.sql, body.confirmation])).toEqual([
+      ["DROP TABLE kept", "ask"],
+    ]);
+    expect(addToHistorySpy).toHaveBeenCalledTimes(1);
+  });
+
+  test("its 428 opens the dialog and Proceed sends the token", async () => {
+    const fetchMock = readerServer();
+    const { catalog, connection } = plantedReaderEngine();
+    const onFailure = mock((_message: string) => {});
+    const { result } = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: connection })), {
+      catalog,
+    });
+    await act(async () => {
+      expect(await result.current.executeQuery("drop x", undefined, false, { onFailure })).toBe(false);
+    });
+    // The server's 428 opened the dialog, not this editor's gate.
+    expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask"]);
+    expect(result.current.safetyCheckQuery).toBe("drop x");
+    expect(result.current.safetyCheckTypedConfirmation).toBeNull();
+    expect(onFailure).not.toHaveBeenCalled();
+    await act(async () => {
+      result.current.forceExecuteQuery("drop x");
+    });
+    await waitFor(() => expect(runsTo(fetchMock, "/api/db/query")).toHaveLength(2));
+    expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask", { token: tokens[0] }]);
+    expect(result.current.safetyCheckQuery).toBeNull();
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("its typed 428 waits for the typed value", async () => {
+    const fetchMock = readerServer();
+    const { catalog, connection } = plantedReaderEngine();
+    const { result } = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: connection })), {
+      catalog,
+    });
+    let pending: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      pending = result.current.executeQuery("drop all");
+    });
+    await waitFor(() => expect(result.current.safetyCheckQuery).toBe("drop all"));
+    expect(result.current.safetyCheckTypedConfirmation).toEqual({ type: "text", expected: key });
+    expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask"]);
+    await act(async () => {
+      result.current.forceExecuteQuery("drop all", key);
+    });
+    expect(await pending).toBe(true);
+    expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual([
+      "ask",
+      { token: tokens[0], typed: key },
+    ]);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("its refusal is shown as a refused statement and writes no history", async () => {
+    const fetchMock = readerServer();
+    const { catalog, connection } = plantedReaderEngine();
+    const tabs = [createTab({ result: { ...mockQueryResult }, runError: undefined })];
+    const setTabs = mock((fn: unknown) => {
+      if (typeof fn === "function") tabs.splice(0, tabs.length, ...(fn as (prev: QueryTab[]) => QueryTab[])(tabs));
+    });
+    const onFailure = mock((_message: string) => {});
+    const params = { activeConnection: connection, tabs, currentTab: tabs[0], setTabs };
+    const { result, rerender } = renderHook((props) => useQueryExecution(props), {
+      initialProps: createDefaultParams(params),
+      catalog,
+    });
+    await act(async () => {
+      expect(await result.current.executeQuery("refuse x", undefined, false, { onFailure })).toBe(false);
+    });
+    expect(runsTo(fetchMock, "/api/db/query").map((body) => body.confirmation)).toEqual(["ask"]);
+    expect([tabs[0].runError, tabs[0].result, tabs[0].isExecuting]).toEqual([sentence, null, false]);
+    expect(mockToastError).toHaveBeenCalledWith("Statement Refused", { description: sentence });
+    expect(onFailure).toHaveBeenCalledWith(sentence);
+    expect(addToHistorySpy).not.toHaveBeenCalled();
+    expect(result.current.safetyCheckQuery).toBeNull();
+
+    // A SANDBOX run opened its transaction before the refusal, so it is rolled back.
+    rerender(createDefaultParams({ ...params, playgroundMode: true }));
+    await act(async () => {
+      expect(await result.current.executeQuery("refuse y")).toBe(false);
+    });
+    expect(bodiesTo(fetchMock, "/api/db/transaction").map((body) => body.action)).toEqual([
+      "begin",
+      "query",
+      "rollback",
+    ]);
+    expect(tabs[0].runError).toBe(sentence);
+    expect(addToHistorySpy).not.toHaveBeenCalled();
+  });
+
+  test("nothing is requested while the text changes", async () => {
+    const fetchMock = readerServer();
+    const { catalog, connection } = plantedReaderEngine();
+    const { result, rerender } = renderHook((props) => useQueryExecution(props), {
+      initialProps: createDefaultParams({ activeConnection: connection }),
+      catalog,
+    });
+    for (const query of ["d", "dr", "drop", "drop x"]) {
+      const tab = createTab({ query });
+      rerender(createDefaultParams({ activeConnection: connection, tabs: [tab], currentTab: tab }));
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => {
+      expect(await result.current.executeQuery()).toBe(false);
+    });
+    expect(runsTo(fetchMock, "/api/db/query").map((body) => [body.sql, body.confirmation])).toEqual([
+      ["drop x", "ask"],
+    ]);
   });
 });

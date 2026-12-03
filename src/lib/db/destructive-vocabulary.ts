@@ -71,7 +71,8 @@ export interface DestructiveVocabulary {
    * dialect has a browser-safe verdict of its own, and a statement it refuses is never sent to any route or host
    * callback and never written to query history, on every path either shell can take (`statementRefusal`). A row read
    * on the server only (`refusesOnServer`) has no verdict in the browser: there the statement reaches Studio's server,
-   * which refuses it before anything is sent to the engine.
+   * which refuses it before anything is sent to the engine, and Studio's editor shows that refusal as its own and
+   * writes no history entry for it (`confirmationReadByServer`).
    */
   readonly refuse?: (text: string) => string | undefined;
   /**

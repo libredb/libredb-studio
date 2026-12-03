@@ -9,7 +9,7 @@ import type { BottomPanelMode } from "@/components/studio/BottomPanel";
 import { useToast } from "@/hooks/use-toast";
 import { storage } from "@/lib/storage";
 import { isDangerousQuery } from "@/components/QuerySafetyDialog";
-import { statementRefusal } from "@/lib/db/destructive-commands";
+import { confirmationReadByServer, statementRefusal } from "@/lib/db/destructive-commands";
 import { runsAsScript, type TypedConfirmation, typedConfirmationFor } from "@/lib/editor/statement-analysis";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
@@ -490,6 +490,27 @@ export function useQueryExecution({
       // The grammar row its entry's served SQL text composes, null where it serves none (`sqlTextOf`), read once.
       const sqlText = sqlTextOf(engine);
 
+      /**
+       * Shows `refusal` as the refusal of this run's statement, written to the tab by `commit`: the tab's results give
+       * way to the sentence, the "Statement Refused" toast says it, and the caller's `onFailure` hears it. Nothing here
+       * writes history, so a refused statement never enters it, whether this editor refused it before any request or
+       * the server's run gate refused it (`STATEMENT_REFUSED`) before anything reached the engine.
+       */
+      const showRefusal = (refusal: string, commit: (update: (tab: QueryTab) => QueryTab) => void) => {
+        commit((t) => ({
+          ...t,
+          result: null,
+          resultQuery: undefined,
+          allRows: undefined,
+          currentOffset: 0,
+          runError: refusal,
+          isExecuting: false,
+          isLoadingMore: false,
+        }));
+        toast({ title: "Statement Refused", description: refusal, variant: "destructive" });
+        executionOptions?.onFailure?.(refusal);
+      };
+
       // A statement this connection type's editor refuses never becomes a request and never enters history. The
       // check runs before the confirmation gate and before every condition that Proceed (`skipSafety`), an explain
       // run, a page (`offset`) or playground mode skips, so none of those paths can carry it to a route. It counts as
@@ -514,24 +535,7 @@ export function useQueryExecution({
         runsRef.current.get(targetTabId)?.controller.abort();
         runsRef.current.delete(targetTabId);
         lastRunRef.current.set(targetTabId, `refused-${newLocalId()}`);
-        setTabs((prev) =>
-          prev.map((t) =>
-            t.id === targetTabId
-              ? {
-                  ...t,
-                  result: null,
-                  resultQuery: undefined,
-                  allRows: undefined,
-                  currentOffset: 0,
-                  runError: refusal,
-                  isExecuting: false,
-                  isLoadingMore: false,
-                }
-              : t,
-          ),
-        );
-        toast({ title: "Statement Refused", description: refusal, variant: "destructive" });
-        executionOptions?.onFailure?.(refusal);
+        showRefusal(refusal, (update) => setTabs((prev) => prev.map((t) => (t.id === targetTabId ? update(t) : t))));
         return false;
       }
 
@@ -545,12 +549,18 @@ export function useQueryExecution({
       if (catalog !== undefined) runPayload.catalog = catalog;
 
       // Safety check for dangerous queries (skip for explain, load-more, playground, and force-execute)
+      //
+      // And skipped for an engine whose confirmation reader is its package's (`confirmationReadByServer`): that reader
+      // runs on the server only, so this editor's copy of the row cannot tell what the statement runs and would ask
+      // about every one. The run below carries `confirmation: "ask"`, and the server's answer is the verdict: its 428
+      // opens the safety dialog (typed or not) and its 400 `STATEMENT_REFUSED` is shown as a refused statement.
       const skipSafety = executionOptions?.skipSafety ?? false;
       if (
         !skipSafety &&
         !isExplain &&
         !executionOptions?.offset &&
         !playgroundMode &&
+        !confirmationReadByServer(engine) &&
         // The connection's engine is the dialect the statement is about to run
         // under, and the gate reads the statement under it (#292).
         isDangerousQuery(queryToExecute, engine)
@@ -932,8 +942,9 @@ export function useQueryExecution({
         //
         // Where it asks for no typed value, and this editor's own gate did not ask about the run because the person had
         // already confirmed it (Proceed, an inline edit), or because it skips the gate for it (a page, a SANDBOX run),
-        // the run is sent once more with the server's token. Where this editor's gate let the statement through, the
-        // safety dialog opens for it, and its Proceed sends the token.
+        // the run is sent once more with the server's token. Where this editor's gate let the statement through, or
+        // left it to the server because the engine's reader is its package's, the safety dialog opens for it, and its
+        // Proceed sends the token.
         //
         // A 428 to a request that carried a token, or a second 428, is a failure below.
         if (response.status === 428 && confirmationToken === undefined) {
@@ -977,6 +988,15 @@ export function useQueryExecution({
           const retryAfter = response.status === 429 ? retryAfterSeconds(response) : null;
           const errorMessage =
             retryAfter !== null ? `Too many requests. Try again in ${retryAfter}s.` : error.error || "Query failed";
+
+          // The server's run gate refused the statement with its engine's reader's sentence before anything reached the
+          // engine (an engine whose reader is its package's), so it is shown as this editor shows its own refusal and
+          // enters no history. A SANDBOX run had opened its transaction, which is rolled back.
+          if (errorCode === ApiErrorCode.STATEMENT_REFUSED) {
+            if (isPlaygroundRun) await rollBackSandboxRun();
+            showRefusal(errorMessage, commitToTab);
+            return false;
+          }
 
           storage.addToHistory({
             id: newLocalId(),
