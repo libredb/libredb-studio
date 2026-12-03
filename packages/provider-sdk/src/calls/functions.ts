@@ -264,9 +264,11 @@ export const KEPT_STATEMENT_MAX_BYTES = 65_536;
 /**
  * The most UTF-8 bytes of a statement Studio hands a confirmation reader: past it Studio calls no reader and asks for a
  * confirmation of the statement. A reader runs in Studio's process with no worker and no timeout, so its cost is held
- * by the size of what it reads: the slowest reader Studio's own engines hold read a text of this size in about 0.2
- * seconds (measured 2026-12-02), the cost the statement analysis route already allows its own readers, and a console's
- * largest declared bound is this size.
+ * by the size of what it reads and, at author time, by the SDK's confirmation reader check (`checkConfirmationReader`
+ * of `@libredb/provider-sdk/testing`), which holds it to a budget linear in the text up to this size: the slowest
+ * reader Studio's own engines hold read a text of this size in about 0.53 seconds under Node and 0.23 under Bun
+ * (measured 2026-12-03), the cost the statement analysis route already allows its own readers, and a console's largest
+ * declared bound is this size.
  */
 export const CONFIRMATION_TEXT_MAX_BYTES = 1_048_576;
 

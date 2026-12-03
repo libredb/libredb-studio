@@ -18,6 +18,9 @@
  * of standard output, and answers that report or how the child ended. The SDK reads no `process` and bundles nothing,
  * so the caller names its Node and bundles the module (Node loads no TypeScript source, and Bun's runtime honours no
  * heap limit, measured with Bun 1.4.4).
+ *
+ * The confirmation reader check (`confirmation-reader-check.ts`) builds its corpus with this generator,
+ * `readerCorpusEntries`, and runs its child with this runner, `runReaderCheckChild`.
  */
 import { spawnSync } from "node:child_process";
 import { checkFunctionAnswer, type RequestReading } from "../calls/functions";
@@ -97,16 +100,42 @@ function pumped(text: string, length: number): string {
 const INSERTED = ' {}[]":,\\\u0000é\u{1F600}';
 
 /**
- * The corpus `options` builds: the seeds; each token and each seed pumped to `maxCharacters` and to half of it;
- * `randomTexts` requests of one to eight random tokens joined by nothing or a space; and `mutatedSeeds` seeds each
- * changed by one to three inserts, deletes or swaps of neighbours; each at most `maxCharacters` code units. The same
- * options build the same corpus. An empty token or seed, or a seed longer than `maxCharacters`, is refused by a
- * `RangeError`: none can be pumped, and the reader is never handed a request past the bound.
+ * One text of a reader check's corpus: the text itself, or a source pumped to `length` units of the corpus's bound,
+ * which `corpusText` builds only when it is read, so a check need never hold every pumped text at once.
  */
-export function requestReaderCorpus(options: RequestReaderCorpusOptions): readonly string[] {
-  const { seeds, tokens, maxCharacters } = options;
-  if (!Number.isInteger(maxCharacters) || maxCharacters < 1) {
-    throw new RangeError("The corpus's maxCharacters is not a positive integer");
+export type CorpusEntry = string | { readonly source: string; readonly length: number };
+
+/** How a corpus measures its texts against its bound and cuts a text to it. */
+export interface CorpusMeasure {
+  /** The bound's name in the caller's options, as a refusal names it. */
+  readonly bound: string;
+  /** The size of `text` in the bound's unit. */
+  readonly size: (text: string) => number;
+  /** `text` cut to its longest prefix of at most `bound` units of the bound. */
+  readonly cut: (text: string, bound: number) => string;
+}
+
+/** The text `entry` stands for: itself, or its source pumped to its length in code units and cut by `measure` there. */
+export function corpusText(entry: CorpusEntry, measure: CorpusMeasure): string {
+  return typeof entry === "string" ? entry : measure.cut(pumped(entry.source, entry.length), entry.length);
+}
+
+/**
+ * The corpus a reader check builds, its pumped texts as entries `corpusText` builds: the seeds; each token and each
+ * seed pumped to `bound` and to half of it; `randomTexts` texts of one to eight random tokens joined by nothing or a
+ * space; and `mutatedSeeds` seeds each changed by one to three inserts, deletes or swaps of neighbours; each cut by
+ * `measure` to at most `bound`. The same options build the same corpus. A bound that is no positive integer, an empty
+ * token or seed, or a seed longer than `bound`, is refused by a `RangeError`: none can be pumped, and the reader is
+ * never handed a text past the bound.
+ */
+export function readerCorpusEntries(
+  options: Omit<RequestReaderCorpusOptions, "maxCharacters">,
+  bound: number,
+  measure: CorpusMeasure,
+): readonly CorpusEntry[] {
+  const { seeds, tokens } = options;
+  if (!Number.isInteger(bound) || bound < 1) {
+    throw new RangeError(`The corpus's ${measure.bound} is not a positive integer`);
   }
   for (const [name, list] of [
     ["token", tokens],
@@ -114,19 +143,19 @@ export function requestReaderCorpus(options: RequestReaderCorpusOptions): readon
   ] as const) {
     if (list.some((text) => text.length === 0)) throw new RangeError(`A ${name} of the corpus is empty`);
   }
-  if (seeds.some((seed) => seed.length > maxCharacters)) {
-    throw new RangeError("A seed of the corpus is longer than its maxCharacters");
+  if (seeds.some((seed) => measure.size(seed) > bound)) {
+    throw new RangeError(`A seed of the corpus is longer than its ${measure.bound}`);
   }
   const random = generator(options.seed ?? 1);
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)] as T;
-  const half = Math.max(1, Math.floor(maxCharacters / 2));
-  const corpus: string[] = [...seeds];
-  for (const text of [...tokens, ...seeds]) corpus.push(pumped(text, maxCharacters), pumped(text, half));
+  const half = Math.max(1, Math.floor(bound / 2));
+  const corpus: CorpusEntry[] = [...seeds];
+  for (const source of [...tokens, ...seeds]) corpus.push({ source, length: bound }, { source, length: half });
   if (tokens.length > 0) {
     for (let index = 0; index < (options.randomTexts ?? 3_000); index += 1) {
       const count = 1 + Math.floor(random() * 8);
       const parts = Array.from({ length: count }, () => pick(tokens));
-      corpus.push(parts.join(random() < 0.5 ? "" : " ").slice(0, maxCharacters));
+      corpus.push(measure.cut(parts.join(random() < 0.5 ? "" : " "), bound));
     }
   }
   const characters = [...new Set([...seeds.join(""), ...tokens.join(""), ...INSERTED])];
@@ -141,10 +170,28 @@ export function requestReaderCorpus(options: RequestReaderCorpusOptions): readon
         else if (kind === 1 && text.length > 1) text.splice(Math.min(at, text.length - 1), 1);
         else if (at + 1 < text.length) [text[at], text[at + 1]] = [text[at + 1] as string, text[at] as string];
       }
-      corpus.push(text.join("").slice(0, maxCharacters));
+      corpus.push(measure.cut(text.join(""), bound));
     }
   }
   return corpus;
+}
+
+/** A request's measure: its length in UTF-16 code units, as `String.length` counts it, cut there. */
+const CODE_UNITS: CorpusMeasure = Object.freeze({
+  bound: "maxCharacters",
+  size: (text: string) => text.length,
+  cut: (text: string, bound: number) => text.slice(0, bound),
+});
+
+/**
+ * The corpus `options` builds: the seeds; each token and each seed pumped to `maxCharacters` and to half of it;
+ * `randomTexts` requests of one to eight random tokens joined by nothing or a space; and `mutatedSeeds` seeds each
+ * changed by one to three inserts, deletes or swaps of neighbours; each at most `maxCharacters` code units. The same
+ * options build the same corpus. An empty token or seed, or a seed longer than `maxCharacters`, is refused by a
+ * `RangeError`: none can be pumped, and the reader is never handed a request past the bound.
+ */
+export function requestReaderCorpus(options: RequestReaderCorpusOptions): readonly string[] {
+  return readerCorpusEntries(options, options.maxCharacters, CODE_UNITS).map((entry) => corpusText(entry, CODE_UNITS));
 }
 
 /** One reading as the check compares it: what the reader answered, held to the slot's form, or that it threw. */
@@ -232,9 +279,9 @@ export interface RequestReaderRunOptions {
   readonly timeoutMs: number;
 }
 
-/** How the check's child ended: with its report, or killed by its time limit or ended otherwise. */
-export type RequestReaderRun =
-  | { readonly kind: "checked"; readonly report: RequestReaderReport }
+/** How a reader check's child ended: with its report, or killed by its time limit or ended otherwise. */
+export type ReaderCheckRun<Report> =
+  | { readonly kind: "checked"; readonly report: Report }
   | {
       readonly kind: "ended";
       readonly reason: "timeout" | "exit";
@@ -243,7 +290,13 @@ export type RequestReaderRun =
       readonly firstErrorLine: string;
     };
 
-/** The most bytes the child's standard output and error may each hold: a report quotes requests of 65,536 units. */
+/** How the request reader check's child ended: with its report, or killed by its time limit or ended otherwise. */
+export type RequestReaderRun = ReaderCheckRun<RequestReaderReport>;
+
+/**
+ * The most bytes the child's standard output and error may each hold: a report quotes at most one text for each kind
+ * of finding, a request of 65,536 units or a statement of 1 MiB, each at most six bytes a unit as JSON.
+ */
 const CHILD_OUTPUT_MAX_BYTES = 64 * 1024 * 1024;
 
 /**
@@ -252,9 +305,9 @@ const CHILD_OUTPUT_MAX_BYTES = 64 * 1024 * 1024;
  * Windows ends lines with CRLF), or how it ended: `timeout` where the time limit killed it, reported as `ETIMEDOUT` on
  * every platform, and `exit` where it exited other than 0 or by a signal, its heap limit among them, with the first line
  * of its standard error that names a fatal error, or else its first. A child that cannot be spawned throws its error,
- * and a last line that is no JSON throws a `SyntaxError`.
+ * and a last line that is no JSON throws a `SyntaxError`. The report is the module's to print, read as `Report` unchecked.
  */
-export function runRequestReaderCheck(options: RequestReaderRunOptions): RequestReaderRun {
+export function runReaderCheckChild<Report>(options: RequestReaderRunOptions): ReaderCheckRun<Report> {
   const child = spawnSync(options.node, [`--max-old-space-size=${options.heapLimitMiB}`, options.module], {
     timeout: options.timeoutMs,
     killSignal: "SIGKILL",
@@ -278,5 +331,10 @@ export function runRequestReaderCheck(options: RequestReaderRunOptions): Request
       .split("\n")
       .at(-1)
       ?.replace(/\r$/, "") ?? "";
-  return { kind: "checked", report: JSON.parse(last) as RequestReaderReport };
+  return { kind: "checked", report: JSON.parse(last) as Report };
+}
+
+/** Runs the request reader check's module in a bounded Node child, as `runReaderCheckChild` does. */
+export function runRequestReaderCheck(options: RequestReaderRunOptions): RequestReaderRun {
+  return runReaderCheckChild<RequestReaderReport>(options);
 }

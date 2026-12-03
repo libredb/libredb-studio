@@ -562,7 +562,9 @@ const UNREADABLE: ConfirmationReading = Object.freeze({ kind: "unreadable" });
  * most `CONFIRMATION_TEXT_MAX_BYTES` UTF-8 bytes and within its language's own bound.
  *
  * No worker runs it and no timeout bounds it: a reader that never returns blocks the process, as any in-process package
- * code can; its cost is held by the text bound above, and it is called once per statement a run or an analysis reads.
+ * code can; its cost is held by the text bound above and at author time by the SDK's confirmation reader check
+ * (`checkConfirmationReader` of `@libredb/provider-sdk/testing`), and it is called once per statement a run or an
+ * analysis reads.
  *
  * @throws {TypeError} A host defect: `engine` is served by no package, its language data names another reader or none,
  * its register row did not review that data, or, as `callPackageFunction`'s, it states no name at the slot or admission

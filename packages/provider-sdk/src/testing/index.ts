@@ -11,8 +11,25 @@
  *
  * `checkRequestReader` holds a package's request reader to never throwing, answering one request one way and staying
  * under `REQUEST_READER_BUDGET_MS`, over the corpus `requestReaderCorpus` builds, and `runRequestReaderCheck` runs that
- * check in a bounded Node child.
+ * check in a bounded Node child. `checkConfirmationReader` holds a package's confirmation reader to never throwing,
+ * answering one statement one way inside its form and its language's declared operations, and staying under a budget
+ * linear in the text, `CONFIRMATION_READER_BUDGET_MS_PER_KIB` over `CONFIRMATION_READER_BUDGET_FLOOR_MS`, over the
+ * corpus `confirmationReaderCorpus` builds, and `runConfirmationReaderCheck` runs that check in a bounded Node child.
  */
+export {
+  CONFIRMATION_READER_BUDGET_FLOOR_MS,
+  CONFIRMATION_READER_BUDGET_MS_PER_KIB,
+  type ConfirmationReaderCheckOptions,
+  type ConfirmationReaderCorpusOptions,
+  type ConfirmationReaderFinding,
+  type ConfirmationReaderFindingKind,
+  type ConfirmationReaderReport,
+  type ConfirmationReaderRun,
+  type ConfirmationReaderRunOptions,
+  checkConfirmationReader,
+  confirmationReaderCorpus,
+  runConfirmationReaderCheck,
+} from "./confirmation-reader-check";
 export {
   FRAME_PARTS,
   FRAME_REFUSAL_RULES,
