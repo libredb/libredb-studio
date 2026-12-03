@@ -131,7 +131,23 @@ describe("the manifest", () => {
     });
   });
 
+  test("the editor write path's proof names an export of the package's own module", async () => {
+    // The editor's write path is absent: the stub holds only reads, so no write RPC can be called.
+    const editor = engine?.safeguards.writePaths.editor as { proof?: { module: string; symbol: string } } | undefined;
+    const proof = editor?.proof;
+    expect(proof).toEqual({ module: "src/grpc-client.ts", symbol: "allowlistedServices" });
+    if (proof === undefined) throw new Error("The manifest states no proof for the editor's write path.");
+    const exported = (await import(`../../${proof.module}`)) as Record<string, unknown>;
+    expect(typeof exported[proof.symbol]).toBe("function");
+  });
+
   test("the compatibility names the two server images the replayed captures were recorded on, by their digests", () => {
+    // The captures' README records the image each set was recorded on, by its digest.
+    const readme = readFileSync(new URL("../fixtures/oxia/README.md", import.meta.url), "utf8");
+    for (const tested of manifest.compatibility[0]?.tested ?? []) {
+      if (tested.image === undefined) throw new Error(`The tested version ${tested.version} names no image.`);
+      expect(readme).toContain(`\`oxia/oxia:${tested.version}@${tested.image.digest}\``);
+    }
     expect(manifest.compatibility).toEqual([
       {
         engine: "oxia",
