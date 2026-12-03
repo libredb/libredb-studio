@@ -1,0 +1,976 @@
+{
+  "contract": "0.1",
+  "runtime": {
+    "entry": "dist/index.mjs"
+  },
+  "calls": {
+    "console": {
+      "execute": {
+        "honours": [
+          "readOnly"
+        ]
+      },
+      "cancel": "not-offered",
+      "endScope": "offered",
+      "transaction": "not-offered"
+    },
+    "objects": {
+      "tree": "offered",
+      "source": "offered",
+      "keyScan": "not-offered"
+    },
+    "maintenance": {
+      "run": "offered",
+      "preview": "not-offered"
+    },
+    "monitoring": {
+      "panel": "offered",
+      "poolStats": "not-offered"
+    }
+  },
+  "engines": [
+    {
+      "id": "redis",
+      "displayName": "Redis",
+      "location": "external",
+      "connection": {
+        "fields": [
+          "host",
+          "port",
+          "user",
+          "password",
+          "database"
+        ],
+        "declaredFields": [],
+        "defaults": {
+          "port": 6379
+        },
+        "seedOnly": null,
+        "refused": [],
+        "connectionString": {
+          "accepted": false,
+          "dialogOffersUri": false,
+          "scheme": "redis",
+          "urlTls": null,
+          "paste": {
+            "reader": null,
+            "catchAll": false,
+            "formats": [
+              "redis://",
+              "rediss://"
+            ],
+            "urlForm": {
+              "schemes": [
+                {
+                  "scheme": "redis",
+                  "defaultPort": 6379,
+                  "tls": "disable"
+                },
+                {
+                  "scheme": "rediss",
+                  "defaultPort": 6379,
+                  "tls": "require"
+                }
+              ],
+              "user": true,
+              "database": true,
+              "queryParameter": null
+            }
+          },
+          "seedCheck": null
+        },
+        "tls": {
+          "modes": [
+            "disable",
+            "require",
+            "verify-system",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "readsTrustMaterial": false,
+        "sshTunnel": {
+          "offered": true
+        },
+        "hostPathFields": [],
+        "opensLocalFile": false,
+        "serverLevelWithoutDatabase": false,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "dialog": {
+          "order": null,
+          "labels": [],
+          "hints": [],
+          "placeholders": [],
+          "placement": [],
+          "options": [],
+          "shownWhen": [],
+          "absentValues": []
+        },
+        "hostUriSchemes": [],
+        "credentialWarnings": [],
+        "fieldRules": [],
+        "hostHint": null,
+        "hostIdentity": null,
+        "import": null,
+        "connectBudgetMs": null
+      },
+      "facets": {
+        "monitoring": {
+          "overview": "offered",
+          "performance": "offered",
+          "slowQueries": "offered",
+          "activeSessions": "offered",
+          "tables": "not-offered",
+          "indexes": "not-offered",
+          "storage": "offered"
+        },
+        "maintenance": [
+          "analyze"
+        ],
+        "maintenanceSpecs": [
+          {
+            "operation": "analyze",
+            "label": "Server Info",
+            "perEntity": false,
+            "global": true,
+            "title": null,
+            "description": null,
+            "confirmation": null,
+            "preview": false,
+            "kinds": null
+          }
+        ],
+        "agentReadings": [
+          "sessions",
+          "slow-queries",
+          "storage",
+          "health"
+        ]
+      },
+      "agent": {
+        "statementLanguage": "rediscli",
+        "overlay": {
+          "dialect": null,
+          "grounding": null
+        }
+      },
+      "statementLanguageData": null,
+      "editor": {
+        "commitKeyword": "EXEC",
+        "consentDeadline": null,
+        "fenceAliases": [
+          "rediscli"
+        ],
+        "explainFormat": null,
+        "dialect": {
+          "name": "redis",
+          "offersColumnProfiling": false,
+          "offersCodeGeneration": true,
+          "offersCountQuery": false,
+          "offersSqlExport": true,
+          "historyMask": null,
+          "generators": null
+        },
+        "language": {
+          "queryLanguage": "json",
+          "monacoId": "redis",
+          "accent": "border-hue-fuchsia/40",
+          "console": false,
+          "tokenizerData": {
+            "ignoreCase": true,
+            "wordLists": [
+              {
+                "name": "keywords",
+                "words": [
+                  "SCAN",
+                  "TYPE",
+                  "GET",
+                  "SET",
+                  "SETEX",
+                  "DEL",
+                  "EXISTS",
+                  "TTL",
+                  "EXPIRE",
+                  "PERSIST",
+                  "RENAME",
+                  "INCR",
+                  "DECR",
+                  "MGET",
+                  "MSET",
+                  "HGETALL",
+                  "HGET",
+                  "HSET",
+                  "HDEL",
+                  "HKEYS",
+                  "HVALS",
+                  "HLEN",
+                  "LRANGE",
+                  "LLEN",
+                  "LPUSH",
+                  "RPUSH",
+                  "LPOP",
+                  "RPOP",
+                  "SMEMBERS",
+                  "SADD",
+                  "SREM",
+                  "SCARD",
+                  "SISMEMBER",
+                  "ZRANGE",
+                  "ZREVRANGE",
+                  "ZADD",
+                  "ZREM",
+                  "ZCARD",
+                  "ZSCORE",
+                  "ZRANGEBYSCORE",
+                  "INFO",
+                  "DBSIZE",
+                  "PING",
+                  "MEMORY",
+                  "CLIENT",
+                  "SLOWLOG",
+                  "CONFIG",
+                  "COMMAND",
+                  "KEYS",
+                  "RANDOMKEY",
+                  "OBJECT"
+                ]
+              },
+              {
+                "name": "modifiers",
+                "words": [
+                  "MATCH",
+                  "COUNT",
+                  "WITHSCORES",
+                  "LIMIT",
+                  "EX",
+                  "PX",
+                  "NX",
+                  "XX",
+                  "ASC",
+                  "DESC",
+                  "BYSCORE",
+                  "REV",
+                  "STORE"
+                ]
+              }
+            ],
+            "states": [
+              {
+                "name": "root",
+                "rules": [
+                  {
+                    "pattern": "^\\s*#.*$",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "\"",
+                    "token": "string",
+                    "push": "doubleQuoted"
+                  },
+                  {
+                    "pattern": "'",
+                    "token": "string",
+                    "push": "singleQuoted"
+                  },
+                  {
+                    "pattern": "-?\\b\\d+(\\.\\d+)?\\b",
+                    "token": "number"
+                  },
+                  {
+                    "pattern": "[a-zA-Z_][\\w:.*/-]*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      },
+                      {
+                        "list": "modifiers",
+                        "token": "function"
+                      }
+                    ]
+                  },
+                  {
+                    "pattern": "[*:][\\w:.*/-]*",
+                    "token": "identifier"
+                  }
+                ]
+              },
+              {
+                "name": "doubleQuoted",
+                "rules": [
+                  {
+                    "pattern": "[^\"\\\\]+",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\\\.",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\"",
+                    "token": "string",
+                    "pop": true
+                  }
+                ]
+              },
+              {
+                "name": "singleQuoted",
+                "rules": [
+                  {
+                    "pattern": "[^'\\\\]+",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\\\.",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "'",
+                    "token": "string",
+                    "pop": true
+                  }
+                ]
+              }
+            ],
+            "lineComment": "#",
+            "autoClosingPairs": [
+              {
+                "open": "\"",
+                "close": "\""
+              },
+              {
+                "open": "'",
+                "close": "'"
+              },
+              {
+                "open": "{",
+                "close": "}"
+              },
+              {
+                "open": "[",
+                "close": "]"
+              }
+            ]
+          }
+        },
+        "schemaRefresh": {
+          "source": "(DEL|FLUSHDB|FLUSHALL|RENAME)\\b",
+          "flags": "i"
+        }
+      },
+      "sqlText": {
+        "readsSqlText": false,
+        "grammar": {
+          "hash": "comment-unless-operator",
+          "bracket": "quoted-identifier",
+          "blockComment": "flat",
+          "alternateQuoting": false,
+          "doubleSlashComment": false,
+          "backslashAlwaysEscapes": false,
+          "tripleQuotedStrings": false,
+          "backtickBackslashEscapes": false,
+          "dollarTags": true,
+          "doubleQuoteBackslashEscapes": null,
+          "singleQuoteBackslashEscapes": null,
+          "rawStrings": false,
+          "hintsAreCode": false,
+          "lineCommentBackslashContinues": false,
+          "lineCommentEndsAtCarriageReturn": false,
+          "script": {
+            "blocks": "none",
+            "separatorLine": null,
+            "unit": "statement",
+            "terminatedStatements": []
+          },
+          "trailingLimitClauses": [],
+          "nonNumericRowBounds": [],
+          "confirmForms": [],
+          "confirmCodeForms": [],
+          "confirmFormsWhen": [],
+          "confirmExemptForms": [],
+          "formatterLanguage": "postgresql",
+          "completionWords": {
+            "keywords": [],
+            "functions": []
+          },
+          "confirmConfigKeys": null,
+          "explainExecutesWithAnalyze": false
+        },
+        "redaction": {
+          "kind": "command",
+          "reader": "redactionReader"
+        },
+        "updateTarget": {
+          "dashCommentNeedsSeparator": false,
+          "extraQueryOpeners": [],
+          "extraSetOperators": []
+        },
+        "completion": {
+          "formatSegment": null,
+          "readQuotedQualifier": null
+        }
+      },
+      "sqlWriting": {
+        "escapeLiteral": "literalStandard",
+        "unescapeLiteral": "unquoteStandard",
+        "quoteIdentifier": "identifierDoubleQuoted",
+        "placeholder": null,
+        "temporalLiteral": null,
+        "inlineEdit": {
+          "instantTypeNames": [
+            "date",
+            "date32",
+            "datetime",
+            "datetime2",
+            "datetime64",
+            "datetimeoffset",
+            "smalldatetime",
+            "timestamp",
+            "timestamptz"
+          ],
+          "exactDecimalTypeNames": [
+            "number",
+            "numeric",
+            "decimal",
+            "dec",
+            "money",
+            "smallmoney"
+          ],
+          "float64TypeNames": [
+            "double",
+            "float8",
+            "float64",
+            "binary_double"
+          ],
+          "boundEdit": null
+        },
+        "export": {
+          "ddlTypes": {
+            "text": "TEXT",
+            "integer": "BIGINT",
+            "numeric": "DOUBLE PRECISION",
+            "boolean": "BOOLEAN",
+            "timestamp": "TIMESTAMP",
+            "binary": "BLOB"
+          },
+          "standsAlone": [],
+          "bareSpelling": [],
+          "typeVocabulary": {
+            "bareTypeFamily": {
+              "text": [
+                "character varying",
+                "varchar",
+                "varchar2",
+                "nvarchar",
+                "nvarchar2",
+                "character",
+                "char",
+                "nchar",
+                "text",
+                "ntext",
+                "tinytext",
+                "mediumtext",
+                "longtext",
+                "clob",
+                "nclob",
+                "enum",
+                "set",
+                "uniqueidentifier",
+                "rowid"
+              ],
+              "integer": [
+                "year"
+              ],
+              "numeric": [
+                "numeric",
+                "decimal",
+                "number",
+                "binary_double",
+                "binary_float",
+                "money"
+              ],
+              "boolean": [],
+              "timestamp": [
+                "timestamp",
+                "timestamp without time zone",
+                "timestamp with time zone",
+                "datetime",
+                "datetime2",
+                "smalldatetime",
+                "datetimeoffset"
+              ],
+              "binary": [
+                "binary",
+                "varbinary",
+                "raw",
+                "blob",
+                "tinyblob",
+                "mediumblob",
+                "longblob",
+                "bytea",
+                "image"
+              ]
+            },
+            "floatType": {
+              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
+              "flags": "i"
+            },
+            "exactNumericType": {
+              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
+              "flags": "i"
+            },
+            "numericWrapper": {
+              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
+              "flags": ""
+            }
+          },
+          "binaryLiteral": "binaryStandardHex",
+          "nonFinite": {
+            "NaN": "NULL",
+            "Infinity": "NULL",
+            "-Infinity": "NULL"
+          },
+          "insertForm": "values",
+          "rewriteDeclared": null,
+          "declareFromSample": null,
+          "typedLiteral": null,
+          "columnWriters": null,
+          "createTableKey": null
+        },
+        "insertDocuments": null
+      },
+      "migrationDdl": {
+        "tableDdl": "refused",
+        "refusal": "-- Redis: Cannot generate table DDL. Keys are not tables and have no column definitions to change.",
+        "transactionWrapper": null,
+        "reasons": [
+          "Keys are not tables and have no column definitions to change."
+        ]
+      },
+      "sqlGenerators": null,
+      "policy": {
+        "writeReach": "open",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "pair",
+        "maskingExemptColumns": null
+      },
+      "mcp": {
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false
+      },
+      "safeguards": {
+        "writePaths": {
+          "editor": {
+            "reach": "open"
+          },
+          "objectEdit": {
+            "reach": "open"
+          },
+          "maintenance": {
+            "reach": "open"
+          },
+          "transaction": {
+            "reach": "open"
+          }
+        },
+        "metadataOnly": [
+          {
+            "operation": "DBSIZE",
+            "columns": [
+              {
+                "column": "keys",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "TYPE",
+            "columns": [
+              {
+                "column": "type",
+                "kind": "name"
+              }
+            ]
+          },
+          {
+            "operation": "EXISTS",
+            "columns": [
+              {
+                "column": "exists",
+                "kind": "flag"
+              }
+            ]
+          },
+          {
+            "operation": "TTL",
+            "columns": [
+              {
+                "column": "exists",
+                "kind": "flag"
+              },
+              {
+                "column": "expires",
+                "kind": "flag"
+              },
+              {
+                "column": "ttl_seconds",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "PTTL",
+            "columns": [
+              {
+                "column": "exists",
+                "kind": "flag"
+              },
+              {
+                "column": "expires",
+                "kind": "flag"
+              },
+              {
+                "column": "ttl_milliseconds",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "STRLEN",
+            "columns": [
+              {
+                "column": "length",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "LLEN",
+            "columns": [
+              {
+                "column": "length",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "HLEN",
+            "columns": [
+              {
+                "column": "length",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "SCARD",
+            "columns": [
+              {
+                "column": "length",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "ZCARD",
+            "columns": [
+              {
+                "column": "length",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "XLEN",
+            "columns": [
+              {
+                "column": "length",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "OBJECT ENCODING",
+            "columns": [
+              {
+                "column": "encoding",
+                "kind": "name"
+              }
+            ]
+          },
+          {
+            "operation": "MEMORY USAGE",
+            "columns": [
+              {
+                "column": "bytes",
+                "kind": "count"
+              }
+            ]
+          }
+        ],
+        "inlineEditRefusedColumns": null
+      },
+      "objects": {
+        "containerLevels": [
+          {
+            "id": "schema",
+            "label": "Database",
+            "labelPlural": "Databases"
+          }
+        ],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "keyspace",
+            "role": "relation",
+            "label": "Key Pattern",
+            "labelPlural": "Key Patterns",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "function",
+            "role": "routine",
+            "label": "Function Library",
+            "labelPlural": "Function Libraries",
+            "hasSource": true,
+            "sourceLanguage": "lua",
+            "hasColumns": false,
+            "acceptsSourceEdits": true,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          }
+        ],
+        "rowActions": [],
+        "containersNameKinds": false,
+        "tablesNeedContainer": false,
+        "tablesAreDerivedGroupings": true,
+        "agentWalkScope": null,
+        "schemaDiffScope": null,
+        "maskedNameKinds": [],
+        "declaresForeignKeys": false
+      },
+      "grants": {
+        "grants": {
+          "writeReach": "open",
+          "readsFileAccessPosture": false,
+          "deniedFileAccessRefusal": null,
+          "singleWriterFile": false,
+          "readRootsRequired": false,
+          "agentCredentialForm": null,
+          "maskingExemptColumns": null,
+          "exposable": true,
+          "statementRead": true,
+          "metadataReadChangesState": false,
+          "agentCredentialRequired": false,
+          "opensLocalFile": false,
+          "hostPathFields": [],
+          "serverLevelWithoutDatabase": false,
+          "sshTunnel": null,
+          "agentCredential": {
+            "form": "pair",
+            "supersededBy": []
+          },
+          "statementLanguage": "rediscli",
+          "agentReadings": [
+            "sessions",
+            "slow-queries",
+            "storage",
+            "health"
+          ],
+          "catalogReadCommandShaped": false,
+          "servesOneSession": null,
+          "agentExecution": true,
+          "ownWords": "scrubbed",
+          "redaction": {
+            "kind": "command",
+            "reader": "redactionReader"
+          },
+          "readsSqlText": false,
+          "confirmExemptForms": [],
+          "decidesAlone": false,
+          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
+          "languageSha256": null,
+          "connectionFieldClasses": []
+        },
+        "reasons": {
+          "statementRead": "Opened on its own: run_redis_read runs under the boundary agent mode uses, the closed table of metadata reads and an ACL user the server refuses every write probe before every command, on that command's own connection, with every answer projected to counts, types and sizes (docs/providers/redis.md section 16).",
+          "redaction": "The one command `readRedisCommandText()` reads for the provider: its name is kept.",
+          "readsSqlText": "A Redis command line is read by the provider's own command reader, and it never reaches the SQL readers on the query path (#297)."
+        }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Key Pattern",
+          "entityNamePlural": "Key Patterns",
+          "rowName": "key",
+          "rowNamePlural": "keys",
+          "selectAction": "Scan Keys",
+          "generateAction": "Generate Command",
+          "analyzeAction": "Key Info",
+          "vacuumAction": "Memory Doctor",
+          "searchPlaceholder": "Search keys...",
+          "analyzeGlobalLabel": "Run Info",
+          "analyzeGlobalTitle": "Server Info",
+          "analyzeGlobalDesc": "Get Redis server information and statistics.",
+          "vacuumGlobalLabel": "Memory Doctor",
+          "vacuumGlobalTitle": "Memory Analysis",
+          "vacuumGlobalDesc": "Analyze memory usage and provide optimization suggestions.",
+          "slowQueriesEmptyState": "Redis lists what SLOWLOG holds, and nothing has yet run slower than slowlog-log-slower-than."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "path": {
+                "d": "M12 3L2 9l10 6 10-6-10-6z"
+              }
+            },
+            {
+              "path": {
+                "d": "M2 15l10 6 10-6"
+              }
+            },
+            {
+              "path": {
+                "d": "M2 9v6"
+              }
+            },
+            {
+              "path": {
+                "d": "M22 9v6"
+              }
+            },
+            {
+              "path": {
+                "d": "M12 15v6"
+              }
+            },
+            {
+              "path": {
+                "d": "M2 12l10 6 10-6"
+              }
+            }
+          ]
+        },
+        "color": "hue-rose"
+      }
+    }
+  ],
+  "compatibility": [
+    {
+      "engine": "redis",
+      "product": "Redis",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "8.10.2"
+        ]
+      },
+      "tested": [
+        {
+          "version": "8.10.2"
+        }
+      ]
+    },
+    {
+      "engine": "redis",
+      "product": "Valkey",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "9.1.1"
+        ]
+      },
+      "tested": [
+        {
+          "version": "9.1.1"
+        }
+      ]
+    },
+    {
+      "engine": "redis",
+      "product": "DragonflyDB",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "df-v1.40.1"
+        ]
+      },
+      "tested": [
+        {
+          "version": "df-v1.40.1"
+        }
+      ],
+      "notes": [
+        "Every active session's user reads default, whatever ACL user authenticated: Dragonfly's CLIENT LIST publishes no user= field at all.",
+        "Every active session reads idle with state N: Dragonfly's CLIENT LIST carries no cmd= or flags= field."
+      ]
+    },
+    {
+      "engine": "redis",
+      "product": "KeyDB",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "6.3.4"
+        ]
+      },
+      "tested": [
+        {
+          "version": "6.3.4"
+        }
+      ],
+      "notes": [
+        "KeyDB publishes no version field of its own, so the overview cannot be told apart from a Redis 6 server.",
+        "An active session's command can appear without its subcommand (\"client\" rather than \"client|list\")."
+      ]
+    },
+    {
+      "engine": "redis",
+      "product": "Garnet",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "2.1.5"
+        ]
+      },
+      "tested": [
+        {
+          "version": "2.1.5"
+        }
+      ],
+      "notes": [
+        "Probed as Garnet 2.1.5, which advertises Redis 7.4.3.",
+        "Every size reads 0 B: Garnet's INFO publishes no used_memory field at all, so the database size and the memory storage panel are a derived zero rather than a measurement.",
+        "The cache hit ratio reads 100%: Garnet publishes neither keyspace_hits nor keyspace_misses, and 100 is the fallback both counters being absent produces (D14).",
+        "Max connections reads 0: Garnet's INFO publishes no client-limit field at all, unlike Dragonfly, which publishes one under the underscored max_clients.",
+        "Connected clients reads 0 even with a client attached, because Garnet's connected_clients stays 0; the session list itself is correct and shows the connection.",
+        "Key prefixes group as expected: 71 keys across user:*, session:* and queue:* were read back as three patterns."
+      ]
+    }
+  ]
+}

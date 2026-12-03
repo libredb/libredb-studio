@@ -259,6 +259,17 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-redis": {
+      "name": "@libredb/provider-redis",
+      "version": "0.1.0",
+      "dependencies": {
+        "ioredis": "5.11.1",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-sdk": {
       "name": "@libredb/provider-sdk",
       "version": "0.1.0",
@@ -706,6 +717,8 @@
     "@libredb/provider-qdrant": ["@libredb/provider-qdrant@workspace:packages/provider-qdrant"],
 
     "@libredb/provider-rabbitmq": ["@libredb/provider-rabbitmq@workspace:packages/provider-rabbitmq"],
+
+    "@libredb/provider-redis": ["@libredb/provider-redis@workspace:packages/provider-redis"],
 
     "@libredb/provider-sdk": ["@libredb/provider-sdk@workspace:packages/provider-sdk"],
 
