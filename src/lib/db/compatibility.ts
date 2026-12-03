@@ -109,8 +109,9 @@ export const READS_TRUST_MATERIAL: Readonly<Record<BundledEngineId, boolean>> = 
 
 /**
  * The refusal of an agent-mode Start whose workflow sends statements, on a connection of an engine granted
- * `policy.readRootsRequired` that declares no read roots. Worded without naming an engine, since the runs route answers
- * it for every engine so granted.
+ * `policy.readRootsRequired` that declares no read roots, and of a provider package's read-only statement session on
+ * such a connection (`handedReadRoots` in ./read-roots). Worded without naming an engine, since the runs route and the
+ * open answer it for every engine so granted.
  */
 export const READ_ROOTS_REQUIRED_SENTENCE =
   "This connection declares no read roots: agent mode reads its engine only beneath read roots an operator declares on its seed entry (agentReadRoots). Nothing was sent.";

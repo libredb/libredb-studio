@@ -42,6 +42,7 @@ function openContext(change: (draft: Json) => void = () => {}): Json {
     tunnelRoute: marker(),
     admittedFile: ":memory:",
     admittedHostPaths: { acmeCertificatePath: `/${marker()}`, acmeKeyPath: `/${marker()}` },
+    agentReadRoots: [marker(), marker()],
     stateDirectory: `/${marker()}`,
     tls: { mode: "verify-full", caCert: marker(), clientCert: marker(), clientKey: marker(), rejectUnauthorized: true },
     egress: { blocksPrivateHosts: true, source: "default" },
@@ -315,6 +316,7 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
           "tunnelRoute",
           "admittedFile",
           "admittedHostPaths",
+          "agentReadRoots",
           "stateDirectory",
           "tls",
           "pool",
@@ -749,6 +751,20 @@ describe("readFrame", () => {
         openContext((c) => (c.egress.source = "inferred")),
       ),
     ).toEqual([unreadable("open", "context", "/egress/source")]);
+    expect(
+      readFrame(
+        "open",
+        "context",
+        openContext((c) => (c.agentReadRoots = marker())),
+      ),
+    ).toEqual([unreadable("open", "context", "/agentReadRoots")]);
+    expect(
+      readFrame(
+        "open",
+        "context",
+        openContext((c) => (c.agentReadRoots = [marker(), 1])),
+      ),
+    ).toEqual([unreadable("open", "context", "/agentReadRoots/1")]);
     expect(
       readFrame(
         "open",

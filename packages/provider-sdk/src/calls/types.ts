@@ -299,6 +299,15 @@ export interface OpenPolicy {
   readonly literalSeedFile: boolean;
 }
 
+/** The most read roots Studio hands an open (`OpenContext.agentReadRoots`): a longer list is refused before the open. */
+export const READ_ROOTS_MAX = 64;
+
+/**
+ * The most UTF-16 code units one read root Studio hands an open may hold, as `String.length` counts them: a longer root
+ * is refused before the open.
+ */
+export const READ_ROOT_MAX_CHARACTERS = 1_024;
+
 /** What `open` is given. */
 export interface OpenContext extends CallContext {
   /** The engine, of those the manifest declares, the connection is opened as. */
@@ -326,6 +335,16 @@ export interface OpenContext extends CallContext {
   readonly admittedFile?: string;
   /** The files the connection's host path fields name, as core admitted them. */
   readonly admittedHostPaths?: AdmittedHostPaths;
+  /**
+   * The read roots the operator's seed declares for the connection (its `agentReadRoots`), as Studio checked their form:
+   * a list of 1 to `READ_ROOTS_MAX` texts, each of 1 to `READ_ROOT_MAX_CHARACTERS` code units and not only white space.
+   * Present exactly where Studio's grant of the engine holds agent mode and MCP to read roots, the session is opened
+   * read-only (`policy.readOnly`) and the connection declares roots; absent on every other open, the editor's included.
+   * A read-only session that is sent statements (`policy.sendsStatements`) of such an engine is never opened without
+   * them. Studio checks their form only: what a root names, and which reads it bounds, is the provider's, which refuses
+   * a root it cannot read.
+   */
+  readonly agentReadRoots?: readonly string[];
   /**
    * The absolute root of the state directory the package's manifest states (`runtime.stateDirectory`), as the host
    * resolved it at this open. The host creates nothing there; absent where the manifest states none.

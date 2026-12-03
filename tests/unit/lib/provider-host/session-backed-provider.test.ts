@@ -47,6 +47,7 @@ import {
   FacetNotOfferedError,
   PackageEngineUnsupportedError,
   QueryError,
+  StudioProfileRefusal,
   StudioTimeoutRefusal,
 } from "@/lib/db/errors";
 import { openDeadlineSentence } from "@/lib/db/connect-budget";
@@ -160,8 +161,14 @@ const MAINTENANCE_SPECS = [
 /** The presentation the full package declares, its labels marked at run time. */
 const PRESENTATION = plantedPresentation();
 
-/** A package offering every facet, its statements on a read-only statement session too, and a declared caution. */
+/**
+ * A package offering every facet, its statements on a read-only statement session too, and a declared caution. It has
+ * no register row, so its grant requires read roots, and a read-only statement session of it opens only on a
+ * connection that declares them (`READ_ROOTS`).
+ */
 const FULL = "acmesbfull";
+/** The read roots a read-only statement session of FULL is opened with. */
+const READ_ROOTS = { agentReadRoots: ["acme-root"] } as const;
 /** The same package with its words granted. */
 const WORDS = "acmesbwords";
 /** A package offering nothing but its statements and its health. */
@@ -807,7 +814,14 @@ describe("the published library's session-backed provider", () => {
       await provider.disconnect();
 
       // A read-only statement session answers a legacy provider's row itself, its non-finite numbers left numbers.
-      const readOnly = await createDatabaseProvider(connectionOf(FULL), {}, { readOnly: true, sendsStatements: true });
+      const readOnly = await createDatabaseProvider(
+        connectionOf(FULL, READ_ROOTS),
+        {},
+        {
+          readOnly: true,
+          sendsStatements: true,
+        },
+      );
       await readOnly.connect();
       const budget = { statementTimeoutMs: 5_000, maxResultRows: 10, maxResultBytes: 1_000_000 };
       const answered = await readOnly.queryReadOnly?.("SELECT 1", budget);
@@ -835,7 +849,14 @@ describe("the published library's session-backed provider", () => {
       await provider.connect();
       expect((await provider.query("SELECT 1")).vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
       await provider.disconnect();
-      const readOnly = await createDatabaseProvider(connectionOf(FULL), {}, { readOnly: true, sendsStatements: true });
+      const readOnly = await createDatabaseProvider(
+        connectionOf(FULL, READ_ROOTS),
+        {},
+        {
+          readOnly: true,
+          sendsStatements: true,
+        },
+      );
       await readOnly.connect();
       const budget = { statementTimeoutMs: 5_000, maxResultRows: 10, maxResultBytes: 1_000_000 };
       expect((await readOnly.queryReadOnly?.("SELECT 1", budget))?.vectorColumns).toEqual({
@@ -850,7 +871,14 @@ describe("the published library's session-backed provider", () => {
   test("a provider built as a read-only statement session answers queryReadOnly on its own session, one built otherwise refuses it in the legacy words, and an engine that offers none has no such member", async () => {
     const seen = hooksFor(FULL);
     const budget = { statementTimeoutMs: 5_000, maxResultRows: 10, maxResultBytes: 1_000_000 };
-    const readOnly = await createDatabaseProvider(connectionOf(FULL), {}, { readOnly: true, sendsStatements: true });
+    const readOnly = await createDatabaseProvider(
+      connectionOf(FULL, READ_ROOTS),
+      {},
+      {
+        readOnly: true,
+        sendsStatements: true,
+      },
+    );
     await readOnly.connect();
     const answered = await readOnly.queryReadOnly?.("SELECT 1", budget);
     expect(answered?.rows).toEqual([{ key: "alpha", value: 1 }]);
@@ -858,9 +886,20 @@ describe("the published library's session-backed provider", () => {
       statement: "SELECT 1",
       readOnly: { budget: { maxRows: 10, maxBytes: 1_000_000 } },
     });
-    // The open's context: a read-only statement session.
-    expect(seen.calls[0]?.args[0]).toMatchObject({ policy: { readOnly: true, sendsStatements: true } });
+    // The open's context: a read-only statement session, handed the connection's read roots.
+    expect(seen.calls[0]?.args[0]).toMatchObject({
+      policy: { readOnly: true, sendsStatements: true },
+      agentReadRoots: READ_ROOTS.agentReadRoots,
+    });
     await readOnly.disconnect();
+    // An embedder's read-only statement session on a connection that declares none is refused before the open.
+    const opens = seen.calls.length;
+    const rootless = await createDatabaseProvider(connectionOf(FULL), {}, { readOnly: true, sendsStatements: true });
+    const unrooted = await rejection(() => rootless.connect());
+    expect(unrooted).toBeInstanceOf(StudioProfileRefusal);
+    expect((unrooted as StudioProfileRefusal).reasonCode).toBe("READ_ROOTS_REQUIRED");
+    expect((unrooted as StudioProfileRefusal).outcome).toBe("not-sent");
+    expect(seen.calls.length).toBe(opens);
 
     const writable = await createDatabaseProvider(connectionOf(FULL));
     await writable.connect();

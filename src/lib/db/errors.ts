@@ -642,7 +642,8 @@ export type ExecutionProfileDenyCode =
   /**
    * The engine is one agent mode and MCP read only beneath read roots the seed declares (Studio's grant of
    * `policy.readRootsRequired`, src/lib/db/claim-grants.ts), and the connection declares none, so nothing is read. Raised by the provider when a
-   * statement-sending agent profile opens, and by MCP's acquisition, its own code so both answer it in Studio's words.
+   * statement-sending agent profile opens, by MCP's acquisition, and by core before a provider package's read-only
+   * statement session opens (`handedReadRoots` in ./read-roots), its own code so each answers it in Studio's words.
    */
   | "READ_ROOTS_REQUIRED";
 

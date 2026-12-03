@@ -23,6 +23,7 @@ import { isCredentialReference, isResolvableSeedField } from "./credential-resol
 import { connectionStringFor } from "@/lib/db/connection-string";
 import { connectionTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
 import { checkPackageSeed } from "@/lib/provider-host/package-functions";
+import { readRootsShapeRefusal } from "@/lib/db/read-roots";
 import { CONNECTION_FIELDS, type SecretFieldRecord } from "@/lib/storage/secret-fields";
 
 // SSLMode matches the union in src/lib/types.ts — NO 'prefer'. Kept in step BY HAND: a zod
@@ -341,6 +342,31 @@ function refuseReadRootsWhereNotRead<T extends string = DatabaseType>(grantsOf: 
   };
 }
 
+/**
+ * The load's refusal of a provider package engine's read roots that are not a well-formed list, where the engine's grant
+ * reads them (`readRootsRequired`): core's own form rule (`readRootsShapeRefusal` in src/lib/db/read-roots.ts), the
+ * one the open context holds them to, so a seed whose roots no read-only session would be handed is refused with the
+ * file rather than at its first open, and a gate that reads only whether roots are set never admits it. Names the
+ * field and the rule, never a value. A bundled engine's seed is left to its own load check (its validateSeed).
+ */
+function refuseMalformedReadRoots(engine: EngineRecord) {
+  return (conn: PackageSeedConnection, ctx: z.RefinementCtx): void => {
+    const refused = malformedReadRoots(engine, conn);
+    if (refused === null) return;
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Seed connection "${conn.id}": ${refused}`,
+      path: ["agentReadRoots"],
+    });
+  };
+}
+
+/** The form refusal of `conn`'s read roots where `engine`'s grant reads them and the entry sets them, else null. */
+function malformedReadRoots(engine: EngineRecord, conn: PackageSeedConnection): string | null {
+  if (!engine.grants.readRootsRequired || conn.agentReadRoots === undefined) return null;
+  return readRootsShapeRefusal(conn.agentReadRoots);
+}
+
 /** The credential a read-only refusal reads, as the file writes it. */
 interface SeedCredential {
   readonly user?: string;
@@ -532,8 +558,9 @@ export const SeedConnectionSchema = z
     // The read roots, the node ids beneath which agent mode and MCP read, a member core reads itself on an engine whose
     // grant states readRootsRequired. Declared for the reason skipObjectScan is: zod strips an undeclared key
     // silently, and a seed's roots would validate and vanish, leaving every agent and MCP read refused for roots the
-    // file did declare. Accepted here whatever it holds, so that the engine's load check (its validateSeed) answers
-    // every case in its own words, a value that is not a list of strings included, framed with the connection's id.
+    // file did declare. Accepted here whatever it holds, so that a bundled engine's load check (its validateSeed)
+    // answers every case in its own words, a value that is not a list of strings included, framed with the connection's
+    // id; a provider package engine's entry is held to core's form rule instead (refuseMalformedReadRoots).
     // Never resolved from a reference, and refused on an engine whose grant reads none (refuseReadRootsWhereNotRead).
     agentReadRoots: z.custom<readonly string[]>(() => true).optional(),
   })
@@ -758,18 +785,21 @@ function judgedWhole(
 const SEED_CHECK_COMMON_MEMBERS: readonly string[] = ["mcp", "agentUser", "agentPassword"];
 
 /**
- * The members a seed check of `engine`, a provider package's engine, reads, in this order: its own
+ * The members a seed check of `engine`, a provider package's engine, reads for `conn`, in this order: its own
  * (`packageSeedFields`), then `mcp`, `agentUser` and `agentPassword`, then `agentReadRoots` where the engine's grant
- * states `readRootsRequired`. Where it does not, the load refuses the roots (`refuseReadRootsWhereNotRead`), and zod
- * runs every refinement of an entry whatever an earlier one refused, so the check is never handed roots Studio
- * refuses. A refusal of the check names one of them.
+ * states `readRootsRequired` and the entry's roots pass core's form rule (`refuseMalformedReadRoots`). Where the grant
+ * does not state it, the load refuses the roots (`refuseReadRootsWhereNotRead`), and where they fail the rule the load
+ * refuses them too, and zod runs every refinement of an entry whatever an earlier one refused, so the check is never
+ * handed roots Studio refuses. A refusal of the check names one of them.
  */
-function seedCheckMembers(engine: EngineRecord): readonly string[] {
+function seedCheckMembers(engine: EngineRecord, conn: PackageSeedConnection): readonly string[] {
   return [
     ...new Set([
       ...packageSeedFields(engine),
       ...SEED_CHECK_COMMON_MEMBERS,
-      ...(engine.grants.readRootsRequired ? (["agentReadRoots"] as const) : []),
+      ...(engine.grants.readRootsRequired && malformedReadRoots(engine, conn) === null
+        ? (["agentReadRoots"] as const)
+        : []),
     ]),
   ];
 }
@@ -851,7 +881,7 @@ function seedCheckEntry(
 function refuseBySeedCheck(engine: EngineRecord, literalValues: boolean) {
   return (conn: PackageSeedConnection, ctx: z.RefinementCtx): void => {
     if (engine.client.connectionString.seedCheck === null) return;
-    const members = seedCheckMembers(engine);
+    const members = seedCheckMembers(engine, conn);
     const checked = checkPackageSeed(engine, seedCheckEntry(engine, conn, literalValues, members), members);
     if (checked.kind === "failed") {
       ctx.addIssue({
@@ -971,7 +1001,8 @@ const PACKAGE_SEED_SCHEMAS: Readonly<Record<"resolved" | "literal", WeakMap<Engi
  *   keeps it for the copy rather than stripping a name core's schema does not hold;
  * - `entry`: `fields` with the engine's own rules, in this order: its field rules in that mode (`refuseByFieldRules`), its
  *   declared choices of each select field in that mode (`refuseUndeclaredChoices`), the read roots refusal over the
- *   record's grants (`refuseReadRootsWhereNotRead`), its seed check in that mode (`refuseBySeedCheck`), the agent
+ *   record's grants (`refuseReadRootsWhereNotRead`), core's form rule of the read roots where the record's grant reads
+ *   them (`refuseMalformedReadRoots`), its seed check in that mode (`refuseBySeedCheck`), the agent
  *   credential and read-only refusals over the record's grants
  *   (`servedGrants`), and the read-only credential refusal over the record's declared warnings (clause M-30). No
  *   bundled table is read: an entry of a package's engine is checked by what its package declares and Studio grants.
@@ -999,6 +1030,7 @@ function packageSeedSchema(engine: EngineRecord, literalValues: boolean): Packag
       ),
     )
     .superRefine(refuseReadRootsWhereNotRead(servedGrants))
+    .superRefine(refuseMalformedReadRoots(engine))
     .superRefine(refuseBySeedCheck(engine, literalValues))
     .superRefine(refuseInvalidAgentCredential(servedGrants))
     .superRefine(refuseReadOnlyWhereOpen(servedGrants))

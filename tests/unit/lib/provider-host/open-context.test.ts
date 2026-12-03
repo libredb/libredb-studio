@@ -19,9 +19,11 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { LookupAddress } from "node:dns";
 import type { LookupFunction } from "node:net";
+import { parseGrantRegister } from "@libredb/grant-register";
 import { DEFAULT_CONNECT_BUDGET_MS, type SocketEgress, UndeclaredEnvironmentError } from "@libredb/provider-sdk/calls";
+import { READ_ROOTS_REQUIRED_SENTENCE } from "@/lib/db/compatibility";
 import { egressDecision } from "@/lib/db/egress-decision";
-import { DatabaseConfigError } from "@/lib/db/errors";
+import { DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
 import { BLOCKED_HOST, LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
 import { RESERVED_STATE_DIRECTORY_PATH, RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
@@ -29,6 +31,7 @@ import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
+import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { packageConnectBudget, packageEnvironment, packageOpenContext } from "@/lib/provider-host/open-context";
 import { ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
 import { setEgressFlag } from "../../../helpers/egress-flag";
@@ -343,9 +346,10 @@ describe("the open context of a provider package's engine", () => {
   });
 
   test("the policy is read-only where the caller's execution context asks for readOnly, and a read-only statement session's exactly where it asks for both readOnly and sendsStatements", () => {
+    // `plain`'s grant requires read roots, without which its read-only statement session is refused before the policy.
     const policy = (execution: Record<string, unknown>) => {
       const { readOnly, sendsStatements, refuseWrites } = packageOpenContext({
-        connection: connectionOf(plain),
+        connection: connectionOf(plain, { agentReadRoots: [randomUUID()] }),
         engine: plain,
         execution,
         deadline: Date.now() + 1000,
@@ -383,9 +387,10 @@ describe("the open context of a provider package's engine", () => {
 
 describe("the read-only switch a package's open is handed", () => {
   test("the policy refuses writes exactly where the connection's read-only switch is on, whatever the session", () => {
+    // `plain`'s grant requires read roots, without which its read-only statement session is refused before the policy.
     const refuseWrites = (fields: Record<string, unknown>, execution: Record<string, unknown>) =>
       packageOpenContext({
-        connection: connectionOf(plain, fields),
+        connection: connectionOf(plain, { ...fields, agentReadRoots: [randomUUID()] }),
         engine: plain,
         execution,
         deadline: Date.now() + 1000,
@@ -812,5 +817,91 @@ describe("the state directory a package's open is handed", () => {
     }
     // A package whose manifest states none is handed no key.
     expect(Object.hasOwn(contextOf(plain), "stateDirectory")).toBe(false);
+  });
+});
+
+describe("the read roots a package's open is handed", () => {
+  // `plain` has no register row, so its grant states readRootsRequired at the claim's restrictive value, true.
+  const STATEMENTS = { readOnly: true, sendsStatements: true };
+  const METADATA = { readOnly: true };
+  const contextOf = (engine: EngineRecord, fields: Record<string, unknown>, execution: Record<string, unknown>) =>
+    packageOpenContext({
+      connection: connectionOf(engine, fields),
+      engine,
+      execution,
+      deadline: Date.now() + 1000,
+      signal,
+    });
+  /** The engine `acmeocnoroots`, whose register row states readRootsRequired false. */
+  const unrooted = (): EngineRecord => {
+    const pkg = admittedFor("acme-acmeocnoroots", admittedManifest("acmeocnoroots"));
+    const register = parseGrantRegister(
+      [packageRow(pkg, "acmeocnoroots", { readRootsRequired: false })],
+      LEGACY_ENGINE_IDS,
+    );
+    return composeServerCatalog([pkg], [], register).engines.get("acmeocnoroots") as EngineRecord;
+  };
+
+  test("a record whose grant requires read roots is handed the connection's roots on each read-only session, frozen, and on no other session", () => {
+    expect(plain.grants.readRootsRequired).toBe(true);
+    const roots = [randomUUID(), randomUUID()];
+    for (const execution of [STATEMENTS, METADATA]) {
+      const handed = contextOf(plain, { agentReadRoots: roots }, execution).agentReadRoots;
+      expect({ execution, handed }).toEqual({ execution, handed: roots });
+      expect(handed).not.toBe(roots);
+      expect(Object.isFrozen(handed)).toBe(true);
+    }
+    for (const execution of [{}, { sendsStatements: true }, { readOnly: false, sendsStatements: true }]) {
+      expect({
+        execution,
+        has: Object.hasOwn(contextOf(plain, { agentReadRoots: roots }, execution), "agentReadRoots"),
+      }).toEqual({ execution, has: false });
+    }
+  });
+
+  test("a read-only statement session of such a record with no read roots is refused before the open, not-sent, and the metadata session's context is built without them", () => {
+    let refusal: unknown;
+    try {
+      contextOf(plain, {}, STATEMENTS);
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toBeInstanceOf(StudioProfileRefusal);
+    expect((refusal as StudioProfileRefusal).reasonCode).toBe("READ_ROOTS_REQUIRED");
+    expect((refusal as StudioProfileRefusal).message).toBe(READ_ROOTS_REQUIRED_SENTENCE);
+    expect(errorOutcome(refusal)).toBe("not-sent");
+    const metadata = contextOf(plain, {}, METADATA);
+    expect(Object.hasOwn(metadata, "agentReadRoots")).toBe(false);
+    expect(metadata.policy.readOnly).toBe(true);
+  });
+
+  test("a record whose grant requires none is handed none, whatever the connection carries", () => {
+    const engine = unrooted();
+    expect(engine.grants.readRootsRequired).toBe(false);
+    for (const agentReadRoots of [[randomUUID()], null, [], randomUUID(), undefined]) {
+      for (const execution of [STATEMENTS, METADATA, {}]) {
+        const context = contextOf(engine, { agentReadRoots }, execution);
+        expect({ agentReadRoots, execution, has: Object.hasOwn(context, "agentReadRoots") }).toEqual({
+          agentReadRoots,
+          execution,
+          has: false,
+        });
+      }
+    }
+  });
+
+  test("roots that are not a well-formed list are refused by the field's name before the open", () => {
+    const marker = randomUUID();
+    for (const agentReadRoots of [null, marker, [], [marker, 1], [marker, " "]]) {
+      for (const execution of [STATEMENTS, METADATA]) {
+        const refused = refusalOf(() => contextOf(plain, { agentReadRoots }, execution));
+        expect(refused).toBeInstanceOf(DatabaseConfigError);
+        expect(refused.message).toStartWith("The connection's agentReadRoots is refused: ");
+        expect(refused.message).not.toContain(marker);
+        expect(errorOutcome(refused)).toBe("not-sent");
+      }
+    }
+    // The editor's session never reads them, so it is not refused on their account.
+    expect(Object.hasOwn(contextOf(plain, { agentReadRoots: null }, {}), "agentReadRoots")).toBe(false);
   });
 });

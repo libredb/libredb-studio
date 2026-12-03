@@ -1,7 +1,8 @@
 /**
  * The provider contract's calls (docs/providers/CONTRACT.md, the calls chapter): the shapes of the mandatory calls, the
  * optional console facets, the optional object facets, the optional maintenance facets, the optional monitoring facets
- * and the optional Test Connection check, the contexts the host passes them, `defineProvider` and `checkProviderModule`, which make and check the
+ * and the optional Test Connection check, the contexts the host passes them, with `READ_ROOTS_MAX` and
+ * `READ_ROOT_MAX_CHARACTERS`, the bounds of the read roots an open is handed, `defineProvider` and `checkProviderModule`, which make and check the
  * record a package's entry default-exports, the function table's slots `FUNCTION_TABLE_SLOTS` with
  * `readFunctionSlots`, the reader of the names an engine states there, and `checkFunctionAnswer`, which holds what a
  * function Studio calls answered to its slot's form and bound (clause M-32), `dialectRequestArguments`, the arguments

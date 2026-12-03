@@ -738,7 +738,8 @@ describe("the out-of-tree fixture", () => {
       "/engines/0/safeguards/writePaths/maintenance/reach": "open",
       "/engines/0/safeguards/writePaths/transaction/reach": "open",
       // Requested false for its language's granted path: a true request is granted whatever a row says, and refuses
-      // every read-only statement session, since a provider package is handed no read roots.
+      // every read-only statement session of a connection whose seed declares no read roots, as the fixture's declare
+      // none.
       "/engines/0/policy/readRootsRequired": false,
       "/engines/0/mcp/agentCredentialRequired": false,
     };

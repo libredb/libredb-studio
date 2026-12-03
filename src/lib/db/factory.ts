@@ -64,6 +64,7 @@ import { egressDecision } from "./egress-decision";
 import { registerOwnerRemoval } from "./owner-removal";
 import { type SessionCapacity, sessionCapacity } from "./session-capacity";
 import { assertStatementsReviewed } from "./statement-review";
+import { handedReadRoots } from "./read-roots";
 import { clientCapabilities } from "./client-capabilities";
 import { IDLE_TIMEOUT_MS, SWEEP_INTERVAL_MS } from "./idle-sweep";
 import {
@@ -1828,28 +1829,6 @@ function notSentRefusal(sentence: string, code: ExecutionProfileDenyCode): Studi
 }
 
 /**
- * The refusal `getOrCreateReadOnlyStatementSession` throws for every connection of `engine` by its record alone, with
- * its sentence and code, or null where its record keeps none: an engine read only beneath the read roots a seed
- * declares (`grants.readRootsRequired`). An engine whose connections serve one session (`grants.servesOneSession`) is
- * refused nothing here: that class names the session the editor's tree, monitoring and health reads run on (C-66),
- * and its read-only statement session opens beside the editor's, as the execution-profile acquisition opens a legacy
- * one-session engine's own provider beside the editor's (C-118). Read by the opener and by MCP's served set
- * (src/lib/mcp/tools/served-engines.ts), so a statement tool never names an engine whose session it could never open.
- * Pure: it reads the record and throws nothing.
- */
-export function readOnlyStatementRecordRefusal(
-  engine: EngineRecord,
-): { readonly sentence: string; readonly code: ExecutionProfileDenyCode } | null {
-  if (engine.grants.readRootsRequired) {
-    return {
-      sentence: `${engine.displayName} reads only beneath the read roots a seed declares, and a provider package's open receives no read roots, so Studio opens no read-only statement session on it.`,
-      code: "PROFILE_UNSUPPORTED_BY_PROVIDER",
-    };
-  }
-  return null;
-}
-
-/**
  * A provider package's read-only statement session of `engine` for `connection` (docs/providers/CONTRACT.md, clauses
  * C-78 and C-109), the cache's entry: the session agent mode and MCP's statement tools send read-only executes through
  * (`readOnlyStatementSession` in src/lib/api/editor-provider.ts, the one caller). It is opened through the
@@ -1870,27 +1849,30 @@ export function readOnlyStatementRecordRefusal(
  * 2. a package that takes no read-only execute (its record does not offer `readOnlyStatements`),
  *    `PROFILE_UNSUPPORTED_BY_PROVIDER`;
  * 3. an engine whose record does not grant agent execution (`assertStatementsReviewed`), `PROFILE_ENGINE_NOT_REVIEWED`;
- * 4. an engine read only beneath the read roots a seed declares (`grants.readRootsRequired`), since a package's open
- *    receives no read roots (C-109), `PROFILE_UNSUPPORTED_BY_PROVIDER` (`readOnlyStatementRecordRefusal`);
- * 5. then, as for every read-only session (`openPackageEntry`): a connection with no id, a connection that is not plain
- *    data, an agent credential the record's grant does not take (`agentSessionConnection`), and core's one ordered open
- *    check on the connection the package is handed.
+ * 4. then, as for every read-only session (`openPackageEntry`): a connection with no id, a connection that is not plain
+ *    data, an agent credential the record's grant does not take (`agentSessionConnection`), the read roots
+ *    (`handedReadRoots` in ./read-roots: for an engine read only beneath the read roots a seed declares,
+ *    `grants.readRootsRequired`, a connection that declares none, `READ_ROOTS_REQUIRED`, and roots that are not a
+ *    well-formed list), and core's one ordered open check on the connection the package is handed.
  *
  * The session opens as the seed's agent credential where the connection states one (`agentSessionConnection`), so a
- * connection with two faults is refused for its agent credential before the open check's first step.
+ * connection with two faults is refused for its agent credential before its read roots and the open check's first
+ * step. Its open is handed the connection's read roots where the engine's grant requires them (`packageOpenContext`
+ * in src/lib/provider-host/open-context.ts).
  *
  * An engine whose connections serve one session (`grants.servesOneSession`) gets one here as any other engine does,
  * beside the editor's session, since that class names only the session the editor's tree, monitoring and health reads
  * run on (C-66).
  *
- * A sixth refusal comes after the open and before the cache: a session whose open's refinement withdrew `readOnly`
+ * A fifth refusal comes after the open and before the cache: a session whose open's refinement withdrew `readOnly`
  * from the request fields execute honours, which the record's offer, composed from the manifest, cannot show, is closed
  * under the teardown's deadlines and refused, `PROFILE_UNSUPPORTED_BY_PROVIDER`, marked not-sent; nothing is cached, so
  * the next call opens again and is refused again (`openCachedSession`).
  *
  * @throws {Error} A host defect, for a record that offers a legacy provider.
- * @throws {StudioProfileRefusal} Not-sent, for each refusal above, the sixth included, and for an agent credential the
- * record's grant does not take.
+ * @throws {StudioProfileRefusal} Not-sent, for each refusal above, the fifth included, for an agent credential the
+ * record's grant does not take, and for a connection that declares no read roots where the record's grant requires
+ * them.
  * @throws As `getOrCreateEditorSession` throws for a provider package's record.
  */
 export async function getOrCreateReadOnlyStatementSession(
@@ -1916,8 +1898,6 @@ export async function getOrCreateReadOnlyStatementSession(
     markNotSent(error);
     throw error;
   }
-  const refused = readOnlyStatementRecordRefusal(engine);
-  if (refused !== null) throw notSentRefusal(refused.sentence, refused.code);
   return openPackageEntry(connection, engine, execution, wait, PACKAGE_READ_ONLY_STATEMENT_PLACE);
 }
 
@@ -1938,16 +1918,19 @@ export async function getOrCreateReadOnlyStatementSession(
  * beside the editor's session, as the execution-profile acquisition opens a legacy one-session engine's own provider
  * beside the editor's (C-66).
  *
- * It gates no statement review or read roots, since the session is sent no statement a model or a caller wrote, only
- * the statements the engine's own dialect composed (clause M-69), as the execution-profile acquisition gates none for
- * the operations profile, whose session a bundled engine's composed statistics read is sent on. It opens as the seed's agent credential where the connection
+ * It gates no statement review, and refuses no connection for declaring no read roots, since the session is sent no
+ * statement a model or a caller wrote, only the statements the engine's own dialect composed (clause M-69), as the
+ * execution-profile acquisition gates none for the operations profile, whose session a bundled engine's composed
+ * statistics read is sent on. Where the engine's grant requires read roots and the connection declares them, its open
+ * is handed them as the read-only statement session's is, and roots that are not a well-formed list are refused
+ * (`handedReadRoots` in ./read-roots). It opens as the seed's agent credential where the connection
  * states one, as the read-only statement session does (`agentSessionConnection`). Each connection it cannot open one
  * for is refused by name before any cache read or open, every refusal marked not-sent, in this order:
  * 1. a record that offers a legacy provider, a host defect: a legacy record's agent and MCP reads go through the
  *    execution-profile acquisition (`acquireExecutionProfileProvider`);
  * 2. then, as for every read-only session (`openPackageEntry`): a connection with no id, a connection that is not plain
- *    data, an agent credential the record's grant does not take (`agentSessionConnection`), and core's one ordered open
- *    check on the connection the package is handed.
+ *    data, an agent credential the record's grant does not take (`agentSessionConnection`), read roots that are not a
+ *    well-formed list (`handedReadRoots`), and core's one ordered open check on the connection the package is handed.
  *
  * @throws {Error} A host defect, for a record that offers a legacy provider.
  * @throws {StudioProfileRefusal} Not-sent, for an agent credential the record's grant does not take.
@@ -1971,7 +1954,9 @@ export async function getOrCreateReadOnlyMetadataSession(
  * The session of a provider package's record that `place` caches, the cache's entry: the cached one, else the open in
  * flight under its key or a new one (`openCachedSession`). A place whose policy is read-only opens as the connection
  * `agentSessionConnection` answers, the seed's agent credential where the connection states one, and every other place
- * as the connection as given. The connection the package is handed is checked first (`assertOpenableBeforeTunnel` in
+ * as the connection as given. A read-only place then reads the read roots its open would be handed (`handedReadRoots` in
+ * ./read-roots), the rule `packageOpenContext` runs again at the open, so a connection it refuses reads no cache and
+ * dials no tunnel. The connection the package is handed is checked next (`assertOpenableBeforeTunnel` in
  * ./open-check, which takes a tunnel that is on and not yet opened), and the entry is keyed by its package's name and
  * the frame `frameCacheKey` answers for the connection as given, which is the entry's frame, the editor's key, and
  * frames the tunnel's route as a legacy key does; that frame's credentials digest frames the agent credential too, so
@@ -1988,6 +1973,8 @@ async function openPackageEntry(
   // Derived from the policy itself, so no place of this cache can state a read-only policy and open as the connection's
   // own login; the library's one-shot open (`openEngineOnce`) is no place and hands the connection as given.
   const opensAs = place.execution.readOnly === true ? agentSessionConnection(engine, connection) : connection;
+  // The rule the open context runs, run here too so a connection it refuses is refused before the cache and the tunnel.
+  handedReadRoots(engine, opensAs, place.execution);
   // The file access posture as a definite boolean, absent read as denied, as the legacy cached path reads it
   // (`openWritable`): the check, the key and the open all read this one, so a record whose grant refuses a denied
   // posture refuses an absent one here too. A context that is not plain data is checked as given and refused at its

@@ -1059,6 +1059,7 @@ const openContext = record<ContextData<OpenContext>>({
   admittedFile: optional(text),
   // A record keyed by the engine's own host path field names, each an admitted path (`AdmittedHostPaths`).
   admittedHostPaths: optional(mapOf(text)),
+  agentReadRoots: optional(listOf(text)),
   stateDirectory: optional(text),
   tls: optional(
     record<TlsSettings>({

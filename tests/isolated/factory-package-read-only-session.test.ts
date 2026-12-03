@@ -37,9 +37,9 @@ import {
   getOrCreateReadOnlyMetadataSession,
   getOrCreateReadOnlyStatementSession,
   getProviderCacheStats,
-  readOnlyStatementRecordRefusal,
   removeProvider,
 } from "@/lib/db/factory";
+import { READ_ROOTS_REQUIRED_SENTENCE } from "@/lib/db/compatibility";
 import { agentCredentialStandIn } from "@/lib/db/connection-field-rules";
 import { IDLE_TIMEOUT_MS } from "@/lib/db/idle-sweep";
 import { ConnectionError, DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
@@ -63,7 +63,7 @@ const BARE = "acmerosbare";
 const NO_ROW = "acmerosnorow";
 /** One that honours readOnly under a row that does not grant agent execution. */
 const UNREVIEWED = "acmerosunrev";
-/** One that honours readOnly under a row that grants agent execution and requires read roots. */
+/** One that honours readOnly under a row that grants agent execution and an SSH tunnel and requires read roots. */
 const ROOTS = "acmerosroots";
 /** One that honours readOnly under a row that grants agent execution and names a one-session reason. */
 const ONE = "acmerosone";
@@ -178,7 +178,7 @@ beforeAll(async () => {
       [MAIN]: REVIEWED,
       [BARE]: REVIEWED,
       [UNREVIEWED]: { agentExecution: false, readRootsRequired: false },
-      [ROOTS]: { agentExecution: true },
+      [ROOTS]: { agentExecution: true, sshTunnel: null },
       [ONE]: { ...REVIEWED, servesOneSession: "The engine answers one session per connection." },
       [UNREVIEWED_ROOTS]: {},
       [PANEL]: REVIEWED,
@@ -467,10 +467,8 @@ describe("a provider package's read-only statement session", () => {
     for (const id of [NO_ROW, UNREVIEWED]) {
       expect(profileRefusal(await refusalOf(id))).toEqual(["PROFILE_ENGINE_NOT_REVIEWED", unreviewed(id)]);
     }
-    expect(profileRefusal(await refusalOf(ROOTS))).toEqual([
-      "PROFILE_UNSUPPORTED_BY_PROVIDER",
-      `${label(ROOTS)} reads only beneath the read roots a seed declares, and a provider package's open receives no read roots, so Studio opens no read-only statement session on it.`,
-    ]);
+    // A record whose grant requires read roots, on a connection that declares none.
+    expect(profileRefusal(await refusalOf(ROOTS))).toEqual(["READ_ROOTS_REQUIRED", READ_ROOTS_REQUIRED_SENTENCE]);
     for (const credential of [{ agentUser: "agent" }, { agentPassword: randomUUID() }]) {
       const error = await refusalOf(MAIN, { id: "conn-agent", ...credential });
       // The row grants no agent credential form, so the credential is refused by the form's rule (clause M-58).
@@ -484,9 +482,11 @@ describe("a provider package's read-only statement session", () => {
     expect(errorOutcome(openCheck)).toBe("not-sent");
     expect(openCheck.message).toStartWith("readOnly: true is refused for");
 
-    // The order: unoffered before unreviewed, unreviewed before the read roots.
+    // The order: unoffered before unreviewed, unreviewed before the read roots, the agent credential before the read
+    // roots.
     expect(profileRefusal(await refusalOf(NEITHER))[0]).toBe("PROFILE_UNSUPPORTED_BY_PROVIDER");
     expect(profileRefusal(await refusalOf(UNREVIEWED_ROOTS))[0]).toBe("PROFILE_ENGINE_NOT_REVIEWED");
+    expect(profileRefusal(await refusalOf(ROOTS, { agentUser: "agent" }))[0]).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
   });
 
   test("a one-session package engine's read-only statement session opens through its package beside its editor's session, as a legacy engine's agent profile opens its own", async () => {
@@ -516,32 +516,116 @@ describe("a provider package's read-only statement session", () => {
     await clearProviderCache();
   });
 
-  test("readOnlyStatementRecordRefusal answers the opener's record refusals by its sentences, and null where the opener opens a session", async () => {
-    // The opener's record gate that holds for every connection of a record, read alone: the read roots, in the
-    // opener's own sentence and code, and nothing for a record the opener opens a session on, a one-session one
-    // included (clause C-118).
-    expect(readOnlyStatementRecordRefusal(engineOf(MAIN))).toBeNull();
-    expect(readOnlyStatementRecordRefusal(engineOf(ONE))).toBeNull();
-    expect(readOnlyStatementRecordRefusal(engineOf(ROOTS))).toEqual({
-      sentence: `${engineOf(ROOTS).displayName} reads only beneath the read roots a seed declares, and a provider package's open receives no read roots, so Studio opens no read-only statement session on it.`,
-      code: "PROFILE_UNSUPPORTED_BY_PROVIDER",
+  test("a package engine whose row requires read roots opens its read-only statement session handed the seed's roots, and its read-only metadata session handed the same", async () => {
+    await clearProviderCache();
+    expect(engineOf(ROOTS).grants.readRootsRequired).toBe(true);
+    const roots = [randomUUID(), randomUUID()];
+    const connection = connectionOf(ROOTS, { agentReadRoots: roots });
+    const hooks = record(ROOTS);
+    const statements = await getOrCreateReadOnlyStatementSession(connection, engineOf(ROOTS), ADMIN);
+    const metadata = await getOrCreateReadOnlyMetadataSession(connection, engineOf(ROOTS), ADMIN);
+    expect(statements).not.toBe(metadata);
+    if (statements.opened.form !== "session") throw new Error("not a session");
+    expect(statements.opened.session.readOnlyStatements).toBe(true);
+    expect(
+      openContexts(hooks).map(({ policy, agentReadRoots }) => [
+        policy.readOnly,
+        policy.sendsStatements,
+        agentReadRoots,
+      ]),
+    ).toEqual([
+      [true, true, roots],
+      [true, false, roots],
+    ]);
+    // The editor's session is handed none.
+    await getOrCreateEditorSession(connection, engineOf(ROOTS), ADMIN);
+    expect(Object.hasOwn(openContexts(hooks)[2] ?? {}, "agentReadRoots")).toBe(false);
+    await clearProviderCache();
+  });
+
+  test("such a connection with no read roots is refused the statement session before any cache read, tunnel or open, and its metadata session opens handed none", async () => {
+    await clearProviderCache();
+    tunnelDials.length = 0;
+    const connection = connectionOf(ROOTS, {
+      port: 7001,
+      sshTunnel: { enabled: true, host: "bastion.local", port: 22, username: "u", authMethod: "password" },
     });
-    // The opener throws it, in the same words, before its package opens.
-    for (const id of [ROOTS]) {
-      const hooks = record(id);
-      const error = await rejection(getOrCreateReadOnlyStatementSession(connectionOf(id), engineOf(id), ADMIN));
-      expect(error).toBeInstanceOf(StudioProfileRefusal);
-      const refused = readOnlyStatementRecordRefusal(engineOf(id));
-      if (refused === null) throw new Error(`the record of ${id} is refused by the predicate`);
-      expect([(error as StudioProfileRefusal).reasonCode, (error as Error).message]).toEqual([
-        refused.code,
-        refused.sentence,
-      ]);
-      expect(names(hooks)).toEqual([]);
+    const hooks = record(ROOTS);
+    const error = await rejection(getOrCreateReadOnlyStatementSession(connection, engineOf(ROOTS), ADMIN));
+    expect(error).toBeInstanceOf(StudioProfileRefusal);
+    expect([(error as StudioProfileRefusal).reasonCode, (error as Error).message]).toEqual([
+      "READ_ROOTS_REQUIRED",
+      READ_ROOTS_REQUIRED_SENTENCE,
+    ]);
+    expect(errorOutcome(error)).toBe("not-sent");
+    expect(names(hooks)).toEqual([]);
+    expect(tunnelDials).toEqual([]);
+    expect(getExecutionProfileCacheStats().size).toBe(0);
+
+    await getOrCreateReadOnlyMetadataSession(connection, engineOf(ROOTS), ADMIN);
+    expect(tunnelDials).toEqual(["db.local:7001"]);
+    const [context] = openContexts(hooks);
+    expect(context?.policy).toMatchObject({ readOnly: true, sendsStatements: false });
+    expect(Object.hasOwn(context ?? {}, "agentReadRoots")).toBe(false);
+    await clearProviderCache();
+  });
+
+  test("a connection whose roots are not a well-formed list is refused both read-only sessions before the open", async () => {
+    await clearProviderCache();
+    tunnelDials.length = 0;
+    const marker = randomUUID();
+    const openers = [
+      ["statement", getOrCreateReadOnlyStatementSession],
+      ["metadata", getOrCreateReadOnlyMetadataSession],
+    ] as const;
+    for (const agentReadRoots of [null, marker, [], [marker, 1], [marker, " "]]) {
+      for (const [session, open] of openers) {
+        const hooks = record(ROOTS);
+        const connection = connectionOf(ROOTS, {
+          agentReadRoots,
+          sshTunnel: { enabled: true, host: "bastion.local", port: 22, username: "u", authMethod: "password" },
+        });
+        const error = await rejection(open(connection, engineOf(ROOTS), ADMIN));
+        expect([session, error instanceof DatabaseConfigError]).toEqual([session, true]);
+        expect((error as Error).message).toStartWith("The connection's agentReadRoots is refused: ");
+        expect((error as Error).message).not.toContain(marker);
+        expect(errorOutcome(error)).toBe("not-sent");
+        expect([session, names(hooks)]).toEqual([session, []]);
+      }
     }
-    // The read roots are read first: a record that requires them and serves one session is refused for the roots.
-    const both = { ...engineOf(ONE), grants: { ...engineOf(ONE).grants, readRootsRequired: true } } as EngineRecord;
-    expect(readOnlyStatementRecordRefusal(both)?.sentence).toContain("read roots");
+    expect(tunnelDials).toEqual([]);
+    expect(getExecutionProfileCacheStats().size).toBe(0);
+  });
+
+  test("two connections that differ only in their roots open two sessions", async () => {
+    await clearProviderCache();
+    const hooks = record(ROOTS);
+    const id = `conn-${randomUUID()}`;
+    const password = randomUUID();
+    const first = [randomUUID()];
+    const second = [randomUUID()];
+    const one = await getOrCreateReadOnlyStatementSession(
+      connectionOf(ROOTS, { id, password, agentReadRoots: first }),
+      engineOf(ROOTS),
+      ADMIN,
+    );
+    const other = await getOrCreateReadOnlyStatementSession(
+      connectionOf(ROOTS, { id, password, agentReadRoots: second }),
+      engineOf(ROOTS),
+      ADMIN,
+    );
+    expect(one).not.toBe(other);
+    expect(openContexts(hooks).map(({ agentReadRoots }) => agentReadRoots)).toEqual([first, second]);
+    // The same roots again read the cache.
+    expect(
+      await getOrCreateReadOnlyStatementSession(
+        connectionOf(ROOTS, { id, password, agentReadRoots: [...first] }),
+        engineOf(ROOTS),
+        ADMIN,
+      ),
+    ).toBe(one);
+    expect(names(hooks)).toEqual(["open", "open"]);
+    await clearProviderCache();
   });
 
   test("a package's read-only statement session whose open withdrew readOnly from its honours is closed and refused by name, and never cached", async () => {

@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
-import type { ProviderFunction, SeedCheckEntry } from "@libredb/provider-sdk/calls";
+import {
+  type ProviderFunction,
+  READ_ROOT_MAX_CHARACTERS,
+  READ_ROOTS_MAX,
+  type SeedCheckEntry,
+} from "@libredb/provider-sdk/calls";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -11,6 +16,7 @@ import { CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/com
 import { CREDENTIAL_WARNINGS, type CredentialWarning } from "@/lib/db/credential-warnings";
 import { ETCD_MCP_ROOT_REFUSAL } from "@/lib/db/providers/keyvalue/etcd/connection-string";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
+import { readRootsShapeRefusal } from "@/lib/db/read-roots";
 import { admittedFile } from "@/lib/db/provider-files";
 import {
   beginServerCatalogBoot,
@@ -2661,6 +2667,45 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     ]);
     expect(counted.calls.map(({ args }) => args[0])).toEqual([
       { fields: { host: "acme.internal" }, unjudged: [], nonBlankSecrets: [] },
+    ]);
+  });
+
+  it("a package engine's read roots that are not a well-formed list are refused at load by the field's name, and its seed check is handed only roots that passed", () => {
+    const marker = randomUUID();
+    const entry = { id: "acme", name: "Acme", type: "acmeroots", host: "acme.internal", port: 7000, roles: ["admin"] };
+    const malformed: readonly unknown[] = [
+      null,
+      marker,
+      1,
+      { root: marker },
+      [],
+      [marker, 1],
+      [marker, ""],
+      [marker, " \t"],
+      Array.from({ length: READ_ROOTS_MAX + 1 }, (_, index) => `${marker}${index}`),
+      [marker.padEnd(READ_ROOT_MAX_CHARACTERS + 1, "x")],
+    ];
+    install("acmeroots", undefined, { readRootsRequired: true });
+    for (const agentReadRoots of malformed) {
+      const refused = issues([{ ...entry, agentReadRoots }]);
+      expect(refused).toEqual([
+        ["connections.0.agentReadRoots", `Seed connection "acme": ${readRootsShapeRefusal(agentReadRoots)}`],
+      ]);
+      expect(JSON.stringify(refused)).not.toContain(marker);
+    }
+    expect(issues([{ ...entry, agentReadRoots: [marker] }])).toEqual([]);
+
+    // The engine's seed check, under the grant's restrictive value, is handed the roots only where they passed.
+    forgetServerCatalog();
+    const counted = counting(admitting as ProviderFunction);
+    installSeedCheck(counted.reader as ProviderFunction);
+    expect(issues([{ ...seedEntry, agentReadRoots: [marker, ""] }]).map(([path]) => path)).toEqual([
+      "connections.0.agentReadRoots",
+    ]);
+    expect(issues([{ ...seedEntry, agentReadRoots: [marker] }])).toEqual([]);
+    expect(counted.calls.map(({ args }) => args[0])).toEqual([
+      { fields: { host: "acme.internal" }, unjudged: [], nonBlankSecrets: [] },
+      { fields: { host: "acme.internal", agentReadRoots: [marker] }, unjudged: [], nonBlankSecrets: [] },
     ]);
   });
 
