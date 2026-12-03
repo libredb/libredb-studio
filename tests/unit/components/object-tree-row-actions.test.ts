@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { describe, test, expect } from "bun:test";
 import { rowActions, type TreeRowActionHandlers } from "@/components/object-tree/row-actions";
 import type { TreeRowModel } from "@/components/object-tree/flatten";
-import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
 import { Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
 import { graphObjectSegment } from "@/lib/db/graph/objects";
 import { db2Capabilities } from "@/lib/db/providers/sql/db2/capabilities";
@@ -1005,29 +1004,51 @@ describe("the actions whose destination speaks only some query languages", () =>
     }
   });
 
-  test("an etcd key-prefix group is offered Generate Command and Browse Keys, and nothing that profiles, models, counts or writes its rows (#1089)", () => {
-    // The provider's own declaration (#1089, section 6.2): its text is an etcdctl command, which the profile
-    // route builds no statement in; a group's columns are a get row's fixed shape, which no model is written
-    // over; a declared dialect and a derived grouping each withhold the count; no etcd kind takes row writes,
-    // so Generate Test Data, the one caller of TestDataGenerator, is never offered; and its three maintenance
-    // operations are global, never per group.
-    const etcd = new EtcdProvider({
-      id: "etcd-row-actions",
-      name: "etcd",
-      type: "etcd",
-      host: "127.0.0.1",
-      port: 2379,
-      createdAt: new Date(0),
-    }).getCapabilities();
+  test("a key-prefix group of a derived grouping in a dialect of its own is offered Generate Query and Browse Keys, and nothing that profiles, models, counts or writes its rows", () => {
+    // A planted key-value engine in `PLANTED_DIALECT`: its row withholds profiling, the code generator and the count,
+    // and states no request templates, so each refusal is the row's own answer; a group's rows are derived groupings,
+    // which withhold Profile and the count again; no kind takes row writes, so Generate Test Data, the one caller of
+    // TestDataGenerator, is never offered; the walk is declared, so Browse Keys is; and its one maintenance operation is
+    // global, never per group.
+    const prefixGroup = capabilitiesOf({
+      queryLanguage: "json",
+      queryDialect: PLANTED_DIALECT,
+      objectKinds: [
+        { id: "prefix", role: "relation", label: "Key Prefix", labelPlural: "Key Prefixes", hasColumns: true },
+      ],
+      supportsInlineRowEdit: false,
+      supportsTestDataGeneration: false,
+      supportsMaintenance: true,
+      maintenanceOperations: ["compact"],
+      maintenanceOperationSpecs: { compact: { label: "Compact", perEntity: false, global: true } },
+      tablesAreDerivedGroupings: true,
+      keyScan: {
+        defaultCount: 500,
+        maxCount: 1000,
+        separator: "/",
+        cursor: "opaque",
+        pattern: "prefix",
+        totalScope: "walk",
+      },
+    });
+    const prefixGroupRow: DialectOffers = {
+      offersColumnProfiling: false,
+      offersCodeGeneration: false,
+      offersCountQuery: false,
+      offersSqlExport: true,
+      generators: null,
+    };
     const group: DatabaseObject = { path: ["/app/config/*"], name: "/app/config/*", kind: "prefix" };
     const groupRow: TreeRowModel = { ...objectRow("prefix"), path: ["/app/config/*"] };
     const handlers: TreeRowActionHandlers = { ...allHandlers(), onGenerateCount: () => {} };
+    const idsOf = (capabilities: ProviderCapabilities, dialect: DialectOffers | null): string[] =>
+      rowActions({ row: groupRow, object: group, capabilities, dialect, handlers }).map((action) => action.id);
 
-    expect(idsFor(groupRow, etcd, handlers, group)).toEqual(["generate-select", "browse-keys"]);
-    // The control, in the one field under test: with the dialect removed, the declaration is MongoDB's JSON,
-    // which generates code, so that refusal is the dialect's. Profile and the count stay withheld there, by
-    // the derived grouping alone.
-    expect(idsFor(groupRow, { ...etcd, queryDialect: undefined }, handlers, group)).toEqual([
+    expect(idsOf(prefixGroup, prefixGroupRow)).toEqual(["generate-select", "browse-keys"]);
+    // The control, in the one field under test: with the dialect and its row removed, the declaration is MongoDB's
+    // JSON, which generates code, so that refusal is the row's. Profile and the count stay withheld there, by the
+    // derived grouping alone.
+    expect(idsOf({ ...prefixGroup, queryDialect: undefined }, null)).toEqual([
       "generate-select",
       "generate-code",
       "browse-keys",
