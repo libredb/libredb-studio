@@ -8,6 +8,7 @@
  * real. It answers whatever function code it is sent with exception 01, as a device that does not know it would.
  */
 import { createServer, type Server } from "node:net";
+import { acceptCount } from "./accepts";
 
 export interface FakeModbusDevice {
   readonly port: number;
@@ -15,6 +16,11 @@ export interface FakeModbusDevice {
   readonly received: Array<{ readonly adu: Buffer; readonly at: number }>;
   /** Each connection's open and close time, in the order they opened. */
   readonly connections: Array<{ opened: number; closed?: number }>;
+  /**
+   * Resolves once `n` connections have opened. A dial settles when the client's socket connects, before this device's
+   * connection callback has run on some platforms, so a test that says a dial reached the device waits on this first.
+   */
+  accepted(n: number): Promise<void>;
   /** The most connections that were open at one time. */
   maxOpen: number;
   close(): Promise<void>;
@@ -96,10 +102,12 @@ function answerOf(adu: Buffer, options: FakeModbusOptions): Buffer {
 
 export async function fakeModbusDevice(options: FakeModbusOptions = {}): Promise<FakeModbusDevice> {
   let open = 0;
+  const accepts = acceptCount();
   const device: FakeModbusDevice = {
     port: 0,
     received: [],
     connections: [],
+    accepted: (n) => accepts.reached(n),
     maxOpen: 0,
     close: async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -110,6 +118,7 @@ export async function fakeModbusDevice(options: FakeModbusOptions = {}): Promise
     device.maxOpen = Math.max(device.maxOpen, open);
     const record: { opened: number; closed?: number } = { opened: performance.now() };
     device.connections.push(record);
+    accepts.accept();
     socket.on("close", () => {
       open -= 1;
       record.closed = performance.now();
