@@ -1,6 +1,6 @@
 /**
  * The S3 modules shipped to the browser: every browser-safe module of the provider's core and of the object preview
- * imports only another member of this table, a browser-safe console module, the shared console modules, the five
+ * imports only another member of this table, a browser-safe console module, the shared console modules, the six
  * engine-neutral shared modules and types; never a server module, a Node built-in or `encoding`, `connection-options`
  * or `endpoint`; and none names `Buffer`. Each shared module, with its value imports transitively within src/lib and
  * the provider SDK's source,
@@ -60,6 +60,8 @@ const SHARED_MODULES: readonly string[] = [
   "@libredb/provider-sdk/calls",
   // The provider SDK's values entry, the home of the JSON integer reader.
   "@libredb/provider-sdk/values",
+  // The provider SDK's console entry, the home of the shell word reader.
+  "@libredb/provider-sdk/console",
   "@/lib/db/utils/result-fields",
   "@/lib/db/errors",
 ];
@@ -243,7 +245,7 @@ const CONSOLE_ALLOWED: readonly RegExp[] = [
   /^@\/lib\/db\/console\/[a-z-]+$/,
   /^@\/lib\/db\/(object-kinds|errors)$/,
   /^@\/lib\/db\/utils\/result-fields$/,
-  /^@libredb\/provider-sdk\/values$/,
+  /^@libredb\/provider-sdk\/(values|console)$/,
 ];
 
 const EDITOR_MODULES = [
@@ -263,6 +265,7 @@ const EDITOR_ALLOWED: readonly RegExp[] = [
   new RegExp(`^@/lib/db/providers/objectstore/s3/console/(${CONSOLE_SET})$`),
   /^@\/lib\/db\/providers\/objectstore\/s3\/names$/,
   /^@\/lib\/db\/console\/[a-z-]+$/,
+  /^@libredb\/provider-sdk\/console$/,
   /^\.\/editor-(syntax|completions)$/,
 ];
 

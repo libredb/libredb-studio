@@ -7,7 +7,7 @@
  * The column names are the oxia CLI's own (`OutputVersion`), so an operator reads the fields they already know. A
  * stop (the run budget, the receive cap) is a result with its rows and a notice, never an error (SB1-9.3a).
  */
-import { quoteShellWord } from "@/lib/db/console/shell-words";
+import { quoteShellWord } from "@libredb/provider-sdk/console";
 import type { QueryResult, QueryWarning } from "@/lib/db/types";
 import type { OxiaKeysAnswer, OxiaRecordsAnswer, OxiaRecordView } from "./client";
 import type { OxiaCommand, OxiaCommandRange, ParsedOxiaCommand } from "@/lib/languages/oxiacli/commands";

@@ -5,7 +5,7 @@
  */
 import { describe, expect, spyOn, test } from "bun:test";
 import type * as Monaco from "monaco-editor";
-import * as shellWords from "@/lib/db/console/shell-words";
+import * as shellWords from "@libredb/provider-sdk/console";
 import {
   registerS3CompletionProvider,
   s3CompletionBucketsOf,

@@ -13,7 +13,7 @@ import {
   type ShellWord,
   shellLineStatesEqual,
   tokenizeShellLine,
-} from "@/lib/db/console/shell-words";
+} from "@libredb/provider-sdk/console";
 
 function words(text: string): readonly ShellWord[] {
   const reading = readShellCommand(text);
@@ -530,7 +530,7 @@ function generator(seed: number): () => number {
 const ALPHABET: readonly string[] = [..."aB7_-./:@%+=,^ \t\n'\"\\$`~{};&|<>()#*?[]!", "é", "日", "𝄞", " ", "​", "﻿"];
 
 describe("quoteShellWord", () => {
-  test.each(["/app/config", "a-b_c.d:e@f%g+h=i,j^k", "-x", "é", "日本語", "0"])("%s stays bare", (text) => {
+  test.each(["/app/config", "a-b_c.d:e@f%g+h=i,j^k", "-x", "é", "日本語", "0", "Z"])("%s stays bare", (text) => {
     expect(quoteShellWord(text)).toBe(text);
   });
 

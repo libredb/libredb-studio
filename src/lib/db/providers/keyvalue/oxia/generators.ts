@@ -9,7 +9,7 @@
  * `range-scan --prefix` forms as comments below it. Every text they write is a command the parser accepts, or a
  * comment.
  */
-import { quoteShellWord } from "@/lib/db/console/shell-words";
+import { quoteShellWord } from "@libredb/provider-sdk/console";
 import type { DialectGenerators } from "@/lib/db/query-generators/types";
 
 const CR_NOTE = "# This key holds a carriage return, which a command line cannot spell: open it from the Keys panel.";

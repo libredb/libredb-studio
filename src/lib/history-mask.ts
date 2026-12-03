@@ -33,7 +33,7 @@ import {
   readShellCommand,
   type ShellWord,
   tokenizeShellLine,
-} from "@/lib/db/console/shell-words";
+} from "@libredb/provider-sdk/console";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 
 const MASK = "***";

@@ -12,7 +12,7 @@
  * Every flag or value outside a command's v1 column is refused, naming the flag; no refusal quotes a value. Nothing
  * here knows the cluster: a resource type is resolved through discovery when the statement runs.
  */
-import type { ShellWord } from "@/lib/db/console/shell-words";
+import type { ShellWord } from "@libredb/provider-sdk/console";
 import {
   booleanValueSentence,
   CONNECTION_FLAGS,

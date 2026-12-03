@@ -2,7 +2,7 @@
  * The kubectl console text, read as words: one kubectl command, written as a shell would pass it to kubectl.
  *
  * Pure, and shipped to the browser. The words are the shared shell-word reader's
- * (`src/lib/db/console/shell-words.ts`): its quoting, its refusals and its one-command rule, so a `#` line is a
+ * (`@libredb/provider-sdk/console`): its quoting, its refusals and its one-command rule, so a `#` line is a
  * comment and a second command line is refused. This module adds what is kubectl's: the words a pasted line
  * carries before the command (a `$` or `%` prompt, then `kubectl`), and the role each token takes in the editor.
  * `tokenizeKubectlLine` reads one physical line from the shared reader's state, which is what the tokens provider
@@ -19,7 +19,7 @@ import {
   type ShellToken,
   type ShellWord,
   tokenizeShellLine,
-} from "@/lib/db/console/shell-words";
+} from "@libredb/provider-sdk/console";
 
 export type KubectlTokenRole = "lead" | "verb" | "flag" | "word" | "string" | "comment" | "whitespace" | "invalid";
 

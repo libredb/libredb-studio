@@ -4,7 +4,7 @@
  * reading finds.
  */
 import { describe, expect, test } from "bun:test";
-import { readShellCommand } from "@/lib/db/console/shell-words";
+import { readShellCommand } from "@libredb/provider-sdk/console";
 import {
   commandWordIndex,
   INITIAL_KUBECTL_LEX_STATE,

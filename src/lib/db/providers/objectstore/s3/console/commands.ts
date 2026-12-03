@@ -14,7 +14,7 @@
  * (`../names.ts`), read as predicates and worded here, naming the flag or the path and never the name.
  */
 import { exceedsUtf8Bytes, utf8ByteLength } from "@/lib/db/console/bounds";
-import type { ShellRefusalCode, ShellWord } from "@/lib/db/console/shell-words";
+import type { ShellRefusalCode, ShellWord } from "@libredb/provider-sdk/console";
 import { bucketAddressRefusal, objectAddressRefusal } from "../names";
 import type { S3PreviewFormat, S3PreviewRequest } from "../preview";
 import { counted, previewMaxRowsSentence, previewSentence } from "../preview-render";

@@ -1,5 +1,5 @@
 import type * as Monaco from "monaco-editor";
-import { type ShellLineState, shellLineStatesEqual } from "@/lib/db/console/shell-words";
+import { type ShellLineState, shellLineStatesEqual } from "@libredb/provider-sdk/console";
 import { INITIAL_KUBECTL_LEX_STATE, type KubectlTokenRole, tokenizeKubectlLine } from "@/lib/languages/kubectl/lexer";
 
 /**

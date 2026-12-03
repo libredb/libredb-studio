@@ -9,7 +9,7 @@
  * through key-scan.ts, the console through its own sentences. The pinned-bucket check needs the connection, so it is
  * not here. Browser-safe: no Node built-in, no server module and no `Buffer`.
  */
-import { quoteShellWord } from "@/lib/db/console/shell-words";
+import { quoteShellWord } from "@libredb/provider-sdk/console";
 import { S3_BUCKET_PATTERN, S3_SHOWN_NAME_CHARS } from "./constants";
 
 /** Why Studio does not address a bucket or object; a fixed word that carries no character of the name. */
