@@ -7432,8 +7432,8 @@ describe("rules the schema cannot state", () => {
       }
     }
     // The table names every text of the schema, and no other: a group's members that are texts, never a member that
-    // is no text (a plan deliverable, the written-in words) or a group of texts of its own (the plan posture, filled
-    // with no value).
+    // is no text (a plan deliverable, the written-in words, the ungrounded planning sentences) or a group of texts of
+    // its own (the plan posture, filled with no value).
     const definitions = JSON.parse(SCHEMA_BYTES.toString("utf8")).$defs;
     const members = definitions.agentLanguageText.properties as Record<string, { $ref: string }>;
     const groups = Object.fromEntries(
@@ -7751,6 +7751,75 @@ describe("rules the schema cannot state", () => {
     }
   });
 
+  test("a statement language's grounding states what an ungrounded plan is told as one to eight sentences, each a string and never parts or a fill", () => {
+    const PLANNING = `${TEXT}/grounding/ungroundedPlanning`;
+    const planned = (sentences: unknown) => textManifest((t) => (t.grounding.ungroundedPlanning = sentences));
+
+    // Absent is admitted, as the fixture states none, and so are one sentence, eight, and one at the string bound.
+    for (const admitted of [
+      textManifest(() => {}),
+      planned(["One sentence."]),
+      planned(Array.from({ length: 8 }, (_, index) => `Sentence ${index + 1}.`)),
+      planned(["s".repeat(8192)]),
+    ]) {
+      expect(refusalsFor(admitted)).toEqual([]);
+      expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
+    }
+
+    // The list: absence is the only way to state none, so an empty list is refused, and so is a ninth sentence, a
+    // string where the list belongs and null.
+    for (const [sentences, kind] of [
+      [[], "too-few"],
+      [Array.from({ length: 9 }, (_, index) => `Sentence ${index + 1}.`), "too-many"],
+      ["One sentence.", "wrong-type"],
+      [null, "wrong-type"],
+    ] as const) {
+      expect(refusalsFor(planned(sentences))).toEqual([refusal(kind, PLANNING)]);
+    }
+
+    // Each sentence: one string of 1 to 8,192 code units, never a number, a list of parts or a fill.
+    for (const [sentence, kind] of [
+      ["", "out-of-range"],
+      ["s".repeat(8193), "out-of-range"],
+      [5, "wrong-type"],
+      [["a", "b"], "wrong-type"],
+      [{ fill: "noun" }, "wrong-type"],
+    ] as const) {
+      expect(refusalsFor(planned([sentence]))).toEqual([refusal(kind, `${PLANNING}/0`)]);
+    }
+    // A sentence is checked at its own pointer.
+    expect(refusalsFor(planned(["One sentence.", ""]))).toEqual([refusal("out-of-range", `${PLANNING}/1`)]);
+  });
+
+  test("a plan sentence that names a tool of Studio's agent is refused at its pointer, and one written as an absence is admitted", () => {
+    const PLANNING = `${TEXT}/grounding/ungroundedPlanning`;
+    const planned = (sentences: unknown) => textManifest((t) => (t.grounding.ungroundedPlanning = sentences));
+
+    // A plan holds no tool, so a sentence naming one, the investigation's own tools included, is refused.
+    for (const tool of AGENT_TOOL_NAMES) {
+      expect(refusalsFor(planned([`Call ${tool} first.`])), tool).toEqual([
+        refusal("agent-tool-not-offered", `${PLANNING}/0`),
+      ]);
+    }
+    // Each sentence at its own pointer: the second of two is refused at its index only.
+    expect(refusalsFor(planned(["Draft from the names the question gives.", "Then call run_read_query."]))).toEqual([
+      refusal("agent-tool-not-offered", `${PLANNING}/1`),
+    ]);
+    expect(refusalsFor(planned(["Use inspect_schema.", "Use compose_report."]))).toEqual([
+      refusal("agent-tool-not-offered", `${PLANNING}/0`),
+      refusal("agent-tool-not-offered", `${PLANNING}/1`),
+    ]);
+    // Under validateEngine, the pointer is the engine's own.
+    expect(validator.validateEngine(planned(["Call run_read_query first."]).engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("agent-tool-not-offered", "/statementLanguageData/agent/text/grounding/ungroundedPlanning/0")],
+    });
+
+    // Vacuity: a tool written as an absence is no naming.
+    expect(refusalsFor(planned(["There is no run_read_query in this mode."]))).toEqual([]);
+    expect(refusalsFor(planned(["No run_read_query is offered; draft from the question's names."]))).toEqual([]);
+  });
+
   test("an agent text holds no control character and no character that makes text read other than it is written", () => {
     const SUBJECT = `${TEXT}/copy/subject`;
     const BODY = `${TEXT}/posture/body`;
@@ -7783,6 +7852,9 @@ describe("rules the schema cannot state", () => {
       expect(refusalsFor(textManifest((t) => (t.writtenIn = `the request ${name}: ${character}`)))).toEqual([
         refusal("pattern-mismatch", `${TEXT}/writtenIn`),
       ]);
+      expect(
+        refusalsFor(textManifest((t) => (t.grounding.ungroundedPlanning = [`A plan holds ${name}: ${character}.`]))),
+      ).toEqual([refusal("pattern-mismatch", `${TEXT}/grounding/ungroundedPlanning/0`)]);
     }
 
     for (const ordinary of [

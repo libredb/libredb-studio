@@ -2372,6 +2372,11 @@ describe("planning mode runs no statement of the user's", () => {
       for (const rule of languageServerPack("opcuaread").grounding.ungroundedPlanning ?? [])
         expect(rules).toContain(rule);
       expect(languageServerPack("opcuaread").grounding.ungroundedPlanning?.length).toBeGreaterThan(0);
+      // The sentences are joined with one space and lead the statement contract, the composition a package language
+      // stating them is held to (tests/isolated/agent-package-engine-drive.test.ts).
+      expect(rules).toContain(
+        `${(languageServerPack("opcuaread").grounding.ungroundedPlanning ?? []).join(" ")} Produce ONE runnable statement`,
+      );
       // No sentence sends it to an inventory it was never shown.
       expect(rules).not.toContain("that is not in that inventory");
       expect(rules).not.toContain("built only from names in the inventory");

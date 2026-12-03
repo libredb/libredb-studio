@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "0f09384bd3dfb5a13038c7d4f852ee6ea97c36b8896a09e5255105eda0635fd7";
+export const MANIFEST_SCHEMA_SHA256 = "a99fc88b4e2c358a0c4d0df9d04c6e1fe6468d6e5266c9b2e78f67416e8fde09";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1029,10 +1029,11 @@ export type AgentTextPlanPosture = {
   readonly body: AgentText;
 } | null;
 
-/** What a run is told of what it holds: omissionAdvice, how to read what the inventory left out, filled with no value; ungrounded, what a run with no inventory is told after the reason, filled with noun, what the inventory calls one of its objects. */
+/** What a run is told of what it holds: omissionAdvice, how to read what the inventory left out, filled with no value; ungrounded, what a run with no inventory is told after the reason, filled with noun, what the inventory calls one of its objects. ungroundedPlanning is not a text: where the language's engine is never listed, the sentences a statement plan with no inventory is told, joined with one space, before the statement contract without its inventory sentences, in place of the shared no-inventory refusal: one to eight sentences, each a string as agentTextString and never a list of parts or a fill, naming a tool of Studio's agent only as an absence, since a plan holds none; absent, such a plan is told the shared refusal. */
 export interface AgentTextGrounding {
   readonly omissionAdvice: AgentText;
   readonly ungrounded: AgentText;
+  readonly ungroundedPlanning?: readonly AgentTextString[];
 }
 
 /** What a refused read is told: rowCap, for a read refused past the row budget, filled with allowed, the most rows it may ask for; shape, for a read whose shape the policy refuses, filled with no value. */

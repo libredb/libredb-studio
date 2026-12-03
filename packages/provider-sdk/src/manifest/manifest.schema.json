@@ -2662,7 +2662,7 @@
       "additionalProperties": false
     },
     "agentTextGrounding": {
-      "description": "What a run is told of what it holds: omissionAdvice, how to read what the inventory left out, filled with no value; ungrounded, what a run with no inventory is told after the reason, filled with noun, what the inventory calls one of its objects.",
+      "description": "What a run is told of what it holds: omissionAdvice, how to read what the inventory left out, filled with no value; ungrounded, what a run with no inventory is told after the reason, filled with noun, what the inventory calls one of its objects. ungroundedPlanning is not a text: where the language's engine is never listed, the sentences a statement plan with no inventory is told, joined with one space, before the statement contract without its inventory sentences, in place of the shared no-inventory refusal: one to eight sentences, each a string as agentTextString and never a list of parts or a fill, naming a tool of Studio's agent only as an absence, since a plan holds none; absent, such a plan is told the shared refusal.",
       "type": "object",
       "properties": {
         "omissionAdvice": {
@@ -2670,6 +2670,14 @@
         },
         "ungrounded": {
           "$ref": "#/$defs/agentText"
+        },
+        "ungroundedPlanning": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/agentTextString"
+          },
+          "minItems": 1,
+          "maxItems": 8
         }
       },
       "required": ["omissionAdvice", "ungrounded"],

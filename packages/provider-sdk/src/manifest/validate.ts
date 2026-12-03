@@ -1504,7 +1504,8 @@ type AgentToolVocabularyName = (typeof AGENT_TOOL_NAMES)[number];
 /**
  * The tools Studio's agent mode offers each workflow of an engine's declared statement language, by workflow. A
  * declared language's investigation rule, `agent.text.investigation.toolRule`, is the one rule an engine's text states;
- * it, the investigation's tool description and the omission advice name only the investigation's tools
+ * it, the investigation's tool description and the omission advice name only the investigation's tools, and the
+ * ungrounded planning sentences, read in a plan, which is offered none, name no tool
  * (`agentToolTextRefusals`); the operations rule is Studio's own. Studio's
  * census, tests/unit/lib/agent/tool-offer-census.test.ts, holds each list equal to the tools Studio offers that workflow.
  * Frozen whole, each list included.
@@ -1530,7 +1531,8 @@ export function agentToolsNamedIn(text: string): AgentToolVocabularyName[] {
  * tool that runs a statement, its tool rule, and its omission advice, which only a caller holding that tool reads. One
  * refusal at each such text's pointer, however many such tools it names. A text written as parts is
  * read as its string parts joined with nothing between them; a fill in it is refused by `agent-text-fill-unknown`
- * already.
+ * already. The grounding's ungrounded planning sentences are read in a plan, which is offered no tool, so a sentence
+ * naming any tool of Studio's agent is refused, one refusal at each such sentence's own pointer.
  */
 function agentToolTextRefusals(text: AgentLanguageText, at: string): SchemaRefusal[] {
   const offered: readonly string[] = AGENT_WORKFLOW_TOOLS.investigation;
@@ -1539,13 +1541,19 @@ function agentToolTextRefusals(text: AgentLanguageText, at: string): SchemaRefus
     [text.investigation.toolRule, `${at}/investigation/toolRule`],
     [text.grounding.omissionAdvice, `${at}/grounding/omissionAdvice`],
   ];
-  return texts.flatMap(([parts, pointer]) => {
+  const investigationRefusals = texts.flatMap(([parts, pointer]) => {
     const written =
       typeof parts === "string" ? parts : parts.map((part) => (typeof part === "string" ? part : "")).join("");
     return agentToolsNamedIn(written).some((tool) => !offered.includes(tool))
       ? [schemaRefusal("agent-tool-not-offered", pointer)]
       : [];
   });
+  const planRefusals = (text.grounding.ungroundedPlanning ?? []).flatMap((sentence, index) =>
+    agentToolsNamedIn(sentence).length > 0
+      ? [schemaRefusal("agent-tool-not-offered", `${at}/grounding/ungroundedPlanning/${index}`)]
+      : [],
+  );
+  return [...investigationRefusals, ...planRefusals];
 }
 
 /**
@@ -1693,7 +1701,8 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
  * agent part is stated only for an engine whose agent mode sends a statement, with a request form read
  * whole (`requestFormRefusals`), a text, and an MCP statement tool's texts where it states one, whose fills each name a
  * value Studio fills into that text (`agentTextRefusals`, `textFillRefusals`), whose investigation tool description,
- * tool rule and omission advice name only tools the investigation is offered (`agentToolTextRefusals`), and whose MCP
+ * tool rule and omission advice name only tools the investigation is offered and whose ungrounded planning sentences
+ * name none (`agentToolTextRefusals`), and whose MCP
  * description is at most the SDK's bound and names its engines (`mcpDescriptionRefusals`).
  */
 function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {

@@ -325,6 +325,7 @@ describe("the manifest schema", () => {
       "agentRequestObjectForm.reader",
       "agentRequestObjectForm.readerRefusals",
       "agentRequestRefusedNames.contains",
+      "agentTextGrounding.ungroundedPlanning",
       "agentTextInvestigation.planDeliverable",
       "agentTextPosture.plan",
       "statementConfirmation.function",
