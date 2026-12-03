@@ -551,32 +551,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
     }),
     agent: Object.freeze({ statementLanguage: "cypher", catalogReadCommandShaped: false }),
   }),
-  netconf: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "none",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: false,
-      statementRead: false,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({ offered: true }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze([] as const) }),
-    }),
-    facets: Object.freeze({ agentReadings: Object.freeze(["health"] as const) }),
-    agent: Object.freeze({ statementLanguage: "netconfrpc", catalogReadCommandShaped: false }),
-  }),
   opcua: Object.freeze({
     policy: Object.freeze({
       writeReach: "none",

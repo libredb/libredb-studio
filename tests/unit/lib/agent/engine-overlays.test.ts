@@ -278,7 +278,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("etcd")).toBe(agentLanguagePack("etcdctl"));
     expect(agentEnginePack("s3")).toBe(agentLanguagePack("s3api"));
     expect(agentEnginePack("firestore")).toBe(agentLanguagePack("fsquery"));
-    expect(agentEnginePack("netconf")).toBe(agentLanguagePack("netconfrpc"));
     expect(agentEnginePack("prometheus")).toBe(agentLanguagePack("promql"));
     expect(agentEnginePack("opcua")).toBe(agentLanguagePack("opcuaread"));
   });
@@ -396,7 +395,6 @@ describe("engineServerDialect", () => {
       "etcd",
       "s3",
       "firestore",
-      "netconf",
       "prometheus",
       "opcua",
     ] as DatabaseType[]) {
@@ -618,7 +616,6 @@ describe("the client dialect", () => {
       "etcd",
       "s3",
       "firestore",
-      "netconf",
       "prometheus",
       "opcua",
     ] as const) {

@@ -698,6 +698,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/db/types.ts", ids: ["oxia"], line: '| "oxia"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["snmp"], line: '| "snmp"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["snmp"], line: '| "snmp"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["netconf"], line: '| "netconf"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["netconf"], line: '| "netconf"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -847,15 +849,21 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
   },
   {
     member: "engines[].statementLanguageData.agent.request.common[].absent",
-    engines: ["netconf"],
+    engines: ["mongodb"],
     reason:
-      "NETCONF's legacy read request refuses a request that leaves out a key every read takes, each by its own sentence: parseReadRequest in src/lib/db/providers/network/netconf/read-request.ts refuses an absent datastore by READ_SENTENCES.noDatastore and an absent path by READ_SENTENCES.noPath",
+      "MongoDB's legacy command envelope refuses a command that leaves out a key every read takes, by its own code and sentence: readMongoCommand in src/lib/db/providers/document/mongodb/envelope.ts refuses an absent collection by missing-collection before it reads anything else of the envelope",
   },
   {
     member: "engines[].statementLanguageData.agent.request.common[].rule|name",
-    engines: ["netconf"],
+    engines: ["mongodb"],
     reason:
-      "NETCONF's legacy read request takes on every read a name key of at least one character, its keypath grammar left to its reader: parseReadRequest in src/lib/db/providers/network/netconf/read-request.ts refuses a path that is no string or empty by READ_SENTENCES.noPath before parsePathArgument reads it",
+      "MongoDB's legacy command envelope takes on every read a name key of at least one character: readMongoCommand in src/lib/db/providers/document/mongodb/envelope.ts refuses a collection that is no string or empty by missing-collection",
+  },
+  {
+    member: "engines[].objects.keyScan.levels",
+    engines: ["firestore", "opcua", "s3"],
+    reason:
+      "Three legacy key scans walk one level at a time: FIRESTORE_KEY_SCAN in src/lib/db/providers/document/firestore/key-scan.ts and S3_KEY_SCAN in src/lib/db/providers/objectstore/s3/key-scan.ts state levels with a root kind, and OPCUA_KEY_SCAN in src/lib/db/providers/industrial/opcua/key-scan.ts states levels with none",
   },
 ];
 

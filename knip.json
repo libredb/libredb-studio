@@ -21,6 +21,9 @@
     "packages/provider-milvus": {
       "entry": ["tests/fixtures/milvus/*-probe.ts"]
     },
+    "packages/provider-netconf": {
+      "entry": ["tests/fixtures/docker/verify.mjs"]
+    },
     "packages/provider-oxia": {
       "entry": ["tests/live/oxia-agent-boundary.ts"]
     },

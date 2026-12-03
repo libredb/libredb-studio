@@ -213,6 +213,16 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-netconf": {
+      "name": "@libredb/provider-netconf",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@types/ssh2": "^1.15.6",
+        "esbuild": "0.28.2",
+        "ssh2": "^1.17.0",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-oxia": {
       "name": "@libredb/provider-oxia",
       "version": "0.1.0",
@@ -677,6 +687,8 @@
     "@libredb/provider-mqtt": ["@libredb/provider-mqtt@workspace:packages/provider-mqtt"],
 
     "@libredb/provider-mtconnect": ["@libredb/provider-mtconnect@workspace:packages/provider-mtconnect"],
+
+    "@libredb/provider-netconf": ["@libredb/provider-netconf@workspace:packages/provider-netconf"],
 
     "@libredb/provider-oxia": ["@libredb/provider-oxia@workspace:packages/provider-oxia"],
 

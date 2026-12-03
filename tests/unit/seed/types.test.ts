@@ -1141,59 +1141,6 @@ describe("SeedConnectionSchema and SeedDefaultsSchema: read roots", () => {
 });
 
 /**
- * NETCONF's host key pin, a field NETCONF's declaration declares for itself, so the seed file's schema takes it for a
- * NETCONF entry (the core connection schema names no such member). The provider refuses an empty pin, and agent mode
- * starts only on a connection the server lists itself, so a seed that could not carry the pin could never be opened,
- * by agent mode or the editor.
- */
-describe("SeedConfigSchema: the NETCONF host key pin", () => {
-  const netconf = {
-    id: "router",
-    name: "Router",
-    type: "netconf",
-    host: "router.ornek.net",
-    port: 830,
-    user: "ro",
-    password: "${NETCONF_PASSWORD}",
-    roles: ["*"],
-  };
-  const pin = "SHA256:ux1QoYIetXzfp0HM4zDEdPuDHyyUC3vkI5cuC3QcRMU";
-
-  /** The pin a parsed connection holds, a field NETCONF declares for itself and no core type names. */
-  const pinOf = (connection: object | undefined): unknown =>
-    (connection as Readonly<Record<string, unknown>> | undefined)?.hostKeyFingerprint;
-  const fileOf = (entry: Record<string, unknown>) => SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
-
-  it("carries hostKeyFingerprint through validation", () => {
-    const result = fileOf({ ...netconf, hostKeyFingerprint: pin });
-
-    expect(result.success).toBe(true);
-    expect(pinOf(result.data?.connections[0])).toBe(pin);
-  });
-
-  it("refuses a pin that is not text, at the field", () => {
-    const result = fileOf({ ...netconf, hostKeyFingerprint: 830 });
-
-    expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.hostKeyFingerprint"]);
-  });
-
-  it("refuses hostKeyFingerprint on another engine, where no provider reads it", () => {
-    const result = fileOf({
-      id: "pg",
-      name: "Postgres",
-      type: "postgres",
-      host: "db.ornek.net",
-      roles: ["*"],
-      hostKeyFingerprint: pin,
-    });
-
-    expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.hostKeyFingerprint"]);
-  });
-});
-
-/**
  * The read-only mode (#1089). Declared for the reason skipObjectScan is (zod strips an undeclared
  * key, and a seed file's mode would validate and vanish, leaving a connection that writes), accepted
  * only on an engine whose write reach is not open, never a reference, never a default, and only on a

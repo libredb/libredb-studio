@@ -33,18 +33,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["embedded/libredb-command.ts"],
   },
   {
-    file: "src/lib/agent/languages/netconfrpc/adapter.ts",
-    modules: ["network/netconf/agent-statement.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/netconfrpc/definitions.ts",
-    modules: ["network/netconf/agent-withheld.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/netconfrpc/server.ts",
-    modules: ["network/netconf/agent-withheld.ts"],
-  },
-  {
     file: "src/lib/agent/languages/opcuaread/adapter.ts",
     modules: ["industrial/opcua/agent-statement.ts"],
   },
@@ -139,7 +127,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "industrial/opcua/engine-facets.ts",
       "keyvalue/etcd/engine-facets.ts",
       "keyvalue/redis-engine-facets.ts",
-      "network/netconf/engine-facets.ts",
       "objectstore/s3/engine-facets.ts",
       "platform/kubernetes/engine-facets.ts",
       "sql/bigquery/engine-facets.ts",
@@ -189,7 +176,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "industrial/opcua/index.ts",
       "keyvalue/etcd/index.ts",
       "keyvalue/redis.ts",
-      "network/netconf/index.ts",
       "objectstore/s3/index.ts",
       "platform/kubernetes/index.ts",
       "sql/bigquery/index.ts",
@@ -239,10 +225,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["document/mongodb/envelope.ts"],
   },
   {
-    file: "src/lib/db/operations/netconfrpc-admission.ts",
-    modules: ["network/netconf/agent-statement.ts"],
-  },
-  {
     file: "src/lib/db/operations/opcuaread-admission.ts",
     modules: ["industrial/opcua/agent-statement.ts"],
   },
@@ -268,7 +250,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "industrial/opcua/generators.ts",
       "keyvalue/etcd/generators.ts",
       "keyvalue/redis-generators.ts",
-      "network/netconf/generators.ts",
       "objectstore/s3/console/generators.ts",
       "platform/kubernetes/generators.ts",
       "sql/druid/generators.ts",

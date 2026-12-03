@@ -17,7 +17,6 @@
  "provider mssql": "cb26f9caed3a8c4bc33e34beab06a745f7f6aa0a94f8f582b1f3e4d08135bffc",
  "provider mysql": "549f0c1d78d3e3e2228955848f2246571dc1d0013252630760ea6260fed6092c",
  "provider neo4j": "6293b6da5d59c31ebedc63ac44f274277e0a335bcd13db16a11b905c5d73ebcb",
- "provider netconf": "bf0084e4355aed388c9a0ae24eb10ac0331a87485c7501e4f81259f853a9df19",
  "provider opcua": "1c5c9a6314e98a48b93c0de263666503089447cfd915775c2919272aef0f6b31",
  "provider opensearch": "e432fb3a05f0165aefebfd929018345dd095944d67fd4381f91893d059ec7ad9",
  "provider oracle": "873e48735d95fcd53d99a479ed7f910e59dcfd4d71a7d1d0e8f9cf522ad1d3a1",

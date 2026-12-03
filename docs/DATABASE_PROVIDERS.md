@@ -301,7 +301,7 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | OPC UA | `opcua` | Industrial (an address space over `opc.tcp`, read-only) | [providers/opcua.md](./providers/opcua.md) |
 | MTConnect | `mtconnect` | Industrial (an agent over HTTP, read-only) | [packages/provider-mtconnect/docs/mtconnect.md](../packages/provider-mtconnect/docs/mtconnect.md) |
 | Modbus | `modbus` | Industrial (a device or a gateway over TCP, read-only) | [packages/provider-modbus/docs/modbus.md](../packages/provider-modbus/docs/modbus.md) |
-| NETCONF | `netconf` | Network (a device's YANG datastores over NETCONF on SSH, read-only) | [providers/netconf.md](./providers/netconf.md) |
+| NETCONF | `netconf` | Network (a device's YANG datastores over NETCONF on SSH, read-only) | [packages/provider-netconf/docs/netconf.md](../packages/provider-netconf/docs/netconf.md) |
 | SNMP | `snmp` | Device (managed objects over UDP, read-only) | [packages/provider-snmp/docs/snmp.md](../packages/provider-snmp/docs/snmp.md) |
 | Sparkplug B | `sparkplug` | Industrial (one MQTT broker, read-only) | [packages/provider-sparkplug/docs/sparkplug.md](../packages/provider-sparkplug/docs/sparkplug.md) |
 | LibreDB | `libredb` | Embedded (key-value) | [providers/libredb.md](./providers/libredb.md) |

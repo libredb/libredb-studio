@@ -20,7 +20,6 @@ export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
   kubectl: KUBECTL_MCP_FACET,
   libredbkv: LIBREDBKV_MCP_FACET,
   mongo: MONGO_MCP_FACET,
-  netconfrpc: null,
   opcuaread: OPCUAREAD_MCP_FACET,
   promql: null,
   rediscli: REDISCLI_MCP_FACET,

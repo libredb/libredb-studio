@@ -3286,6 +3286,267 @@
       "legacy": "With DB_HTTP_BLOCK_PRIVATE_HOSTS on, a link-local or instance metadata host (169.254.169.254) was refused 400 config, not-sent, with the always-refused sentence: Invalid host: this connection never reaches a link-local address or AWS's IPv6 instance metadata address, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says (the legacy address check of resolveTarget in src/lib/db/providers/network/snmp/client.ts@ce20efe98).",
       "now": "With the block on, the same host is refused 400 config, not-sent, with the block's sentence: Invalid host: this database destination is blocked by DB_HTTP_BLOCK_PRIVATE_HOSTS, on Test Connection and the console; with the block off both sides answer the always-refused sentence for 169.254.169.254, 169.254.1.1 and fd00:ec2::254 (measured on the pinned agent's run).",
       "why": "The package dials through the socket egress service (packageSocketEgress in src/lib/provider-host/open-context.ts), whose socketEgress (src/lib/db/http/egress-policy.ts) runs the block's guard before its link-local check, so the guard's sentence wins where both refuse. Its consumers are the connection dialog's Test Connection and the console's error."
+    },
+    {
+      "id": "netconf/agentRefusalCode",
+      "engine": "netconf",
+      "surface": "agentRefusalCode",
+      "openedBy": "#2917",
+      "legacy": "The agent's admission answered every refusal under the code request or withheld with the reader's sentence, which could quote the datastore, the extra fields, a path segment or a withheld module the request named (readNetconfAgentStatement in src/lib/db/providers/network/netconf/agent-statement.ts and admitNetconfrpcStatement in src/lib/db/operations/netconfrpc-admission.ts@d9ef07c93).",
+      "now": "Each refusal answers the code of the rule that refused it with the sentence the manifest declares for that code, which quotes no part of the request and ends with the reads agent mode may send and Nothing was sent; the verdict of every request of the corpus is unchanged but a key written twice (netconf/repeatedKey) and a malformed escape (netconf/malformedEscape): agent mode and the repair ledger.",
+      "why": "A statement language stated as data declares one fixed sentence per refusal code (statementLanguageData.agent.request.readerRefusals), so no admission answer quotes the request."
+    },
+    {
+      "id": "netconf/malformedEscape",
+      "engine": "netconf",
+      "surface": "malformedEscape",
+      "openedBy": "#2917",
+      "legacy": "A list key holding a percent escape that is not valid was decoded with decodeURIComponent, so the console's read request and the agent's admission threw a URIError (parseReadRequest in src/lib/db/providers/network/netconf/read-request.ts@d9ef07c93).",
+      "now": "The agent's reader refuses it with the code malformed-escape, and the console answers a QueryError, \"A key path segment holds a percent escape that is not valid\": agent mode and the console.",
+      "why": "The console's parser decodes a list entry's keys with the key path's own decoder (decodeSegment in src/keypath.ts), which refuses by its rule."
+    },
+    {
+      "id": "netconf/openFailureSentences",
+      "engine": "netconf",
+      "surface": "openFailureSentences",
+      "openedBy": "#2917",
+      "legacy": "An open's failure carried the message of the error ssh2 raised (the open's failure classes in src/lib/db/providers/network/netconf/failures.ts and auth.ts@d9ef07c93).",
+      "now": "An open's failure is a fixed sentence the package decides from its own record and ssh2's level, never from text the device sent: a refused socket names its error code, a refused subsystem and ssh2's other option refusals have their own sentences, ssh2's ready timeout is the timeout kind, a re-key whose key no longer matches ends the session with the host key sentence, and a stopped open names the open: Test Connection, the console's open and agent reads.",
+      "why": "The package answers each failure by its contract kind from facts it decides itself (src/failures.ts, src/auth.ts), so no device text reaches a sentence."
+    },
+    {
+      "id": "netconf/hostTypedOptions",
+      "engine": "netconf",
+      "surface": "hostTypedOptions",
+      "openedBy": "#2917",
+      "legacy": "The provider read the connection from Studio's typed record, and a port that was no number, or zero, dialled 830 (the dial target in src/lib/db/providers/network/netconf/open.ts@d9ef07c93).",
+      "now": "A connection field of the wrong type, or a port outside 1 to 65535, is refused by name, kind config, before any lookup: API callers, and stored or seeded records with a mistyped field.",
+      "why": "The package receives the connection's field values as the host hands them and types each itself (readConnection in src/connection-options.ts)."
+    },
+    {
+      "id": "netconf/callDeadline",
+      "engine": "netconf",
+      "surface": "callDeadline",
+      "openedBy": "#2917",
+      "legacy": "The hello waited 15 seconds and each request 120 seconds whatever the call had left (NETCONF_SESSION_LIMITS in src/lib/db/providers/network/netconf/open.ts@d9ef07c93).",
+      "now": "The hello, the handshake and each request wait the shorter of the same caps and the time the call has left, a caller's stop answers cancelled, and an agent read's time budget is what its execute call has left: the console, Test Connection and agent mode.",
+      "why": "A package reads each call's deadline and signal (src/time.ts), so no wait outlives the call it serves."
+    },
+    {
+      "id": "netconf/keyScanLevels",
+      "engine": "netconf",
+      "surface": "keyScanLevels",
+      "openedBy": "#2917",
+      "legacy": "The Keys panel's walk answered one level for any request, and its cursor was the last entry's name as written (scanKeysPage in src/lib/db/providers/network/netconf/index.ts@d9ef07c93).",
+      "now": "A walk that asks for no level is refused; the level cursor is after: and the unpadded base64url of the whole last key, a cursor of another level, or one the provider did not write, is refused, and a level's last page answers 0: the Keys panel and POST /api/db/keys/scan callers, whose panel treats the cursor as opaque.",
+      "why": "The package walks on the SDK's levels (objects.keyScan.levels), whose cursor is the provider's own opaque text (src/key-scan.ts)."
+    },
+    {
+      "id": "netconf/agentReadRefusalWords",
+      "engine": "netconf",
+      "surface": "agentReadRefusalWords",
+      "openedBy": "#2917",
+      "legacy": "The agent read's refusals of a module not in the device's library and of a withheld path named the module and the path the request wrote (notInLibrary and withheldPath in src/lib/db/providers/network/netconf/agent-read.ts@d9ef07c93).",
+      "now": "Both refusals name neither the module nor the path: agent mode.",
+      "why": "Agent answers quote nothing of the request (src/agent-read.ts), as the declared refusals do."
+    },
+    {
+      "id": "netconf/editorRpcError",
+      "engine": "netconf",
+      "surface": "editorRpcError",
+      "openedBy": "#2917",
+      "legacy": "The editor showed a device's rpc-error as its error-message, or its error-tag, as the device wrote it (the rpc-error reading in src/lib/db/providers/network/netconf/reader.ts@d9ef07c93).",
+      "now": "The editor shows \"The device refused this read (error-tag T): message\", control, separator, format and bidi characters written as escapes and each text cut at 300 characters: the console.",
+      "why": "A device's text reaches a screen bounded and with every invisible character visible (src/reader.ts)."
+    },
+    {
+      "id": "netconf/messageIdSentence",
+      "engine": "netconf",
+      "surface": "messageIdSentence",
+      "openedBy": "#2917",
+      "legacy": "A reply carrying another request's message-id ended the session with a sentence that quoted the device's id (the session's message matching in src/lib/db/providers/network/netconf/session.ts@d9ef07c93).",
+      "now": "The session ends with \"the device answered request N with another request's message-id\", quoting no text the device sent: the console and agent reads.",
+      "why": "No sentence carries device text (src/session.ts)."
+    },
+    {
+      "id": "netconf/lateReplyDiscarded",
+      "engine": "netconf",
+      "surface": "lateReplyDiscarded",
+      "openedBy": "#2917",
+      "legacy": "A reply that arrived after its request's 120 second wait ended the session, so the next request found it closed (the session's message matching in src/lib/db/providers/network/netconf/session.ts@d9ef07c93).",
+      "now": "A late reply to a request whose wait ended, by a stop, the call's deadline or the session's request cap, is discarded by its message-id and the session stays open: the console after a cancelled or timed-out read.",
+      "why": "A wait now ends with the call, so a reply can outlive its wait; nothing reopens a NETCONF session, so ending it would close the console on every cancelled read (src/session.ts)."
+    },
+    {
+      "id": "netconf/tunnelFarEnd",
+      "engine": "netconf",
+      "surface": "tunnelFarEnd",
+      "openedBy": "#2917",
+      "legacy": "Through an SSH tunnel, failures named the tunnel's local forward (the device named in src/lib/db/providers/network/netconf/open.ts@d9ef07c93).",
+      "now": "Through an SSH tunnel, failures name the device at the far end: Test Connection and the console through a tunnel.",
+      "why": "The open context hands the tunnel's far end (tunnelFarEnd), and every sentence names the device the user wrote (src/connection-options.ts)."
+    },
+    {
+      "id": "netconf/repeatedKey",
+      "engine": "netconf",
+      "surface": "repeatedKey",
+      "openedBy": "#2917",
+      "legacy": "A request writing a key twice was read by its last value, as JSON.parse reads it (readNetconfAgentStatement in src/lib/db/providers/network/netconf/agent-statement.ts@d9ef07c93).",
+      "now": "The agent's tool path refuses it with the form's code repeated-key, and so does the package's reader, which the record reads every agent request with; the console keeps the last value: agent mode.",
+      "why": "The SDK's json-object form refuses a repeated key (repeatsAKey in @libredb/provider-sdk/values), and the record refuses on its own what the tool path refuses."
+    },
+    {
+      "id": "netconf/requestRuleSentenceCase",
+      "engine": "netconf",
+      "surface": "requestRuleSentenceCase",
+      "openedBy": "#2917",
+      "legacy": "The console's refusals of a path segment outside the YANG identifier grammar and of a malformed escape started lower case (assertYangIdentifier and decodeSegment in src/lib/db/providers/network/netconf/keypath.ts@d9ef07c93).",
+      "now": "Both start with a capital, \"The path segment ... is not a YANG identifier\" and \"A key path segment holds a percent escape that is not valid\": the console and a tree node's unavailable note.",
+      "why": "Every refusal the package answers starts with a capital, declared or the record's own (src/keypath.ts)."
+    },
+    {
+      "id": "netconf/agentSurfaceWording",
+      "engine": "netconf",
+      "surface": "agentSurfaceWording",
+      "openedBy": "#2917",
+      "legacy": "An agent-mode session's console refusal named queryReadOnly (NETCONF_AGENT_WITHHELD in src/lib/db/providers/network/netconf/agent-surface.ts@d9ef07c93).",
+      "now": "The refusal says agent mode reads through Studio's read-only execute: an agent-mode session's console call.",
+      "why": "The contract has no queryReadOnly; the agent's reads are the read-only execute (src/agent-surface.ts)."
+    },
+    {
+      "id": "netconf/consoleWarningsList",
+      "engine": "netconf",
+      "surface": "consoleWarningsList",
+      "openedBy": "#2917",
+      "legacy": "The console's answer carried no warnings member (query in src/lib/db/providers/network/netconf/index.ts@d9ef07c93, whose rows answer held rows, fields, rowCount and executionTime).",
+      "now": "The package's console answer carries warnings: [] where there are none; the host core's answer holds the empty list, and the editor route (src/lib/api/editor-query.ts) writes warnings only when the list is not empty, so no screen shows it.",
+      "why": "The contract's execute answer requires its warnings list."
+    },
+    {
+      "id": "netconf/grantReasonDocPath",
+      "engine": "netconf",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#2917",
+      "legacy": "The reasons of NETCONF's register row (packages/grant-register/src/register.json@d9ef07c93): writeReach named src/lib/db/providers/network/netconf/requests.ts and exposable docs/providers/netconf.md 6.3.",
+      "now": "writeReach names the package's src/requests.ts and exposable packages/provider-netconf/docs/netconf.md, \"Agent mode\"; the grants are unchanged: the grant register reader and the provider docs.",
+      "why": "The request builder and the per-engine doc moved into the package with the engine."
+    },
+    {
+      "id": "netconf/enginesCatalog",
+      "engine": "netconf",
+      "surface": "enginesCatalog",
+      "openedBy": "#2917",
+      "legacy": "NETCONF's row of GET /api/engines from src/lib/db/engine-declarations/netconf.json@d9ef07c93, which declares no object model, no language confirmation row, no request functions, no agent rail and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, its editor's dialect named no requestFunctions, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model (the datastore and module levels, the node and key kinds, the key scan on levels), the dialect's request functions (netconfTreeRequest for the table and select forms), the language confirmation row (netconfrpc, names-no-operation, deciding alone), the agent rail and the presentation the package declares, and explainReading either, a package record's; its connection fields, grants and credential warnings are equal (measured on the fixture's run).",
+      "why": "The package states each as manifest data. Its consumers are the browser's served catalog (the tree, the tree click and Generate Request read the object model and the request functions, the agent rail and presentation the rail and the engine's labels) and the package's live check, whose served engine item reads the object kinds from this row and fails against the legacy row; the confirmation gate reads NETCONF's requests by its statement language row, which decides alone, so the explain claim's reading reaches no NETCONF request."
+    },
+    {
+      "id": "netconf/engineListOrder",
+      "engine": "netconf",
+      "surface": "engineListOrder",
+      "openedBy": "#2917",
+      "legacy": "NETCONF was listed in the bundled catalog's order, 19th of 43, after Neo4j and before OPC UA, in GET /api/engines, from src/lib/db/engine-declarations/netconf.json@d9ef07c93 among the bundled declarations.",
+      "now": "NETCONF is listed among the provider package engines, 36th of 43 on this branch's base, after MTConnect and before Oxia.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order; its consumers are the connection dialog's engine list and GET /api/engines' readers, which read the list by id. After a rebase onto a main whose other moved engines are packages too, the neighbours are those packages in their admission order."
+    },
+    {
+      "id": "netconf/providerMetaCapabilities",
+      "engine": "netconf",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2917",
+      "legacy": "NetconfProvider.getCapabilities and getLabels in src/lib/db/providers/network/netconf/index.ts@d9ef07c93: supportsInlineRowEdit, supportsTestDataGeneration, supportsResultPagination and tablesAreDerivedGroupings false, writeReach naming src/lib/db/providers/network/netconf/requests.ts, statementTerminator none, metadataOnly with the withheld report's columns and getLabels' statementLanguage, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the false members, writeReach, statementTerminator, metadataOnly and the statementLanguage label left out, supportsColumnProfiling false added; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls declared; the container levels, the object kinds and the key scan are equal (measured on the fixture's run).",
+      "why": "Every reader of the false members asks === true; statementTerminator is read only for SQL forms and an SQL editor language (query-generators.ts terminator, run-target.ts), neither of which NETCONF has, its tree click and Generate Request being its request functions; the object model and write reach are the record's object model and grants, which the browser reads from GET /api/engines, the agent's statement sentence is the statement language data's, and the manifest states no metadata-only operations, since an agent read answers the device's own columns (packages/provider-netconf/libredb-provider.json)."
+    },
+    {
+      "id": "netconf/providerMetaDefaultPort",
+      "engine": "netconf",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2917",
+      "legacy": "NetconfProvider.getCapabilities defaultPort 830 in src/lib/db/providers/network/netconf/index.ts@d9ef07c93, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), not from provider-meta, and the catalog's NETCONF port is 830 on both, which e2e/netconf-provider.spec.ts reads in the dialog."
+    },
+    {
+      "id": "netconf/generateRequestRoute",
+      "engine": "netconf",
+      "surface": "generateRequestRoute",
+      "openedBy": "#2917",
+      "legacy": "POST /api/db/objects/request refused NETCONF with 400 and NOT_WRITTEN_ON_SERVER_SENTENCE (src/lib/provider-host/dialect-requests.ts@d9ef07c93), since its dialect row named no request functions; no Studio caller asked it, because the browser wrote the tree click's and Generate Query's text itself with NETCONF_GENERATORS (src/lib/db/providers/network/netconf/generators.ts@d9ef07c93).",
+      "now": "The route answers 200 with the text the package's netconfTreeRequest writes for the table and select forms, the datastore, the module-qualified path and limit 1000, as {\"datastore\": \"running\", \"path\": \"ietf-interfaces:interfaces\", \"limit\": 1000} for running, ietf-interfaces, interfaces (measured on the fixture's run).",
+      "why": "Its one consumer is httpServerRequestWriter in src/hooks/server-request.ts, which Studio.tsx hands useTabManager as writeServerRequest, and whose fetchServerRequest (src/hooks/use-tab-manager.ts) asks it only where requestWrittenOnServer (src/lib/db/query-generators/index.ts) holds, that is where the dialect row names request functions, which NETCONF's now does."
+    },
+    {
+      "id": "netconf/consolePageLimit",
+      "engine": "netconf",
+      "surface": "consolePageLimit",
+      "openedBy": "#2917",
+      "legacy": "NetconfProvider.query in src/lib/db/providers/network/netconf/index.ts@d9ef07c93 answered a read whole whatever page the request named: the interface list read with no limit answered its 1,000 rows, and with limit 5000 its 5,000 rows, with pagination limit 500, totalReturned 1000 or 5000 and wasLimited false (measured on the fixture's 5,000 interfaces).",
+      "now": "The host pages the package's rows at 500, its page bound: both reads answer their first 500 rows with pagination limit 500, totalReturned 500, wasLimited true and hasMore false, and no next page, since the package's console execute honours no offset; a read whose limit is 500 or less is unchanged. StatsBar (src/components/results-grid/StatsBar.tsx) shows the bound's sentence where pagination.wasLimited. Agent mode is unchanged (its row budget refuses past 200 rows on both).",
+      "why": "The host pages every package engine's rows (core's console run in src/lib/provider-host/core/console.ts), as snmp/consolePageLimit, milvus/consolePageLimit and rabbitmq/consolePageLimit record; backlog PP275 brings the rows back by honouring offset."
+    },
+    {
+      "id": "netconf/emptyHostRefusal",
+      "engine": "netconf",
+      "surface": "emptyHostRefusal",
+      "openedBy": "#2917",
+      "legacy": "A connection whose host was the empty text was refused 400 config, not-sent, by the provider's own check: this connection needs the device's address (the connection check in src/lib/db/providers/network/netconf/open.ts@d9ef07c93).",
+      "now": "It is refused before the package is called, 400 CONFIG_ERROR, kind config, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address (measured on Test Connection).",
+      "why": "Core's open check holds a package record's host field, when it is set, to validateHost (assertHostAndPort in src/lib/db/open-check.ts), the same for every package engine; its consumer is the connection dialog's Test Connection, which shows the sentence, and an API caller or a hand-written seed that sends the empty text."
+    },
+    {
+      "id": "netconf/hostUrlRefusal",
+      "engine": "netconf",
+      "surface": "hostUrlRefusal",
+      "openedBy": "#2917",
+      "legacy": "A host written with a port, a scheme or a leading space (device.example:830, netconf://device.example:830, \" device.example\", 127.0.0.1:1830) was handed to the lookup as written and answered 503 connection, not-sent, with the resolver's text (getaddrinfo ENOTFOUND and the host); fe80::1%eth0 was refused 400 config by the always-refused link-local sentence (the dial in src/lib/db/providers/network/netconf/open.ts@d9ef07c93).",
+      "now": "Each of the five is refused before the package is called, 400 CONFIG_ERROR, kind config, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address, on Test Connection and the console (measured on the fixture's run).",
+      "why": "Core's open check holds a package record's host to validateHost (assertHostAndPort in src/lib/db/open-check.ts) before any lookup; NETCONF's host is a bare host, so every form the package dials is admitted (127.0.0.1, a name, ::1, [::1]). Its consumers are the connection dialog's Test Connection and the console's error, and an API caller or a stored record with such a host."
+    },
+    {
+      "id": "netconf/bracketedHost",
+      "engine": "netconf",
+      "surface": "bracketedHost",
+      "openedBy": "#2917",
+      "legacy": "An IPv6 literal written in brackets, [::1], was handed to the lookup with its brackets and answered 503 connection: getaddrinfo ENOTFOUND [::1] (the dial in src/lib/db/providers/network/netconf/open.ts@d9ef07c93).",
+      "now": "One pair of brackets is stripped and the literal is dialled: [::1] and ::1 answer alike, [::1]:1830: the device could not be reached (ECONNREFUSED) where nothing listens on ::1 (measured on Test Connection and the console).",
+      "why": "The package hands the socket the host as the socket reads it (bareHost in src/connection-options.ts), as the SDK's rule states; its consumers are a user who writes an IPv6 address the way the dialog's other engines take it, and an API caller."
+    },
+    {
+      "id": "netconf/sourcePartLabel",
+      "engine": "netconf",
+      "surface": "sourcePartLabel",
+      "openedBy": "#2917",
+      "legacy": "A node's Source answered one part labelled with the module's name, ietf-interfaces (src/lib/db/providers/network/netconf/index.ts@d9ef07c93).",
+      "now": "The part is labelled with the module's file name, ietf-interfaces.yang, its id; the text, its language plaintext, its form and its origin are equal (measured on the fixture's run).",
+      "why": "The package labels a module part with its id (part in src/provider.ts); its consumer is View Source (src/components/object-source/ObjectSourceView.tsx), which shows a part's label only where a document holds more than one part, and a NETCONF node's holds one."
+    },
+    {
+      "id": "netconf/concurrentRequests",
+      "engine": "netconf",
+      "surface": "concurrentRequests",
+      "openedBy": "#2917",
+      "legacy": "Tree, Keys panel and console calls on one connection sent while another of its requests was in flight were refused 500 INTERNAL_ERROR, with no kind and no outcome: a request is already in flight (the session's one-request rule in src/lib/db/providers/network/netconf/session.ts@d9ef07c93); on the fixture, of three console reads sent at once two were refused, and of five tree calls sent at once on an open connection the list and the Source; in a browser the tree's inventory read, sent as a connection opens, was refused beside the console's first read.",
+      "now": "A request made while another is in flight waits its turn and is sent after it, one request on the wire at a time: the same three reads and five tree calls are all answered (measured on the fixture's run); a stop, the call's deadline or the session's ending answers a waiting request before anything is sent for it. The console, the tree, the Keys panel and e2e/netconf-provider.spec.ts, whose reads were refused while the inventory held the session.",
+      "why": "Studio's host reads a NETCONF connection's tree on the editor's session (the servesOneSession grant, sessionCapacity in src/lib/db/session-capacity.ts) and sends its calls as they come, so the package's session queues them (awaitTurn in src/session.ts) and the message-id rule still holds."
+    },
+    {
+      "id": "netconf/egressBlockedName",
+      "engine": "netconf",
+      "surface": "egressBlockedName",
+      "openedBy": "#2917",
+      "legacy": "With DB_HTTP_BLOCK_PRIVATE_HOSTS on, a host name that resolves to a blocked address (localhost) was refused 503 connection, retryable, not-sent, its sentence prefixed with the dialled endpoint: localhost:1830: Invalid host: this database destination is blocked by DB_HTTP_BLOCK_PRIVATE_HOSTS (the dial's egress decision in src/lib/db/providers/network/netconf/open.ts@d9ef07c93).",
+      "now": "It is refused 400 CONFIG_ERROR, kind config, not-sent: Invalid host: this database destination is blocked by DB_HTTP_BLOCK_PRIVATE_HOSTS, as a blocked literal is on both sides, on Test Connection and the console (measured on the fixture's run).",
+      "why": "The package dials through the call's socket egress service (src/egress.ts), whose refusal of the looked-up name reaches the caller as itself; its consumers are the connection dialog's Test Connection and the console's error."
+    },
+    {
+      "id": "netconf/unansweredDialTimeout",
+      "engine": "netconf",
+      "surface": "unansweredDialTimeout",
+      "openedBy": "#2917",
+      "legacy": "A dial to an address that never answers (10.0.0.1 and 100.64.0.1 from this host) waited on the operating system's connect: Test Connection and the console had not answered after 60 seconds, the probe's own limit (the dial in src/lib/db/providers/network/netconf/open.ts@d9ef07c93).",
+      "now": "It is answered 504 TIMEOUT_ERROR, retryable, kind timeout, not-sent after 15 seconds: Query timed out. Please try a simpler query or increase timeout. (measured on Test Connection and the console).",
+      "why": "The dial's wait is the hello's cap or the time the call has left, whichever is shorter (src/dial.ts, src/time.ts), as netconf/callDeadline records for the hello and each request; its consumers are the connection dialog's Test Connection and the console, which answered nothing before."
     }
   ]
 }

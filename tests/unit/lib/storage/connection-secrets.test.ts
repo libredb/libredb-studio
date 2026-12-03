@@ -943,27 +943,6 @@ describe("declared connection fields", () => {
     ]);
   });
 
-  test("a NETCONF record's host key pin is bound into its digest by its engine's grant, and by nothing of core's", () => {
-    // Core's class map no longer names the pin; NETCONF's register row grants the class core stored it at.
-    expect(Object.hasOwn(CONNECTION_FIELDS, "hostKeyFingerprint")).toBe(false);
-    expect(storedFieldClasses("netconf")).toEqual([{ field: "hostKeyFingerprint", class: "identity" }]);
-    const pin = `SHA256:${randomUUID()}`;
-    const router = { ...fullConnection(), type: "netconf", hostKeyFingerprint: pin } as unknown as DatabaseConnection;
-    // Under the grant the pin is readable and bound into every sealed value, as on the base.
-    expect(identityFields(router, storedFieldClasses("netconf")).hostKeyFingerprint).toBe(pin);
-    expect(Object.hasOwn(secretFieldValues(router, storedFieldClasses("netconf")), "hostKeyFingerprint")).toBe(false);
-    // Under no grant it is a stray text key, read as secret: out of the identity projection, so the digest moves.
-    expect(Object.hasOwn(identityFields(router, null), "hostKeyFingerprint")).toBe(false);
-    expect(bindingAad(connectionBinding(OWNER, router, storedFieldClasses("netconf")).field("password"))).not.toEqual(
-      bindingAad(connectionBinding(OWNER, router, null).field("password")),
-    );
-    // The pin of a record without one moves nothing: the digest is the one core's fields alone give.
-    const { hostKeyFingerprint: _pin, ...pinless } = router as unknown as Record<string, unknown>;
-    expect(
-      bindingAad(connectionBinding(OWNER, pinless as never, storedFieldClasses("netconf")).field("password")),
-    ).toEqual(bindingAad(connectionBinding(OWNER, pinless as never, null).field("password")));
-  });
-
   test("a declared class looser than secret is honoured only under the engine's grant", () => {
     serve(null);
     const record = plantedRecord();

@@ -24,8 +24,8 @@
  * pin, a policy URI, a client identity path or data servers, which Kafka, RabbitMQ, Modbus, NETCONF, OPC UA and Oxia now
  * declare for themselves, so each is a stray text key of that record. A Kafka record that holds its mechanism is kept exactly as stored while Kafka's package is not served, since
  * only Kafka classifies the field, and opens as on the base once it is; so is a Modbus record, which holds its register
- * map, while Modbus's package is not served, and a RabbitMQ record that holds its AMQP port, while RabbitMQ's package
- * is not served. Each record is read
+ * map, while Modbus's package is not served, a RabbitMQ record that holds its AMQP port, while RabbitMQ's package
+ * is not served, and a NETCONF record that holds its host key pin, while NETCONF's package is not served. Each record is read
  * with nothing installed and with the bundled packages admitted as boot admits them, their manifest grants as package
  * rows. For each Kafka, RabbitMQ, Modbus, NETCONF and OPC UA record the capture also kept the base's server fingerprint, agent
  * identity and provider cache key of its plaintext record (`frames`), Kafka's bundled package admitted, which the record
@@ -209,6 +209,7 @@ function installBundledPackages(): void {
     "libsql",
     "modbus",
     "mqtt",
+    "netconf",
     "oxia",
     "rabbitmq",
     "snmp",
@@ -304,6 +305,9 @@ async function frameRolesOf(opened: DatabaseConnection) {
 
 /** The corpus's NETCONF records, each with the frames the capture kept. */
 const NETCONF_RECORDS = CORPUS.records.filter((record) => record.stored.type === "netconf");
+
+/** The NETCONF records that hold a host key pin, a field only NETCONF's package classifies. */
+const HOST_KEY_PIN_RECORDS = NETCONF_RECORDS.filter((record) => Object.hasOwn(record.stored, "hostKeyFingerprint"));
 
 /** The corpus's Oxia records, each with the frames the capture kept. */
 const OXIA_RECORDS = CORPUS.records.filter((record) => record.stored.type === "oxia");
@@ -470,9 +474,13 @@ describe("the stored-record corpus of the base", () => {
     [
       "nothing installed",
       () => undefined,
-      [...MECHANISM_RECORDS, ...REGISTER_MAP_RECORDS, ...AMQP_PORT_RECORDS, ...DATA_SERVERS_RECORDS].map(
-        (record) => record.stored.id,
-      ),
+      [
+        ...MECHANISM_RECORDS,
+        ...REGISTER_MAP_RECORDS,
+        ...AMQP_PORT_RECORDS,
+        ...HOST_KEY_PIN_RECORDS,
+        ...DATA_SERVERS_RECORDS,
+      ].map((record) => record.stored.id),
     ],
     ["the bundled packages admitted", installBundledPackages, []],
   ])(
@@ -879,25 +887,24 @@ describe("the stored-record corpus of the base", () => {
       "netconf-tunnel",
       "seed:router",
     ]);
-    for (const install of [() => undefined, installBundledPackages]) {
-      install();
-      for (const record of NETCONF_RECORDS) {
-        const { opened } = readBack(record);
-        const id = record.stored.id;
-        expect({ id, ...(await frameRolesOf(opened)) }).toEqual({
-          id,
-          ...framesOf(record, "fingerprint", "agentIdentity"),
-        });
-        // NETCONF's declaration frames the pin in the key, so a record holding one answers a key of its own, a cached
-        // provider opened under an earlier pin is never handed to it; a record without a pin keeps the base's key.
-        const key = await providerCacheKey(opened);
-        const base = framesOf(record, "providerKey");
-        if (Object.hasOwn(record.stored, "hostKeyFingerprint"))
-          expect({ id, key }).not.toEqual({ id, key: base.providerKey });
-        else expect({ id, key }).toEqual({ id, key: base.providerKey });
-      }
-      forgetServerCatalog();
+    // NETCONF is served only by its package, so its records frame with the bundled packages admitted.
+    installBundledPackages();
+    for (const record of NETCONF_RECORDS) {
+      const { opened } = readBack(record);
+      const id = record.stored.id;
+      expect({ id, ...(await frameRolesOf(opened)) }).toEqual({
+        id,
+        ...framesOf(record, "fingerprint", "agentIdentity"),
+      });
+      // NETCONF's declaration frames the pin in the key, so a record holding one answers a key of its own, a cached
+      // provider opened under an earlier pin is never handed to it; a record without a pin keeps the base's key.
+      const key = await providerCacheKey(opened);
+      const base = framesOf(record, "providerKey");
+      if (Object.hasOwn(record.stored, "hostKeyFingerprint"))
+        expect({ id, key }).not.toEqual({ id, key: base.providerKey });
+      else expect({ id, key }).toEqual({ id, key: base.providerKey });
     }
+    forgetServerCatalog();
   });
 
   test("each OPC UA record's fingerprint and agent identity are the base's, and its provider cache key is the base's where it holds none of the fields OPC UA declares and its own for each", async () => {
@@ -1084,6 +1091,8 @@ describe("the stored-record corpus of the base", () => {
   });
 
   test("each seed copy of a NETCONF seed is the base's", () => {
+    // A seed file is read once boot admission has installed the catalog, so NETCONF's package is served here.
+    installBundledPackages();
     expectSeedCopiesOfTheBase(["router-literal", "router-reference", "router-none", "pg-pin", "mysql-pin-mode-key"]);
   });
 
