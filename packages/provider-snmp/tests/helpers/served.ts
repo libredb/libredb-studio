@@ -26,6 +26,7 @@ import {
 import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
 import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
+import { SNMP_FUNCTIONS } from "../../src/functions";
 import { snmpProviderImpl } from "../../src/provider";
 import { resolverService } from "./egress";
 
@@ -91,9 +92,9 @@ export function openContext(opening: Opening): OpenContext {
   };
 }
 
-/** The served record over `impl`, the package's own implementation unless a test hands one. */
+/** The served record over `impl`, the package's own implementation unless a test hands one, with its function table. */
 function served(impl: ProviderImpl<unknown> = snmpProviderImpl() as ProviderImpl<unknown>) {
-  return serve(defineProvider(manifest, impl));
+  return serve(defineProvider(manifest, impl, SNMP_FUNCTIONS));
 }
 
 /** The one result of an execute answer: its columns, its rows keyed by column, its row count and its warnings. */

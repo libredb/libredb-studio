@@ -10,9 +10,14 @@
  * every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { readSnmpAgentRequest } from "../../src/language";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -46,27 +51,56 @@ describe("the manifest", () => {
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
-    // and its presentation, and the editor write path's proof, which names the package's own statement grammar. The
-    // connection, the SSH tunnel's refusal included, is the declaration's own.
+    // and its presentation, the editor write path's proof, which names the package's own statement grammar, and the
+    // snmpget language the legacy agent leg stated in code. The connection, the SSH tunnel's refusal included, is the
+    // declaration's own.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
+      "/statementLanguageData",
     ]);
   });
 
-  test("the grants equal the legacy register row, reasons and all", () => {
+  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data and its reason", () => {
     const stated = engine?.grants;
-    if (stated === undefined) throw new Error("The manifest states no grants.");
-    // The language data is not stated yet, so its digest is null, as the legacy row's is. The reasons keep the legacy
-    // paths they name until the package's own document replaces the legacy one.
-    expect(stated.grants).toEqual(legacyRow.grants as never);
-    expect(stated.grants.languageSha256).toBeNull();
-    expect(stated.reasons).toEqual(legacyRow.reasons as never);
-    expect(stated.grants.statementLanguage).toBe("snmpget");
+    const data = engine?.statementLanguageData;
+    if (stated === undefined || data == null) throw new Error("The manifest states no grants or no language data.");
+    // SNMP states no console data, so the digest is the SHA-256 of the language data's canonical text alone, as
+    // Studio's register census and its providers:key command hash an engine without a console.
+    expect(engine?.editor.language.consoleData).toBeUndefined();
+    const digest = createHash("sha256").update(canonicalJsonText(data, "statement language")).digest("hex");
+    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    expect(legacyRow.grants.languageSha256).toBeNull();
+    // The reasons keep the legacy paths they name until the package's own document replaces the legacy one; the
+    // digest's own reason names what its review covered.
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons as never);
+    expect(reviewed).toStartWith(
+      "SNMP: the provider's structural closed table: the agent's client holds the Get, GetNext and GetBulk requests alone",
+    );
+    expect(reviewed).toEndWith("and the language states no console data.");
+    expect(stated.grants.statementLanguage).toBe(data.name);
     expect(engine?.agent.statementLanguage).toBe("snmpget");
-    expect(engine?.statementLanguageData).toBeNull();
+  });
+
+  test("snmpget names snmp, the agent's name for the only read command language SNMP runs", () => {
+    // The fence tag Studio reads an snmpget block by is the manifest's fence alias, and the language the grant and the
+    // agent name is the data's.
+    expect(engine?.editor.fenceAliases).toEqual(["snmpget"]);
+    expect(engine?.agent.statementLanguage).toBe("snmpget");
+    expect(engine?.statementLanguageData?.name).toBe("snmpget");
+    expect(engine?.grants?.grants.statementLanguage).toBe("snmpget");
+  });
+
+  test("the entry's record carries the function table its manifest names", () => {
+    const { names, unread } = readFunctionSlots(engine);
+    expect(unread).toEqual([]);
+    expect(names).toEqual([{ slot: "/statementLanguageData/agent/request/reader", name: "snmpAgentRequest" }]);
+    expect(Object.keys(record.functions?.snmp ?? {}).sort()).toEqual(["snmpAgentRequest"]);
+    expect(record.functions?.snmp?.snmpAgentRequest).toBe(readSnmpAgentRequest);
+    expect(checkProviderModule(record)).toEqual([]);
   });
 
   test("the object model states no container level, tables and scalar groups as relations the MIB derives, and no foreign keys, as the legacy capabilities did", () => {
