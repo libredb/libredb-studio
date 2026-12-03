@@ -28,6 +28,8 @@ import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { isDangerousQuery as entryIsDangerousQuery } from "@/lib/sql/dangerous-query";
 import { TRIGGER_BODY_SCRIPT } from "../helpers/planted-sql-grammar";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
+import { confirmationCatalog, namingDrop } from "../helpers/planted-confirmation-readers";
+import { readingOfRecord, unreadableRun } from "@/lib/sql/dangerous-query";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 
 function createStreamResponse({
@@ -2560,6 +2562,39 @@ describe("QuerySafetyDialog and the page's engine catalog", () => {
     expect(within(dialog).queryByText("Part of this statement could not be read")).toBeNull();
     expect(within(dialog).queryByRole("textbox")).toBeNull();
     expect(within(dialog).getByRole("button", { name: "Execute Query" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  test("the dialog a server ask opens for a package reader's engine says part of the text could not be read only where the server read it so too", () => {
+    // The server asks before it reads the package's confirmation reader when the text holds a run its grammar cannot
+    // close and the grants say the text is SQL; the dialog's notice reads the same predicate over the browser's entry.
+    const text = "drop 'x";
+    const notSql = confirmationCatalog("acmenoticetext", namingDrop);
+    const sql = confirmationCatalog("acmenoticesql", namingDrop, {
+      edit: (engine) => {
+        (engine.sqlText as { readsSqlText: boolean }).readsSqlText = true;
+      },
+      grants: { readsSqlText: true },
+    });
+    const opened = (engine: typeof notSql) =>
+      render(
+        <QuerySafetyDialog
+          isOpen
+          query={text}
+          schemaContext=""
+          databaseType={engine.entry.id}
+          connectionName="Acme"
+          onClose={() => {}}
+          onProceed={() => {}}
+        />,
+        { catalog: { engines: [engine.entry], unavailable: [] } },
+      );
+    expect(unreadableRun(text, readingOfRecord(notSql.record))).toBe(false);
+    const onText = opened(notSql);
+    expect(onText.queryByText("Part of this statement could not be read")).toBeNull();
+    cleanup();
+    expect(unreadableRun(text, readingOfRecord(sql.record))).toBe(true);
+    const onSql = opened(sql);
+    expect(onSql.queryByText("Part of this statement could not be read")).not.toBeNull();
   });
 
   test("an engine only refused packages name draws the unavailable notice with the server's sentence", () => {
