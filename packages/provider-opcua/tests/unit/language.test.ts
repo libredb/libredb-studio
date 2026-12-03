@@ -187,6 +187,13 @@ describe("the language's words", () => {
     expect(filled(mcp.text.rowOverCap)).toBe(legacy.mcp.rowOverCap);
   });
 
+  test("a plan with no inventory is told the legacy pack's own sentences, each as it was written", () => {
+    // OPC UA's engine is never listed, so the legacy server pack told an ungrounded plan to draft from the node ids
+    // the question names, in place of the shared no-inventory refusal; the data states the same sentences.
+    expect(text.grounding.ungroundedPlanning).toEqual(legacy.grounding.ungroundedPlanning);
+    expect(legacy.grounding.ungroundedPlanning).toHaveLength(3);
+  });
+
   test("readPast names one way to read on for both cuts, the legacy words of a cut by bytes", () => {
     // A7: the legacy tool added "raise max_rows (at most 500), or" to a cut by rows, which a declared text, one for
     // both cuts, cannot say of a cut by bytes.

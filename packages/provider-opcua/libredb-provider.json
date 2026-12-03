@@ -433,6 +433,11 @@
                   "fill": "noun"
                 },
                 " name. An OPC UA address space is browsed one level at a time rather than listed, so no node is listed for the run: read a node id the question names exactly as it is written, without browsing to it first, and browse the read roots with {\"browse\": \"i=85\"} only to find a node the question does not name, going down from what it answers. Every value row carries the node's engineering units and EU range as the server publishes them, or \"no units published\": report the unit beside each value, and never assume one from a node's name. Agent mode reads only beneath this connection's read roots, the node ids its operator declared on its seed entry: {\"browse\": \"i=85\"} lists the roots, and every node beneath them may be read. Every other node id, namespace 0 and the server's configuration, roles and sessions among them, answers exactly as a node the server does not hold (statusCode BadNodeIdUnknown, no value), and nothing is sent for it. A browse of a node beneath a root lists its references inside the roots and says how many lead outside them without naming any; a value whose units property lies outside the roots answers that its units were not read."
+              ],
+              "ungroundedPlanning": [
+                "No inventory of this server is in this conversation, and none ever will be: an OPC UA address space is browsed one level at a time rather than listed.",
+                "So the node ids of the request you draft are the ones the question names, written exactly as it writes them: invent none, and derive none from a node's name.",
+                "If the question names no node id the request can read, the node ids are what is missing."
               ]
             },
             "advice": {
@@ -799,7 +804,7 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "3bb2d4c9baaede593862c4ff04e53b7b038856b7fcb242b8c910b862c7b40422",
+          "languageSha256": "b54e1894a49633d18dd7507dc21052162b3958bbdbbe247c6b42477e2b526019",
           "connectionFieldClasses": [
             {
               "field": "securityMode",
