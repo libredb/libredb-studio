@@ -16,6 +16,7 @@
     "esbuild": "0.28.2",
     "node-opcua-certificate-manager": "2.187.26",
     "node-opcua-client": "2.187.26",
+    "node-opcua-nodesets": "2.187.4",
     "node-opcua-server": "2.187.26",
     "node-opcua-transport": "2.187.19",
     "typescript": "^6.0.3"
