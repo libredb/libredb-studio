@@ -81,8 +81,7 @@ src/lib/db/
 │   │       └── introspect.ts   #   system:* catalogs + INFER
 │   ├── keyvalue/               # Key-Value Providers
 │   │   ├── redis.ts            # Redis Strategy
-│   │   ├── etcd/               # etcd Strategy (client.ts, grpc-client.ts, lexer.ts, commands.ts, objects.ts, ... index.ts)
-│   │   └── oxia/               # Oxia Strategy (client.ts, grpc-client.ts, routing.ts, walks.ts, ... index.ts)
+│   │   └── etcd/               # etcd Strategy (client.ts, grpc-client.ts, lexer.ts, commands.ts, objects.ts, ... index.ts)
 │   ├── timeseries/             # Time-Series Providers
 │   │   ├── prometheus/         # Prometheus Strategy (PromQL over the Prometheus HTTP API, no driver)
 │   │       ├── index.ts        #   PrometheusProvider: lifecycle and composition only
@@ -294,7 +293,7 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | Milvus | `milvus` | Vector (Milvus REST v2 requests over gRPC) | [packages/provider-milvus/docs/milvus.md](../packages/provider-milvus/docs/milvus.md) |
 | Qdrant | `qdrant` | Vector (Qdrant REST requests, read-only) | [packages/provider-qdrant/docs/qdrant.md](../packages/provider-qdrant/docs/qdrant.md) |
 | Weaviate | `weaviate` | Vector (Weaviate REST requests, read-only) | [packages/provider-weaviate/docs/weaviate.md](../packages/provider-weaviate/docs/weaviate.md) |
-| Oxia | `oxia` | Key-Value (oxia client read commands over gRPC, read-only) | [providers/oxia.md](./providers/oxia.md) |
+| Oxia | `oxia` | Key-Value (oxia client read commands over gRPC, read-only) | [packages/provider-oxia/docs/oxia.md](../packages/provider-oxia/docs/oxia.md) |
 | S3-compatible object storage | `s3` | Object storage (AWS CLI read commands over the S3 REST API, read-only) | [providers/s3.md](./providers/s3.md) |
 | Kubernetes | `kubernetes` | Platform (kubectl read commands over the API server's REST API, read-only) | [providers/kubernetes.md](./providers/kubernetes.md) |
 | BigQuery | `bigquery` | SQL (analytics, GoogleSQL over REST) | [providers/bigquery.md](./providers/bigquery.md) |
@@ -501,7 +500,7 @@ A provider carries no protected `getSafeConfig` or `getConnectionInfo` helper; n
 The first call reads `DB_HTTP_BLOCK_PRIVATE_HOSTS`, logs which way it decided and whether that is the default in one info line, which a `LOG_LEVEL` of `warn` or `error` hides, and keeps the decision for the life of the process, so set the variable before the first call: a later change takes effect when the process restarts.
 A value other than `true`, `on`, `1`, `false`, `off`, `0` or empty (trimmed, any case) is refused with a `DatabaseConfigError` naming the variable, on that call and every later one, and nothing is built.
 A standalone Studio takes the decision at boot instead, and refuses to start on such a value.
-Every provider but Spark is built with that decision, and core's gRPC binding reads it at each channel open for the gRPC dials of etcd, Milvus, Oxia and Apache Spark, so no provider reads the variable itself.
+Every provider but Spark is built with that decision, and core's gRPC binding reads it at each channel open for the gRPC dials of etcd and Apache Spark, and the Milvus and Oxia packages' channels dial through the socket egress service their open carries, so no provider reads the variable itself.
 
 A Db2 provider is built with the CA certificates of the file `NODE_EXTRA_CA_CERTS` names, since its TLS library, unlike Node.js's, does not read that variable.
 The first Db2 build of a process reads the file and keeps its certificates for the life of the process, logging how many in one info line, which a `LOG_LEVEL` of `warn` or `error` hides, so set the variable before the first call: a later change takes effect when the process restarts, as it does for Node.js itself.
@@ -553,7 +552,7 @@ examples live in their prime docs:
 - **Qdrant** (one Qdrant REST request): [packages/provider-qdrant/docs/qdrant.md](../packages/provider-qdrant/docs/qdrant.md).
 - **Weaviate** (one Weaviate REST request): [packages/provider-weaviate/docs/weaviate.md](../packages/provider-weaviate/docs/weaviate.md).
 - **LibreDB** (one command: `get`, `put`, `delete`, `prefix` or `range`): [providers/libredb.md](./providers/libredb.md).
-- **Oxia** (one oxia client read command): [providers/oxia.md](./providers/oxia.md).
+- **Oxia** (one oxia client read command): [packages/provider-oxia/docs/oxia.md](../packages/provider-oxia/docs/oxia.md).
 - **S3-compatible object storage** (one AWS CLI read command, or Studio's own `preview`): [providers/s3.md](./providers/s3.md).
 - **Kubernetes** (one kubectl read command): [providers/kubernetes.md](./providers/kubernetes.md).
 

@@ -49,14 +49,14 @@ Only `src/lib/db/providers/objectstore/s3/preview-parquet.ts` loads the four, th
 Each ships its MIT LICENSE file in the package; all four were read on 2026-10-10.
 The hysnappy tarball carries only the compiled WebAssembly, and its decompressor's C source (`c/uncompress.c` at tag `v1.1.1`) has no license header, but it is derived from Andi Kleen's C port of Google's Snappy, [`andikleen/snappy-c`](https://github.com/andikleen/snappy-c), whose tables, function names and comments it keeps and whose files carry Google's BSD-3-Clause notice.
 
-The Oxia provider vendors two protocol definitions, unmodified, and ships the descriptor generated from them:
+The Oxia provider package vendors two protocol definitions, unmodified, and ships the descriptor generated from them:
 
 | File | Upstream | License |
 | --- | --- | --- |
-| `src/lib/db/providers/keyvalue/oxia/proto/client.proto` | [`oxia-db/oxia`](https://github.com/oxia-db/oxia) `common/proto/client.proto` at tag `v0.16.10`, commit `c72b0bfce3fa0058fe200462b64f0d502dd56b02` | Apache-2.0, copyright The Oxia Authors |
-| `src/lib/db/providers/keyvalue/oxia/proto/grpc/health/v1/health.proto` | [`grpc/grpc-proto`](https://github.com/grpc/grpc-proto) `grpc/health/v1/health.proto` at commit `2eb777aba6593c31e21f7f69a163486bdc793501` | Apache-2.0, copyright The gRPC Authors |
+| `packages/provider-oxia/src/proto/client.proto` | [`oxia-db/oxia`](https://github.com/oxia-db/oxia) `common/proto/client.proto` at tag `v0.16.10`, commit `c72b0bfce3fa0058fe200462b64f0d502dd56b02` | Apache-2.0, copyright The Oxia Authors |
+| `packages/provider-oxia/src/proto/grpc/health/v1/health.proto` | [`grpc/grpc-proto`](https://github.com/grpc/grpc-proto) `grpc/health/v1/health.proto` at commit `2eb777aba6593c31e21f7f69a163486bdc793501` | Apache-2.0, copyright The gRPC Authors |
 
-Each file keeps its upstream license header, and each upstream's `LICENSE` is vendored beside it (`proto/LICENSE`, `proto/grpc/LICENSE`), with Oxia's `NOTICE` (`proto/NOTICE`); `proto/README.md` records every file's SHA-256, which `tests/unit/db/oxia/descriptor.test.ts` holds.
+Each file keeps its upstream license header, and each upstream's `LICENSE` is vendored beside it (`proto/LICENSE`, `proto/grpc/LICENSE`), with Oxia's `NOTICE` (`proto/NOTICE`); `proto/README.md` records every file's SHA-256, which the package's `tests/unit/descriptor.test.ts` holds.
 `grpc/grpc-proto` ships no NOTICE file at that commit.
 The etcd provider vendors etcd's v3 API definitions from [`etcd-io/etcd`](https://github.com/etcd-io/etcd) at tag `v3.7.2` (commit `68c065e562994b89e333e77b039ad066f933c586`), Apache-2.0, with upstream's `LICENSE` beside them (`src/lib/db/providers/keyvalue/etcd/proto/LICENSE`).
 The Milvus provider package vendors Milvus's API definitions from [`milvus-io/milvus-proto`](https://github.com/milvus-io/milvus-proto) at tag `go-api/v3.0.2` (commit `9e4f0ebc92af3ecf9e13c12350c6fce13d0893fa`), Apache-2.0, with upstream's `LICENSE` beside them (`packages/provider-milvus/src/proto/LICENSE`).

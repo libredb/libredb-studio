@@ -31,7 +31,7 @@ until its engine moves into its own package, where it is rewritten from the pack
 | Prometheus | `prometheus` | Time series | none (HTTP: the Prometheus HTTP API, `/api/v1/*`) | PromQL | [prometheus.md](./prometheus.md) |
 | Apache Kafka | `kafka` | Stream | `@platformatic/kafka` (pure TypeScript) | JSON (a read request) | [kafka.md](../../packages/provider-kafka/docs/kafka.md) |
 | etcd | `etcd` | Key-Value | `@grpc/grpc-js` (pure JavaScript, gRPC) | etcdctl commands (a subset) | [etcd.md](./etcd.md) |
-| Oxia | `oxia` | Key-Value | `@grpc/grpc-js` (pure JavaScript, gRPC, the shared gRPC transport) | `oxia client` read commands (read-only) | [oxia.md](./oxia.md) |
+| Oxia | `oxia` | Key-Value | `@grpc/grpc-js` (pure JavaScript, gRPC, the SDK's gRPC channel bundled in its provider package) | `oxia client` read commands (read-only) | [packages/provider-oxia/docs/oxia.md](../../packages/provider-oxia/docs/oxia.md) |
 | Neo4j | `neo4j` | Graph | `neo4j-driver-lite` (pure JavaScript, Bolt) | Cypher (read-only) | [neo4j.md](./neo4j.md) |
 | Milvus | `milvus` | Vector | `@grpc/grpc-js` (pure JavaScript, gRPC) | Milvus REST v2 requests (read routes) | [milvus.md](../../packages/provider-milvus/docs/milvus.md) |
 | Qdrant | `qdrant` | Vector | none, REST over the SDK's text transport | Qdrant REST requests (read routes) | [qdrant.md](../../packages/provider-qdrant/docs/qdrant.md) |
@@ -315,7 +315,7 @@ The Db2 LUW row is read off `database-compose.yml`: its image, capabilities and 
 The Neo4j row was verified against the running container on 2026-10-03, by the capture `tests/fixtures/neo4j/5.26.31/README.md` records.
 The InfluxDB rows were verified against the running containers on 2026-10-04, by the capture `tests/fixtures/influxdb/README.md` records.
 InfluxDB (InfluxQL) has a row per server line it reads, because each line is a service of its own with its own principal.
-The Oxia row was verified against the running container on 2026-10-04, by the capture `tests/fixtures/oxia/README.md` records.
+The Oxia row was verified against the running container on 2026-10-04, by the capture `packages/provider-oxia/tests/fixtures/oxia/README.md` records.
 The Databend row was verified against the running `databend-http` container (v1.2.951-nightly) on 2026-10-08: the user and password below sign in, and `system.databases` lists the seeded `libredb_demo` and `studio_demo`.
 
 Start the fifty-three always-on services with a plain `docker compose -f database-compose.yml up -d`:
@@ -399,7 +399,7 @@ The user `reader` may read the prefix `/app/` and the key `/config/a` only, whic
 
 **Oxia has four more fixtures behind profiles of their own, and the plain `oxia` service takes no token and no TLS.**
 `oxia` is seeded by its `oxia-seed` one-shot; `oxia-natural` (ports 6658 and 6659), `oxia-017` (port 6668, Oxia 0.17.1), `oxia-auth` (port 6678, TLS and an OIDC token) and `oxia-cluster` (three data servers on ports 6671 to 6673) each sit behind the profile of the same name.
-The auth fixture's certificates and tokens are generated into a volume at first start and never committed; [`docker/oxia/README.md`](../../docker/oxia/README.md) says how to start and seed each and what every seeded key is for.
+The auth fixture's certificates and tokens are generated into a volume at first start and never committed; [`packages/provider-oxia/tests/fixtures/docker/README.md`](../../packages/provider-oxia/tests/fixtures/docker/README.md) says how to start and seed each and what every seeded key is for.
 
 **S3-compatible object storage has six fixtures, three of them behind profiles, and none publishes a port beyond this machine.**
 `silo`, `garage` and `rustfs` start with a plain `up`, each seeded by its own one-shots; `minio` (port 9000, built from source because MinIO publishes no community image any more) sits behind the `s3-minio` profile, `minio-region` (port 9030, a MinIO that enforces the region `eu-central-1`) behind `s3-region`, and `silo-tls` (port 9443, TLS with a CA generated at first start) behind `s3-tls`.
