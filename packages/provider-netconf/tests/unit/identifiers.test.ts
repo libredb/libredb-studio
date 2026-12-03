@@ -20,6 +20,10 @@ import { buildRpc, rememberNamespace } from "../../src/requests";
 import { NetconfSession, type Transport } from "../../src/session";
 import { expectBe, expectEqual, expectMatch, expectThrows, expectTruthy } from "../helpers/assertions";
 import { untimed } from "../helpers/time";
+import { randomUUID } from "node:crypto";
+import { fingerprintOf } from "../../src/hostkey";
+import { type DeviceReader, netconfProviderImpl } from "../../src/provider";
+import { callContext, openContext, refusalOf, rejection } from "../helpers/served";
 
 /** Names outside the grammar, each with the reason it is outside. */
 const OUTSIDE = [
@@ -177,4 +181,60 @@ test("on an end-of-message session a refused name writes nothing after the hello
     QueryError,
   );
   expectBe(transport.written.length, 1, "a request reached the transport");
+});
+
+const facts = {
+  datastores: ["running", "operational"],
+  modules: ["ietf-interfaces"],
+  nmda: true,
+  capabilities: [],
+  sessionId: "7",
+};
+
+/** A device whose every read fails the test, so a refusal is proven to come before any request. */
+function untouchedDevice(): DeviceReader {
+  const reached = async (): Promise<never> => {
+    throw new Error("a read reached the device");
+  };
+  return {
+    facts,
+    topLevelNodes: reached,
+    children: reached,
+    rows: reached,
+    moduleText: reached,
+    sourceXml: reached,
+    close: async () => {},
+  };
+}
+
+test("the editor, the Keys panel and the Source tab each refuse the name before any read", async () => {
+  const provider = netconfProviderImpl({ openReader: async () => untouchedDevice() });
+  const { handle } = await provider.open(
+    openContext({
+      connection: {
+        host: "192.0.2.7",
+        user: "ro-key",
+        privateKey: randomUUID(),
+        hostKeyFingerprint: fingerprintOf(Buffer.from("the device's host key")),
+      },
+    }),
+  );
+  const query = provider.console.execute(
+    handle,
+    { statement: '{"datastore":"running","path":"ietf-interfaces:interfaces/inter face"}', page: { unlimited: true } },
+    callContext(),
+  );
+  expectMatch(refusalOf(await rejection(query)).message, /"inter face"/);
+  const keys = provider.objects?.keyScan?.(
+    handle,
+    { cursor: "0", pattern: "running/ietf-interfaces:inter face/", count: 10, level: true },
+    callContext(),
+  );
+  expectMatch(refusalOf(await rejection(keys)).message, /"ietf-interfaces:inter face"/);
+  const source = provider.objects?.source?.(
+    handle,
+    { path: ["running/ietf-interfaces:interfaces/inter&face"], kind: "key" },
+    callContext(),
+  );
+  expectMatch(refusalOf(await rejection(source)).message, /"inter&face"/);
 });

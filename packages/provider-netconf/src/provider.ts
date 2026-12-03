@@ -44,6 +44,7 @@ import type {
 } from "@libredb/provider-sdk/calls";
 import { rowsSource } from "@libredb/provider-sdk/calls";
 import { type NetconfConnection, readConnection } from "./connection-options";
+import { keyScanPage } from "./key-scan";
 import { parseKeyPath, type LevelEntry, type PathNode } from "./keypath";
 import { QueryError, TimeoutError, toThrown } from "./kinds";
 import type { OpenCall } from "./open";
@@ -366,6 +367,7 @@ export function netconfProviderImpl(seams: Partial<NetconfSeams> = {}): Provider
     objects: {
       tree: (handle, request, ctx) => answered(() => tree(built, handle, request, ctx)),
       source: (handle, request, ctx) => answered(() => source(built, handle, request, ctx)),
+      keyScan: (handle, request, ctx) => answered(() => keyScanPage(handle.reader, request, timeOf(built, ctx))),
     },
     monitoring: { panel: (handle, request) => answered(() => panel(handle, request)) },
   };
