@@ -19,8 +19,10 @@ import {
   type EditableEngine,
   packageRow,
   withDeclaredFields,
+  withEngineRecord,
   withOperatorOnlyFields,
 } from "../../helpers/package-catalog";
+import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 
 /**
  * The fields only one engine's provider reads are refused on every other type, at load by the seed schema and again by
@@ -29,67 +31,14 @@ import {
  * `connection.seedOnly`, are the only place that fact lives.
  */
 
-const OPCUA_SENTENCE = (field: string) =>
-  `${field} is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove ${field} from this connection.`;
-
 const API_KEY_PREFIX = "apiKeyId and apiKeySecret are Elasticsearch-only.";
 
 describe("seed-only fields at load", () => {
-  test("an OPC UA field on postgres is refused at its path", () => {
-    // Parsed as a seed file's entry: OPC UA declares its client identity paths for itself, so the core connection schema
-    // names them nowhere, and the file's schema of every bundled engine takes them to refuse them with OPC UA's sentence.
-    for (const field of ["clientCertificatePath", "clientPrivateKeyPath"]) {
-      const issues = seedFileIssues({ ...seedBase("postgres"), [field]: "/c" });
-      expect(issues.map(({ path, message }) => ({ path, message }))).toEqual([
-        { path: [field], message: OPCUA_SENTENCE(field) },
-      ]);
-    }
-  });
-
-  test("opcua carries all five of its fields with no seed-only issue", () => {
-    // Parsed as a seed file's entry: OPC UA declares its mode and pin for itself, so only its file schema reads them.
-    const issues = seedFileIssues({
-      ...seedBase("opcua"),
-      securityMode: "SignAndEncrypt",
-      serverCertificateThumbprint: "a".repeat(64),
-      securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256",
-      clientCertificatePath: "/c",
-      clientPrivateKeyPath: "/k",
-    });
-    expect(issues.filter((i) => i.message.includes("OPC UA only"))).toEqual([]);
-  });
-
   test("the API key secret alone on opensearch is refused once at its path", () => {
     const issues = seedIssues({ ...seedBase("opensearch"), apiKeySecret: "s" });
     expect(issues).toHaveLength(1);
     expect(issues[0].path).toEqual(["apiKeySecret"]);
     expect(issues[0].message.startsWith(API_KEY_PREFIX)).toBe(true);
-  });
-
-  test("on mysql the OPC UA issue comes before the API key issue", () => {
-    // Parsed as a seed file's entry: OPC UA declares its mode for itself, so the core connection schema names it nowhere.
-    const issues = seedFileIssues({ ...seedBase("mysql"), securityMode: "None", apiKeyId: "k" });
-    expect(issues.map((i) => i.path)).toEqual([["securityMode"], ["apiKeyId"]]);
-    expect(issues[0].message).toBe(OPCUA_SENTENCE("securityMode"));
-    expect(issues[1].message.startsWith(API_KEY_PREFIX)).toBe(true);
-  });
-
-  test("a seed carrying several engines' seed-only fields is refused in the catalog's id order, whatever order it lists them in", () => {
-    // Listed against the id order of their engines, opcua then netconf, and elasticsearch's set row first. Parsed as a
-    // seed file's entry: NETCONF declares its host key pin for itself, so the core connection schema names it nowhere,
-    // and the file's schema of every bundled engine takes it to refuse it with NETCONF's sentence at its place.
-    const parsed = SeedConfigSchema.safeParse({
-      version: "1",
-      connections: [{ ...seedBase("postgres"), apiKeyId: "k", securityMode: "None", hostKeyFingerprint: "SHA256:abc" }],
-    });
-    const issues = parsed.success ? [] : parsed.error.issues.map(({ path }) => ({ path: path.slice(2) }));
-    expect(issues.map((i) => i.path)).toEqual([["hostKeyFingerprint"], ["securityMode"], ["apiKeyId"]]);
-    const listed = ["elasticsearch", "netconf", "opcua"];
-    expect(
-      Object.keys(SEED_ONLY_FIELDS).filter(
-        (type) => SEED_ONLY_FIELDS[type as BundledEngineId] !== null && listed.includes(type),
-      ),
-    ).toEqual(listed);
   });
 });
 
@@ -136,19 +85,79 @@ describe("a provider package engine's seed-only fields on another engine's seed"
     expect(fileIssues({ ...seedBase("postgres"), plantedTag: tag })).toEqual([
       ["connections.0.plantedTag", ACME_SENTENCE("plantedTag")],
     ]);
-    // Beside a bundled engine's seed-only field, in the catalog's id order: acmeseedonly before opcua.
-    expect(fileIssues({ ...seedBase("postgres"), securityMode: "None", plantedTag: tag })).toEqual([
-      ["connections.0.plantedTag", ACME_SENTENCE("plantedTag")],
-      ["connections.0.securityMode", OPCUA_SENTENCE("securityMode")],
+  });
+
+  test("on mysql a package engine's seed-only issue comes before the API key issue", () => {
+    // The "each" rows are refused before the "set" rows, so a package engine's field keeps its place before
+    // Elasticsearch's API key pair, whatever order the entry lists them in.
+    installSeedOnly("acmeseedonly", ["plantedTag"], ["plantedTag"]);
+    const issues = seedFileIssues({ ...seedBase("mysql"), apiKeyId: "k", plantedTag: `tag-${randomUUID()}` });
+    expect(issues.map((i) => i.path)).toEqual([["plantedTag"], ["apiKeyId"]]);
+    expect(issues[0].message).toBe(ACME_SENTENCE("plantedTag"));
+    expect(issues[1].message.startsWith(API_KEY_PREFIX)).toBe(true);
+  });
+
+  test("a seed carrying several engines' seed-only fields is refused in the catalog's id order, whatever order it lists them in", () => {
+    // Two planted package engines, acmeseedone and acmeseedtwo, each with a seed-only field, listed against the id
+    // order of their engines, and Elasticsearch's set row last whatever its id.
+    const plant = (engineId: string, field: string) =>
+      admittedFor(
+        `${engineId}-pkg`,
+        admittedManifest(engineId, (engine) => {
+          withDeclaredFields([{ name: field, class: "identity", cacheKey: false }])(engine);
+          engine.connection.seedOnly = {
+            fields: [field],
+            scope: "each",
+            refusal: "{field} is Acme only: no other engine's provider reads it. Remove {field} from this connection.",
+            projectionRefusal: null,
+          };
+        }),
+      );
+    const one = plant("acmeseedone", "plantedOne");
+    const two = plant("acmeseedtwo", "plantedTwo");
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(one, "acmeseedone", { connectionFieldClasses: [{ field: "plantedOne", class: "identity" }] }),
+      packageRow(two, "acmeseedtwo", { connectionFieldClasses: [{ field: "plantedTwo", class: "identity" }] }),
     ]);
+    installServerCatalog(composeServerCatalog([two, one], [], register));
+    const parsed = SeedConfigSchema.safeParse({
+      version: "1",
+      connections: [{ ...seedBase("postgres"), apiKeyId: "k", plantedTwo: "b", plantedOne: "a" }],
+    });
+    const issues = parsed.success ? [] : parsed.error.issues.map(({ path }) => ({ path: path.slice(2) }));
+    expect(issues.map((i) => i.path)).toEqual([["plantedOne"], ["plantedTwo"], ["apiKeyId"]]);
   });
 
   test("a package engine's seed-only row never refuses a field the seed's own engine reads", () => {
-    // securityPolicyUri is a field OPC UA declares for itself and its own row names: a package engine that declares the
-    // same name for itself, set only by its seeds, refuses it on no OPC UA seed.
-    installOperatorOnly("acmeseedpolicy", ["securityPolicyUri"]);
-    const policy = "http://opcfoundation.org/UA/SecurityPolicy#None";
-    expect(fileIssues({ ...seedBase("opcua"), securityPolicyUri: policy })).toEqual([]);
+    // The stand-in's record is crafted to state a seed-only row of its own naming a field, and a planted package engine
+    // declares the same name for itself, set only by its seeds: the package's row refuses it on no seed of the
+    // stand-in, whose own engine reads it.
+    const shared = "acmeSharedPolicy";
+    const pkg = admittedFor("acmeseedpolicy-pkg", admittedManifest("acmeseedpolicy", withOperatorOnlyFields([shared])));
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, "acmeseedpolicy", { connectionFieldClasses: [{ field: shared, class: "identity" }] }),
+    ]);
+    installServerCatalog(
+      withEngineRecord(composeServerCatalog([pkg], [], register), LEGACY_STAND_IN.type, (engine) => ({
+        ...engine,
+        connection: Object.freeze({
+          ...engine.connection,
+          seedOnly: Object.freeze({
+            fields: Object.freeze([shared]) as never,
+            kind: "each" as const,
+            refusal: "{field} is the stand-in's only.",
+            projectionRefusal: null,
+          }),
+        }),
+      })),
+    );
+    const policy = `policy-${randomUUID()}`;
+    expect(fileIssues({ ...seedBase(LEGACY_STAND_IN.type), [shared]: policy })).toEqual([]);
+    // A seed of an engine that reads no such field is refused for it, by both rows.
+    expect(fileIssues({ ...seedBase("mysql"), [shared]: policy }).map(([path]) => path)).toEqual([
+      `connections.0.${shared}`,
+      `connections.0.${shared}`,
+    ]);
   });
 
   /**
@@ -223,7 +232,12 @@ describe("seed-only fields at projection", () => {
 });
 
 describe("no owning engine named in a comparison", () => {
-  const OWNERS = new Set(["opcua", "elasticsearch"]);
+  // Every engine whose seed-only row core's table holds, read at run time, so no owner is named here either.
+  const OWNERS = new Set(
+    Object.keys(SEED_ONLY_FIELDS).filter((type) => SEED_ONLY_FIELDS[type as BundledEngineId] !== null),
+  );
+  if (OWNERS.size === 0)
+    throw new Error("SEED_ONLY_FIELDS holds no engine's seed-only row: the scan would find nothing");
   const COMPARISONS = new Set([
     ts.SyntaxKind.EqualsEqualsEqualsToken,
     ts.SyntaxKind.ExclamationEqualsEqualsToken,
