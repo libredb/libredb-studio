@@ -330,7 +330,7 @@ describe("the agent leg", () => {
   test("refuses a provider package whose type-id speaks a statement language", () => {
     const message = refusal(root({ ...providerPackage(type), ...agentLeg(type, language) }), type);
 
-    for (const part of [type, language, "no place for its agent leg"]) expect(message).toContain(part);
+    expect(message).toContain(`${type} speaks ${language}, and a provider package has no place for its agent leg yet`);
   });
 });
 

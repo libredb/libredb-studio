@@ -2,6 +2,10 @@
  * The two generators over the inputs the dialect registry did not exist for, each answered as before it
  * (vector-family spec 3.8): an address that lost its segments, and a dialect with no record of Studio's, which a
  * host's own declaration or a provider package's own dialect names.
+ *
+ * The generators read the dialect from the engine's catalog entry, never from the declared capabilities, so the rows
+ * of a declared dialect hold that a declared dialect of any shape is never read and never throws: a generator that
+ * read the declared dialect again would write that dialect's text where the language's statement stands.
  */
 import { describe, expect, test } from "bun:test";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -71,7 +75,9 @@ describe("a host declaring a dialect this release has no record for", () => {
 
 describe("a host declaring a dialect that is not a string", () => {
   test("gets the statement its language gives and never throws, as before the registry", () => {
-    // An own-key lookup would read `["etcd"]` as `etcd` and write etcd's read where MongoDB's document stood.
+    // The dialect is read from the engine's catalog entry, never from these capabilities. A generator that read the
+    // declared dialect by an own-key lookup would coerce `["etcd"]` to `etcd` and write etcd's read where MongoDB's
+    // document stands, which this row turns red (measured by such a mutant on the dispatch of `generateTableQuery`).
     for (const dialect of [{ toString: 0 }, ["etcd"], 42, true]) {
       const caps = makeCaps({ queryDialect: dialect as unknown as ProviderCapabilities["queryDialect"] });
       expect(JSON.parse(generateTableQuery(["orders"], generatorEngine("mongodb"), caps, COLUMNS))).toEqual({

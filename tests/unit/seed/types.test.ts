@@ -1728,15 +1728,19 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
   const refusing = SHIPPED_DATABASE_TYPES.filter((type) => !CONNECTION_STRING_ACCEPTED[type]);
   /**
    * The refusing type the cases below read: the first one other than mssql whose seed without a connection string
-   * loads, read at run time, throwing when none is left.
+   * loads, picked inside each case that reads it and throwing there when none is left, so a regression that refuses
+   * such a seed fails those cases by name rather than this file's collection.
    */
-  const ignoring = refusing.find((type) => {
-    if (type === "mssql") return false;
-    const withoutString: Record<string, unknown> = seed(type);
-    delete withoutString.connectionString;
-    return SeedConnectionSchema.safeParse(withoutString).success;
-  });
-  if (ignoring === undefined) throw new Error("no type but mssql refuses a connectionString and loads without one");
+  const ignoring = (): string => {
+    const picked = refusing.find((type) => {
+      if (type === "mssql") return false;
+      const withoutString: Record<string, unknown> = seed(type);
+      delete withoutString.connectionString;
+      return SeedConnectionSchema.safeParse(withoutString).success;
+    });
+    if (picked === undefined) throw new Error("no type but mssql refuses a connectionString and loads without one");
+    return picked;
+  };
 
   it("covers both populations, so neither loop below can pass empty", () => {
     expect(accepting).toContain("postgres");
@@ -1780,28 +1784,38 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
 
   it("never quotes the connection string in the refusal", () => {
     const canary = `SEED-TYPES-CANARY-${randomUUID()}`;
-    const result = SeedConnectionSchema.safeParse(seed(ignoring, `scheme://:${canary}@db.internal:1`));
+    const result = SeedConnectionSchema.safeParse(seed(ignoring(), `scheme://:${canary}@db.internal:1`));
     expect(result.success).toBe(false);
     expect(JSON.stringify(result.error?.issues)).not.toContain(canary);
   });
 
   it("refuses an empty string and an unresolved reference the same way, because a set field is a set field", () => {
+    const type = ignoring();
     for (const value of ["", "${CONNECTION_URL}"]) {
-      const result = SeedConnectionSchema.safeParse(seed(ignoring, value));
-      expect(result.error?.issues.map((issue) => issue.message)).toEqual([refusal(ignoring)]);
+      const result = SeedConnectionSchema.safeParse(seed(type, value));
+      expect(result.error?.issues.map((issue) => issue.message)).toEqual([refusal(type)]);
     }
   });
 
   it("leaves a connection without connectionString alone on a type that refuses one", () => {
-    const withoutString: Record<string, unknown> = seed(ignoring);
-    delete withoutString.connectionString;
-    expect(SeedConnectionSchema.safeParse(withoutString).success).toBe(true);
+    // Every refusing type, not the one the other cases pick: an entry may draw issues of its own type's checks
+    // without a string, so the case reads only the issues at connectionString, which must be none.
+    for (const type of refusing) {
+      const withoutString: Record<string, unknown> = seed(type);
+      delete withoutString.connectionString;
+      const result = SeedConnectionSchema.safeParse(withoutString);
+      const atString = result.success
+        ? []
+        : result.error.issues.filter((issue) => issue.path.join(".") === "connectionString");
+      expect([type, atString]).toEqual([type, []]);
+    }
   });
 
   it("fails the whole file, naming the connection's index and field", () => {
-    const result = SeedConfigSchema.safeParse({ version: "1", connections: [seed("postgres"), seed(ignoring)] });
+    const type = ignoring();
+    const result = SeedConfigSchema.safeParse({ version: "1", connections: [seed("postgres"), seed(type)] });
     expect(result.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
-      ["connections.1.connectionString", refusal(ignoring)],
+      ["connections.1.connectionString", refusal(type)],
     ]);
   });
 
