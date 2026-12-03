@@ -52,7 +52,10 @@ export interface OpcuaConnectionOptions {
   readonly host: string;
   readonly port: number;
   readonly mode: OpcuaSecurityMode;
-  /** The policy URI, or undefined to take whatever the chosen mode's endpoint offers. */
+  /**
+   * The policy URI, or undefined for the strongest policy of the provider's own order the mode offers
+   * (`OPCUA_SECURED_POLICY_PREFERENCE`); a deprecated policy, or one outside the provider's table, only when named here.
+   */
   readonly policyUri?: string;
   readonly identity: OpcuaIdentityKind;
   readonly user?: string;

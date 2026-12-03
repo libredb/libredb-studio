@@ -59,6 +59,18 @@ export const OPCUA_SECURITY_POLICIES: readonly OpcuaSecurityPolicy[] = Object.fr
 );
 
 /**
+ * The policies a secured mode dials where the connection names none, strongest first: this provider's own order, never
+ * the server's listing order or its advertised `securityLevel`. Aes256_Sha256_RsaPss first; Basic256Sha256 before
+ * Aes128_Sha256_RsaOaep, the same primitives with a 256-bit symmetric key against a 128-bit one. The deprecated
+ * policies and any policy outside `OPCUA_SECURITY_POLICIES` are dialled only where the connection names one.
+ */
+export const OPCUA_SECURED_POLICY_PREFERENCE: readonly string[] = Object.freeze(
+  ["Aes256_Sha256_RsaPss", "Basic256Sha256", "Aes128_Sha256_RsaOaep"].map(
+    (name) => `http://opcfoundation.org/UA/SecurityPolicy#${name}`,
+  ),
+);
+
+/**
  * The OPC Foundation's namespace URI, which is namespace 0 on every server (Part 6 5.2.2.9).
  *
  * An identifier, for the same reason as the policy URI above: a server's namespace table holds these

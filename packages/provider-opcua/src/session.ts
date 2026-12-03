@@ -34,7 +34,9 @@ import {
   OPCUA_HISTORY_RETURN_BOUNDS,
   OPCUA_HIERARCHICAL_REFERENCES,
   OPCUA_MAX_MESSAGE_BYTES,
+  OPCUA_POLICY_NONE,
   OPCUA_READ_ATTRIBUTES,
+  OPCUA_SECURED_POLICY_PREFERENCE,
   OPCUA_SECURITY_POLICIES,
   OPCUA_WALK_ATTRIBUTES,
   type OpcuaSecurityPolicy,
@@ -211,6 +213,19 @@ function dialRefusal(error: unknown, options: OpcuaSessionOptions): Error {
   return new OpcuaConfigError(`This connection could not be opened to ${options.endpointUrl}: ${message}${remedy}`);
 }
 
+/**
+ * The endpoint of `mode` a connection that names no policy dials: for None the None policy, for a secured mode the first
+ * of `OPCUA_SECURED_POLICY_PREFERENCE` the server offers. Undefined where the mode offers none of them.
+ */
+function preferredEndpoint(endpoints: readonly OpcuaEndpoint[], mode: OpcuaSessionOptions["mode"]) {
+  const order = mode === "None" ? [OPCUA_POLICY_NONE] : OPCUA_SECURED_POLICY_PREFERENCE;
+  for (const uri of order) {
+    const found = endpoints.find((endpoint) => endpoint.securityMode === mode && endpoint.securityPolicyUri === uri);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 /** The policy of this provider's own table that `uri` names, or undefined for a URI outside it. */
 function knownPolicy(uri: string): OpcuaSecurityPolicy | undefined {
   return OPCUA_SECURITY_POLICIES.find((policy) => policy.uri === uri);
@@ -250,7 +265,8 @@ export async function openReadOnlySession(
   const options: OpcuaSessionOptions = { ...connection, pkiRoot, egress };
   const endpoints = await endpointsGuarded(bridge, options);
   /**
-   * The endpoint this connection asks for: its mode, and its policy where the reader named one.
+   * The endpoint this connection asks for: its mode, and its policy where the reader named one, else the strongest
+   * policy of this provider's own order the mode offers (`preferredEndpoint`).
    *
    * THE PAIR IS THE ENDPOINT, NOT THE MODE. A server offers one endpoint per (mode, policy) pair -
    * measured on OPC PLC, seven of them for three modes - and the library matches on both. Choosing
@@ -258,11 +274,20 @@ export async function openReadOnlySession(
    * answer "Cannot find an Endpoint matching security mode: 3 policy: …#None": the mode was the
    * reader's and the policy was the default, and no endpoint carries that pair.
    */
-  const chosen = endpoints.find(
-    (endpoint) =>
-      endpoint.securityMode === options.mode &&
-      (options.policyUri === undefined || endpoint.securityPolicyUri === options.policyUri),
-  );
+  const chosen =
+    options.policyUri === undefined
+      ? preferredEndpoint(endpoints, options.mode)
+      : endpoints.find(
+          (endpoint) => endpoint.securityMode === options.mode && endpoint.securityPolicyUri === options.policyUri,
+        );
+  const ofMode = endpoints.filter((endpoint) => endpoint.securityMode === options.mode);
+  if (chosen === undefined && options.policyUri === undefined && ofMode.length > 0) {
+    throw new OpcuaConfigError(
+      `The server offers ${options.mode} only with policies this provider does not choose on its own (${policiesNamed(
+        ofMode.map((endpoint) => endpoint.securityPolicyUri),
+      )}). Name one in the connection's securityPolicyUri to use it.`,
+    );
+  }
   if (chosen === undefined) {
     const offered = [...new Set(endpoints.map((endpoint) => endpoint.securityMode))].join(", ") || "none";
     const policies = policiesNamed(endpoints.map((endpoint) => endpoint.securityPolicyUri));

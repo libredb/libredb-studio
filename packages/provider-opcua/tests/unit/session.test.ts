@@ -720,6 +720,70 @@ describe("the chosen endpoint's policy is what the session dials with", () => {
 });
 
 /**
+ * WITH NO POLICY NAMED, THE PROVIDER CHOOSES BY ITS OWN FIXED ORDER, strongest first: Aes256_Sha256_RsaPss, then
+ * Basic256Sha256, then Aes128_Sha256_RsaOaep. Never by the server's listing order, and never a deprecated policy or one
+ * outside its table unless the connection names it.
+ */
+describe("the policy chosen when the connection names none", () => {
+  const POLICY = "http://opcfoundation.org/UA/SecurityPolicy#";
+
+  function secured(name: string): OpcuaEndpoint {
+    return { ...endpoint("SignAndEncrypt", PLC_THUMB), securityPolicyUri: `${POLICY}${name}` };
+  }
+
+  test("with no policy named, the strongest policy this provider knows is chosen, whatever order the server lists", async () => {
+    const listed = ["Basic256", "Aes128_Sha256_RsaOaep", "Basic256Sha256", "Aes256_Sha256_RsaPss"];
+    for (const order of [listed, [...listed].reverse()]) {
+      const record = fresh();
+      await openReadOnlySession(bridge(order.map(secured), record), options());
+      expect(record.options[0]?.policyUri).toBe(`${POLICY}Aes256_Sha256_RsaPss`);
+    }
+    for (const order of [
+      ["Aes128_Sha256_RsaOaep", "Basic256Sha256"],
+      ["Basic256Sha256", "Aes128_Sha256_RsaOaep"],
+    ]) {
+      const record = fresh();
+      await openReadOnlySession(bridge(order.map(secured), record), options());
+      expect(record.options[0]?.policyUri).toBe(`${POLICY}Basic256Sha256`);
+    }
+  });
+
+  test("a deprecated policy is dialled only when the connection names it", async () => {
+    const unnamed = fresh();
+    await expect(openReadOnlySession(bridge([secured("Basic256")], unnamed), options())).rejects.toThrow(
+      OpcuaConfigError,
+    );
+    expect(unnamed.opened).toBe(0);
+    const named = fresh();
+    await openReadOnlySession(bridge([secured("Basic256")], named), options({ policyUri: `${POLICY}Basic256` }));
+    expect(named.options[0]?.policyUri).toBe(`${POLICY}Basic256`);
+  });
+
+  test("a mode offering only policies this provider does not choose on its own is refused by name", async () => {
+    const marker = crypto.randomUUID();
+    const record = fresh();
+    const refused = await openReadOnlySession(
+      bridge([endpoint("None"), secured("Basic128Rsa15"), secured(`Custom${marker}`)], record),
+      options(),
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(OpcuaConfigError);
+    const message = (refused as Error).message;
+    expect(message).toContain(
+      "The server offers SignAndEncrypt only with policies this provider does not choose on its own",
+    );
+    expect(message).toContain("Basic128Rsa15");
+    expect(message).toContain("1 policy this provider does not know");
+    expect(message).toContain("securityPolicyUri");
+    expect(message).not.toContain(marker);
+    expect(message).not.toContain(POLICY);
+    expect(record.opened).toBe(0);
+  });
+});
+
+/**
  * O-S3, WIRED: a credential that would cross the network unprotected is refused before the session.
  *
  * The refusal cannot be made where the connection is read, because whether the password is

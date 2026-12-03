@@ -1183,6 +1183,36 @@ describe("the call's egress service", () => {
     60_000,
   );
 
+  /*
+   * WITH NO POLICY NAMED, THE SESSION DIALS THE STRONGEST POLICY THE SERVER OFFERS, by the provider's own order and not
+   * the server's listing: the in-process server lists Basic256Sha256 first and offers Aes256_Sha256_RsaPss as well.
+   */
+  test.each(["Sign", "SignAndEncrypt"] as const)(
+    "with no policy named, a secured session dials the strongest policy the in-process server offers: %s",
+    async (mode) => {
+      const root = await trustingRoot(mode);
+      const open = OPCUA_LIBRARY_BRIDGE.openSession.bind(OPCUA_LIBRARY_BRIDGE);
+      const dialled: (string | undefined)[] = [];
+      const spy = spyOn(OPCUA_LIBRARY_BRIDGE, "openSession").mockImplementation(async (options) => {
+        dialled.push(options.policyUri);
+        return open(options);
+      });
+      try {
+        const client = await openLibrarySession(relayed(loopbackEgress(), { mode, pkiRoot: root }));
+        try {
+          const [value] = await client.read(["i=2255"]);
+          expect(value?.statusCode).toBe("Good");
+        } finally {
+          await client.close();
+        }
+      } finally {
+        spy.mockRestore();
+      }
+      expect(dialled).toEqual(["http://opcfoundation.org/UA/SecurityPolicy#Aes256_Sha256_RsaPss"]);
+    },
+    60_000,
+  );
+
   test.each(["Sign", "SignAndEncrypt"] as const)(
     "a pinned thumbprint that does not match is refused on %s before the session's dial",
     async (mode) => {
