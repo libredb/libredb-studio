@@ -137,7 +137,8 @@
  * `keyScan`, `columnProfile`), the column profile reading an engine that offers it on its editor session; the
  * statement analysis does too, refuses an engine whose record states no statement
  * grammar, and answers a package's engine from its record, as provider-meta does, without any open; a package's engine
- * whose record offers `keyScan` is walked on its editor session through the host core.
+ * whose record offers `keyScan` is walked on its editor session through the host core, and one whose record offers
+ * `objectEdit` is planned and applied on its editor session through the host core.
  * Agent mode's classify, runs and hand-over routes and an agent run's drive resolve through `resolveServedConnection`
  * too: a run grounds and takes its curated readings on the record's read-only metadata session
  * (`readOnlyMetadataSession`), and a run whose workflow sends statements is served through the record's read-only
@@ -434,9 +435,11 @@ export interface EngineOffers {
    */
   readonly connectionDeclarations: boolean;
   /**
-   * The object edit plan and the edit apply (`POST /api/db/objects/edit-plan` and `/edit-apply`), built by a legacy
-   * provider's edit builder; the provider contract has no edit call yet, so a package's engine is refused them by this
-   * offer before any open (`handleObjectRequest` in src/lib/api/object-route.ts).
+   * The object edit plan and the edit apply (`POST /api/db/objects/edit-plan` and `/edit-apply`): a legacy provider's
+   * edit builder and applier, and a package's `objects.edit`, offered exactly where its manifest offers the facet; an
+   * engine whose record does not offer it is refused both requests by this offer before any open
+   * (`handleObjectRequest` in src/lib/api/object-route.ts), and the source route withholds the Edit offer from its
+   * documents (`offeredSourceEdits` there).
    */
   readonly objectEdit: boolean;
   /**
