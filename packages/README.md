@@ -26,6 +26,7 @@ The agent leg has no place in a package yet, so a type-id whose granted statemen
 `tests/unit/db/provider-triad.test.ts` holds these rules for every shipped type-id, and `tests/helpers/provider-layout.ts` is how a test finds a provider's files in either layout.
 A provider package's manifest is `packages/provider-<type-id>/libredb-provider.json`, the artifact's own name and place.
 Its `package.json` has a `build` script, `node <file>` for a JavaScript module the package holds outside `src/` and `tests/`, that takes `--outdir <absolute directory>` and writes the manifest's `runtime.entry` and every other file the artifact needs there, among them the file an engine's `sample` member names as its `asset`, with its attribution beside it.
+A provider package of this repository builds its artifact with esbuild's `minify` and `keepNames`, so the one artifact every channel ships stays small and keeps its classes' and functions' names, and `tests/unit/provider-package-builds.test.ts` refuses a build that states either other than `true`.
 Studio reads a declared sample only from a package its distribution bundles (`docs/SEED_CONNECTIONS.md`, "A sample a provider package declares").
 `bun run providers:pack` runs that script and places the artifact in a providers directory (`docs/TOOLCHAIN.md`, "The provider pack step (`providers:pack`)").
 

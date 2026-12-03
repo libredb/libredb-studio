@@ -21,6 +21,8 @@ const BUILD_BOUND_MS = 120_000;
 let scratch = "";
 let bundle = "";
 let inputs: string[] = [];
+/** The bundle's static imports, as esbuild recorded them: a minified bundle puts no import on a line of its own. */
+let imported: string[] = [];
 let notices = "";
 
 beforeAll(async () => {
@@ -28,7 +30,16 @@ beforeAll(async () => {
   const metafile = path.join(scratch, "meta.json");
   await buildPackage({ outdir: path.join(scratch, "out"), metafile });
   bundle = readFileSync(path.join(scratch, "out", "dist", "index.mjs"), "utf8");
-  inputs = Object.keys((JSON.parse(readFileSync(metafile, "utf8")) as { inputs: Record<string, unknown> }).inputs);
+  const written = JSON.parse(readFileSync(metafile, "utf8")) as {
+    inputs: Record<string, unknown>;
+    outputs: Record<string, { imports: { path: string; kind: string; external?: boolean }[] }>;
+  };
+  inputs = Object.keys(written.inputs);
+  imported = Object.values(written.outputs).flatMap((output) =>
+    output.imports
+      .filter((edge) => edge.external === true && edge.kind === "import-statement")
+      .map((edge) => edge.path),
+  );
   notices = readFileSync(path.join(scratch, "out", "THIRD_PARTY_NOTICES.txt"), "utf8");
 }, BUILD_BOUND_MS);
 
@@ -55,7 +66,6 @@ describe("the build", () => {
       // No module name computed at run time: every require() and import() the bundle calls names a string.
       expect(bundle.match(/\brequire\(\s*[^"'`\s)]/g)).toBeNull();
       expect(bundle.match(/\bimport\(\s*[^"'`\s)]/g)).toBeNull();
-      const imported = [...bundle.matchAll(/^import\s[^;]*?from\s*"([^"]+)";?$/gm)].map((match) => match[1] as string);
       expect(imported.length).toBeGreaterThan(0);
       expect(imported.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")))).toEqual([]);
     },
@@ -95,10 +105,9 @@ describe("the build", () => {
     () => {
       // LibSQLError declares `kind` as a parameter property: a class field under the package's own setting
       // (useDefineForClassFields), which a parent tsconfig.json's ES2017 target would leave out.
-      const start = bundle.indexOf("var LibSQLError = class extends Error {");
-      expect(start).toBeGreaterThan(-1);
-      const body = bundle.slice(start, bundle.indexOf("\n};\n", start));
-      expect(body).toMatch(/^ {2}kind;$/m);
+      // Minified with names kept, the class body ends with its field declarations and then the block keepNames
+      // writes, `static{<helper>(this,"<Name>")}`; without the package's setting the declarations are absent.
+      expect(bundle).toMatch(/\}kind;static\{[\w$]+\(this,"LibSQLError"\)\}/);
     },
     BUILD_BOUND_MS,
   );

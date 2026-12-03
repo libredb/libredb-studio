@@ -91,8 +91,11 @@ function writingBuild(files: Readonly<Record<string, string>>): string {
   ].join("\n");
 }
 
-/** A `build.mjs` that bundles `src/entry.ts` with esbuild into `<outdir>/dist/index.mjs`. */
-function bundlingBuild(): string {
+/**
+ * A `build.mjs` that bundles `src/entry.ts` with esbuild into `<outdir>/dist/index.mjs`, with `options` added to the
+ * build's own, such as `minify` and `keepNames`, which every provider package of this repository builds with.
+ */
+function bundlingBuild(options: Readonly<Record<string, unknown>> = {}): string {
   return [
     'import path from "node:path";',
     'import { build } from "esbuild";',
@@ -100,6 +103,7 @@ function bundlingBuild(): string {
     "await build({",
     '  entryPoints: ["src/entry.ts"],',
     "  bundle: true,",
+    ...Object.entries(options).map(([name, value]) => `  ${name}: ${JSON.stringify(value)},`),
     '  format: "esm",',
     '  platform: "node",',
     '  target: "node24",',
@@ -108,6 +112,23 @@ function bundlingBuild(): string {
     "});",
     "",
   ].join("\n");
+}
+
+/** The options every provider package of this repository builds with (tests/unit/provider-package-builds.test.ts). */
+const MINIFIED = { minify: true, keepNames: true };
+
+/** The files of a package `packages/<directory>/` whose source is `entry`, bundled by esbuild with `options`. */
+function bundlingPackage(
+  directory: string,
+  entry: string,
+  options: Readonly<Record<string, unknown>> = {},
+): Record<string, string> {
+  return {
+    [`packages/${directory}/package.json`]: packageJson(`@libredb/${directory}`),
+    [`packages/${directory}/${MANIFEST_FILE_NAME}`]: minimalManifest(directory.replace(/[^a-z]/g, "").slice(0, 32)),
+    [`packages/${directory}/src/entry.ts`]: entry,
+    [`packages/${directory}/build.mjs`]: bundlingBuild(options),
+  };
 }
 
 /** The files of a package `packages/<directory>/` whose build writes `files`, with a minimal manifest. */
@@ -910,6 +931,98 @@ describe("providers:pack", () => {
       ]);
       expect(result.packed.map((packed) => packed.name)).toEqual(["@libredb/provider-controls"]);
       expect(fs.readdirSync(path.join(out, "@libredb"))).toEqual(["provider-controls"]);
+    },
+    BUNDLING_TIMEOUT_MS,
+  );
+
+  test(
+    "each runtime load a minified bundle keeps is refused by name, as an unminified bundle's is",
+    () => {
+      // One form of loading at run time per package, each bundled twice: as esbuild writes it by default, and minified
+      // with names kept. Minification renames local bindings only, so the free `require` and `createRequire`, member
+      // names and string literals the rule reads stay in the minified text; a finding's line differs, its form does not.
+      const reads = "reads require other than to call it with a string";
+      const forms: Readonly<Record<string, { readonly source: string; readonly form: string }>> = {
+        a: {
+          source: 'import { createRequire } from "node:module";\nexport const a = createRequire;\n',
+          form: "names createRequire",
+        },
+        b: { source: 'export const b = typeof require === "function" ? require : null;\n', form: reads },
+        c: { source: "export function c(n: string): unknown {\n  return require(n);\n}\n", form: reads },
+        d: {
+          source: "export function d(n: string): Promise<unknown> {\n  return import(n);\n}\n",
+          form: "calls import() with something other than a string",
+        },
+        e: {
+          source: 'export function e(m: { require(s: string): unknown }): unknown {\n  return m.require("x");\n}\n',
+          form: "calls a member named require",
+        },
+        f: {
+          source:
+            'export function f(m: Record<string, (s: string) => unknown>): unknown {\n  return m["require"]("x");\n}\n',
+          form: "calls a member named require",
+        },
+        g: {
+          source: 'export const g = (globalThis as Record<string, unknown>)["createRequire"];\n',
+          form: "names createRequire",
+        },
+      };
+      const variants: Readonly<Record<string, Readonly<Record<string, unknown>>>> = { plain: {}, minified: MINIFIED };
+      const files: Record<string, string> = {};
+      for (const [letter, { source }] of Object.entries(forms)) {
+        for (const [variant, options] of Object.entries(variants)) {
+          Object.assign(
+            files,
+            bundlingPackage(`provider-loads${letter}-${variant}`, `${source}export default {};\n`, options),
+          );
+        }
+      }
+      const result = pack(root(files), fresh("out"));
+      expect(result.packed).toEqual([]);
+      /** The forms the refusals name for one package, each once, with every line matched as digits. */
+      const named = (directory: string): string[] => {
+        const prefix = `${PREFIX}: @libredb/${directory} 1.0.0: dist/index.mjs line `;
+        const found = new Set<string>();
+        for (const refusal of result.refusals.filter((sentence) => sentence.startsWith(prefix))) {
+          const match = /^(\d+) (.+)$/.exec(refusal.slice(prefix.length));
+          if (match === null) throw new Error(`a refusal names no line: ${refusal}`);
+          found.add(match[2] as string);
+        }
+        return [...found];
+      };
+      for (const [letter, { form }] of Object.entries(forms)) {
+        expect([letter, named(`provider-loads${letter}-plain`)]).toEqual([letter, [form]]);
+        expect([letter, named(`provider-loads${letter}-minified`)]).toEqual([letter, [form]]);
+      }
+    },
+    BUNDLING_TIMEOUT_MS,
+  );
+
+  test(
+    "a bare import a minified bundle leaves is refused as outside the package",
+    () => {
+      // A bare name left external, imported statically and dynamically: minification keeps both specifiers, so the
+      // pack step's closure finds each outside the package, as it does in the unminified bundle.
+      const source =
+        'import "libredb-planted-bare";\nexport const later = () => import("libredb-planted-dynamic");\nexport default {};\n';
+      const external = ["libredb-planted-bare", "libredb-planted-dynamic"];
+      const result = pack(
+        root({
+          ...bundlingPackage("provider-bareminified", source, { ...MINIFIED, external }),
+          ...bundlingPackage("provider-bareplain", source, { external }),
+        }),
+        fresh("out"),
+      );
+      expect(result.packed).toEqual([]);
+      const outside = (directory: string): string[] =>
+        external.map(
+          (specifier) =>
+            `${PREFIX}: @libredb/${directory} 1.0.0: dist/index.mjs imports "${specifier}", which is neither a relative path inside the package nor a Node.js built-in`,
+        );
+      expect(result.refusals.filter((sentence) => sentence.includes(" imports "))).toEqual([
+        ...outside("provider-bareminified"),
+        ...outside("provider-bareplain"),
+      ]);
     },
     BUNDLING_TIMEOUT_MS,
   );

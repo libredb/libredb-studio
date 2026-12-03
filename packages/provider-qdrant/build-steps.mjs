@@ -97,6 +97,10 @@ export async function buildPackage({ outdir, metafile }) {
     absWorkingDir: here,
     entryPoints: ["src/index.ts"],
     bundle: true,
+    // Minified with names kept, so the artifact every channel ships stays within the VS Code extension's size
+    // budget, and its classes and functions keep their names.
+    minify: true,
+    keepNames: true,
     format: "esm",
     platform: "node",
     target: "node24",
