@@ -447,7 +447,7 @@ describe("ObjectTree absence states", () => {
 });
 
 /**
- * A kind only the Keys panel enumerates draws no folder (#1089 3.4). etcd declares `key` with
+ * A kind only the Keys panel enumerates draws no folder (#1089 3.4). An engine declares such a kind with
  * `enumeratedBy: "key-browser"` so a key's Source tab and edit resolve, and a Keys folder would put
  * every key name in the tree. The folders come from `enumerableKinds`, so the kind is never listed
  * either, and every other declared kind keeps its folder and its place in the sibling group.

@@ -1830,8 +1830,9 @@ describe("POST /api/db/query — the database a run reads", () => {
   });
 
   test("refuses a database on an engine that walks one key space, without connecting", async () => {
-    // The walk declared and no container level to name, because one connection is one key space: etcd's
-    // declaration, and the same declaration with the level left out rather than empty (spec 3.4, 4.1).
+    // The walk declared and no container level to name, because one connection is one key space: a
+    // counted prefix walk's declaration, and the same declaration with the level left out rather than
+    // empty (spec 3.4, 4.1).
     const shapes = [
       {
         keyScan: {
@@ -1853,7 +1854,13 @@ describe("POST /api/db/query — the database a run reads", () => {
         createMockRequest("/api/db/query", {
           method: "POST",
           body: {
-            connection: { id: "etcd-1", name: "etcd", type: "etcd", host: "127.0.0.1", port: 2379 },
+            connection: {
+              id: "prefix-walk-1",
+              name: "Prefix walk",
+              type: LEGACY_STAND_IN.type,
+              host: "127.0.0.1",
+              port: 2379,
+            },
             sql: "get /app/cfg",
             database: 0,
           },
@@ -1863,7 +1870,7 @@ describe("POST /api/db/query — the database a run reads", () => {
 
       expect(res.status).toBe(400);
       expect(data.error).toBe(
-        'etcd walks one key space and declares no database level: "database" names the numbered database a key was walked in, and this engine has none to name',
+        `${LEGACY_STAND_IN.type} walks one key space and declares no database level: "database" names the numbered database a key was walked in, and this engine has none to name`,
       );
     }
     // Decided from the unconnected declaration, so no provider, SSH forward or channel was opened or

@@ -99,7 +99,7 @@ describe("planExecutableLength", () => {
   });
 
   test("counts the tokens after the payload too, and never the payload's label, which is not sent", () => {
-    // etcd's value edit (etcd spec 4.5): the failure branch's `get <key>` is sent text like any
+    // A txn value edit (#1089 4.5): the failure branch's read-back is sent text like any
     // argument, while `payloadLabel` only names the payload in the preview's summary.
     expect(
       planExecutableLength({

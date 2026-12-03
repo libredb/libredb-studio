@@ -28,8 +28,8 @@ describe("keyScanShape()", () => {
     ).toEqual(today);
   });
 
-  test("reads every field etcd declares", () => {
-    const etcd: KeyScanCapability = {
+  test("reads every field of a counted prefix walk", () => {
+    const counted: KeyScanCapability = {
       defaultCount: 500,
       maxCount: 1000,
       separator: "/",
@@ -38,7 +38,7 @@ describe("keyScanShape()", () => {
       totalScope: "walk",
     };
 
-    expect(keyScanShape(etcd)).toEqual({ separator: "/", cursor: "opaque", pattern: "prefix", totalScope: "walk" });
+    expect(keyScanShape(counted)).toEqual({ separator: "/", cursor: "opaque", pattern: "prefix", totalScope: "walk" });
   });
 
   test('reads "none", the scope of an engine that publishes no count', () => {

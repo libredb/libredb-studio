@@ -34,6 +34,7 @@ import type {
   StorageStats,
   ProviderCapabilities,
   ProviderLabels,
+  DialectOffers,
 } from "@/lib/db/types";
 
 // ============================================================================
@@ -932,7 +933,7 @@ describe("maintenanceControl", () => {
 
   test("a spec that declares no card field answers exactly what it answered before (#1089)", () => {
     // `toStrictEqual` and the key list, because an answer carrying `title: undefined` would be a different object
-    // to a caller that lists its keys, and no provider but etcd declares any of the three fields.
+    // to a caller that lists its keys, for a provider that declares none of the three fields.
     const sqliteShaped = caps({
       maintenanceOperationSpecs: { vacuum: { label: "Vacuum Database", perEntity: false, global: true } },
     });
@@ -945,7 +946,7 @@ describe("maintenanceControl", () => {
   });
 
   test("a declared card's title, description and typed confirmation travel with the answer, each on its own (#1089)", () => {
-    const etcdShaped = caps({
+    const cardShaped = caps({
       maintenanceOperations: ["compact", "defragment", "disarm"],
       maintenanceOperationSpecs: {
         compact: {
@@ -966,31 +967,31 @@ describe("maintenanceControl", () => {
       confirmation: "typed" as const,
     };
 
-    expect(maintenanceControl(etcdShaped, "compact", "global")).toStrictEqual({ offered: true, ...compactCard });
+    expect(maintenanceControl(cardShaped, "compact", "global")).toStrictEqual({ offered: true, ...compactCard });
     // The fields describe the operation's card, not a placement: the per-row answer carries them and stays refused.
-    expect(maintenanceControl(etcdShaped, "compact", "perEntity")).toStrictEqual({ offered: false, ...compactCard });
-    expect(maintenanceControl(etcdShaped, "defragment", "global")).toStrictEqual({
+    expect(maintenanceControl(cardShaped, "compact", "perEntity")).toStrictEqual({ offered: false, ...compactCard });
+    expect(maintenanceControl(cardShaped, "defragment", "global")).toStrictEqual({
       offered: true,
       label: "Defragment",
       title: "Defragment the member",
     });
     // An operation with no spec is offered under the caller's own card, as before.
-    expect(maintenanceControl(etcdShaped, "disarm", "global")).toStrictEqual({ offered: true });
+    expect(maintenanceControl(cardShaped, "disarm", "global")).toStrictEqual({ offered: true });
   });
 });
 
 describe("MaintenanceOperation", () => {
-  test("every operation a provider may declare can be handed to runMaintenance, etcd's three included (#1089)", () => {
+  test("every operation a provider may declare can be handed to runMaintenance, the three outside MaintenanceType included", () => {
     // `POST /api/db/maintenance` hands a provider exactly what its `maintenanceOperations` declared, so the
     // interface and the base class both take `MaintenanceOperation`. The two assignments below are the
     // compile-time half of that, checked by `bun run typecheck`: a parameter narrowed back to `MaintenanceType`
     // fails there. `MaintenanceType` keeps its six because `MongoDBProvider.runMaintenance` switches over
     // exactly those, and this stub's own `runMaintenance` above takes the six as every such provider does.
-    const etcdOperations: readonly MaintenanceOperation[] = ["compact", "defragment", "disarm"];
-    const toTheInterface: readonly Parameters<DatabaseProvider["runMaintenance"]>[0][] = etcdOperations;
-    const toTheBaseClass: readonly Parameters<BaseDatabaseProvider["runMaintenance"]>[0][] = etcdOperations;
-    expect(toTheInterface).toBe(etcdOperations);
-    expect(toTheBaseClass).toBe(etcdOperations);
+    const outsideMaintenanceType: readonly MaintenanceOperation[] = ["compact", "defragment", "disarm"];
+    const toTheInterface: readonly Parameters<DatabaseProvider["runMaintenance"]>[0][] = outsideMaintenanceType;
+    const toTheBaseClass: readonly Parameters<BaseDatabaseProvider["runMaintenance"]>[0][] = outsideMaintenanceType;
+    expect(toTheInterface).toBe(outsideMaintenanceType);
+    expect(toTheBaseClass).toBe(outsideMaintenanceType);
   });
 });
 
@@ -1016,10 +1017,6 @@ describe("offersColumnProfiling", () => {
   test("JSON in a dialect of its own is not the MongoDB document the route builds", () => {
     expect(
       offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }), QUERY_DIALECTS.libredb),
-    ).toBe(false);
-    // An etcd command is a line of etcdctl's (#1089), no MongoDB document either.
-    expect(
-      offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "etcd" }), QUERY_DIALECTS.etcd),
     ).toBe(false);
     // The control: the same language with the dialect removed.
     expect(offersColumnProfiling(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
@@ -1067,12 +1064,14 @@ describe("offersCodeGeneration", () => {
     expect(offersCodeGeneration(languageCaps({ queryLanguage: "sql" }), null)).toBe(true);
   });
 
-  test("etcd is not offered it: a key-prefix group's columns are a get row's fixed shape, no stored record (#1089)", () => {
-    expect(
-      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "etcd" }), QUERY_DIALECTS.etcd),
-    ).toBe(false);
-    // The controls: the same language with the dialect removed, and with another JSON dialect, which
-    // keeps it, so the refusal is the etcd arm and not the dialect rule of the profiling gate.
+  test("a dialect row that withholds the code generator is not offered it, whatever the language", () => {
+    // A planted row: libredb's offers with the code generator withheld. The gate reads only the row, never the
+    // capabilities' dialect name, so the capabilities name none.
+    const withholdsCode: DialectOffers = { ...QUERY_DIALECTS.libredb, offersCodeGeneration: false };
+    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }), withholdsCode)).toBe(false);
+    expect(offersCodeGeneration(languageCaps({ queryLanguage: "sql" }), withholdsCode)).toBe(false);
+    // The controls: the same language with the row removed, and with a JSON dialect row that keeps it, so
+    // the refusal is the row's answer and not the dialect rule of the profiling gate.
     expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
     expect(
       offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }), QUERY_DIALECTS.libredb),

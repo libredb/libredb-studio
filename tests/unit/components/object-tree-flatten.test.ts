@@ -999,14 +999,14 @@ describe("TreeRow trailing slot", () => {
   });
 
   test("a sentence and the row's name split the room 60/40, and each takes what the other leaves", () => {
-    // etcd's reader, as Task 27 saw it: the Leases folder carries a refusal many times its name's
-    // width, and the two shared the row's shrinking in proportion to their widths, so the name read
+    // A reader that may not list leases, as #1089's Task 27 saw it: the Leases folder carries a refusal
+    // many times its name's width, and the two shared the row's shrinking in proportion to their widths, so the name read
     // "Le...". A 40% cap on the sentence kept the name whole but cut every sentence wider than 40%
     // of the row, even where the row had room for it. The split does neither: each starts from its
     // share of the row, grows into what the other leaves, and stops at its own text, so a sentence
     // is cut only where the two do not fit. happy-dom lays nothing out, so the classes are what this
     // can read, as the flat explorer's column list pins its own cap.
-    const refusal = "Listing leases needs READ on every leased key in the cluster (etcd: permission denied)";
+    const refusal = "Listing leases needs READ on every leased key in the cluster (permission denied)";
     const tokens = (element: Element | null) => element?.className.split(" ") ?? [];
     const nameShare = ["grow", "basis-[60%]", "max-w-max", "truncate"];
     const sentenceShare = ["ml-auto", "min-w-0", "grow", "basis-[40%]", "max-w-max", "truncate"];
@@ -1080,7 +1080,7 @@ describe("TreeRow trailing slot", () => {
 });
 
 /**
- * A group's readable ranges reach no tree row (etcd spec 3.4, E13).
+ * A group's readable ranges reach no tree row (#1089 3.4, E13).
  *
  * `DatabaseObject.readRanges` names the pieces of a group a user who is not root may read, and a
  * piece can be a single key, so it is the one field of a listed object that may name a key. It
@@ -1103,7 +1103,7 @@ describe("a listed object's readable ranges", () => {
         containerDepth: 0,
         containers: [],
         expanded: new Set(["table"]),
-        counts: { "": { table: { count: 1, sampledFrom: "the 2 ranges etcd user reader may read" } } },
+        counts: { "": { table: { count: 1, sampledFrom: "the 2 ranges user reader may read" } } },
         objects: { table: [scoped] },
       }),
     );

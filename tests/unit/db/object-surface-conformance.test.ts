@@ -2333,7 +2333,7 @@ describe("assertObjectSurface and the hasColumns declaration", () => {
 });
 
 /**
- * A kind only the Keys panel enumerates (#1089 3.4), the shape etcd's `key` has: declared with a
+ * A kind only the Keys panel enumerates (#1089 3.4), the shape a key-value store's `key` has: declared with a
  * source and an edit, left out of `countObjects` and refused by `listObjects`, so no listing can
  * produce one. Invariant 1, the editable-kind count guard and the `unexercised` and `zeroed` guards
  * read the enumerable kinds; the source and edit pairing and the `undriven` refusal keep every
@@ -2413,7 +2413,7 @@ describe("assertObjectSurface and a kind the Keys panel enumerates", () => {
         if (kind === "key")
           throw new QueryError('the kind "key" is listed by the Keys panel', keyValueType as DatabaseType);
         return kind === "member"
-          ? [{ path: ["8e9e05c52164694d"], name: "etcd-1 (8e9e05c52164694d)", kind }]
+          ? [{ path: ["8e9e05c52164694d"], name: "member-1 (8e9e05c52164694d)", kind }]
           : [
               { path: ["/app/*"], name: "/app/*", kind },
               { path: ["/registry/pods/*"], name: "/registry/pods/*", kind },

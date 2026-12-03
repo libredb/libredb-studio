@@ -80,7 +80,6 @@ import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import type { DialectOffers } from "@/lib/db/types";
 import { SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import type { DetailedObject } from "@/lib/db/detailed-object";
-import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 
@@ -194,17 +193,30 @@ const PLANTED_TEMPLATED_ROW: DialectOffers = {
   },
 };
 /**
- * etcd's own declaration (#1089), read from the provider: a command line in a dialect of its own, a
- * key-prefix group that is a derived grouping, no kind that takes row writes and no grid row edit.
+ * A planted key-value engine in a dialect of its own, its name generated at run time so no dialect row of Studio's holds
+ * it: a key-prefix group that is a derived grouping and declares columns, no kind that takes row writes, no grid row
+ * edit and no test data, a declared key walk, and maintenance on the whole database only. Its dialect row is
+ * `PLANTED_TEMPLATED_ROW`, handed to each render.
  */
-const etcdCaps: Caps = new EtcdProvider({
-  id: "etcd-table-item",
-  name: "etcd",
-  type: "etcd",
-  host: "127.0.0.1",
-  port: 2379,
-  createdAt: new Date(0),
-}).getCapabilities();
+const prefixGroupCaps = caps({
+  queryLanguage: "json",
+  queryDialect: `x${randomUUID().replaceAll("-", "").slice(0, 24)}` as never,
+  supportsInlineRowEdit: false,
+  supportsTestDataGeneration: false,
+  tablesAreDerivedGroupings: true,
+  supportsMaintenance: true,
+  maintenanceOperations: ["compact"],
+  maintenanceOperationSpecs: { compact: { label: "Compact", perEntity: false, global: true } },
+  keyScan: {
+    defaultCount: 500,
+    maxCount: 1000,
+    separator: "/",
+    cursor: "opaque",
+    pattern: "prefix",
+    totalScope: "walk",
+  },
+  objectKinds: [{ id: "prefix", role: "relation", label: "Key Prefix", labelPlural: "Key Prefixes", hasColumns: true }],
+});
 /**
  * Search-shaped (Elasticsearch / OpenSearch, #424 Phase 1): an index is a real,
  * addressable object — so the `tablesAreDerivedGroupings` gate does NOT catch it —
@@ -1351,7 +1363,7 @@ describe("TableItem", () => {
       expect(jsonMenu.querySelectorAll("hr")).toHaveLength(1);
     });
 
-    test("an etcd key-prefix group is offered none of the three, and no rule is drawn for them (#1089)", () => {
+    test("a key-prefix group of a derived grouping in a dialect of its own is offered none of the three, and no rule is drawn for them", () => {
       const group: DetailedObject = {
         name: "/app/config/*",
         kind: "prefix",
@@ -1359,14 +1371,14 @@ describe("TableItem", () => {
         columns: [],
         indexes: [],
       };
-      const menu = menuOf(group, etcdCaps);
+      const menu = menuOf(group, prefixGroupCaps, PLANTED_TEMPLATED_ROW);
       expect(offered(menu)).toEqual([]);
       expect(menu.querySelectorAll("hr")).toHaveLength(0);
       expect(within(menu).queryByText("Copy Name")).not.toBeNull();
-      // The control, in the one field under test: with the dialect removed the declaration is MongoDB's JSON,
-      // which generates code, so that refusal is the dialect's. Profile stays withheld by the derived grouping,
-      // and Generate Test Data because no etcd kind takes row writes.
-      const jsonMenu = menuOf(group, { ...etcdCaps, queryDialect: undefined });
+      // The control, in the one field under test: with the dialect and its row removed the declaration is MongoDB's
+      // JSON, which generates code, so that refusal is the row's. Profile stays withheld by the derived grouping, and
+      // Generate Test Data because no kind of the planted engine takes row writes.
+      const jsonMenu = menuOf(group, { ...prefixGroupCaps, queryDialect: undefined }, null);
       expect(offered(jsonMenu)).toEqual(["Generate Code"]);
     });
 

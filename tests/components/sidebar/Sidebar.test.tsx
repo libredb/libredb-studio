@@ -1040,7 +1040,7 @@ describe("Sidebar", () => {
   /*
    * A DEFAULT MUST NOT OUTLIVE THE CONNECTION IT WAS DERIVED FOR, which is what storing it did: the
    * first version of the test above passed while one OPC UA or MQTT connection left `keys` in the
-   * sidebar's state for good, so the next Redis, etcd, Oxia or S3 connection opened on a key walk
+   * sidebar's state for good, so the next Redis, prefix walk, Oxia or S3 connection opened on a key walk
    * nobody asked for - on Redis an unrequested `SCAN` against whatever server that is - with the
    * object tree absent until the reader found the tab. Two connections in ONE sidebar is the only
    * shape that can see it; a test that renders one never will.
@@ -1187,8 +1187,8 @@ describe("Sidebar", () => {
   test("hands Browse Keys the bare prefix and its separator under a prefix declaration", () => {
     const props = createDefaultProps({
       activeConnection: mockPostgresConnection,
-      // A walk that reads a literal prefix under `/` and declares no container level: what etcd answers.
-      // `objectKinds` is declared because etcd declares five: an engine that enumerates NOTHING now
+      // A walk that reads a literal prefix under `/` and declares no container level: what a counted prefix walk
+      // answers. `objectKinds` is declared because such an engine declares several: an engine that enumerates NOTHING now
       // opens on the Keys tab (MQTT and OPC UA are the only two), and this test is about the
       // handover FROM the object tree, which such an engine has no reason to draw.
       metadata: {
