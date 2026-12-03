@@ -8,7 +8,7 @@
  * stop (the run budget, the receive cap) is a result with its rows and a notice, never an error (SB1-9.3a).
  */
 import type { Warning as QueryWarning } from "@libredb/provider-sdk/calls";
-import { quoteShellWord } from "./cli/shell-words";
+import { quoteShellWord } from "@libredb/provider-sdk/console";
 import type { OxiaKeysAnswer, OxiaRecordsAnswer, OxiaRecordView } from "./client";
 import type { OxiaCommand, OxiaCommandRange, ParsedOxiaCommand } from "./cli/commands";
 import { OXIA_MAX_LIMIT } from "./cli/constants";

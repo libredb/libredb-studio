@@ -19,7 +19,7 @@ import {
   type ObjectSourcePart,
 } from "@libredb/provider-sdk/calls";
 import manifest from "../libredb-provider.json" with { type: "json" };
-import { quoteShellWord } from "./cli/shell-words";
+import { quoteShellWord } from "@libredb/provider-sdk/console";
 import { QueryError } from "./errors";
 import type { OxiaCallOptions, OxiaRecordView, OxiaShard } from "./client";
 import { OXIA_INTERNAL_KEY_SENTENCE } from "./cli/commands";

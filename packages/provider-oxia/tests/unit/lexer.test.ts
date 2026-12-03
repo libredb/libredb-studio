@@ -4,8 +4,8 @@
  * reading finds.
  */
 import { describe, expect, test } from "bun:test";
-import type { ShellLineState, ShellWord } from "../../src/cli/shell-words";
-import { INITIAL_SHELL_LINE_STATE, readShellCommand } from "../../src/cli/shell-words";
+import type { ShellLineState, ShellWord } from "@libredb/provider-sdk/console";
+import { INITIAL_SHELL_LINE_STATE, readShellCommand } from "@libredb/provider-sdk/console";
 import {
   INITIAL_OXIA_LEX_STATE,
   OXIA_PROMPTS,

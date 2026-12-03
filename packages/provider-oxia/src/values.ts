@@ -7,7 +7,7 @@
  * tab, LF and CR, and DEL, so a Pulsar ledger flag (`08 01`), which is valid UTF-8, is shown as hex. Rule 4 is
  * etcd's `isJson`, so `123` is JSON on both providers.
  */
-import { quoteShellWord } from "./cli/shell-words";
+import { quoteShellWord } from "@libredb/provider-sdk/console";
 import { OXIA_SHOWN_KEY_CHARS } from "./constants";
 
 export type OxiaValueEncoding = "json" | "text" | "hex" | "withheld";

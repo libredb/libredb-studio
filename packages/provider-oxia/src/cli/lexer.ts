@@ -1,10 +1,9 @@
 /**
  * The Oxia editor text, read as words: one `oxia client` read command, written as the CLI writes it.
  *
- * Pure. The words are the shell-word reader's (`shell-words.ts`, the package's copy of Studio's): its quoting, its
- * refusals and its one-command rule. This module adds what
- * is Oxia's: the words a documented command line carries before its verb (a prompt, `oxia`, `client`), and the role
- * each token takes in the editor. `tokenizeOxiaLine` reads one physical line from the shared reader's state, which
+ * Pure. The words are the SDK's shell-word reader's (`@libredb/provider-sdk/console`): its quoting, its refusals and
+ * its one-command rule. This module adds what is Oxia's: the words a documented command line carries before its verb
+ * (a prompt, `oxia`, `client`), and the role each token takes in the editor. `tokenizeOxiaLine` reads one physical line from the shared reader's state, which
  * is what the tokens provider calls, and `oxiaWords` reads the whole text, which is what the parser calls.
  *
  * The line-by-line reading names a lead word and the verb only on the line the command begins on: the state the
@@ -20,7 +19,7 @@ import {
   type ShellToken,
   type ShellWord,
   tokenizeShellLine,
-} from "./shell-words";
+} from "@libredb/provider-sdk/console";
 
 export type OxiaTokenRole = "lead" | "verb" | "flag" | "word" | "string" | "comment" | "whitespace" | "invalid";
 

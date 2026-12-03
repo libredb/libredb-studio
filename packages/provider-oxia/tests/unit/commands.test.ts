@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { quoteShellWord } from "../../src/cli/shell-words";
+import { quoteShellWord } from "@libredb/provider-sdk/console";
 import {
   type OxiaCommand,
   type OxiaParseContext,
