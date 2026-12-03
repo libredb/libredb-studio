@@ -6,6 +6,7 @@
  * It binds the composition root to the node port, the only importer of ssh2 and `node:net`, and to the package's XML
  * reader.
  */
+import { createNetconfAgentClient, type NetconfAgentClient } from "./agent-client";
 import type { NetconfConnection } from "./connection-options";
 import { nodeSocketPort, nodeSshPort } from "./node-ports";
 import { type OpenCall, openNetconfReader, openNetconfSession } from "./open";
@@ -19,4 +20,13 @@ export function openSession(connection: NetconfConnection, call: OpenCall): Retu
 /** The console's reader over a real socket and a real SSH handshake, the device's YANG library read once. */
 export function openReader(connection: NetconfConnection, call: OpenCall): ReturnType<typeof openNetconfReader> {
   return openNetconfReader(connection, call, { ssh: nodeSshPort, socket: nodeSocketPort }, netconfXmlPort);
+}
+
+/**
+ * One agent read's own session over a real socket and a real SSH handshake, and the agent's closed client over it,
+ * every request of it on the call the read serves.
+ */
+export async function openAgent(connection: NetconfConnection, call: OpenCall): Promise<NetconfAgentClient> {
+  const { session } = await openSession(connection, call);
+  return createNetconfAgentClient(session, netconfXmlPort, call.time);
 }

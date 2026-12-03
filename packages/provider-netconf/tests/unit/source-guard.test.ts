@@ -126,6 +126,8 @@ describe("the package's sources", () => {
           (specifier) =>
             !specifier.startsWith("node:") &&
             !specifier.startsWith("./") &&
+            // The package's own manifest, which the entry hands the SDK.
+            specifier !== "../libredb-provider.json" &&
             !specifier.startsWith("@libredb/provider-sdk/") &&
             specifier !== "ssh2/lib/client.js",
         )

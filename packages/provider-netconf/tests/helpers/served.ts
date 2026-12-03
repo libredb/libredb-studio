@@ -20,7 +20,7 @@ import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
 import { PASS_THROUGH_EGRESS } from "./egress";
 
 /** The editor's policy: a session that is sent the operator's statements, under no read-only boundary. */
-const EDITOR: OpenPolicy = {
+export const EDITOR: OpenPolicy = {
   readOnly: false,
   sendsStatements: true,
   allowExternalFileAccess: false,
@@ -28,6 +28,12 @@ const EDITOR: OpenPolicy = {
   managed: false,
   literalSeedFile: false,
 };
+
+/** The agent read-only profile's statement session. */
+export const AGENT_STATEMENTS: OpenPolicy = { ...EDITOR, readOnly: true, sendsStatements: true };
+
+/** The agent's read-only metadata session, which the operations profile opens. */
+export const AGENT_METADATA: OpenPolicy = { ...EDITOR, readOnly: true, sendsStatements: false };
 
 /** A call's context: `deadlineMs` from now, its signal aborting then, and the egress service, none where null. */
 export function callContext(deadlineMs = 60_000, socketEgress: SocketEgress | null = PASS_THROUGH_EGRESS): CallContext {

@@ -19,8 +19,18 @@
  *   a question it cannot answer, or an     a stated refusal, never an empty answer, because an empty answer draws
  *   action it will not perform             "none" where the truth is "not applicable to this engine"
  *
+ * AGENT MODE. A session opened under a read-only policy is an agent-mode session: its console, a node's source or a
+ * key's raw XML, and its overview answer their reason (`agent-surface.ts`), since each would pass a device's answer,
+ * or a figure the record filled in, past the withheld-node check; its tree, its key levels and its health answer names
+ * and facts only, as on every session. One opened to be sent statements under it answers the read-only execute: one
+ * request of the agent's reader (`agent-statement.ts`), refused before anything is sent when it is not one of agent
+ * mode's reads, then read over a session opened for that read alone, dialled through the execute call's own egress
+ * service, which reads the device's YANG modules and decides what is withheld before the read is sent, and closed when
+ * it ends (`agent-read.ts`).
+ *
  * TIME IS THE CALL'S (`time.ts`): every request waits the shorter of its own cap and what its call has left, on the
- * clock and timer seam the implementation is built with, `Date.now` and `setTimeout` unless a test hands its own.
+ * clock and timer seam the implementation is built with, `Date.now` and `setTimeout` unless a test hands its own. An
+ * agent read's time budget is what its execute call has left.
  */
 import type {
   CallContext,
@@ -42,16 +52,21 @@ import type {
   TreeAnswer,
   TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import { rowsSource } from "@libredb/provider-sdk/calls";
+import { type ReadOnlyExecute, rowsSource } from "@libredb/provider-sdk/calls";
+import type { NetconfAgentClient } from "./agent-client";
+import { netconfAgentResult, runNetconfAgentReadWithin } from "./agent-read";
+import { readNetconfAgentStatement } from "./agent-statement";
+import { NETCONF_AGENT_WITHHELD } from "./agent-surface";
 import { type NetconfConnection, readConnection } from "./connection-options";
 import { keyScanPage } from "./key-scan";
 import { parseKeyPath, type LevelEntry, type PathNode } from "./keypath";
-import { QueryError, TimeoutError, toThrown } from "./kinds";
+import { QueryError, RefusedBeforeSendError, TimeoutError, toThrown } from "./kinds";
+import type { NetconfAgentBudget } from "./read-only-budget";
 import type { OpenCall } from "./open";
 import { asReadError } from "./read-failures";
 import { parseReadRequest } from "./read-request";
 import type { DeviceFacts, ReaderRows, TopLevelNode } from "./reader";
-import { type CallTime, type Clock, type Schedule, SYSTEM_SCHEDULE } from "./time";
+import { type CallTime, type Clock, type Schedule, stoppedError, SYSTEM_SCHEDULE } from "./time";
 
 /** What the record needs from the layer that talks to the device: the reader's surface, each read on a call's time. */
 export interface DeviceReader {
@@ -64,10 +79,12 @@ export interface DeviceReader {
   close(time: CallTime): Promise<void>;
 }
 
-/** What one open holds: the device's reader, and the connection it was opened with. */
+/** What one open holds: the device's reader, the connection it was opened with, and whether it is agent-mode. */
 export interface NetconfHandle {
   readonly reader: DeviceReader;
   readonly connection: NetconfConnection;
+  /** Opened under a read-only policy: the console, Source and the overview answer their reason. */
+  readonly agentMode: boolean;
 }
 
 /** What the implementation is built over: the clock and the timer seam every call's time runs on, and the opener. */
@@ -76,7 +93,14 @@ export interface NetconfSeams {
   readonly schedule: Schedule;
   /** The console's reader over one session: through `wire.ts`'s node ports unless a test hands its own. */
   readonly openReader: (connection: NetconfConnection, call: OpenCall) => Promise<DeviceReader>;
+  /** One agent read's own session and client: through `wire.ts`'s node ports unless a test hands its own. */
+  readonly openAgent: (connection: NetconfConnection, call: OpenCall) => Promise<NetconfAgentClient>;
 }
+
+/** Studio's own refusal on the agent's statement path, made before anything is sent. */
+export const NETCONF_PROVIDER_SENTENCES = Object.freeze({
+  noEstimate: "NETCONF composes no estimating plan for the agent",
+});
 
 const SENTENCES = Object.freeze({
   twoLevels: "A NETCONF connection names a datastore and then a module, so a container is one or two names.",
@@ -106,6 +130,12 @@ async function openReaderThroughWire(connection: NetconfConnection, call: OpenCa
   return wire.openReader(connection, call);
 }
 
+/** One agent read's session and client through the driver chunk, by the same literal dynamic import of `wire.ts`. */
+async function openAgentThroughWire(connection: NetconfConnection, call: OpenCall): Promise<NetconfAgentClient> {
+  const wire = await import("./wire");
+  return wire.openAgent(connection, call);
+}
+
 /** One call's time on the implementation's clock and timer seam. */
 function timeOf(seams: NetconfSeams, ctx: CallContext): CallTime {
   return { deadline: ctx.deadline, signal: ctx.signal, now: seams.now, schedule: seams.schedule };
@@ -132,7 +162,7 @@ async function open(seams: NetconfSeams, ctx: OpenContext): Promise<OpenAnswer<N
   try {
     const connection = readConnection(ctx);
     const reader = await seams.openReader(connection, { egress: ctx.socketEgress, time: timeOf(seams, ctx) });
-    return { handle: { reader, connection } };
+    return { handle: { reader, connection, agentMode: ctx.policy.readOnly } };
   } catch (error) {
     throw toThrown(error);
   }
@@ -143,6 +173,9 @@ async function open(seams: NetconfSeams, ctx: OpenContext): Promise<OpenAnswer<N
  *
  * It PARSES first and refuses second, so a user who types a write is told what this provider is rather than what its
  * parser could not read, and nothing is sent for either.
+ *
+ * `request.page` is not read: the manifest's console execute honours `readOnly` alone, so a read answers its rows in
+ * one result, up to its own limit, and declares no page applied.
  */
 async function execute(
   seams: NetconfSeams,
@@ -151,6 +184,10 @@ async function execute(
   ctx: CallContext,
 ): Promise<ExecuteAnswer> {
   try {
+    if (request.readOnly !== undefined) return await agentRead(seams, handle, request.statement, request.readOnly, ctx);
+    // On an agent-mode session the agent reads through the read-only execute; the console, which reads any path and
+    // answers every value, is refused before anything is sent.
+    if (handle.agentMode) throw new RefusedBeforeSendError(NETCONF_AGENT_WITHHELD.query);
     if (WRITE_WORDS.test(request.statement) && !looksLikeReadRequest(request.statement)) {
       throw new QueryError(SENTENCES.readsOnly);
     }
@@ -172,6 +209,55 @@ async function execute(
   } catch (error) {
     throw toThrown(asReadError(error));
   }
+}
+
+/**
+ * One agent read: an estimating plan and a request the agent's reader refuses are refused before anything is sent,
+ * and a call with no time left sends nothing; then the read runs over a session opened for it alone, dialled through
+ * this execute call's own egress service and closed when the read ends, so nothing of one read reaches the next, with
+ * what the call has left as the read's time budget. Its answer is refused past the row, byte or time budget rather
+ * than cut, and a failure is worded by its category (`agent-read.ts`).
+ */
+async function agentRead(
+  seams: NetconfSeams,
+  handle: NetconfHandle,
+  statement: string,
+  readOnly: ReadOnlyExecute,
+  ctx: CallContext,
+): Promise<ExecuteAnswer> {
+  if (readOnly.mode !== undefined && readOnly.mode !== "execute") {
+    throw new RefusedBeforeSendError(NETCONF_PROVIDER_SENTENCES.noEstimate);
+  }
+  const reading = readNetconfAgentStatement(statement);
+  if (!reading.ok) throw new RefusedBeforeSendError(reading.message);
+  const time = timeOf(seams, ctx);
+  const left = Math.floor(ctx.deadline - seams.now());
+  if (left <= 0 || ctx.signal.aborted) throw stoppedError(time, "read");
+  const budget: NetconfAgentBudget = {
+    statementTimeoutMs: left,
+    maxResultRows: readOnly.budget.maxRows,
+    maxResultBytes: readOnly.budget.maxBytes,
+  };
+  const started = seams.now();
+  const answer = await runNetconfAgentReadWithin(
+    () => seams.openAgent(handle.connection, { egress: ctx.socketEgress, time }),
+    reading.plan,
+    budget,
+    seams.schedule,
+  );
+  const result = netconfAgentResult(answer, budget, seams.now() - started);
+  return {
+    results: [
+      rowsSource(
+        result.fields.map((name) => ({ name })),
+        result.rows.map((row) => result.fields.map((field) => row[field])),
+        result.rowCount,
+      ),
+    ],
+    warnings: result.warnings ?? [],
+    executionTimeMs: result.executionTime,
+    pageApplied: false,
+  };
 }
 
 /**
@@ -280,6 +366,8 @@ async function source(
   ctx: CallContext,
 ): Promise<ObjectSourceDocument> {
   const { path, kind } = request;
+  // A node's source and a key's raw XML are the device's own text, past the withheld-node check.
+  if (handle.agentMode) throw new QueryError(NETCONF_AGENT_WITHHELD.source);
   const time = timeOf(seams, ctx);
   if (kind === "node") {
     const [datastore, moduleName, node] = path;
@@ -337,6 +425,8 @@ function overview(handle: NetconfHandle): DatabaseOverview {
 async function panel(handle: NetconfHandle, request: MonitoringPanelRequest): Promise<MonitoringPanelAnswer> {
   // The host sends only a panel the manifest offers, so another one is a defect of the caller.
   if (request.panel !== "overview") throw new Error(`The NETCONF package offers no ${request.panel} panel.`);
+  // On an agent-mode session the zeros of the overview would read as the device's own figures; the reason is answered.
+  if (handle.agentMode) throw new QueryError(NETCONF_AGENT_WITHHELD.overview);
   return { overview: overview(handle) };
 }
 
@@ -358,6 +448,7 @@ export function netconfProviderImpl(seams: Partial<NetconfSeams> = {}): Provider
     now: seams.now ?? Date.now,
     schedule: seams.schedule ?? SYSTEM_SCHEDULE,
     openReader: seams.openReader ?? openReaderThroughWire,
+    openAgent: seams.openAgent ?? openAgentThroughWire,
   };
   return {
     open: (ctx) => open(built, ctx),
