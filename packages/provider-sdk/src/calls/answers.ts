@@ -1359,15 +1359,36 @@ export function checkEndScopeAnswer(answer: unknown): AnswerCheck<EndScopeAnswer
   return checked(answer, out.list);
 }
 
-/** The cursor spellings a key scan shape states: decimal, one or more ASCII digits. */
-const KEY_SCAN_CURSORS: Readonly<Record<KeyScanShape["cursor"], RegExp>> = Object.freeze({ decimal: /^[0-9]+$/ });
+/**
+ * The most characters an opaque key scan cursor holds: 2^17, which is 128 KiB of ASCII on the wire, so a package can
+ * refuse to write a cursor Studio would refuse. It can be raised later, never lowered.
+ */
+export const KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH = 131_072;
+
+/**
+ * The cursor spellings a key scan shape states, each one reading of a string. `decimal`: one or more ASCII digits.
+ * `opaque`: 1 to `KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH` characters, each of `A-Z`, `a-z`, `0-9`, `_`, `-` and `:` (the
+ * base64url alphabet and a field separator), its length read before its characters, which one anchored class reads.
+ * Under both, `"0"` starts a walk and ends one.
+ *
+ * Studio reads an opaque cursor no further than this: it never parses, trims, normalises or re-encodes it, and the
+ * cursor a page answers is sent back byte for byte as the next request's. It crosses the browser on the way, so the
+ * package reads a returned cursor as untrusted input: it parses it itself, refuses one it did not write, takes the
+ * walk's scope from the request's pattern on every page and never from the cursor, applies its own rules of which keys
+ * it shows to every page whatever the cursor names, and never answers `"0"` for anything but the end of the walk.
+ */
+const KEY_SCAN_CURSORS: Readonly<Record<KeyScanShape["cursor"], (cursor: string) => boolean>> = Object.freeze({
+  decimal: (cursor: string) => /^[0-9]+$/.test(cursor),
+  opaque: (cursor: string) => cursor.length <= KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH && /^[A-Za-z0-9_:-]+$/.test(cursor),
+});
 
 /**
  * Whether `cursor` is a cursor in `shape`'s spelling (`KEY_SCAN_CURSORS`), the one reading of a key scan cursor that
- * `checkKeyScanRequest` and `checkKeyScanAnswer` share.
+ * `checkKeyScanRequest` and `checkKeyScanAnswer` share, and that a caller of the session reads to refuse a cursor in
+ * its own words before the call.
  */
 export function isKeyScanCursor(shape: KeyScanShape, cursor: unknown): cursor is string {
-  return typeof cursor === "string" && KEY_SCAN_CURSORS[shape.cursor].test(cursor);
+  return typeof cursor === "string" && KEY_SCAN_CURSORS[shape.cursor](cursor);
 }
 
 /** The most UTF-16 code units a key's descriptor holds: a short word for a cell, such as a type or a time left. */

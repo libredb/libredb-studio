@@ -4,7 +4,7 @@
  * operation stand, and the role of each token.
  */
 import { describe, expect, test } from "bun:test";
-import { readShellCommand, type ShellLineState, type ShellWord } from "@/lib/db/console/shell-words";
+import { readShellCommand, type ShellLineState, type ShellWord } from "@libredb/provider-sdk/console";
 import {
   caretContinuationAt,
   INITIAL_S3_LEX_STATE,

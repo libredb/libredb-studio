@@ -9,7 +9,7 @@
  * and the quoted value. Every command line written, and every comment line without its `# `, is one the console's
  * parser accepts; the three notes for an object no command line reaches are the only lines that are not commands.
  */
-import { quoteShellWord } from "@/lib/db/console/shell-words";
+import { quoteShellWord } from "@libredb/provider-sdk/console";
 import { objectAddressRefusal, splitVirtualKey } from "../names";
 import type { DialectGenerators } from "@/lib/db/query-generators/types";
 

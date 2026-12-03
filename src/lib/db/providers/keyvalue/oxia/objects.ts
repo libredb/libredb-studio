@@ -9,7 +9,7 @@
  * or a hex dump, and its version as metadata whose label carries the ephemeral badge (SB2-12 D8). No part offers an
  * edit: v1 only reads (O1).
  */
-import { quoteShellWord } from "@/lib/db/console/shell-words";
+import { quoteShellWord } from "@libredb/provider-sdk/console";
 import { QueryError } from "@/lib/db/errors";
 import { applySourceBound } from "@libredb/provider-sdk/calls";
 import type {

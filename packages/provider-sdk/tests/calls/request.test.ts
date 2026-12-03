@@ -39,6 +39,7 @@ import {
   checkTestConnectionFacet,
   checkTreeRequest,
   type EngineMaintenance,
+  KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
   type ExecuteRequest,
   type MaintenancePreviewRequest,
   type MaintenanceRunRequest,
@@ -726,6 +727,34 @@ describe("checkKeyScanRequest", () => {
     expect(callRefusalSentence(CURSOR)).toBe(
       'The request carries at "/cursor" a cursor that is not in the spelling the engine\'s key scan shape states, so the call was not made.',
     );
+  });
+
+  test("an opaque cursor is held to its length and its characters, and read no further", () => {
+    const OPAQUE: KeyScanShape = { ...SHAPE, cursor: "opaque" };
+    const longest = "a".repeat(KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH);
+    const written = `k:${Buffer.from(randomUUID()).toString("base64url")}:h`;
+    // Any text of the closed set, up to the bound: Studio never parses it, so a decimal or the start reads the same.
+    for (const cursor of ["0", "12", "k::n", written, longest]) {
+      expect(checkKeyScanRequest(OPAQUE, { cursor, count: 10 })).toEqual([]);
+    }
+    // Empty, one character over the bound, a character outside A-Z a-z 0-9 _ - :, or no text at all.
+    for (const cursor of [
+      "",
+      `${longest}a`,
+      "k: :n",
+      "k:/:n",
+      "k:=:n",
+      "k:+:n",
+      "k:.:n",
+      "k:\u0000:n",
+      "k:\u202e:n",
+      "k:\u00e9:n",
+      7 as unknown as string,
+    ]) {
+      expect(checkKeyScanRequest(OPAQUE, { cursor, count: 10 })).toEqual([CURSOR]);
+    }
+    // The decimal spelling is unchanged: an opaque cursor is not one.
+    expect(checkKeyScanRequest(SHAPE, { cursor: written, count: 10 })).toEqual([CURSOR]);
   });
 
   test("objects.keyScan left out of the calls is not offered, and a session that offers it is called", () => {

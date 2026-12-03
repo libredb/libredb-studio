@@ -12,7 +12,7 @@
  * Every refusal is a whole sentence that names a place or a flag and never quotes a value the user typed; a typed
  * word is echoed at most 40 characters, and a typed value never.
  */
-import { quoteShellWord, type ShellRefusalCode, type ShellWord } from "@/lib/db/console/shell-words";
+import { quoteShellWord, type ShellRefusalCode, type ShellWord } from "@libredb/provider-sdk/console";
 import {
   OXIA_DEFAULT_PORT,
   OXIA_ECHO_WORD_CHARS,

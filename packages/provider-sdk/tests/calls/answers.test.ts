@@ -30,6 +30,8 @@ import {
   checkPoolStatsAnswer,
   checkSourceAnswer,
   checkTreeAnswer,
+  isKeyScanCursor,
+  KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
   type KeyScanAnswer,
   type KeyScanRequest,
   type MonitoringPanelRequest,
@@ -2105,6 +2107,39 @@ describe("checkKeyScanAnswer", () => {
     change(answer);
     return answer;
   };
+
+  test("a page's opaque cursor is held to the same spelling as the request's", () => {
+    const OPAQUE: KeyScanShape = { ...SHAPE, cursor: "opaque" };
+    const opaqueRefusals = (cursor: unknown): readonly CallRefusal[] => {
+      const check = checkKeyScanAnswer(REQUEST, OPAQUE, { ...page(), cursor });
+      return check.kind === "refused" ? check.refusals : [];
+    };
+    const longest = "a".repeat(KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH);
+    const written = `k:${Buffer.from(randomUUID()).toString("base64url")}:h`;
+    for (const cursor of ["0", "12", "k::n", written, longest]) {
+      expect(opaqueRefusals(cursor)).toEqual([]);
+      expect(isKeyScanCursor(OPAQUE, cursor)).toBe(true);
+    }
+    for (const cursor of [
+      "",
+      `${longest}a`,
+      "k: :n",
+      "k:/:n",
+      "k:=:n",
+      "k:+:n",
+      "k:.:n",
+      "k:\u0000:n",
+      "k:\u202e:n",
+      "k:\u00e9:n",
+      7,
+    ]) {
+      expect(opaqueRefusals(cursor)).toEqual([at("/cursor")]);
+      expect(isKeyScanCursor(OPAQUE, cursor)).toBe(false);
+    }
+    // Each spelling reads only its own: a decimal shape refuses an opaque cursor, an opaque one admits digits.
+    expect(refusalsOf(changed((a) => (a.cursor = "k::n")))).toEqual([at("/cursor")]);
+    expect(opaqueRefusals("12")).toEqual([]);
+  });
 
   test("a key scan page is checked against its declared shape", () => {
     const answer = page();

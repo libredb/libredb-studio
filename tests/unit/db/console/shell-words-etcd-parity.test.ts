@@ -12,7 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readShellCommand } from "@/lib/db/console/shell-words";
+import { readShellCommand } from "@libredb/provider-sdk/console";
 import { splitWords } from "@/lib/db/providers/keyvalue/etcd/lexer";
 
 const ETCD_LEXER_TEST = join(import.meta.dir, "..", "etcd", "lexer.test.ts");

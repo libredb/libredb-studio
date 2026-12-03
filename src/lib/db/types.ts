@@ -760,7 +760,8 @@ export interface KeyScanCapability {
   /**
    * How the cursor is spelled. Absent reads `"decimal"`, a run of digits the route shape-checks, as a
    * Redis cursor is; `"opaque"` is a string only the provider that wrote it can read, which the route
-   * passes through untouched. `"0"` starts and ends a walk under both.
+   * passes through untouched; a provider package's is held to the SDK's opaque spelling too
+   * (`isKeyScanCursor` of `@libredb/provider-sdk/calls`). `"0"` starts and ends a walk under both.
    */
   readonly cursor?: "decimal" | "opaque";
   /**

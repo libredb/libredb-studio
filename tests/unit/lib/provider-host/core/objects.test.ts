@@ -15,6 +15,7 @@ import {
   type CallContext,
   type CallRefusal,
   envReader,
+  KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
   type KeyScanAnswer,
   type KeyScanRequest,
   type ObjectSourceDocument,
@@ -929,6 +930,45 @@ describe("keyScanCall", () => {
     expect(Object.isFrozen(request)).toBe(true);
     expect(Object.isFrozen(ctx)).toBe(true);
     expect(createHostCore().keyScanCall).toBe(keyScanCall);
+  });
+
+  test("a key scan under an opaque shape refuses an inadmissible cursor before the call, and a page's inadmissible cursor after it", async () => {
+    const { ports } = portsOf();
+    const pattern = `${marker()}/`;
+    const OPAQUE: KeyScanShape = { ...SHAPE, cursor: "opaque" };
+    const written = `k:${Buffer.from(marker()).toString("base64url")}:h`;
+    const overBound = "a".repeat(KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH + 1);
+
+    // A request cursor over the bound or outside the allowed characters is refused before the call.
+    const before = walkSessionOf(async () => pageOf(pattern), { shape: OPAQUE });
+    for (const cursor of [overBound, "k: :n", "k:\u202e:n"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each record is its own call's.
+      expect(await keyScanCall(before.session, { cursor, pattern, count: 2 }, contextOf(), ports)).toEqual({
+        kind: "refused",
+        called: false,
+        refusals: [{ rule: "request-cursor-unreadable", pointer: "/cursor" }],
+      });
+    }
+    expect(before.reads).toEqual([]);
+
+    // An admitted cursor reaches the call as it was sent, and a page answering one the spelling admits is answered.
+    const answered = walkSessionOf(async () => ({ ...pageOf(pattern), cursor: written }), { shape: OPAQUE });
+    const request: KeyScanRequest = { cursor: written, pattern, count: 2 };
+    const record = await keyScanCall(answered.session, request, contextOf(), ports);
+    expect(record.kind === "answered" ? record.answer.cursor : undefined).toBe(written);
+    expect(answered.reads[0]?.request.cursor).toBe(written);
+
+    // A page whose cursor the spelling refuses is refused after the call.
+    for (const cursor of [overBound, "k:/:n", ""]) {
+      const after = walkSessionOf(async () => ({ ...pageOf(pattern), cursor }), { shape: OPAQUE });
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each record is its own call's.
+      expect(await keyScanCall(after.session, { cursor: "0", pattern, count: 2 }, contextOf(), ports)).toEqual({
+        kind: "refused",
+        called: true,
+        refusals: [{ rule: "key-scan-answer-unreadable", pointer: "/cursor" }],
+      });
+      expect(after.reads).toHaveLength(1);
+    }
   });
 
   test("a package session's key scan page is refused for what it answered, and a stopped call settles once", async () => {

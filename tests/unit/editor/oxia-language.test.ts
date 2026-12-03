@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type * as Monaco from "monaco-editor";
-import { INITIAL_SHELL_LINE_STATE, type ShellLineState } from "@/lib/db/console/shell-words";
+import { INITIAL_SHELL_LINE_STATE, type ShellLineState } from "@libredb/provider-sdk/console";
 import {
   OXIA_LANGUAGE_ID,
   OxiaTokensState,

@@ -842,7 +842,9 @@ export interface SourceRequest {
  * One page of a walk of the engine's key space, under the shape the engine's object model states (`keyScan`): from
  * `cursor`, in the shape's spelling (`"0"` starts a walk), at most `count` keys, from 1 to the shape's `maxCount`, and,
  * where `pattern` is sent, only keys that begin with it, under the shape's prefix pattern. An absent pattern walks
- * every key.
+ * every key. The cursor is the one the previous page answered, sent back byte for byte; it crossed the browser, so
+ * the package reads it as untrusted input: it parses it itself, refuses one it did not write, and takes the walk's
+ * scope from `pattern` on every page, never from the cursor (`isKeyScanCursor` holds the spellings).
  */
 export interface KeyScanRequest {
   readonly cursor: string;
@@ -852,7 +854,8 @@ export interface KeyScanRequest {
 
 /**
  * What one page of a key scan answers: the keys it read, each once, at most the request's count and each beginning
- * with its pattern; the cursor of the next page in the shape's spelling, `"0"` where the walk reached its end; a short
+ * with its pattern; the cursor of the next page in the shape's spelling, `"0"` where the walk reached its end and
+ * nowhere else, which Studio hands back unchanged as the next request's and never reads; a short
  * descriptor of a key, by key, where the engine has one; the walk's total in the shape's `totalScope`, 0 under `none`;
  * where the page read keys it left out, how many and why; and, where the engine cannot establish that the read is
  * complete, what it can say about it: `incomplete` where it can prove the read short and `unknown` otherwise, why the

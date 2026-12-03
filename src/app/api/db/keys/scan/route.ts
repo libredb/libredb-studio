@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import type { KeyScanShape as DeclaredKeyScanShape } from "@libredb/provider-sdk/manifest";
-import { keyScanCountRefusal, keyScanPage } from "@/lib/api/key-scan";
+import { keyScanCountRefusal, keyScanCursorRefusal, keyScanPage } from "@/lib/api/key-scan";
 import {
   handleObjectRequest,
   ObjectRouteError,
@@ -84,7 +84,9 @@ export const dynamic = "force-dynamic";
  * states (`objects.keyScan` of its object model), which `handleObjectRequest` hands its `sessionRun` for any record that
  * offers the key scan and no per-connection declarations; a legacy record keeps its provider's walk. The request is
  * read by the same `walkRequest` and refused in the same words before the call: the declared shape names no container
- * database and no levels, so a `database` and a `level` are refused as for a legacy walk that declares neither. The
+ * database and no levels, so a `database` and a `level` are refused as for a legacy walk that declares neither. An
+ * `opaque` cursor is then held to the SDK's spelling (`keyScanCursorRefusal`: a bounded run of a closed character set),
+ * refused 400 in the legacy opaque walk's words before the call, and otherwise handed over as it came. The
  * host core holds the request to the shape again and the page to `checkKeyScanAnswer`, which refuses a level page's
  * prefixes, so this route checks no page of a package's itself. Its sentences reach the client as the record grants
  * the engine its words, and the page is recorded as the same `key-scan` event.
@@ -136,8 +138,12 @@ export async function POST(req: NextRequest) {
       // A provider package's walk, on its editor session through the host core, under the shape its declaration
       // states; the shape names no container database and no levels, so both are refused in the provider arm's words.
       sessionRun: async (target, body, context) => {
-        const capability = capabilityKeyScan(declaredKeyScan(context.engine));
-        const forwarded = walkRequest(context.engine.id, capability, false, body);
+        const shape = declaredKeyScan(context.engine);
+        const forwarded = walkRequest(context.engine.id, capabilityKeyScan(shape), false, body);
+        // An opaque cursor is held to the SDK's spelling here, so one the session would refuse is the caller's mistake,
+        // answered in this route's words before the call; a decimal one already met the same rule in `readCursor`.
+        const cursorRefusal = keyScanCursorRefusal(shape, forwarded.cursor);
+        if (cursorRefusal !== undefined) throw new ObjectRouteError(cursorRefusal, 400);
         return await recordedPage(context, forwarded, async () =>
           scrubKeyScanPage(context.words, await keyScanPage(target, forwarded, req.signal, context.route)),
         );

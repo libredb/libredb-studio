@@ -31,7 +31,8 @@ const familyModules = (): string[] =>
 const memberSpecifiers = (members: readonly string[]): Set<string> =>
   new Set(members.flatMap((name) => [`./${name}`, `@/${FAMILY_DIR.slice("src/".length)}/${name}`]));
 
-const SHARED = [/^@\/lib\/db\/console\/[a-z-]+$/];
+/** The shared console modules: core's, and the provider SDK's console entry, the home of the shell word reader. */
+const SHARED = [/^@\/lib\/db\/console\/[a-z-]+$/, /^@libredb\/provider-sdk\/console$/];
 
 /** Every value import of `source` (type-only imports and type-only names are allowed anywhere). */
 function valueImports(source: string): string[] {

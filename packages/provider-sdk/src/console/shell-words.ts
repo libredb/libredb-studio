@@ -106,8 +106,10 @@ const WORD_COUNT_CAP = 8;
 
 const isBlank = (char: string | undefined): boolean => char === " " || char === "\t";
 
-const SHELL_OPERATORS: ReadonlySet<string> = new Set([";", "&", "|", "<", ">", "(", ")"]);
-const DOUBLE_QUOTE_ESCAPES: ReadonlySet<string> = new Set(['"', "\\", "$", "`"]);
+/** `;`, `&`, `|`, `<`, `>`, `(` or `)`: a character a shell reads as an operator. */
+const isShellOperator = (char: string | undefined): boolean => char !== undefined && /^[;&|<>()]$/.test(char);
+/** `"`, a backslash, `$` or a backquote: the characters a backslash escapes inside double quotes. */
+const isDoubleQuoteEscape = (char: string | undefined): boolean => char !== undefined && /^["\\$`]$/.test(char);
 
 /** A shell name followed by `=`, as POSIX writes one: a letter or _, then letters, digits and _. */
 const NAME_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
@@ -316,7 +318,7 @@ function scanShellLine(line: string, carry: ShellCarry, wordsBefore: number): Sh
         take(word, "", "q", pos + 1);
         sink.add("string", pos, pos + 1, word.index);
         pos += 1;
-      } else if (char === "\\" && DOUBLE_QUOTE_ESCAPES.has(next)) {
+      } else if (char === "\\" && isDoubleQuoteEscape(next)) {
         take(word, next, "q", pos + 2);
         sink.add("string", pos, pos + 2, word.index);
         pos += 2;
@@ -344,7 +346,7 @@ function scanShellLine(line: string, carry: ShellCarry, wordsBefore: number): Sh
       sink.add("comment", pos, line.length);
       break;
     }
-    if (SHELL_OPERATORS.has(char)) {
+    if (isShellOperator(char)) {
       if (word !== undefined) finish(word);
       refuse(operatorSentence(char), "shell-operator", pos);
       sink.add("invalid", pos, pos + 1);
@@ -622,9 +624,8 @@ export function readShellCommand(text: string): ShellReading {
 // Quoting
 // ============================================================================
 
-const BARE_ASCII: ReadonlySet<string> = new Set(
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-./:@%+=,^",
-);
+/** An ASCII character a word holds bare: a letter, a digit or one of `_-./:@%+=,^`. */
+const isBareAscii = (char: string | undefined): boolean => char !== undefined && /^[A-Za-z0-9_\-./:@%+=,^]$/.test(char);
 
 /** A character past ASCII that shows as itself: a letter, a mark, a number, punctuation or a symbol. */
 const PRINTED = /^[\p{L}\p{M}\p{N}\p{P}\p{S}]$/u;
@@ -638,7 +639,7 @@ const PRINTED = /^[\p{L}\p{M}\p{N}\p{P}\p{S}]$/u;
 function isBare(text: string): boolean {
   if (text === "" || text.startsWith("=")) return false;
   for (const char of text) {
-    if (char.charCodeAt(0) < 0x80 ? !BARE_ASCII.has(char) : !PRINTED.test(char)) return false;
+    if (char.charCodeAt(0) < 0x80 ? !isBareAscii(char) : !PRINTED.test(char)) return false;
   }
   return true;
 }

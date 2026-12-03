@@ -6,7 +6,9 @@
  * route's sentences, and its page by the host core's `checkKeyScanAnswer`; the page's skipped reason and read outcome
  * sentences reach the client as the record grants the engine its words, and so does the package's own error; each page
  * is recorded as one key-scan query event; a package that offers no key scan is refused by the record's offer before
- * any open, and a session whose open withdrew the facet by the session's offer.
+ * any open, and a session whose open withdrew the facet by the session's offer. A package stating an opaque cursor is
+ * handed back the cursor it answered byte for byte, and a cursor outside the SDK's opaque spelling is refused in the
+ * route's words before the call and by the answer check after it.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets, and every planted value is
@@ -22,6 +24,7 @@ import {
   type CallContext,
   type CallRefusal,
   callRefusalSentence,
+  KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
   type KeyScanRequest,
   type OpenContext,
 } from "@libredb/provider-sdk/calls";
@@ -36,6 +39,7 @@ import {
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
+import { buildQueryEvent } from "@/lib/query-events/build";
 import * as querySink from "@/lib/query-events/sink";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import { parseResponseJSON } from "../../helpers/mock-next";
@@ -99,10 +103,14 @@ const WALK_MODEL: ObjectModel = {
   keyScan: SHAPE,
 };
 
-/** A package offering the key scan, granted no words; one granted its words; one offering only the tree. */
+/**
+ * A package offering the key scan, granted no words; one granted its words; one offering only the tree; one whose walk
+ * states an opaque cursor.
+ */
 const WALK = "acmewalkroute";
 const WORDS = "acmewalkwords";
 const TREE = "acmewalktree";
+const OPAQUE = "acmewalkopaque";
 const walking = {
   offered: ["objects.keyScan"],
   edit: (engine: Record<string, unknown>) => (engine.objects = structuredClone(WALK_MODEL) as never),
@@ -116,6 +124,13 @@ beforeAll(async () => {
     [
       { name: "acme-walk-route", engine: WALK, ...walking },
       { name: "acme-walk-words", engine: WORDS, ...walking },
+      {
+        name: "acme-walk-opaque",
+        engine: OPAQUE,
+        offered: ["objects.keyScan"],
+        edit: (engine: Record<string, unknown>) =>
+          (engine.objects = { ...structuredClone(WALK_MODEL), keyScan: { ...SHAPE, cursor: "opaque" } } as never),
+      },
       {
         name: "acme-walk-tree",
         engine: TREE,
@@ -287,6 +302,92 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
     }
     // The session is opened at most once, and the package's hook is never called.
     expect(names(seen)).toEqual(["open"]);
+  });
+
+  test("a package stating an opaque cursor is handed back the cursor it answered, byte for byte", async () => {
+    const connection = connectionOf(OPAQUE);
+    const prefix = `${randomUUID()}/`;
+    const written = `k:${Buffer.from(randomUUID()).toString("base64url")}:`;
+    const longest = written.padEnd(KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH, "h");
+    const seen = hooksFor(OPAQUE, {
+      keyScan: (request) => Promise.resolve({ ...pageOf(prefix), cursor: request.cursor === "0" ? longest : "0" }),
+    });
+
+    // The first page's cursor reaches the client as the package answered it.
+    const first = await post({ connection, pattern: prefix, count: 2 });
+    expect(first.status).toBe(200);
+    const cursor = (first.body as { cursor: string }).cursor;
+    expect(cursor).toBe(longest);
+    // Sent back as it came, it reaches the package byte for byte, and the walk ends at "0".
+    expect(await post({ connection, cursor, pattern: prefix, count: 2 })).toEqual({
+      status: 200,
+      body: pageOf(prefix),
+    });
+    expect(asked(seen).map((request) => request.cursor)).toEqual(["0", longest]);
+  });
+
+  test("an opaque package's page records its cursor in the key-scan event's statement, and capture keeps none of it where no register row reviewed the package's grammar", async () => {
+    const events = spyOn(querySink, "recordQueryEvent").mockImplementation(() => undefined);
+    try {
+      const connection = connectionOf(OPAQUE);
+      const prefix = `${randomUUID()}/`;
+      const cursor = `k:${Buffer.from(randomUUID()).toString("base64url")}:h`;
+      hooksFor(OPAQUE);
+      expect((await post({ connection, cursor, pattern: prefix, count: 2 })).status).toBe(200);
+      const [input] = events.mock.calls.map(([event]) => event as QueryEventInput);
+      expect(input?.statement).toBe(`SCAN ${cursor} MATCH ${prefix} COUNT 2`);
+      // Read as the builder reads it under a governed connection, in each mode that keeps a statement: the planted
+      // package's record holds no grammar a register row reviewed, so no mode keeps the cursor.
+      const recorded = input as QueryEventInput;
+      const governed: QueryEventInput = {
+        ...recorded,
+        principal: { ...recorded.principal, subject: "admin" },
+        connection: { ...recorded.connection, id: "seed:walk", accessLevel: "read" },
+      };
+      for (const statementCapture of ["redacted", "full"] as const) {
+        const row = buildQueryEvent(
+          governed,
+          { statementCapture, maxStatementBytes: 65_536 },
+          { studioInstance: "studio" },
+        );
+        expect([statementCapture, row.statement, row.statement_fingerprint]).toEqual([statementCapture, null, null]);
+      }
+    } finally {
+      events.mockRestore();
+    }
+  });
+
+  test("an opaque cursor over the bound or outside the allowed characters is refused in both directions", async () => {
+    const connection = connectionOf(OPAQUE);
+    const prefix = `${randomUUID()}/`;
+    const seen = hooksFor(OPAQUE);
+    const inadmissible = ["a".repeat(KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH + 1), "k: :n", "k:\u202e:n"];
+
+    // A request's cursor is refused in the route's own words before the call: not a host defect.
+    for (const cursor of inadmissible) {
+      expect(await post({ connection, cursor, pattern: prefix })).toEqual({
+        status: 400,
+        body: { error: '"cursor" must be the cursor the previous page answered with' },
+      });
+    }
+    expect(names(seen)).toEqual(["open"]);
+
+    // A page's cursor is refused by the answer check, the package's defect, its page never reaching the client.
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const cursor of inadmissible) {
+        hooksFor(OPAQUE, { keyScan: async () => ({ ...pageOf(prefix), cursor }) });
+        const defect = await post({ connection: connectionOf(OPAQUE), pattern: prefix });
+        expect(defect).toEqual({
+          status: 500,
+          body: expect.objectContaining({
+            error: `${PACKAGE_DEFECT_PREFIX} it broke the rule key-scan-answer-unreadable; the server's log names where.`,
+          }),
+        });
+      }
+    } finally {
+      error.mockRestore();
+    }
   });
 
   test("a package's page is checked, and its sentences reach the client as its record grants them", async () => {

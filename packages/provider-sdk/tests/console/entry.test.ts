@@ -1,17 +1,18 @@
 /**
  * The console entry, `@libredb/provider-sdk/console`: the JSON values a console body is read into, each number kept
- * as the text it was typed as, and the console grammar, each also exported by the package root.
+ * as the text it was typed as, the console grammar and the shell word reader, each also exported by the package root.
  */
 import { describe, expect, test } from "bun:test";
 import * as packageRoot from "@libredb/provider-sdk";
 import * as consoleEntry from "@libredb/provider-sdk/console";
 
 describe("the console entry", () => {
-  test("the console entry exports exactly its tagged JSON values and its grammar, and the package root exports each by identity", () => {
+  test("the console entry exports exactly its tagged JSON values, its grammar and its shell word reader, and the package root exports each by identity", () => {
     const names = Object.keys(consoleEntry).sort();
     expect(names).toEqual([
       "ConsoleRefusal",
       "INITIAL_CONSOLE_STATE",
+      "INITIAL_SHELL_LINE_STATE",
       "RequestRefusal",
       "checkIntRange",
       "consoleLineStatesEqual",
@@ -23,14 +24,18 @@ describe("the console entry", () => {
       "isTaggedObject",
       "kindOf",
       "parseConsole",
+      "quoteShellWord",
       "readConsoleBody",
+      "readShellCommand",
       "refusedRouteSentenceFor",
       "routePatternMatches",
+      "shellLineStatesEqual",
       "shownText",
       "taggedNumber",
       "taggedReaders",
       "toJsonText",
       "tokenizeLine",
+      "tokenizeShellLine",
       "utf8ByteLength",
     ]);
     for (const name of names) {
