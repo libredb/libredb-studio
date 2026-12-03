@@ -35,7 +35,7 @@ button "Establish Connection"
 == build
 {"apiKeyId":"kid","apiKeySecret":"ksec","color":"#6b7280","environment":"other","host":"localhost","name":"elasticsearch-connection","password":"","port":9200,"type":"elasticsearch","user":""}
 == seed foreign fields
-[{"path":["securityMode"],"message":"securityMode is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove securityMode from this connection."},{"path":["serverCertificateThumbprint"],"message":"serverCertificateThumbprint is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove serverCertificateThumbprint from this connection."},{"path":["securityPolicyUri"],"message":"securityPolicyUri is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove securityPolicyUri from this connection."},{"path":["clientCertificatePath"],"message":"clientCertificatePath is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove clientCertificatePath from this connection."},{"path":["clientPrivateKeyPath"],"message":"clientPrivateKeyPath is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove clientPrivateKeyPath from this connection."}]
+[]
 []
 ok
 ok

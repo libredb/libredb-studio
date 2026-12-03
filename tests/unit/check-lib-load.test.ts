@@ -692,6 +692,41 @@ describe("the packed library's admission and opens", () => {
     ]);
   });
 
+  /**
+   * An engine that states a state directory writes beneath Studio's data directory on its first open, which is the
+   * directory of `STORAGE_SQLITE_PATH` or of `./data/libredb-storage.db` under the working directory (src/lib/data-dir.ts).
+   * The planted open writes there before it refuses its connect, so a child that kept the caller's variable, or the
+   * default under the bundled host's directory, would leave the file in one of them.
+   */
+  test("the admission child keeps Studio's data directory in a directory of its own, so an open that writes beneath it leaves nothing beside the host and nothing in the caller's data directory", () => {
+    const writesState = [
+      'const fs = process.getBuiltinModule("node:fs");',
+      'const path = process.getBuiltinModule("node:path");',
+      'const state = path.join(path.dirname(process.env.STORAGE_SQLITE_PATH || "./data/libredb-storage.db"), "acme-state");',
+      "fs.mkdirSync(state, { recursive: true });",
+      'fs.writeFileSync(path.join(state, "written"), "state");',
+      `throw ${REFUSED_CONNECT};`,
+    ].join("\n");
+    const planted = plantedLibrary([LISTED], {
+      esm: providersEntry("esm", MATCHING, writesState),
+      cjs: providersEntry("cjs", MATCHING, writesState),
+    });
+    const callerData = scratch("lib-load-caller-data-");
+    const env = { ...planted.env, STORAGE_SQLITE_PATH: path.join(callerData, "libredb-storage.db") };
+    expect(admissionFailures(planted.packageDir, { env, timeoutMs: 60_000 })).toEqual({ packages: 1, failures: [] });
+    expect(bundledHostFailures(planted.packageDir, planted.root, { env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+    expect(readdirSync(callerData)).toEqual([]);
+    // Without the caller's variable, the default under the bundled host's directory is not written either.
+    const { STORAGE_SQLITE_PATH: _unset, ...unsetEnv } = env;
+    expect(bundledHostFailures(planted.packageDir, planted.root, { env: unsetEnv, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+  });
+
   test("an engine whose packed manifest grants a local file is opened on a directory, so its connect reaches the package's own refusal", () => {
     // The planted open answers the open check's refusal unless its connection names an existing directory as its
     // database, which only a package's open can refuse: no database file opens on a directory.

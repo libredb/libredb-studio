@@ -57,7 +57,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     seedCheck: null,
   }),
   neo4j: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  opcua: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: "seedCheck" }),
   opensearch: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   oracle: Object.freeze({
     scheme: "oracle",

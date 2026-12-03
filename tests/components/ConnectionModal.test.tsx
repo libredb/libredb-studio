@@ -326,7 +326,6 @@ import { bundledClientCatalog } from "../helpers/engine-catalog";
 import { snowflakeHostHint } from "@/lib/db/providers/sql/snowflake/account-host";
 import { CONNECTION_FIELD_DESCRIPTORS, CONNECTION_FIELDS } from "@/lib/db/connection-fields";
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../helpers/legacy-register";
 
@@ -1948,45 +1947,45 @@ describe("ConnectionModal", () => {
      * rows, projected from each engine's declaration, are the authority, and the first case below
      * holds the derivation to a count and to the names it must contain.
      */
-    /** Every field of the real table, an engine's own declared fields among them, each a box a render may draw. */
-    const EVERY_ENGINE_FIELD: readonly string[] = [...new Set(Object.values(CONNECTION_FIELDS).flat())];
-    // Each engine's fields but the ones it declares for itself, which its declared descriptor draws (held by the
-    // golden forms and tests/components/ConnectionModal-declared-fields.test.tsx).
-    const EVERY_FIELD: readonly string[] = [
+    type FieldTable = Readonly<Record<string, readonly string[]>>;
+    type DeclaredTable = Readonly<Record<string, readonly { readonly name: string }[]>>;
+    /** Every field of a connection field table, an engine's own declared fields among them. */
+    const engineFieldsOf = (table: FieldTable): readonly string[] => [...new Set(Object.values(table).flat())];
+    /** Each engine's fields of a table but the ones it declares for itself, which its declared descriptor draws. */
+    const undeclaredFieldsOf = (table: FieldTable, declaredTable: DeclaredTable): readonly string[] => [
       ...new Set(
-        Object.entries(CONNECTION_FIELDS).flatMap(([id, fields]) => {
-          const declared = new Set(BUNDLED_DECLARED_FIELDS[id as BundledEngineId].map(({ name }) => name));
+        Object.entries(table).flatMap(([id, fields]) => {
+          const declared = new Set((declaredTable[id] ?? []).map(({ name }) => name));
           return fields.filter((field) => !declared.has(field));
         }),
       ),
     ];
+    /** Every field of the real table, an engine's own declared fields among them, each a box a render may draw. */
+    const EVERY_ENGINE_FIELD: readonly string[] = engineFieldsOf(CONNECTION_FIELDS);
+    // Each engine's fields but the ones it declares for itself, which its declared descriptor draws (held by the
+    // golden forms and tests/components/ConnectionModal-declared-fields.test.tsx).
+    const EVERY_FIELD: readonly string[] = undeclaredFieldsOf(CONNECTION_FIELDS, BUNDLED_DECLARED_FIELDS);
 
     test("the derivation found the real table, so every case below walks a full list", () => {
       // If the table the list is read from went short or empty, every case that walks it would
       // certify nothing. So the derivation is held to a count and to
-      // three names it must contain, and the whole table to the fields this derivation exists for, the ones a bundled
-      // engine declares for itself with a dialog, so its declared descriptor draws them; read from the declarations,
-      // and refused by name when none is left, since the loop below would then certify nothing.
+      // three names it must contain, and the derivation to the fields it exists for, the ones an engine declares for
+      // itself, so its declared descriptor draws them. No bundled engine declares one since NETCONF and OPC UA moved
+      // into their provider packages, so that rule is held on a planted one: Elasticsearch's row with a field declared
+      // for itself, as a declaration states one.
       expect(EVERY_FIELD.length).toBeGreaterThanOrEqual(24);
       expect(EVERY_FIELD).toContain("host");
       expect(EVERY_FIELD).toContain("connectionString");
       expect(EVERY_FIELD).toContain("tlsServerName");
-      const owned = [
-        ...new Set(
-          Object.values(BUNDLED_DECLARED_FIELDS).flatMap((fields) =>
-            fields.filter(({ dialog }) => dialog !== null).map(({ name }) => name),
-          ),
-        ),
-      ];
-      if (owned.length === 0) {
-        throw new Error(
-          "no bundled engine declares a field of its own with a dialog: BUNDLED_DECLARED_FIELDS is empty",
-        );
-      }
-      for (const own of owned) {
-        expect(EVERY_FIELD).not.toContain(own);
-        expect(EVERY_ENGINE_FIELD).toContain(own);
-      }
+      const planted = "plantedRegion";
+      const plantedTable: FieldTable = {
+        ...CONNECTION_FIELDS,
+        elasticsearch: [...CONNECTION_FIELDS.elasticsearch, planted],
+      };
+      const plantedDeclared: DeclaredTable = { ...BUNDLED_DECLARED_FIELDS, elasticsearch: [{ name: planted }] };
+      expect(undeclaredFieldsOf(plantedTable, plantedDeclared)).not.toContain(planted);
+      expect(engineFieldsOf(plantedTable)).toContain(planted);
+      expect(undeclaredFieldsOf(plantedTable, BUNDLED_DECLARED_FIELDS)).toContain(planted);
       expect(new Set(EVERY_FIELD).size).toBe(EVERY_FIELD.length);
     });
 

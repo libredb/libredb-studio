@@ -9,7 +9,6 @@ import { describe, expect, test } from "bun:test";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { CONNECTION_FIELDS, SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
-import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { assertTunnelRecordIsPlainData, providerConnection, providerFields } from "@/lib/db/provider-connection";
@@ -27,7 +26,7 @@ import {
   type WithTunnelFarEnd,
   type WithTunnelRoute,
 } from "@/lib/types";
-import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
+import { censusConnection } from "../../../helpers/census-connection";
 import { withEngineRecord } from "../../../helpers/package-catalog";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
@@ -333,37 +332,6 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
       expect(projected[TUNNEL_ROUTE]).toBe(route);
     },
   );
-  test("hands a provider only its engine's received fields and core's markers", () => {
-    // Beside PostgreSQL, which declares no field of its own, the first legacy engine whose connection fields hold one it
-    // declares for itself, read at run time by that property: the bundled tables `providerFields` reads.
-    const declaring = legacyEngineIds().find((id) =>
-      BUNDLED_DECLARED_FIELDS[id].some(({ name }) => (CONNECTION_FIELDS[id] as readonly string[]).includes(name)),
-    );
-    if (declaring === undefined) {
-      throw new Error("no legacy engine's connection fields hold a field it declares for itself");
-    }
-    for (const type of ["postgres", declaring] as const) {
-      const given: Record<string | symbol, unknown> = {
-        ...CENSUS_CONNECTION[type],
-        agentUser: "agent_ro",
-        agentPassword: crypto.randomUUID(),
-        color: "red",
-        environment: "production",
-        group: "team",
-        skipObjectScan: true,
-        schema: "other",
-        registerMap: "{}",
-      };
-      const projected = providerConnection(given as unknown as DatabaseConnection);
-      const received: readonly string[] = providerFields(type);
-      expect({ type, extra: Object.keys(projected).filter((key) => !received.includes(key)) }).toEqual({
-        type,
-        extra: [],
-      });
-      for (const key of Object.keys(projected)) expect(Reflect.get(projected, key)).toBe(given[key]);
-    }
-  });
-
   test("a provider is handed every field its engine's seed-only row names", () => {
     // A field only the operator's seed file sets, which the engine's dialog may draw or not: read for every legacy
     // engine from the bundled table `providerFields` reads.

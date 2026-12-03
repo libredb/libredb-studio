@@ -13,7 +13,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * one line telling a reader the list might be incomplete was invisible. A screenshot is not a gate,
  * and that is the point: this file takes the pictures, and a person looks at them.
  *
- * It needs the fixture of `tests/fixtures/opcua/README.md` on 127.0.0.1:54840. Without it the
+ * It needs the fixture of `packages/provider-opcua/tests/fixtures/docker/README.md` on 127.0.0.1:54840. Without it the
  * connection refuses and the test says so rather than passing quietly.
  *
  * The connection is made the way a reader makes it: open the dialog, pick OPC UA, type the endpoint,
@@ -49,8 +49,8 @@ test.describe("OPC UA, end to end, with pictures", () => {
   test("a reader connects, walks the address space, opens a node and reads a value", async ({ page }) => {
     /*
      * SKIPPED WITHOUT THE FIXTURE, and skipped rather than failed: this is the one OPC UA spec that
-     * needs a real server, and CI runs none. `tests/fixtures/opcua/README.md` gives the one command
-     * that starts it; with it up, this walks the whole product path and leaves the pictures a person
+     * needs a real server, and CI runs none. `packages/provider-opcua/tests/fixtures/docker/README.md`
+     * gives the one command that starts it; with it up, this walks the whole product path and leaves the pictures a person
      * then looks at - which is how three defects were found that no other suite could see.
      */
     test.skip(!(await fixtureIsUp()), "the OPC UA fixture is not listening on 127.0.0.1:54840");
@@ -151,18 +151,16 @@ test.describe("OPC UA, end to end, with pictures", () => {
 
     // ---- the Keys panel -----------------------------------------------------------------------
     /*
-     * THE TABS ARE `role="tab"`, NOT BUTTONS, and this step used to ask for a button named Keys:
-     * the locator matched nothing, the `if` above it swallowed that, and the one step the spec exists
-     * for - the sidebar's own default - never ran. Every step below is now REQUIRED for the same
-     * reason: a walkthrough whose steps are optional reports a pass for a product it never touched.
+     * THE KEYS PANEL IS THE SIDEBAR, with no tab strip: the provider package offers no object tree
+     * (`objects.tree`), so Studio draws the one surface that browses an address space, a level at a
+     * time, and no Objects tab beside it. Every step below is REQUIRED: a walkthrough whose steps are
+     * optional reports a pass for a product it never touched.
      */
-    const keysTab = page.getByRole("tab", { name: "Keys", exact: true });
-    await expect(keysTab).toBeVisible({ timeout: 20_000 });
-    // THE DEFAULT, not a press: this engine enumerates nothing, so the panel opens on Keys by itself.
-    expect(await keysTab.getAttribute("aria-selected")).toBe("true");
     await expect(page.getByTestId("key-browser-panel")).toBeVisible({
       timeout: 20_000,
     });
+    await expect(page.getByRole("tab", { name: "Keys", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Objects", exact: true })).toHaveCount(0);
     await page.waitForTimeout(4_000);
     await page.screenshot({
       path: `${SHOTS}/05-keys-root.png`,
@@ -173,27 +171,6 @@ test.describe("OPC UA, end to end, with pictures", () => {
     console.log(`[SHOT] root level mentions OpcPlc: ${rootText.includes("OpcPlc")}`);
     expect(rootText).toContain("OpcPlc");
     expect(rootText).toContain("Server");
-
-    /*
-     * AND WHAT THE OTHER TAB SAYS, which is this round's own change: pressing Objects on an engine
-     * with nothing to enumerate used to read "the engine answered, and reported nothing at this
-     * level" - a claim about a server holding 6,769 nodes.
-     */
-    await page.getByRole("tab", { name: "Objects", exact: true }).click();
-    await expect(page.getByTestId("tree-listed-elsewhere")).toBeVisible({
-      timeout: 20_000,
-    });
-    const objectsText = (await page.locator("body").innerText()).replaceAll(/\s+/g, " ");
-    console.log(`[SHOT] objects tab says nodes are listed in the Keys panel: ${objectsText.includes("Keys panel")}`);
-    expect(objectsText).not.toContain("reported nothing at this level");
-    await page.screenshot({
-      path: `${SHOTS}/05b-objects-tab.png`,
-      fullPage: false,
-    });
-    await keysTab.click();
-    await expect(page.getByTestId("key-browser-panel")).toBeVisible({
-      timeout: 20_000,
-    });
 
     // Open the Server folder, which holds the dual row this round added.
     const twisty = page.getByRole("button", { name: /Server/ }).first();
@@ -217,7 +194,7 @@ test.describe("OPC UA, end to end, with pictures", () => {
      * THE DOCUMENT'S OWN KEYS ARE NOT ASKED ABOUT HERE, and that is not an omission: the editor
      * mounts a window of its lines, so a key further down reads as absent whatever the document
      * holds - measured, `keepsHistory` came back false from a document that carries it. They are
-     * covered where the document can be read whole, in `tests/unit/db/opcua/objects.test.ts`.
+     * covered where the document can be read whole, in `packages/provider-opcua/tests/unit/objects.test.ts`.
      *
      * AN OBJECT NODE, WHICH HAS NO VALUE ATTRIBUTE AT ALL (Part 3 5.5.1): its document must SAY so
      * rather than show a bare `BadAttributeIdInvalid`, which is this round's own change and had
@@ -268,10 +245,11 @@ test.describe("OPC UA, end to end, with pictures", () => {
         fullPage: false,
       });
       const result = (await page.locator("body").innerText()).replaceAll(/\s+/g, " ");
-      console.log(`[SHOT] result mentions statusCode: ${result.includes("statusCode")}`);
+      console.log(`[SHOT] result mentions statusCode: ${result.includes("STATUSCODE")}`);
       console.log(`[SHOT] result mentions Good: ${result.includes("Good")}`);
-      // A read that answered: the row's own status, from the server, in the grid.
-      expect(result).toContain("statusCode");
+      // A read that answered: the row's own status, from the server, in the grid. The grid draws its
+      // column headers in capitals, and the page's text is what is drawn, so the header reads STATUSCODE.
+      expect(result).toContain("STATUSCODE");
       expect(result).toContain("Good");
     }
 
@@ -301,7 +279,6 @@ test.describe("OPC UA, end to end, with pictures", () => {
      * is where the first attempt still failed - two rows drew `Exceptio...` because the type badge
      * kept its width ahead of the name.
      */
-    await keysTab.click();
     const prefixBox = page.getByLabel("Key prefix");
     await prefixBox.fill("OpcPlc/Telemetry/Historian/HistorianInt32/HA Configuration/");
     await prefixBox.press("Enter");
@@ -340,9 +317,6 @@ test.describe("OPC UA, end to end, with pictures", () => {
     await prefixBox.press("Enter");
     await page.waitForTimeout(4_000);
     await page.screenshot({ path: `${SHOTS}/14-light-keys.png`, fullPage: false });
-    await page.getByRole("tab", { name: "Objects", exact: true }).click();
-    await page.waitForTimeout(2_000);
-    await page.screenshot({ path: `${SHOTS}/15-light-objects.png`, fullPage: false });
 
     /*
      * ---- THE MONITORING TABS, which 15 pictures never opened -------------------------------

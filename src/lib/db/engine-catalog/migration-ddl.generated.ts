@@ -246,15 +246,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "A node label groups nodes whose properties are not declared columns, so there is no column definition to change.",
     ] as const),
   }),
-  opcua: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- OPC UA: Cannot generate table DDL. An OPC UA node has attributes defined by its type in the server's own model, not columns, and this provider has no code that can write to a server, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "An OPC UA node has attributes defined by its type in the server's own model, not columns, and this provider has no code that can write to a server, so there is no column definition to change.",
-    ] as const),
-  }),
   opensearch: Object.freeze({
     tableDdl: "refused",
     refusal:

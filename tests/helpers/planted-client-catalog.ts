@@ -205,6 +205,15 @@ export function publishedServerCatalog(): ServerCatalog {
  * @throws {Error} Naming the package, for a listed package whose manifest the validator refuses or that has no row.
  */
 export async function publishedServerCatalogWithFunctions(): Promise<ServerCatalog> {
+  const { admitted, rows } = publishedPackagesAdmitted({ functions: await publishedFunctionTables() });
+  return composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER.withPackageRows(rows));
+}
+
+/**
+ * Each listed package's function table, keyed by the package's directory (`packages/provider-<id>`), read from the
+ * record its entry (`src/index.ts`) exports. It imports the code of every listed package.
+ */
+export async function publishedFunctionTables(): Promise<Record<string, ProviderFunctions>> {
   const root = path.resolve(import.meta.dir, "..", "..");
   const listed = bundledProviderPackages(root);
   if (!listed.ok) throw new Error(listed.refusal);
@@ -214,8 +223,7 @@ export async function publishedServerCatalogWithFunctions(): Promise<ServerCatal
     const record = ((await import(entry)) as { default: { readonly functions?: ProviderFunctions } }).default;
     functions[directory] = record.functions ?? {};
   }
-  const { admitted, rows } = publishedPackagesAdmitted({ functions });
-  return composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER.withPackageRows(rows));
+  return functions;
 }
 
 /**

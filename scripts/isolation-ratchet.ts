@@ -700,6 +700,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/db/types.ts", ids: ["snmp"], line: '| "snmp"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["netconf"], line: '| "netconf"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["netconf"], line: '| "netconf"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["opcua"], line: '| "opcua"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["opcua"], line: '| "opcua"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -769,12 +771,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["libredb"],
     reason:
       "the built-in sample of an engine that has not moved into its provider package is a row of SAMPLES in src/lib/seed/samples.ts, which states the same label, file name, asset, digest and size this member carries: LibreDB's sample.libredb",
-  },
-  {
-    member: "runtime.env",
-    engines: ["bigquery", "firestore", "kubernetes", "oracle"],
-    reason:
-      "each legacy provider reads environment variables of its own from process.env, which this member declares when it moves: BigQuery's BIGQUERY_EMULATOR_HOST and credential policy (credential-policy.ts, transport.ts), Firestore's FIRESTORE_ENV_NAMES (readFirestoreEnv in seams.ts), Kubernetes's connection option flags (flag in connection-options.ts) and Oracle's ORACLE_CLIENT_LIB_DIR",
   },
   {
     member: "engines[].presentation.labels.vacuumActionOperation",
@@ -858,12 +854,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["mongodb"],
     reason:
       "MongoDB's legacy command envelope takes on every read a name key of at least one character: readMongoCommand in src/lib/db/providers/document/mongodb/envelope.ts refuses a collection that is no string or empty by missing-collection",
-  },
-  {
-    member: "engines[].objects.keyScan.levels",
-    engines: ["firestore", "opcua", "s3"],
-    reason:
-      "Three legacy key scans walk one level at a time: FIRESTORE_KEY_SCAN in src/lib/db/providers/document/firestore/key-scan.ts and S3_KEY_SCAN in src/lib/db/providers/objectstore/s3/key-scan.ts state levels with a root kind, and OPCUA_KEY_SCAN in src/lib/db/providers/industrial/opcua/key-scan.ts states levels with none",
   },
 ];
 

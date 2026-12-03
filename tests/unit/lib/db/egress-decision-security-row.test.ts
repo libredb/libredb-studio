@@ -27,6 +27,8 @@ describe("control 0.6 names the egress decision", () => {
     "src/lib/provider-host/legacy-adapter/open.ts",
     "packages/provider-snmp/src/egress.ts",
     "packages/provider-modbus/src/client.ts",
+    "packages/provider-opcua/src/egress.ts",
+    "packages/provider-opcua/src/transport.ts",
     "packages/provider-netconf/src/egress.ts",
     "packages/provider-sparkplug/src/session.ts",
     "packages/provider-mtconnect/src/egress.ts",
@@ -45,6 +47,8 @@ describe("control 0.6 names the egress decision", () => {
 
   test.each([
     "tests/unit/lib/db/egress-decision.test.ts",
+    "packages/provider-opcua/tests/unit/transport.test.ts",
+    "packages/provider-opcua/tests/integration/opcua-server.test.ts",
     "packages/provider-snmp/tests/unit/egress.test.ts",
     "tests/unit/lib/config/egress-preflight.test.ts",
     "tests/unit/instrumentation.test.ts",
@@ -71,7 +75,7 @@ describe("control 0.6 names the egress decision", () => {
 
   test("the control says the factory hands the decision to every provider but Spark, core's gRPC binding reads it for the gRPC dials, and which origins and requests are checked against it", () => {
     expect(control).toContain(
-      "refuses such a value by name, and the factory hands the decision to every provider but Spark, and core's gRPC binding reads it at each channel open for the gRPC dials of etcd and Apache Spark, so every guarded connection is checked against the process's decision: the address literal of each origin it builds, its HTTP requests and node transports, the AMQP, MQTT, Modbus, NETCONF and Sparkplug B dials, the gRPC dials and SNMP's name lookup",
+      "refuses such a value by name, and the factory hands the decision to every provider but Spark, and core's gRPC binding reads it at each channel open for the gRPC dials of etcd and Apache Spark, so every guarded connection is checked against the process's decision: the address literal of each origin it builds, its HTTP requests and node transports, the AMQP, MQTT, Modbus, NETCONF, OPC UA and Sparkplug B dials, the gRPC dials and SNMP's name lookup",
     );
     expect(control).not.toContain("on the provider's behalf");
   });
@@ -87,9 +91,15 @@ describe("control 0.6 names the egress decision", () => {
     expect(GUARD_BULLET).toContain("SNMP's agent lookup is covered too");
   });
 
+  test("Known limits names OPC UA's dial as covered, as row 0.6 does", () => {
+    expect(GUARD_BULLET).toContain(
+      "OPC UA's dial is covered too: every socket its library opens goes through the open's egress service, a link-local address or AWS's IPv6 instance metadata address is refused whether or not the flag is on, and through an SSH tunnel it checks the local forward it dials.",
+    );
+  });
+
   test("Known limits lists every engine whose connections pass the guard, and row 0.6 points to it", () => {
     expect(GUARD_BULLET).toContain(
-      "When enabled, it covers ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, libSQL, Databend, BigQuery, Snowflake, Couchbase, Firestore, Prometheus, MTConnect, RabbitMQ's management API, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), S3-compatible object storage and Kubernetes HTTP requests, the dials of RabbitMQ's AMQP, MQTT, Modbus, NETCONF and Sparkplug B, the gRPC dials of etcd, Milvus, Oxia and Apache Spark, and SNMP's agent lookup,",
+      "When enabled, it covers ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, libSQL, Databend, BigQuery, Snowflake, Couchbase, Firestore, Prometheus, MTConnect, RabbitMQ's management API, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), S3-compatible object storage and Kubernetes HTTP requests, the dials of RabbitMQ's AMQP, MQTT, Modbus, NETCONF, OPC UA and Sparkplug B, the gRPC dials of etcd, Milvus, Oxia and Apache Spark, and SNMP's agent lookup,",
     );
     expect(GUARD_BULLET).toContain("That list is complete: an engine it does not name, Kafka included,");
     expect(control).toContain("the engines that Known limits lists under the HTTP destination guard");

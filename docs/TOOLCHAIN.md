@@ -241,6 +241,7 @@ attw resolves the declared types and `lib:closure` reads the built text, and bot
 5. Over the dist files outside `dist/providers/`, the literal `./providers/` specifiers of the `.mjs` files, and of the `.js` files, must be exactly `./providers/<name>/<version>/<entry>` of each entry of the packed lock `dist/providers/providers.lock.json`, `<entry>` its packed manifest's `runtime.entry`; a missing, extra or misnamed one fails by name.
 6. For each format, a child `node` (`scripts/load-lib-admission.mjs`) loads the providers entry, awaits its `admitBundledProviders()`, then opens each admitted engine on a port of 127.0.0.1 it bound and closed, and the check fails by name unless the packages admitted are exactly the lock's entries, by name, version, digest and engines, none is refused, and each `connect()` rejects not-sent with the package's own error, not one that answers an unserved engine or the open check's refusal.
    The child runs without `DB_HTTP_BLOCK_PRIVATE_HOSTS` and `LIBREDB_ENABLED_PROVIDERS`, since either changes what an open answers.
+   Its `STORAGE_SQLITE_PATH` names a storage file in a temporary directory of the run's own, removed after it, so an open that writes beneath Studio's data directory, as an engine that states a state directory does, writes neither beside the file the child loads nor into the caller's data directory.
 7. A bundling host: esbuild bundles the packed `dist/providers.mjs` and `dist/providers.js` the way a host's bundler does (`bundle`, `platform: "node"`, `target: "node24"`, `packages: "external"`) into one file each, alone in its own directory, and the child of step 6 runs over that file.
    The step fails by name on an esbuild error or warning, when a lock entry's entry file is not among the bundle's inputs, and when the directory holds anything but the one file after the run.
 
@@ -1009,7 +1010,7 @@ docker run --rm --network host -v /var/run/docker.sock:/var/run/docker.sock -v "
 ### Bundles and notices
 
 `vscode-jsonrpc` 10.0.0 is the bundles' one runtime package: the host bundle's metafile check refuses any other `node_modules` input, and `test/unit/manifest.test.ts` holds it as the package's only dependency.
-`CHILD_EXTERNALS` in `scripts/bundle-checks.mjs` names what the child bundle leaves to a runtime `require`: the drivers of the engines outside v0 (`@duckdb/*`, `db2-node`, `oracledb`), `cpu-features`, `proper-lockfile` and any `*.node` path.
+`CHILD_EXTERNALS` in `scripts/bundle-checks.mjs` names what the child bundle leaves to a runtime `require`: the drivers of the engines outside v0 (`@duckdb/*`, `db2-node`, `oracledb`), `cpu-features` and any `*.node` path.
 `OPTIONAL_REQUIRES` names the nine packages the bundled drivers require inside their own `try` and do not install (`pg-native` from `pg`, `cardinal` from `mysql2`, `kerberos` from `mongodb` and `cassandra-driver`, and six more from `mongodb`), each with the packages allowed to require it.
 The child's metafile check accepts such an import only as a `require()` from inside a package its entry names, so the same name required from anywhere else fails the build.
 `renderNotices` in `scripts/notices.mjs` writes `THIRD_PARTY_NOTICES.txt` from every package that contributed an input to a bundle, and refuses a package whose licence it cannot place.

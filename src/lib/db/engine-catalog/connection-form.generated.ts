@@ -612,65 +612,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  opcua: Object.freeze({
-    displayName: "OPC UA",
-    defaults: Object.freeze({ port: 4840 }),
-    tls: Object.freeze({ modes: Object.freeze([] as const) }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([
-        Object.freeze({ field: "host", text: "Endpoint URL" }),
-        Object.freeze({ field: "user", text: "Username" }),
-        Object.freeze({ field: "password", text: "Password" }),
-        Object.freeze({ field: "securityMode", text: "Security mode" }),
-        Object.freeze({ field: "serverCertificateThumbprint", text: "Server certificate" }),
-      ] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "host",
-          text: "The endpoint exactly as you type it. This is the only address dialled: a server may advertise another, and OPC PLC advertises its own container name, which resolves nowhere.",
-        }),
-        Object.freeze({
-          field: "user",
-          text: "A server username, if the server checks one; empty for an anonymous session.",
-        }),
-        Object.freeze({
-          field: "password",
-          text: "The password for that username. On a server whose UserName token declares its own policy the password is encrypted even in None mode; where it declares none, a password to a host that is not this machine is refused unless an SSH tunnel carries it.",
-        }),
-        Object.freeze({
-          field: "securityMode",
-          text: "None, Sign or SignAndEncrypt. None encrypts nothing and authenticates nobody, so a certificate cannot be pinned there and this connection refuses the pair rather than checking a thumbprint it read over a channel nobody authenticated. There is no fallback: a mode the server does not offer is refused rather than quietly weakened. A secured mode also needs TRUST both ways on the first connect: the server's certificate has to be moved into trusted/certs under the PKI directory, and the server has to accept this client's - until then a secured connect is refused, and the refusal names the directory.",
-        }),
-        Object.freeze({
-          field: "serverCertificateThumbprint",
-          text: "The SHA-256 thumbprint this server's certificate must present, as 64 hexadecimal characters; colons and spaces are ignored. Without it any certificate the trust list accepts is accepted.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([
-        Object.freeze({ field: "host", text: "opc.tcp://plc.example.net:4840/" }),
-        Object.freeze({ field: "securityMode", text: "SignAndEncrypt" }),
-      ] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([
-        Object.freeze({
-          field: "securityMode",
-          choices: Object.freeze([
-            Object.freeze({ value: "SignAndEncrypt", label: "SignAndEncrypt" }),
-            Object.freeze({ value: "Sign", label: "Sign" }),
-            Object.freeze({ value: "None", label: "None" }),
-          ] as const),
-        }),
-      ] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   opensearch: Object.freeze({
     displayName: "OpenSearch",
     defaults: Object.freeze({ port: 9200 }),

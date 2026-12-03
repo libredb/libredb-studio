@@ -162,7 +162,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
   s3: null,
   kubernetes: null,
   firestore: null,
-  opcua: null,
   libredb: null,
 } satisfies Record<BundledEngineId, ReadQueryForms | null>);
 

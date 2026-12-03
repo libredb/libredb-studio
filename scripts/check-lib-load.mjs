@@ -47,14 +47,16 @@
  *    answers as Studio's fails the step whatever its class: the open check's refusal, an engine the library does not
  *    serve from its package, the connect budget's end, and every other refusal of core's. The child runs without
  *    `DB_HTTP_BLOCK_PRIVATE_HOSTS` (src/lib/db/egress-decision.ts) and `LIBREDB_ENABLED_PROVIDERS`
- *    (src/lib/db/enabled-providers.ts), since either changes what an open answers.
+ *    (src/lib/db/enabled-providers.ts), since either changes what an open answers, and with `STORAGE_SQLITE_PATH`
+ *    naming a storage file in a temporary directory of the run's own, removed after it, so an open that writes beneath
+ *    Studio's data directory (a state directory an engine states) writes there and never into the caller's.
  * 7. A bundling host: for each format, esbuild bundles the packed `dist/providers.mjs` or `dist/providers.js` the way
  *    a host's bundler does (`bundle`, `platform: "node"`, `target: "node24"`, `packages: "external"`) into
  *    `<temp>/bundled-host/<esm|cjs>/host.mjs` or `host.cjs`, a directory holding nothing else, whose bare specifiers
  *    resolve through the declared names linked in step 4. The step fails on any esbuild error or warning, when a lock
  *    entry's entry file is not among the bundle's inputs, when the child of step 6 fails over the one file, and when
  *    the directory holds anything but that file after the run: the library needs no providers directory, lock or
- *    file beside it at run time.
+ *    file beside it at run time, and the child's data directory is the run's own, as in step 6.
  *
  * The load is isolated so that only what the package declares can resolve:
  *
@@ -511,16 +513,27 @@ function openFailure(open) {
 /**
  * Runs the admission child (scripts/load-lib-admission.mjs) over `file` with a 1 GB heap, naming the engines of
  * `packages` granted a local file and the fields their field rules require, and answers its failures against the packages, each sentence starting with `label`.
+ *
+ * The child keeps Studio's data directory in a temporary directory of this run's own, made before the child and removed
+ * after it: its `STORAGE_SQLITE_PATH` names a storage file there, whatever the caller's environment names. An engine
+ * that states a state directory writes beneath Studio's data directory on its first open (src/lib/data-dir.ts), so
+ * the check writes neither beside the file it loads nor into the data directory of the environment it was run in.
  */
 function admissionRun(label, file, cwd, packages, { env, timeoutMs }) {
   const expected = comparablePackages(packages);
   const args = ["--max-old-space-size=1024", LOAD_LIB_ADMISSION, file, ...openArguments(packages)];
-  const result = spawnSync("node", args, {
-    cwd,
-    env: admissionEnvironment(env),
-    encoding: "utf8",
-    timeout: timeoutMs,
-  });
+  const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "lib-load-data-"));
+  let result;
+  try {
+    result = spawnSync("node", args, {
+      cwd,
+      env: { ...admissionEnvironment(env), STORAGE_SQLITE_PATH: path.join(dataDirectory, "libredb-storage.db") },
+      encoding: "utf8",
+      timeout: timeoutMs,
+    });
+  } finally {
+    fs.rmSync(dataDirectory, { recursive: true, force: true });
+  }
   if (result.error?.code === "ETIMEDOUT") return [`${label} did not finish within ${timeoutMs / 1000} s.`];
   if (result.error) throw result.error;
   const summaryLine = result.stdout

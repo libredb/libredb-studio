@@ -33,18 +33,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["embedded/libredb-command.ts"],
   },
   {
-    file: "src/lib/agent/languages/opcuaread/adapter.ts",
-    modules: ["industrial/opcua/agent-statement.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/opcuaread/definitions.ts",
-    modules: ["industrial/opcua/agent-read.ts", "industrial/opcua/agent-roots.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/opcuaread/server.ts",
-    modules: ["industrial/opcua/agent-roots.ts"],
-  },
-  {
     file: "src/lib/agent/languages/promql/adapter.ts",
     modules: ["timeseries/prometheus/agent-statement.ts"],
   },
@@ -73,7 +61,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: [
       "document/couchbase/connection-string.ts",
       "document/mongodb/connection-string.ts",
-      "industrial/opcua/connection-string.ts",
       "keyvalue/etcd/connection-string.ts",
       "keyvalue/redis-connection-string.ts",
       "sql/databend/connection-string.ts",
@@ -124,7 +111,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/engine-facets.ts",
       "embedded/libredb-engine-facets.ts",
       "graph/neo4j/engine-facets.ts",
-      "industrial/opcua/engine-facets.ts",
       "keyvalue/etcd/engine-facets.ts",
       "keyvalue/redis-engine-facets.ts",
       "objectstore/s3/engine-facets.ts",
@@ -173,7 +159,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/index.ts",
       "embedded/libredb.ts",
       "graph/neo4j/index.ts",
-      "industrial/opcua/index.ts",
       "keyvalue/etcd/index.ts",
       "keyvalue/redis.ts",
       "objectstore/s3/index.ts",
@@ -225,10 +210,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["document/mongodb/envelope.ts"],
   },
   {
-    file: "src/lib/db/operations/opcuaread-admission.ts",
-    modules: ["industrial/opcua/agent-statement.ts"],
-  },
-  {
     file: "src/lib/db/operations/promql-admission.ts",
     modules: ["timeseries/prometheus/agent-statement.ts"],
   },
@@ -247,7 +228,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/firestore/console/generators.ts",
       "document/mongodb/generators.ts",
       "embedded/libredb-generators.ts",
-      "industrial/opcua/generators.ts",
       "keyvalue/etcd/generators.ts",
       "keyvalue/redis-generators.ts",
       "objectstore/s3/console/generators.ts",

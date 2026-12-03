@@ -256,6 +256,27 @@ test("netconf lives in the package layout with its language as data", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "netconfrpc"))).toBe(false);
 });
 
+test("opcua lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-opcua", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["opcua", "opcuaread"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("opcua");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["opcua"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "opcua")).toMatchObject({
+    type: "opcua",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "opcuaread"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "opcuaread"))).toBe(false);
+});
+
 test("milvus lives in the package layout with its language as data", () => {
   const manifest = JSON.parse(
     readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-milvus", "libredb-provider.json"), "utf8"),

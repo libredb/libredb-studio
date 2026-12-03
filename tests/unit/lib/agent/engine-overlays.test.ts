@@ -279,7 +279,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("s3")).toBe(agentLanguagePack("s3api"));
     expect(agentEnginePack("firestore")).toBe(agentLanguagePack("fsquery"));
     expect(agentEnginePack("prometheus")).toBe(agentLanguagePack("promql"));
-    expect(agentEnginePack("opcua")).toBe(agentLanguagePack("opcuaread"));
   });
 
   test.each(SQL_ENGINES)("%s is the SQL pack member for member, with its own dialect on the server facet", (type) => {
@@ -396,7 +395,6 @@ describe("engineServerDialect", () => {
       "s3",
       "firestore",
       "prometheus",
-      "opcua",
     ] as DatabaseType[]) {
       expect(Object.keys(engineServerOverlay(type))).toEqual([]);
     }
@@ -617,7 +615,6 @@ describe("the client dialect", () => {
       "s3",
       "firestore",
       "prometheus",
-      "opcua",
     ] as const) {
       expect(engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS).dialect).toBeUndefined();
     }

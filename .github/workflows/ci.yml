@@ -812,20 +812,37 @@ jobs:
       - name: OPC UA read-only check
         run: |
           set -euo pipefail
+          # OPC UA is served from its provider package, so its live check drives a Studio server over HTTP against
+          # the pinned OPC PLC fixture, importing nothing of Studio (packages/provider-opcua/tests/live/opcua-live.ts).
+          # The server starts from the build the "Run functional smoke" step left in .next, through the launcher
+          # `bun start` runs, which packs the bundled providers; it runs on Node, the runtime the server ships on, and
+          # the package's built driver chunk is read under Node and under Bun in the unit job, so no second runtime leg
+          # is needed here.
+          if [ ! -f .next/BUILD_ID ]; then
+            echo "NOT MEASURED: .next/BUILD_ID is missing, so the functional smoke step left no Studio build to serve the package."
+            exit 1
+          fi
+          fixture="packages/provider-opcua/tests/fixtures/docker"
           image="mcr.microsoft.com/iotedge/opc-plc:2.15.10@sha256:28bbdaa2e8781fe3b8bda1bbd2d4ebe0ad5bcb1fbb83f69c74b8a92efa7fe75c"
-          # The digest reaches the suite, so the image this step runs and the image the fixture documents
-          # cannot drift apart: `tests/unit/db/opcua/live-environment.test.ts` compares them.
-          export OPCUA_LIVE_DIGEST="${image#*@}"
-          trap 'docker rm -f libredb-ci-opcua > /dev/null' EXIT
+          # The image this step runs is the one the fixture's compose file pins: this grep holds the two equal, and the
+          # package's docker-kit test holds the compose file, the README and the manifest's compatibility note to one.
+          if ! grep -q "$image" "$fixture/compose-service.yml"; then
+            echo "NOT MEASURED: $fixture/compose-service.yml does not carry $image, so this run would measure another server."
+            exit 1
+          fi
+          # The trap, not a last line: a `docker rm` written at the end does not run when a check above it fails,
+          # which is exactly the run that leaves a container behind.
+          server=""
+          trap '[ -z "$server" ] || kill "$server" 2> /dev/null; docker rm -f libredb-ci-opcua > /dev/null 2>&1' EXIT
           # Loopback only. Without the host address Docker publishes on 0.0.0.0, and this server is
           # started --autoaccept --unsecuretransport: it would accept any client on every interface of
           # the runner. The host port is Docker's pick: a fixed one inside the ephemeral range
           # (32768-60999) can be held by a client socket, open or in TIME_WAIT, and
           # Docker then refuses the bind with "address already in use".
-          docker run -d --name libredb-ci-opcua -p 127.0.0.1::50000 "$image" \
+          docker run -d --name libredb-ci-opcua --memory 512m -p 127.0.0.1::50000 "$image" \
             --pn=50000 --autoaccept --unsecuretransport --ut --sph --hn --slownodes=3 --fastnodes=3
           port="$(docker port libredb-ci-opcua 50000/tcp | head -n 1)"
-          export LIBREDB_OPCUA_LIVE_URL="opc.tcp://127.0.0.1:${port##*:}/"
+          endpoint="opc.tcp://127.0.0.1:${port##*:}/"
 
           # 1. The server's own statement. opc-plc prints this once the simulation is up.
           logged=""
@@ -843,12 +860,12 @@ jobs:
             exit 1
           fi
 
-          # 2. The protocol. GetEndpoints on an unsecured channel, before any session exists: it proves a
-          # reader can reach the server, which the log line alone does not.
+          # 2. The protocol. GetEndpoints on an unsecured channel, before any session exists, through the package's
+          # own library bridge: it proves a reader can reach the server, which the log line alone does not.
           answered=""
           end=$((SECONDS + 60))
           while [ "$SECONDS" -lt "$end" ]; do
-            if bun tests/live/opcua-endpoints-probe.ts "$LIBREDB_OPCUA_LIVE_URL" | grep -q "GETENDPOINTS_OK"; then
+            if bun packages/provider-opcua/tests/live/opcua-endpoints-probe.ts "$endpoint" | grep -q "GETENDPOINTS_OK"; then
               answered=yes
               break
             fi
@@ -860,44 +877,35 @@ jobs:
             exit 1
           fi
 
-          # Two runners. The provider reaches the network through `node-opcua-client`, and Bun and Node
-          # do not resolve or socket alike; a check that ran on one of them would be a claim about one.
-          bun tests/live/opcua-live-check.ts
-          # THE EXTERNALS ARE NOT A PRECAUTION, they are what the first CI run measured. Without
-          # them this line exits 1 with `Could not resolve` for `proper-lockfile`, for seven
-          # `@duckdb/node-bindings-*/duckdb.node` paths and for `../build/Release/cpufeatures.node`
-          # (run 39294474038, reproduced locally on bun 1.4.2). The reason is the one the Sparkplug
-          # step's file already names: this check reaches `createDatabaseProvider`, the factory
-          # imports every provider, and DuckDB's bindings for the other six platforms cannot be
-          # resolved on this one. Node loads what it needs at run time from node_modules for the
-          # platform it is on, and `cpu-features` is loaded by ssh2 inside a try/catch.
-          # MEASURED: the five other provider bundles in this job build with no external at all,
-          # so the flags are on the one line that needs them rather than on all six.
-          # `--outdir` AND NOT `--outfile`, and that is the second thing CI measured rather than a
-          # preference. With `--outfile` this line failed on the runner with
-          # `error: cannot write multiple output files without an output directory` (run
-          # 39297290735), while the same command succeeded locally on darwin-arm64 - so the
-          # number of outputs bun decides to emit for these externals is not the same on both
-          # platforms, and `--outdir` is the form that holds whatever it emits. The glob is
-          # needed too: `--external @duckdb/node-bindings-linux-x64` does NOT cover the import,
-          # which is the subpath `@duckdb/node-bindings-linux-x64/duckdb.node`. MEASURED: with the
-          # eight package names spelled out and no glob, the build still exits 1 on all eight.
-          out="$(mktemp -d)"
-          bun build --target=node --outdir "$out" tests/live/opcua-live-check.ts \
-            --external proper-lockfile --external "@duckdb/*" --external cpu-features
-          # `--require reflect-metadata` IS MEASURED, not defensive. node-opcua reaches the
-          # network through tsyringe, which refuses to load without the polyfill: the bundle
-          # threw `tsyringe requires a reflect polyfill` on Node and exited 1 (run 39299407452).
-          # Bun needs nothing, which is why the Bun run above has always passed and this line is
-          # the one that fell over. Reproduced and fixed under the runner's own Node v24.21.0:
-          # plain `node` throws, `node --require reflect-metadata` gets past module load and
-          # fails only on ECONNREFUSED where no fixture is listening, which is the right failure
-          # for a machine with no server. MEASURED the same way: the other five provider bundles
-          # in this job load under Node with no polyfill, because only this check reaches
-          # `createDatabaseProvider`. `reflect-metadata` is a transitive dependency here
-          # (tsyringe <- node-opcua); if a lockfile update ever drops it, this line is where
-          # that shows up.
-          node --require reflect-metadata "$out/opcua-live-check.js"
+          # The server's credentials are made for this run and never leave it. Its data directory is the run's own,
+          # so the OPC UA trust list under its state directory starts empty, which the SignAndEncrypt item reads.
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          export ADMIN_EMAIL=admin@libredb.org
+          admin_secret="$(openssl rand -hex 16)"
+          export ADMIN_PASSWORD="$admin_secret"
+          export USER_EMAIL=user@libredb.org
+          export USER_PASSWORD="$(openssl rand -hex 16)"
+          PORT=3034 node scripts/next-with-seed-assets.mjs start > "$RUNNER_TEMP/opcua-studio.log" 2>&1 &
+          server=$!
+          up=""
+          end=$((SECONDS + 120))
+          while [ "$SECONDS" -lt "$end" ]; do
+            if curl -fsS -o /dev/null http://127.0.0.1:3034/api/health; then
+              up=yes
+              break
+            fi
+            sleep 1
+          done
+          if [ -z "$up" ]; then
+            echo "NOT MEASURED: Studio did not answer /api/health on 127.0.0.1:3034 within 120 s, so the live check never ran."
+            tail -n 50 "$RUNNER_TEMP/opcua-studio.log"
+            exit 1
+          fi
+          LIBREDB_LIVE_BASE_URL=http://127.0.0.1:3034 \
+          LIBREDB_LIVE_ADMIN_EMAIL="$ADMIN_EMAIL" \
+          LIBREDB_LIVE_ADMIN_PASSWORD="$admin_secret" \
+          LIBREDB_LIVE_OPCUA_URL="$endpoint" \
+            bun packages/provider-opcua/tests/live/opcua-live.ts
 
       - name: MTConnect provider check
         run: |

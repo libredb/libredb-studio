@@ -48,15 +48,6 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     historyMask: null,
     generators: null,
   }),
-  opcua: Object.freeze({
-    tabType: "opcua",
-    offersColumnProfiling: false,
-    offersCodeGeneration: false,
-    offersCountQuery: false,
-    offersSqlExport: true,
-    historyMask: null,
-    generators: null,
-  }),
   redis: Object.freeze({
     tabType: "redis",
     offersColumnProfiling: false,
@@ -86,7 +77,6 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
   kubectl: Object.freeze({ monacoId: "kubectl" }),
   libredb: Object.freeze({ monacoId: "libredb" }),
   mongodb: Object.freeze({ monacoId: "json" }),
-  opcua: Object.freeze({ monacoId: "json" }),
   promql: Object.freeze({ monacoId: "promql" }),
   redis: Object.freeze({ monacoId: "redis" }),
   s3: Object.freeze({ monacoId: "s3" }),

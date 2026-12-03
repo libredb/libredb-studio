@@ -197,10 +197,9 @@ export type DatabaseType =
   // the AMQP port of stream reads a field its package declares for itself (empty means browse only), and `apiPath` the
   // management API's path prefix.
   | "rabbitmq"
-  // OPC UA (#1677). A plant's address space, read only, over `opc.tcp` by `node-opcua-client`
-  // (`src/lib/db/providers/industrial/opcua/`), the first member of the `industrial/` family. One connection is
-  // one endpoint URL, which carries its own host and port. Read-only is structural rather than a mode: the client seam
-  // names eight read services and none of them writes, so there is no Write, Call or HistoryUpdate to send.
+  // OPC UA (#1677), a plant's address space read only over `opc.tcp`, served from its provider package. One connection
+  // is one endpoint URL, which carries its own host and port. Read-only is structural rather than a mode: the client
+  // seam names eight read services and none of them writes, so there is no Write, Call or HistoryUpdate to send.
   | "opcua"
   // Apache Spark (#1736): Spark SQL over Spark Connect (gRPC with Arrow results) for self-hosted Spark 4.1 and later
   // (`src/lib/db/providers/sql/spark/`). One Spark session per request, released at its end, plus a provider-owned
@@ -456,8 +455,8 @@ export interface WithAdmittedFile {
  * A field the connection leaves absent, `null` or empty has no entry.
  *
  * Set in one place, `admittedHostPathConnection` in `src/lib/db/provider-files.ts`, which replaces any value a caller
- * set; read through `requireAdmittedHostPath` in `src/lib/db/utils/admitted-file.ts`, which refuses a connection that
- * sets a field and carries no admitted path for it, so a provider built without the factory reads none of them.
+ * set. No legacy provider reads it now, since no legacy engine's grant names a host path field; a provider package's
+ * open is handed the same paths as `admittedHostPaths`.
  *
  * A symbol key on the footing of {@link ADMITTED_FILE}: JSON never carries one, and it sits beside the record's own
  * fields, which stay as the record holds them, so neither the connection fingerprint nor the provider cache key frames
