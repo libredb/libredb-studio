@@ -151,18 +151,16 @@ test.describe("OPC UA, end to end, with pictures", () => {
 
     // ---- the Keys panel -----------------------------------------------------------------------
     /*
-     * THE TABS ARE `role="tab"`, NOT BUTTONS, and this step used to ask for a button named Keys:
-     * the locator matched nothing, the `if` above it swallowed that, and the one step the spec exists
-     * for - the sidebar's own default - never ran. Every step below is now REQUIRED for the same
-     * reason: a walkthrough whose steps are optional reports a pass for a product it never touched.
+     * THE KEYS PANEL IS THE SIDEBAR, with no tab strip: the provider package offers no object tree
+     * (`objects.tree`), so Studio draws the one surface that browses an address space, a level at a
+     * time, and no Objects tab beside it. Every step below is REQUIRED: a walkthrough whose steps are
+     * optional reports a pass for a product it never touched.
      */
-    const keysTab = page.getByRole("tab", { name: "Keys", exact: true });
-    await expect(keysTab).toBeVisible({ timeout: 20_000 });
-    // THE DEFAULT, not a press: this engine enumerates nothing, so the panel opens on Keys by itself.
-    expect(await keysTab.getAttribute("aria-selected")).toBe("true");
     await expect(page.getByTestId("key-browser-panel")).toBeVisible({
       timeout: 20_000,
     });
+    await expect(page.getByRole("tab", { name: "Keys", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: "Objects", exact: true })).toHaveCount(0);
     await page.waitForTimeout(4_000);
     await page.screenshot({
       path: `${SHOTS}/05-keys-root.png`,
@@ -173,27 +171,6 @@ test.describe("OPC UA, end to end, with pictures", () => {
     console.log(`[SHOT] root level mentions OpcPlc: ${rootText.includes("OpcPlc")}`);
     expect(rootText).toContain("OpcPlc");
     expect(rootText).toContain("Server");
-
-    /*
-     * AND WHAT THE OTHER TAB SAYS, which is this round's own change: pressing Objects on an engine
-     * with nothing to enumerate used to read "the engine answered, and reported nothing at this
-     * level" - a claim about a server holding 6,769 nodes.
-     */
-    await page.getByRole("tab", { name: "Objects", exact: true }).click();
-    await expect(page.getByTestId("tree-listed-elsewhere")).toBeVisible({
-      timeout: 20_000,
-    });
-    const objectsText = (await page.locator("body").innerText()).replaceAll(/\s+/g, " ");
-    console.log(`[SHOT] objects tab says nodes are listed in the Keys panel: ${objectsText.includes("Keys panel")}`);
-    expect(objectsText).not.toContain("reported nothing at this level");
-    await page.screenshot({
-      path: `${SHOTS}/05b-objects-tab.png`,
-      fullPage: false,
-    });
-    await keysTab.click();
-    await expect(page.getByTestId("key-browser-panel")).toBeVisible({
-      timeout: 20_000,
-    });
 
     // Open the Server folder, which holds the dual row this round added.
     const twisty = page.getByRole("button", { name: /Server/ }).first();
@@ -268,10 +245,11 @@ test.describe("OPC UA, end to end, with pictures", () => {
         fullPage: false,
       });
       const result = (await page.locator("body").innerText()).replaceAll(/\s+/g, " ");
-      console.log(`[SHOT] result mentions statusCode: ${result.includes("statusCode")}`);
+      console.log(`[SHOT] result mentions statusCode: ${result.includes("STATUSCODE")}`);
       console.log(`[SHOT] result mentions Good: ${result.includes("Good")}`);
-      // A read that answered: the row's own status, from the server, in the grid.
-      expect(result).toContain("statusCode");
+      // A read that answered: the row's own status, from the server, in the grid. The grid draws its
+      // column headers in capitals, and the page's text is what is drawn, so the header reads STATUSCODE.
+      expect(result).toContain("STATUSCODE");
       expect(result).toContain("Good");
     }
 
@@ -301,7 +279,6 @@ test.describe("OPC UA, end to end, with pictures", () => {
      * is where the first attempt still failed - two rows drew `Exceptio...` because the type badge
      * kept its width ahead of the name.
      */
-    await keysTab.click();
     const prefixBox = page.getByLabel("Key prefix");
     await prefixBox.fill("OpcPlc/Telemetry/Historian/HistorianInt32/HA Configuration/");
     await prefixBox.press("Enter");
@@ -340,9 +317,6 @@ test.describe("OPC UA, end to end, with pictures", () => {
     await prefixBox.press("Enter");
     await page.waitForTimeout(4_000);
     await page.screenshot({ path: `${SHOTS}/14-light-keys.png`, fullPage: false });
-    await page.getByRole("tab", { name: "Objects", exact: true }).click();
-    await page.waitForTimeout(2_000);
-    await page.screenshot({ path: `${SHOTS}/15-light-objects.png`, fullPage: false });
 
     /*
      * ---- THE MONITORING TABS, which 15 pictures never opened -------------------------------

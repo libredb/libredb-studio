@@ -69,7 +69,10 @@ test.describe("OPC UA in the connection dialog", () => {
     await expect(dialog.locator("#readOnly-hint")).toHaveText(READ_ONLY_FIXED_HINT);
   });
 
-  /** The scheme is refused before anything is dialled: there is no WebSocket transport in this version. */
+  /**
+   * The scheme is refused before anything is dialled, by Studio's open check, which reads the endpoint URL the
+   * package's manifest states (`connection.hostEndpoint`) with the SDK's one reader.
+   */
   test("an endpoint in another scheme is refused on test connection", async ({ page }) => {
     const dialog = page.locator('[role="dialog"]');
     await dialog.getByRole("button", { name: "OPC UA", exact: true }).click();
@@ -77,7 +80,7 @@ test.describe("OPC UA in the connection dialog", () => {
     await dialog.getByRole("button", { name: "Test Connection", exact: true }).click();
 
     await expect(dialog.getByTestId("connection-test-result")).toContainText(
-      "This provider speaks opc.tcp:// only. There is no WebSocket or HTTPS transport in this version.",
+      "Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes",
       { timeout: 15000 },
     );
   });
