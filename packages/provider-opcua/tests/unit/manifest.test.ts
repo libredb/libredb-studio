@@ -10,9 +10,13 @@
  * the move's every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -46,29 +50,37 @@ describe("the manifest", () => {
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
-    // and its presentation, and the editor write path's proof, which names the package's own read request module.
+    // and its presentation, the editor write path's proof, which names the package's own read request module, and
+    // opcuaread, which the legacy leg stated in Studio's code and the package states as data.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
+      "/statementLanguageData",
     ]);
     expect(legacyDeclaration.safeguards.writePaths.editor.proof.module).toBe(
       "src/lib/db/providers/industrial/opcua/read-request.ts",
     );
-    // opcuaread is not yet stated as data: the language leg stays in Studio until it moves.
     expect(legacyDeclaration.statementLanguageData).toBeNull();
-    expect(engine?.statementLanguageData).toBeNull();
+    expect(engine?.statementLanguageData?.name).toBe("opcuaread");
   });
 
-  test("the grants equal the legacy register row's, grants and reasons byte for byte", () => {
+  test("the grants equal the legacy register row's but the digest of the package's own language data, and the reasons but that digest's own", () => {
     const stated = engine?.grants;
-    if (stated === undefined) throw new Error("The manifest states no grants.");
-    expect(stated.grants).toEqual(legacyRow.grants as never);
-    expect(stated.reasons).toEqual(legacyRow.reasons as never);
-    // The language is reviewed as stated in code until its data moves into the package.
-    expect(stated.grants.languageSha256).toBeNull();
-    expect(stated.grants.statementLanguage).toBe("opcuaread");
+    if (stated === undefined || engine?.statementLanguageData == null)
+      throw new Error("The manifest states no grants or no language data.");
+    // The digest is the SHA-256 of the language data's canonical text, as Studio's register census and its
+    // providers:key command hash an engine that states no console as data.
+    const digest = createHash("sha256")
+      .update(canonicalJsonText(engine.statementLanguageData, "statement language"))
+      .digest("hex");
+    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    expect(legacyRow.grants.languageSha256).toBeNull();
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons as never);
+    expect(reviewed).toStartWith("OPC UA: the provider's structural closed seam");
+    expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
     expect(stated.grants.hostPathFields).toEqual(engine?.connection.hostPathFields as never);
   });
 
@@ -168,5 +180,16 @@ describe("the manifest", () => {
         ],
       },
     ]);
+  });
+
+  test("the entry's record carries the function table its manifest names", () => {
+    expect(checkProviderModule(record)).toEqual([]);
+    const { names, unread } = readFunctionSlots(engine);
+    expect(unread).toEqual([]);
+    expect(names).toEqual([
+      { slot: "/statementLanguageData/agent/request/reader", name: "opcuaAgentRequest" },
+      { slot: "/connection/connectionString/seedCheck", name: "seedCheck" },
+    ]);
+    expect(Object.keys(record.functions?.opcua ?? {}).sort()).toEqual(["opcuaAgentRequest", "seedCheck"]);
   });
 });

@@ -1,10 +1,12 @@
 /**
  * The package's function table: by engine id, then by the name the manifest states at a function slot. OPC UA's one
- * engine exports its seed check, named at `/connection/connectionString/seedCheck`. Studio's host calls a function of
+ * engine exports its seed check, named at `/connection/connectionString/seedCheck`, and the reader of opcuaread's text
+ * requests (`language.ts`), named at `/statementLanguageData/agent/request/reader`. Studio's host calls a function of
  * the table on its server, never through the record.
  */
 import type { SeedCheckEntry, SeedRefusal } from "@libredb/provider-sdk/calls";
 import { readRootRefusals, readRootSentence } from "./agent-roots";
+import { readOpcuaAgentRequest } from "./language";
 
 /**
  * The seed load's check of an OPC UA seed entry: its read roots, where the entry declares them, held to the grammar
@@ -19,5 +21,5 @@ export function opcuaSeedCheck(entry: SeedCheckEntry): readonly SeedRefusal[] {
 }
 
 export const OPCUA_FUNCTIONS = Object.freeze({
-  opcua: Object.freeze({ seedCheck: opcuaSeedCheck }),
+  opcua: Object.freeze({ seedCheck: opcuaSeedCheck, opcuaAgentRequest: readOpcuaAgentRequest }),
 });

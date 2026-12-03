@@ -23,11 +23,11 @@
  * eight read services and nothing that writes, calls a method or subscribes. This is what lets the model read why it
  * was refused, before anything is sent.
  */
-import { OpcuaConfigError } from "./errors";
 import { OPCUA_READ_ROOTS_SENTENCE } from "./agent-roots";
 import { canonicalNodeId } from "./agent-withheld";
+import { OPCUA_HISTORY_VALUE_CAP } from "./constants";
 import { isNodeId, type OpcuaNodeId } from "./node-id";
-import { readRequest } from "./read-request";
+import { OpcuaRequestError, type OpcuaRequestRule, readRequest } from "./read-request";
 
 const NOTHING_SENT = "Nothing was sent.";
 
@@ -54,16 +54,73 @@ export type OpcuaAgentPlan =
     }
   | { readonly kind: "browse"; readonly nodeId: OpcuaNodeId };
 
+/** The rules agent mode adds to the console's grammar: a browse, one read at a time, and one spelling per node id. */
+type OpcuaAgentRule = "unknown-read" | "two-reads" | "browse-key" | "browse-node-id" | "node-id-spelling";
+
+/**
+ * The code of an agent refusal: the rule the request broke, one code per rule. `withheld` is declared for a read of
+ * what agent mode withholds; no request is refused by it before anything is sent, since which nodes a read may answer
+ * is decided on the read's own session (`agent-roots.ts`), where a withheld node answers as one the server does not hold.
+ */
+export type OpcuaAgentRefusalCode = OpcuaRequestRule | OpcuaAgentRule | "withheld";
+
+/** Each rule in words that quote no part of the request: the declared refusal Studio answers on the agent's path. */
+const RULES: Readonly<Record<OpcuaAgentRefusalCode, string>> = {
+  "not-json": "A read request is JSON, and this did not parse.",
+  "not-object": 'A read request is a JSON object: { "read": ["ns=3;s=Foo"] } or { "history": "ns=3;s=Foo" }.',
+  "nothing-named": 'A read request names what to read: { "read": [...] } or { "history": "..." }.',
+  "read-and-history": "A request reads current values or history, not both. Run them as two requests.",
+  "read-key": 'A value read takes "read" only.',
+  "read-list": '"read" is a non-empty array of node ids.',
+  "read-item": '"read" holds node ids as strings.',
+  "read-node-id":
+    '"read" holds an item that is not a node id. A node id reads i=, s=, g= or b=, with ns= or nsu= before it, such as ns=3;s=SlowUInt1.',
+  "unknown-read": 'A request names "read", "history" or "browse".',
+  "history-key": 'A history read takes "history", "start", "end" and "limit".',
+  "history-node-id": '"history" is one node id, such as "ns=3;s=HistorianInt32".',
+  instant: '"start" and "end" are ISO 8601 instants in strings, such as 2026-10-12T00:00:00Z.',
+  window: '"end" is before "start", so the window holds no time at all.',
+  limit: '"limit" is a whole number of values, one or more.',
+  "limit-cap": `"limit" is at most ${OPCUA_HISTORY_VALUE_CAP.toLocaleString("en-US")} values. A server appends history while it is read: the same window measured 11, then 12, then 13 pages over nineteen minutes, so a read without a cap has no end.`,
+  "two-reads": "A request reads values, history or one level of nodes, one at a time.",
+  "browse-key": 'A browse takes "browse" only.',
+  "browse-node-id": '"browse" is one node id, such as "i=85" for the Objects folder.',
+  "node-id-spelling":
+    "A node id in the request cannot be put in one spelling: its identifier does not decode, so Studio cannot tell which node it names.",
+  withheld: "The request reads what agent mode withholds from every read.",
+};
+
+/**
+ * Each code's declared refusal, as the manifest's language data states it (`readerRefusals.answered`): the rule, then
+ * the list of reads and "Nothing was sent.", as every legacy refusal ended.
+ */
+export const OPCUA_AGENT_REFUSALS: Readonly<Record<OpcuaAgentRefusalCode, string>> = Object.freeze(
+  Object.fromEntries(
+    Object.entries(RULES).map(([code, rule]) => [code, OPCUA_AGENT_SENTENCES.request(rule)]),
+  ) as Record<OpcuaAgentRefusalCode, string>,
+);
+
+/**
+ * One request read to its plan, or to the rule it broke: its code, and the record's own sentence, which may name the
+ * key or the item the rule refused.
+ */
 export type OpcuaAgentReading =
   | { readonly ok: true; readonly plan: OpcuaAgentPlan }
-  | { readonly ok: false; readonly code: "request"; readonly message: string };
+  | { readonly ok: false; readonly code: OpcuaAgentRefusalCode; readonly message: string };
 
 const BROWSE_KEYS: ReadonlySet<string> = new Set(["browse"]);
 
-class AgentRequestRefusal extends Error {}
+class AgentRequestRefusal extends Error {
+  constructor(
+    readonly rule: OpcuaAgentRule,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
-const refuse = (message: string): never => {
-  throw new AgentRequestRefusal(message);
+const refuse = (rule: OpcuaAgentRule, message: string): never => {
+  throw new AgentRequestRefusal(rule, message);
 };
 
 /** One node id as its key, or the refusal of one that has none. */
@@ -71,6 +128,7 @@ function agentNodeId(nodeId: OpcuaNodeId): OpcuaNodeId {
   const canonical = canonicalNodeId(nodeId);
   if (canonical === undefined)
     refuse(
+      "node-id-spelling",
       "A node id in the request cannot be put in one spelling: its identifier does not decode, so Studio cannot tell which node it names.",
     );
   return canonical as OpcuaNodeId;
@@ -90,14 +148,16 @@ function planOf(text: string): OpcuaAgentPlan {
   const keys = objectKeys(text);
   if (keys !== undefined && keys.length > 0) {
     const named = keys.filter((key) => key === "read" || key === "history" || key === "browse");
-    if (named.length === 0) refuse(`A request names "read", "history" or "browse", and this names "${keys[0]}".`);
+    if (named.length === 0)
+      refuse("unknown-read", `A request names "read", "history" or "browse", and this names "${keys[0]}".`);
     if (keys.includes("browse")) {
-      if (named.length > 1) refuse("A request reads values, history or one level of nodes, one at a time.");
+      if (named.length > 1)
+        refuse("two-reads", "A request reads values, history or one level of nodes, one at a time.");
       for (const key of keys)
-        if (!BROWSE_KEYS.has(key)) refuse(`A browse takes "browse" only, and this names "${key}".`);
+        if (!BROWSE_KEYS.has(key)) refuse("browse-key", `A browse takes "browse" only, and this names "${key}".`);
       const nodeId: unknown = (JSON.parse(text) as Record<string, unknown>).browse;
       if (typeof nodeId !== "string" || !isNodeId(nodeId))
-        refuse('"browse" is one node id, such as "i=85" for the Objects folder.');
+        refuse("browse-node-id", '"browse" is one node id, such as "i=85" for the Objects folder.');
       return { kind: "browse", nodeId: agentNodeId(nodeId as string) };
     }
   }
@@ -120,9 +180,11 @@ export function readOpcuaAgentStatement(text: string): OpcuaAgentReading {
   try {
     plan = planOf(text);
   } catch (error) {
-    // The console's parser refuses with an OpcuaConfigError and this reader with its own; anything else is a defect.
-    if (!(error instanceof AgentRequestRefusal) && !(error instanceof OpcuaConfigError)) throw error;
-    return { ok: false, code: "request", message: OPCUA_AGENT_SENTENCES.request(error.message) };
+    // The console's parser refuses with its rule and this reader with its own; anything else is a defect.
+    if (error instanceof AgentRequestRefusal || error instanceof OpcuaRequestError) {
+      return { ok: false, code: error.rule, message: OPCUA_AGENT_SENTENCES.request(error.message) };
+    }
+    throw error;
   }
   return { ok: true, plan };
 }

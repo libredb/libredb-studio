@@ -36,15 +36,48 @@ export type OpcuaReadRequest = OpcuaValueRead | OpcuaHistoryRead;
 const READ_KEYS: ReadonlySet<string> = new Set(["read"]);
 const HISTORY_KEYS: ReadonlySet<string> = new Set(["history", "start", "end", "limit"]);
 
-function refuse(message: string): never {
-  throw new OpcuaConfigError(message);
+/** The rule of the read request grammar a refusal names, so a reader of the text can answer by rule. */
+export type OpcuaRequestRule =
+  | "not-json"
+  | "not-object"
+  | "nothing-named"
+  | "read-and-history"
+  | "read-key"
+  | "read-list"
+  | "read-item"
+  | "read-node-id"
+  | "unknown-read"
+  | "history-key"
+  | "history-node-id"
+  | "instant"
+  | "window"
+  | "limit"
+  | "limit-cap";
+
+/**
+ * A refusal of the read request grammar: the configuration error the console answers, with the rule it broke, which the
+ * agent's reader answers as its refusal's code (`agent-statement.ts`).
+ */
+export class OpcuaRequestError extends OpcuaConfigError {
+  constructor(
+    readonly rule: OpcuaRequestRule,
+    message: string,
+  ) {
+    super(message);
+    this.name = "OpcuaRequestError";
+  }
+}
+
+function refuse(rule: OpcuaRequestRule, message: string): never {
+  throw new OpcuaRequestError(rule, message);
 }
 
 /** One instant from the text a reader typed, or a refusal naming what was wrong with it. */
 function readInstant(raw: unknown, field: string): Date {
-  if (typeof raw !== "string") refuse(`${field} is an ISO 8601 instant in a string, such as 2026-10-12T00:00:00Z.`);
+  if (typeof raw !== "string")
+    refuse("instant", `${field} is an ISO 8601 instant in a string, such as 2026-10-12T00:00:00Z.`);
   const at = new Date(raw);
-  if (Number.isNaN(at.getTime())) refuse(`${field} is not an instant this reads: ${raw}`);
+  if (Number.isNaN(at.getTime())) refuse("instant", `${field} is not an instant this reads: ${raw}`);
   return at;
 }
 
@@ -59,28 +92,33 @@ export function readRequest(text: string): OpcuaReadRequest {
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    refuse(`A read request is JSON, and this did not parse: ${(error as Error).message}`);
+    refuse("not-json", `A read request is JSON, and this did not parse: ${(error as Error).message}`);
   }
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
-    refuse('A read request is a JSON object: { "read": ["ns=3;s=Foo"] } or { "history": "ns=3;s=Foo" }.');
+    refuse("not-object", 'A read request is a JSON object: { "read": ["ns=3;s=Foo"] } or { "history": "ns=3;s=Foo" }.');
 
   const body = parsed as Record<string, unknown>;
   const keys = Object.keys(body);
-  if (keys.length === 0) refuse('A read request names what to read: { "read": [...] } or { "history": "..." }.');
+  if (keys.length === 0)
+    refuse("nothing-named", 'A read request names what to read: { "read": [...] } or { "history": "..." }.');
 
   const isHistory = "history" in body;
   const isRead = "read" in body;
-  if (isHistory && isRead) refuse("A request reads current values or history, not both. Run them as two requests.");
+  if (isHistory && isRead)
+    refuse("read-and-history", "A request reads current values or history, not both. Run them as two requests.");
 
   if (isRead) {
-    for (const key of keys) if (!READ_KEYS.has(key)) refuse(`A value read takes "read" only, and this names "${key}".`);
+    for (const key of keys)
+      if (!READ_KEYS.has(key)) refuse("read-key", `A value read takes "read" only, and this names "${key}".`);
     const list = body.read;
-    if (!Array.isArray(list) || list.length === 0) refuse('"read" is a non-empty array of node ids.');
+    if (!Array.isArray(list) || list.length === 0) refuse("read-list", '"read" is a non-empty array of node ids.');
     const nodeIds: string[] = [];
     for (const [at, candidate] of list.entries()) {
-      if (typeof candidate !== "string") refuse(`"read" holds node ids as strings, and item ${at} is not one.`);
+      if (typeof candidate !== "string")
+        refuse("read-item", `"read" holds node ids as strings, and item ${at} is not one.`);
       if (!isNodeId(candidate))
         refuse(
+          "read-node-id",
           `"read" item ${at} is not a node id: ${candidate}. A node id reads i=, s=, g= or b=, with ns= or nsu= before it, such as ns=3;s=SlowUInt1.`,
         );
       nodeIds.push(candidate);
@@ -88,26 +126,27 @@ export function readRequest(text: string): OpcuaReadRequest {
     return { kind: "read", nodeIds };
   }
 
-  if (!isHistory) refuse(`A request names "read" or "history", and this names "${keys[0]}".`);
+  if (!isHistory) refuse("unknown-read", `A request names "read" or "history", and this names "${keys[0]}".`);
   for (const key of keys)
     if (!HISTORY_KEYS.has(key))
-      refuse(`A history read takes "history", "start", "end" and "limit", and this names "${key}".`);
+      refuse("history-key", `A history read takes "history", "start", "end" and "limit", and this names "${key}".`);
 
   const nodeId = body.history;
   if (typeof nodeId !== "string" || !isNodeId(nodeId))
-    refuse('"history" is one node id, such as "ns=3;s=HistorianInt32".');
+    refuse("history-node-id", '"history" is one node id, such as "ns=3;s=HistorianInt32".');
 
   const start = body.start === undefined ? undefined : readInstant(body.start, '"start"');
   const end = body.end === undefined ? undefined : readInstant(body.end, '"end"');
   if (start !== undefined && end !== undefined && end.getTime() < start.getTime())
-    refuse('"end" is before "start", so the window holds no time at all.');
+    refuse("window", '"end" is before "start", so the window holds no time at all.');
 
   let limit = OPCUA_HISTORY_VALUE_CAP;
   if (body.limit !== undefined) {
     if (typeof body.limit !== "number" || !Number.isInteger(body.limit) || body.limit < 1)
-      refuse('"limit" is a whole number of values, one or more.');
+      refuse("limit", '"limit" is a whole number of values, one or more.');
     if (body.limit > OPCUA_HISTORY_VALUE_CAP)
       refuse(
+        "limit-cap",
         `"limit" is at most ${OPCUA_HISTORY_VALUE_CAP.toLocaleString("en-US")} values. A server appends history while it is read: the same window measured 11, then 12, then 13 pages over nineteen minutes, so a read without a cap has no end.`,
       );
     limit = body.limit;

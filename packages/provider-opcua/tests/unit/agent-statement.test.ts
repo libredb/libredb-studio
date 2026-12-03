@@ -4,14 +4,19 @@
  * own words followed by the list of reads. Which ids a read may answer is the read roots' to say, on the read's session.
  */
 import { describe, expect, test } from "bun:test";
-import { OPCUA_AGENT_READS, OPCUA_AGENT_SENTENCES, readOpcuaAgentStatement } from "../../src/agent-statement";
+import {
+  OPCUA_AGENT_READS,
+  OPCUA_AGENT_REFUSALS,
+  OPCUA_AGENT_SENTENCES,
+  readOpcuaAgentStatement,
+} from "../../src/agent-statement";
 import { OPCUA_READ_ROOTS_SENTENCE } from "../../src/agent-roots";
 import { OPCUA_HISTORY_VALUE_CAP } from "../../src/constants";
 
 const refusal = (text: string): string => {
   const reading = readOpcuaAgentStatement(text);
   if (reading.ok) throw new Error(`admitted: ${text}`);
-  expect(reading.code).toBe("request");
+  expect(Object.keys(OPCUA_AGENT_REFUSALS)).toContain(reading.code);
   return reading.message;
 };
 
@@ -127,5 +132,57 @@ describe("the list of reads", () => {
     expect(OPCUA_AGENT_READS).toContain(OPCUA_READ_ROOTS_SENTENCE);
     expect(OPCUA_AGENT_READS).not.toContain("ithheld");
     expect(OPCUA_AGENT_READS).toContain("never a Write, a method Call");
+  });
+});
+
+/**
+ * One code per rule (the lead's decision on the agent's refusal codes, answer change A5): the legacy reader answered
+ * every refusal as `request`. Each code's declared refusal is the rule in words that quote no part of the request,
+ * then the list of reads and "Nothing was sent.", as every legacy refusal ended; the record's own refusal keeps the
+ * parser's sentence, which may quote the key or the item it refuses.
+ */
+describe("each refusal names its rule", () => {
+  test("each refusal answers the code of the rule it broke", () => {
+    const codeOf = (text: string): string => {
+      const reading = readOpcuaAgentStatement(text);
+      if (reading.ok) throw new Error(`admitted: ${text}`);
+      return reading.code;
+    };
+    const cases: readonly (readonly [string, string])[] = [
+      ["not json", "not-json"],
+      ["", "not-json"],
+      ["[]", "not-object"],
+      ["{}", "nothing-named"],
+      ['{"read": ["i=85"], "history": "i=85"}', "read-and-history"],
+      ['{"read": ["x"], "write": 1}', "read-key"],
+      ['{"read": []}', "read-list"],
+      ['{"read": [5]}', "read-item"],
+      ['{"read": ["PlantFloor"]}', "read-node-id"],
+      ['{"write": "ns=3;s=x", "value": 1}', "unknown-read"],
+      ['{"history": "ns=3;s=x", "attributeId": 13}', "history-key"],
+      ['{"history": "PlantFloor"}', "history-node-id"],
+      ['{"history": "ns=3;s=x", "start": "yesterday"}', "instant"],
+      ['{"history": "ns=3;s=x", "start": 5}', "instant"],
+      ['{"history": "ns=3;s=x", "start": "2026-10-31T01:00:00Z", "end": "2026-10-31T00:00:00Z"}', "window"],
+      ['{"history": "ns=3;s=x", "limit": 0}', "limit"],
+      ['{"history": "ns=3;s=x", "limit": 10001}', "limit-cap"],
+      ['{"browse": "i=85", "read": ["i=85"]}', "two-reads"],
+      ['{"browse": "i=85", "direction": "inverse"}', "browse-key"],
+      ['{"browse": ["i=85"]}', "browse-node-id"],
+      ['{"read": ["ns=2;b=A=Q="]}', "node-id-spelling"],
+    ];
+    expect(Object.fromEntries(cases.map(([text]) => [text, codeOf(text)]))).toEqual(Object.fromEntries(cases));
+  });
+
+  test("each code's declared refusal is its rule in words that quote nothing, then the list of reads", () => {
+    const codes = Object.keys(OPCUA_AGENT_REFUSALS);
+    expect(codes).toContain("withheld");
+    for (const sentence of Object.values(OPCUA_AGENT_REFUSALS)) {
+      expect(sentence).toEndWith(` ${OPCUA_AGENT_READS} Nothing was sent.`);
+      const rule = sentence.slice(0, sentence.length - ` ${OPCUA_AGENT_READS} Nothing was sent.`.length);
+      // No rule names a key, an item or a value the request wrote.
+      for (const written of ["write", "direction", "attributeId", "PlantFloor", "yesterday", "this names"])
+        expect(rule).not.toContain(written);
+    }
   });
 });
