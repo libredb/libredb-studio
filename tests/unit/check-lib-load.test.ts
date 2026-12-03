@@ -19,6 +19,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { transformSync } from "esbuild";
 import ts from "typescript";
 import { parse } from "yaml";
 import {
@@ -111,6 +112,25 @@ describe("moduleSpecifiers", () => {
     const text = "const n = 'x';\nimport(n);\nrequire(n);\nrequire.resolve(`a${n}`);\n";
 
     expect(moduleSpecifiers(text, "chunk.mjs")).toEqual({ specifiers: [], computed: 3 });
+  });
+
+  test("reports a bare specifier and counts a computed import() in a module minified with names kept", () => {
+    // A provider package's build minifies with names kept: specifiers are string literals, which minification keeps,
+    // and the computed argument stays an expression, renamed or not.
+    const text = [
+      'import "static-bare";',
+      'export const fixed = () => import("dynamic-bare");',
+      "export function later(name) {",
+      "  return import(name);",
+      "}",
+    ].join("\n");
+    const minified = transformSync(text, { format: "esm", minify: true, keepNames: true }).code;
+
+    expect(minified.split("\n").filter((line) => line !== "")).toHaveLength(1);
+    expect(moduleSpecifiers(minified, "chunk.mjs")).toEqual({
+      specifiers: ["static-bare", "dynamic-bare"],
+      computed: 1,
+    });
   });
 });
 

@@ -13,6 +13,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { transformSync } from "esbuild";
 import {
   DRIVER_PACKAGES,
   EXACT_REWRITES,
@@ -332,18 +333,16 @@ describe("the build's checks", () => {
       ].join("\n"),
     );
     // tweetnacl's test as esbuild's shim answers it, and the forms Studio's lock names besides.
-    writeFileSync(
-      path.join(working, loading),
-      [
-        'import a from "node:fs";',
-        "const b = typeof require;",
-        "const { createRequire: c } = a;",
-        'module.require("x");',
-        "require(b);",
-        "await import(b);",
-        "export { c };",
-      ].join("\n"),
-    );
+    const loadingText = [
+      'import a from "node:fs";',
+      "const b = typeof require;",
+      "const { createRequire: c } = a;",
+      'module.require("x");',
+      "require(b);",
+      "await import(b);",
+      "export { c };",
+    ].join("\n");
+    writeFileSync(path.join(working, loading), loadingText);
     const metafile = { outputs: { [clean]: { imports: [], inputs: {} }, [loading]: { imports: [], inputs: {} } } };
     expect(() => refuseRuntimeLoads({ outputs: { [clean]: metafile.outputs[clean] } }, working)).not.toThrow();
     expect(() => refuseRuntimeLoads(metafile, working)).toThrow(
@@ -353,6 +352,21 @@ describe("the build's checks", () => {
         "line 4 calls a member named require",
         "line 5 calls require() with something other than a string",
         "line 6 calls import() with something other than a string",
+      ]
+        .map((load) => `${loading} ${load}`)
+        .join(", ")}.`,
+    );
+    // The same module as the package's build writes it, minified with names kept: minification renames local
+    // bindings only, so every form is still found, all on the minified text's one line and so in the forms' order.
+    const minified = transformSync(loadingText, { format: "esm", minify: true, keepNames: true }).code;
+    writeFileSync(path.join(working, loading), minified);
+    expect(() => refuseRuntimeLoads(metafile, working)).toThrow(
+      `The bundle would load at run time what Studio's lock cannot record, which the pack step refuses: ${[
+        "line 1 names createRequire",
+        "line 1 reads require other than to call it with a string",
+        "line 1 calls require() with something other than a string",
+        "line 1 calls import() with something other than a string",
+        "line 1 calls a member named require",
       ]
         .map((load) => `${loading} ${load}`)
         .join(", ")}.`,
