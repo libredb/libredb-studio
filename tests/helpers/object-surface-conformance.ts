@@ -590,8 +590,8 @@ async function assertBulkColumnRead(
     if (bound === undefined && batch.truncated.reason.includes(callerBoundTruncationReason(batch.truncated.limit))) {
       // The escape hatch the completeness check would otherwise leave open: a provider
       // could answer short on an unbounded call and wave the truncation flag at it. A bound
-      // of its OWN is legitimate there and stays certifiable - redis and libredb walk a
-      // bounded keyspace and say so on an unbounded read - but the CALLER's bound is not,
+      // of its OWN is legitimate there and stays certifiable - a provider that walks a
+      // bounded keyspace says so on an unbounded read - but the CALLER's bound is not,
       // because no caller passed one.
       throw new Error(
         `describeObjects("${kind}") was called with no limit and reported one: "${batch.truncated.reason}"`,

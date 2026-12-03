@@ -2223,7 +2223,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
       ],
       counts: () => ({ prefix: { count: 1 }, user: { unavailable: refusal } }),
       objects: (container, kind) => {
-        if (kind === "user") throw new QueryError("etcdserver: permission denied", "redis");
+        if (kind === "user") throw new QueryError("etcdserver: permission denied");
         return [{ path: [...container, "/app/*"], name: "/app/*", kind }];
       },
       describeObjects: async () => ({ details: [] }),

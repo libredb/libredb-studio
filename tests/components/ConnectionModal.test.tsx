@@ -1563,17 +1563,6 @@ describe("ConnectionModal", () => {
     },
   );
 
-  test("redis renders a Username box, because its provider authenticates with one", () => {
-    // The Redis 6 ACL user. #502 taught the provider to send it to ioredis as `username`,
-    // measured on both arms, and the box has to be here for a value to reach it.
-    mockFormOverrides = { type: "redis" };
-    const props = createDefaultProps();
-    const { container } = render(React.createElement(ConnectionModal, props));
-
-    expect(container.querySelector("#user")).not.toBeNull();
-    expect(container.querySelector("#database")).not.toBeNull();
-  });
-
   test("non-Couchbase types keep the Database Name label", () => {
     const props = createDefaultProps();
     const { queryByText } = render(React.createElement(ConnectionModal, props));

@@ -440,7 +440,7 @@ describe("parseKubernetesDiscoveryExport", () => {
       "the file does not match the export schema at databases.0.secret (custom)",
     );
     expect(
-      refusal(secret({ name: "orders-app", problem: "reserved_name", reservedBy: { kind: "redis", name: "keeper" } })),
+      refusal(secret({ name: "orders-app", problem: "reserved_name", reservedBy: { kind: "acme", name: "keeper" } })),
     ).toBe("the file does not match the export schema at databases.0.secret.reservedBy.kind (invalid_value)");
     expect(
       refusal(secret({ name: "orders-app", problem: "reserved_name", reservedBy: { kind: "cnpg", name: "Keeper" } })),

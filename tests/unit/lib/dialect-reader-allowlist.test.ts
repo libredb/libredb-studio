@@ -217,7 +217,7 @@ describe("planted readers fail by name", () => {
   });
 
   test("a dialect comparison planted in a new source file is reported by file, line and text", () => {
-    const plant = 'export const isRedis = (c: { queryDialect?: string }) => c.queryDialect === "redis";\n';
+    const plant = 'export const isLibredb = (c: { queryDialect?: string }) => c.queryDialect === "libredb";\n';
     expect(inPlantedRepository({ "src/lib/planted.ts": `// a planted reader\n${plant}` }, allowlistFindings)).toEqual([
       `unlisted src/lib/planted.ts:2 ${plant.trim()}`,
     ]);

@@ -90,7 +90,7 @@ describe("readProfiles", () => {
     for (const type of [undefined, null, ""]) {
       assert.deepEqual(invalid({ ...PG, type }), refusedShop(ABSENT_TYPE_SENTENCE), JSON.stringify(type));
     }
-    for (const type of [5, ["postgres"], { toString: () => "redis" }, true]) {
+    for (const type of [5, ["postgres"], { toString: () => "postgres" }, true]) {
       assert.deepEqual(invalid({ ...PG, type }), refusedShop(MALFORMED_TYPE_SENTENCE), JSON.stringify(type));
     }
     // Whether the text names an engine is the current backend's engines/list answer: kept as given, never trimmed or

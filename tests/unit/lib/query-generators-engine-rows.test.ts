@@ -137,7 +137,7 @@ describe("a value outside the catalog is refused by name before any generator ca
     ["declared-quoting", caps({ identifierQuoting: "double" })],
     // A dialect row and a declaration that offers no count answer before any SQL form is read: the engine is still
     // decided first, by the catalog.
-    ["dialect", caps({ queryLanguage: "json", queryDialect: "redis" })],
+    ["dialect", caps({ queryLanguage: "json", queryDialect: "libredb" })],
     ["no-count", caps({ tablesAreDerivedGroupings: true })],
   ];
   const CALLS: readonly (readonly [string, (engine: GeneratorEngine, c: ProviderCapabilities) => unknown])[] = [

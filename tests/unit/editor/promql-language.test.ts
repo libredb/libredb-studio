@@ -5,8 +5,8 @@ import { editorLanguageForTabType } from "@/lib/editor/tab-language";
 import { fixtureDocument } from "../../helpers/prometheus-fixtures";
 
 // ---------------------------------------------------------------------------
-// Mock Monaco: a local copy of the harness in redis-language.test.ts, kept local for the
-// reason that file gives, so no mock module is shared between test files.
+// Mock Monaco: a harness kept local so no mock module is shared between test files (bun's
+// module mocks are process-wide).
 // ---------------------------------------------------------------------------
 
 interface MockMonacoState {
@@ -114,7 +114,7 @@ function tokenOf(provider: PromqlProvider, action: MonarchAction, text: string):
 }
 
 /**
- * A deliberately small model of Monarch, the one in redis-language.test.ts plus `cases`: inside a
+ * A deliberately small model of Monarch, plus `cases`: inside a
  * state the rules are tried in order and the first non-empty match wins, the state stack survives
  * the line break, and a character no rule matches is consumed with the default token. The rules
  * are DATA, so loading the module covers every line of it and the coverage gate says nothing about

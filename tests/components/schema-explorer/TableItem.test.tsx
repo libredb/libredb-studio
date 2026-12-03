@@ -129,20 +129,20 @@ const sqlCaps = caps({
   maintenanceOperations: ["vacuum", "analyze"],
 });
 /**
- * Redis-shaped: rows are derived key-prefix groupings, the language is JSON in a dialect of
- * its own, the grid edits no row, and only ANALYZE is declared.
+ * Key-grouping: rows are derived key-prefix groupings, the language is JSON in a dialect of
+ * its own (LibreDB's row), the grid edits no row, and only ANALYZE is declared.
  */
-const redisCaps = caps({
+const keyGroupingCaps = caps({
   queryLanguage: "json",
-  queryDialect: "redis",
+  queryDialect: "libredb",
   supportsInlineRowEdit: false,
   tablesAreDerivedGroupings: true,
   supportsMaintenance: true,
   maintenanceOperations: ["analyze"],
 });
 /**
- * LibreDB-shaped: the OTHER provider that declares `tablesAreDerivedGroupings`,
- * and the one the Redis fixture does not stand in for — it declares NO
+ * LibreDB-shaped: a provider that declares `tablesAreDerivedGroupings`, and the
+ * one the key-grouping fixture does not stand in for: it declares NO
  * maintenance at all, so its rows lose the same four items by two independent
  * gates rather than one (#427).
  */
@@ -447,7 +447,7 @@ describe("TableItem", () => {
   // parameter list would make bun hand the callback a done function in its place.
   test.each<[Caps | undefined, DialectOffers | undefined]>([
     [undefined, undefined],
-    [redisCaps, undefined],
+    [keyGroupingCaps, undefined],
     [libredbCaps, undefined],
     [caps({ queryLanguage: "promql" }), undefined],
     [caps({ queryLanguage: "influxql" }), undefined],
@@ -912,14 +912,14 @@ describe("TableItem", () => {
   // ── Derived-grouping rows and declared maintenance (#427) ─────────────────
 
   describe("capability gating (#427)", () => {
-    test("a Redis-shaped declaration hides Profile Table (flag and language) and Generate Test Data (row-write rule)", () => {
+    test("a key-grouping declaration with a JSON dialect of its own hides Profile Table (flag and language) and Generate Test Data (row-write rule)", () => {
       const { getByTestId } = render(
         <TableItem
           table={largeTable}
           isExpanded={false}
           onToggle={mock(() => {})}
           isAdmin={false}
-          capabilities={redisCaps}
+          capabilities={keyGroupingCaps}
         />,
       );
       const dropdown = within(getByTestId("dropdown"));
@@ -934,7 +934,7 @@ describe("TableItem", () => {
           isExpanded={false}
           onToggle={mock(() => {})}
           isAdmin={false}
-          capabilities={redisCaps}
+          capabilities={keyGroupingCaps}
         />,
       );
       const dropdown = within(getByTestId("dropdown"));
@@ -981,7 +981,7 @@ describe("TableItem", () => {
           isExpanded={false}
           onToggle={mock(() => {})}
           isAdmin
-          capabilities={redisCaps}
+          capabilities={keyGroupingCaps}
           labels={labelsFor({ analyzeAction: "Key Info", vacuumAction: "Memory Doctor" })}
         />,
       );
@@ -992,7 +992,7 @@ describe("TableItem", () => {
 
     // The embedded LibreDB provider declares the same flag as Redis, so the gate
     // reaches it too and its doc had to say so (docs/providers/libredb.md 5.3).
-    // A Redis-shaped fixture alone would not have caught a regression here: its
+    // The key-grouping fixture alone would not have caught a regression here: its
     // labels and its maintenance list are both different (#427).
     test("hides the same four items for the embedded LibreDB provider (#427)", () => {
       const { getByTestId } = render(
@@ -1272,8 +1272,8 @@ describe("TableItem", () => {
       expect(offered(menuOf(largeTable, sqlCaps))).toContain("Generate Test Data");
     });
 
-    test("a Redis-shaped declaration keeps Generate Code and nothing else of the three", () => {
-      expect(offered(menuOf(largeTable, redisCaps))).toEqual(["Generate Code"]);
+    test("a key-grouping declaration with a JSON dialect of its own keeps Generate Code and nothing else of the three", () => {
+      expect(offered(menuOf(largeTable, keyGroupingCaps))).toEqual(["Generate Code"]);
       // The control: the same row on an ordinary SQL declaration is offered all three.
       expect(offered(menuOf(largeTable, sqlCaps))).toEqual(["Profile Table", "Generate Code", "Generate Test Data"]);
     });

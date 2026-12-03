@@ -1677,8 +1677,8 @@ const BUILT = { built: true, plan: PLAN, preimage: PREIMAGE, planToken: "token-1
 /**
  * A plan that carries a CONSEQUENCE, which is the everyday Redis shape and not a corner (#789).
  *
- * `libraryCollateral` in `src/lib/db/providers/keyvalue/redis.ts` fills `consequences` for every
- * function library registering two or more functions, so a plan with a consequence is what the
+ * The provider that edits function libraries fills `consequences` for every function library
+ * registering two or more functions, so a plan with a consequence is what the
  * one shipped collateral engine builds for an ordinary library. The pane's suite held no such
  * plan at all before the external review of PR #831 asked for the apply contract, which is why
  * the acknowledgement argument was reaching `apply` unmeasured.
@@ -2725,9 +2725,9 @@ describe("ObjectSourceView edit mode", () => {
      *
      * The population is not theoretical, and the first spelling of this docblock got its size
      * WRONG in the other direction: it said `3a4511a5` had grown it. RUN in fix round 1,
-     * `git show 3a4511a5 -- src/lib/db/providers/keyvalue/redis.ts`, that commit moves one
-     * behavioural line, `functions.length < 2` to `functions.length === 0`, inside
-     * `libraryCollateral`, which is the BUILD's warning; the outcome's producer is
+     * `git show 3a4511a5`, that commit moves one behavioural line, `functions.length < 2` to
+     * `functions.length === 0`, inside the provider's library collateral reader, which is the
+     * BUILD's warning; the outcome's producer is
      * `if (disappeared.length > 0)`, landed in `1d6ac884` and not touched since. So the WARNING
      * population grew and this one is exactly what it was: every Redis library edit whose new
      * body does not re-register every name the old one did, which is the ordinary result of

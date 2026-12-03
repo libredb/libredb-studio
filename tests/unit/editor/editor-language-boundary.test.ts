@@ -123,8 +123,8 @@ describe("the helpers read what they claim", () => {
   });
 
   test("literalUnionsOver finds a run that spells the ids and ignores one that spells too few", () => {
-    const ids = new Set(["sql", "json", "redis"]);
-    expect(literalUnionsOver('type A = | "sql" | "json" | "redis";', ids, 3)).toEqual([["sql", "json", "redis"]]);
+    const ids = new Set(["sql", "json", "libredb"]);
+    expect(literalUnionsOver('type A = | "sql" | "json" | "libredb";', ids, 3)).toEqual([["sql", "json", "libredb"]]);
     expect(literalUnionsOver('type B = "x" | "sql" | "json";', ids, 3)).toEqual([]);
   });
 });
