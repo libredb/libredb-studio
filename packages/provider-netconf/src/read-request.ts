@@ -1,9 +1,13 @@
 /**
  * The console's read request, read by one parser for the console and for the
  * agent's reader (`agent-statement.ts`), so a request means one thing wherever it is written.
+ *
+ * Every refusal is a `RequestRuleError` (`request-rules.ts`): the console shows its sentence, and the agent's reader
+ * answers its rule's code. A list entry's keys are decoded by the key path's own decoder (`decodeSegment`), so a
+ * malformed percent escape is refused by its rule rather than thrown as a `URIError`.
  */
-import { QueryError } from "./kinds";
-import { assertYangIdentifier, type PathNode } from "./keypath";
+import { assertYangIdentifier, decodeSegment, type PathNode } from "./keypath";
+import { RequestRuleError } from "./request-rules";
 
 const READ_SENTENCES = Object.freeze({
   notJson: "A NETCONF read request is JSON: it names a datastore, a path and a limit.",
@@ -34,23 +38,24 @@ export function parseReadRequest(statement: string): ReadRequest {
   try {
     parsed = JSON.parse(statement);
   } catch {
-    throw new QueryError(READ_SENTENCES.notJson);
+    throw new RequestRuleError("not-json", READ_SENTENCES.notJson);
   }
   // An array parses as an object, so it has to be refused here rather than falling through to the
   // datastore check, where the message would say the request names no datastore when the real
   // problem is that it is not a request at all. Found by a test whose expectation was right and
   // whose code was not.
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new QueryError(READ_SENTENCES.notJson);
+    throw new RequestRuleError("not-an-object", READ_SENTENCES.notJson);
   }
   const body = parsed as Record<string, unknown>;
   const datastore = body["datastore"];
   const path = body["path"];
-  if (typeof datastore !== "string" || datastore === "") throw new QueryError(READ_SENTENCES.noDatastore);
-  if (typeof path !== "string" || path === "") throw new QueryError(READ_SENTENCES.noPath);
+  if (typeof datastore !== "string" || datastore === "")
+    throw new RequestRuleError("no-datastore", READ_SENTENCES.noDatastore);
+  if (typeof path !== "string" || path === "") throw new RequestRuleError("no-path", READ_SENTENCES.noPath);
   const limit = body["limit"];
   if (limit !== undefined && (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1)) {
-    throw new QueryError(READ_SENTENCES.badLimit);
+    throw new RequestRuleError("bad-limit", READ_SENTENCES.badLimit);
   }
   return { datastore, path: parsePathArgument(path), limit: typeof limit === "number" ? limit : 1000 };
 }
@@ -71,12 +76,12 @@ function parsePathArgument(path: string): readonly PathNode[] {
           : piece
               .slice(at + 1)
               .split(",")
-              .map(decodeURIComponent);
+              .map(decodeSegment);
       if (moduleName && keys) return { module: moduleName, name, keys };
       if (moduleName) return { module: moduleName, name };
       if (keys) return { name, keys };
       return { name };
     });
-  if (nodes.length === 0) throw new QueryError(READ_SENTENCES.noPath);
+  if (nodes.length === 0) throw new RequestRuleError("no-path", READ_SENTENCES.noPath);
   return nodes;
 }

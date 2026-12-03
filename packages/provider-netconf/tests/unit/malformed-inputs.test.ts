@@ -9,6 +9,7 @@
 import { test } from "bun:test";
 import { decodeSegment } from "../../src/keypath";
 import { QueryError } from "../../src/kinds";
+import { parseReadRequest } from "../../src/read-request";
 import type { XmlElement } from "../../src/reader-port";
 import { buildRpc } from "../../src/requests";
 import { buildRows } from "../../src/rows";
@@ -25,6 +26,17 @@ test("a percent escape that is not valid is a QueryError, because a user can typ
   // segment comes out of a key path the user can edit, so the refusal is theirs to see.
   expectThrows(() => decodeSegment("%zz"), QueryError);
   expectBe(decodeSegment("ge-0%2F0%2F1"), "ge-0/0/1");
+});
+
+test("a percent escape that is not valid in the console's read request is the same QueryError, never a URIError", () => {
+  // The console's parser decodes a list entry's keys with the same decoder as a key path, so a malformed escape the
+  // user typed into a read request is refused by its sentence instead of failing as an internal error.
+  for (const key of ["%", "%2", "%ZZ", "%E0%A4%A", "%C0", "%FF"]) {
+    const read = () => parseReadRequest(JSON.stringify({ datastore: "running", path: `m:a/l=${key}` }));
+    expectThrows(read, QueryError);
+    expectThrows(read, { message: "a key path segment holds a percent escape that is not valid" });
+  }
+  expectEqual(parseReadRequest('{"datastore":"running","path":"m:a/l=ge-0%2F0%2F1"}').path[1]?.keys, ["ge-0/0/1"]);
 });
 
 test("a message-id below one is this provider's own fault, so it is not a QueryError", () => {

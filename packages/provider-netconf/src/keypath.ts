@@ -1,4 +1,5 @@
 import { QueryError } from "./kinds";
+import { RequestRuleError } from "./request-rules";
 
 /**
  * The key path of the `netconf` provider, phase 1 (issue #1724).
@@ -25,7 +26,9 @@ import { QueryError } from "./kinds";
 
 /**
  * Refusals here are the package's `QueryError` (`kinds.ts`), the contract's `query` kind, not a class of this file's
- * own: the record throws it as the refusal of the request, so its sentence reaches the user. A refusal thrown as a
+ * own: the record throws it as the refusal of the request, so its sentence reaches the user. The two a read request
+ * can meet, a name outside the identifier grammar and a malformed escape, are its `RequestRuleError`
+ * (`request-rules.ts`), which carries the rule's code for the agent's reader. A refusal thrown as a
  * plain `Error` would pass as an unexpected failure and the sentence it carries would never reach the user, which for
  * this file means a key value the user typed rejected with no explanation of what is wrong with it.
  */
@@ -48,7 +51,7 @@ export function decodeSegment(text: string): string {
   try {
     return decodeURIComponent(text);
   } catch {
-    throw new QueryError("a key path segment holds a percent escape that is not valid");
+    throw new RequestRuleError("malformed-escape", "a key path segment holds a percent escape that is not valid");
   }
 }
 
@@ -62,7 +65,8 @@ const YANG_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 /** Answers `name` when it is a YANG identifier, and refuses it naming `segment` otherwise. */
 export function assertYangIdentifier(name: string, segment: string = name): string {
   if (YANG_IDENTIFIER.test(name)) return name;
-  throw new QueryError(
+  throw new RequestRuleError(
+    "not-an-identifier",
     `the path segment ${JSON.stringify(segment)} is not a YANG identifier: a node or module name starts with a letter or an underscore and holds only letters, digits, underscores, hyphens and dots, and "/" separates segments`,
   );
 }

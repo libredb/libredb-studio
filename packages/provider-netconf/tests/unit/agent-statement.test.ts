@@ -58,7 +58,7 @@ describe("what is refused before anything is sent, in agent mode's words with th
       '{"rpc": "<edit-config/>"}',
     ]) {
       const reading = refusal(text);
-      expect(reading.code).toBe("request");
+      expect(["not-json", "not-an-object", "no-shape"]).toContain(reading.rule);
       expect(reading.message).toEndWith(`${NETCONF_AGENT_SENTENCES.reads} Nothing was sent.`);
     }
     expect(refusal("not json").message).toStartWith("The request is not JSON.");
@@ -75,7 +75,7 @@ describe("what is refused before anything is sent, in agent mode's words with th
     expect(refusal('{"schema": "a", "datastore": "running"}').message).toStartWith(
       "A schema request names one module and nothing else",
     );
-    expect(refusal('{"schema": 1}').code).toBe("request");
+    expect(refusal('{"schema": 1}').rule).toBe("schema-shape");
   });
 
   test("the console parser's own refusals, a datastore NETCONF has none of, and a path without its module", () => {
@@ -94,9 +94,9 @@ describe("what is refused before anything is sent, in agent mode's words with th
 
   test("a node name or module name outside the YANG identifier grammar, which would become element text", () => {
     for (const path of ["m:n><edit-config", "m:a b", "m:<x>", "m%3Ax:y"]) {
-      expect(refusal(JSON.stringify({ datastore: "running", path })).code).toBe("request");
+      expect(refusal(JSON.stringify({ datastore: "running", path })).rule).toBe("not-an-identifier");
     }
-    expect(refusal('{"schema": "a><b"}').code).toBe("request");
+    expect(refusal('{"schema": "a><b"}').rule).toBe("not-an-identifier");
   });
 
   test("a key value holding the end-of-message separator", () => {
@@ -113,7 +113,7 @@ describe("what is refused before anything is sent, in agent mode's words with th
       '{"schema": "ietf-keystore"}',
     ]) {
       const reading = refusal(text);
-      expect(reading.code).toBe("withheld");
+      expect(reading.rule).toBe("withheld-module");
       expect(reading.message).toContain("is withheld from agent mode whole");
     }
   });
@@ -128,6 +128,39 @@ describe("what is refused before anything is sent, in agent mode's words with th
       NETCONF_WITHHELD_TEXT,
     ]) {
       expect(NETCONF_AGENT_SENTENCES.reads).toContain(part);
+    }
+  });
+});
+
+describe("each rule answers its own refusal code", () => {
+  test("each rule of the console's parser, the identifier grammar and agent mode answers its own refusal code", () => {
+    const cases: Array<[string, string]> = [
+      ["not json", "not-json"],
+      ["[1]", "not-an-object"],
+      ["{}", "no-shape"],
+      ['{"schema": "a", "datastore": "running"}', "schema-shape"],
+      ['{"datastore": "running", "path": "m:n", "filter": "<x/>"}', "unknown-field"],
+      ['{"path": "m:n"}', "no-datastore"],
+      ['{"datastore": "running"}', "no-path"],
+      ['{"datastore": "running", "path": "/"}', "no-path"],
+      ['{"datastore": "running", "path": "m:n", "limit": 0}', "bad-limit"],
+      ['{"datastore": "secrets", "path": "m:n"}', "unknown-datastore"],
+      ['{"datastore": "running", "path": "interfaces"}', "no-module"],
+      ['{"datastore": "running", "path": "m:a b"}', "not-an-identifier"],
+      ['{"datastore": "running", "path": "m:a/l=%zz"}', "malformed-escape"],
+      [JSON.stringify({ datastore: "running", path: "m:n=a]]>]]>b" }), "separator-in-key"],
+      ['{"schema": "ietf-keystore"}', "withheld-module"],
+    ];
+    expect(cases.map(([text]) => [text, refusal(text).rule])).toEqual(cases);
+  });
+
+  test("a malformed percent escape in a key is refused by its own code, never thrown", () => {
+    for (const key of ["%", "%2", "%ZZ", "%E0%A4%A", "%C0", "%FF"]) {
+      const text = JSON.stringify({ datastore: "running", path: `m:a/l=${key}` });
+      const reading = refusal(text);
+      expect({ key, rule: reading.rule }).toEqual({ key, rule: "malformed-escape" });
+      expect(reading.message).toStartWith("a key path segment holds a percent escape that is not valid. ");
+      expect(reading.message).toEndWith(`${NETCONF_AGENT_SENTENCES.reads} Nothing was sent.`);
     }
   });
 });
