@@ -2953,6 +2953,105 @@
       "legacy": "The parser's refusal quoted the word it refused, whatever the word held (parseOxiaCommand in src/lib/languages/oxiacli/commands.ts@56e22a764), so a word holding a control or format character was shown in the refusal.",
       "now": "Where the quoted word holds a control character, a format character or a line or paragraph separator, the confirmation reader names the word by its line and column instead, and the command is still refused; nine texts of the 6,259-text corpus, each a NUL an unknown-command sentence echoed, and their class: the editor.",
       "why": "The SDK's answer check refuses a confirmation sentence holding such a character, which Studio would answer by asking; naming the place keeps the legacy verdict."
+    },
+    {
+      "id": "oxia/enginesCatalog",
+      "engine": "oxia",
+      "surface": "enginesCatalog",
+      "openedBy": "#2936",
+      "legacy": "Oxia's row of GET /api/engines from src/lib/db/engine-declarations/oxia.json@d2654e78b, which declares no object model, no tokenizer data, no request functions and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, its editor's dialect named no requestFunctions and its language held no tokenizerData, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model with its key scan (cursor opaque, prefix pattern, 500 and 1,000 keys), the tokenizer data, the request functions (oxiaTableQuery, oxiaSelectQuery), the language confirmation row (oxiacli, reader package-function oxiaConfirmation, maxTextBytes 65,536, deciding alone), the agent rail and the presentation the package declares, and explainReading either, a package record's; its credentialWarnings, the dialog's jwt caution for a token with no expiry, are unchanged (measured on the pinned servers' run).",
+      "why": "The package states each as manifest data. Its consumers are the browser's served catalog (the tree, the Keys panel and Generate Request read the object model and the request functions, the editor the tokenizer data, the agent rail and presentation the rail and the engine's labels) and the package's live check, whose served engine item reads the object kinds from this row; the confirmation gate reads Oxia's commands by its statement language row, which decides alone, so the explain claim's reading reaches no Oxia command."
+    },
+    {
+      "id": "oxia/engineListOrder",
+      "engine": "oxia",
+      "surface": "engineListOrder",
+      "openedBy": "#2936",
+      "legacy": "Oxia was listed in the bundled catalog's order, 23rd of 43, after Oracle and before PostgreSQL, in GET /api/engines, from src/lib/db/engine-declarations/oxia.json@d2654e78b among the bundled declarations.",
+      "now": "Oxia is listed among the provider package engines, 38th of 43 on this branch's base, after MTConnect and before Qdrant. It has no MCP read tool, so no tool list moves.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order; its consumers are the connection dialog's engine list and GET /api/engines' readers, which read the list by id."
+    },
+    {
+      "id": "oxia/providerMetaCapabilities",
+      "engine": "oxia",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2936",
+      "legacy": "OxiaProvider.getCapabilities and getLabels in src/lib/db/providers/keyvalue/oxia/index.ts@d2654e78b: supportsInlineRowEdit, supportsTestDataGeneration, supportsResultPagination and tablesAreDerivedGroupings false, writeReach naming src/lib/db/providers/keyvalue/oxia/grpc-client.ts, statementTerminator none, containerLevels [], metadataOnly with the agent's three reads and getLabels' statementLanguage, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the false members, writeReach, statementTerminator, containerLevels, metadataOnly and the statementLanguage label left out, supportsColumnProfiling false added; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls declared.",
+      "why": "Every reader of the false members asks === true; statementTerminator is read only for SQL forms and an SQL editor language (query-generators.ts terminator, run-target.ts), neither of which Oxia has, its Generate Request being its request functions; the object model, write reach and the metadata-only columns are the record's object model, grants and safeguards, which the browser reads from GET /api/engines, and the agent's statement sentence is the statement language data's."
+    },
+    {
+      "id": "oxia/providerMetaDefaultPort",
+      "engine": "oxia",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2936",
+      "legacy": "OxiaProvider.getCapabilities defaultPort 6648 (OXIA_DEFAULT_PORT, src/lib/languages/oxiacli/constants.ts) in src/lib/db/providers/keyvalue/oxia/index.ts@d2654e78b, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 6648, not from provider-meta."
+    },
+    {
+      "id": "oxia/generateRequestRoute",
+      "engine": "oxia",
+      "surface": "generateRequestRoute",
+      "openedBy": "#2936",
+      "legacy": "POST /api/db/objects/request refused Oxia with 400 and NOT_WRITTEN_ON_SERVER_SENTENCE (src/app/api/db/objects/request/route.ts@d2654e78b), since its dialect row named no request functions; no Studio caller asked it, because the browser wrote the tree click's and Generate Query's text itself with OXIA_GENERATORS (src/lib/db/providers/keyvalue/oxia/generators.ts@d2654e78b, through src/lib/db/query-generators/index.ts@d2654e78b).",
+      "now": "The route answers 200 with the text the package's oxiaTableQuery and oxiaSelectQuery write, the same text OXIA_GENERATORS wrote in the browser (the table and select forms of three keys, one with a space, and a shard, with and without a column, measured byte-equal on the pinned servers' run: 16 of 16).",
+      "why": "Its one consumer is httpServerRequestWriter in src/hooks/server-request.ts, which Studio.tsx hands useTabManager as writeServerRequest, and whose fetchServerRequest (src/hooks/use-tab-manager.ts) asks it only where requestWrittenOnServer (src/lib/db/query-generators/index.ts) holds, that is where the dialect row names request functions; src/lib/provider-host/dialect-requests.ts documents the route as the standalone shell's way to a provider package's request text."
+    },
+    {
+      "id": "oxia/hostSchemeRefusal",
+      "engine": "oxia",
+      "surface": "hostSchemeRefusal",
+      "openedBy": "#2936",
+      "legacy": "A connection whose host field held a URL (oxia://localhost:6648/default) was refused 400 config, not-sent, by the legacy connection options' grpcEndpointHost (HOST_TAKES_NAME_ONLY in packages/provider-sdk/src/grpc/tls.ts@d2654e78b, called through src/lib/db/providers/keyvalue/oxia/connection-options.ts@d2654e78b): Host takes a name or address only; put the port in Port and choose TLS under SSL / TLS.",
+      "now": "It is refused before anything is sent, 400 CONFIG_ERROR, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address, on Test Connection and every surface (measured on the pinned servers' run).",
+      "why": "Core's open check holds a package record's host field, when set, to validateHost (assertHostAndPort in src/lib/db/open-check.ts), the same for every package engine; the connection dialog's host hint still says to type the host of Pulsar's oxia://host:6648/ns alone, so a dialog user reads the remedy there and only an API caller or a hand-written seed meets the sentence without it."
+    },
+    {
+      "id": "oxia/serverGateRefusal",
+      "engine": "oxia",
+      "surface": "serverGateRefusal",
+      "openedBy": "#2936",
+      "legacy": "A command the oxia parser refuses (a write or stream verb, a key under __oxia/, a refused flag, shell syntax, a second command) that reached POST /api/db/query was run and refused by OxiaProvider.query with the parser's sentence, 400 QUERY_ERROR, kind query, outcome unknown (src/lib/db/providers/keyvalue/oxia/index.ts@d2654e78b); with confirmation ask, the server gate's code row (OXIA_DESTRUCTIVE_VOCABULARY in src/lib/languages/oxiacli/destructive.ts@d2654e78b) answered 428 CONFIRMATION_REQUIRED for a write verb and a NUL in a word, and the provider refused the command only once the token came back.",
+      "now": "Studio's gate reads the command with the package's confirmation reader on the server and refuses it before the mode, the explain exemption and any token are read, 400 STATEMENT_REFUSED with the same sentence and no kind or outcome, in every confirmation mode (measured on the open, auth and tunnelled servers' run): the consumers are POST /api/db/query, POST /api/db/multi-query and POST /api/db/transaction's query action (gateRun in src/lib/api/run-confirmation.ts), the VS Code extension's query/run, which calls the same gate, and the editor, which reads STATEMENT_REFUSED as a refused statement (use-query-execution.ts) as oxia/consolePreSendRefusal records.",
+      "why": "A confirmation reader that is its package's function runs on the server only and decides alone, so the server gate refuses what it refuses rather than asking (refusesOnServer in src/lib/db/statement-language-row.ts)."
+    },
+    {
+      "id": "oxia/readOnlySwitchSentence",
+      "engine": "oxia",
+      "surface": "readOnlySwitchSentence",
+      "openedBy": "#2936",
+      "legacy": "On a read-only connection a write verb was refused by the provider's parser, which knew the connection, with writeCommandSentence's read-only form (src/lib/languages/oxiacli/commands.ts@d2654e78b): put writes, and this connection is read-only. Studio's Oxia support also reads only in this version, so turning the mode off would not run it: write with the oxia CLI.",
+      "now": "Studio's gate refuses it first with the package's confirmation reader, which reads with the gate's empty context and knows no connection, so the sentence is the one every connection gets: put writes, and Studio's Oxia support reads only in this version: write with the oxia CLI. 400 STATEMENT_REFUSED, nothing sent, as before: the editor, POST /api/db/query and the VS Code extension's query/run.",
+      "why": "The confirmation reader is called with the statement alone (statementLanguageData.confirmation.function), and every Oxia connection is read-only whatever the switch says, so the dropped clause named a mode that changes nothing."
+    },
+    {
+      "id": "oxia/monitoringPanel",
+      "engine": "oxia",
+      "surface": "monitoringPanel",
+      "openedBy": "#2936",
+      "legacy": "POST /api/db/monitoring on a reachable server answered 200 with every one of the seven panels in notOffered and maintenance {maintenanceOperations: []}, from BaseDatabaseProvider.getMonitoringData in src/lib/db/base-provider.ts@d2654e78b, which OxiaProvider (src/lib/db/providers/keyvalue/oxia/index.ts@d2654e78b) did not override.",
+      "now": "It is refused 400 FACET_NOT_OFFERED (monitoring.panel), kind not-offered, not-sent, before the package is called.",
+      "why": "The manifest offers no monitoring.panel and every panel is declared not offered. No Studio surface asks the route for such an engine: MonitoringDashboard.tsx hands its hook no connection where offersNoPanel holds, and OperationsTab.tsx reads useMonitoringData only where !offersNoPanel, and Oxia's seven panels are not offered on both."
+    },
+    {
+      "id": "oxia/keyScanCursorSpelling",
+      "engine": "oxia",
+      "surface": "keyScanCursorSpelling",
+      "openedBy": "#2936",
+      "legacy": "A Keys panel cursor outside the provider's spelling, such as one holding a space, was refused by the provider, 400 CONFIG_ERROR, kind config, outcome unknown: This cursor was not written by the Oxia provider: start the walk again. (OXIA_CURSOR_FOREIGN_REFUSAL in src/lib/db/providers/keyvalue/oxia/cursor.ts@d2654e78b).",
+      "now": "It is refused by Studio's route before the record is called, 400 with no code: \"cursor\" must be the cursor the previous page answered with (keyScanCursorRefusal in src/lib/api/key-scan.ts); a cursor in the SDK's spelling the package did not write keeps the package's sentence, 400 CONFIG_ERROR: API callers of POST /api/db/keys/scan; the Keys panel only sends back the cursor a page answered.",
+      "why": "The host holds an opaque cursor to the SDK's spelling (a bounded run of a closed character set) before it calls a package, as oxia/keyScanCountRefusal records for the count."
+    },
+    {
+      "id": "oxia/seedMcpOptIn",
+      "engine": "oxia",
+      "surface": "seedMcpOptIn",
+      "openedBy": "#2936",
+      "legacy": "A seed file whose Oxia connection set mcp: true failed as a whole at load: mcp is not offered for oxia (refuseMcpWhereNotOffered in src/lib/seed/types.ts@d2654e78b), so GET /api/connections/managed answered 500 seed-config-unreadable and MCP's list_connections answered that no connection was available.",
+      "now": "The file loads with the connection, its mcp kept as written; GET /api/connections/managed lists it, and MCP's list_connections lists it with read_tool null and unavailable: This connection is not available to MCP: LibreDB Studio does not offer its engine to MCP clients, so an operator removes mcp from this seed. No MCP tool opens it (mcpConnectionUnavailable in src/lib/mcp/availability.ts): the seed loader, the managed connections list and MCP's list_connections.",
+      "why": "A provider package engine's seed entry is checked by what its package declares and Studio grants, and its MCP opt-in is decided by MCP from the same exposable grant when it lists or opens the connection (packageSeedSchema in src/lib/seed/types.ts), as the out-of-tree acceptance's MCP step holds."
     }
   ]
 }
