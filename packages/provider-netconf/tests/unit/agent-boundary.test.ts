@@ -1,7 +1,7 @@
 /**
- * The NETCONF agent's boundary, held against the capture Studio's recording kit wrote against its Netopeer2 2.8.7
- * fixture (`tests/fixtures/2.8.7/agent-boundary/boundary.json`, a byte copy of the one the kit wrote, account ro-pass
- * under the fixture's read-only NACM rules).
+ * The NETCONF agent's boundary, held against the capture the package's writer (`tests/live/netconf-agent-boundary.ts`)
+ * wrote against its Netopeer2 2.8.7 fixture (`tests/fixtures/2.8.7/agent-boundary/boundary.json`, account ro-pass under
+ * the fixture's read-only NACM rules).
  *
  * What the capture recorded, and what the package's modules must still say about it: the withheld kinds it measured
  * are the policy's kinds; the raw edit-config was sent by the recording script on its own channel, never by Studio, and
@@ -22,7 +22,8 @@ interface CapturedRead {
   readonly rows?: number;
   readonly warnings?: readonly string[];
   readonly holdsWithheldMarker?: boolean;
-  readonly refused?: "RefusedBeforeSendError" | "NetconfAgentError";
+  /** The refusal's kind, as the record answered it: before any reading, or after the device's own modules were read. */
+  readonly refused?: "refused-before-send" | "query";
   readonly message?: string;
 }
 
@@ -49,8 +50,8 @@ describe("the boundary capture of the Netopeer2 2.8.7 fixture", () => {
 
   test("every statement the capture answered is admitted by the package's reader, and every one refused before sending is refused by it with the same sentence", () => {
     const answered = CAPTURE.agent.filter((read) => read.refused === undefined);
-    const refusedBeforeSend = CAPTURE.agent.filter((read) => read.refused === "RefusedBeforeSendError");
-    const refusedAfterLibrary = CAPTURE.agent.filter((read) => read.refused === "NetconfAgentError");
+    const refusedBeforeSend = CAPTURE.agent.filter((read) => read.refused === "refused-before-send");
+    const refusedAfterLibrary = CAPTURE.agent.filter((read) => read.refused === "query");
     expect(answered.length).toBeGreaterThan(0);
     expect(refusedBeforeSend.length).toBeGreaterThan(0);
     expect(refusedAfterLibrary.length).toBeGreaterThan(0);

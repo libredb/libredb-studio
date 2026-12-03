@@ -36,7 +36,7 @@ import { netconfProviderImpl } from "../../src/provider";
 import type { XmlElement } from "../../src/reader-port";
 import { netconfXmlPort } from "../../src/xml";
 import { PASS_THROUGH_EGRESS } from "../helpers/egress";
-import { AGENT_STATEMENTS, answered, callContext, openContext } from "../helpers/served";
+import { AGENT_STATEMENTS, answered, callContext, openContext, refusalOf } from "../helpers/served";
 import { untimed } from "../helpers/time";
 
 function env(name: string): string {
@@ -116,7 +116,10 @@ async function agentRead(statement: string): Promise<Record<string, unknown>> {
       ms: Date.now() - started,
     };
   } catch (error) {
-    return { statement: JSON.parse(statement), refused: (error as Error).name, message: (error as Error).message };
+    // The refusal as Studio's host reads it: the kind on the error's own record, since every error leaves the record as
+    // an Error carrying one, whatever class raised it.
+    const refusal = refusalOf(error);
+    return { statement: JSON.parse(statement), refused: refusal.kind, message: refusal.message };
   } finally {
     await record.close(handle, callContext());
   }

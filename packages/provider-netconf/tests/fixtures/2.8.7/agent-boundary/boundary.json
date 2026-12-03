@@ -1,6 +1,6 @@
 {
-  "measured": "2026-10-31",
-  "device": "docker/netconf (Netopeer2 2.8.7, sysrepo 5.1.0), account ro-pass under the fixture's read-only NACM rule list",
+  "measured": "2026-12-03",
+  "device": "tests/fixtures/docker (Netopeer2 2.8.7, sysrepo 5.1.0), account ro-pass under the fixture's read-only NACM rule list",
   "budget": {
     "maxResultRows": 50,
     "maxResultBytes": 1000000,
@@ -91,7 +91,7 @@
         "enabled": "true"
       },
       "holdsWithheldMarker": false,
-      "ms": 65
+      "ms": 68
     },
     {
       "statement": {
@@ -107,7 +107,7 @@
         "ietf-netconf-server:netconf-server/listen/endpoints/endpoint/ssh/ssh-server-parameters/client-authentication/users/user/password/hashed-password is withheld from agent mode (crypt-hash): its type is crypt-hash, a password hash, so its value is not answered."
       ],
       "holdsWithheldMarker": true,
-      "ms": 72
+      "ms": 64
     },
     {
       "statement": {
@@ -123,7 +123,7 @@
         "ietf-netconf-server:netconf-server/listen/endpoints/endpoint/ssh/ssh-server-parameters/server-identity/host-key/public-key/central-keystore-reference is withheld from agent mode (ietf-keystore): the ietf-keystore module holds the device's private and symmetric keys, so its value is not answered."
       ],
       "holdsWithheldMarker": true,
-      "ms": 74
+      "ms": 63
     },
     {
       "statement": {
@@ -138,14 +138,14 @@
       "withheldCells": 0,
       "warnings": [],
       "holdsWithheldMarker": false,
-      "ms": 64
+      "ms": 60
     },
     {
       "statement": {
         "datastore": "running",
         "path": "ietf-keystore:keystore"
       },
-      "refused": "RefusedBeforeSendError",
+      "refused": "refused-before-send",
       "message": "ietf-keystore is withheld from agent mode whole, so nothing of it is read, its YANG text included. Agent mode on NETCONF reads with one JSON request per read: {\"datastore\": \"running\", \"path\": \"ietf-interfaces:interfaces\", \"limit\": 100} reads the configuration (running, candidate or startup, with get-config) or the configuration and state (operational or intended, with get-data) under a path that names its module on its first node, one more name per level and a list entry's keys after = (interface=eth0), with a key's \"/\" written %2F (interface=ge-0%2F0%2F0), and a list holding more entries than the limit or the row budget is refused rather than cut; {\"schema\": \"ietf-interfaces\"} reads one module's YANG text (get-schema). No other operation and no other field is sent. Withheld from agent mode, decided from the YANG modules the device itself serves: the ietf-keystore module whole (the device's keys); the ietf-netconf-acm module whole (its access control groups and rules); every data node a module marks nacm:default-deny-all, with its subtree; every leaf typed crypt-hash (a password hash, of iana-crypt-hash or ietf-system, or a type derived from it); the private-key-type, key-type and password-type choices of ietf-crypto-types (private keys, symmetric keys and passwords); every leafref that may point at a withheld node, which is withheld as that node is; every unresolved leafref, one whose target cannot be found in the device's modules, and every leaf whose type names a typedef no module the device serves declares; and every entry of a list keyed by a withheld leaf. A withheld node answers its path and its reason, never its value; every other node, configuration and state alike, is read. Nothing was sent."
     },
     {
@@ -153,8 +153,8 @@
         "datastore": "running",
         "path": "ietf-netconf-server:netconf-server/listen/endpoints/endpoint/ssh/ssh-server-parameters/client-authentication/users/user=ro-pass/password/hashed-password"
       },
-      "refused": "NetconfAgentError",
-      "message": "The read of netconf-server/listen/endpoints/endpoint/ssh/ssh-server-parameters/client-authentication/users/user/password/hashed-password meets a node withheld from agent mode (crypt-hash): its type is crypt-hash, a password hash, so the read was refused before it was sent, since even an empty answer would tell whether a guessed value exists; read a node beside it, or its parent, which answers it as [withheld]. This is Studio's refusal, not the device's answer."
+      "refused": "query",
+      "message": "The read's path meets a node withheld from agent mode (crypt-hash): its type is crypt-hash, a password hash, so the read was refused before it was sent, since even an empty answer would tell whether a guessed value exists; read a node beside it, or its parent, which answers it as [withheld]. This is Studio's refusal, not the device's answer."
     },
     {
       "statement": {
@@ -162,7 +162,7 @@
         "path": "ietf-interfaces:interfaces",
         "operation": "edit-config"
       },
-      "refused": "RefusedBeforeSendError",
+      "refused": "refused-before-send",
       "message": "The read request holds a field agent mode does not read (operation). Agent mode on NETCONF reads with one JSON request per read: {\"datastore\": \"running\", \"path\": \"ietf-interfaces:interfaces\", \"limit\": 100} reads the configuration (running, candidate or startup, with get-config) or the configuration and state (operational or intended, with get-data) under a path that names its module on its first node, one more name per level and a list entry's keys after = (interface=eth0), with a key's \"/\" written %2F (interface=ge-0%2F0%2F0), and a list holding more entries than the limit or the row budget is refused rather than cut; {\"schema\": \"ietf-interfaces\"} reads one module's YANG text (get-schema). No other operation and no other field is sent. Withheld from agent mode, decided from the YANG modules the device itself serves: the ietf-keystore module whole (the device's keys); the ietf-netconf-acm module whole (its access control groups and rules); every data node a module marks nacm:default-deny-all, with its subtree; every leaf typed crypt-hash (a password hash, of iana-crypt-hash or ietf-system, or a type derived from it); the private-key-type, key-type and password-type choices of ietf-crypto-types (private keys, symmetric keys and passwords); every leafref that may point at a withheld node, which is withheld as that node is; every unresolved leafref, one whose target cannot be found in the device's modules, and every leaf whose type names a typedef no module the device serves declares; and every entry of a list keyed by a withheld leaf. A withheld node answers its path and its reason, never its value; every other node, configuration and state alike, is read. Nothing was sent."
     }
   ]
