@@ -8365,7 +8365,8 @@ describe("the object model", () => {
     // Each spelling is the one value an engine needs so far, and the shape is closed.
     const refusedShape = (member: string, value: unknown) =>
       refusalsFor(walked((m) => (objectsOf(m).keyScan[member] = value)));
-    expect(refusedShape("cursor", "opaque")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("cursor", "base64")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.cursor = "opaque")))).toEqual([]);
     expect(refusedShape("pattern", "glob")).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusedShape("totalScope", "walk")).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusedShape("levels", { delimiter: "/" })).toEqual([refusal("no-variant", SHAPE)]);

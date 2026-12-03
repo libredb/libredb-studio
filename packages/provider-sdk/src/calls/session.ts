@@ -276,7 +276,8 @@ function requestMember(request: unknown, key: string): { readonly value: unknown
 
 /**
  * Every way `request` asks `shape`, the key scan shape of the session's engine's object model, for a page it does not
- * state, in request order: a cursor that is not text in the shape's spelling (`isKeyScanCursor`), refused
+ * state, in request order: a cursor that is not text in the shape's spelling (`isKeyScanCursor`: digits under
+ * `decimal`, a bounded run of a closed character set under `opaque`), refused
  * `request-cursor-unreadable` at `/cursor`; a pattern sent as anything but non-empty text, refused
  * `request-field-empty` at `/pattern`, named `pattern`, since it names no key (an absent pattern walks every key, and a
  * pattern is never trimmed); and a count that is not a whole number from 1 to the shape's `maxCount`, refused

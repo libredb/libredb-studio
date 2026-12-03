@@ -75,8 +75,9 @@
  * not-sent, as `POST /api/db/cancel` refuses it;
  * `runMaintenance` of an operation the record's maintenance does not list answers `FacetNotOfferedError` naming it,
  * not-sent, before any maintenance session is asked for, as `POST /api/db/maintenance` refuses it
- * (`assertMaintenanceOffered`); a `scanKeysPage` count outside the batch sizes the engine declares answers a
- * `QueryError` in the key scan route's words (`keyScanCountRefusal` in src/lib/api/key-scan.ts), and a
+ * (`assertMaintenanceOffered`); a `scanKeysPage` cursor outside the spelling the engine's key scan shape states, or a
+ * count outside the batch sizes it declares, answers a `QueryError` in the key scan route's words
+ * (`keyScanCursorRefusal` and `keyScanCountRefusal` in src/lib/api/key-scan.ts), and a
  * `describeObjects` limit that is no positive whole
  * number one in the same words, each not-sent, before the facade, so the caller's value is never Studio's defect.
  * What is not read: `query`'s scope (the host mints and ends each run's scope itself, clause C-60), the tree reads'
@@ -142,7 +143,7 @@ import { callStudioVersion } from "@/lib/app-version";
 import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
 import { type ObjectTree, objectTree } from "@/lib/api/object-tree";
 import { objectSource } from "@/lib/api/object-source";
-import { keyScanCountRefusal, keyScanPage } from "@/lib/api/key-scan";
+import { keyScanCountRefusal, keyScanCursorRefusal, keyScanPage } from "@/lib/api/key-scan";
 import { type PackageCall, packageAnswers, packageFailureAnswer } from "@/lib/api/package-errors";
 import { type ProviderMaintenance, providerMaintenance } from "@/lib/api/provider-maintenance";
 import { type ProviderMonitoring, providerMonitoring } from "@/lib/api/provider-monitoring";
@@ -769,6 +770,8 @@ function providerOver(
             `The engine ${quoteTypeId(engine.id)} offers the key scan and its declaration states no key scan shape, which admission refuses: a host defect.`,
           );
         }
+        const cursorRefusal = keyScanCursorRefusal(shape, options.cursor);
+        if (cursorRefusal !== undefined) throw notSent(new QueryError(cursorRefusal));
         const countRefusal = keyScanCountRefusal(options.count, shape.maxCount);
         if (countRefusal !== undefined) throw notSent(new QueryError(countRefusal));
         const request: KeyScanRequest = {

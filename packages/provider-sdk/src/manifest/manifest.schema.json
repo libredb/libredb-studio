@@ -5880,7 +5880,7 @@
       "additionalProperties": false
     },
     "keyScanShape": {
-      "description": "The shape of an engine's key scan walk: the page sizes a request may ask for, the separator its key names nest by, and how its cursor, its pattern and its total are spelled. Each spelling is the one value an engine needs so far, widened by the engine that needs another (a glob pattern, an opaque cursor, a walk total), and the shape names no levels and no container database for the same reason.",
+      "description": "The shape of an engine's key scan walk: the page sizes a request may ask for, the separator its key names nest by, and how its cursor, its pattern and its total are spelled. Each spelling is a value an engine needs so far, widened by the engine that needs another (a glob pattern, a walk total), and the shape names no levels and no container database for the same reason.",
       "type": "object",
       "properties": {
         "defaultCount": {
@@ -5902,9 +5902,9 @@
           "maxLength": 4
         },
         "cursor": {
-          "description": "decimal: a cursor is one or more ASCII digits, and the first page's is 0.",
+          "description": "decimal: a cursor is one or more ASCII digits. opaque: a cursor is 1 to 131072 characters, each of A-Z, a-z, 0-9, underscore, hyphen and colon, which Studio hands back unchanged as the next request's and never reads, so the package reads it as untrusted input. Under both, 0 starts a walk and ends one.",
           "type": "string",
-          "enum": ["decimal"]
+          "enum": ["decimal", "opaque"]
         },
         "pattern": {
           "description": "prefix: a pattern is a literal text every key a page answers begins with.",

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "c741ad5c7c8781b6190b39b379c95df89cf896ab13a81ba8a1cd8bce15c215e5";
+export const MANIFEST_SCHEMA_SHA256 = "0f09384bd3dfb5a13038c7d4f852ee6ea97c36b8896a09e5255105eda0635fd7";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2126,7 +2126,7 @@ export interface ObjectModel {
   readonly declaresForeignKeys?: boolean;
 }
 
-/** The shape of an engine's key scan walk: the page sizes a request may ask for, the separator its key names nest by, and how its cursor, its pattern and its total are spelled. Each spelling is the one value an engine needs so far, widened by the engine that needs another (a glob pattern, an opaque cursor, a walk total), and the shape names no levels and no container database for the same reason. */
+/** The shape of an engine's key scan walk: the page sizes a request may ask for, the separator its key names nest by, and how its cursor, its pattern and its total are spelled. Each spelling is a value an engine needs so far, widened by the engine that needs another (a glob pattern, a walk total), and the shape names no levels and no container database for the same reason. */
 export interface KeyScanShape {
   /** The keys a page asks for where the reader names no count, at most maxCount. */
   readonly defaultCount: number;
@@ -2134,8 +2134,8 @@ export interface KeyScanShape {
   readonly maxCount: number;
   /** The text a key name nests by, which the key browser groups keys on. */
   readonly separator: string;
-  /** decimal: a cursor is one or more ASCII digits, and the first page's is 0. */
-  readonly cursor: "decimal";
+  /** decimal: a cursor is one or more ASCII digits. opaque: a cursor is 1 to 131072 characters, each of A-Z, a-z, 0-9, underscore, hyphen and colon, which Studio hands back unchanged as the next request's and never reads, so the package reads it as untrusted input. Under both, 0 starts a walk and ends one. */
+  readonly cursor: "decimal" | "opaque";
   /** prefix: a pattern is a literal text every key a page answers begins with. */
   readonly pattern: "prefix";
   /** none: the walk counts no total, so a page answers a total of 0. */

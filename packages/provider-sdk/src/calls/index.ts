@@ -25,7 +25,9 @@
  * `checkExecuteAnswer`, which refuses a member of an execute answer the host reads that is not of the SDK's type there,
  * `checkTreeAnswer`, which refuses a tree answer that is not its action's form, `checkSourceAnswer`, which refuses a
  * source answer that is not the SDK's closed source document, `checkKeyScanAnswer`, which refuses a key scan page that
- * is not the SDK's `KeyScanAnswer` for its request and the engine's key scan shape, `checkPanelAnswer`, `checkPoolStatsAnswer`,
+ * is not the SDK's `KeyScanAnswer` for its request and the engine's key scan shape, `isKeyScanCursor`, the one reading
+ * of a key scan cursor in a shape's spelling both checks share, with `KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH`, the most
+ * characters an opaque cursor holds, `checkPanelAnswer`, `checkPoolStatsAnswer`,
  * `checkHealthAnswer`, `checkMaintenanceRunAnswer`, `checkMaintenancePreviewAnswer`, `checkCancelAnswer` and
  * `checkEndScopeAnswer`, which refuse a monitoring panel, pool statistics, health, maintenance run, maintenance
  * preview, cancel or end of scope answer outside the SDK's type, each answering the answer itself, typed, where it refuses nothing
@@ -81,6 +83,8 @@ export {
   checkExecuteAnswer,
   checkHealthAnswer,
   checkKeyScanAnswer,
+  isKeyScanCursor,
+  KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
   checkMaintenancePreviewAnswer,
   checkMaintenanceRunAnswer,
   checkPanelAnswer,

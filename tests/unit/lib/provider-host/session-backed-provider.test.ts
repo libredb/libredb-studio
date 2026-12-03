@@ -23,7 +23,12 @@ import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from "
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { Column, ProviderImpl, TreeRequest } from "@libredb/provider-sdk/calls";
+import {
+  type Column,
+  KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
+  type ProviderImpl,
+  type TreeRequest,
+} from "@libredb/provider-sdk/calls";
 import type { ObjectModel, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import {
   clearProviderCache,
@@ -161,6 +166,8 @@ const FULL = "acmesbfull";
 const WORDS = "acmesbwords";
 /** A package offering nothing but its statements and its health. */
 const BARE = "acmesbbare";
+/** The full package with its key scan's cursor stated opaque. */
+const OPAQUE = "acmesbopaque";
 /** A package whose engine takes an SSH tunnel, granted by its register row. */
 const TUNNEL = "acmesbtunnel";
 /** A package offering its Test Connection check, with a declared caution, its words granted. */
@@ -238,6 +245,15 @@ beforeAll(async () => {
       { name: "@acme/provider-sb-full", engine: FULL, ...offeringEverything },
       { name: "@acme/provider-sb-words", engine: WORDS, ...offeringEverything },
       { name: "@acme/provider-sb-bare", engine: BARE },
+      {
+        name: "@acme/provider-sb-opaque",
+        engine: OPAQUE,
+        ...offeringEverything,
+        edit: (engine: Record<string, Record<string, unknown>>) => {
+          offeringEverything.edit(engine);
+          engine.objects = { ...structuredClone(MODEL), keyScan: { ...MODEL.keyScan, cursor: "opaque" } } as never;
+        },
+      },
       PAGED_PACKAGE,
       {
         name: "@acme/provider-sb-checked",
@@ -1061,6 +1077,38 @@ describe("the published library's session-backed provider", () => {
     await provider.describeObjects(["s1"], "item", 1);
     await provider.scanKeysPage?.({ cursor: "0", count: 50 });
     expect(names(seen)).toEqual(["open", "tree", "keyScan"]);
+    await provider.disconnect();
+  });
+
+  test("scanKeysPage refuses a cursor its engine's shape does not admit before any call, in the key scan route's words", async () => {
+    const cases: [string, string, string][] = [
+      [FULL, "x1", '"cursor" must be a decimal cursor the previous page answered with'],
+      [
+        OPAQUE,
+        "a".repeat(KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH + 1),
+        '"cursor" must be the cursor the previous page answered with',
+      ],
+      [OPAQUE, "k: :n", '"cursor" must be the cursor the previous page answered with'],
+      [OPAQUE, "", '"cursor" must be the cursor the previous page answered with'],
+    ];
+    for (const [engine, cursor, sentence] of cases) {
+      const seen = hooksFor(engine);
+      const provider = await createDatabaseProvider(connectionOf(engine));
+      await provider.connect();
+      const refused = await rejection(() => provider.scanKeysPage?.({ cursor, count: 1 }) ?? Promise.resolve());
+      expect(refused).toBeInstanceOf(QueryError);
+      expect([engine, (refused as Error).message]).toEqual([engine, sentence]);
+      expect(notSent(refused)).toBe(true);
+      expect(names(seen)).toEqual(["open"]);
+      await provider.disconnect();
+    }
+    // A cursor the opaque spelling admits reaches the package as it was sent.
+    const written = `k:${Buffer.from(randomUUID()).toString("base64url")}:h`;
+    const seen = hooksFor(OPAQUE);
+    const provider = await createDatabaseProvider(connectionOf(OPAQUE));
+    await provider.connect();
+    await provider.scanKeysPage?.({ cursor: written, count: 1 });
+    expect(requestOf(seen, "keyScan")).toEqual({ cursor: written, count: 1 });
     await provider.disconnect();
   });
 
