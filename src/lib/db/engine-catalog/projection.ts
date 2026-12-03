@@ -934,13 +934,15 @@ export interface LanguageConfirmationEntry {
 }
 
 /**
- * A field an engine declares for itself as the browser reads it: its name and how the connection dialog draws and saves
- * it, never the class its declaration asks for, which is a claim. The class the browser reads is Studio's grant, served
- * as the engine's `connectionFieldClasses` grant (`ClientEngineGrants` in src/lib/catalog/client-catalog.ts).
+ * A field an engine declares for itself that the connection dialog draws, as the browser reads it: its name and how the
+ * dialog draws and saves it, never the class its declaration asks for, which is a claim. The class the browser reads is
+ * Studio's grant, served as the engine's `connectionFieldClasses` grant (`ClientEngineGrants` in
+ * src/lib/catalog/client-catalog.ts). A field the engine declares with no dialog is no entry: the browser reads only its
+ * name, in the engine's `operatorOnlyFields`.
  */
 export interface ClientDeclaredField {
   readonly name: DeclaredConnectionField["name"];
-  readonly dialog: DeclaredConnectionField["dialog"];
+  readonly dialog: NonNullable<DeclaredConnectionField["dialog"]>;
 }
 
 /**
@@ -948,8 +950,9 @@ export interface ClientDeclaredField {
  * JSON-serialisable.
  * - `displayName` and `location`: the engine's name and where it lives;
  * - `connection`: its connection form (`ConnectionFormEntry`) and its data-only connection tables a browser reads, the
- *   fields, the fields it declares for itself with their dialogs (`ClientDeclaredField`, in declaration order), the
- *   refused fields with their sentences, the credential warnings and the connection string flags;
+ *   fields, the fields it declares for itself that the dialog draws, with their dialogs (`ClientDeclaredField`, in
+ *   declaration order), the names of those it declares with no dialog (`operatorOnlyFields`, in declaration order),
+ *   the refused fields with their sentences, the credential warnings and the connection string flags;
  * - `connectionString`: its connection string offer, each function as its name;
  * - `editor`: its execution UI, its fence aliases, its query language, its explain format, its query dialect's name and
  *   row or null for each, the tab type its tabs open under (the dialect's name, else its query language's tab type,
@@ -980,6 +983,7 @@ export interface ClientFactsEntry {
     readonly form: ConnectionFormEntry;
     readonly fields: EngineDeclaration["connection"]["fields"];
     readonly declaredFields: readonly ClientDeclaredField[];
+    readonly operatorOnlyFields: readonly string[];
     readonly refused: Readonly<Partial<Record<FieldName, string>>>;
     readonly credentialWarnings: readonly CredentialWarning[];
     readonly connectionStringAccepted: boolean;
@@ -1057,7 +1061,12 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
       form: source.form,
       fields: source.fields,
       declaredFields: Object.freeze(
-        source.declaredFields.map(({ name, dialog }) => Object.freeze({ name, dialog: frozenCopy(dialog) })),
+        source.declaredFields.flatMap(({ name, dialog }) =>
+          dialog === null ? [] : [Object.freeze({ name, dialog: frozenCopy(dialog) })],
+        ),
+      ),
+      operatorOnlyFields: Object.freeze(
+        source.declaredFields.filter(({ dialog }) => dialog === null).map(({ name }) => name),
       ),
       refused: source.refused,
       credentialWarnings: source.credentialWarnings,

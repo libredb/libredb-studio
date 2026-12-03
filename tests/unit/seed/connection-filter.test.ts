@@ -271,7 +271,7 @@ describe("filterByRoles: engine-specific fields", () => {
     expect(memberOf(managed, "serverCertificateThumbprint")).toBe(
       "b9432ed131e30092d2a0619284763a403c33fc3929546728864b27b475c9529a",
     );
-    expect(managed.securityPolicyUri).toBe("http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256");
+    expect(memberOf(managed, "securityPolicyUri")).toBe("http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256");
     expect(managed.clientCertificatePath).toBe("/run/secrets/opcua/client.der");
     expect(managed.clientPrivateKeyPath).toBe("/run/secrets/opcua/client.pem");
     // And absent stays absent, so the copy is of what the file said rather than of a default.
@@ -294,6 +294,22 @@ describe("filterByRoles: engine-specific fields", () => {
     expect(managed).toMatchObject(fields);
     expect(Object.hasOwn(other, "securityMode")).toBe(false);
     expect(Object.hasOwn(other, "serverCertificateThumbprint")).toBe(false);
+  });
+
+  it("carries an OPC UA seed's policy through to the server's copy, and a seed of another engine carries none", () => {
+    // OPC UA declares the policy for itself with no dialog: the server's copy of its seed keeps it, and the managed list
+    // withholds it from the browser (src/app/api/connections/managed/route.ts); no provider of another engine reads it.
+    const fields = { securityPolicyUri: "http://opcfoundation.org/UA/SecurityPolicy#Basic256Sha256" };
+    const [managed, other] = filterByRoles(
+      [
+        { ...baseConn, id: "plant", type: "opcua", host: "opc.tcp://plc:4840", ...fields } as SeedConnection,
+        { ...baseConn, id: "other", ...fields } as SeedConnection,
+      ],
+      ["user"],
+    );
+
+    expect(managed).toMatchObject(fields);
+    for (const field of Object.keys(fields)) expect([field, Object.hasOwn(other, field)]).toEqual([field, false]);
   });
 
   it("carries a NETCONF connection's host key pin through, and a connection of another engine does not carry one", () => {

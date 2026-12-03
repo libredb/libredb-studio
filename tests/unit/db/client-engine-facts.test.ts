@@ -71,6 +71,7 @@ const CONNECTION_KEYS = [
   "dialogOffersUri",
   "fields",
   "form",
+  "operatorOnlyFields",
   "refused",
 ];
 

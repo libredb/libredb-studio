@@ -516,8 +516,8 @@ export const SeedConnectionSchema = z
     // its own words, a value that is not a list of strings included, framed with the connection's id. Never resolved
     // from a reference, and refused on every other type through SEED_ONLY_FIELDS.opcua.
     agentReadRoots: z.custom<readonly string[]>(() => true).optional(),
-    // And the three OPC UA fields the dialog has no box for: why, at SEED_ONLY_FIELDS.opcua in src/lib/db/connection-fields.ts.
-    securityPolicyUri: z.string().optional(),
+    // And OPC UA's client identity paths, which the dialog has no box for: why, at SEED_ONLY_FIELDS.opcua in
+    // src/lib/db/connection-fields.ts.
     clientCertificatePath: z.string().optional(),
     clientPrivateKeyPath: z.string().optional(),
   })

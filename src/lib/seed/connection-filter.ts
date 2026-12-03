@@ -141,14 +141,16 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
   assertReadOnlySeedIsManaged(conn);
   assertAgentCredentialSeedIsManaged(conn);
   assertAgentCredentialNotSuperseded(conn);
-  // Each field the connection's engine declares for itself that the entry sets, read by its name, and no other: its
-  // engine's seed schema took exactly these besides core's fields (`legacySeedSchema` in ./types). A connection built
-  // in memory with a type the catalog serves no record of has no engine to declare one, so it carries none.
+  // Each field the connection's engine declares for itself that the entry sets, drawn by the dialog or not, read by its
+  // name, and no other: its engine's seed schema took exactly these besides core's fields (`legacySeedSchema` in
+  // ./types), and its grant lists every one (`grants.connectionFieldClasses`). A field declared with no dialog stays on
+  // the server's copy: the managed list withholds it from the browser. A connection built in memory with a type the
+  // catalog serves no record of has no engine to declare one, so it carries none.
   const declared: Record<string, unknown> = {};
   const written = conn as Readonly<Record<string, unknown>>;
   const served = serverEngine(conn.type);
-  for (const { name } of served.kind === "served" ? served.engine.client.connection.declaredFields : []) {
-    if (written[name] !== undefined) declared[name] = written[name];
+  for (const { field } of served.kind === "served" ? served.engine.grants.connectionFieldClasses : []) {
+    if (written[field] !== undefined) declared[field] = written[field];
   }
   return {
     ...declared,
@@ -224,10 +226,9 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
     apiPath: conn.apiPath,
     namespaces: conn.namespaces,
     tlsServerName: conn.tlsServerName,
-    // OPC UA's three fields with no dialog box, copied for the reason skipObjectScan is: dropped here, a deployment
-    // that mounted a client certificate would dial with a freshly generated one instead, which
-    // a server holding a trust list refuses with BadSecurityChecksFailed.
-    securityPolicyUri: conn.securityPolicyUri,
+    // OPC UA's client identity paths, which have no dialog box, copied for the reason skipObjectScan is: dropped here,
+    // a deployment that mounted a client certificate would dial with a freshly generated one instead, which a server
+    // holding a trust list refuses with BadSecurityChecksFailed.
     clientCertificatePath: conn.clientCertificatePath,
     clientPrivateKeyPath: conn.clientPrivateKeyPath,
     createdAt: new Date(),

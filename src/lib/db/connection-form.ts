@@ -111,6 +111,13 @@ export interface ConnectionFormSpec {
    */
   fieldClasses?: Readonly<Record<DeclaredFieldName, DeclaredFieldClass>>;
   /**
+   * The fields the engine declares for itself with no dialog, in declaration order (its catalog entry's
+   * `operatorOnlyFields`): no box draws one and only the operator's seed file sets one, so an edit carries each the
+   * edited connection holds as it was (`buildConnection` in src/hooks/use-connection-form.ts). Absent for an engine
+   * that declares none.
+   */
+  operatorOnlyFields?: readonly string[];
+  /**
    * The order the connection dialog draws this engine's fields in, where it differs from `connectionFields`, which
    * stays the order the VS Code extension prompts in. Each of the engine's fields once; a field left out is drawn
    * after the ones named. Read by src/lib/db/connection-field-layout.ts.
@@ -609,8 +616,9 @@ interface FormSource {
  * for itself in `connection.declaredFields`, whose descriptor (`declaredFields`) and granted class (`fieldClasses`,
  * from its grants' `connectionFieldClasses`) the form carries only where it declares any; the connection string toggle
  * its `connection.dialogOffersUri`; the label, defaults, TLS modes, dialog entries, Host URI schemes and field rules
- * its `connection.form`; the credential warnings its `connection.credentialWarnings`, only where it declares any. Each
- * function the entry names is bound by `catalogBinding` through `functions`. Frozen.
+ * its `connection.form`; the credential warnings its `connection.credentialWarnings`, and the fields it declares with
+ * no dialog its `connection.operatorOnlyFields`, each only where it declares any. Each function the entry names is
+ * bound by `catalogBinding` through `functions`. Frozen.
  *
  * @throws {Error} Naming the engine and the field, for a field or a dialog entry of a field Studio's dialog does not
  * draw, for a declared field its grants give no class, and for a declared field with no label; naming the engine and
@@ -632,9 +640,11 @@ export function composeServedForm(engine: FormSource, functions: ConnectionFormF
     },
     catalogBinding(id, functions),
   );
-  return Object.freeze(
-    connection.credentialWarnings.length === 0 ? spec : { ...spec, credentialWarnings: connection.credentialWarnings },
-  );
+  return Object.freeze({
+    ...spec,
+    ...(connection.credentialWarnings.length === 0 ? {} : { credentialWarnings: connection.credentialWarnings }),
+    ...(connection.operatorOnlyFields.length === 0 ? {} : { operatorOnlyFields: connection.operatorOnlyFields }),
+  });
 }
 
 /** Each served engine's composed form, by the engine object the page's catalog holds. */

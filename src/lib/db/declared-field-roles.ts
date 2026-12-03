@@ -25,6 +25,11 @@ export interface DeclaredFieldRoles {
   readonly agentIdentityFields: readonly string[];
   /** Each field whose declaration states `resolvable: true`, whatever its class, as Studio resolves its `password`. */
   readonly resolvableFields: readonly string[];
+  /**
+   * Each field whose declaration states no dialog (`dialog: null`), whatever its class and its other roles: a field only
+   * the operator's seed file or an embedder's own code sets, which no connection dialog draws.
+   */
+  readonly operatorOnlyFields: readonly string[];
 }
 
 /**
@@ -43,5 +48,6 @@ export function composeDeclaredFieldRoles(
     fingerprintFields: names(({ name, fingerprint }) => fingerprint && !secret.has(name)),
     agentIdentityFields: names(({ name, agentIdentity }) => agentIdentity && !secret.has(name)),
     resolvableFields: names(({ resolvable }) => resolvable),
+    operatorOnlyFields: names(({ dialog }) => dialog === null),
   });
 }

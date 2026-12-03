@@ -139,6 +139,15 @@ const OPCUA_FIELD_RECORDS = [
   ["postgres-thumbprint", "serverCertificateThumbprint"],
 ] as const;
 
+/**
+ * The eighth to tenth: another engine's records holding a security policy URI, a client certificate path or a client
+ * private key path, which OPC UA now declares for itself, each with the field it holds.
+ */
+const OPCUA_OPERATOR_ONLY_RECORDS = [["postgres-policy", "securityPolicyUri"]] as const;
+
+/** The fields OPC UA declares for itself, in its declaration's order: a record holding one frames it in the key. */
+const OPCUA_DECLARED_FIELDS = ["securityMode", "serverCertificateThumbprint", "securityPolicyUri"] as const;
+
 const sha256Tagged = (text: string) => `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
 const sha256Url = (text: string) => createHash("sha256").update(text, "utf8").digest("base64url");
 
@@ -361,6 +370,7 @@ describe("the stored-record corpus of the base", () => {
             REGISTER_MAP_ID,
             HOST_KEY_PIN_ID,
             ...OPCUA_FIELD_RECORDS.map(([id]) => id),
+            ...OPCUA_OPERATOR_ONLY_RECORDS.map(([id]) => id),
             ...unserved,
           ].includes(record.stored.id as string),
       );
@@ -584,6 +594,31 @@ describe("the stored-record corpus of the base", () => {
     }
   });
 
+  test("a record of another engine that holds a policy URI no longer opens its sealed values, the eighth answer the corpus expects to change", () => {
+    for (const [id, field] of OPCUA_OPERATOR_ONLY_RECORDS) {
+      const record = corpusRecord(id);
+      expect({ id, outside: record.keysOutsideTheRecordType }).toEqual({ id, outside: [] });
+      for (const install of [() => undefined, installBundledPackages]) {
+        install();
+        const answer = readBack(record);
+        // The field is a stray text key of a postgres record now, read as secret: out of the identity projection, so
+        // the digest every sealed value was bound to moves and the password no longer opens.
+        expect({ id, moved: answer.digest !== record.digest }).toEqual({ id, moved: true });
+        expect(JSON.parse(answer.identity)).toEqual(
+          Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== field)),
+        );
+        expect(answer.omitted).toEqual([
+          { id, path: "password", reason: "unopenable" },
+          { id, path: field, reason: "retired" },
+        ]);
+        expect(answer.openedSecrets).toEqual({});
+        expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+        expect(Object.hasOwn(answer.readable, field)).toBe(false);
+        forgetServerCatalog();
+      }
+    }
+  });
+
   test("a record of another engine that holds a register map has it omitted, the fourth answer the corpus expects to change", () => {
     const record = corpusRecord(REGISTER_MAP_ID);
     expect(record.keysOutsideTheRecordType).toEqual([]);
@@ -690,7 +725,7 @@ describe("the stored-record corpus of the base", () => {
     }
   });
 
-  test("each OPC UA record's fingerprint and agent identity are the base's, and its provider cache key is the base's where it holds neither a mode nor a pin and its own for each", async () => {
+  test("each OPC UA record's fingerprint and agent identity are the base's, and its provider cache key is the base's where it holds none of the fields OPC UA declares and its own for each", async () => {
     expect(OPCUA_RECORDS.map((record) => record.stored.id)).toEqual([
       "corpus-opcua",
       "opcua-none",
@@ -717,12 +752,12 @@ describe("the stored-record corpus of the base", () => {
           id,
           ...framesOf(record, "fingerprint", "agentIdentity"),
         });
-        // OPC UA's declaration frames a mode and a pin in the key wherever one is set, so a record holding one answers a
-        // key of its own and a cached provider opened under an earlier mode or pin is never handed to it; a record
-        // holding neither, or each as the empty text, keeps the base's key.
+        // OPC UA's declaration frames each field it declares in the key wherever one is set, so a record holding one
+        // answers a key of its own and a cached provider opened under an earlier value is never handed to it; a record
+        // holding none, or each as the empty text, keeps the base's key.
         const key = await providerCacheKey(opened);
         const base = framesOf(record, "providerKey");
-        const holds = ["securityMode", "serverCertificateThumbprint"].some(
+        const holds = OPCUA_DECLARED_FIELDS.some(
           (field) => typeof record.stored[field] === "string" && record.stored[field] !== "",
         );
         if (holds) expect({ id, key }).not.toEqual({ id, key: base.providerKey });

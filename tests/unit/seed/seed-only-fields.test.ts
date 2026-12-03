@@ -8,7 +8,9 @@ import { SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { filterByRoles } from "@/lib/seed/connection-filter";
+import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { type SeedConnection, SeedConfigSchema } from "@/lib/seed/types";
+import type { DatabaseConnection } from "@/lib/types";
 import { seedBase, seedFileIssues, seedIssues } from "../db/connection-string/fixtures";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import {
@@ -17,6 +19,7 @@ import {
   type EditableEngine,
   packageRow,
   withDeclaredFields,
+  withOperatorOnlyFields,
 } from "../../helpers/package-catalog";
 
 /**
@@ -136,10 +139,66 @@ describe("a provider package engine's seed-only fields on another engine's seed"
   });
 
   test("a package engine's seed-only row never refuses a field the seed's own engine reads", () => {
-    // securityPolicyUri is of the contract's seed-only vocabulary, which OPC UA's own row names and its provider reads.
-    installSeedOnly("acmeseedpolicy", ["securityPolicyUri"], []);
+    // securityPolicyUri is a field OPC UA declares for itself and its own row names: a package engine that declares the
+    // same name for itself, set only by its seeds, refuses it on no OPC UA seed.
+    installOperatorOnly("acmeseedpolicy", ["securityPolicyUri"]);
     const policy = "http://opcfoundation.org/UA/SecurityPolicy#None";
     expect(fileIssues({ ...seedBase("opcua"), securityPolicyUri: policy })).toEqual([]);
+  });
+
+  /**
+   * Installs a catalog serving one planted package engine that declares `fields` with no dialog, each identity and
+   * granted, its seed-only row naming them.
+   */
+  const installOperatorOnly = (engineId: string, fields: readonly string[]) => {
+    const pkg = admittedFor(`${engineId}-pkg`, admittedManifest(engineId, withOperatorOnlyFields(fields)));
+    const granted = fields.map((field) => ({ field, class: "identity" as const }));
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, engineId, { connectionFieldClasses: granted }),
+    ]);
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+  };
+
+  test("a seed-only field is the declaration's, and an inline connection setting one is refused", async () => {
+    installOperatorOnly("acmeoperator", ["acmePolicy"]);
+    const policy = `policy-${randomUUID()}`;
+    // The operator's seed file sets it on its own engine's entry, and the listed copy carries it to the server.
+    const loaded = SeedConfigSchema.safeParse({
+      version: "1",
+      connections: [{ ...seedBase("postgres"), type: "acmeoperator", acmePolicy: policy }],
+    });
+    expect(loaded.error?.issues).toBeUndefined();
+    const [listed] = filterByRoles(loaded.data?.connections ?? [], ["admin"]);
+    expect((listed as unknown as Record<string, unknown>).acmePolicy).toBe(policy);
+    // Another engine's seed carrying it is refused at its path, in its owner's words.
+    expect(fileIssues({ ...seedBase("postgres"), acmePolicy: policy })).toEqual([
+      ["connections.0.acmePolicy", "acmePolicy is set only by the operator's seed file."],
+    ]);
+    // A connection a browser or a client supplies that sets it is refused by name, in core's one sentence, whatever it
+    // holds; an engine that does not declare the name is not refused for it.
+    for (const value of [policy, "", null]) {
+      const inline = { id: "inline", name: "Inline", type: "acmeoperator", host: "h", acmePolicy: value };
+      // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next request.
+      const refused = await resolveServedConnection(
+        { connection: inline as unknown as DatabaseConnection },
+        { role: "admin", username: "test" },
+      ).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(SeedConnectionError);
+      expect(refused).toMatchObject({
+        statusCode: 400,
+        message:
+          "acmePolicy is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove acmePolicy from this connection.",
+      });
+    }
+    const other = { id: "inline", name: "Inline", type: "postgres", host: "h", acmePolicy: policy };
+    const { connection } = await resolveServedConnection(
+      { connection: other as unknown as DatabaseConnection },
+      { role: "admin", username: "test" },
+    );
+    expect(connection.type).toBe("postgres");
   });
 });
 

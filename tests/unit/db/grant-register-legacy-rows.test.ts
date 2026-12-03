@@ -261,7 +261,8 @@ describe("the legacy rows' connection field classes", () => {
     const rows = legacyRows();
     const granting = rows.filter((row) => row.grants.connectionFieldClasses.length > 0);
     // The class each grants is the one the base stored the field at, so every stored record keeps its envelope digest:
-    // NETCONF's host key pin identity, OPC UA's security mode and server certificate pin identity. RabbitMQ's AMQP port
+    // NETCONF's host key pin identity, OPC UA's security mode, server certificate pin and security policy URI identity.
+    // RabbitMQ's AMQP port
     // is its package's grant now.
     expect(granting.map((row) => [row.engine, row.grants.connectionFieldClasses])).toEqual([
       ["netconf", [{ field: "hostKeyFingerprint", class: "identity" }]],
@@ -270,6 +271,7 @@ describe("the legacy rows' connection field classes", () => {
         [
           { field: "securityMode", class: "identity" },
           { field: "serverCertificateThumbprint", class: "identity" },
+          { field: "securityPolicyUri", class: "identity" },
         ],
       ],
     ]);

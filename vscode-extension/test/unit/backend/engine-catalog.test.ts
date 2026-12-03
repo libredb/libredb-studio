@@ -116,6 +116,15 @@ describe("engines/list's projection", () => {
     }
   });
 
+  it("the catalog holds no prompt for a field an engine declares with no dialog", () => {
+    // OPC UA declares its security policy URI with no dialog: only the operator's seed file sets it, so the flow asks
+    // only the fields its dialog draws.
+    const opcua = legacy("opcua");
+    assert.deepEqual(opcua.connection.operatorOnlyFields.includes("securityPolicyUri"), true);
+    const asked = engineForm(opcua).fields.map(({ name }) => name);
+    for (const field of opcua.connection.operatorOnlyFields) assert.equal(asked.includes(field), false, field);
+  });
+
   it("a package engine of the served catalog is listed with its declared form", () => {
     const { engines: served } = plantedPackageCatalog();
     const { engines } = engineCatalog(served, null);

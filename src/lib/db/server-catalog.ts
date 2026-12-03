@@ -247,7 +247,7 @@ export interface EngineConnectionTables {
   /**
    * The fields the engine declares for itself that the provider cache key frames (`credentialDigest` in
    * ./provider-cache-key), in declaration order: each Studio stores as secret, whatever its declaration states, and
-   * each whose declaration states `cacheKey: true`. This list and the three below are composed once with the record
+   * each whose declaration states `cacheKey: true`. This list and the four below are composed once with the record
    * from the declaration and Studio's grant of its classes (`composeDeclaredFieldRoles` in ./declared-field-roles),
    * frozen, and empty for an engine that declares no field of its own.
    */
@@ -269,6 +269,15 @@ export interface EngineConnectionTables {
    * (src/lib/seed/credential-resolver.ts), in declaration order: each whose declaration states `resolvable: true`.
    */
   readonly resolvableFields: readonly string[];
+  /**
+   * The fields the engine declares for itself with no dialog (`dialog: null`), in declaration order: fields only the
+   * operator's seed file or an embedder's own code sets, which no connection dialog draws and the engine's `fields`
+   * does not list. A connection a browser or a client supplies inline that sets one is refused by name
+   * (`resolveServedConnection` in src/lib/seed/resolve-connection.ts), the managed connection list never sends one to
+   * the browser (src/app/api/connections/managed/route.ts), and a provider package's open is handed one the connection
+   * sets under its name (src/lib/provider-host/open-context.ts).
+   */
+  readonly operatorOnlyFields: readonly string[];
 }
 
 /**

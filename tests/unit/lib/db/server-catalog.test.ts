@@ -1325,6 +1325,7 @@ describe("what the catalog composes", () => {
       "dialogOffersUri",
       "fields",
       "fingerprintFields",
+      "operatorOnlyFields",
       "readsTrustMaterial",
       "refused",
       "resolvableFields",
@@ -2745,11 +2746,14 @@ describe("a package engine's register row", () => {
       "tenantPhrase",
       "routeMap",
     ]);
-    // A legacy engine carries the fields its declaration declares for itself the same way, its name and dialog.
+    // A legacy engine carries the fields its declaration declares for itself the same way: each drawn one's name and
+    // dialog, and the names of those it declares with no dialog.
     for (const id of legacyEngineIds()) {
-      expect([id, servedRecord(id).client.connection.declaredFields]).toEqual([
+      const { declaredFields, operatorOnlyFields } = servedRecord(id).client.connection;
+      expect([id, declaredFields, operatorOnlyFields]).toEqual([
         id,
-        BUNDLED_DECLARED_FIELDS[id].map(({ name, dialog }) => ({ name, dialog })),
+        BUNDLED_DECLARED_FIELDS[id].flatMap(({ name, dialog }) => (dialog === null ? [] : [{ name, dialog }])),
+        BUNDLED_DECLARED_FIELDS[id].filter(({ dialog }) => dialog === null).map(({ name }) => name),
       ]);
     }
     forgetServerCatalog();

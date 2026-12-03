@@ -12,6 +12,7 @@ import {
 import { logger } from "@/lib/logger";
 import { SEED_CONFIG_UNREADABLE_REASON } from "@/hooks/use-connection-payload";
 import { authProviderSetting } from "@/lib/config/auth-provider";
+import { operatorOnlyFieldsOf } from "@/lib/catalog/served-client-catalog";
 import { governanceEnabled } from "@/lib/governance/config";
 import { GovernanceUnavailableError, visibleConnections } from "@/lib/governance/visible";
 
@@ -37,9 +38,11 @@ const OPENSHIFT_CACHE_HINT_MS = 10_000;
  * level (src/lib/governance/visible.ts) which credential a governed record carries, and an OPC UA seed's read roots
  * (`agentReadRoots`), which bound agent and MCP reads and are resolved from the file on the server, so the browser's
  * copy never holds them and a Duplicate never copies them into a connection of the user's own; the same holds for an
- * OPC UA seed's policy URI and client certificate and private key paths, the other seed-only fields
- * (`SEED_ONLY_FIELD_NAMES` in src/lib/db/connection-fields.ts), which a connection the browser supplies inline cannot
- * set. The audience marker
+ * OPC UA seed's client certificate and private key paths, the other seed-only fields of core's list
+ * (`SEED_ONLY_FIELD_NAMES` in src/lib/db/connection-fields.ts), and for each field the listed record's engine declares
+ * for itself with no dialog (`operatorOnlyFieldsOf` its type, the record's `connection.operatorOnlyFields`, such as
+ * OPC UA's policy URI), none of which a connection the browser supplies inline can set; a record whose type the
+ * server serves no engine for holds no such field Studio copied. The audience marker
  * (`sharedWithNonAdminRoles`, src/lib/seed/types.ts) is whom the operator offers a seed to, which the server decides
  * the seed's file-access posture from and which the roles sent here deliberately leave out. The level itself is no
  * secret and goes out as `access`, so a client can say a connection is read only before a write fails.
@@ -50,7 +53,8 @@ function withoutServerMarkers(conn: GovernedRecord): ManagedConnection {
   delete copy.kubernetesSecret;
   delete copy.sharedWithNonAdminRoles;
   delete copy.agentReadRoots;
-  delete copy.securityPolicyUri;
+  const held = copy as unknown as Record<string, unknown>;
+  for (const field of operatorOnlyFieldsOf(copy.type)) delete held[field];
   delete copy.clientCertificatePath;
   delete copy.clientPrivateKeyPath;
   copy.roles = copy.roles.filter((role) => role !== KUBERNETES_REVIEWED_ROLE);

@@ -79,7 +79,7 @@ describe("connectionFormOf", () => {
       // the browser with no grant; the served form carries both (the case below).
       const servedData = Object.fromEntries(
         Object.entries(dataOf(served) as Record<string, unknown>).filter(
-          ([key]) => key !== "declaredFields" && key !== "fieldClasses",
+          ([key]) => key !== "declaredFields" && key !== "fieldClasses" && key !== "operatorOnlyFields",
         ),
       );
       expect<unknown>({ id: engine.id, form: servedData }).toEqual({ id: engine.id, form: dataOf(bundled) });

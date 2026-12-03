@@ -18,6 +18,7 @@ import { connectionResolutionKey } from "@/hooks/use-connection-payload";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
+import { composeDeclaredFieldRoles } from "@/lib/db/declared-field-roles";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -32,7 +33,14 @@ import { type SeedFileConnection, SeedConfigSchema } from "@/lib/seed/types";
 import { resetVaultCache } from "@/lib/seed/vault-client";
 import { identityFields } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection } from "@/lib/types";
-import { admittedFor, admittedManifest, packageRow, withDeclaredFields } from "../../helpers/package-catalog";
+import type { DeclaredFieldDialog } from "@libredb/provider-sdk/manifest";
+import {
+  admittedFor,
+  admittedManifest,
+  PLANTED_TEXT_DIALOG,
+  packageRow,
+  withDeclaredFields,
+} from "../../helpers/package-catalog";
 
 const ENGINE = "acmeroles";
 
@@ -342,5 +350,50 @@ describe("NETCONF's host key pin, a field its declaration declares for itself", 
     expect(connectionIdentity(router(first), agentIdentityFields)).toBe(
       connectionIdentity(router(edited), agentIdentityFields),
     );
+  });
+});
+
+describe("a field declared with no dialog", () => {
+  /** A declared field `name` of `fieldClass`, with `dialog` and the roles `roles` states, each false where left out. */
+  const declaredField = (
+    name: string,
+    fieldClass: "secret" | "public" | "identity",
+    dialog: DeclaredFieldDialog | null,
+    roles: Partial<Record<"cacheKey" | "resolvable" | "fingerprint" | "agentIdentity", boolean>> = {},
+  ) => ({
+    name,
+    class: fieldClass,
+    cacheKey: roles.cacheKey ?? false,
+    resolvable: roles.resolvable ?? false,
+    fingerprint: roles.fingerprint ?? false,
+    agentIdentity: roles.agentIdentity ?? false,
+    dialog,
+  });
+
+  test("a field declared with no dialog is operator-only, in declaration order, whatever its class and its other roles", () => {
+    const declared = [
+      declaredField("acmeKeyPath", "identity", null, { cacheKey: true }),
+      declaredField("acmeLane", "public", PLANTED_TEXT_DIALOG, { fingerprint: true }),
+      declaredField("acmeToken", "secret", null, { cacheKey: true, resolvable: true }),
+      declaredField("acmePolicy", "public", null, { agentIdentity: true }),
+    ];
+    const granted = [
+      { field: "acmeKeyPath", class: "identity" },
+      { field: "acmeLane", class: "public" },
+      { field: "acmeToken", class: "secret" },
+      { field: "acmePolicy", class: "public" },
+    ] as const;
+    const composed = composeDeclaredFieldRoles(declared, granted);
+
+    expect(composed.operatorOnlyFields).toEqual(["acmeKeyPath", "acmeToken", "acmePolicy"]);
+    expect(Object.isFrozen(composed.operatorOnlyFields)).toBe(true);
+    // Its other roles are composed as a drawn field's are.
+    expect(composed.cacheKeyFields).toEqual(["acmeKeyPath", "acmeToken"]);
+    expect(composed.fingerprintFields).toEqual(["acmeLane"]);
+    expect(composed.agentIdentityFields).toEqual(["acmePolicy"]);
+    expect(composed.resolvableFields).toEqual(["acmeToken"]);
+    // An engine that declares none, or only drawn fields, has none.
+    expect(composeDeclaredFieldRoles([], []).operatorOnlyFields).toEqual([]);
+    expect(composeDeclaredFieldRoles([declared[1] as never], [granted[1]]).operatorOnlyFields).toEqual([]);
   });
 });

@@ -1421,7 +1421,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const tables = projectConnectionTables(admitted);
       // Each entry as the declaration states it, frozen at every level, beside every committed engine's list.
       expect(tables.declaredFields.acmedecl).toEqual([BROKER_PORT]);
-      expect(Object.isFrozen(tables.declaredFields.acmedecl[0].dialog.control)).toBe(true);
+      expect(Object.isFrozen(tables.declaredFields.acmedecl[0].dialog?.control)).toBe(true);
       expect(tables.fields.acmedecl).toContain("brokerPort");
       for (const { id } of ADMITTED)
         expect([id, tables.declaredFields[id]]).toEqual([id, BUNDLED_DECLARED_FIELDS[id as BundledEngineId]]);

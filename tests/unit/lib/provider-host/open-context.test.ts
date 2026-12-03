@@ -42,6 +42,7 @@ import {
   withCatalog,
   withEngineRecord,
   withHostPathFields,
+  withOperatorOnlyFields,
   withStateDirectory,
 } from "../../../helpers/package-catalog";
 import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
@@ -633,6 +634,35 @@ describe("the state directory an engine declares, against a package's local file
       expect(error.provider).toBeUndefined();
       expect(errorOutcome(error)).toBe("not-sent");
     });
+  });
+});
+
+describe("the fields a package's open is handed that only the operator's seed file sets", () => {
+  test("a field declared with no dialog reaches the package's open, and a host path field reaches it only as admitted", () => {
+    const declaring = (engine: EditableEngine) => withOperatorOnlyFields(["acmePolicy"])(engine);
+    const pkg = admittedFor("acme-ocoperator", admittedManifest("acmeocoperator", declaring));
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, "acmeocoperator", { connectionFieldClasses: [{ field: "acmePolicy", class: "identity" }] }),
+    ]);
+    const engine = composeServerCatalog([pkg], [], register).engines.get("acmeocoperator") as EngineRecord;
+    const contextOf = (record: EngineRecord, fields: Record<string, unknown>) =>
+      packageOpenContext({
+        connection: connectionOf(record, fields),
+        engine: record,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    const policy = `policy-${randomUUID()}`;
+
+    // Set on its seed, it is handed under its name, as a field of the dialog is.
+    expect(engine.connection.operatorOnlyFields).toEqual(["acmePolicy"]);
+    expect(contextOf(engine, { acmePolicy: policy }).connection).toEqual({ acmePolicy: policy });
+    // Absent or null, nothing is handed for it.
+    expect(contextOf(engine, {}).connection).toEqual({});
+    expect(contextOf(engine, { acmePolicy: null }).connection).toEqual({});
+    // An engine that does not declare the name is handed nothing for it.
+    expect(contextOf(plain, { acmePolicy: policy }).connection).toEqual({});
   });
 });
 

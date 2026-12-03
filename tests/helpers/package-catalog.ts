@@ -605,6 +605,31 @@ export function withDeclaredFields(declared: readonly PlantedDeclaredField[]): (
 }
 
 /**
+ * An engine edit that declares `fields` for the engine alone with no dialog (`dialog: null`), each identity, framed in
+ * the provider cache key and in no other role, and states them as its seed-only fields: fields only the operator's
+ * seed file sets, which no connection dialog draws and the engine's `fields` does not list.
+ */
+export function withOperatorOnlyFields(fields: readonly string[]): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.connection.declaredFields = fields.map((name) => ({
+      name,
+      class: "identity",
+      cacheKey: true,
+      resolvable: false,
+      fingerprint: false,
+      agentIdentity: false,
+      dialog: null,
+    }));
+    engine.connection.seedOnly = {
+      fields: [...fields],
+      scope: "each",
+      refusal: "{field} is set only by the operator's seed file.",
+      projectionRefusal: null,
+    };
+  };
+}
+
+/**
  * An engine edit that states the engine opens a local file (docs/providers/CONTRACT.md, clause M-53): its one field is
  * `database`, it accepts a connection string, and it offers no SSH tunnel, since a file has no address to forward to.
  */

@@ -2969,6 +2969,7 @@ describe("the census", () => {
       connectionFields: "connection.fields",
       declaredFields: "connection.declaredFields",
       fieldClasses: "connection.declaredFields",
+      operatorOnlyFields: "connection.declaredFields",
       dialogOrder: "connection.dialog.order",
       fieldLabels: "connection.dialog.labels",
       fieldHints: "connection.dialog.hints",

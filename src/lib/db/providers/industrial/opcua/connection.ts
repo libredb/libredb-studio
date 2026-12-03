@@ -75,13 +75,14 @@ function readMode(raw: unknown): OpcuaSecurityMode {
 }
 
 /**
- * An OPC UA connection as the provider reads it: core's members, the two fields OPC UA's declaration declares for itself,
+ * An OPC UA connection as the provider reads it: core's members, the fields OPC UA's declaration declares for itself,
  * which no core type names (`securityMode` and `serverCertificateThumbprint`, each checked by `readConnection` whatever
- * it holds), and every other member by name.
+ * it holds, and `securityPolicyUri`, read where it is text), and every other member by name.
  */
 export type OpcuaConnection = DatabaseConnection & {
   readonly securityMode?: unknown;
   readonly serverCertificateThumbprint?: unknown;
+  readonly securityPolicyUri?: unknown;
   readonly [key: string]: unknown;
 };
 

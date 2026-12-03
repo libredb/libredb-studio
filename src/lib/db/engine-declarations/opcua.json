@@ -44,6 +44,15 @@
           "save": "trimmed",
           "icon": "shield"
         }
+      },
+      {
+        "name": "securityPolicyUri",
+        "class": "identity",
+        "cacheKey": true,
+        "resolvable": false,
+        "fingerprint": false,
+        "agentIdentity": false,
+        "dialog": null
       }
     ],
     "defaults": {

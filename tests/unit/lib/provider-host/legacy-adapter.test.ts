@@ -204,17 +204,20 @@ describe("the legacy adapter's records", () => {
     for (const [id, record] of LEGACY_ENGINES) {
       const declared = BUNDLED_DECLARED_FIELDS[id as BundledEngineId];
       const granted = grants.legacyEngineGrants(id).connectionFieldClasses;
-      // The client entry: each declared field's name and dialog, never its class.
-      expect([id, record.client.connection.declaredFields]).toEqual([
+      // The client entry: each drawn declared field's name and dialog, never its class, and the names of those declared
+      // with no dialog.
+      expect([id, record.client.connection.declaredFields, record.client.connection.operatorOnlyFields]).toEqual([
         id,
-        declared.map(({ name, dialog }) => ({ name, dialog })),
+        declared.flatMap(({ name, dialog }) => (dialog === null ? [] : [{ name, dialog }])),
+        declared.filter(({ dialog }) => dialog === null).map(({ name }) => name),
       ]);
-      // The four role lists, composed as a package engine's are, from the declaration and the register row's grant.
-      const { cacheKeyFields, fingerprintFields, agentIdentityFields, resolvableFields } = record.connection;
-      expect([id, { cacheKeyFields, fingerprintFields, agentIdentityFields, resolvableFields }]).toEqual([
+      // The five role lists, composed as a package engine's are, from the declaration and the register row's grant.
+      const { cacheKeyFields, fingerprintFields, agentIdentityFields, resolvableFields, operatorOnlyFields } =
+        record.connection;
+      expect([
         id,
-        composeDeclaredFieldRoles(declared, granted),
-      ]);
+        { cacheKeyFields, fingerprintFields, agentIdentityFields, resolvableFields, operatorOnlyFields },
+      ]).toEqual([id, composeDeclaredFieldRoles(declared, granted)]);
       // The field rules' classes, the grant's, only where the engine declares a field of its own.
       expect([id, record.fieldRules.fieldClasses]).toEqual([
         id,

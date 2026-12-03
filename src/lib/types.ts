@@ -597,19 +597,16 @@ export interface DatabaseConnection {
    */
   tlsServerName?: string;
   /**
-   * OPC UA only, and a SEED FILE'S field rather than a dialog's: the security policy to insist on,
-   * and the client certificate and private key to present.
+   * OPC UA only, and a SEED FILE'S field rather than a dialog's: the client certificate and private key to present.
    *
-   * There is no box for these three in the connection dialog and there is not meant to be. A policy
-   * URI is a string nobody types correctly from memory, and a certificate and key are files on the
-   * host the server runs against: both are deployment facts, which is what `seed-connections.json`
-   * is for (`docs/SEED_CONNECTIONS.md`). The pair is supplied together or not at all - a certificate
-   * with no key cannot open a secured channel - and absent, the library generates a client
-   * certificate under the PKI root, which is stable for as long as that directory is.
+   * There is no box for these two in the connection dialog and there is not meant to be. A certificate and key are
+   * files on the host the server runs against: deployment facts, which is what `seed-connections.json` is for
+   * (`docs/SEED_CONNECTIONS.md`). The pair is supplied together or not at all - a certificate with no key cannot open a
+   * secured channel - and absent, the library generates a client certificate under the PKI root, which is stable for as
+   * long as that directory is.
    *
    * Read by no other engine.
    */
-  securityPolicyUri?: string;
   clientCertificatePath?: string;
   clientPrivateKeyPath?: string;
   /**

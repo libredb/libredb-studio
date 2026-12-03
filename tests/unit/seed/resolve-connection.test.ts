@@ -23,6 +23,7 @@ import * as seedIndex from "@/lib/seed";
 import { getManagedConnections, resetCache } from "@/lib/seed";
 import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { UnknownProviderError } from "@/lib/db/errors";
+import { providerFields } from "@/lib/db/provider-connection";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
 import { resetDiscoveryCache } from "@/lib/seed/discovery-loader";
 import * as vaultClient from "@/lib/seed/vault-client";
@@ -345,11 +346,53 @@ describe("resolve-connection", () => {
   });
 
   /**
-   * OPC UA's policy URI, client certificate and private key are deployment facts only the operator's seed file names
+   * OPC UA's policy URI is a field OPC UA declares for itself with no dialog, set only by the operator's seed file, so
+   * an inline OPC UA connection that sets it is refused by name with core's one sentence; `null` and an empty string
+   * are set too. A connection of another engine is not refused for it: no provider of that engine is handed the name.
+   */
+  for (const field of ["securityPolicyUri"] as const) {
+    const sentence = `${field} is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove ${field} from this connection.`;
+    it(`refuses an inline opcua connection that sets ${field}, which only an operator's seed file sets`, async () => {
+      for (const value of ["http://opcfoundation.org/UA/SecurityPolicy#None", "", null]) {
+        const conn = {
+          id: "user-opcua",
+          name: "User Plant",
+          type: "opcua",
+          host: "opc.tcp://plc.ornek.net:4840/",
+          [field]: value,
+          createdAt: new Date(),
+        } as unknown as DatabaseConnection;
+        // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next request.
+        const refused = await resolveServedConnection({ connection: conn }, { role: "admin", username: "test" }).then(
+          () => null,
+          (error: unknown) => error,
+        );
+        expect(refused).toBeInstanceOf(SeedConnectionError);
+        expect(refused).toMatchObject({ statusCode: 400, message: sentence });
+      }
+    });
+
+    it(`an inline connection of another engine that sets ${field}, a field OPC UA declares, is not refused for it, and its provider is handed none`, async () => {
+      const conn = {
+        id: "user-postgres",
+        name: "User PG",
+        type: "postgres",
+        host: "db.ornek.net",
+        [field]: "http://opcfoundation.org/UA/SecurityPolicy#None",
+        createdAt: new Date(),
+      } as unknown as DatabaseConnection;
+      const { connection } = await resolveServedConnection({ connection: conn }, { role: "admin", username: "test" });
+      expect(connection.type).toBe("postgres");
+      expect(providerFields("postgres")).not.toContain(field);
+    });
+  }
+
+  /**
+   * OPC UA's client certificate and private key paths are deployment facts only the operator's seed file names
    * (`SEED_ONLY_FIELD_NAMES` in src/lib/db/connection-fields.ts), so an inline connection that sets one is refused by
    * name, whatever its engine, with its own sentence; `null` and an empty string are set too.
    */
-  for (const field of ["securityPolicyUri", "clientCertificatePath", "clientPrivateKeyPath"] as const) {
+  for (const field of ["clientCertificatePath", "clientPrivateKeyPath"] as const) {
     const sentence = `${field} is set only on a seed connection, by the operator's seed file: a connection a browser or a client supplies cannot set it. Remove ${field} from this connection.`;
     for (const type of ["opcua", "postgres"] as const) {
       it(`refuses an inline ${type} connection that sets ${field}, which only an operator's seed file sets`, async () => {
@@ -402,11 +445,12 @@ describe("resolve-connection", () => {
       clientCertificatePath: "/run/secrets/client.pem",
       clientPrivateKeyPath: "/run/secrets/client.key",
       createdAt: new Date(),
-    } as DatabaseConnection;
-    const { connection: result } = await resolveServedConnection(
+    } as unknown as DatabaseConnection;
+    const { connection: resolved } = await resolveServedConnection(
       { connection: claimed },
       { role: "user", username: "test" },
     );
+    const result = resolved as unknown as Readonly<Record<string, unknown>>;
     expect(result.id).toBe("seed:everyone");
     expect([result.securityPolicyUri, result.clientCertificatePath, result.clientPrivateKeyPath]).toEqual([
       undefined,

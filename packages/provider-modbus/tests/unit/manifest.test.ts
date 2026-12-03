@@ -86,7 +86,7 @@ describe("the manifest", () => {
     const [declared] = connection.declaredFields ?? [];
     expect(declared?.name).toBe("registerMap");
     expect(declared?.class).toBe("public");
-    expect(declared?.dialog.control).toEqual({ kind: "textarea", rows: 6 });
+    expect(declared?.dialog?.control).toEqual({ kind: "textarea", rows: 6 });
   });
 
   test("the grants equal the legacy register row, and the reasons but the writeReach module, but the digest of the package's own language data and its reason", () => {

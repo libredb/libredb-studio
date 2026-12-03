@@ -87,7 +87,6 @@ export type ConnectionField =
  * one to the browser.
  */
 export const SEED_ONLY_FIELD_NAMES = Object.freeze([
-  "securityPolicyUri",
   "clientCertificatePath",
   "clientPrivateKeyPath",
   "agentReadRoots",

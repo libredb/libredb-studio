@@ -1045,7 +1045,6 @@ const CONNECTION = Object.freeze<ShapeOf<ContractFieldValues>>({
   localDataCenter: field,
   serviceName: field,
   instanceName: field,
-  securityPolicyUri: field,
   clientCertificatePath: field,
   clientPrivateKeyPath: field,
   agentReadRoots: field,
