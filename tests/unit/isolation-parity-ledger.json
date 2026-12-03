@@ -3790,6 +3790,87 @@
       "legacy": "Two reasons of OPC UA's register row named the legacy client module and the frozen provider document (packages/grant-register/src/register.json@afbd39ad6).",
       "now": "writeReach names the package's src/client.ts and statementRead its document's Agent mode and MCP section: the grant register reader and the provider docs.",
       "why": "The grants move into the package's manifest, whose reasons name the package's own files."
+    },
+    {
+      "id": "opcua/enginesCatalog",
+      "engine": "opcua",
+      "surface": "enginesCatalog",
+      "openedBy": "#2920",
+      "legacy": "OPC UA's row of GET /api/engines from src/lib/db/engine-declarations/opcua.json@eb3743d46, which declares no object model, no language confirmation row, no agent rail and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model (the node kind, enumerated by the key browser, and the key scan with levels), the language confirmation row (opcuaread, names-no-operation, deciding alone), the agent rail and the presentation the package declares, and explainReading either, a package record's; its connection fields, grants and credential warnings are equal (measured on the pinned OPC PLC fixture's run).",
+      "why": "The package states each as manifest data. Its consumers are the browser's served catalog (the Keys panel reads the key scan, the rail and the engine's labels read the agent rail and the presentation) and the package's two live checks, whose served engine item reads the object kinds from this row and fails against the legacy row; the confirmation gate reads OPC UA's requests by its statement language row, which decides alone, so the explain claim's reading reaches no OPC UA request."
+    },
+    {
+      "id": "opcua/engineListOrder",
+      "engine": "opcua",
+      "surface": "engineListOrder",
+      "openedBy": "#2920",
+      "legacy": "OPC UA was listed in the bundled catalog's order, 20th of 43, after NETCONF and before OpenSearch, in GET /api/engines, from src/lib/db/engine-declarations/opcua.json@eb3743d46 among the bundled declarations.",
+      "now": "OPC UA is listed among the provider package engines, 36th of 43 on this branch's base, after MTConnect and before Oxia. MCP's tools/list is unchanged on a seed whose only MCP connection is OPC UA (list_connections, inspect_schema, run_opcua_read).",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order; its consumers are the connection dialog's engine list and GET /api/engines' readers, which read the list by id."
+    },
+    {
+      "id": "opcua/providerMetaCapabilities",
+      "engine": "opcua",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2920",
+      "legacy": "OpcuaProvider.getCapabilities and getLabels in src/lib/db/providers/industrial/opcua/index.ts@eb3743d46: supportsInlineRowEdit, supportsTestDataGeneration and supportsResultPagination false, writeReach naming readRequest in src/lib/db/providers/industrial/opcua/read-request.ts, statementTerminator none, containerLevels [], tablesAreDerivedGroupings false, the node kind's hasColumns false, and getLabels' statementLanguage, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the false members, writeReach, statementTerminator, containerLevels, tablesAreDerivedGroupings, the node kind's hasColumns and the statementLanguage label left out, supportsColumnProfiling and supportsObjectTree false added; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel, which holds containerLevels, tablesAreDerivedGroupings and the node kind's hasColumns as before, and runControls declared (measured on the pinned OPC PLC fixture's run).",
+      "why": "Every reader of the false members asks === true, so nothing they gate is offered on either side; statementTerminator is read only for SQL forms and an SQL editor language, neither of which OPC UA has; supportsObjectTree false is row opcua/objectsTree; the object model, write reach and the agent's statement sentence are the record's object model, grants and statement language data, which the browser reads from GET /api/engines."
+    },
+    {
+      "id": "opcua/providerMetaDefaultPort",
+      "engine": "opcua",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2920",
+      "legacy": "OpcuaProvider.getCapabilities defaultPort 4840 in src/lib/db/providers/industrial/opcua/index.ts@eb3743d46, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "No reader dials OPC UA by that port: the host is the endpoint URL, whose reader takes 4840 where the URL names no port (the manifest's connection.hostEndpoint), and the connection dialog fills a port from the catalog, not from provider-meta, where OPC UA's default is 4840 on both."
+    },
+    {
+      "id": "opcua/objectsTree",
+      "engine": "opcua",
+      "surface": "objectsTree",
+      "openedBy": "#2920",
+      "legacy": "The session offered the object tree: the sidebar drew an Objects tab beside the Keys tab, whose list answered Nodes are listed in the Keys panel, one level at a time, which is the only surface that browses them.; POST /api/db/objects/list and describe answered that sentence as a query error, a container path was refused as opcua accepts \"container\" as empty, and containers, counts and inventory answered empty (src/lib/db/providers/industrial/opcua/labels.ts@eb3743d46, src/lib/db/providers/industrial/opcua/index.ts@eb3743d46).",
+      "now": "The package offers no objects.tree: the sidebar draws the Keys panel alone, with no Objects or Keys tab, and POST /api/db/objects/list, describe, containers, counts and inventory answer FACET_NOT_OFFERED, kind not-offered, outcome not-sent, before the package is called: the sidebar, the schema explorer and the objects routes' callers.",
+      "why": "An OPC UA address space is browsed one level at a time by the key scan the package states with levels; a session that offers no object tree reads none of the connection's objects (offersObjectTree in src/lib/db/types.ts), so Studio draws the one surface that browses it, which e2e/opcua-screens.spec.ts walks."
+    },
+    {
+      "id": "opcua/levelCursorForeign",
+      "engine": "opcua",
+      "surface": "levelCursorForeign",
+      "openedBy": "#2920",
+      "legacy": "A Keys panel cursor the provider did not write was read as the entry it names, so after:<text> answered the entries after that text, and an empty page ending in 0 where none followed (src/lib/db/providers/industrial/opcua/key-scan.ts@eb3743d46).",
+      "now": "A cursor the package did not write is refused before anything is sent, kind config, saying to open the folder again: /api/db/keys/scan callers; the Keys panel sends only the cursors it was handed.",
+      "why": "A cursor is the package's own spelling (row opcua/levelCursor), and a text it did not write names no position the package can trust (levelCursorAfter in src/key-scan.ts); the package's live check opcua-live.ts holds the refusal."
+    },
+    {
+      "id": "opcua/endpointEmpty",
+      "engine": "opcua",
+      "surface": "endpointEmpty",
+      "openedBy": "#2920",
+      "legacy": "An empty endpoint URL was refused in the provider's own sentence, An OPC UA connection needs an endpoint URL. (src/lib/db/providers/industrial/opcua/security.ts@eb3743d46).",
+      "now": "An empty host is refused by core's open check with the SDK's endpoint URL sentence, Invalid host: expected an endpoint URL of the form scheme://host:port/path, of a scheme this connection type takes, before the package's open: Test Connection and every open, the connection dialog with its Endpoint URL left empty among them.",
+      "why": "Core reads the endpoint URL the manifest states (connection.hostEndpoint) on every open, and an empty text is not one; the package keeps its own sentence for an open handed no host at all, which core's check does not reach."
+    },
+    {
+      "id": "opcua/mcpProvenance",
+      "engine": "opcua",
+      "surface": "mcpProvenance",
+      "openedBy": "#2920",
+      "legacy": "MCP's untrusted-data notice named the OPC UA provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@eb3743d46 for the legacy provider.",
+      "now": "The notice names the OPC UA provider, from the provider package @libredb/provider-opcua and its version, so each answer's byte_size grows by 36 bytes at 0.1.0 (run_opcua_read); an answer the 32 KiB result limit cuts held the same rows on the measured run (18 of a 201-node value read on both).",
+      "why": "The answer comes from the package, and engineAuthor (src/lib/db/operations/provider-text.ts) names a package's author by its name and version. Its consumer is every MCP client, which reads on by a narrower request on both."
+    },
+    {
+      "id": "opcua/agentProvenance",
+      "engine": "opcua",
+      "surface": "agentProvenance",
+      "openedBy": "#2920",
+      "legacy": "Every untrusted-content header the agent's model read for OPC UA (tool results, refusals the provider wrote) named the OPC UA provider, bundled with Studio, through providerAuthor in src/lib/db/operations/provider-text.ts@eb3743d46 and src/lib/agent/untrusted-content.ts@eb3743d46.",
+      "now": "Each names the OPC UA provider, from the provider package @libredb/provider-opcua 0.1.0. With the phrase masked, the model request bodies of the measured runs (investigation on the read-root, read-only and down seeds, and plan) are equal but for the server's values, the capture times and the refusal sentences row opcua/agentRefusalCode records.",
+      "why": "The text comes from the package, and engineAuthor (src/lib/db/operations/provider-text.ts) names a package's author by its name and version. Its consumer is the agent's model input only."
     }
   ]
 }
