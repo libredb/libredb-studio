@@ -10,9 +10,10 @@
  *   {"schema": M}                             one module's YANG text, `<get-schema>`, as the Source tab reads it
  *
  * A field either shape does not name is refused, where the console ignores it, so a model is never answered a read it
- * believes it narrowed. A key written twice is refused too, where the console reads its last value. A path must name its module on its first node, as the console's reader needs. A path into, or a
- * schema of, ietf-keystore or ietf-netconf-acm is refused here by name; every other withheld node is decided after the
- * device's own modules are read (`agent-withheld.ts`), still before the read is sent.
+ * believes it narrowed. A key written twice is refused too, where the console reads its last value. A path must name
+ * its module on its first node, as the console's reader needs. A path into, or a schema of, ietf-keystore or
+ * ietf-netconf-acm is refused here by name; every other withheld node is decided after the device's own modules are
+ * read (`agent-withheld.ts`), still before the read is sent.
  *
  * A refused request answers the rule it broke (`NetconfRequestRule` in `request-rules.ts`), one code per rule of the
  * console's parser, the identifier grammar and agent mode, beside the sentence the record answers; the language data
