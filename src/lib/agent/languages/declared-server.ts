@@ -12,7 +12,9 @@
  * and the identity is never logged, shown or sent; it overrides only the investigation's `run_read_query`,
  * whose input is a strict object of a non-empty `statement` and an optional `rationale`, and defines no tool of its
  * own; a plan or a profile is answered with Studio's `ANSWER_NOT_A_DATA_READ`, which its caller hands in; its grounding
- * draws no relation and joins the reason a run is ungrounded and the declared text with a newline; its workflow rules
+ * draws no relation, joins the reason a run is ungrounded and the declared text with a newline, and carries the
+ * declared ungrounded planning sentences, a frozen copy, only where the text states them, which a statement plan with
+ * no inventory on an engine that is never listed is told in place of the shared no-inventory refusal; its workflow rules
  * are the declared investigation rule and Studio's `OPERATIONS_TOOL_RULE`; and it has no shortfall notice.
  */
 import { createHash } from "node:crypto";
@@ -33,8 +35,8 @@ const DECLARED_STATEMENT_INPUT = z.strictObject({
 
 /**
  * The server facet of the declared language `name` whose agent part is `agent`, its requests admitted by `admission`,
- * frozen, answering a plan or a profile with `answerNotADataRead`, and carrying the text's `writtenIn` only where the
- * text states it.
+ * frozen, answering a plan or a profile with `answerNotADataRead`, and carrying the text's `writtenIn` and its
+ * grounding's `ungroundedPlanning` each only where the text states it.
  */
 export function composeDeclaredServerPack(
   name: string,
@@ -71,6 +73,9 @@ export function composeDeclaredServerPack(
       relations: false,
       ungrounded: (detail: string, noun: AgentInventoryNoun) =>
         `${detail}\n${filledText(text, "grounding", "ungrounded", { noun: noun.singular })}`,
+      ...(text.grounding.ungroundedPlanning === undefined
+        ? {}
+        : { ungroundedPlanning: Object.freeze([...text.grounding.ungroundedPlanning]) }),
     }),
     workflowToolRules: Object.freeze({
       investigation: filledText(text, "investigation", "toolRule", {}),

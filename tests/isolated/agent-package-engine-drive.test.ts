@@ -184,6 +184,8 @@ const TREE_MODEL: ObjectModel = {
  * of their own that states the words its statements are written in, one granted it under the digest of its data and
  * agent execution, as the first one's, and one whose row states that digest one byte off; and one declaring the same
  * language under a third name, granted as the first one's is, whose object model states an agent walk scope of none;
+ * and one declaring the same language under a fifth name that states the sentences an ungrounded plan is told, granted
+ * as the first one's is, whose object model states an agent walk scope of none too;
  * and two whose rows grant the seed's agent credential: one granted the health reading as the first one's is, with a
  * user and a password together, and one declaring the same language under a fourth name, granted as the first one's
  * is, with an agent token alone.
@@ -215,6 +217,29 @@ const WITHHELD_DATA = acmereadData("acmewithheldread", "run_acmewithheld_read");
 /** The tree model stating an agent walk scope of none, and the crafted language under its own name. */
 const withWithheldModelAndLanguage = (engine: EditableEngine) => {
   withModelAndLanguageOf(WITHHELD_DATA)(engine);
+  ((engine as Record<string, unknown>).objects as Record<string, unknown>).agentWalkScope = {
+    mode: "none",
+    alsoWalk: [],
+    whenNoDefault: null,
+  };
+};
+const PLANNED = "acmedriveplanned";
+/** The sentences the language below states an ungrounded plan is told, each carrying a marker generated per run. */
+const PLANNED_SENTENCES = Object.freeze([
+  `Draft from the names the question gives ${randomUUID()}.`,
+  `Name each one as the question writes it ${randomUUID()}.`,
+  `Say which names you could not place ${randomUUID()}.`,
+]);
+/** The crafted language under its own name, stating `PLANNED_SENTENCES` as what an ungrounded plan is told. */
+const PLANNED_DATA = (() => {
+  const data = acmereadData("acmeplannedread", "run_acmeplanned_read");
+  const agent = data.agent as NonNullable<typeof data.agent>;
+  const grounding = { ...agent.text.grounding, ungroundedPlanning: PLANNED_SENTENCES };
+  return { ...data, agent: { ...agent, text: { ...agent.text, grounding } } };
+})();
+/** The tree model stating an agent walk scope of none, and the planned language. */
+const withPlannedModelAndLanguage = (engine: EditableEngine) => {
+  withModelAndLanguageOf(PLANNED_DATA)(engine);
   ((engine as Record<string, unknown>).objects as Record<string, unknown>).agentWalkScope = {
     mode: "none",
     alsoWalk: [],
@@ -355,6 +380,13 @@ beforeAll(async () => {
         edit: withWithheldModelAndLanguage,
       },
       {
+        name: "acme-drive-planned",
+        engine: PLANNED,
+        offered: ["objects.tree"],
+        honours: ["readOnly"],
+        edit: withPlannedModelAndLanguage,
+      },
+      {
         name: "acme-drive-reads-pair",
         engine: READS_PAIR,
         offered: ["objects.tree", "monitoring.panel"],
@@ -415,6 +447,13 @@ beforeAll(async () => {
         ...OPEN,
         statementLanguage: WITHHELD_DATA.name,
         languageSha256: languageDataSha256(WITHHELD_DATA),
+        agentExecution: true,
+        readRootsRequired: false,
+      },
+      [PLANNED]: {
+        ...OPEN,
+        statementLanguage: PLANNED_DATA.name,
+        languageSha256: languageDataSha256(PLANNED_DATA),
         agentExecution: true,
         readRootsRequired: false,
       },
@@ -899,6 +938,65 @@ describe("an agent run's drive on a provider package's engine", () => {
         expect(system).toContain("No schema inventory is available to this run");
       }
       expect(finishedOf(run.events), mode).toBeDefined();
+      policies.length = 0;
+      for (const recorder of [acquired, inspected, built, recorded]) recorder.mockClear();
+    }
+  });
+
+  test("a statement plan on a never-listed package engine whose language states ungrounded planning sentences is told them and the statement contract in place of the no-inventory refusal, and agent mode is told none of them", async () => {
+    const withheld = `This server reads no inventory for a ${PLANNED} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
+    const planningNote =
+      "So nothing about this database has been established for you: not its collections, not its columns, not its relations, and not the size of anything. You have no tools and can read nothing further.";
+    const toollessRule =
+      "You have no tools in this mode: nothing further will be read for you, and everything you can know about this database is already in this conversation.";
+    // Vacuity: the record grants the planned language, and its data states the sentences.
+    expect(servedEngineRecord(PLANNED).grants).toMatchObject({ statementLanguage: PLANNED_DATA.name });
+    expect(
+      (PLANNED_DATA.agent as NonNullable<typeof PLANNED_DATA.agent>).text.grounding.ungroundedPlanning,
+    ).toHaveLength(3);
+
+    for (const mode of ["planning", "agent"] as const) {
+      const seen = hooksFor(PLANNED);
+      // oxlint-disable-next-line no-await-in-loop -- one drive at a time, each reading the recorders the one before cleared.
+      const run = await drive(
+        connectionOf(PLANNED),
+        mode,
+        "investigation",
+        [answersProse("No report."), answersProse("No report.")],
+        undefined,
+        PLANNED_DATA.name,
+      );
+
+      expect(run.thrown, mode).toBeUndefined();
+      expect(run.outcome?.kind, mode).toBe("finished");
+      // The package never opens, so nothing is read.
+      expect(seen, mode).toEqual([]);
+      expect(run.events, mode).toContainEqual(
+        expect.objectContaining({ kind: "context-unavailable", reasonCode: "CATALOG_READ_REFUSED", detail: withheld }),
+      );
+      const messages = (run.turns[0]?.body.messages ?? []) as { role: string; content: unknown }[];
+      const system = String(messages[0]?.content);
+      const users = messages.filter((message) => message.role === "user");
+      const prompts = run.turns.map((turn) => JSON.stringify(turn.body));
+      if (mode === "planning") {
+        // The sentences, joined with one space, lead the statement contract, after the toolless rule.
+        expect(system).toContain(`${toollessRule} ${PLANNED_SENTENCES.join(" ")} Produce ONE runnable statement`);
+        expect(system).toContain("begin a line with `NO STATEMENT:`");
+        for (const refusal of [
+          "No schema inventory is available to this run",
+          "that is not in that inventory",
+          "built only from names in the inventory",
+        ]) {
+          expect(system).not.toContain(refusal);
+        }
+        // The first user message after the objective is still Studio's withheld sentence and its planning note.
+        expect(String(users[1]?.content)).toBe(`${withheld}\n${planningNote}`);
+      } else {
+        // The sentences are a plan's alone: no prompt of an agent-mode run holds any of them.
+        for (const sentence of PLANNED_SENTENCES) {
+          for (const prompt of prompts) expect(prompt).not.toContain(sentence);
+        }
+      }
       policies.length = 0;
       for (const recorder of [acquired, inspected, built, recorded]) recorder.mockClear();
     }

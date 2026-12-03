@@ -154,6 +154,9 @@ describe("the composer of a data-declared language", () => {
     );
     expect(server.grounding.sampledFields).toBeUndefined();
     expect(server.grounding.planningRules).toBeUndefined();
+    // A text that states no ungrounded planning sentences composes a grounding with no such member at all.
+    expect(text.grounding.ungroundedPlanning).toBeUndefined();
+    expect(Object.hasOwn(server.grounding, "ungroundedPlanning")).toBe(false);
     expect(server.workflowToolRules).toEqual({
       investigation: text.investigation.toolRule as string,
       operations: OPERATIONS_TOOL_RULE,
@@ -240,6 +243,23 @@ describe("the composer of a data-declared language", () => {
       const copy = AGENT_LANGUAGE_COPY[language as keyof typeof AGENT_LANGUAGE_COPY];
       expect({ language, reached: moduleFacet.words.reached }).toEqual({ language, reached: copy.reached });
     }
+  });
+
+  test("a declared language's ungrounded planning sentences reach its server pack's grounding as a frozen list, and a language stating none carries no such member", () => {
+    const sentences = [`Draft ${randomUUID()}.`, `Name ${randomUUID()}.`, `Say ${randomUUID()}.`];
+    const text = acmereadText();
+    const stated: AgentLanguageText = { ...text, grounding: { ...text.grounding, ungroundedPlanning: sentences } };
+    const server = serverOf(stated);
+
+    expect(server.grounding.ungroundedPlanning).toEqual(sentences);
+    expect(Object.isFrozen(server.grounding.ungroundedPlanning)).toBe(true);
+    // A copy: the composed list is not the declaration's own array, so nothing the manifest holds is handed out.
+    expect(server.grounding.ungroundedPlanning).not.toBe(sentences);
+    // The other grounding members are the ones a language stating none composes.
+    const plain = serverOf(text);
+    expect(server.grounding.omissionAdvice).toBe(plain.grounding.omissionAdvice);
+    expect(server.grounding.ungrounded?.("d", NOUN)).toBe(plain.grounding.ungrounded?.("d", NOUN));
+    expect(Object.hasOwn(plain.grounding, "ungroundedPlanning")).toBe(false);
   });
 
   test("a declared language's plan may be prose with its own plan posture", async () => {
