@@ -90,12 +90,15 @@
  * maintenance facades), an open's not-sent; a tree, source or key scan failure only where the session's own read
  * raised it (`recordingRaised`), any other being Studio's own. Then every failure whose text holds a credential of the
  * connection is replaced by the withheld error (`withholdProviderError`), so no member answers a server's words that
- * carry one. A sentence a package writes in a success answer, a count's `unavailable` or `sampledFrom`, a description's
- * `indexes.unavailable`, a batch's `truncated.reason`, a source part's reasons, a key page's reasons, the overview's
- * `tableCountSampledFrom`, the performance panel's `cacheHitAdvice`, a dashboard's `errors` and a maintenance run's or
- * preview's sentences, reaches the host as the route of that call answers it, under the record's grant of its words
- * (`ProviderWords` in src/lib/db/operations/provider-text.ts): through core's scrub where it is granted, and as
- * Studio's sentence, the words logged once, where it is not. Log lines name the route `library/<member>`.
+ * carry one. The error a failed open is answered with where the package's own open raised it, whatever its class, is
+ * recorded as the package's own (`isProviderPackageOpenFailure` in ./package-open-failures.ts, which the providers entry
+ * publishes), and Studio's own answer of an open is not. A sentence a package writes in a success answer, a count's
+ * `unavailable` or `sampledFrom`, a description's `indexes.unavailable`, a batch's `truncated.reason`, a source part's
+ * reasons, a key page's reasons, the overview's `tableCountSampledFrom`, the performance panel's `cacheHitAdvice`, a
+ * dashboard's `errors` and a maintenance run's or preview's sentences, reaches the host as the route of that call
+ * answers it, under the record's grant of its words (`ProviderWords` in src/lib/db/operations/provider-text.ts): through
+ * core's scrub where it is granted, and as Studio's sentence, the words logged once, where it is not. Log lines name
+ * the route `library/<member>`.
  *
  * `cachedSessionBackedProvider(connection, engine, execution, wait)`, under Node:
  * 1. refuses an `execution` that names `readOnly`, in the factory's words for a legacy engine's cached provider,
@@ -146,7 +149,7 @@ import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
 import { type ObjectTree, objectTree } from "@/lib/api/object-tree";
 import { objectSource } from "@/lib/api/object-source";
 import { keyScanCountRefusal, keyScanCursorRefusal, keyScanLevelRefusal, keyScanPage } from "@/lib/api/key-scan";
-import { type PackageCall, packageAnswers, packageFailureAnswer } from "@/lib/api/package-errors";
+import { isPackageFailure, type PackageCall, packageAnswers, packageFailureAnswer } from "@/lib/api/package-errors";
 import { type ProviderMaintenance, providerMaintenance } from "@/lib/api/provider-maintenance";
 import { type ProviderMonitoring, providerMonitoring } from "@/lib/api/provider-monitoring";
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
@@ -223,6 +226,7 @@ import { createHostCore } from "./core/host-core";
 import type { OpenWait } from "./core/open-once";
 import { installHostCoreOf } from "./instance";
 import { packageConnectBudget } from "./open-context";
+import { recordPackageOpenFailure } from "./package-open-failures";
 import { openedSession } from "./open-engine";
 
 /** The base provider's sentence for a member called before `connect()`. */
@@ -293,10 +297,22 @@ const CAUTIONS = new WeakMap<TargetEntry, QueryWarning[]>();
 /** `error`, a failure of `call` in `member`, answered as the routes answer it, its credentials withheld. */
 type Answered = (call: PackageCall, error: unknown, member: string) => unknown;
 
-/** The failures of `engine`'s calls answered as the routes answer them, through `scrub`, each logged under its member. */
+/**
+ * The failures of `engine`'s calls answered as the routes answer them, through `scrub`, each logged under its member.
+ * A failed open the package's own open raised (`isPackageFailure`) is recorded as the package's own
+ * (`recordPackageOpenFailure` in ./package-open-failures.ts) on the very error answered, after any credential was
+ * withheld from it; Studio's own answer of an open is never recorded.
+ */
 function answeredBy(engine: EngineRecord, scrub: ProviderTextScrub): Answered {
-  return (call, error, member) =>
-    withholdProviderError(scrub, packageFailureAnswer(engine, call, error, scrub, route(member)));
+  return (call, error, member) => {
+    const answer = withholdProviderError(scrub, packageFailureAnswer(engine, call, error, scrub, route(member)));
+    if (call !== "open" || !isPackageFailure(engine, error)) return answer;
+    if (!(answer instanceof Error)) {
+      throw new TypeError("The library answered a provider package's failed open with a value that is no Error.");
+    }
+    recordPackageOpenFailure(answer);
+    return answer;
+  };
 }
 
 /**

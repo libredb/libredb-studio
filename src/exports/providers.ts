@@ -25,5 +25,9 @@ export {
   withOneShotTunnel,
   writeObjectRequest,
 } from "../lib/provider-host/library-admission";
+// `isProviderPackageOpenFailure` answers whether a failed `connect()` of a provider package's engine, or of its
+// cached acquisition, was refused by the package's own open rather than by Studio
+// (../lib/provider-host/package-open-failures).
+export { isProviderPackageOpenFailure } from "../lib/provider-host/package-open-failures";
 export { removeProvider, clearProviderCache, getProviderCacheStats } from "../lib/db/factory";
 export { createLLMProvider, getDefaultProvider, resetDefaultProvider } from "../lib/llm/factory";

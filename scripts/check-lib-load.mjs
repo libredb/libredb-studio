@@ -40,10 +40,13 @@
  *    packed manifest states that its host is an endpoint URL (`connection.hostEndpoint`) names as its host the endpoint
  *    URL of the first scheme it lists at 127.0.0.1 and that port, and no port, since it takes no port field. The
  *    step fails unless the packages admitted are exactly the lock's entries, by name, version, digest and engines, none
- *    is refused, and each open's `connect()` rejects not-sent with an error that is the package's own: neither
- *    `PackageEngineUnsupportedError`, `ProviderUnavailableError` nor `UnknownProviderError`, which answer an engine its
- *    package does not serve, nor `DatabaseConfigError`, which the open check answers before the package's open. The
- *    child runs without `DB_HTTP_BLOCK_PRIVATE_HOSTS` (src/lib/db/egress-decision.ts) and `LIBREDB_ENABLED_PROVIDERS`
+ *    is refused, and each open's `connect()` rejects not-sent with an error the library records as the package's own:
+ *    one the providers entry's `isProviderPackageOpenFailure` answers true for
+ *    (src/lib/provider-host/package-open-failures.ts), the answer of a failed open the package's own open raised,
+ *    whatever its class, a configuration error the package raised before any dial included. An error the library
+ *    answers as Studio's fails the step whatever its class: the open check's refusal, an engine the library does not
+ *    serve from its package, the connect budget's end, and every other refusal of core's. The child runs without
+ *    `DB_HTTP_BLOCK_PRIVATE_HOSTS` (src/lib/db/egress-decision.ts) and `LIBREDB_ENABLED_PROVIDERS`
  *    (src/lib/db/enabled-providers.ts), since either changes what an open answers.
  * 7. A bundling host: for each format, esbuild bundles the packed `dist/providers.mjs` or `dist/providers.js` the way
  *    a host's bundler does (`bundle`, `platform: "node"`, `target: "node24"`, `packages: "external"`) into
@@ -101,17 +104,6 @@ const ADMISSION_PREFIX = "admission: ";
 
 /** The prefix of a composed module's import of a bundled package's entry (scripts/library-providers.ts). */
 const COMPOSED_PREFIX = "./providers/";
-
-/**
- * The names an open answers when the library does not serve the engine from its package, or refuses before the
- * package's open: an open that answers one of them proves nothing about the package.
- */
-const NOT_THE_PACKAGES_ANSWER = [
-  "PackageEngineUnsupportedError",
-  "ProviderUnavailableError",
-  "UnknownProviderError",
-  "DatabaseConfigError",
-];
 
 /** The variables that change what an open answers, which the admission child runs without. */
 const OPEN_SETTINGS = ["DB_HTTP_BLOCK_PRIVATE_HOSTS", "LIBREDB_ENABLED_PROVIDERS"];
@@ -503,13 +495,17 @@ function admissionEnvironment(env) {
   return Object.fromEntries(Object.entries(env).filter(([key]) => !OPEN_SETTINGS.includes(key.toUpperCase())));
 }
 
-/** One open the admission child reports, as a sentence of what it answered, or null when it is the package's own. */
+/**
+ * One open the admission child reports, as a sentence of what it answered, or null when it is the package's own: a
+ * rejection at `connect`, not-sent, that the library records as its package's own (`packageOwn`, the providers entry's
+ * `isProviderPackageOpenFailure`). The class of the error never passes an open by itself, since the library answers a
+ * package's own refusal of its configuration in the open check's class.
+ */
 function openFailure(open) {
   if (open.settled === "resolved") return "its connect() resolved on a refused port";
-  if (open.outcome === "not-sent" && open.step === "connect" && !NOT_THE_PACKAGES_ANSWER.includes(open.name)) {
-    return null;
-  }
-  return `its open answered ${open.name} (${open.code}, ${open.outcome}) at ${open.step}, not the package's own not-sent refusal of a refused connect`;
+  if (open.outcome === "not-sent" && open.step === "connect" && open.packageOwn === true) return null;
+  const studios = open.packageOwn === true ? "" : ", which the library answered as Studio's";
+  return `its open answered ${open.name} (${open.code}, ${open.outcome}) at ${open.step}${studios}, not the package's own not-sent refusal of a refused connect`;
 }
 
 /**

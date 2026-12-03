@@ -597,6 +597,7 @@ describe("the providers entry's reach", () => {
         "admitBundledProviders",
         "createDatabaseProvider",
         "getOrCreateProvider",
+        "isProviderPackageOpenFailure",
         "LibraryAdmissionSummary",
         "withOneShotTunnel",
         "writeObjectRequest",
