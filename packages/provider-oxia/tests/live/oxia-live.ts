@@ -164,21 +164,23 @@ async function main(): Promise<void> {
         count: ENGINE.objects.keyScan.maxCount,
       }),
     );
-  /** Every key of the walk `pattern` names, from the first page to the cursor that ends it. */
-  const walk = async (pattern?: string): Promise<string[]> => {
-    const keys: string[] = [];
+  /** Every page of the walk `pattern` names, from the first page to the cursor that ends it. */
+  const walkPages = async (pattern?: string): Promise<string[][]> => {
+    const pages: string[][] = [];
     let cursor: string | undefined;
     do {
       // oxlint-disable-next-line no-await-in-loop -- each page follows the cursor of the one before
       const page = await keyPage(cursor, pattern);
-      keys.push(...page.keys);
+      pages.push(page.keys);
       cursor = page.cursor;
     } while (cursor !== "0");
-    return keys;
+    return pages;
   };
+  /** Every key of the walk `pattern` names, as its pages answered them. */
+  const walk = async (pattern?: string): Promise<string[]> => (await walkPages(pattern)).flat();
   /** The key count and the rows of the counter and the marker, as one text. */
   const fingerprint = async (): Promise<string> => {
-    const count = (await walk()).length;
+    const count = new Set(await walk()).size;
     const counter = await run(`get ${COUNTER}`);
     const marker = await run(`get ${MARKER}`);
     return JSON.stringify({ count, counter: counter.rows, marker: marker.rows });
@@ -260,18 +262,31 @@ async function main(): Promise<void> {
       return `${shards.length} shards; parts ${document.parts.map((part) => part.title ?? part.id).join(", ")}`;
     });
 
-    await check("the Keys panel walks every key once to its end, and a prefix's pages hold only its keys", async () => {
-      const keys = await walk();
-      must(new Set(keys).size === keys.length, "a key was answered twice");
-      must(!keys.some((key) => key.startsWith("__oxia/")), "an internal key was answered");
-      const admin = await walk("/admin/");
-      must(admin.length > 0, "the /admin/ prefix answered no key");
-      must(
-        admin.every((key) => key.startsWith("/admin/")),
-        `a key outside the prefix: ${admin.find((key) => !key.startsWith("/admin/"))}`,
-      );
-      return `${keys.length} keys, ${admin.length} under /admin/`;
-    });
+    // The first page of a walk with no pattern lists the top-level folders discovery found before the walk's own keys
+    // (src/key-scan.ts), and the walk answers each of those keys again where it reaches it, as the legacy live check's
+    // "walk's part" rule held; the panel draws each key once. So no page holds a key twice, and past the first page the
+    // walk answers each key once.
+    await check(
+      "the Keys panel walks every key to its end, the walk's part each key once, and a prefix's pages hold only its keys",
+      async () => {
+        const pages = await walkPages();
+        const keys = pages.flat();
+        must(
+          pages.every((page) => new Set(page).size === page.length),
+          "a page answered a key twice",
+        );
+        const later = pages.slice(1).flat();
+        must(new Set(later).size === later.length, "the walk past the first page answered a key twice");
+        must(!keys.some((key) => key.startsWith("__oxia/")), "an internal key was answered");
+        const admin = await walk("/admin/");
+        must(admin.length > 0, "the /admin/ prefix answered no key");
+        must(
+          admin.every((key) => key.startsWith("/admin/")),
+          `a key outside the prefix: ${admin.find((key) => !key.startsWith("/admin/"))}`,
+        );
+        return `${new Set(keys).size} keys, ${keys.length - new Set(keys).size} of the first page's folder keys again, ${admin.length} under /admin/`;
+      },
+    );
 
     await check("health answers", async () => {
       const health = answered<Row>("POST /api/db/health", await studio.post("/api/db/health", { connection: OPEN }));
