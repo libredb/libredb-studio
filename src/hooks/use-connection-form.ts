@@ -41,7 +41,13 @@ import {
 } from "@/lib/db/connection-fields";
 import { connectionFormLayout, type DrawnField } from "@/lib/db/connection-field-layout";
 import { servedPasteRows } from "@/lib/db/connection-string";
-import type { ImportedContext, ImportedField, ImportedSsl } from "@/lib/connection-import";
+import type {
+  ImportedContext,
+  ImportedField,
+  ImportedSsl,
+  ServerImportAnswer,
+  ServerImportReading,
+} from "@/lib/connection-import";
 import { databendNotAppliedNotice, parsePaste } from "@/lib/connection-string-parser";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { parseHostUri, tlsModeAfterScheme, withDeclaredTls, type HostUriResult } from "@/lib/connection-host-uri";
@@ -304,6 +310,11 @@ interface UseConnectionFormProps {
     /** A statement that fixes a refusal, shown beside `error` with a Copy button; absent shows the sentence alone. */
     fixStatement?: string;
   }>;
+  /**
+   * Optional API adapter: when provided, bypasses the built-in POST /api/connections/import for an import read on the
+   * server, handed the engine's type and the pasted text, and answering what that route answers.
+   */
+  onReadConnectionImport?: (type: string, text: string) => Promise<ServerImportAnswer>;
 }
 
 /** What the test route answered, in the shape both call sites read. */
@@ -437,6 +448,28 @@ export function readOnlyControl(
 ): "toggle" | "fixed" | "none" {
   if (reach === "none") return "fixed";
   return reach === "guarded" && editConnection?.seedId === undefined ? "toggle" : "none";
+}
+
+/**
+ * The statuses whose answer from POST /api/connections/import carries a sentence of Studio's the dialog shows as it is:
+ * a malformed request (400), custom connections off (403), a text or body over its bound (413) and a spent rate limit
+ * (429). Every other status, a 500 among them, is a failed read in the dialog's own fixed sentence.
+ */
+const IMPORT_REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 403, 413, 429]);
+
+/**
+ * What the dialog draws for `answer`, what the import route or a host's adapter answered: the entries read, as the
+ * panel's result, which the form reads as data again before it fills from one; a refusal's sentence; or a failure,
+ * for a failed read and for any answer of another shape.
+ */
+function serverImportReading(answer: unknown): ServerImportReading {
+  if (typeof answer !== "object" || answer === null) return { kind: "failed" };
+  const { outcome, entries, refusals, error } = answer as Record<string, unknown>;
+  if (outcome === "read" && Array.isArray(entries) && Array.isArray(refusals)) {
+    return { kind: "read", result: { contexts: entries, refusals } };
+  }
+  if (outcome === undefined && typeof error === "string") return { kind: "refused", sentence: error };
+  return { kind: "failed" };
 }
 
 /**
@@ -607,7 +640,13 @@ function setterName(field: BodyConnectionField): string {
   return `set${field.charAt(0).toUpperCase()}${field.slice(1)}`;
 }
 
-export function useConnectionForm({ isOpen, onConnect, editConnection, onTestConnection }: UseConnectionFormProps) {
+export function useConnectionForm({
+  isOpen,
+  onConnect,
+  editConnection,
+  onTestConnection,
+  onReadConnectionImport,
+}: UseConnectionFormProps) {
   const engineCatalog = useEngineCatalog();
   /** The formats the Paste URL box reads, from the page's catalog, for its hint and its refusal alike. */
   const pasteFormats = useMemo(() => pasteFormatsText(engineCatalog.engines), [engineCatalog]);
@@ -1657,6 +1696,27 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
   );
 
   /**
+   * Sends a pasted text to be read on the server for the chosen engine, whose import its provider package reads
+   * (`runs: "server"` in src/lib/connection-import.ts): exactly `{ type, text }` posted to
+   * POST /api/connections/import, or handed to the host's `onReadConnectionImport` in its place, and answers what the
+   * panel draws. Only a POST body carries the text, never a URL, and nothing here logs or keeps it.
+   */
+  const readImportOnServer = useCallback(
+    async (text: string): Promise<ServerImportReading> => {
+      const engine = chosenType(type);
+      if (onReadConnectionImport) return serverImportReading(await onReadConnectionImport(engine, text));
+      const response = await appFetch("/api/connections/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: engine, text }),
+      });
+      if (response.status !== 200 && !IMPORT_REFUSAL_STATUSES.has(response.status)) return { kind: "failed" };
+      return serverImportReading(await response.json());
+    },
+    [type, onReadConnectionImport],
+  );
+
+  /**
    * The engine picker's entries: every engine the page's catalog serves, in the picker's order (`inPickerOrder`,
    * docs/providers/CONTRACT.md, clause M-91), each with its location, which the dialog groups by, and its presentation
    * (`enginePresentation`), a provider package's engine with the icon and colour its presentation declares, or the
@@ -1788,6 +1848,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
     handleConnect,
     handlePasteConnectionString,
     applyImported,
+    readImportOnServer,
 
     // Derived data
     dbTypes,

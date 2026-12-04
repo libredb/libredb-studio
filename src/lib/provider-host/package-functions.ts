@@ -74,6 +74,17 @@
  * in front of it. It runs on Studio's server only, through the engine record's statement language row
  * (src/lib/db/statement-language-row.ts), which hands it a text only within its bound; the browser never runs it.
  *
+ * A connection import's reader is called through `readPackageConnectionImport`, never `callPackageFunction`: its
+ * failure ends no call but answers that the pasted text could not be read. It is handed the pasted text alone, and
+ * answers the entries of the SDK's `connection-import` form, each filling only fields and a TLS mode its engine's
+ * connection dialog takes. Any failure, a throw of any value, a composed SQL reason code among them, an answer the
+ * check refuses or an entry filling anything else, answers failed, logged once by engine, slot and kind, nothing the
+ * package wrote or the text held among them. No register grant gates it: it is the package's provider code, admitted
+ * under the operator's lock as its `open` is, which is handed the chosen entry's credential anyway. It runs on Studio's
+ * server only, for the authenticated route the connection dialog posts the text to
+ * (src/app/api/connections/import/route.ts), which hands it a text of at most `CONNECTION_IMPORT_TEXT_MAX_BYTES` UTF-8
+ * bytes; the browser never runs it.
+ *
  * A slot the engine states no name at, an engine no package serves, or a function admission did not copy is a host
  * defect, thrown as a `TypeError` before anything is called. A synchronous function that never returns blocks the
  * process, as any in-process package code can (clause C-37): Studio runs no worker and sets no timeout around a call.
@@ -92,6 +103,7 @@ import {
   type AnsweredFunctionSlot,
   checkFunctionAnswer,
   type ConfirmationReading,
+  type ConnectionImportEntry,
   type DialectRequestColumn,
   type DialectRequestScope,
   type FunctionAnswer,
@@ -135,6 +147,7 @@ export interface PackageFunctionArguments {
   readonly "/connection/connectionString/seedCheck": readonly [entry: SeedCheckEntry];
   readonly "/sqlText/redaction/reader": readonly [text: string];
   readonly "/statementLanguageData/confirmation/function": readonly [text: string];
+  readonly "/connection/import/importer": readonly [text: string];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
@@ -149,13 +162,16 @@ const REDACTION_SLOT = "/sqlText/redaction/reader";
 /** The slot of a statement language's confirmation reader, read through `readPackageConfirmation` alone. */
 const CONFIRMATION_SLOT = "/statementLanguageData/confirmation/function";
 
+/** The slot of a connection import's reader, read through `readPackageConnectionImport` alone. */
+const IMPORT_SLOT = "/connection/import/importer";
+
 /**
  * A slot `callPackageFunction` binds: every bound slot but the request reader's, the seed check's, the command
- * redaction reader's and the confirmation reader's.
+ * redaction reader's, the confirmation reader's and the connection import reader's.
  */
 export type ComposingFunctionSlot = Exclude<
   AnsweredFunctionSlot,
-  typeof READER_SLOT | typeof SEED_CHECK_SLOT | typeof REDACTION_SLOT | typeof CONFIRMATION_SLOT
+  typeof READER_SLOT | typeof SEED_CHECK_SLOT | typeof REDACTION_SLOT | typeof CONFIRMATION_SLOT | typeof IMPORT_SLOT
 >;
 
 /** How a package's function failed: it threw, or its answer was refused. */
@@ -179,6 +195,12 @@ export type PackageSeedFailure = PackageFunctionFailure | "undeclared-field";
  */
 export type PackageConfirmationFailure = PackageFunctionFailure | "undeclared-operation";
 
+/**
+ * How a connection import's reading failed: as a function fails, or, read by Studio past the answer's form, an entry
+ * filling a field or a TLS mode its engine's connection dialog does not take.
+ */
+export type PackageImportFailure = PackageFunctionFailure | "undeclared-field";
+
 /** The line an agent overlay function's failure is logged under. */
 const AGENT_FAILURE_LINE = "[agent] A provider package's function failed, so Studio composed nothing from it.";
 
@@ -201,6 +223,10 @@ const REDACTION_FAILURE_LINE =
 const CONFIRMATION_FAILURE_LINE =
   "[confirmation] A provider package's confirmation reader failed, so Studio asks for a confirmation of the statement.";
 
+/** The line a connection import reader's failure is logged under. */
+const IMPORT_FAILURE_LINE =
+  "[connection-import] A provider package's connection importer failed, so Studio answered that the text could not be read.";
+
 /** What each bound slot is for, in Studio's words. */
 const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "its catalog read of columns",
@@ -218,6 +244,7 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/connection/connectionString/seedCheck": "its seed check",
   "/sqlText/redaction/reader": "its command redaction reader",
   "/statementLanguageData/confirmation/function": "its confirmation reader",
+  "/connection/import/importer": "its connection importer",
 });
 
 /** How a function failed, in Studio's words. */
@@ -235,7 +262,8 @@ const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.f
  * The line a failure is logged under, by slot: an editor's request functions are not the agent's, so they are logged
  * under their own prefix, every slot of the agent overlay under the agent's, the request reader under the agent's
  * with the refusal Studio answered in its place, the seed check under the seed load's, the command redaction reader
- * under the query event log's, and the confirmation reader under the confirmation gate's.
+ * under the query event log's, the confirmation reader under the confirmation gate's, and the connection import's
+ * reader under the connection import's.
  */
 const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": AGENT_FAILURE_LINE,
@@ -253,6 +281,7 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/connection/connectionString/seedCheck": SEED_FAILURE_LINE,
   "/sqlText/redaction/reader": REDACTION_FAILURE_LINE,
   "/statementLanguageData/confirmation/function": CONFIRMATION_FAILURE_LINE,
+  "/connection/import/importer": IMPORT_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */
@@ -314,7 +343,7 @@ function thrownReasonCode(thrown: unknown): AgentComposedSqlDenyCode | undefined
 function logFailure(
   engine: string,
   slot: AnsweredFunctionSlot,
-  kind: PackageReadingFailure | PackageSeedFailure | PackageConfirmationFailure,
+  kind: PackageReadingFailure | PackageSeedFailure | PackageConfirmationFailure | PackageImportFailure,
 ): void {
   const named = { engine, slot, kind };
   logger.error(FAILURE_LINES[slot], named);
@@ -600,6 +629,65 @@ export function readPackageConfirmation(
   }
   logFailure(engine.id, CONFIRMATION_SLOT, kind);
   return UNREADABLE;
+}
+
+/** What a connection import's reading came to: the entries and refusals its reader answered, or its failure. */
+export type PackageConnectionImport =
+  | {
+      readonly kind: "read";
+      readonly entries: readonly ConnectionImportEntry[];
+      readonly refusals: readonly string[];
+    }
+  | { readonly kind: "failed" };
+
+/** The field an import may never fill: the consent to send a password without TLS, which only the person gives. */
+const CONSENT_FIELD = "allowInsecureAuth";
+
+/**
+ * Whether `entry` fills only what `engine`'s connection dialog takes: each field one of its connection fields
+ * (`connection.fields`), never the consent to send a password without TLS and never a field it declares for itself,
+ * which an import does not fill; and SSL settings only where it takes a TLS mode, their mode one it lists.
+ */
+function fillsDeclared(engine: EngineRecord, entry: ConnectionImportEntry): boolean {
+  const taken: readonly string[] = engine.connection.fields;
+  const declared = engine.client.connection.declaredFields.map(({ name }) => name);
+  const fields = Object.keys(entry.fields).every(
+    (field) => taken.includes(field) && field !== CONSENT_FIELD && !declared.includes(field),
+  );
+  if (!fields) return false;
+  if (entry.ssl === undefined) return true;
+  const modes = engine.connection.tlsModes;
+  return modes.length > 0 && (entry.ssl.mode === undefined || modes.includes(entry.ssl.mode));
+}
+
+/**
+ * Reads the pasted `text` with the connection import's reader the package serving `engine` exports, the function its
+ * declaration names (`connection.import.importer`), through the same entry as `callPackageFunction`: the reader is
+ * called synchronously in Studio's process, with `this` undefined and the text as its one argument, and its answer is
+ * held to the slot's form and bounds. Its entries and refusals are answered as Studio's frozen copy where every entry
+ * fills only what the engine's connection dialog takes (`fillsDeclared`); every failure, a throw of any value, a
+ * composed SQL reason code among them, an answer the check refuses, or an entry filling anything else, answers failed,
+ * logged once by engine, slot and kind and nothing the reader wrote or the text held. The thrown value is never read.
+ *
+ * No worker runs it and no timeout bounds it: a reader that never returns blocks the process, as any in-process package
+ * code can; its cost is held by the text bound its one caller enforces, `CONNECTION_IMPORT_TEXT_MAX_BYTES`, by the
+ * answer's bounds, and by the rate limit of the route that calls it.
+ *
+ * @throws {TypeError} A host defect, as `callPackageFunction`'s: `engine` is served by no package, it states no import,
+ * or admission copied no function by that name.
+ */
+export function readPackageConnectionImport(engine: EngineRecord, text: string): PackageConnectionImport {
+  const invoked = invokePackageFunction(engine, IMPORT_SLOT, [text]);
+  let kind: PackageImportFailure;
+  if (invoked.kind === "read") {
+    const { entries, refusals } = invoked.answer;
+    if (entries.every((entry) => fillsDeclared(engine, entry))) return { kind: "read", entries, refusals };
+    kind = "undeclared-field";
+  } else {
+    kind = invoked.kind === "threw" ? "threw" : invoked.refusal;
+  }
+  logFailure(engine.id, IMPORT_SLOT, kind);
+  return { kind: "failed" };
 }
 
 /** The slot of a catalog capture's builder. */

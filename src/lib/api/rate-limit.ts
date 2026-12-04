@@ -14,10 +14,10 @@
  * There are no timers here. A setInterval would hold the event loop open and leak one per process;
  * entries expire lazily on access instead.
  *
- * Memory bound: MAX_ENTRIES_PER_BUCKET (1000) x 6 buckets = 6000 counters total. Each counter is a
+ * Memory bound: MAX_ENTRIES_PER_BUCKET (1000) x 7 buckets = 7000 counters total. Each counter is a
  * map entry keyed by up to MAX_KEY_LENGTH (200) UTF-16 characters (~400 bytes) plus a small
  * {count, resetAt, notified} object and Map/object overhead, so the realistic bound is roughly
- * 3-3.6 MB, not a flat "100 bytes per counter" - correct this comment again if either constant
+ * 3.5-4.2 MB, not a flat "100 bytes per counter" - correct this comment again if either constant
  * changes. Nobody may add a second, unbounded map alongside these.
  *
  * Capacity is partitioned PER BUCKET, not shared across buckets: see pruneIfAtCapacity. A single
@@ -30,7 +30,7 @@
  * bucket can only ever evict entries already in that same bucket's own store.
  */
 
-export type RateLimitBucket = "login_client" | "login_account" | "passkey_client" | "ai" | "query" | "anon";
+export type RateLimitBucket = "login_client" | "login_account" | "passkey_client" | "ai" | "query" | "import" | "anon";
 
 export interface RateLimitDecision {
   allowed: boolean;
@@ -206,12 +206,25 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
   // The storage family joined when AU1 moved it onto the shared 401 (2026-08-22), and that gave it
   // a limiter it never had. It belongs here rather than in a bucket of its own: under
   // STORAGE_PROVIDER=sqlite or postgres these routes read and write a real database, which is what
-  // this bucket meters. A bucket of its own would be a fourth configurable pair for a workload
+  // this bucket meters. A bucket of its own would be one more configurable pair for a workload
   // that is debounced write-through sync, far under 120 requests a minute in normal use.
   query: {
     maxVar: "RATE_LIMIT_QUERY_MAX",
     windowVar: "RATE_LIMIT_QUERY_WINDOW_SEC",
     maxDefault: 120,
+    windowDefault: 60,
+  },
+  // Connection imports per signed-in user: POST /api/connections/import, the one route that
+  // passes bucket: "import" to guardRoute, which hands a pasted text to a provider package's
+  // importer on the server's event loop. A bucket of its own because one import costs up to about
+  // 1.3 s of synchronous CPU for a 1 MiB text (measured 2026-12-04 with the browser's kubeconfig
+  // reader), where the query bucket's 120 a minute would let one account hold the event loop for
+  // the whole minute; an import is a person's action, a few a minute at most, so 10 per minute
+  // bounds one account to about 13 s of the minute at that cost.
+  import: {
+    maxVar: "RATE_LIMIT_IMPORT_MAX",
+    windowVar: "RATE_LIMIT_IMPORT_WINDOW_SEC",
+    maxDefault: 10,
     windowDefault: 60,
   },
   // Bounds permission_denied audit volume from unauthenticated probes. Without it an internet
@@ -230,16 +243,17 @@ const bucketStores: Record<RateLimitBucket, Map<string, Counter>> = {
   passkey_client: new Map(),
   ai: new Map(),
   query: new Map(),
+  import: new Map(),
   anon: new Map(),
 };
 
 /**
  * A clamped integer from the environment. One helper rather than a branch per variable, so the
- * coverage cost of twelve configurable numbers is one small tested function.
+ * coverage cost of fourteen configurable numbers is one small tested function.
  * A value of 0 for a *_MAX means unlimited; the caller decides what 0 means for its own variable.
  * Unlike the boolean flags in src/lib/security/config.ts, an out-of-range number here silently
  * falls back rather than warning: these are budget knobs, not a security posture toggle, and this
- * function backs twelve of them plus TRUSTED_PROXY_HOPS - warning here would either fire on every
+ * function backs fourteen of them plus TRUSTED_PROXY_HOPS - warning here would either fire on every
  * request or need its own per-variable latch for a case that isn't a security-relevant mistake.
  */
 export function parsePositiveInt(value: string | undefined, fallback: number, max: number): number {

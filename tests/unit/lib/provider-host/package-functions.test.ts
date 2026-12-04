@@ -24,6 +24,10 @@
  * handed the statement alone and its reading is passed through as Studio's frozen copy, and every failure, an operation
  * its language does not declare among them, reads unreadable, logged once by engine, slot and kind.
  *
+ * `readPackageConnectionImport` runs a connection import's reader through the same entry: the reader is handed the
+ * pasted text alone and its entries are passed through as Studio's frozen copy, and every failure, an entry filling a
+ * field or a TLS mode its engine does not take among them, answers failed, logged once by engine, slot and kind.
+ *
  * Engines are planted (`acme<case>` ids), built from the SDK's minimal manifest with an SQL overlay naming eight of the
  * nine overlay functions, and the capture builder where a case states one, or with a text language read by its
  * package's reader (tests/helpers/declared-agent-language.ts, `acmetextData`) and granted under its digest, served
@@ -32,7 +36,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { CatalogRows, ComposedKindResolver } from "@libredb/provider-sdk/agent";
-import type { ConfirmationReading, ProviderFunction } from "@libredb/provider-sdk/calls";
+import type { ConfirmationReading, ConnectionImportEntry, ProviderFunction } from "@libredb/provider-sdk/calls";
 import { AgentComposedSqlError } from "@/lib/agent/composed-sql-primitives";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -44,12 +48,19 @@ import {
   checkPackageSeed,
   PackageFunctionError,
   readPackageConfirmation,
+  readPackageConnectionImport,
   readPackageKeptStatement,
   readPackageRequest,
 } from "@/lib/provider-host/package-functions";
 import { mcpPackageLanguageCatalog, offByOneByte } from "../../../helpers/agent-package-catalog";
 import { acmetextData } from "../../../helpers/declared-agent-language";
-import { admittedFor, admittedManifest, type EditableEngine } from "../../../helpers/package-catalog";
+import { admittedFor, admittedManifest, type EditableEngine, withDialogFacts } from "../../../helpers/package-catalog";
+import {
+  answering as answeringImport,
+  importing,
+  PLANTED_IMPORTER,
+  throwing as throwingImport,
+} from "../../../helpers/planted-connection-importers";
 import {
   answering,
   commandRedactionRecord,
@@ -1043,6 +1054,150 @@ describe("readPackageConfirmation", () => {
     expect(() => readPackageConfirmation(otherReader, "drop x")).toThrow(TypeError);
     const unreviewed = { ...engine, grants: { ...engine.grants, reviewedLanguage: false } } as EngineRecord;
     expect(() => readPackageConfirmation(unreviewed, "drop x")).toThrow(TypeError);
+    expect(counted.calls).toEqual([]);
+  });
+});
+
+const IMPORTER = "/connection/import/importer";
+
+/** The line a connection importer's failure is logged under. */
+const IMPORT_FAILURE_LINE =
+  "[connection-import] A provider package's connection importer failed, so Studio answered that the text could not be read.";
+
+/**
+ * A planted package engine with every dialog fact of `withDialogFacts`, its import naming `PLANTED_IMPORTER`, exported
+ * as `importer`; `edit` changes its declaration after.
+ */
+function importEngine(importer: ProviderFunction, edit: (engine: EditableEngine) => void = () => undefined) {
+  counter += 1;
+  const id = `acmeimport${counter}`;
+  const manifest = admittedManifest(id, (engine) => {
+    withDialogFacts(engine);
+    edit(engine);
+  });
+  const catalog = composeServerCatalog(
+    [admittedFor(`acme-${id}`, manifest, { functions: { [id]: { [PLANTED_IMPORTER]: importer } } })],
+    [],
+    STUDIO_GRANT_REGISTER,
+  );
+  return catalog.engines.get(id) as EngineRecord;
+}
+
+describe("readPackageConnectionImport", () => {
+  test("the importer is handed the text alone, once, and its entries and refusals are Studio's frozen copy", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const text = `profile ${randomUUID()}`;
+      const secret = randomUUID();
+      const entries: ConnectionImportEntry[] = [
+        {
+          name: "staging",
+          fields: { host: "acme.staging", port: "7443", user: "reader", password: secret },
+          ssl: { mode: "verify-full", caCert: "-----BEGIN CERTIFICATE-----\nAA\n" },
+          notices: ["The proxy setting was not imported."],
+        },
+        { name: "local", fields: {}, notices: [] },
+      ];
+      const refusals = ["The entry prod names no server, so it was not imported."];
+      const counted = counting(importing(entries, refusals) as ProviderFunction);
+      const engine = importEngine(counted.reader as ProviderFunction);
+      const read = readPackageConnectionImport(engine, text);
+      expect(read).toEqual({ kind: "read", entries, refusals });
+      if (read.kind !== "read") throw new Error("the import was not read");
+      expect([Object.isFrozen(read.entries), Object.isFrozen(read.entries[0]), Object.isFrozen(read.refusals)]).toEqual(
+        [true, true, true],
+      );
+      expect(counted.calls).toEqual([{ self: undefined, args: [text] }]);
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("every failure of the importer answers failed, logged once by engine, slot and kind, and nothing it wrote or the text held", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const text = `profile ${marker}`;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    const entry = (change: Record<string, unknown>) => ({ name: "staging", fields: {}, notices: [], ...change });
+    const one = (change: Record<string, unknown>) => importing([entry(change) as never]) as ProviderFunction;
+    try {
+      const cases: [string, ProviderFunction, string, ((engine: EditableEngine) => void)?][] = [
+        ["an Error whose message is the text", throwingImport(new Error(text)), "threw"],
+        ["a text thrown", throwingImport(text), "threw"],
+        [
+          "a composed SQL reason code",
+          throwingImport(Object.assign(new Error(text), { reasonCode: "INVALID_STATEMENT" })),
+          "threw",
+        ],
+        ["a proxy", () => new Proxy({ entries: [], refusals: [] }, {}), "wrong-form"],
+        ["a promise", () => Promise.reject(new Error(text)), "thenable"],
+        ["a text", answeringImport(text) as ProviderFunction, "wrong-form"],
+        ["an entry of another form", one({ contexts: [marker] }), "wrong-form"],
+        [
+          "1,025 entries",
+          importing(Array.from({ length: 1_025 }, () => entry({}) as never)) as ProviderFunction,
+          "over-bound",
+        ],
+        ["an empty name", one({ name: "" }), "empty"],
+        ["a notice on two lines", one({ notices: [`${marker}\nhere`] }), "control-character"],
+        [
+          "a refusal with a format character",
+          importing([], [`${marker}\u202e`]) as ProviderFunction,
+          "format-character",
+        ],
+        ["a field the engine does not take", one({ fields: { acmeUndeclared: marker } }), "undeclared-field"],
+        [
+          "the consent to send a password without TLS",
+          one({ fields: { allowInsecureAuth: "true" } }),
+          "undeclared-field",
+        ],
+        ["a field the engine declares for itself", one({ fields: { saslMechanism: "secret" } }), "undeclared-field"],
+        ["a TLS mode the engine does not list", one({ ssl: { mode: "require" } }), "undeclared-field"],
+        [
+          "SSL settings on an engine that takes no TLS",
+          one({ ssl: { caCert: marker } }),
+          "undeclared-field",
+          (engine) => {
+            engine.connection.tls = { modes: [] };
+          },
+        ],
+      ];
+      for (const [name, importer, kind, edit] of cases) {
+        logged.mockClear();
+        const engine = importEngine(importer, edit);
+        const answer = readPackageConnectionImport(engine, text);
+        expect({ name, answer }).toEqual({ name, answer: { kind: "failed" } });
+        expect({ name, calls: logged.mock.calls.length }).toEqual({ name, calls: 1 });
+        expect({ name, line: logged.mock.calls[0]?.[0], named: logged.mock.calls[0]?.[1] }).toEqual({
+          name,
+          line: IMPORT_FAILURE_LINE,
+          named: { engine: engine.id, slot: IMPORTER, kind },
+        });
+        expect(JSON.stringify([logged.mock.calls, answer])).not.toContain(marker);
+      }
+      // A settled rejection that went unhandled is reported once the microtasks that follow it have run.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      logged.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  test("a host defect is thrown before the importer is called", () => {
+    const counted = counting(importing([]) as ProviderFunction);
+    const engine = importEngine(counted.reader as ProviderFunction);
+    // An engine no package serves, and a package engine stating no import.
+    const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
+    expect(() => readPackageConnectionImport(legacy, "text")).toThrow(TypeError);
+    const silent = importEngine(counted.reader as ProviderFunction, (declaration) => {
+      declaration.connection.import = null;
+    });
+    expect(() => readPackageConnectionImport(silent, "text")).toThrow(TypeError);
     expect(counted.calls).toEqual([]);
   });
 });

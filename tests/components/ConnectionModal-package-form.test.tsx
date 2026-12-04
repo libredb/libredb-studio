@@ -130,14 +130,13 @@ describe("ConnectionModal: a provider package's engine", () => {
     expect(input("port").value).toBe("9443");
   });
 
-  test("the Host box draws the declared static hint and no derived one, and no import is offered", () => {
+  test("the Host box draws the declared static hint and no derived one, and the declared import is offered", () => {
     chooseAcmeForm();
     for (const text of ["myorg-myaccount", "acme.example", ""]) {
       fireEvent.change(input("host"), { target: { value: text } });
       expect(screen.getByTestId("host-hint").textContent).toBe("The Acme server's host name.");
     }
-    expect(screen.queryByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeNull();
-    expect(screen.queryByText("Import Acme profile")).toBeNull();
+    expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID).textContent).toBe("Import Acme profile");
   });
 });
 

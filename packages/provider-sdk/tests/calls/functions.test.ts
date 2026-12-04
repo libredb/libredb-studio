@@ -18,6 +18,15 @@ import {
   CONFIRMATION_TARGETS_MAX,
   CONFIRMATION_TEXT_MAX_BYTES,
   CONFIRMATION_TYPED_TEXT_MAX_CHARACTERS,
+  CONNECTION_IMPORT_ANSWER_MAX_CHARACTERS,
+  CONNECTION_IMPORT_ENTRIES_MAX,
+  CONNECTION_IMPORT_FIELDS_MAX,
+  CONNECTION_IMPORT_NAME_MAX_CHARACTERS,
+  CONNECTION_IMPORT_NOTICES_MAX,
+  CONNECTION_IMPORT_REFUSALS_MAX,
+  CONNECTION_IMPORT_SENTENCE_MAX_CHARACTERS,
+  CONNECTION_IMPORT_TEXT_MAX_BYTES,
+  CONNECTION_IMPORT_VALUE_MAX_CHARACTERS,
   type ColumnSchema,
   DIALECT_REQUEST_MAX_BYTES,
   type DialectRequestFunction,
@@ -46,6 +55,7 @@ const GENERATE_QUERY = "/editor/dialect/requestFunctions/select";
 const SEED_CHECK = "/connection/connectionString/seedCheck";
 const REDACTION_READER = "/sqlText/redaction/reader";
 const CONFIRMATION_READER = "/statementLanguageData/confirmation/function";
+const CONNECTION_IMPORTER = "/connection/import/importer";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -67,15 +77,16 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's nineteen slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(19);
-    expect(FUNCTION_TABLE_SLOTS.slice(-6)).toEqual([
+  test("reads the names an engine states at the table's twenty slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(20);
+    expect(FUNCTION_TABLE_SLOTS.slice(-7)).toEqual([
       READER,
       TREE_CLICK,
       GENERATE_QUERY,
       SEED_CHECK,
       REDACTION_READER,
       CONFIRMATION_READER,
+      CONNECTION_IMPORTER,
     ]);
     const engine = {
       agent: {
@@ -99,7 +110,10 @@ describe("readFunctionSlots", () => {
         agent: { request: { reader: "readRequest" } },
       },
       editor: { dialect: { name: "acme", requestFunctions: { table: "treeClick", select: "generateQuery" } } },
-      connection: { connectionString: { accepted: false, urlTls: "readUrlTls", seedCheck: "checkSeed" } },
+      connection: {
+        connectionString: { accepted: false, urlTls: "readUrlTls", seedCheck: "checkSeed" },
+        import: { label: "Import a profile", importer: "importProfile" },
+      },
       sqlText: { readsSqlText: true, redaction: { kind: "command", reader: "redactionReader" } },
     };
 
@@ -118,6 +132,7 @@ describe("readFunctionSlots", () => {
         { slot: SEED_CHECK, name: "checkSeed" },
         { slot: REDACTION_READER, name: "redactionReader" },
         { slot: CONFIRMATION_READER, name: "readConfirmation" },
+        { slot: CONNECTION_IMPORTER, name: "importProfile" },
       ],
       unread: [],
     });
@@ -136,8 +151,13 @@ describe("readFunctionSlots", () => {
     for (const editor of [{ dialect: null }, { dialect: { name: "acme", generators: null } }]) {
       expect(readFunctionSlots({ agent: { overlay: null }, editor })).toEqual({ names: [], unread: [] });
     }
-    // A connection string offer of null, or one whose seed check is null, states no seed check.
-    for (const connection of [{ connectionString: null }, { connectionString: { seedCheck: null } }]) {
+    // A connection string offer of null, or one whose seed check is null, states no seed check; an import of null
+    // states no importer.
+    for (const connection of [
+      { connectionString: null },
+      { connectionString: { seedCheck: null } },
+      { import: null },
+    ]) {
       expect(readFunctionSlots({ agent: { overlay: null }, connection })).toEqual({ names: [], unread: [] });
     }
     // SQL text of null, or a `sql` or `none` redaction, which has no reader, states no command redaction reader.
@@ -606,6 +626,223 @@ describe("checkFunctionAnswer", () => {
     expect(reading(Promise.resolve({ kind: "unreadable" }))).toBe("thenable");
   });
 
+  test("the import slot's answer is checked", () => {
+    expect(FUNCTION_ANSWER_FORMS[CONNECTION_IMPORTER]).toBe("connection-import");
+    expect([
+      CONNECTION_IMPORT_TEXT_MAX_BYTES,
+      CONNECTION_IMPORT_ENTRIES_MAX,
+      CONNECTION_IMPORT_REFUSALS_MAX,
+      CONNECTION_IMPORT_NOTICES_MAX,
+      CONNECTION_IMPORT_FIELDS_MAX,
+      CONNECTION_IMPORT_NAME_MAX_CHARACTERS,
+      CONNECTION_IMPORT_VALUE_MAX_CHARACTERS,
+      CONNECTION_IMPORT_SENTENCE_MAX_CHARACTERS,
+      CONNECTION_IMPORT_ANSWER_MAX_CHARACTERS,
+    ]).toEqual([1_048_576, 1_024, 1_024, 16, 32, 512, 262_144, 2_000, 4_194_304]);
+    const marker = randomUUID();
+    const entry = (change: Record<string, unknown> = {}): Record<string, unknown> => ({
+      name: "staging",
+      fields: { host: "db.example.test", port: "5432", password: marker },
+      notices: ["The proxy setting was not imported."],
+      ...change,
+    });
+    const answer = (entries: unknown, refusals: unknown = []) => ({ entries, refusals });
+    const imported = (value: unknown) => verdict(CONNECTION_IMPORTER, value, ["text"]);
+
+    // A well-formed answer is read as Studio's own frozen copy equal to it, its SSL settings among them.
+    const withSsl = entry({ ssl: { mode: "verify-full", caCert: "-----BEGIN CERTIFICATE-----\nAA\n" } });
+    for (const value of [
+      answer([]),
+      answer([entry()], ["The entry prod names no server, so it was not imported."]),
+      answer([withSsl, entry({ name: "second", fields: {}, notices: [] })]),
+      answer([entry({ ssl: {} })]),
+      Object.assign(Object.create(null), { entries: [], refusals: [] }),
+    ]) {
+      const read = checkFunctionAnswer(CONNECTION_IMPORTER, value, ["text"]);
+      expect(read).toEqual({ kind: "read", answer: { ...value } });
+      if (read.kind !== "read") throw new Error("the import's answer was refused");
+      expect(read.answer).not.toBe(value);
+      expect([Object.isFrozen(read.answer), Object.isFrozen(read.answer.entries)]).toEqual([true, true]);
+      expect(Object.isFrozen(read.answer.refusals)).toBe(true);
+      for (const [index, copy] of read.answer.entries.entries()) {
+        expect(copy).not.toBe((value.entries as unknown[])[index]);
+        expect([Object.isFrozen(copy), Object.isFrozen(copy.fields), Object.isFrozen(copy.notices)]).toEqual([
+          true,
+          true,
+          true,
+        ]);
+        if (copy.ssl !== undefined) expect(Object.isFrozen(copy.ssl)).toBe(true);
+      }
+    }
+    // Every TLS mode of the schema is a mode an entry may name.
+    for (const mode of ["disable", "require", "verify-system", "verify-ca", "verify-full"]) {
+      expect({ mode, verdict: imported(answer([entry({ ssl: { mode } })])) }).toEqual({ mode, verdict: "read" });
+    }
+    expect(imported(Promise.resolve(answer([])))).toBe("thenable");
+
+    // A value of another form, a getter among them, is refused, and the getter is never called.
+    let getterCalls = 0;
+    const getter = (record: Record<string, unknown>, key: string, value: unknown) => {
+      Object.defineProperty(record, key, {
+        enumerable: true,
+        get() {
+          getterCalls += 1;
+          return value;
+        },
+      });
+      return record;
+    };
+    class Entries extends Array<unknown> {}
+    const holed: unknown[] = [entry()];
+    holed.length = 2;
+    const accessorIndex = getter([] as unknown as Record<string, unknown>, "0", entry());
+    const wrongForms: [string, unknown][] = [
+      ["null", null],
+      ["a list", [entry()]],
+      ["a text", "staging"],
+      ["no refusals", { entries: [] }],
+      ["an extra key", { entries: [], refusals: [], note: "x" }],
+      ["a getter entries", getter({ refusals: [] }, "entries", [])],
+      ["entries of a list subclass", answer(Entries.from([entry()]))],
+      ["a hole", answer(holed)],
+      ["an accessor index", answer(accessorIndex)],
+      ["an entry that is a text", answer(["staging"])],
+      ["an entry with an extra key", answer([entry({ contexts: [] })])],
+      ["an entry with no notices", answer([{ name: "staging", fields: {} }])],
+      ["an entry with a getter name", answer([getter({ fields: {}, notices: [] }, "name", "staging")])],
+      ["a name that is no text", answer([entry({ name: 5 })])],
+      ["fields that are a list", answer([entry({ fields: ["host"] })])],
+      ["a field key outside the name form", answer([entry({ fields: { "read-roots": "x" } })])],
+      ["a field key with an upper-case start", answer([entry({ fields: { Host: "x" } })])],
+      ["a field value that is no text", answer([entry({ fields: { port: 5432 } })])],
+      ["a getter field value", answer([entry({ fields: getter({}, "host", "x") })])],
+      ["an ssl that is a text", answer([entry({ ssl: "verify-full" })])],
+      ["an ssl key outside the four", answer([entry({ ssl: { mode: "require", rejectUnauthorized: "x" } })])],
+      ["an ssl mode outside the schema's modes", answer([entry({ ssl: { mode: "prefer" } })])],
+      ["an ssl value that is no text", answer([entry({ ssl: { caCert: 5 } })])],
+      ["notices of a set", answer([entry({ notices: new Set(["x"]) })])],
+      ["a notice that is no text", answer([entry({ notices: [5] })])],
+      ["a refusal that is no text", answer([], [5])],
+      ["refusals that are a text", answer([], "Refused.")],
+    ];
+    for (const [name, value] of wrongForms) {
+      expect({ name, verdict: imported(value) }).toEqual({ name, verdict: "wrong-form" });
+    }
+    expect(getterCalls).toBe(0);
+
+    // Each bound holds at its edge and refuses one past it.
+    const many = (count: number, item: (index: number) => unknown) => Array.from({ length: count }, (_, i) => item(i));
+    const fieldsOf = (count: number) =>
+      Object.fromEntries(many(count, (i) => [`field${i}`, "x"]) as [string, string][]);
+    const atEdge: [string, unknown, unknown][] = [
+      [
+        "entries",
+        answer(many(CONNECTION_IMPORT_ENTRIES_MAX, () => entry())),
+        answer(many(CONNECTION_IMPORT_ENTRIES_MAX + 1, () => entry())),
+      ],
+      [
+        "refusals",
+        answer(
+          [],
+          many(CONNECTION_IMPORT_REFUSALS_MAX, () => "Refused."),
+        ),
+        answer(
+          [],
+          many(CONNECTION_IMPORT_REFUSALS_MAX + 1, () => "Refused."),
+        ),
+      ],
+      [
+        "notices",
+        answer([entry({ notices: many(CONNECTION_IMPORT_NOTICES_MAX, () => "Noted.") })]),
+        answer([entry({ notices: many(CONNECTION_IMPORT_NOTICES_MAX + 1, () => "Noted.") })]),
+      ],
+      [
+        "fields",
+        answer([entry({ fields: fieldsOf(CONNECTION_IMPORT_FIELDS_MAX) })]),
+        answer([entry({ fields: fieldsOf(CONNECTION_IMPORT_FIELDS_MAX + 1) })]),
+      ],
+      [
+        "a name",
+        answer([entry({ name: "n".repeat(CONNECTION_IMPORT_NAME_MAX_CHARACTERS) })]),
+        answer([entry({ name: "n".repeat(CONNECTION_IMPORT_NAME_MAX_CHARACTERS + 1) })]),
+      ],
+      [
+        "a field value",
+        answer([entry({ fields: { host: "v".repeat(CONNECTION_IMPORT_VALUE_MAX_CHARACTERS) } })]),
+        answer([entry({ fields: { host: "v".repeat(CONNECTION_IMPORT_VALUE_MAX_CHARACTERS + 1) } })]),
+      ],
+      [
+        "an ssl value",
+        answer([entry({ ssl: { caCert: "v".repeat(CONNECTION_IMPORT_VALUE_MAX_CHARACTERS) } })]),
+        answer([entry({ ssl: { caCert: "v".repeat(CONNECTION_IMPORT_VALUE_MAX_CHARACTERS + 1) } })]),
+      ],
+      [
+        "a notice",
+        answer([entry({ notices: ["s".repeat(CONNECTION_IMPORT_SENTENCE_MAX_CHARACTERS)] })]),
+        answer([entry({ notices: ["s".repeat(CONNECTION_IMPORT_SENTENCE_MAX_CHARACTERS + 1)] })]),
+      ],
+      [
+        "a refusal",
+        answer([], ["s".repeat(CONNECTION_IMPORT_SENTENCE_MAX_CHARACTERS)]),
+        answer([], ["s".repeat(CONNECTION_IMPORT_SENTENCE_MAX_CHARACTERS + 1)]),
+      ],
+    ];
+    for (const [name, edge, past] of atEdge) {
+      expect({ name, edge: imported(edge), past: imported(past) }).toEqual({ name, edge: "read", past: "over-bound" });
+    }
+    // The answer as a whole is bounded: sixteen entries of a value at its own bound are the whole answer's bound in
+    // values, and the name, the field keys and the notice of each are past it.
+    const value = "v".repeat(CONNECTION_IMPORT_VALUE_MAX_CHARACTERS);
+    const whole = many(CONNECTION_IMPORT_ANSWER_MAX_CHARACTERS / CONNECTION_IMPORT_VALUE_MAX_CHARACTERS, () => ({
+      name: "n",
+      fields: { host: value },
+      notices: [],
+    }));
+    expect(imported(answer(whole))).toBe("over-bound");
+    const fitting = [
+      { name: "n", fields: { host: value.slice(whole.length * ("n".length + "host".length)) }, notices: [] },
+      ...whole.slice(1),
+    ];
+    expect(imported(answer(fitting))).toBe("read");
+
+    // An empty name or sentence is refused as empty; an empty field value is read, since a form holds empty fields.
+    expect(imported(answer([entry({ name: "" })]))).toBe("empty");
+    expect(imported(answer([entry({ notices: [""] })]))).toBe("empty");
+    expect(imported(answer([], [""]))).toBe("empty");
+    expect(imported(answer([entry({ fields: { host: "" }, ssl: { caCert: "" } })]))).toBe("read");
+
+    // A name, a notice and a refusal are one line, with no control and no format character; a value may hold any.
+    for (const [kind, character] of [
+      ["control-character", "\n"],
+      ["control-character", "\t"],
+      ["control-character", "\u0000"],
+      ["control-character", "\u001b"],
+      ["control-character", "\u0085"],
+      ["format-character", "\u202e"],
+      ["format-character", "\u200b"],
+      ["format-character", "\u2028"],
+      ["format-character", "\u2029"],
+    ] as const) {
+      const text = `Read${character}here`;
+      expect({
+        kind,
+        name: imported(answer([entry({ name: text })])),
+        notice: imported(answer([entry({ notices: [text] })])),
+        refusal: imported(answer([], [text])),
+        value: imported(answer([entry({ fields: { host: text }, ssl: { caCert: text } })])),
+      }).toEqual({ kind, name: kind, notice: kind, refusal: kind, value: "read" });
+    }
+
+    // No refusal carries a value of the answer: every check answers one of its fixed words.
+    const refusals = new Set(
+      [...wrongForms.map(([, form]) => form), ...atEdge.map(([, , past]) => past), answer([entry({ name: "" })])].map(
+        imported,
+      ),
+    );
+    expect([...refusals].sort()).toEqual(["empty", "over-bound", "wrong-form"]);
+    for (const word of refusals) expect(word).not.toContain(marker);
+  });
+
   test("a statistics builder's answer is copied into Studio's own map of frozen plain objects, held to the rows it was handed", () => {
     const rows = [{ t: "a" }, { t: "b" }, { t: "c" }];
     const answer = new Map([
@@ -685,7 +922,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(15);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(16);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {

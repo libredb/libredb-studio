@@ -1468,6 +1468,29 @@ describe("the function table", () => {
     ).toEqual([refusal("function-undeclared", "/functions/exampledb/redactionReader", { key: "redactionReader" })]);
   });
 
+  test("an import's importer is held to the table both ways", () => {
+    const IMPORTER_AT = "/manifest/engines/0/connection/import/importer";
+    const withImporter = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].connection.import = { label: "Import a profile", importer: "importProfile" };
+        });
+        r.functions = { exampledb: { importProfile: () => ({ entries: [], refusals: [] }) } };
+        change(r);
+      });
+
+    expect(checkProviderModule(withImporter())).toEqual([]);
+    expect(checkProviderModule(withImporter((r) => delete r.functions.exampledb.importProfile))).toEqual([
+      refusal("function-missing", IMPORTER_AT),
+    ]);
+    expect(checkProviderModule(withImporter((r) => (r.functions.exampledb.importProfile = "importProfile")))).toEqual([
+      refusal("function-not-a-function", "/functions/exampledb/importProfile"),
+    ]);
+    expect(checkProviderModule(withImporter((r) => (r.manifest.engines[0].connection.import = null)))).toEqual([
+      refusal("function-undeclared", "/functions/exampledb/importProfile", { key: "importProfile" }),
+    ]);
+  });
+
   test("a confirmation reader a statement language names is a function of its engine's table", () => {
     const READER_AT = "/manifest/engines/0/statementLanguageData/confirmation/function";
     const withReader = (change: (draft: Json) => void = () => {}): Json =>

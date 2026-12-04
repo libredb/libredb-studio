@@ -36,7 +36,7 @@ import type {
   FieldRule,
 } from "@libredb/provider-sdk/manifest";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
-import type { ConnectionImportDeclaration } from "@/lib/connection-import";
+import type { BrowserImportDeclaration, ConnectionImportDeclaration } from "@/lib/connection-import";
 import { CONNECTION_FORM_URI_MODE } from "@/lib/db/compatibility";
 import {
   BODY_CONNECTION_FIELDS,
@@ -225,10 +225,11 @@ export interface ConnectionFormSpec {
    */
   credentialWarnings?: readonly CredentialWarning[];
   /**
-   * An import the connection dialog offers for this engine: the action's label and a loader of a browser-side parser
-   * that reads a pasted text into entries, one of which fills the form (src/lib/connection-import.ts). Absent means the
-   * dialog offers no import. The dialog reads it from the entry, never from a type branch, and offers it only for a new
-   * connection.
+   * An import the connection dialog offers for this engine: the action's label and where a pasted text is read into
+   * entries, one of which fills the form (src/lib/connection-import.ts): in the browser by a parser Studio's own table
+   * loads (`runs: "browser"`), or on the server by the importer the engine's provider package exports
+   * (`runs: "server"`). Absent means the dialog offers no import. The dialog reads it from the entry, never from a type
+   * branch, and offers it only for a new connection.
    */
   connectionImport?: ConnectionImportDeclaration;
 }
@@ -280,7 +281,7 @@ export interface ConnectionFormFunctions {
   /** `hostIdentity`: the server a Host text names. */
   readonly hostIdentities: FunctionTable<NonNullable<ConnectionFormSpec["hostIdentity"]>>;
   /** An import's `importer`: a loader of the browser-side parser, called when the import opens, never before. */
-  readonly importers: FunctionTable<ConnectionImportDeclaration["load"]>;
+  readonly importers: FunctionTable<BrowserImportDeclaration["load"]>;
 }
 
 /**
@@ -412,13 +413,13 @@ type FieldCheck = NonNullable<ConnectionFieldRule["check"]>;
 /**
  * How a composed form binds each function its entry names, slot by slot: a field rule's check (for the field it rules),
  * the Host hint, the Host identity and the import's loader. A slot answering undefined binds nothing, and the form then
- * has no such member.
+ * has no such member, except the import's, which is then read on the server (`composedForm`).
  */
 interface FormBinding {
   readonly check: (field: DialogField, name: string) => FieldCheck;
   readonly hostHint: (name: string) => ConnectionFormSpec["hostHint"];
   readonly hostIdentity: (name: string) => ConnectionFormSpec["hostIdentity"];
-  readonly importer: (name: string) => ConnectionImportDeclaration["load"] | undefined;
+  readonly importer: (name: string) => BrowserImportDeclaration["load"] | undefined;
 }
 
 /** `composeConnectionForm`'s binding: every name through `functions`, refused by name where it holds none. */
@@ -435,9 +436,10 @@ function strictBinding(id: DatabaseType, functions: ConnectionFormFunctions): Fo
  * The binding of a form composed from a catalog entry (`connectionFormOf`). A slot binds a name only from the row
  * `functions` holds for the engine at that slot, a name the row lacks refused by name. A slot whose table holds no row
  * for the engine binds nothing, as docs/providers/CONTRACT.md, clause M-32, says of a provider package's engine: a
- * field rule's named check answers `unboundCheckSentence` for a field holding a value, and the Host hint, the Host
- * identity and the import are absent, so the dialog draws the static Host hint, reads a Host text's identity as the
- * text trimmed and lower-cased, and offers no import. The decision is by row, not by where the engine comes from: every
+ * field rule's named check answers `unboundCheckSentence` for a field holding a value, and the Host hint and the Host
+ * identity are absent, so the dialog draws the static Host hint and reads a Host text's identity as the text trimmed
+ * and lower-cased, and a declared import is read on the server by the importer the engine's package exports
+ * (src/app/api/connections/import/route.ts). The decision is by row, not by where the engine comes from: every
  * id a table holds is a bundled engine's, which admission refuses a package (clause C-100), so an admitted package's
  * engine never has a row; and a bundled engine that named a function its table holds no row for would fail
  * `CONNECTION_FORM`'s strict composition when this module loads.
@@ -554,9 +556,15 @@ function composedForm(
     ...(entry.tls.modes.length === 0 ? { showSslPanel: false as const } : {}),
     tlsModes: entry.tls.modes,
     ...(entry.hostUriSchemes.length === 0 ? {} : { hostAcceptsUri: entry.hostUriSchemes }),
-    ...(entry.import === null || load === undefined
+    ...(entry.import === null
       ? {}
-      : { connectionImport: Object.freeze({ label: entry.import.label, load }) }),
+      : {
+          connectionImport: Object.freeze(
+            load === undefined
+              ? { label: entry.import.label, runs: "server" as const }
+              : { label: entry.import.label, runs: "browser" as const, load },
+          ),
+        }),
   };
 }
 
