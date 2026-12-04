@@ -45,8 +45,9 @@ import {
   quoteTypedName,
 } from "@/lib/query-generators";
 import type { ColumnSchema } from "@/lib/types";
-import { bundledGeneratorCatalog, plantedSqlEngines } from "../../helpers/generator-engine";
+import { bundledGeneratorCatalog, composedCapabilities, plantedSqlEngines } from "../../helpers/generator-engine";
 import { withSqlStatements } from "../../helpers/package-catalog";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 import {
   PLANTED_REQUEST_FUNCTIONS,
@@ -437,6 +438,36 @@ describe("a package SQL engine's stated statement facts", () => {
     expect(generateTableQuery(["cpu"], windowed.engine, windowed.capabilities)).toBe(
       `-- ${WINDOW.note}\nSELECT * FROM cpu WHERE acme_at >= acme_now() - 7 ORDER BY acme_at DESC;`,
     );
+  });
+
+  test("every served package SQL engine that states its statement facts has its preview written in them", () => {
+    // The packages this build serves, read from their published manifests: each that states SQL statement facts is
+    // written as a declaration stating the same facts is, through the record and the capabilities the route composes.
+    const stating = [...publishedServerCatalog().engines.values()].filter(
+      (record) => record.source.package !== null && record.sqlStatements !== null,
+    );
+    expect(stating.length).toBeGreaterThan(0);
+    const columns: ColumnSchema[] = [{ name: "reading", type: "float", nullable: true, isPrimary: false }];
+    for (const record of stating) {
+      const facts = record.sqlStatements as SqlStatements;
+      const capabilities = composedCapabilities(record);
+      const declared = legacy({
+        ...(facts.identifierQuoting === null ? {} : { identifierQuoting: facts.identifierQuoting }),
+        ...(facts.terminator === "none" ? { statementTerminator: "none" as const } : {}),
+        ...(facts.previewTimeWindow === null ? {} : { previewTimeWindow: facts.previewTimeWindow }),
+      });
+      for (const at of PREVIEW_PATHS) {
+        const preview = generateTableQuery(at, record, capabilities);
+        expect([record.id, at, preview]).toEqual([record.id, at, generateTableQuery(at, undefined, declared)]);
+        expect([record.id, preview.endsWith(";")]).toEqual([record.id, facts.terminator === "semicolon"]);
+        if (facts.previewTimeWindow !== null) expect(preview).toContain(`>= ${facts.previewTimeWindow.since}`);
+        expect(generateSelectQuery(at, columns, record, capabilities)).toBe(
+          generateSelectQuery(at, columns, undefined, declared),
+        );
+        expect(generateCountQuery(at, record, capabilities)).toBe(generateCountQuery(at, undefined, declared));
+        expect(quoteIdentifier(at[0], record, capabilities)).toBe(quoteIdentifier(at[0], undefined, declared));
+      }
+    }
   });
 
   test("a package SQL engine stating no statement facts writes the shared forms with Studio's default quoting and a terminator", () => {

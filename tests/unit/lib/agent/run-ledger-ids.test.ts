@@ -54,7 +54,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   kubectl: true,
   mongo: true,
   libredbkv: true,
-  influxql: true,
   cypher: true,
   s3api: true,
   fsquery: true,

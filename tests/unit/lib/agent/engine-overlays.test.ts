@@ -272,7 +272,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("mongodb")).toEqual(agentLanguagePack("mongo"));
     expect(agentEnginePack("kubernetes")).toEqual(agentLanguagePack("kubectl"));
     expect(agentEnginePack("libredb")).toBe(agentLanguagePack("libredbkv"));
-    expect(agentEnginePack("influxdb")).toBe(agentLanguagePack("influxql"));
     expect(agentEnginePack("neo4j")).toBe(agentLanguagePack("cypher"));
     expect(agentEnginePack("s3")).toBe(agentLanguagePack("s3api"));
     expect(agentEnginePack("firestore")).toBe(agentLanguagePack("fsquery"));
@@ -380,16 +379,7 @@ describe("engineServerDialect", () => {
   });
 
   test("a type with no overlay holds an empty one, so its server facet is its family's own", () => {
-    for (const type of [
-      "spark",
-      "mongodb",
-      "kubernetes",
-      "libredb",
-      "influxdb",
-      "neo4j",
-      "s3",
-      "firestore",
-    ] as DatabaseType[]) {
+    for (const type of ["spark", "mongodb", "kubernetes", "libredb", "neo4j", "s3", "firestore"] as DatabaseType[]) {
       expect(Object.keys(engineServerOverlay(type))).toEqual([]);
     }
     expect(engineServerOverlay("postgres").dialect).toBe(engineServerDialect("postgres"));
@@ -598,7 +588,7 @@ describe("the client dialect", () => {
       ),
     );
     for (const type of SQL_ENGINES) expect(Object.isFrozen(clientDialect(type))).toBe(true);
-    for (const type of ["mongodb", "kubernetes", "libredb", "influxdb", "neo4j", "s3", "firestore"] as const) {
+    for (const type of ["mongodb", "kubernetes", "libredb", "neo4j", "s3", "firestore"] as const) {
       expect(engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS).dialect).toBeUndefined();
     }
   });
@@ -666,18 +656,6 @@ describe("the estimating EXPLAIN agrees with the editor's strategy", () => {
     expect(editor.length).toBeGreaterThan(0);
     expect(editor.length).toBeLessThan(estimating.length);
     for (const type of editor) expect(estimating).toContain(type);
-  });
-
-  test("influxdb3 declares no EXPLAIN strategy, and its estimating plan is DataFusion's plain EXPLAIN", async () => {
-    const provider = await createDatabaseProvider(
-      censusConnection("influxdb3"),
-      {},
-      executionContextFor("agent-read-only"),
-    );
-    expect(provider.getCapabilities().supportsExplain).toBe(false);
-    expect(provider.getCapabilities().explainFormat).toBeUndefined();
-    expect(composeEstimatingExplain("influxdb3", "SELECT 1")).toEqual({ sql: "EXPLAIN SELECT 1", mode: "execute" });
-    expect(composeEstimatingExplain("influxdb3", "explain SELECT 1").sql).toBe("EXPLAIN SELECT 1");
   });
 
   test("mssql declares no EXPLAIN, and its estimating plan is the session mode", async () => {
