@@ -37,3 +37,13 @@ describe("sonar-project.properties and workspace packages", () => {
     expect(values("sonar.cpd.exclusions")).toContain("packages/*/tests/**");
   });
 });
+
+describe("sonar-project.properties and the report upload", () => {
+  test("the scanner waits long enough for the analysis report to upload", () => {
+    // The report reached 49 MB zipped, and its upload to api/ce/submit failed at the scanner's
+    // 60 second default, so both waits that bound one web service call are raised.
+    for (const key of ["sonar.scanner.socketTimeout", "sonar.scanner.responseTimeout"]) {
+      expect(Number(values(key)[0])).toBeGreaterThanOrEqual(600);
+    }
+  });
+});
