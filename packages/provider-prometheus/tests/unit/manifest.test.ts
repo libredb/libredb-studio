@@ -53,9 +53,11 @@ describe("the manifest", () => {
   });
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
-    // and its presentation, and the editor write path's proof, which names the package's own endpoint table.
+    // Each difference is a fact the legacy provider stated in code or in the register: its editor grammar, its grants,
+    // its object model and its presentation, and the editor write path's proof, which names the package's own endpoint
+    // table.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/editor/language/tokenizerData (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
@@ -64,6 +66,15 @@ describe("the manifest", () => {
     expect(legacyDeclaration.statementLanguageData).toBeNull();
     expect(legacyDeclaration.editor.dialect).toBeNull();
     expect(engine?.cautions).toBeUndefined();
+  });
+
+  test("the tokenizer is the grammar fixture, byte for byte as data", () => {
+    // tests/fixtures/editor-grammars/promql.json is the data the move's ledger tool translated from the legacy Monarch
+    // grammar, which grammar.test.ts holds against the legacy drawing.
+    const fixture = readFileSync(path.join(PACKAGE, "tests/fixtures/editor-grammars/promql.json"), "utf8");
+    expect(engine?.editor.language.tokenizerData).toEqual(JSON.parse(fixture));
+    expect(engine?.editor.language.monacoId).toBe("promql");
+    expect(engine?.editor.language.console).toBe(false);
   });
 
   test("the grants equal the legacy register row, reasons and all", () => {
