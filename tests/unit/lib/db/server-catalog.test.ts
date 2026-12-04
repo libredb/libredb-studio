@@ -83,6 +83,7 @@ import { catalogConflictRefusal } from "@/lib/provider-host/provider-refusals";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import type {
   ConsoleData,
+  EditorCompletion,
   EditorTokenizer,
   EngineDeclaration,
   GrammarFacts,
@@ -112,6 +113,7 @@ import {
   ACME_LANGUAGE_DATA,
   declaredLanguageSha256,
   type EditableEngine,
+  type EditableManifest,
   generatedDigest,
   hostPathGrants,
   packageRow,
@@ -140,10 +142,17 @@ import {
 } from "../../../helpers/package-catalog";
 import { acmereadData } from "../../../helpers/declared-agent-language";
 import { heldDialect } from "../../../helpers/package-engine-capabilities";
-import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
+import { AGENT_LANGUAGE_COPY, agentRailOfRecords } from "../../../helpers/bundled-agent-registry";
+import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
+import { canonicalJsonText } from "@/lib/db/canonical-json";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
+import {
+  PLANTED_COMPLETION_MODEL,
+  statementCompletion,
+  statementTokenizer,
+} from "../../../helpers/planted-completions";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 /** The SDK's tokenizer fixture: a command language's tokenizer stated as data. */
@@ -1975,6 +1984,78 @@ describe("the set rules", () => {
       tokenizerData: tokenizer,
     });
     expect(served.get("acmefirst")?.client.editor.tabEditor).toEqual({ monacoId: ownId });
+  });
+
+  /**
+   * An edit stating a tab of the engine's own dialect in `monacoId`, its tokenizer the planted statement
+   * language's (tests/helpers/planted-completions.ts) and `completionData` beside it, its object model the planted completion model.
+   */
+  const completingIn = (monacoId: string, completionData: EditorCompletion) => (engine: EditableEngine) => {
+    (engine.editor as Record<string, unknown>).dialect = {
+      name: `${engine.id}tab`,
+      offersColumnProfiling: false,
+      offersCodeGeneration: false,
+      offersCountQuery: false,
+      offersSqlExport: false,
+      historyMask: null,
+      generators: null,
+    };
+    (engine.editor as Record<string, unknown>).language = {
+      queryLanguage: "json",
+      monacoId,
+      accent: "border-hue-teal/40",
+      console: false,
+      tokenizerData: statementTokenizer(),
+      completionData: structuredClone(completionData),
+    };
+    (engine as Record<string, unknown>).objects = structuredClone(PLANTED_COMPLETION_MODEL);
+    (engine as Record<string, unknown>).sqlText = null;
+    (engine as Record<string, unknown>).sqlWriting = null;
+    (engine as Record<string, unknown>).migrationDdl = null;
+  };
+  /** A manifest edit offering the object tree, which a declared object model asks for. */
+  const offeringTree = (manifest: EditableManifest) => {
+    const calls = manifest.calls as Record<string, Record<string, unknown>>;
+    calls.objects = { ...calls.objects, tree: "offered", source: "offered" };
+  };
+
+  test("an editor language's completion data is served as stated", () => {
+    const monacoId = `acme-${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const table = statementCompletion();
+    const pkg = admittedFor(
+      "acme-completing",
+      admittedManifest("acmecompleting", completingIn(monacoId, table), [], offeringTree),
+    );
+    const server = composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER);
+    expect(server.engines.get("acmecompleting")?.client.editor.language.completionData).toEqual(table);
+    const client = clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines));
+    const served = client.engines.find(({ id }) => id === "acmecompleting")?.client.editor.language;
+    expect(canonicalJsonText(served?.completionData, "served")).toBe(canonicalJsonText(table, "stated"));
+  });
+
+  test("two engines stating one editor language with different completion data are refused", () => {
+    const monacoId = `acme-${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const table = statementCompletion();
+    // The same table with its word list one word shorter.
+    const other: EditorCompletion = {
+      ...table,
+      wordLists: table.wordLists.map((list) => ({ ...list, words: list.words.slice(0, -1) })),
+    };
+    const first = admittedFor(
+      "acme-first",
+      admittedManifest("acmefirst", completingIn(monacoId, table), [], offeringTree),
+    );
+    const second = admittedFor(
+      "acme-second",
+      admittedManifest("acmesecond", completingIn(monacoId, other), [], offeringTree),
+    );
+    const alike = admittedFor(
+      "acme-alike",
+      admittedManifest("acmealike", completingIn(monacoId, table), [], offeringTree),
+    );
+
+    expect(named([first, second])).toEqual(["acme-first 1.0.0 editor-language", "acme-second 1.0.0 editor-language"]);
+    expect(named([first, alike])).toEqual([]);
   });
 
   test("a dialect's request templates are part of its row: a package stating Studio's is admitted, and one stating others or none is refused as query-dialect", () => {
