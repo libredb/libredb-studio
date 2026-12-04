@@ -293,15 +293,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
     dropTable: "dropTableStandard",
     reasons: Object.freeze([] as const),
   }),
-  prometheus: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- Prometheus: Cannot generate table DDL. A metric is written by scrapes and recording rules, not declared with columns, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "A metric is written by scrapes and recording rules, not declared with columns, so there is no column definition to change.",
-    ] as const),
-  }),
   s3: Object.freeze({
     tableDdl: "refused",
     refusal:

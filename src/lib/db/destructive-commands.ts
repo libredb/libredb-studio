@@ -16,7 +16,6 @@ import {
 import { typeIdRow } from "@/lib/db/type-id";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
 import { MONGODB_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/mongo/destructive";
-import { PROMETHEUS_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/promql/destructive";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -66,7 +65,6 @@ export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseTyp
   kubernetes: KUBERNETES_DESTRUCTIVE_VOCABULARY,
   mongodb: MONGODB_DESTRUCTIVE_VOCABULARY,
   neo4j: NEO4J_DESTRUCTIVE_VOCABULARY,
-  prometheus: PROMETHEUS_DESTRUCTIVE_VOCABULARY,
   s3: S3_DESTRUCTIVE_VOCABULARY,
 };
 

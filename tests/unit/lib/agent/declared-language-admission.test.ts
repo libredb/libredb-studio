@@ -636,6 +636,65 @@ describe("a package reader's admission", () => {
     expect(() => composeDeclaredAdmission(FORM, reader)).toThrow(Error);
   });
 
+  test("a text-form declared language's read descriptor takes one statement and nothing else, and refuses what its reader refuses, never quoting it", () => {
+    const data = acmetextData("acmetextdescriptor", "run_acmetextdescriptor_read");
+    const form = readerForm(data);
+    if (form.kind !== "text") throw new Error("the planted form is not a text form");
+    const admission = composeDeclaredAdmission(form, hostReader(form, readAcmeText).reader);
+    const { inputSchema } = declaredLanguageReadDescriptor(data, admission);
+    const notAGet = form.readerRefusals.answered[0] as AgentRequestRefusal;
+
+    expect(readings("acmetextdescriptor", data, admission, "get sysname")).toEqual({
+      admit: null,
+      server: null,
+      descriptor: null,
+    });
+    for (const [text, refusal] of [
+      [" \t ", form.refusals.empty],
+      ["walk system", notAGet],
+    ] as const) {
+      expect({ text, ...readings("acmetextdescriptor", data, admission, text) }).toEqual({
+        text,
+        admit: answered(refusal),
+        server: answered(refusal),
+        descriptor: refusal.sentence,
+      });
+    }
+    const refused = inputSchema.safeParse({ statement: "walk system" });
+    expect(refused.error?.issues.map(({ message }) => message).join(" ")).not.toContain("walk");
+    for (const input of [
+      { statement: "get sysname", sql: "SELECT 1" },
+      { statement: `get ${"s".repeat(form.maxCharacters)}` },
+      { statement: 1 },
+      { sql: "get sysname" },
+      {},
+    ]) {
+      expect({ input, admitted: inputSchema.safeParse(input).success }).toEqual({ input, admitted: false });
+    }
+  });
+
+  test("a text-form declared language's refused request is identified by its raw text, an admitted one by its reader's identity", () => {
+    const data = acmetextData("acmetextprint", "run_acmetextprint_read");
+    const form = readerForm(data);
+    if (form.kind !== "text") throw new Error("the planted form is not a text form");
+    const admission = composeDeclaredAdmission(form, hostReader(form, readAcmeText).reader);
+    const { fingerprint } = composeDeclaredServerPack(
+      "acmetextprint",
+      data.agent as never,
+      "x",
+      "x",
+      admission,
+    ).adapter;
+
+    expect(fingerprint("get sysname")).toBe(sha256("acmetextprint:get:sysname"));
+    // A refused request is its text exactly as written, so two spellings of one refused request are two, and a request
+    // refused once is the same request when it is sent again.
+    expect(fingerprint("walk system")).toBe(sha256("acmetextprint-raw:walk system"));
+    expect(fingerprint("walk  system")).toBe(sha256("acmetextprint-raw:walk  system"));
+    expect(fingerprint("walk system")).toBe(fingerprint("walk system"));
+    expect(fingerprint("walk system")).not.toBe(fingerprint("walk  system"));
+  });
+
   test("the reader is handed the request text and nothing else", async () => {
     const id = "acmetexthanded";
     const data = acmetextData("acmetexthanded", "run_acmetexthanded_read");

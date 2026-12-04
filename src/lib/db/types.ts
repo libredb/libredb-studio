@@ -1037,7 +1037,7 @@ export interface ProviderCapabilities {
    * the new member into its SQL branch, and one written `!== "sql"` sends it into its JSON
    * (MongoDB) branch. So a new member lands with an explicit arm in every reader, or with a test
    * pinning that the branch it falls into is right for it. `"promql"` is the Prometheus provider's
-   * (#1085), and it declares no `queryDialect`, because PromQL is not a kind of JSON.
+   * (#1085), served from its provider package, which states a `queryDialect` of its own beside it.
    * `"cypher"` is the graph providers' (Neo4j spec 6.5), declared with no `queryDialect` for the
    * same reason: Cypher is neither JSON nor SQL. Its tabs render in the `graph-cypher` language, a
    * tree click writes a bounded Cypher read, and the count, profiling and code-generation gates
@@ -1052,9 +1052,11 @@ export interface ProviderCapabilities {
    */
   queryLanguage: "sql" | "json" | "promql" | "cypher" | "influxql";
   /**
-   * Optional client-side query dialect, declared only beside `queryLanguage: "json"`, where it
+   * Optional client-side query dialect, declared beside `queryLanguage: "json"`, where it
    * names the grammar the editor text really is: JSON of this product's own schema (Kafka) or a
-   * command line (LibreDB, etcd), for which `"json"` means only "not SQL". `queryLanguage`
+   * command line (LibreDB, etcd), for which `"json"` means only "not SQL", or by a provider
+   * package beside its own language (Prometheus's `promql`), whose request functions write its
+   * tree click and Generate Query. `queryLanguage`
    * says SQL, JSON, PromQL, Cypher or InfluxQL; for a `"json"` provider the query generators otherwise
    * assume MongoDB syntax.
    * A provider sets `queryDialect` to opt its tables into a custom client-side

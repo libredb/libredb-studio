@@ -13,7 +13,6 @@ import {
   TrinoIcon,
   CassandraIcon,
   DuckDBIcon,
-  PrometheusIcon,
   EtcdIcon,
   Db2Icon,
   Neo4jIcon,
@@ -112,12 +111,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // distinct-colour assertion in tests/unit/lib/db-ui-config.test.ts rules a
   // duplicate out, so sky-300 is the nearest free shade.
   cassandra: branded(CONNECTION_FORM.cassandra, CassandraIcon, "text-hue-sky-alt"),
-  // Prometheus's own mark is a flame orange (#E6522C), and `hue-orange` is Couchbase's. The
-  // theme has no second orange identity step, and adding one would be a palette change with a
-  // separation test of its own (tests/unit/theme-accent-contrast.test.ts); `hue-fuchsia` is a
-  // declared identity hue no engine here carries, and the distinct-colour assertion in
-  // tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
-  prometheus: branded(CONNECTION_FORM.prometheus, PrometheusIcon, "text-hue-fuchsia"),
   // etcd's own mark is a mid blue (#419EDA). `hue-blue` is PostgreSQL's; its `-alt` step is a
   // second identity only if it clears the separation test, which is why `blue` joined
   // IDENTITY_ALTS in tests/unit/theme-accent-contrast.test.ts with this entry (KE9).

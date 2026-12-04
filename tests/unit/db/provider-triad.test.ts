@@ -340,3 +340,24 @@ test("redis lives in the package layout with its language as data", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "rediscli"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "rediscli"))).toBe(false);
 });
+
+test("prometheus lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-prometheus", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["prometheus", "promql"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("prometheus");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["prometheus"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "prometheus")).toMatchObject({
+    type: "prometheus",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "promql"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "promql"))).toBe(false);
+});

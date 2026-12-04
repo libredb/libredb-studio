@@ -7,7 +7,6 @@ import { ETCD_EDITOR_LANGUAGE } from "@/lib/db/providers/keyvalue/etcd/editor-la
 import { S3_EDITOR_LANGUAGE } from "@/lib/db/providers/objectstore/s3/editor-language";
 import { KUBECTL_EDITOR_LANGUAGE } from "@/lib/db/providers/platform/kubernetes/editor-language";
 import { INFLUXQL_EDITOR_LANGUAGE } from "@/lib/db/providers/timeseries/influxdb/influxql-editor-language";
-import { PROMQL_EDITOR_LANGUAGE } from "@/lib/db/providers/timeseries/prometheus/editor-language";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { EditorLanguageEntry } from "@/lib/db/engine-catalog/projection";
 import { compileCompletions } from "@libredb/provider-sdk/completion";
@@ -42,7 +41,6 @@ const EDITOR_LANGUAGE_CODE = Object.freeze({
   sql: SQL_EDITOR_LANGUAGE,
   json: Object.freeze<EditorLanguageCode>({ ...JSON_EDITOR_LANGUAGE, completions: MONGODB_JSON_COMPLETIONS }),
   libredb: LIBREDB_EDITOR_LANGUAGE,
-  promql: PROMQL_EDITOR_LANGUAGE,
   etcd: ETCD_EDITOR_LANGUAGE,
   s3: S3_EDITOR_LANGUAGE,
   kubectl: KUBECTL_EDITOR_LANGUAGE,

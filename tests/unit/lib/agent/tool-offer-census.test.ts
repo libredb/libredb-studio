@@ -22,10 +22,12 @@ import { AGENT_ANSWER_CONTRACT } from "@/lib/agent/tool-contracts";
 import { AGENT_TOOL_DEFINITIONS, type AgentToolName, agentToolDefinition } from "@/lib/agent/tools";
 import type { AgentRunWorkflowType } from "@/lib/agent/types";
 import { createCanonicalOperationRegistry, isStatementReadOperation } from "@/lib/db/operations/descriptors";
+import { forgetServerCatalog, installServerCatalog, serverCatalogInstalled } from "@/lib/db/server-catalog";
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import { toolsNamedIn } from "../../../helpers/agent-tool-rules";
 import { acmeanalysisData, acmereadData } from "../../../helpers/declared-agent-language";
 import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
+import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 
 const LANGUAGES = Object.keys(AGENT_LANGUAGE_COPY) as AgentStatementLanguageId[];
 
@@ -141,11 +143,21 @@ describe("the SDK's vocabulary of each workflow's tools", () => {
         name,
       );
     }
-    // Every declared language the server composes now.
-    const served = composeDeclaredLanguages(servedLanguageData());
-    for (const language of served) {
-      const analyses = language.agent.text.dataAnalysis !== undefined;
-      holds(declaredClientPack(language), workflowToolRules()[language.id], analyses, language.id);
+    // Every declared language the server composes from the published catalog, installed here as boot installs it and
+    // forgotten after, so the bundled packages' own data is read: none is served in a process with no catalog. Some
+    // served language states a data analysis group, so both arms of the offer are read on real data.
+    expect(serverCatalogInstalled()).toBe(false);
+    installServerCatalog(publishedServerCatalog());
+    try {
+      const served = composeDeclaredLanguages(servedLanguageData());
+      expect(served.length).toBeGreaterThan(0);
+      expect(served.some((language) => language.agent.text.dataAnalysis !== undefined)).toBe(true);
+      for (const language of served) {
+        const analyses = language.agent.text.dataAnalysis !== undefined;
+        holds(declaredClientPack(language), workflowToolRules()[language.id], analyses, language.id);
+      }
+    } finally {
+      forgetServerCatalog();
     }
     // The operations rule is Studio's, one text for every language.
     for (const tool of toolsNamedIn(OPERATIONS_TOOL_RULE)) {

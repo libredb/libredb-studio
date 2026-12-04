@@ -680,33 +680,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  prometheus: Object.freeze({
-    displayName: "Prometheus",
-    defaults: Object.freeze({ port: 9090 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([
-        Object.freeze({ field: "user", text: "User" }),
-        Object.freeze({ field: "password", text: "Password or token" }),
-      ] as const),
-      hints: Object.freeze([
-        Object.freeze({ field: "password", text: "Leave User empty to send this as a bearer token." }),
-      ] as const),
-      placeholders: Object.freeze([] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   s3: Object.freeze({
     displayName: "S3-compatible object storage",
     defaults: Object.freeze({ port: 9000 }),

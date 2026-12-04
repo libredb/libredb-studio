@@ -149,7 +149,6 @@ const MODULE_LANGUAGE_IDS: Readonly<Record<AgentModuleLanguageId, true>> = {
   kubectl: true,
   libredbkv: true,
   mongo: true,
-  promql: true,
   s3api: true,
 };
 
@@ -542,7 +541,6 @@ describe("the client packs", () => {
       etcdctl: null,
       s3api: null,
       fsquery: null,
-      promql: null,
     });
   });
 

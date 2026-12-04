@@ -24,6 +24,21 @@ const DECLARATIONS = path.join(REPOSITORY_ROOT, "src/lib/db/engine-declarations"
 
 const sorted = (names: Iterable<string>): string[] => [...names].sort();
 
+/** The query language each engine of each bundled provider package states, read from its manifest. */
+function bundledPackageQueryLanguages(): ReadonlySet<string> {
+  const bundled: { readonly packages: readonly string[] } = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "distribution/bundled-providers.json"), "utf8"),
+  );
+  return new Set(
+    bundled.packages.flatMap((directory) => {
+      const manifest: {
+        readonly engines: readonly { readonly editor: { readonly language: { readonly queryLanguage: string } } }[];
+      } = JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, directory, "libredb-provider.json"), "utf8"));
+      return manifest.engines.map((engine) => engine.editor.language.queryLanguage);
+    }),
+  );
+}
+
 describe("STUDIO_HELD_NAMES", () => {
   test("Studio's held names are its editor languages, the installed editor's own languages, the formatter languages its declarations state, its explain strategies and its query languages' tab types", () => {
     const stated = new Set(Object.values(BUNDLED_SQL_TEXT).map((entry) => entry.grammar.formatterLanguage));
@@ -38,8 +53,13 @@ describe("STUDIO_HELD_NAMES", () => {
     expect(EXPLAIN_FORMATS.filter((format) => getExplainStrategy(format)?.format !== format)).toEqual([]);
     expect(STUDIO_HELD_NAMES.queryLanguages).toEqual(Object.keys(QUERY_LANGUAGE_TAB_TYPES));
     expect(STUDIO_HELD_NAMES.editorOwnLanguages).toBe(MONACO_OWN_LANGUAGES);
+    // Every query language's tab type is drawn: a bundled declaration states the tab type, or an engine of a bundled
+    // provider package states the language, whose tabs open under that tab type in the Monaco language it states.
+    const packageLanguages = bundledPackageQueryLanguages();
     expect(
-      STUDIO_HELD_NAMES.queryLanguages.filter((name) => !Object.hasOwn(BUNDLED_DIALECT_EDITORS, tabTypes[name] ?? "")),
+      STUDIO_HELD_NAMES.queryLanguages.filter(
+        (name) => !Object.hasOwn(BUNDLED_DIALECT_EDITORS, tabTypes[name] ?? "") && !packageLanguages.has(name),
+      ),
     ).toEqual([]);
     expect(Object.isFrozen(STUDIO_HELD_NAMES)).toBe(true);
     for (const names of Object.values(STUDIO_HELD_NAMES)) expect(Object.isFrozen(names)).toBe(true);

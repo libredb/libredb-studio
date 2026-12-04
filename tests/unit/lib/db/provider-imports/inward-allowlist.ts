@@ -33,14 +33,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["embedded/libredb-command.ts"],
   },
   {
-    file: "src/lib/agent/languages/promql/adapter.ts",
-    modules: ["timeseries/prometheus/agent-statement.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/promql/server.ts",
-    modules: ["timeseries/prometheus/agent-projection.ts"],
-  },
-  {
     file: "src/lib/agent/languages/s3api/adapter.ts",
     modules: ["objectstore/s3/agent-statement.ts"],
   },
@@ -94,7 +86,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "objectstore/s3/editor-language.ts",
       "platform/kubernetes/editor-language.ts",
       "timeseries/influxdb/influxql-editor-language.ts",
-      "timeseries/prometheus/editor-language.ts",
     ],
   },
   {
@@ -125,7 +116,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/trino/engine-facets.ts",
       "timeseries/influxdb/influxdb-engine-facets.ts",
       "timeseries/influxdb/influxdb3-engine-facets.ts",
-      "timeseries/prometheus/engine-facets.ts",
     ],
   },
   {
@@ -170,7 +160,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/spark/index.ts",
       "sql/trino/index.ts",
       "timeseries/influxdb/index.ts",
-      "timeseries/prometheus/index.ts",
     ],
   },
   {
@@ -202,10 +191,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["document/mongodb/envelope.ts"],
   },
   {
-    file: "src/lib/db/operations/promql-admission.ts",
-    modules: ["timeseries/prometheus/agent-statement.ts"],
-  },
-  {
     file: "src/lib/db/operations/s3api-admission.ts",
     modules: ["objectstore/s3/agent-statement.ts"],
   },
@@ -224,7 +209,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/mysql-generators.ts",
       "sql/oracle-generators.ts",
       "timeseries/influxdb/influxql-generators.ts",
-      "timeseries/prometheus/generators.ts",
     ],
   },
   {

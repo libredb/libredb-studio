@@ -24,16 +24,17 @@ export type { EditorLanguage };
  * record there, which a host's own declaration or a provider package's own dialect (CONTRACT.md, M-50) names,
  * falls to the language rungs below, as it did before the registry.
  *
- * `"promql"` (#1085) has a rung of its own because the fallback at the bottom is SQL: PromQL
- * declares no dialect and is not JSON, so without the rung a Prometheus tab would be typed
- * `sql` and its expression highlighted and completed as SQL.
+ * `"promql"` (#1085) has a rung of its own because the fallback at the bottom is SQL: Prometheus's provider
+ * package states a dialect of its own, which has no record in `QUERY_DIALECTS`, so the ladder reaches the
+ * language rungs, and PromQL is not JSON, so without the rung a Prometheus tab would be typed `sql` and its
+ * expression highlighted and completed as SQL.
  *
- * `"cypher"` (Neo4j spec 6.5) has a rung of its own for PromQL's reason: Cypher declares no dialect
+ * `"cypher"` (Neo4j spec 6.5) has a rung of its own for the same reason: Cypher declares no dialect
  * and is not JSON, so without the rung a Neo4j tab would be typed `sql`. It renders in the
  * `graph-cypher` language Neo4j's editor contribution registers over the graph layer's own lexer; the id is not
  * `cypher`, which Monaco's own bundle registers.
  *
- * `"influxql"` (InfluxDB spec 6.7) has a rung of its own for PromQL's reason: InfluxQL declares no dialect
+ * `"influxql"` (InfluxDB spec 6.7) has a rung of its own for the same reason: InfluxQL declares no dialect
  * and is not JSON, so without the rung an InfluxDB (InfluxQL) tab would be typed `sql`, and its `/.../`
  * regexes and backslash escapes highlighted and completed as SQL. It renders in the `influxql` language
  * InfluxDB's editor contribution registers over the provider's own lexer.

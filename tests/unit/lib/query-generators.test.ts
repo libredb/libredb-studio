@@ -1493,7 +1493,7 @@ describe("the dialects that address one key or collection, not a qualified name"
     );
     // A language row of Studio's that states no address, read at run time, so the case holds on whichever is left.
     const addressless = (Object.keys(LANGUAGE_GENERATORS) as (keyof typeof LANGUAGE_GENERATORS)[]).find(
-      (language) => LANGUAGE_GENERATORS[language].address === undefined,
+      (language) => LANGUAGE_GENERATORS[language]?.address === undefined,
     );
     if (addressless === undefined) throw new Error("every language row of Studio's states a request address");
     expect(() => generators.requestAddress(["users"], makeCaps({ queryLanguage: addressless }))).toThrow(

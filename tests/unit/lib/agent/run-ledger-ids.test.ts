@@ -59,7 +59,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   etcdctl: true,
   s3api: true,
   fsquery: true,
-  promql: true,
 };
 
 /** Every language this build holds: the module languages, then each one a shipped declaration states as data. */

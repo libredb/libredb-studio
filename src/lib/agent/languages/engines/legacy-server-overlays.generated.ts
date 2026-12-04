@@ -20,7 +20,6 @@ import { NEO4J_SERVER_OVERLAY } from "@/lib/agent/languages/cypher/engines/neo4j
 import { OPENSEARCH_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/opensearch";
 import { ORACLE_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/oracle";
 import { POSTGRES_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/postgres";
-import { PROMETHEUS_SERVER_OVERLAY } from "@/lib/agent/languages/promql/engines/prometheus";
 import { S3_SERVER_OVERLAY } from "@/lib/agent/languages/s3api/engines/s3";
 import { TRINO_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/trino";
 
@@ -45,7 +44,6 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   opensearch: Object.freeze({ ...OPENSEARCH_SERVER_OVERLAY }),
   oracle: Object.freeze({ ...ORACLE_SERVER_OVERLAY }),
   postgres: Object.freeze({ ...POSTGRES_SERVER_OVERLAY }),
-  prometheus: Object.freeze({ ...PROMETHEUS_SERVER_OVERLAY }),
   s3: Object.freeze({ ...S3_SERVER_OVERLAY }),
   trino: Object.freeze({ ...TRINO_SERVER_OVERLAY }),
 } satisfies AgentEngineServerOverlays);

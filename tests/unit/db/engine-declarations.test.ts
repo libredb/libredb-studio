@@ -4266,17 +4266,28 @@ describe("the census", () => {
 
   test("editor.language.queryLanguage is the query language the engine's unconnected provider declares", () => {
     expect(differing((type, d) => d.editor.language.queryLanguage === CAPABILITIES[type].queryLanguage)).toEqual([]);
-    // Vacuity: every query language is some engine's.
-    const languages = SHIPPED_DATABASE_TYPES.map((type) => declared(type).editor.language.queryLanguage);
+    // Vacuity: every query language is some shipped engine's, a legacy declaration's or a provider package's.
+    const languages = shippedEngines().map(({ declaration }) => declaration.editor.language.queryLanguage);
     expect(sorted([...new Set(languages)])).toEqual(sorted(Object.keys(LANGUAGE_TAB_TYPES)));
   });
 
   test("a dialect-less engine's tabs take its query language's tab type, and a dialect engine's its dialect's name", () => {
     expect(differing((type, d) => resolveTabType(CAPABILITIES[type]) === declaredTabType(d))).toEqual([]);
-    // Vacuity: some engine has a dialect and every query language opens some dialect-less engine's tabs.
+    // Vacuity: some engine has a dialect, and every query language opens some shipped engine's tabs by its tab type:
+    // a dialect-less legacy engine's, or a provider package engine's whose dialect, if it states one, is its own, of
+    // which Studio bundles no record, so its tabs open under its query language's tab type.
     const dialectLess = SHIPPED_DATABASE_TYPES.map(declared).filter((d) => d.editor.dialect === null);
     expect(dialectLess.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
-    expect(sorted([...new Set(dialectLess.map(declaredTabType))])).toEqual(sorted(Object.values(LANGUAGE_TAB_TYPES)));
+    const packageTabTypes = shippedEngines()
+      .filter(({ layout }) => layout === "package")
+      .map(({ declaration }) => declaration.editor)
+      .filter(({ dialect }) => dialect === null || !isQueryDialect(dialect.name))
+      .map(({ language }) => language.queryLanguage)
+      .filter(isQueryLanguage)
+      .map((language) => LANGUAGE_TAB_TYPES[language]);
+    expect(sorted([...new Set([...dialectLess.map(declaredTabType), ...packageTabTypes])])).toEqual(
+      sorted(Object.values(LANGUAGE_TAB_TYPES)),
+    );
   });
 
   test("editor.language.monacoId is the Monaco language Studio's editor renders the engine's tabs in", () => {

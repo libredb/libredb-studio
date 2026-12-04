@@ -963,7 +963,7 @@ services:
       # with the edge of the provider's object model it exists for. Prometheus reads it at
       # start, so restart the service after an edit; for a change that must reach the
       # fixtures, recreate it with --force-recreate --renew-anon-volumes and capture again.
-      - ./docker/prometheus:/etc/prometheus:ro
+      - ./packages/provider-prometheus/tests/fixtures/docker/prometheus:/etc/prometheus:ro
     ports:
       - "9090:9090"
     healthcheck:
@@ -995,7 +995,7 @@ services:
       - "--storage.tsdb.path=/prometheus"
       - "--web.config.file=/etc/prometheus/web-auth.yml"
     volumes:
-      - ./docker/prometheus:/etc/prometheus:ro
+      - ./packages/provider-prometheus/tests/fixtures/docker/prometheus:/etc/prometheus:ro
     ports:
       # 9091 on the host because the service above owns 9090. The provider's default port
       # stays 9090: this is a collision on THIS machine, not a fact about the product.
@@ -3987,7 +3987,7 @@ services:
     command:
       - "-promscrape.config=/etc/victoriametrics/scrape.yml"
     volumes:
-      - ./docker/victoriametrics:/etc/victoriametrics:ro
+      - ./packages/provider-prometheus/tests/fixtures/docker/victoriametrics:/etc/victoriametrics:ro
     ports:
       - "8428:8428"
     depends_on:
