@@ -153,6 +153,22 @@ describe("a code row's named operations (rowNamesAsked)", () => {
     expect(rowAsks('{"collection":"users","operation":"DELETEMANY"}', "mongodb")).toBe(false);
   });
 
+  // ── A row that names no operation ────────────────────────────────────────
+
+  test("names nothing on a row that names no operation, whatever the text", () => {
+    // The stand-in row names no operation and reads none from any text: a text that names a SQL write, one that
+    // never closes and none at all are each a run the row has nothing to ask about.
+    const remove = installStandInVocabulary({});
+    try {
+      expect(NON_SQL_DESTRUCTIVE_VOCABULARY[STAND_IN_TYPE]?.operations.size).toBe(0);
+      for (const query of ["update", "DELETE", "# nightly\nalter", "DROP TABLE users", "sum((", ""]) {
+        expect({ query, asks: rowAsks(query, STAND_IN_TYPE) }).toEqual({ query, asks: false });
+      }
+    } finally {
+      remove();
+    }
+  });
+
   // ── Prometheus ───────────────────────────────────────────────────────────
 
   test.each<[string, string]>([
@@ -330,7 +346,7 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     // The row from a module other than destructive is keyed by the first shipped engine, in id order, granted a
     // statement language and named by no other planted row: chosen by shape, so the case names no further engine.
     const subject = SHIPPED_DATABASE_TYPES.find(
-      (type) => statementLanguage[type] !== null && !["mongodb", "prometheus", "neo4j"].includes(type),
+      (type) => statementLanguage[type] !== null && !["mongodb", "neo4j"].includes(type),
     );
     const language = subject === undefined ? null : statementLanguage[subject];
     if (subject === undefined || language === null) throw new Error("no other shipped engine is granted a language");
@@ -338,7 +354,7 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     // planted row, and imported from a planted provider directory's destructive module: the check reads the path's
     // shape, so no shipped provider's module is named.
     const beside = SHIPPED_DATABASE_TYPES.find(
-      (type) => Object.hasOwn(statementLanguage, type) && !["mongodb", "prometheus", "neo4j", subject].includes(type),
+      (type) => Object.hasOwn(statementLanguage, type) && !["mongodb", "neo4j", subject].includes(type),
     );
     if (beside === undefined) throw new Error("no further legacy type id keys the planted row beside its provider");
     const commandText = `@/${statementLanguageFamilyDirectory(language).replace(/^src\//, "")}/command-text`;
@@ -359,7 +375,7 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
         'import { ACMEKV_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/keyvalue/acmekv/destructive";',
         "export const NON_SQL_DESTRUCTIVE_VOCABULARY = {",
         "  mongodb: MONGODB_DESTRUCTIVE_VOCABULARY,",
-        "  prometheus: { operations: new Set() },",
+        "  acmeinline: { operations: new Set() },",
         `  ${subject}: SUBJECT_DESTRUCTIVE_VOCABULARY,`,
         "  neo4j: NEO4J_DESTRUCTIVE_VOCABULARY,",
         `  ${beside}: ACMEKV_DESTRUCTIVE_VOCABULARY,`,
@@ -370,7 +386,7 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     );
     expect(rowsNotFromARowModule(planted)).toEqual([
       `mongodb ${otherFamily}`,
-      "prometheus inline",
+      "acmeinline inline",
       `${subject} ${commandText}`,
     ]);
   });
@@ -404,7 +420,6 @@ describe("vocabularyTypedConfirmation", () => {
   test.each<[DatabaseType, string]>([
     ["postgres", "DROP TABLE users"],
     ["mongodb", '{"collection":"users","operation":"deleteMany","filter":{}}'],
-    ["prometheus", "up"],
     ["neo4j", "MATCH (n) DETACH DELETE n"],
   ])(
     "asks for nothing to be typed on %s, whose row declares no typed confirmation or which has no row",

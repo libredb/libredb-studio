@@ -149,7 +149,17 @@ describe("the generator registry", () => {
   });
 
   test("holds a row for each query language an engine writes its own text in, and no other", () => {
-    expect(Object.keys(LANGUAGE_GENERATORS).sort()).toEqual(["cypher", "influxql", "json", "promql"]);
+    // Read from the shipped declarations: the query language of every legacy engine, whose generators are Studio's own,
+    // and of every engine stating a dialect, whose row's quoting is read through its language's row, less SQL, whose
+    // forms are the SQL engines' own rows.
+    const languages = new Set(
+      shippedEngines()
+        .filter(({ layout, declaration }) => layout === "legacy" || declaration.editor.dialect != null)
+        .map(({ declaration }) => declaration.editor.language.queryLanguage)
+        .filter((language) => language !== "sql"),
+    );
+    expect(languages.size).toBeGreaterThan(0);
+    expect(Object.keys(LANGUAGE_GENERATORS).sort()).toEqual([...languages].sort());
     expect(Object.isFrozen(LANGUAGE_GENERATORS)).toBe(true);
   });
 

@@ -30,6 +30,7 @@ import { evaluateInfluxql } from "@/lib/languages/influxql/policy";
 import { influxqlSelectQuery, influxqlTableQuery } from "@/lib/db/providers/timeseries/influxdb/influxql-generators";
 import { InfluxqlQuoteError } from "@/lib/db/providers/timeseries/influxdb/influxql-quote";
 import { offersSchemaDiagram } from "@/lib/db/types";
+import { LANGUAGE_GENERATORS } from "@/lib/db/query-generators";
 import { bundledGeneratorCatalog, generatorEngine, plantedSqlEngines } from "../../helpers/generator-engine";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
@@ -1493,8 +1494,13 @@ describe("the dialects that address one key or collection, not a qualified name"
     expect(() => generators.requestAddress(["public", "users"], makeCaps({ queryLanguage: "sql" }))).toThrow(
       "the sql language writes no request address",
     );
-    expect(() => generators.requestAddress(["up"], promqlCaps)).toThrow(
-      "the promql language writes no request address",
+    // A language row of Studio's that states no address, read at run time, so the case holds on whichever is left.
+    const addressless = (Object.keys(LANGUAGE_GENERATORS) as (keyof typeof LANGUAGE_GENERATORS)[]).find(
+      (language) => LANGUAGE_GENERATORS[language].address === undefined,
+    );
+    if (addressless === undefined) throw new Error("every language row of Studio's states a request address");
+    expect(() => generators.requestAddress(["users"], makeCaps({ queryLanguage: addressless }))).toThrow(
+      `the ${addressless} language writes no request address`,
     );
   });
 

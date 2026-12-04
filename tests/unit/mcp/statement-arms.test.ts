@@ -961,7 +961,7 @@ describe("listedStatementArms", () => {
   });
 
   test("lists nothing for an engine no statement tool serves", () => {
-    expect(listedStatementArms(new Set(["druid", "prometheus", "databend"]))).toEqual([]);
+    expect(listedStatementArms(new Set(["druid", "databend"]))).toEqual([]);
   });
 
   test("lists each arm once, in record order, however many of its engines are reached", () => {

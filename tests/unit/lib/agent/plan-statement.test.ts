@@ -326,8 +326,8 @@ describe("the drafted statement is read out of the closing prose", () => {
 
   /*
     Neo4j spec 6.4. `cypher` is a language tag, and it still names one engine while `neo4j` is the only
-    type-id that runs Cypher: the `promql` case. Read as naming no engine, a Cypher block on a PostgreSQL
-    run was filed as that run's statement.
+    type-id that runs Cypher: the case of a language tag one type-id runs. Read as naming no engine, a
+    Cypher block on a PostgreSQL run was filed as that run's statement.
   */
   test("a Cypher block is the deliverable of a Neo4j run, and of no other engine's", () => {
     const statement = "MATCH (n:Person) RETURN n";
@@ -344,9 +344,9 @@ describe("the drafted statement is read out of the closing prose", () => {
   });
 
   /*
-    InfluxDB spec 6.5. `influxql` is a language tag that names one engine, `influxdb` (the `promql` rule): its
-    block is the deliverable of an InfluxDB run and of no other engine's, and an InfluxDB 3 run, whose language
-    is DataFusion SQL, is another engine.
+    InfluxDB spec 6.5. `influxql` is a language tag that names one engine, `influxdb` (the rule of a
+    language tag one type-id runs): its block is the deliverable of an InfluxDB run and of no other
+    engine's, and an InfluxDB 3 run, whose language is DataFusion SQL, is another engine.
   */
   test("an InfluxQL block is the deliverable of an InfluxDB run, and of no other engine's", () => {
     const statement = 'SELECT * FROM "home".."cpu" WHERE time > now() - 1h';

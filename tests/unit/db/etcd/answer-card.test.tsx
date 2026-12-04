@@ -8,6 +8,7 @@ import { foldLedgerEntries } from "@/components/agent/timeline";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { EditorLanguage } from "@/lib/editor/tab-language";
 import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../../helpers/engine-catalog";
@@ -19,8 +20,8 @@ import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../.
  * tests/components/agent/AnswerCard.test.tsx with their titles, describe path, inputs, assertions and comments kept, and
  * the ledger builders they read (`planTimeline`, `draftEvent` and the entries they fold, with the recorded language)
  * and `engineFor` copied. Their control rows name other languages, as written there. The rules over every language stay
- * in that file: the block is tinted in the accent of the language its tab renders in on the PromQL, Cypher, InfluxQL,
- * S3 and Firestore tint titles, and the language the server recorded tints a draft with no engine to hand on the
+ * in that file: the block is tinted in the accent of the language its tab renders in on the Cypher, InfluxQL, S3 and
+ * Firestore tint titles, and the language the server recorded tints a draft with no engine to hand on the
  * recorded lines of the Cypher and S3 titles. The describe title is the shared file's, its dash written as an escape.
  * etcd's switch removes tests/unit/db/etcd/ whole and names each title here in its case table.
  */
@@ -148,20 +149,21 @@ describe("AnswerCard \u2014 a plan run's statement", () => {
     expect(block.className).toContain("border-hue-sky/40");
     cleanup();
 
-    // The control: another recorded language takes its own accent, so the reading is the record's.
-    const promql = render(
+    // The control: another recorded language, LibreDB's, takes its own accent, so the reading is the record's.
+    const libredb = render(
       <AnswerCard
         timeline={planTimeline({
-          sql: "rate(http_requests_total[5m])",
+          sql: "SHOW TABLES",
           readOnly: false,
           guardApplicable: false,
           identifiers: { kind: "not-applicable" },
-          language: "promql",
+          language: "libredb",
         })}
       />,
     );
-    const promqlBlock = promql.getByTestId("agent-answer-statement");
-    expect(promqlBlock.getAttribute("data-language")).toBe("promql");
-    expect(promqlBlock.className).toContain("border-hue-indigo/40");
+    const libredbBlock = libredb.getByTestId("agent-answer-statement");
+    expect(libredbBlock.getAttribute("data-language")).toBe("libredb");
+    expect(libredbBlock.className).toContain(BUNDLED_EDITOR_LANGUAGES.libredb.accent);
+    expect(libredbBlock.className).not.toContain("border-hue-sky/40");
   });
 });

@@ -393,7 +393,6 @@ describe("db-ui-config", () => {
       expect(isFileBased(getDBConfig("mssql"))).toBe(false);
       expect(isFileBased(getDBConfig("couchbase"))).toBe(false);
       expect(isFileBased(getDBConfig("druid"))).toBe(false);
-      expect(isFileBased(getDBConfig("prometheus"))).toBe(false);
       expect(isFileBased(getDBConfig("influxdb"))).toBe(false);
       expect(isFileBased(getDBConfig("influxdb3"))).toBe(false);
       expect(isFileBased(getDBConfig("databend"))).toBe(false);

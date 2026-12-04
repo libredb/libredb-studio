@@ -1255,16 +1255,15 @@ describe("DataImportModal target filtering", () => {
 
 /**
  * The import dialog quotes an EXISTING target's path through `quoteObjectPath`, and its targets are
- * `rowWritableObjects`: the objects whose kind declares row writes. No Prometheus kind declares
+ * `rowWritableObjects`: the objects whose kind declares row writes. No metric kind declares
  * them (#1085, section 4.5), so a metric is never offered and the SQL quoting that function
  * writes is never asked of a PromQL path. A new-table import names its table by the typed name
  * and quotes nothing.
  *
  * This describe pins the dialog's half: an object whose kind declares no `acceptsRowWrites` is not
  * offered as an import target, beside the control where the same kind declares it. The kind below
- * is this file's own; that no REAL Prometheus kind declares row writes is pinned where the kinds
- * are declared, by "no kind accepts a row write or an edited definition" in
- * tests/unit/db/prometheus/objects.test.ts.
+ * is this file's own; that no real metrics engine's kind declares row writes is pinned in that
+ * engine's own tests.
  */
 describe("DataImportModal on a PromQL connection (#1085)", () => {
   afterEach(() => {
@@ -1273,7 +1272,7 @@ describe("DataImportModal on a PromQL connection (#1085)", () => {
 
   const metricKind = { id: "metric", role: "relation", label: "Metric", labelPlural: "Metrics", hasColumns: true };
   // A declared `createTable` keeps the dialog's target step reachable, so the filter is what is pinned;
-  // the real Prometheus declaration takes no import at all, pinned with the Db2 shape below.
+  // a real metrics engine's declaration takes no import at all, pinned with the Db2 shape below.
   const promqlCapabilities = {
     queryLanguage: "promql",
     createTable: TEST_CREATE_TABLE_SPEC,

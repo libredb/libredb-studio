@@ -310,8 +310,8 @@ describe("the installed editor's language ids", () => {
   });
 
   test("no id the installed editor registers is graph-cypher, so the Cypher language's tokens provider is the one in charge (Neo4j spec 6.5)", () => {
-    // `registerCypherLanguage` returns early when its id is already registered, as `registerPromqlLanguage`
-    // does. The control is why the id is not `cypher`: the basic contribution ships a `cypher` of its own,
+    // `registerCypherLanguage` returns early when its id is already registered, as every registration this
+    // repository makes does. The control is why the id is not `cypher`: the basic contribution ships a `cypher` of its own,
     // and registering under that id would leave Monaco's tokenizer in charge of every Cypher tab.
     expect(basic.has(CYPHER_LANGUAGE_ID)).toBe(false);
     expect(rich).not.toContain(CYPHER_LANGUAGE_ID);
@@ -332,7 +332,7 @@ describe("the installed editor's language ids", () => {
 
   test("no id the installed editor registers is a console language an engine's census states, nor named s3, kubectl or firestore, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {
     // registerConsoleLanguage, registerS3Language, registerKubectlLanguage and
-    // registerFirestoreLanguage return early when their id is already registered, as registerPromqlLanguage does, so a built-in id of any of these names would leave
+    // registerFirestoreLanguage return early when their id is already registered, as every registration does, so a built-in id of any of these names would leave
     // the console lexer out of the editor. The console languages are the ones whose census `editorLanguage` states a console.
     const consoles = legacyEngineIds().flatMap((id) => {
       const language = censusOf(id).editorLanguage;

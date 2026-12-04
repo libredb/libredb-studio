@@ -61,7 +61,6 @@ describe("editorLanguageForTabType", () => {
     expect(editorLanguageForTabType("sql")).toBe("sql");
     expect(editorLanguageForTabType("mongodb")).toBe("json");
     expect(editorLanguageForTabType("libredb")).toBe("libredb");
-    expect(editorLanguageForTabType("promql")).toBe("promql");
     expect(editorLanguageForTabType("cypher")).toBe("graph-cypher");
     expect(editorLanguageForTabType("influxql")).toBe("influxql");
   });

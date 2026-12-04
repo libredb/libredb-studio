@@ -72,6 +72,7 @@ import {
   responsesToolCallStream,
 } from "./fixtures/agent-transport";
 import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
+import { BUNDLED_FENCE_TAGS } from "../helpers/bundled-fence-tags";
 import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { AGENT_WORKFLOW_VARIANTS, workflowAvailability } from "../helpers/bundled-agent-registry";
@@ -2811,15 +2812,18 @@ describe("planning mode runs no statement of the user's", () => {
     });
 
     /*
-      #1085. `promql` is a language tag that names the `prometheus` type-id, the one every PromQL
-      server this product reaches connects through, so on this suite's PostgreSQL connection a
-      PromQL block is written for another engine exactly as the `mysql` one above is. Read as
-      naming no engine, it was recorded as this run's statement: stamped `postgres`, judged by
-      the SQL guard, its identifier check reporting no unknown table in a text that names none,
-      and the run scored answered without ever being asked for the SQL.
+      #1085. A tag that is not a type-id can still name one: an alias or a language tag one type-id
+      runs. On this suite's PostgreSQL connection a block under a tag naming another engine is
+      written for that engine exactly as the `mysql` one above is. Read as naming no engine, such a
+      block was recorded as this run's statement: stamped `postgres`, judged by the SQL guard, its
+      identifier check reporting no unknown table in a text that names none, and the run scored
+      answered without ever being asked for the SQL. The tag is read at run time from the bundled
+      fence tags: the first that is not its engine's id and names an engine other than postgres.
     */
-    test("a PromQL block is not recorded as a PostgreSQL run's statement, and the run is asked for one", async () => {
-      const events = await planWith(fenced("pg_replication_lag_seconds > 30", "promql"));
+    test("a block in a tag that names another engine by alias is not recorded as a PostgreSQL run's statement, and the run is asked for one", async () => {
+      const tag = [...BUNDLED_FENCE_TAGS].find(([name, engine]) => name !== engine && engine !== "postgres")?.[0];
+      if (tag === undefined) throw new Error("no bundled fence tag names an engine other than postgres by alias");
+      const events = await planWith(fenced("read everything", tag));
 
       expect(draftedIn(events)).toBeUndefined();
       expect(events.filter((event) => event.kind === "guidance-issued").map((event) => event.notice)).toContain(
@@ -2847,8 +2851,9 @@ describe("planning mode runs no statement of the user's", () => {
     });
 
     /*
-      InfluxDB spec 6.5: `influxql` is a language tag that names the `influxdb` type-id (the `promql`
-      rule), so on this suite's PostgreSQL connection an InfluxQL block is written for another engine.
+      InfluxDB spec 6.5: `influxql` is a language tag that names the `influxdb` type-id (the rule of a
+      language tag one type-id runs), so on this suite's PostgreSQL connection an InfluxQL block is written for
+      another engine.
     */
     test("an InfluxQL block is not recorded as a PostgreSQL run's statement, and the run is asked for one", async () => {
       const events = await planWith(fenced("SELECT mean(temp) FROM home WHERE time > now() - 1h", "influxql"));

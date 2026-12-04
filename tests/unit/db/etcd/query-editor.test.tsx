@@ -6,12 +6,13 @@ import React from "react";
 
 /**
  * The editor language an etcd tab registers before the editor mounts: describe "QueryEditor" > "registers the etcd
- * language before the editor mounts, beside LibreDB and PromQL (#1089)", moved out of the shared test
- * tests/components/QueryEditor.test.tsx with its title, describe path, inputs, assertions and comment kept, and
+ * language before the editor mounts, beside LibreDB (#1089)", moved out of the shared test
+ * tests/components/QueryEditor.test.tsx with its describe path, inputs, assertions and comment kept (its title said
+ * "beside LibreDB and PromQL" until LibreDB alone became the control, a language that never leaves), and
  * `createDefaultProps` copied. The Monaco editor is mocked as that file's mock is, cut to what a mount reads: it hands
  * `beforeMount` a Monaco whose `getLanguages` answers none, so each idempotent register call records its id, and
  * `onMount` an editor whose every method a mount calls is a no-op; the shared file's full editor mock stays there. The
- * rule over the custom languages stays in that file on the LibreDB, PromQL and Cypher registration titles. etcd's
+ * rule over the custom languages stays in that file on the LibreDB, s3 and Cypher registration titles. etcd's
  * switch removes tests/unit/db/etcd/ whole and names each title here in its case table.
  */
 let capturedLanguageRegistrations: string[] = [];
@@ -113,13 +114,12 @@ describe("QueryEditor", () => {
     capturedLanguageRegistrations = [];
   });
 
-  test("registers the etcd language before the editor mounts, beside LibreDB and PromQL (#1089)", () => {
+  test("registers the etcd language before the editor mounts, beside LibreDB (#1089)", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "etcd", value: "get /app/ --prefix" })));
 
-    // Languages registered before #1089 are the control: they reach the same capture, so a
+    // A language registered before #1089 is the control: it reaches the same capture, so a
     // missing "etcd" is the component and not the mock.
     expect(capturedLanguageRegistrations).toContain("libredb");
-    expect(capturedLanguageRegistrations).toContain("promql");
     expect(capturedLanguageRegistrations).toContain("etcd");
   });
 });
