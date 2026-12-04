@@ -47,7 +47,8 @@ function hasLoneSurrogate(text: string): boolean {
 
 /**
  * A segment between the quote's delimiters, each character an escape names written as the escape's text; undefined
- * where the segment holds another C0 control character or DEL, or a lone surrogate, which have no spelling.
+ * where the segment holds the close character with no escape of it, which would end the quoting there, or another C0
+ * control character or DEL, or a lone surrogate, which have no spelling.
  */
 function delimited(segment: string, quote: EditorCompletionDelimiters): string | undefined {
   if (hasLoneSurrogate(segment)) return undefined;
@@ -57,7 +58,7 @@ function delimited(segment: string, quote: EditorCompletionDelimiters): string |
     if (escape !== undefined) written += escape.as;
     else {
       const code = char.charCodeAt(0);
-      if (code < 0x20 || code === 0x7f) return undefined;
+      if (char === quote.close || code < 0x20 || code === 0x7f) return undefined;
       written += char;
     }
   }

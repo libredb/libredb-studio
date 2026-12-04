@@ -34,8 +34,9 @@
  * `names`: each object of the schema whose kind is one of the list's `objectKinds`, in the schema's order, each written
  * name once: its segments (its path, or its name where it has none; all of them joined by `join`, the first or the
  * last), between `prefix` and `suffix`. A delimited quote writes each segment between `open` and `close`, each
- * character an escape names as the escape's text; a segment holding another C0 control character or DEL, or a lone
- * surrogate, has no spelling and its object is not offered. The shell-word quote writes prefix, segments and suffix
+ * character an escape names as the escape's text; a segment holding the close character with no escape of it, which
+ * would end the quoting there, or another C0 control character or DEL, or a lone surrogate, has no spelling and its
+ * object is not offered. The shell-word quote writes prefix, segments and suffix
  * as one word by `quoteShellWord`, and a name holding a carriage return, a NUL or a lone surrogate is not offered.
  * `label`: `inserted` labels the item with its insert text, `plain` with the text unquoted. Under a delimited quote an
  * item's filter text is its insert text where the typed text opens with the quote's `open`, else its plain text; under

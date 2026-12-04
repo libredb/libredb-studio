@@ -3780,7 +3780,7 @@
       ]
     },
     "editorCompletionDelimiters": {
-      "description": "A segment written between open and close, each character an escape names written as that escape's text. A segment holding any other control character, or a lone surrogate, has no spelling, so the name is not offered.",
+      "description": "A segment written between open and close, each character an escape names written as that escape's text. A segment holding the close character with no escape of it, which would end the quoting there, any other control character, or a lone surrogate, has no spelling, so the name is not offered.",
       "type": "object",
       "properties": {
         "open": {

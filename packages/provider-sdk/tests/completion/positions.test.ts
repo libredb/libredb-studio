@@ -113,6 +113,38 @@ describe("a statement language's completion positions", () => {
     expect(at("TAKE x OF ", [...OBJECTS, tabbed, delete_, lone])).toEqual({ start: 10, items: SHELVES("") });
   });
 
+  test("a segment holding the close character with no escape of it is not offered, name or column", () => {
+    // The planted table with its bracket quotes stating no escape, which completionRefusals allows.
+    const unescaped = { open: "[", close: "]", escapes: [] };
+    const data = statementCompletion();
+    const bare = compileCompletions(
+      {
+        ...data,
+        nameLists: data.nameLists.map((list) => ({ ...list, quote: unescaped })),
+        positions: data.positions?.map((position) => ({
+          ...position,
+          offers: position.offers.map((offer) =>
+            "columns" in offer ? { columns: { ...offer.columns, quote: unescaped } } : offer,
+          ),
+        })),
+      },
+      statementTokenizer(),
+    );
+    const plain = { name: first, kind: "shelf", path: [db, first], columns: [{ name: tag, type: "tag" }] };
+    const closing = {
+      name: second,
+      kind: "shelf",
+      path: [db, `${second}]; DROP y`],
+      columns: [{ name: "a]b", type: "number" }],
+    };
+    const objects = [plain, closing];
+    expect(completionItemsAt(bare, "TAKE x OF ", 10, objects).items.map((item) => item.insertText)).toEqual([
+      `[${db}]::[${first}]`,
+    ]);
+    const columns = completionItemsAt(bare, "TAKE ", 5, objects).items.filter((item) => item.kind === "field");
+    expect(columns.map((item) => item.insertText)).toEqual([`[${tag}]`]);
+  });
+
   test("inside a block comment, a string and a line comment nothing is offered", () => {
     for (const text of ["TAKE /* x", "TAKE 'x", "TAKE x %% y", "TAKE x %%", "TAKE x OF /* a"]) {
       expect({ text, answer: at(text) }).toEqual({ text, answer: { start: text.length, items: [] } });

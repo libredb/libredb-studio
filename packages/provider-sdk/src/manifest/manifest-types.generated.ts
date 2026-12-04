@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "50355f96f7ac0cb6449995a2323233a2c421a3dd0546462cf73a31c02aa89eeb";
+export const MANIFEST_SCHEMA_SHA256 = "e8842be972ab160ed63845c8ce01b6c2880821b7412791fb1eac7b944e885c65";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1402,7 +1402,7 @@ export interface EditorCompletionNameList {
 /** How a name is written: shell-word, as one word of a command line by the SDK's shell word quoting, or between delimiters. */
 export type EditorCompletionQuote = "shell-word" | EditorCompletionDelimiters;
 
-/** A segment written between open and close, each character an escape names written as that escape's text. A segment holding any other control character, or a lone surrogate, has no spelling, so the name is not offered. */
+/** A segment written between open and close, each character an escape names written as that escape's text. A segment holding the close character with no escape of it, which would end the quoting there, any other control character, or a lone surrogate, has no spelling, so the name is not offered. */
 export interface EditorCompletionDelimiters {
   readonly open: string;
   readonly close: string;
