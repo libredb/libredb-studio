@@ -17,6 +17,10 @@
  * corpus `confirmationReaderCorpus` builds, and `runConfirmationReaderCheck` runs that check in a bounded Node child.
  * `checkDeclaredCompletions` holds an editor completion table stated as data to the legacy completion function it
  * replaces, item by item, over the cursors `completionCorpus` builds.
+ *
+ * `memoryByteTransport` is a byte transport with no socket, answered by the test: it takes the options of
+ * `createByteTransport` and runs that transport's own request and answer rules, so a package's client tests drive its
+ * client as it runs over the wire.
  */
 export {
   type CompletionCorpusEntry,
@@ -40,6 +44,12 @@ export {
   confirmationReaderCorpus,
   runConfirmationReaderCheck,
 } from "./confirmation-reader-check";
+export {
+  type MemoryByteAnswer,
+  type MemoryByteAnswerer,
+  type MemoryByteSent,
+  memoryByteTransport,
+} from "./memory-byte-transport";
 export {
   FRAME_PARTS,
   FRAME_REFUSAL_RULES,

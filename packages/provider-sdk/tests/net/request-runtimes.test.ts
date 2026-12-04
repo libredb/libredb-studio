@@ -1,7 +1,7 @@
 /**
- * The request of `@libredb/provider-sdk/net` on the runtimes production runs: in a Bun child, and in one Node child per
- * binary that NODE_TRANSPORT_NODES lists, split on the path delimiter, or else the `node` on PATH, each once with
- * NODE_USE_ENV_PROXY=1 and once without it, so CI's image Node runs the same cases.
+ * The requests of `@libredb/provider-sdk/net`, text and bytes, on the runtimes production runs: in a Bun child, and in
+ * one Node child per binary that NODE_TRANSPORT_NODES lists, split on the path delimiter, or else the `node` on PATH,
+ * each once with NODE_USE_ENV_PROXY=1 and once without it, so CI's image Node runs the same cases.
  *
  * Every child starts with HTTP_PROXY, HTTPS_PROXY, ALL_PROXY and their lower-case forms naming a recording listener.
  * After its cases each child sends one control request through the global agent: where the runtime's global agent
@@ -20,7 +20,7 @@ import type * as http from "node:http";
 import type { LookupFunction } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import type { createTextTransport, endpointUrl, httpOrigin } from "@libredb/provider-sdk/net";
+import type { createByteTransport, createTextTransport, endpointUrl, httpOrigin } from "@libredb/provider-sdk/net";
 import {
   closeAll,
   httpListener,
@@ -35,6 +35,7 @@ import {
 import { ADDRESS_IDENTITY, makeNetTlsMaterial, NAME_IDENTITY } from "../helpers/tls-material";
 
 interface Deps {
+  readonly createByteTransport: typeof createByteTransport;
   readonly createTextTransport: typeof createTextTransport;
   readonly httpOrigin: typeof httpOrigin;
   readonly endpointUrl: typeof endpointUrl;
@@ -45,6 +46,8 @@ interface Deps {
 interface Plan {
   readonly plain: number;
   readonly text: number;
+  readonly bytes: number;
+  readonly switching: number;
   readonly byName: number;
   readonly byAddress: number;
   readonly ca: string;
@@ -68,13 +71,31 @@ interface Report {
   readonly resolverFailure: Outcome & { readonly syscall?: string; readonly sameObject: boolean };
   readonly tls: Readonly<Record<string, Outcome>>;
   readonly textPost: Outcome & { readonly headers?: Readonly<Record<string, string | null>> };
+  readonly bytes: ByteReport;
   readonly globalAgentCalls: { readonly duringCases: number; readonly withControl: number };
   readonly control: number;
 }
 
+/** What the byte transport's cases saw: an answer's status, bytes, cut and headers, or a failure's kind. */
+interface ByteOutcome {
+  readonly ok: boolean;
+  readonly status?: number;
+  readonly bytes?: string;
+  readonly truncated?: boolean;
+  readonly headers?: readonly (readonly [string, string])[];
+  readonly kind?: string;
+  readonly redirectStatus?: number;
+}
+
+interface ByteReport {
+  readonly outcomes: Readonly<Record<string, ByteOutcome>>;
+  readonly refusalSameObject: boolean;
+  readonly signedHosts: readonly string[];
+}
+
 /** The cases, run from their text in the child: it names nothing outside itself but `deps`. */
 async function runCases(deps: Deps, plan: Plan): Promise<Report> {
-  const { createTextTransport, httpOrigin, endpointUrl, http, dns } = deps;
+  const { createByteTransport, createTextTransport, httpOrigin, endpointUrl, http, dns } = deps;
   const failures = {
     refusal: (message: string) => Object.assign(new Error(message), { kind: "refusal" }),
     failure: (kind: string, message: string) => Object.assign(new Error(message), { kind }),
@@ -238,6 +259,100 @@ async function runCases(deps: Deps, plan: Plan): Promise<Report> {
   }
   textTransport.close();
 
+  // The byte transport: HEAD, a ranged GET, the cap, a cut, a redirect, a 101, a lookup's refusal and the signer's Host.
+  const byteOutcome = async (
+    pending: Promise<{
+      status: number;
+      bytes: Buffer;
+      truncated: boolean;
+      headers: readonly (readonly [string, string])[];
+    }>,
+  ): Promise<ByteOutcome> => {
+    try {
+      const answer = await pending;
+      return {
+        ok: true,
+        status: answer.status,
+        bytes: answer.bytes.toString("latin1"),
+        truncated: answer.truncated,
+        headers: answer.headers,
+      };
+    } catch (error) {
+      const detail = (error as { detail?: { redirect?: { status: number } } }).detail;
+      return {
+        ok: false,
+        kind: (error as { kind?: string }).kind,
+        ...(detail?.redirect === undefined ? {} : { redirectStatus: detail.redirect.status }),
+      };
+    }
+  };
+  const byteFailures = {
+    ...failures,
+    failure: (kind: string, message: string, detail?: unknown) => Object.assign(new Error(message), { kind, detail }),
+  };
+  const signedHosts: string[] = [];
+  const bytesOrigin = httpOrigin("http", "db.test", plan.bytes, refusal);
+  const byteTransport = createByteTransport({
+    origin: bytesOrigin,
+    tls: null,
+    maxSockets: 1,
+    headers: {},
+    requestHeaderNames: ["range"],
+    responseHeaders: { names: ["content-range"] },
+    signer: {
+      headerNames: ["authorization"],
+      sign: (input) => {
+        signedHosts.push(input.host);
+        return { authorization: "signed" };
+      },
+    },
+    lookup: () => loopback,
+    failures: byteFailures,
+  });
+  const byteGet = (path: string, more: Record<string, unknown> = {}) => ({
+    method: "GET" as const,
+    target: { path, query: "" },
+    signal: AbortSignal.timeout(10_000),
+    maxResponseBytes: 8,
+    ...more,
+  });
+  const outcomes: Record<string, ByteOutcome> = {
+    head: await byteOutcome(byteTransport.request({ ...byteGet("/head"), method: "HEAD" })),
+    range: await byteOutcome(byteTransport.request(byteGet("/range", { headers: { range: "bytes=2-5" } }))),
+    big: await byteOutcome(byteTransport.request(byteGet("/big"))),
+    cut: await byteOutcome(byteTransport.request(byteGet("/cut", { truncateAt: 4 }))),
+    moved: await byteOutcome(byteTransport.request(byteGet("/moved"))),
+  };
+  byteTransport.close();
+  const switchingTransport = createByteTransport({
+    origin: httpOrigin("http", "db.test", plan.switching, refusal),
+    tls: null,
+    maxSockets: 1,
+    headers: {},
+    lookup: () => loopback,
+    failures: byteFailures,
+  });
+  outcomes.switched = await byteOutcome(switchingTransport.request(byteGet("/switch")));
+  switchingTransport.close();
+  const refusingBytes = createByteTransport({
+    origin: bytesOrigin,
+    tls: null,
+    maxSockets: 1,
+    headers: {},
+    lookup: () =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as above.
+      ((_hostname: string, _options: unknown, callback: (error: Error) => void) => callback(refused)) as any,
+    failures: byteFailures,
+  });
+  let byteRefusalSameObject = false;
+  try {
+    await refusingBytes.request(byteGet("/refused"));
+  } catch (error) {
+    byteRefusalSameObject = error === refused;
+  }
+  refusingBytes.close();
+  const bytes = { outcomes, refusalSameObject: byteRefusalSameObject, signedHosts };
+
   const duringCases = globalCalls;
   const control = await new Promise<number>((resolve) => {
     http
@@ -256,6 +371,7 @@ async function runCases(deps: Deps, plan: Plan): Promise<Report> {
     resolverFailure,
     tls,
     textPost,
+    bytes,
     globalAgentCalls: { duringCases, withControl: globalCalls },
     control,
   };
@@ -271,6 +387,8 @@ const at = (file: string) => join(dir, file);
 let proxy: ProxyListener;
 let plain: Listener;
 let text: RawListener;
+let bytes: Listener;
+let switching: RawListener;
 let byName: Listener;
 let byAddress: Listener;
 
@@ -285,11 +403,32 @@ beforeAll(async () => {
     ),
     end: true,
   }));
+  bytes = await httpListener((request, response) => {
+    if (request.url === "/moved") {
+      response.writeHead(302, { location: "http://127.0.0.1:1/elsewhere" });
+      response.end();
+    } else if (request.url === "/range") {
+      response.writeHead(206, { "content-range": `${request.headers.range ?? "none"}/10`, "content-length": "4" });
+      response.end("cdef");
+    } else if (request.url === "/head") {
+      response.writeHead(200, { "content-length": "1000" });
+      response.end();
+    } else {
+      response.writeHead(200, { "content-length": "10" });
+      response.end("0123456789");
+    }
+  });
+  switching = await rawListener(() => ({
+    bytes: Buffer.from("HTTP/1.1 101 Switching Protocols\r\n\r\n"),
+    end: false,
+  }));
   byName = await httpsListener(material.byName, jsonAnswer(200, "{}"));
   byAddress = await httpsListener(material.byAddress, jsonAnswer(200, "{}"));
   const plan: Plan = {
     plain: plain.port,
     text: text.port,
+    bytes: bytes.port,
+    switching: switching.port,
     byName: byName.port,
     byAddress: byAddress.port,
     ca: material.ca,
@@ -304,10 +443,10 @@ beforeAll(async () => {
       'import dns from "node:dns";',
       'import http from "node:http";',
       'import { readFileSync } from "node:fs";',
-      `import { createTextTransport, endpointUrl, httpOrigin } from ${JSON.stringify(NET_SOURCE)};`,
+      `import { createByteTransport, createTextTransport, endpointUrl, httpOrigin } from ${JSON.stringify(NET_SOURCE)};`,
       `const runCases = ${runCases.toString()};`,
       'const plan = JSON.parse(readFileSync(process.argv[2], "utf8"));',
-      "const report = await runCases({ createTextTransport, endpointUrl, httpOrigin, http, dns }, plan);",
+      "const report = await runCases({ createByteTransport, createTextTransport, endpointUrl, httpOrigin, http, dns }, plan);",
       'process.stdout.write(JSON.stringify(report) + "\\n");',
       "process.exit(0);",
       "",
@@ -348,6 +487,7 @@ interface ChildRun {
     readonly proxy: number;
     readonly plain: number;
     readonly text: number;
+    readonly bytes: number;
     readonly byName: number;
     readonly byAddress: number;
   };
@@ -358,6 +498,7 @@ async function runChild(binary: string, useEnvProxy: boolean): Promise<ChildRun>
     proxy: proxy.requests.length,
     plain: plain.seen.length,
     text: text.requests.length,
+    bytes: bytes.seen.length,
     byName: byName.seen.length,
     byAddress: byAddress.seen.length,
   };
@@ -476,6 +617,24 @@ for (const [label, binary, useEnvProxy] of RUNTIMES) {
       expect(lines).toContain("content-type: text/plain; charset=utf-8");
       expect(lines).toContain(`content-length: ${Buffer.byteLength(sent, "utf8")}`);
       expect(requests[0]?.body.toString("utf8")).toBe(sent);
+    });
+
+    test("the byte transport's cases hold in each runtime: HEAD, a ranged GET, the cap, a cut, a redirect, a 101, a lookup's refusal and the signer's Host", () => {
+      const report = run?.report.bytes;
+      expect(report?.outcomes).toEqual({
+        head: { ok: true, status: 200, bytes: "", truncated: false, headers: [] },
+        range: { ok: true, status: 206, bytes: "cdef", truncated: false, headers: [["content-range", "bytes=2-5/10"]] },
+        big: { ok: false, kind: "too-large" },
+        cut: { ok: true, status: 200, bytes: "0123", truncated: true, headers: [] },
+        moved: { ok: false, kind: "redirect", redirectStatus: 302 },
+        switched: { ok: false, kind: "network" },
+      });
+      expect(report?.refusalSameObject).toBe(true);
+      // Signed once per request that was sent, each with the Host the listener read.
+      const seen = bytes.seen.slice(run?.from.bytes);
+      expect(seen.map(({ url }) => url)).toEqual(["/head", "/range", "/big", "/cut", "/moved"]);
+      expect(report?.signedHosts).toEqual(seen.map(({ headers }) => headers.host ?? ""));
+      expect(seen.every(({ headers }) => headers.authorization === "signed")).toBe(true);
     });
 
     test("on each runtime a stated verification refuses an untrusted certificate and checks the stated identity, not the address dialled", () => {

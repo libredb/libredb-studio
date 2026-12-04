@@ -142,6 +142,7 @@ describe("the manifest schema digest", () => {
       "completionCorpus",
       "confirmationReaderCorpus",
       "frameRefusalSentence",
+      "memoryByteTransport",
       "readFrame",
       "requestReaderCorpus",
       "roundTripRefusals",

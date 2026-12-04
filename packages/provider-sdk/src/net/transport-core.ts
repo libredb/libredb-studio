@@ -2,8 +2,8 @@
  * The core a transport factory is built from: one connection's checks, its own keep-alive Agent, its socket queue,
  * close() and the dispatch of one request on that Agent.
  *
- * The text transport (`createTextTransport`) is built from these, and so is Studio's byte transport, which is why they
- * are exported as the factory kit: Studio's core imports each of them, and a provider package needs none of them.
+ * The text transport (`createTextTransport`) and the byte transport (`createByteTransport`) are both built from these.
+ * None of them is exported from the entry: a provider package dials through the two transports.
  */
 import {
   Agent as HttpAgent,
@@ -48,7 +48,8 @@ export const LOOKUP_UNSTATED =
   "Invalid lookup: expected the source of the lookup this connection's sockets dial through";
 /** The refusal of a source that answered neither a lookup nor null; the gRPC channel refuses with it too. */
 export const LOOKUP_UNANSWERED = "Invalid lookup: the source answered neither a lookup nor null";
-const CLOSED = "The connection was closed, so the request did not complete";
+/** What a request is failed with when its transport is closed: kind "aborted", on every transport. */
+export const CLOSED = "The connection was closed, so the request did not complete";
 /** A 101 answer, refused on every transport as a network failure. */
 export const SWITCHED_PROTOCOLS =
   "The server switched the connection to another protocol, and this transport reads HTTP only, so the response was not read";
@@ -318,11 +319,11 @@ export interface ConnectionRules {
 }
 
 /**
- * The checks both factories run when a transport is built, in this order, and the settings of the core they then
- * share. `address` reads the origin once the guard has passed it: the text factory's origin string, the byte factory's
- * Host. Nothing is built here: each factory builds its core from `coreSettings` once its own checks have passed too,
- * so the byte factory checks its response-header selection before this and its signer after it, and a refused
- * selection or signer builds no Agent.
+ * The checks both factories run when a transport is built, in this order, and the settings of the core they then share.
+ * `address` reads the origin once the guard has passed it: the text factory's origin string and Host, the byte
+ * factory's hostname, origin string and Host. Nothing is built here: each factory builds its core from `coreSettings`
+ * once its own checks have passed too, so the byte factory checks its response-header selection before this and its
+ * signer after it, and a refused selection or signer builds no Agent.
  */
 export function connectionOf<A>(
   options: TransportConnectionOptions,
@@ -366,8 +367,12 @@ export function connectionOf<A>(
   return { address: addressed, connectionHeaders, requestHeaderNames, coreSettings };
 }
 
-/** The refusals every request meets first, in this order: a closed transport, then a signal already aborted. */
-export function admit(core: TransportCore, signal: AbortSignal): void {
+/**
+ * The refusals every request meets first, in this order: a closed transport, then a signal already aborted. It reads
+ * only the core's failures and whether it is closed, so a transport with no core, as the memory byte transport of
+ * `@libredb/provider-sdk/testing`, admits by the same rule.
+ */
+export function admit(core: Pick<TransportCore, "failures" | "isClosed">, signal: AbortSignal): void {
   const { failures } = core;
   if (core.isClosed()) throw failures.failure("aborted", CLOSED);
   // An already-aborted signal never fires "abort" again, and node:http would send the request regardless.
