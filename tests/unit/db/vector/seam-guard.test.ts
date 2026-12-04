@@ -14,8 +14,9 @@
  * path.
  *
  * Each rule is proven both ways: the real sources pass, and a violation planted in a copy of a real file's text
- * fails by name. The guard is syntactic, as the graph seam guard is (tests/unit/db/graph/seam-guard.test.ts): a module
- * name built at run time is refused as not a plain string rather than chased.
+ * fails by name. The guard is syntactic, as the Neo4j package's seam guard is
+ * (packages/provider-neo4j/tests/unit/seam-guard.test.ts): a module name built at run time is refused as not a plain
+ * string rather than chased.
  */
 import { describe, expect, test } from "bun:test";
 import {

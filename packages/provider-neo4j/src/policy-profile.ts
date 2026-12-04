@@ -2,8 +2,8 @@
  * The pure half of a graph engine profile (spec 5.2).
  *
  * Pure: the read policy reads an engine only through these shapes, so it holds no engine's names of
- * its own. Each engine supplies its lists; the server half of a profile (port, catalog, error
- * mapping) extends `GraphPolicyProfile` in `graph-base-provider.ts`.
+ * its own. Each engine supplies its lists; the server half (port, catalog, statement gate, error
+ * table) is the session's, in `session.ts`.
  */
 
 /** What a read-only connection lets a user type, as lists `checkCypherRead` compares tokens against. */

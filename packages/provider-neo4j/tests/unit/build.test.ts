@@ -6,14 +6,16 @@
  * Each of the build's metafile checks is held here on planted metafiles, shaped as esbuild's split build writes them
  * (an entry output, a shared chunk it imports, and a chunk it imports dynamically), so a check that stops refusing what
  * it refuses fails a test. The runtime load rule reads the outputs' text, so its test writes planted outputs beside its
- * metafile. The CLI's argument refusals run `node build.mjs` itself in a child, since they end its process.
+ * metafile. The CLI's argument refusals run `node build.mjs` itself in a child, since they end its process. The real
+ * build runs once, and its titles hold the entry's closure and what the build writes.
  */
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { transformSync } from "esbuild";
 import {
+  buildPackage,
   DRIVER_PACKAGES,
   NEO4J_DRIVER_VERSION,
   refuseBareImports,
@@ -300,5 +302,91 @@ describe("the build's command line", () => {
       expect(run.stdout.toString()).toBe("");
     },
     30_000,
+  );
+});
+
+/** The real build takes a few seconds; each test that waits on it carries an explicit bound. */
+const BUILD_BOUND_MS = 120_000;
+
+describe("the real build", () => {
+  let out = "";
+  let built: Planted = { inputs: {}, outputs: {} };
+
+  beforeAll(async () => {
+    const working = mkdtempSync(path.join(tmpdir(), "neo4j-real-build-"));
+    scratch.push(working);
+    out = path.join(working, "out");
+    await buildPackage({ outdir: out, metafile: path.join(working, "meta.json") });
+    built = JSON.parse(readFileSync(path.join(working, "meta.json"), "utf8")) as Planted;
+  }, BUILD_BOUND_MS);
+
+  /** The outputs `starts` reach by edges of `kind`, `starts` among them. */
+  function reached(starts: readonly string[], kind: string): Set<string> {
+    const seen = new Set<string>();
+    const pending = [...starts];
+    while (pending.length > 0) {
+      const output = pending.pop() as string;
+      if (seen.has(output)) continue;
+      seen.add(output);
+      for (const edge of built.outputs[output]?.imports ?? []) {
+        if (edge.kind === kind && edge.external !== true) pending.push(edge.path);
+      }
+    }
+    return seen;
+  }
+
+  test(
+    "the entry's static closure holds no driver module and the chunk holds neo4j-driver-lite 6.2.0",
+    () => {
+      const entry = Object.keys(built.outputs).find((output) => built.outputs[output]?.entryPoint === "src/index.ts");
+      if (entry === undefined) throw new Error("the metafile names no output for src/index.ts");
+      const statics = reached([entry], "import-statement");
+      const entryInputs = [...statics].flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
+      expect(entryInputs).toContain("src/provider.ts");
+      expect(entryInputs.filter((input) => input.includes("node_modules/"))).toEqual([]);
+      expect(entryInputs.filter((input) => /src\/(wire|bolt-client|record-values|session)\.ts$/.test(input))).toEqual(
+        [],
+      );
+      // The one chunk the entry's closure imports dynamically holds the driver, the wire and the Bolt client.
+      const dynamics = [...statics].flatMap((output) =>
+        (built.outputs[output]?.imports ?? [])
+          .filter((edge) => edge.kind === "dynamic-import")
+          .map((edge) => edge.path),
+      );
+      expect(dynamics).toHaveLength(1);
+      const lazy = [...reached(dynamics, "import-statement")].filter((output) => !statics.has(output));
+      const lazyInputs = lazy.flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
+      for (const held of ["src/wire.ts", "src/bolt-client.ts", "src/record-values.ts", "src/session.ts"]) {
+        expect(lazyInputs).toContain(held);
+      }
+      // The driver's version is read from the package.json of the directory its bundled inputs name.
+      const marker = "node_modules/neo4j-driver-lite/";
+      const driverInput = lazyInputs.find((input) => input.includes(marker));
+      if (driverInput === undefined) throw new Error("the driver chunk holds no neo4j-driver-lite module");
+      const directory = driverInput.slice(0, driverInput.indexOf(marker) + marker.length);
+      const driver = JSON.parse(readFileSync(path.join(PACKAGE, directory, "package.json"), "utf8")) as {
+        version: string;
+      };
+      expect(driver.version).toBe("6.2.0");
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the build writes the entry, its chunks and the notices and nothing else",
+    () => {
+      const written = readdirSync(out, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => path.relative(out, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
+        .sort();
+      const chunks = written.filter((file) => /^dist\/chunks\/[^/]+\.mjs$/.test(file));
+      expect(chunks.length).toBeGreaterThan(0);
+      expect(written.filter((file) => !chunks.includes(file))).toEqual(["THIRD_PARTY_NOTICES.txt", "dist/index.mjs"]);
+      // The entry reaches the driver's chunk by one literal relative import(), and loads no module by a computed name.
+      const entryText = readFileSync(path.join(out, "dist", "index.mjs"), "utf8");
+      expect(entryText.match(/\bimport\(\s*"\.\/chunks\/[^"]+\.mjs"\s*\)/g)).toHaveLength(1);
+      expect(entryText.match(/\bimport\(\s*[^"'`\s)]/g)).toBeNull();
+    },
+    BUILD_BOUND_MS,
   );
 });

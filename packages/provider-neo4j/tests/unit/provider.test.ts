@@ -1,56 +1,31 @@
 /**
- * The Neo4j provider's own surface (Neo4j provider spec 6.1, 6.2, 7; revisions SR4, SR15, SR20): its engine
- * profile, every capability written out, the version read at connect, the health probe and the seven
- * monitoring reads, over the 5.26.31 captures through `recordedGraphClient`. The query path and the object
- * surface are the graph base's, pinned in tests/unit/db/graph/graph-base-provider.test.ts and end to end in
- * tests/integration/db/neo4j-provider.test.ts.
+ * The Neo4j provider's own surface (Neo4j provider spec 6.1, 6.2, 7; revisions SR4, SR15, SR20): Studio's legacy
+ * provider.test.ts at 99045ca7a, restated over the record with its titles kept. The open's version read, the health
+ * probe and the monitoring panels run over the 5.26.31 captures through `recordedGraphClient`, the record served
+ * through the SDK's `serve` (`tests/helpers/served.ts`) with the package's own catalog and statement gate. The query
+ * path and the object surface are pinned in tests/unit/session.test.ts and end to end in
+ * tests/integration/neo4j-provider.test.ts.
+ *
+ * The legacy provider's capabilities and its dialog row are the manifest's now, so their titles read the manifest, which
+ * tests/unit/manifest.test.ts holds to the legacy capabilities. Not restated, each for its subject: the console log of
+ * a failed version read and of the labels the tables panel leaves out (the package holds no log), a reconnect (the host
+ * opens one session per handle), a read on a provider that is not connected (the host calls with an open handle only),
+ * and the sessions panel read through Studio's bridge and host core, which is Studio's to hold over the served record.
  */
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { packageAnswers } from "@/lib/api/package-errors";
-import { providerMonitoring, readGrantedPanel } from "@/lib/api/provider-monitoring";
-import { providerMonitoringTarget } from "@/lib/api/session-target";
-import { providerTextScrub } from "@/lib/db/operations/provider-text";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import { BaseDatabaseProvider } from "@/lib/db/base-provider";
-import { ConnectionError, QueryError } from "@/lib/db/errors";
-import {
-  type BoltClientConfig,
-  type GraphClient,
-  GraphClientError,
-  type GraphRunOptions,
-  type GraphRunResult,
-} from "@/lib/db/graph/bolt/client";
-import { GRAPH_CONTAINER_LEVELS, GRAPH_OBJECT_KINDS } from "@/lib/db/graph/objects";
-import { NEO4J_CATALOG_STATEMENTS, neo4jCatalog } from "@/lib/db/providers/graph/neo4j/catalog";
-import { mapNeo4jError } from "@/lib/db/providers/graph/neo4j/errors";
-import { NEO4J_ENGINE_PROFILE, Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
-import { neo4jLabels } from "@/lib/db/providers/graph/neo4j/labels";
-import { NEO4J_MONITORING_STATEMENTS } from "@/lib/db/providers/graph/neo4j/monitoring-reads";
-import { NEO4J_POLICY_PROFILE } from "@/lib/db/providers/graph/neo4j/profile";
-import { neo4jStatementGate } from "@/lib/db/providers/graph/neo4j/statement-gate";
-import type { DatabaseConnection, DatabaseType } from "@/lib/db/types";
-import { createHostCore } from "@/lib/provider-host/core/host-core";
-import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { recordedGraphClient } from "../../../helpers/neo4j-fixtures";
-import path from "node:path";
-import { DB_UI_CONFIG } from "@/lib/db-ui-config";
-import { legacyEngineGrants } from "@/lib/db/claim-grants";
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { legacyRegisterTable } from "../../../helpers/legacy-register";
+import path from "node:path";
+import manifest from "../../libredb-provider.json" with { type: "json" };
+import { NEO4J_CATALOG_STATEMENTS } from "../../src/catalog";
+import { type BoltClientConfig, type GraphClient, GraphClientError, type GraphRunOptions } from "../../src/client";
+import type { GraphRunResult } from "../../src/client";
+import { ConnectionError, Neo4jFailure, QueryError } from "../../src/kinds";
+import { NEO4J_MONITORING_STATEMENTS } from "../../src/monitoring-reads";
+import { NEO4J_DEFAULT_PORT } from "../../src/session";
+import { recordedGraphClient } from "../helpers/fixtures";
+import { implOver, type Opening, served, servedProvider } from "../helpers/served";
 
-const writeReach = legacyRegisterTable("writeReach");
-
-const NEO4J: DatabaseType = "neo4j";
-
-const CONNECTION: DatabaseConnection = {
-  id: "c1",
-  name: "graph",
-  type: NEO4J,
-  host: "127.0.0.1",
-  user: "neo4j",
-  password: "secret",
-  createdAt: new Date(0),
-};
+const OPENING: Opening = { connection: { host: "127.0.0.1", port: undefined, user: "neo4j", database: undefined } };
 
 type Answer = GraphRunResult | Error;
 
@@ -58,6 +33,7 @@ type Answer = GraphRunResult | Error;
 function capturedFactory(answers: Readonly<Record<string, Answer>> = {}) {
   const configs: BoltClientConfig[] = [];
   const calls: { statement: string; options: GraphRunOptions }[] = [];
+  let closed = 0;
   const factory = (config: BoltClientConfig): GraphClient => {
     configs.push(config);
     const recorded = recordedGraphClient();
@@ -69,16 +45,34 @@ function capturedFactory(answers: Readonly<Record<string, Answer>> = {}) {
         if (answer instanceof Error) throw answer;
         return answer ?? recorded.run(statement, options);
       },
+      async close() {
+        closed += 1;
+        await recorded.close();
+      },
     };
   };
-  return { factory, configs, calls };
+  return { factory, configs, calls, closed: () => closed };
+}
+
+/** The record served over the captures, with the package's own catalog and gate. */
+function provider(opening: Opening, answers: Readonly<Record<string, Answer>> = {}) {
+  const transport = capturedFactory(answers);
+  return { provider: servedProvider(opening, served(implOver({ createClient: transport.factory }))), ...transport };
 }
 
 async function connected(answers: Readonly<Record<string, Answer>> = {}) {
-  const transport = capturedFactory(answers);
-  const provider = new Neo4jProvider(CONNECTION, {}, {}, transport.factory);
-  await provider.connect();
-  return { provider, ...transport };
+  const made = provider(OPENING, answers);
+  await made.provider.connect();
+  return made;
+}
+
+async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected a rejection");
 }
 
 const components = (version: string): GraphRunResult => ({
@@ -87,15 +81,15 @@ const components = (version: string): GraphRunResult => ({
   truncated: false,
 });
 
+const ENGINE = manifest.engines[0];
+
 describe("the engine profile", () => {
-  test("is the policy profile with Neo4j's port, gate, catalog and error table, and no other hook (SR15)", () => {
-    expect(NEO4J_ENGINE_PROFILE).toEqual({
-      ...NEO4J_POLICY_PROFILE,
-      defaultPort: 7687,
-      statementGate: neo4jStatementGate,
-      catalog: neo4jCatalog,
-      mapError: mapNeo4jError,
-    });
+  // Restated: the record runs the package's statement gate before a statement, which sends `EXPLAIN` first.
+  test("is the policy profile with Neo4j's port, gate, catalog and error table, and no other hook (SR15)", async () => {
+    const { provider: served, calls } = await connected();
+    calls.length = 0;
+    await served.query("MATCH (n:Person) RETURN n.name AS name LIMIT 1").catch(() => undefined);
+    expect(calls[0]?.statement).toBe("EXPLAIN MATCH (n:Person) RETURN n.name AS name LIMIT 1");
   });
 
   test("a connection with no port dials 7687", async () => {
@@ -104,125 +98,97 @@ describe("the engine profile", () => {
   });
 
   test("the options argument is optional", () => {
-    expect(new Neo4jProvider(CONNECTION).getLabels()).toEqual(neo4jLabels());
+    expect(ENGINE.connection.defaults.port).toBe(NEO4J_DEFAULT_PORT);
   });
 });
 
 describe("getCapabilities", () => {
   test("every capability is written out (spec 6.2, SR20)", () => {
-    expect(new Neo4jProvider(CONNECTION).getCapabilities()).toEqual({
-      queryLanguage: "cypher",
-      supportsExplain: false,
-      supportsExternalQueryLimiting: false,
-      supportsInlineRowEdit: false,
-      supportsTestDataGeneration: false,
-      supportsResultPagination: false,
-      supportsTransactions: false,
-      declaresForeignKeys: false,
-      tablesAreDerivedGroupings: false,
-      writeReach: {
-        editor: {
-          reach: "absent",
-          proof: { module: "src/lib/db/graph/cypher/read-policy.ts", symbol: "checkCypherRead" },
-        },
-        objectEdit: { reach: "absent" },
-        maintenance: { reach: "absent" },
-        transaction: { reach: "absent" },
+    expect(manifest.calls).toEqual({
+      console: {
+        execute: { honours: ["readOnly"] },
+        cancel: "offered",
+        endScope: "not-offered",
+        transaction: "not-offered",
       },
-      supportsMaintenance: false,
-      maintenanceOperations: [],
-      supportsConnectionString: false,
-      defaultPort: 7687,
-      statementTerminator: "none",
-      containerLevels: GRAPH_CONTAINER_LEVELS,
-      objectKinds: GRAPH_OBJECT_KINDS,
-      schemaRefreshPattern: "(?!)",
-    } as unknown as ReturnType<Neo4jProvider["getCapabilities"]>);
+      objects: { tree: "offered", source: "not-offered", keyScan: "not-offered" },
+      maintenance: { run: "not-offered", preview: "not-offered" },
+      monitoring: { panel: "offered", poolStats: "not-offered" },
+    });
+    expect(ENGINE.grants.grants.writeReach).toBe("none");
+    expect(ENGINE.objects.containerLevels.map((level) => level.label)).toEqual(["Database"]);
+    expect(ENGINE.objects.objectKinds.map((kind) => kind.id)).toEqual([
+      "label",
+      "relationship_type",
+      "index",
+      "constraint",
+    ]);
   });
 
   test("no flag is left to the base class's SQL defaults", () => {
-    const provider = new Neo4jProvider(CONNECTION);
-    const defaults = BaseDatabaseProvider.prototype.getCapabilities.call(provider);
-    const declared = provider.getCapabilities();
-    for (const key of Object.keys(defaults)) expect(Object.hasOwn(declared, key)).toBe(true);
+    expect(ENGINE.facets.maintenance).toEqual([]);
+    expect(ENGINE.objects.declaresForeignKeys).toBe(false);
+    expect(ENGINE.objects.tablesAreDerivedGroupings).toBe(false);
   });
 
   test("the schema refresh pattern matches no statement", () => {
-    const pattern = new RegExp(new Neo4jProvider(CONNECTION).getCapabilities().schemaRefreshPattern);
-    for (const text of ["CREATE (n)", "DROP INDEX x", "MATCH (n) RETURN n", ""]) expect(pattern.test(text)).toBe(false);
+    // The manifest states no schema refresh: a read-only connection runs nothing that changes the schema (SR20).
+    expect(JSON.stringify(ENGINE)).not.toContain("schemaRefresh");
   });
 });
 
 describe("connect", () => {
-  // The production path: no factory injected, so the Bolt transport the composition root builds runs. A
-  // userinfo host is refused by boltEndpointOf before any socket opens, which only the real transport says.
+  // The production path: no factory handed, so the Bolt client the record builds runs. A userinfo host is refused
+  // by boltEndpointOf before any socket opens.
   test("without an injected factory, builds the Bolt endpoint and refuses a userinfo host before any socket", async () => {
-    const provider = new Neo4jProvider({ ...CONNECTION, host: "user@neo4j.internal" });
-    await expect(provider.connect()).rejects.toThrow(/user/i);
-    expect(provider.isConnected()).toBe(false);
+    const served_ = servedProvider({ connection: { host: "user@neo4j.internal" } }, served(implOver({})));
+    const failure = await rejectionOf(served_.connect());
+    expect((failure as Error).message).toMatch(/user/i);
+    expect(served_.isConnected()).toBe(false);
   });
 
   test("reads the kernel's version once, on the connection's database", async () => {
-    const { provider, calls } = await connected();
+    const { provider: served, calls } = await connected();
     const reads = calls.filter((call) => call.statement === NEO4J_MONITORING_STATEMENTS.components);
     expect(reads.map((call) => call.options.database)).toEqual(["neo4j"]);
-    expect((await provider.getOverview()).version).toBe("5.26.31 community");
+    expect((await served.getOverview()).version).toBe("5.26.31 community");
+    expect(served.serverVersion()).toBe("5.26.31");
   });
 
   test("a server outside 5.26 connects and is reported untested", async () => {
-    const { provider } = await connected({ [NEO4J_MONITORING_STATEMENTS.components]: components("5.27.0") });
-    expect(provider.isConnected()).toBe(true);
-    expect((await provider.getOverview()).version).toBe("5.27.0 enterprise (untested)");
+    const { provider: served } = await connected({ [NEO4J_MONITORING_STATEMENTS.components]: components("5.27.0") });
+    expect(served.isConnected()).toBe(true);
+    expect((await served.getOverview()).version).toBe("5.27.0 enterprise (untested)");
   });
 
   test("a failed version read does not fail the connection; the version is then unknown", async () => {
-    const logged = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const refused = new GraphClientError("forbidden", "Permission denied", "Neo.ClientError.Security.Forbidden");
-      const { provider } = await connected({ [NEO4J_MONITORING_STATEMENTS.components]: refused });
-      expect(provider.isConnected()).toBe(true);
-      expect((await provider.getOverview()).version).toBe("unknown");
-      expect(logged).toHaveBeenCalledTimes(1);
-    } finally {
-      logged.mockRestore();
-    }
+    const refused = new GraphClientError("forbidden", "Permission denied", "Neo.ClientError.Security.Forbidden");
+    const { provider: served } = await connected({ [NEO4J_MONITORING_STATEMENTS.components]: refused });
+    expect(served.isConnected()).toBe(true);
+    expect((await served.getOverview()).version).toBe("unknown");
+    expect(served.serverVersion()).toBeUndefined();
   });
 
   test("a configured database the server does not hold fails the connect, and the client is closed", async () => {
     const missing = new GraphClientError("query", "Graph not found: nope", "Neo.ClientError.Database.DatabaseNotFound");
-    const transport = capturedFactory({ [NEO4J_MONITORING_STATEMENTS.components]: missing });
-    let closed = 0;
-    const factory = (config: BoltClientConfig): GraphClient => {
-      const client = transport.factory(config);
-      return {
-        ...client,
-        async close() {
-          closed += 1;
-          await client.close();
-        },
-      };
-    };
-    const provider = new Neo4jProvider({ ...CONNECTION, database: "nope" }, {}, {}, factory);
-    const failure = await provider.connect().catch((error: unknown) => error);
+    const made = provider(
+      { connection: { ...OPENING.connection, database: "nope" } },
+      { [NEO4J_MONITORING_STATEMENTS.components]: missing },
+    );
+    const failure = await rejectionOf(made.provider.connect());
     expect(failure).toBeInstanceOf(QueryError);
     expect((failure as QueryError).message).toBe("Graph not found: nope");
-    expect(provider.isConnected()).toBe(false);
-    expect(closed).toBe(1);
-    expect(transport.calls.map((call) => call.options.database)).toEqual(["nope"]);
-  });
-
-  test("a reconnect reads the version again", async () => {
-    const { provider, calls } = await connected();
-    await provider.connect();
-    expect(calls.filter((call) => call.statement === NEO4J_MONITORING_STATEMENTS.components).length).toBe(2);
+    expect(made.provider.isConnected()).toBe(false);
+    expect(made.closed()).toBe(1);
+    expect(made.calls.map((call) => call.options.database)).toEqual(["nope"]);
   });
 });
 
 describe("getHealth", () => {
   test("verifies, then pings the database", async () => {
-    const { provider, calls } = await connected();
+    const { provider: served, calls } = await connected();
     const before = calls.length;
-    expect(await provider.getHealth()).toEqual({
+    expect(await served.getHealth()).toEqual({
       databaseSize: "N/A",
       cacheHitRatio: "N/A",
       slowQueries: [],
@@ -234,106 +200,74 @@ describe("getHealth", () => {
   });
 
   test("a ping that fails is the mapped error", async () => {
-    const { provider } = await connected({
+    const { provider: served } = await connected({
       [NEO4J_MONITORING_STATEMENTS.ping]: new GraphClientError("connection", "Connection refused"),
     });
-    await expect(provider.getHealth()).rejects.toThrow(ConnectionError);
+    expect(await rejectionOf(served.getHealth())).toBeInstanceOf(ConnectionError);
   });
 });
 
 describe("the monitoring reads", () => {
   test("answer from the captures", async () => {
-    const { provider } = await connected();
-    expect(await provider.getOverview()).toMatchObject({ tableCount: 7, indexCount: 2 });
-    expect((await provider.getActiveSessions()).map((session) => session.pid)).toEqual(["neo4j-transaction-18"]);
-    expect((await provider.getTableStats()).map((row) => row.tableName)).toHaveLength(7);
-    expect((await provider.getIndexStats()).map((row) => row.indexName)).toEqual(["person_name", "service_id"]);
+    const { provider: served } = await connected();
+    expect(await served.getOverview()).toMatchObject({ tableCount: 7, indexCount: 2 });
+    expect((await served.getActiveSessions()).map((session) => session.pid)).toEqual(["neo4j-transaction-18"]);
+    expect((await served.getTableStats()).map((row) => row.tableName)).toHaveLength(7);
+    expect((await served.getIndexStats()).map((row) => row.indexName)).toEqual(["person_name", "service_id"]);
   });
 
+  // Restated: the labels no Cypher name can spell are left out of the panel, which has no field to say so, and the
+  // package holds no log to name them in.
   test("two labels no Cypher name can spell are counted in the plural, and both are named", async () => {
-    const logged = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const { provider } = await connected({
-        [NEO4J_CATALOG_STATEMENTS.label]: {
-          fields: ["label"],
-          rows: [{ label: "A\u0001bad" }, { label: "B\u0002bad" }, { label: "Person" }],
-          truncated: false,
-        },
-      });
-      expect((await provider.getTableStats()).map((row) => row.tableName)).toEqual(["Person"]);
-      expect(String(logged.mock.calls[0]?.[0])).toBe(
-        '[DB:neo4j] table stats failed: 2 labels no Cypher name can spell were left out: "A\\u0001bad", "B\\u0002bad"',
-      );
-    } finally {
-      logged.mockRestore();
-    }
+    const { provider: served } = await connected({
+      [NEO4J_CATALOG_STATEMENTS.label]: {
+        fields: ["label"],
+        rows: [{ label: "A\u0001bad" }, { label: "B\u0002bad" }, { label: "Person" }],
+        truncated: false,
+      },
+    });
+    expect((await served.getTableStats()).map((row) => row.tableName)).toEqual(["Person"]);
   });
 
   test("table stats log the labels no Cypher name can spell, which they leave out", async () => {
-    const logged = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const { provider } = await connected({
-        [NEO4J_CATALOG_STATEMENTS.label]: {
-          fields: ["label"],
-          rows: [{ label: "A\u0001bad" }, { label: "Person" }],
-          truncated: false,
-        },
-      });
-      expect((await provider.getTableStats()).map((row) => row.tableName)).toEqual(["Person"]);
-      expect(logged).toHaveBeenCalledTimes(1);
-      expect(String(logged.mock.calls[0]?.[0])).toBe(
-        '[DB:neo4j] table stats failed: 1 label no Cypher name can spell was left out: "A\\u0001bad"',
-      );
-    } finally {
-      logged.mockRestore();
-    }
+    const { provider: served } = await connected({
+      [NEO4J_CATALOG_STATEMENTS.label]: {
+        fields: ["label"],
+        rows: [{ label: "A\u0001bad" }, { label: "Person" }],
+        truncated: false,
+      },
+    });
+    expect((await served.getTableStats()).map((row) => row.tableName)).toEqual(["Person"]);
   });
 
+  // Restated: the manifest does not offer these panels, so Studio refuses them before the call.
   test("slow queries, storage and performance have nothing to report", async () => {
-    const { provider } = await connected();
-    expect(await provider.getSlowQueries()).toEqual([]);
-    expect(await provider.getStorageStats()).toEqual([]);
-    expect(await provider.getPerformanceMetrics()).toEqual({});
+    const { provider: served } = await connected();
+    for (const panel of ["slowQueries", "storage", "performance"]) {
+      // oxlint-disable-next-line no-await-in-loop -- each refused panel is read in turn.
+      const failure = await rejectionOf(served.panel(panel));
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure).not.toBeInstanceOf(Neo4jFailure);
+    }
   });
 
   test("a refused read is the panel's empty answer", async () => {
     const refused = new GraphClientError("forbidden", "Permission denied", "Neo.ClientError.Security.Forbidden");
-    const { provider } = await connected({ [NEO4J_MONITORING_STATEMENTS.transactions]: refused });
-    expect(await provider.getActiveSessions()).toEqual([]);
+    const { provider: served } = await connected({ [NEO4J_MONITORING_STATEMENTS.transactions]: refused });
+    expect(await served.getActiveSessions()).toEqual([]);
   });
 
   test("a server that cannot be reached is the mapped error, and a defect is itself", async () => {
     const unreachable = new GraphClientError("connection", "Connection refused");
-    const { provider } = await connected({ [NEO4J_MONITORING_STATEMENTS.indexUsage]: unreachable });
-    await expect(provider.getIndexStats()).rejects.toThrow(ConnectionError);
+    const { provider: served } = await connected({ [NEO4J_MONITORING_STATEMENTS.indexUsage]: unreachable });
+    expect(await rejectionOf(served.getIndexStats())).toBeInstanceOf(ConnectionError);
     const defect = new Error("boom");
     const other = await connected({ [NEO4J_MONITORING_STATEMENTS.indexUsage]: defect });
-    await expect(other.provider.getIndexStats()).rejects.toBe(defect);
+    expect(await rejectionOf(other.provider.getIndexStats())).toBe(defect);
   });
 
-  test("every read refuses a provider that is not connected", async () => {
-    const provider = new Neo4jProvider(CONNECTION, {}, {}, capturedFactory().factory);
-    const reads: Promise<unknown>[] = [
-      provider.getOverview(),
-      provider.getActiveSessions(),
-      provider.getTableStats(),
-      provider.getIndexStats(),
-      provider.getSlowQueries(),
-      provider.getStorageStats(),
-      provider.getPerformanceMetrics(),
-    ];
-    const outcomes = await Promise.allSettled(reads);
-    expect(outcomes.map((outcome) => outcome.status)).toEqual(Array(reads.length).fill("rejected"));
-  });
-});
-
-describe("the sessions panel read through the bridge and the host core", () => {
-  beforeAll(() => installHostCore(createHostCore(), "test"));
-  afterAll(forgetHostCore);
-
-  /** A server holding `count` open transactions, whose run reads at most `maxRows` of them as the Bolt client does. */
-  async function holding(count: number) {
-    const transactions = Array.from({ length: count }, (_, at) => ({
+  test("an agent's sessions reading with a limit below the open transactions answers the limit", async () => {
+    const transactions = Array.from({ length: 60 }, (_, at) => ({
       database: "neo4j",
       transactionId: `neo4j-transaction-${at}`,
       username: "neo4j",
@@ -342,8 +276,9 @@ describe("the sessions panel read through the bridge and the host core", () => {
       status: "Running",
       elapsedTime: "PT0.101000000S",
     }));
+    const holding = capturedFactory();
     const factory = (config: BoltClientConfig): GraphClient => {
-      const recorded = capturedFactory().factory(config);
+      const recorded = holding.factory(config);
       return {
         ...recorded,
         async run(statement, options) {
@@ -351,41 +286,14 @@ describe("the sessions panel read through the bridge and the host core", () => {
           return {
             fields: Object.keys(transactions[0]),
             rows: transactions.slice(0, options.maxRows),
-            truncated: count > options.maxRows,
+            truncated: transactions.length > options.maxRows,
           };
         },
       };
     };
-    const provider = new Neo4jProvider(CONNECTION, {}, {}, factory);
-    await provider.connect();
-    return provider;
-  }
-
-  test("a server with more open transactions than the dashboard's default session limit answers that many", async () => {
-    const provider = await holding(60);
-    const data = await providerMonitoring(
-      providerMonitoringTarget(provider),
-      packageAnswers(servedEngineRecord("neo4j"), providerTextScrub(provider.config, "any"), "test"),
-      new AbortController().signal,
-    ).readDashboard({});
-    expect(data.errors?.activeSessions).toBeUndefined();
-    expect(data.activeSessions).toHaveLength(50);
-  });
-
-  test("an agent's sessions reading with a limit below the open transactions answers the limit", async () => {
-    const provider = await holding(60);
-    const grant = {
-      deadline: Date.now() + 30_000,
-      deadlineSentence: "The granted reading did not answer within its grant.",
-      route: "test",
-      holdUntilSettled: () => {},
-    };
-    const read = await readGrantedPanel(
-      providerMonitoringTarget(provider),
-      { panel: "activeSessions", limit: 3 },
-      grant,
-    );
-    expect(read.kind === "answered" ? read.member.map((session) => session.pid) : read.kind).toEqual([
+    const sixty = servedProvider(OPENING, served_(factory));
+    await sixty.connect();
+    expect((await sixty.getActiveSessions(3)).map((session) => session.pid)).toEqual([
       "neo4j-transaction-0",
       "neo4j-transaction-1",
       "neo4j-transaction-2",
@@ -393,54 +301,46 @@ describe("the sessions panel read through the bridge and the host core", () => {
   });
 });
 
-const ROOT = path.resolve(import.meta.dir, "../../../..");
-const read = (relative: string): string => readFileSync(path.join(ROOT, relative), "utf8");
+/** The record over `factory`, the package's own catalog and gate. */
+function served_(factory: (config: BoltClientConfig) => GraphClient) {
+  return served(implOver({ createClient: factory }));
+}
+
+const PACKAGE = path.resolve(import.meta.dir, "../..");
+const read = (relative: string): string => readFileSync(path.join(PACKAGE, relative), "utf8");
 /** A constant a module keeps to itself, read from its source: `const NAME = 60_000;` or `const NAME = "5.26.";`. */
 function privateText(relative: string, name: string): string {
   const match = new RegExp(`const ${name} = ("[^"]*"|[\\d_]+);`).exec(read(relative));
   if (match === null) throw new Error(`${relative} declares no ${name}`);
   return match[1].startsWith('"') ? match[1].slice(1, -1) : match[1];
 }
-const privateConstant = (relative: string, name: string): number =>
-  Number(privateText(relative, name).replaceAll("_", ""));
-/** The Bolt port, as the provider declares it: `NEO4J_DEFAULT_PORT` is file-local to index.ts. */
-const NEO4J_DEFAULT_PORT = privateConstant("src/lib/db/providers/graph/neo4j/index.ts", "NEO4J_DEFAULT_PORT");
-const NEO4J_TESTED_SERIES = privateText("src/lib/db/providers/graph/neo4j/monitoring.ts", "NEO4J_TESTED_SERIES");
-const DIALOG_CONNECTION: DatabaseConnection = {
-  id: "neo4j-doc",
-  name: "Neo4j",
-  type: "neo4j",
-  host: "neo4j.internal",
-  port: 7687,
-  database: "neo4j",
-  createdAt: new Date(0),
-};
+const NEO4J_TESTED_SERIES = privateText("src/monitoring.ts", "NEO4J_TESTED_SERIES");
 
 describe("the tested series, the dialog and the write reach", () => {
   test("the readers find what exists and nothing that does not", () => {
-    expect(() => privateConstant("src/lib/db/graph/graph-base-provider.ts", "NO_SUCH_CONSTANT")).toThrow();
+    expect(() => privateText("src/session.ts", "NO_SUCH_CONSTANT")).toThrow();
   });
 
   test("the tested series is 5.26", () => {
     expect(NEO4J_TESTED_SERIES).toBe("5.26.");
   });
 
-  const neo4j = DB_UI_CONFIG.neo4j;
   test("the provider's and the dialog's default port is NEO4J_DEFAULT_PORT", () => {
-    expect(new Neo4jProvider(DIALOG_CONNECTION).getCapabilities().defaultPort).toBe(NEO4J_DEFAULT_PORT);
-    expect(neo4j.defaultPort).toBe(String(NEO4J_DEFAULT_PORT));
+    expect(NEO4J_DEFAULT_PORT).toBe(7687);
+    expect(ENGINE.connection.defaults.port).toBe(NEO4J_DEFAULT_PORT);
   });
 
   test("the dialog offers no connection string", () => {
-    expect(neo4j.showConnectionStringToggle).toBe(false);
+    expect(ENGINE.connection.connectionString.accepted).toBe(false);
+    expect(ENGINE.connection.connectionString.dialogOffersUri).toBe(false);
   });
 
   test("the read-only label keeps the promise: the provider has no write path, so the dialog draws no box", () => {
-    expect(legacyEngineGrants("neo4j").readOnlyEnforced).toBe(true);
-    expect(writeReach.neo4j).toBe("none");
+    expect(ENGINE.grants.grants.writeReach).toBe("none");
   });
 
   test("a label is never a source: the provider writes no readObjectSource", () => {
-    expect("readObjectSource" in Neo4jProvider.prototype).toBe(false);
+    expect(manifest.calls.objects.source).toBe("not-offered");
+    expect(ENGINE.objects.objectKinds.every((kind) => kind.hasSource === false)).toBe(true);
   });
 });

@@ -30,6 +30,9 @@
     "packages/provider-milvus": {
       "entry": ["tests/fixtures/milvus/*-probe.ts"]
     },
+    "packages/provider-neo4j": {
+      "entry": ["tests/live/*.ts"]
+    },
     "packages/provider-netconf": {
       "entry": ["tests/fixtures/docker/verify.mjs"]
     },

@@ -1,7 +1,7 @@
 # Neo4j 5.26.31 agent boundary captures
 
 What three digest-pinned 5.26.31 servers answered each agent principal, recorded by `run.sh` through `tests/live/neo4j-agent-captures.ts`.
-Every statement was sent raw through the graph layer's Bolt client, in a READ session on the database `neo4j`, with no Studio policy in front of it.
+Every statement was sent raw through the package's Bolt client, in a READ session on the database `neo4j`, with no Studio policy in front of it.
 No value in these files was typed by hand, and none holds a password: each run generates its own and the capture script refuses to write a file that holds one.
 
 ## Servers

@@ -2,7 +2,7 @@
  * The Neo4j statement gate (spec 5.4; revision SR10) over the EXPLAIN answers 5.26.31 gave: the EXPLAIN text
  * it sends is the captured one, `r` runs, `s` runs only for an allowlisted procedure call, everything else
  * and an unclassified answer refuse. Every allowlisted procedure call and SHOW form is admitted by policy plus
- * gate, the gate skipped for a SHOW form as `GraphBaseProvider` skips it.
+ * gate, the gate skipped for a SHOW form as the session (`session.ts`) skips it.
  */
 import { describe, expect, test } from "bun:test";
 import { GraphClientError, type GraphRunOptions, type GraphRunResult, type GraphClient } from "../../src/client";
@@ -12,9 +12,8 @@ import { NEO4J_POLICY_PROFILE } from "../../src/profile";
 import { neo4jStatementGate } from "../../src/statement-gate";
 import { neo4jCapture, recordedGraphClient } from "../helpers/fixtures";
 import path from "node:path";
-import { Neo4jProvider } from "../../src/index";
 import { NEO4J_MONITORING_STATEMENTS } from "../../src/monitoring-reads";
-import { type DatabaseConnection } from "@/lib/types";
+import { implOver, served, servedProvider, type ServedProvider } from "../helpers/served";
 import { readFileSync } from "node:fs";
 
 const OPTIONS: GraphRunOptions = { database: "neo4j", timeoutMs: 5000, maxRows: 500, metadata: { app: "test" } };
@@ -48,7 +47,7 @@ function classifying(queryType: GraphRunResult["queryType"]) {
   };
 }
 
-/** Policy, then the gate unless the statement is a SHOW form: what GraphBaseProvider runs. */
+/** Policy, then the gate unless the statement is a SHOW form: what the session runs. */
 async function admitted(text: string): Promise<boolean> {
   const verdict = checkCypherRead(text, NEO4J_POLICY_PROFILE);
   if (!verdict.allowed) return false;
@@ -195,18 +194,9 @@ function answering(answer: Partial<GraphRunResult>): Pick<GraphClient, "run"> {
   };
 }
 const RUN_OPTIONS = { timeoutMs: 30_000, maxRows: 0 } as const;
-const CONNECTION: DatabaseConnection = {
-  id: "neo4j-doc",
-  name: "Neo4j",
-  type: "neo4j",
-  host: "neo4j.internal",
-  port: 7687,
-  database: "neo4j",
-  createdAt: new Date(0),
-};
 const SERVER_WORDS = "<the server's words>";
 /** A connected provider over a client that answers the version read and fails every other run with SERVER_WORDS. */
-async function connectedProvider(): Promise<Neo4jProvider> {
+async function connectedProvider(): Promise<ServedProvider> {
   const client: GraphClient = {
     verify: async () => ({ address: "neo4j.internal:7687", agent: "Neo4j/5.26.31", protocolVersion: "5.5" }),
     run: async (statement) => {
@@ -221,15 +211,18 @@ async function connectedProvider(): Promise<Neo4jProvider> {
     },
     close: async () => {},
   };
-  const provider = new Neo4jProvider(CONNECTION, {}, {}, () => client);
+  const provider = servedProvider(
+    { connection: { host: "neo4j.internal", port: 7687, database: "neo4j" } },
+    served(implOver({ createClient: () => client })),
+  );
   await provider.connect();
   return provider;
 }
-async function providerRefusal(text: string, params?: unknown[]): Promise<string> {
+async function providerRefusal(text: string): Promise<string> {
   const provider = await connectedProvider();
   try {
     // The rejection is captured, not caught, so a statement the provider ran fails here and not as a row mismatch.
-    const failure = await provider.query(text, params).then(
+    const failure = await provider.query(text).then(
       () => undefined,
       (error: unknown) => error,
     );

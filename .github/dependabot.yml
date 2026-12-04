@@ -165,8 +165,9 @@ updates:
         versions: ["1.0.26", "1.0.27"]
 
       # neo4j-driver-lite 6.3.0 waits for the agent-boundary captures of
-      # tests/live/neo4j-agent-captures.ts, which need Neo4j Enterprise, whose
-      # licence only the person running them can accept (backlog P13).
+      # packages/provider-neo4j/tests/live/neo4j-agent-captures.ts, which need
+      # Neo4j Enterprise, whose licence only the person running them can accept
+      # (backlog P13).
       # The weekly production group proposed it in #2167 and again in #2188, to
       # be held by hand each time. Only this version is ignored, so a later
       # release is still proposed, and it is measured before it merges. Remove

@@ -1,43 +1,30 @@
 /**
- * The Neo4j provider composed with the real Bolt client (Neo4j provider revision SR21).
+ * The Neo4j record composed with the real Bolt client (Neo4j provider revision SR21).
  *
- * tests/integration/db/neo4j-provider.test.ts replays captures at the `GraphClient` seam, so the Bolt client's
- * own reading of a result is not in its path. Here the real `Neo4jProvider` runs over the real
- * `buildBoltClient`, and only the driver module is fake: its sessions serve real neo4j-driver-lite records
+ * tests/integration/neo4j-provider.test.ts replays captures at the `GraphClient` seam, so the Bolt client's
+ * own reading of a result is not in its path. Here the record, served through the SDK's `serve`
+ * (`tests/helpers/served.ts`), runs over the real `buildBoltClient`, and only the driver module is fake: its sessions serve real neo4j-driver-lite records
  * holding real driver value classes (`neo4j.int`, `Node`, `Relationship`, `Path`, temporals), as async-iterable
  * results the way the driver hands them over. That pins, through the whole stack, the row-bound cut (the fake
  * sees its session closed after `DEFAULT_QUERY_LIMIT + 1` records and its summary never read), an error thrown
  * while iterating, the summary read on a short result, and a cancel that closes the session.
  *
- * `mock.module()` is not used: the driver module is a parameter of `buildBoltClient`.
+ * `mock.module()` is not used: the driver module is a parameter of `buildBoltClient`. Restated from Studio's legacy
+ * tests/integration/db/neo4j-bolt-composed.test.ts at 99045ca7a with its titles kept: a cut result is the answer's
+ * `boundApplied`.
  */
 import { describe, expect, test } from "bun:test";
 import neo4j from "neo4j-driver-lite";
-import { QueryCancelledError, QueryError } from "@/lib/db/errors";
-import {
-  type BoltDriverModule,
-  type BoltRecord,
-  type BoltResult,
-  buildBoltClient,
-} from "@/lib/db/graph/bolt/bolt-client";
-import { Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
-import { NEO4J_MONITORING_STATEMENTS } from "@/lib/db/providers/graph/neo4j/monitoring-reads";
-import type { DatabaseConnection, DatabaseType } from "@/lib/db/types";
-import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
+import { type BoltDriverModule, type BoltRecord, type BoltResult, buildBoltClient } from "../../src/bolt-client";
+import { QueryCancelledError, QueryError } from "../../src/kinds";
+import { NEO4J_MONITORING_STATEMENTS } from "../../src/monitoring-reads";
+import { DEFAULT_QUERY_LIMIT } from "../../src/query-limit";
+import { implOver, type Opening, served, servedProvider } from "../helpers/served";
 
 const { Node, Relationship, Path, PathSegment, DateTime, Record: DriverRecord } = neo4j.types;
 
-const NEO4J: DatabaseType = "neo4j";
-
-const CONNECTION: DatabaseConnection = {
-  id: "composed",
-  name: "composed",
-  type: NEO4J,
-  host: "db.example",
-  user: "neo4j",
-  password: "secret",
-  database: "neo4j",
-  createdAt: new Date(0),
+const OPENING: Opening = {
+  connection: { host: "db.example", port: undefined, user: "neo4j", password: crypto.randomUUID(), database: "neo4j" },
 };
 
 const VALUES = "MATCH p = (a)-[r]->(b) RETURN 1 AS one, a, r, p";
@@ -172,14 +159,17 @@ function fakeDriver() {
 
 async function composed() {
   const { lib, runs, ran } = fakeDriver();
-  const provider = new Neo4jProvider(CONNECTION, {}, {}, (config) => buildBoltClient(config, lib));
+  const provider = servedProvider(
+    OPENING,
+    served(implOver({ createClient: (config) => buildBoltClient(config, lib) })),
+  );
   await provider.connect();
   return { provider, runs, ran };
 }
 
 const runOf = (runs: readonly RunLog[], statement: string) => runs.find((run) => run.statement === statement) as RunLog;
 
-describe("Neo4jProvider over the real Bolt client (SR21)", () => {
+describe("the record over the real Bolt client (SR21)", () => {
   test("connect reads the version through a whole result and its summary", async () => {
     const { provider, runs } = await composed();
     expect(runs).toEqual([
@@ -230,7 +220,7 @@ describe("Neo4jProvider over the real Bolt client (SR21)", () => {
     const { provider, runs } = await composed();
     const result = await provider.query(MANY);
     expect(result.rowCount).toBe(DEFAULT_QUERY_LIMIT);
-    expect(result.pagination?.wasLimited).toBe(true);
+    expect(result.boundApplied).toBe(true);
     expect(runOf(runs, MANY)).toMatchObject({ yielded: DEFAULT_QUERY_LIMIT + 1, summaryReads: 0, closed: true });
     await provider.disconnect();
   });
@@ -247,7 +237,7 @@ describe("Neo4jProvider over the real Bolt client (SR21)", () => {
   test("a cancel closes the session and reports the cancellation", async () => {
     const { provider, runs, ran } = await composed();
     const started = ran(SLOW);
-    const query = provider.query(SLOW, undefined, "q1").catch((caught: unknown) => caught);
+    const query = provider.query(SLOW, "q1").catch((caught: unknown) => caught);
     await started;
     expect(await provider.cancelQuery("q1")).toBe(true);
     expect(await query).toBeInstanceOf(QueryCancelledError);

@@ -1,14 +1,22 @@
 /**
- * The provider half every graph engine shares (Neo4j provider spec 4, 5.1, 5.4, 5.5; revisions
- * SR4, SR10, SR15, SR16, SR17).
+ * The session (Neo4j provider spec 4, 5.1, 5.4, 5.5; revisions SR4, SR10, SR15, SR16, SR17): Studio's legacy
+ * graph-base-provider.test.ts at 99045ca7a, restated over the record with its titles kept.
  *
- * A `TestGraphProvider` supplies a profile built from Neo4j-like policy lists, a fake catalog
- * and a fake statement gate, and a `GraphClientFactory` whose scripted client records every
- * call. Nothing here opens a socket: the tests pin the order of the query pipeline (policy,
- * gate, one READ run), the result shape, cancellation through the run's signal, the single
- * container, the shared and expiring catalog cache, and the read-only refusals.
+ * The record is served through the SDK's `serve` (`tests/helpers/served.ts`) over a `FakeCatalog` and a fake
+ * statement gate the implementation is handed as seams, and a client factory whose scripted client records every call.
+ * Nothing here opens a socket: the tests pin the order of the query pipeline (policy, gate, one READ run), the result
+ * shape, cancellation through the run's signal, the single container, the shared and expiring catalog cache, and the
+ * read-only refusals. The failures are worded by the package's error table (`errors.ts`), where the legacy test's
+ * profile handed the shared base an error table of its own.
+ *
+ * Not restated, each for its subject: the legacy provider's reconnect, its overlapping connects and a disconnect that
+ * overtakes a connect (the host opens one session per handle and never reconnects one), a surface called before connect
+ * (the host calls with an open handle only), bound parameters (the manifest honours none, so the host sends none),
+ * `prepareQuery` and `runMaintenance` (no such call; maintenance is not offered), and the console log the legacy
+ * provider wrote for a cut listing or a failed close (the package holds no log).
  */
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import type { GraphCatalog } from "../../src/catalog";
 import type {
   BoltClientConfig,
   GraphClient,
@@ -16,38 +24,23 @@ import type {
   GraphRunOptions,
   GraphRunResult,
   GraphServerInfo,
-  GraphTransport,
-} from "@/lib/db/graph/bolt/client";
-import { GraphClientError } from "@/lib/db/graph/bolt/client";
-import { boltEndpointOf } from "@/lib/db/graph/bolt/uri";
-import type { CypherReadVerdict, CypherRefusal } from "@/lib/db/graph/cypher/read-policy";
+} from "../../src/client";
+import { GraphClientError } from "../../src/client";
+import { DatabaseConfigError, Neo4jFailure, QueryError } from "../../src/kinds";
+import { callerBoundTruncationReason } from "../../src/objects";
+import type { GraphCatalogEntry, GraphIndexRow, GraphKindId, GraphPropertyRow } from "../../src/objects-model";
+import { DEFAULT_QUERY_LIMIT } from "../../src/query-limit";
+import type { CypherReadVerdict, CypherRefusal } from "../../src/read-policy";
+import type { GraphStatementGate } from "../../src/statement-gate";
 import {
-  type GraphCatalog,
-  type GraphEngineProfile,
-  GraphBaseProvider,
-  type GraphStatementGate,
-} from "@/lib/db/graph/graph-base-provider";
-import type { GraphCatalogEntry, GraphIndexRow, GraphKindId, GraphPropertyRow } from "@/lib/db/graph/objects";
-import { ConnectionError, DatabaseConfigError, DatabaseError, QueryError } from "@/lib/db/errors";
-import { callerBoundTruncationReason } from "@/lib/db/object-kinds";
-import type {
-  ActiveSessionDetails,
-  DatabaseConnection,
-  DatabaseOverview,
-  DatabaseType,
-  IndexStats,
-  PerformanceMetrics,
-  ProviderCapabilities,
-  ProviderLabels,
-  ProviderOptions,
-  SlowQueryStats,
-  StorageStats,
-  TableStats,
-} from "@/lib/db/types";
-import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
-
-// The type-id joins the union in the registration task; until then it is spelled through string.
-const GRAPH_TYPE = "neo4j" as string as DatabaseType;
+  CLOCK,
+  implOver,
+  type Opening,
+  type ServedProvider,
+  served,
+  servedProvider,
+  TEST_PASSWORD,
+} from "../helpers/served";
 
 const SERVER: GraphServerInfo = { address: "db.example:7687", agent: "Neo4j/5.26.0", protocolVersion: "5.8" };
 
@@ -75,8 +68,13 @@ class FakeTransport {
     truncated: false,
   });
   closeError: unknown;
-  /** Set to hold every close open until the test settles it. */
-  closeHeld: Promise<void> | undefined;
+  private readonly waiting: { count: number; resolve: () => void }[] = [];
+
+  /** Settles once `count` runs have reached the client. */
+  reached(count: number): Promise<void> {
+    if (this.calls.length >= count) return Promise.resolve();
+    return new Promise((resolve) => this.waiting.push({ count, resolve }));
+  }
 
   readonly factory: GraphClientFactory = (config) => {
     this.configs.push(config);
@@ -87,11 +85,11 @@ class FakeTransport {
       },
       run: (statement, options) => {
         this.calls.push({ statement, options });
+        for (const waiter of this.waiting.filter((entry) => this.calls.length >= entry.count)) waiter.resolve();
         return this.run(statement, options);
       },
       close: async () => {
         this.closes++;
-        if (this.closeHeld !== undefined) await this.closeHeld;
         if (this.closeError !== undefined) throw this.closeError;
       },
     };
@@ -108,8 +106,6 @@ class FakeCatalog implements GraphCatalog {
   home = "graph";
   homeCalls = 0;
   homeError: unknown;
-  /** Replaces the home-database answer, as `FakeTransport.verify` does the verify's. */
-  homeAnswer: (() => Promise<string>) | undefined;
   readonly lists: Partial<Record<GraphKindId, ListAnswer | unknown>> = {
     label: { entries: entries("Service", "Team"), truncated: false },
     relationship_type: { entries: entries("OWNS"), truncated: false },
@@ -145,7 +141,7 @@ class FakeCatalog implements GraphCatalog {
   async homeDatabase(): Promise<string> {
     this.homeCalls++;
     if (this.homeError !== undefined) throw this.homeError;
-    return this.homeAnswer === undefined ? this.home : this.homeAnswer();
+    return this.home;
   }
 
   async listKind(_client: Pick<GraphClient, "run">, database: string, kind: GraphKindId): Promise<ListAnswer> {
@@ -166,125 +162,41 @@ class FakeCatalog implements GraphCatalog {
   }
 }
 
-const POLICY = {
-  deniedWords: [["CREATE"], ["MERGE"], ["SET"], ["DELETE"], ["DETACH"], ["REMOVE"], ["DROP"], ["IN", "TRANSACTIONS"]],
-  deniedNamespaces: ["apoc.", "gds."],
-  allowedProcedures: ["db.labels", "db.relationshipTypes"],
-  allowedQualifiedFunctions: ["date.truncate"],
-  allowedShowForms: [["INDEXES"], ["CONSTRAINTS"], ["DATABASES"]],
-  refusedPrefixes: ["EXPLAIN", "PROFILE"] as const,
-};
+/** A gate that passes every statement: the legacy test's profile had none unless a test handed one. */
+const PASSING_GATE: GraphStatementGate = async () => undefined;
 
-/** Maps every transport failure to one recognisable repository error. */
-const mapError = (error: GraphClientError) => new DatabaseError(`TestGraph says: ${error.message}`);
-
-function profileWith(catalog: FakeCatalog, statementGate?: GraphStatementGate): GraphEngineProfile {
-  return {
-    engineLabel: "TestGraph",
-    readPolicy: POLICY,
-    dialect: { supportsVersionPrefix: true, offsetKeyword: "SKIP" },
-    defaultPort: 7687,
-    catalog,
-    mapError,
-    ...(statementGate === undefined ? {} : { statementGate }),
-  };
-}
-
-class TestGraphProvider extends GraphBaseProvider {
-  /** Set by the cache-expiry test; unset, the base class's own clock answers. */
-  clock: number | undefined;
-
-  constructor(
-    config: DatabaseConnection,
-    options: ProviderOptions,
-    profile: GraphEngineProfile,
-    createClient: GraphClientFactory,
-    endpointOf: GraphTransport["endpointOf"] = boltEndpointOf,
-  ) {
-    super(config, options, profile, { endpointOf, createClient });
-  }
-
-  public getCapabilities(): ProviderCapabilities {
-    return { queryLanguage: "json" } as ProviderCapabilities;
-  }
-  public getLabels(): ProviderLabels {
-    return {} as ProviderLabels;
-  }
-  public async getOverview(): Promise<DatabaseOverview> {
-    return {} as DatabaseOverview;
-  }
-  public async getPerformanceMetrics(): Promise<PerformanceMetrics> {
-    return {};
-  }
-  public async getSlowQueries(): Promise<SlowQueryStats[]> {
-    return [];
-  }
-  public async getActiveSessions(): Promise<ActiveSessionDetails[]> {
-    return [];
-  }
-  public async getTableStats(): Promise<TableStats[]> {
-    return [];
-  }
-  public async getIndexStats(): Promise<IndexStats[]> {
-    return [];
-  }
-  public async getStorageStats(): Promise<StorageStats[]> {
-    return [];
-  }
-
-  protected override now(): number {
-    return this.clock ?? super.now();
-  }
-
-  public exposedClient(): GraphClient {
-    return this.client();
-  }
-  public exposedDatabase(): string | undefined {
-    return this.currentDatabase();
-  }
-  public exposedLastError(): Error | undefined {
-    return this.state.lastError;
-  }
-}
-
-function connection(overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
-  return {
-    id: "c1",
-    name: "graph",
-    type: GRAPH_TYPE,
-    host: "db.example",
-    port: 7687,
-    user: "reader",
-    password: "secret",
-    database: "movies",
-    createdAt: new Date(0),
-    ...overrides,
-  };
+/** The session's clock, as the legacy test's provider clock: unset, the helper's clock answers. */
+interface TestSessionClock {
+  at: number | undefined;
 }
 
 interface Setup {
-  readonly provider: TestGraphProvider;
+  readonly provider: ServedProvider;
   readonly transport: FakeTransport;
   readonly catalog: FakeCatalog;
+  readonly clock: TestSessionClock;
 }
 
-function setup(
-  options: { config?: Partial<DatabaseConnection>; gate?: GraphStatementGate; providerOptions?: ProviderOptions } = {},
-): Setup {
+function setup(options: { opening?: Opening; gate?: GraphStatementGate } = {}): Setup {
   const transport = new FakeTransport();
   const catalog = new FakeCatalog();
-  const provider = new TestGraphProvider(
-    connection(options.config),
-    options.providerOptions ?? {},
-    profileWith(catalog, options.gate),
-    transport.factory,
+  const clock: TestSessionClock = { at: undefined };
+  const record = served(
+    implOver({
+      createClient: transport.factory,
+      catalog,
+      statementGate: options.gate ?? PASSING_GATE,
+      now: () => clock.at ?? CLOCK.now(),
+    }),
   );
-  return { provider, transport, catalog };
+  return { provider: servedProvider(options.opening ?? {}, record), transport, catalog, clock };
 }
 
+/** A connected setup, the open's own runs (the version read) cleared, so a test sees only its own. */
 async function connected(options: Parameters<typeof setup>[0] = {}): Promise<Setup> {
   const made = setup(options);
   await made.provider.connect();
+  made.transport.calls.length = 0;
   return made;
 }
 
@@ -316,48 +228,26 @@ const CONTAINER = ["movies"] as const;
 
 describe("construction", () => {
   test("validates nothing and opens nothing", () => {
-    const { provider, transport, catalog } = setup({ config: { host: "user@bad" } });
+    const { provider, transport, catalog } = setup({ opening: { connection: { host: "user@bad" } } });
     expect(transport.configs).toEqual([]);
     expect(catalog.homeCalls).toBe(0);
     expect(provider.isConnected()).toBe(false);
   });
 
   test("connects through the transport it is handed: its endpoint and its client", async () => {
-    const transport = new FakeTransport();
-    const endpoints: Array<[string | undefined, number]> = [];
-    const provider = new TestGraphProvider(
-      connection(),
-      {},
-      profileWith(new FakeCatalog()),
-      transport.factory,
-      (config, port) => {
-        endpoints.push([config.host, port]);
-        return { uri: "test://elsewhere:1" };
-      },
-    );
-    await provider.connect();
-    expect(endpoints).toEqual([["db.example", 7687]]);
-    expect(transport.configs.map((config) => config.uri)).toEqual(["test://elsewhere:1"]);
-  });
-
-  test("every surface refuses before connect", async () => {
-    const { provider } = setup();
-    expect(() => provider.exposedClient()).toThrow(DatabaseConfigError);
-    expect(provider.exposedDatabase()).toBeUndefined();
-    expect(await rejectionOf(provider.query("MATCH (n) RETURN n"))).toBeInstanceOf(DatabaseConfigError);
-    expect(await rejectionOf(provider.listContainers())).toBeInstanceOf(DatabaseConfigError);
-    expect(await rejectionOf(provider.getHealth())).toBeInstanceOf(DatabaseConfigError);
+    const { transport } = await connected({ opening: { connection: { host: "elsewhere", port: 1 } } });
+    expect(transport.configs.map((config) => config.uri)).toEqual(["bolt://elsewhere:1"]);
   });
 });
 
 describe("connect", () => {
   test("builds the Bolt client from the panel, verifies, and keeps the configured database", async () => {
-    const { provider, transport, catalog } = await connected({ providerOptions: { queryTimeout: 5000 } });
+    const { provider, transport, catalog } = await connected({ opening: { queryTimeout: 5000 } });
     expect(transport.configs).toEqual([
       {
         uri: "bolt://db.example:7687",
         user: "reader",
-        password: "secret",
+        password: TEST_PASSWORD,
         connectionTimeoutMs: 5000,
         userAgent: "libredb-studio",
       },
@@ -365,12 +255,12 @@ describe("connect", () => {
     expect(transport.verifies).toBe(1);
     expect(catalog.homeCalls).toBe(0);
     expect(provider.isConnected()).toBe(true);
-    expect(provider.exposedDatabase()).toBe("movies");
+    expect((await provider.listContainers())[0]?.name).toBe("movies");
   });
 
   test("hands a custom CA to the client and uses the profile's port when the panel has none", async () => {
     const { transport } = await connected({
-      config: { port: undefined, ssl: { mode: "verify-ca", caCert: "-----BEGIN CERTIFICATE-----" } },
+      opening: { connection: { port: undefined }, tls: { mode: "verify-ca", caCert: "-----BEGIN CERTIFICATE-----" } },
     });
     expect(transport.configs[0]?.uri).toBe("bolt+s://db.example:7687");
     expect(transport.configs[0]?.trustedCertificatePem).toBe("-----BEGIN CERTIFICATE-----");
@@ -382,9 +272,9 @@ describe("connect", () => {
   ])(
     "resolves the home database through the catalog when the connection's database is %s (SR4)",
     async (_name, database) => {
-      const { provider, catalog } = await connected({ config: { database } });
+      const { provider, catalog } = await connected({ opening: { connection: { database } } });
       expect(catalog.homeCalls).toBe(1);
-      expect(provider.exposedDatabase()).toBe("graph");
+      expect((await provider.listContainers())[0]?.name).toBe("graph");
     },
   );
 
@@ -394,19 +284,21 @@ describe("connect", () => {
       throw new GraphClientError("auth", "bad credentials");
     };
     const error = await rejectionOf(made.provider.connect());
-    expect(error).toBeInstanceOf(DatabaseError);
-    expect((error as Error).message).toBe("TestGraph says: bad credentials");
+    expect(error).toBeInstanceOf(Neo4jFailure);
+    expect((error as Error).message).toBe("Neo4j refused the sign-in: bad credentials");
     expect(made.transport.closes).toBe(1);
     expect(made.provider.isConnected()).toBe(false);
   });
 
   test("a failed home-database read closes the client too", async () => {
-    const made = setup({ config: { database: undefined } });
+    const made = setup({ opening: { connection: { database: undefined } } });
     made.catalog.homeError = new GraphClientError("query", "no home");
-    expect(((await rejectionOf(made.provider.connect())) as Error).message).toBe("TestGraph says: no home");
+    expect(((await rejectionOf(made.provider.connect())) as Error).message).toBe("no home");
     expect(made.transport.closes).toBe(1);
   });
 
+  // Restated: the package holds no log, so a close that fails after a failed open is not thrown over the failure
+  // that explains the open, where the legacy provider logged it.
   test("an error that is not the transport's surfaces as itself, and a failing close is logged, not thrown", async () => {
     const made = setup();
     const defect = new TypeError("defect");
@@ -414,18 +306,12 @@ describe("connect", () => {
       throw defect;
     };
     made.transport.closeError = new Error("close failed");
-    const logged = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      expect(await rejectionOf(made.provider.connect())).toBe(defect);
-      expect(logged).toHaveBeenCalledTimes(1);
-      expect(String(logged.mock.calls[0]?.[0])).toContain("connect cleanup failed: close failed");
-    } finally {
-      logged.mockRestore();
-    }
+    expect(await rejectionOf(made.provider.connect())).toBe(defect);
+    expect(made.transport.closes).toBe(1);
   });
 
   test("an endpoint the panel cannot address is refused before any client exists", async () => {
-    const made = setup({ config: { host: "user@db.example" } });
+    const made = setup({ opening: { connection: { host: "user@db.example" } } });
     expect(await rejectionOf(made.provider.connect())).toBeInstanceOf(DatabaseConfigError);
     expect(made.transport.configs).toEqual([]);
   });
@@ -434,199 +320,18 @@ describe("connect", () => {
     const { provider, transport } = await connected();
     const held = deferred<GraphRunResult>();
     transport.run = () => held.promise;
-    const running = provider.query("MATCH (n) RETURN n", [], "q1");
-    await Promise.resolve();
+    const running = provider.query("MATCH (n) RETURN n", "q1");
+    await transport.reached(1);
     await provider.disconnect();
     expect(transport.calls[0]?.options.signal?.aborted).toBe(true);
     expect(transport.closes).toBe(1);
     expect(provider.isConnected()).toBe(false);
-    expect(provider.exposedDatabase()).toBeUndefined();
-    expect(await provider.cancelQuery("q1")).toBe(false);
     held.resolve({ fields: [], rows: [], truncated: false });
-    await running;
-  });
-
-  test("connecting again closes the previous client and aborts its statements first", async () => {
-    const { provider, transport } = await connected();
-    const held = deferred<GraphRunResult>();
-    transport.run = () => held.promise;
-    const running = provider.query("MATCH (n) RETURN n", [], "q1");
-    await Promise.resolve();
-    await provider.connect();
-    expect(transport.configs).toHaveLength(2);
-    expect(transport.closes).toBe(1);
-    expect(transport.calls[0]?.options.signal?.aborted).toBe(true);
-    expect(await provider.cancelQuery("q1")).toBe(false);
-    expect(provider.isConnected()).toBe(true);
-    held.resolve({ fields: [], rows: [], truncated: false });
-    await running;
-  });
-
-  test("a failed reconnect leaves no stale session behind", async () => {
-    const { provider, transport } = await connected();
-    transport.verify = async () => {
-      throw new GraphClientError("connection", "unreachable");
-    };
-    expect(((await rejectionOf(provider.connect())) as Error).message).toBe("TestGraph says: unreachable");
-    expect(transport.closes).toBe(2);
-    expect(provider.isConnected()).toBe(false);
-    expect(provider.exposedDatabase()).toBeUndefined();
-    expect(() => provider.exposedClient()).toThrow(DatabaseConfigError);
-  });
-
-  test("a previous client that fails to close is logged, and the reconnect goes on", async () => {
-    const { provider, transport } = await connected();
-    transport.closeError = new Error("close failed");
-    const logged = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      await provider.connect();
-      expect(provider.isConnected()).toBe(true);
-      expect(logged).toHaveBeenCalledTimes(1);
-      expect(String(logged.mock.calls[0]?.[0])).toContain("reconnect cleanup failed: close failed");
-    } finally {
-      logged.mockRestore();
-    }
-  });
-
-  test("an overlapping connect awaits the attempt in flight: one client, none orphaned", async () => {
-    const { provider, transport } = setup();
-    const held = deferred<GraphServerInfo>();
-    transport.verify = () => held.promise;
-    const first = provider.connect();
-    const second = provider.connect();
-    held.resolve(SERVER);
-    await Promise.all([first, second]);
-    expect(transport.configs).toHaveLength(1);
-    expect(transport.closes).toBe(0);
-    expect(provider.isConnected()).toBe(true);
-    // Once settled, a connect is a reconnect again: it closes the one client and builds the next.
-    transport.verify = async () => SERVER;
-    await provider.connect();
-    expect([transport.configs.length, transport.closes]).toEqual([2, 1]);
-  });
-
-  test("an overlapping connect shares a failed attempt, and the next connect tries again", async () => {
-    const { provider, transport } = setup();
-    const held = deferred<GraphServerInfo>();
-    transport.verify = () => held.promise;
-    const first = rejectionOf(provider.connect());
-    const second = rejectionOf(provider.connect());
-    held.reject(new GraphClientError("connection", "unreachable"));
-    const [one, two] = await Promise.all([first, second]);
-    expect(one).toBe(two);
-    expect([transport.configs.length, transport.closes]).toEqual([1, 1]);
-    transport.verify = async () => SERVER;
-    await provider.connect();
-    expect(provider.isConnected()).toBe(true);
-  });
-
-  test("a disconnect during verify wins: the attempt closes its own client and rejects", async () => {
-    const { provider, transport } = setup();
-    const held = deferred<GraphServerInfo>();
-    transport.verify = () => held.promise;
-    const outcome = provider.connect().catch((error: unknown) => error);
-    expect(transport.verifies).toBe(1);
-    await provider.disconnect();
-    held.resolve(SERVER);
-    const error = await outcome;
-    expect([transport.closes, provider.isConnected(), provider.exposedDatabase()]).toEqual([1, false, undefined]);
-    expect(error).toBeInstanceOf(ConnectionError);
-    expect((error as Error).message).toBe("Disconnected while connecting; the connection was closed.");
-    // The provider's state is the disconnect's: the attempt that lost records no error on it.
-    expect(provider.exposedLastError()).toBeUndefined();
-    // A connect after it all is a first connect again: one more client, and it stays open.
-    transport.verify = async () => SERVER;
-    await provider.connect();
-    expect([transport.configs.length, transport.closes, provider.isConnected()]).toEqual([2, 1, true]);
-  });
-
-  test("a disconnect during the home-database read wins the same way", async () => {
-    const { provider, transport, catalog } = setup({ config: { database: undefined } });
-    const asked = deferred<void>();
-    const home = deferred<string>();
-    catalog.homeAnswer = () => {
-      asked.resolve();
-      return home.promise;
-    };
-    const outcome = provider.connect().catch((error: unknown) => error);
-    await asked.promise;
-    await provider.disconnect();
-    home.resolve("graph");
-    const error = await outcome;
-    expect([transport.closes, provider.isConnected(), provider.exposedDatabase()]).toEqual([1, false, undefined]);
-    expect(error).toBeInstanceOf(ConnectionError);
-    expect(provider.exposedLastError()).toBeUndefined();
-    catalog.homeAnswer = undefined;
-    await provider.connect();
-    expect([transport.configs.length, transport.closes, provider.exposedDatabase()]).toEqual([2, 1, "graph"]);
-  });
-
-  test("a disconnect during a reconnect's cleanup wins too", async () => {
-    const { provider, transport } = await connected();
-    const held = deferred<void>();
-    transport.closeHeld = held.promise;
-    const outcome = provider.connect().catch((error: unknown) => error);
-    // The reconnect is still closing the previous client when the disconnect lands.
-    expect(transport.closes).toBe(1);
-    const disconnecting = provider.disconnect();
-    held.resolve();
-    await disconnecting;
-    expect(await outcome).toBeInstanceOf(ConnectionError);
-    expect([transport.configs.length, transport.closes, provider.isConnected()]).toEqual([2, 2, false]);
-  });
-
-  test("an attempt that fails after losing to a disconnect rejects with its own failure and records nothing", async () => {
-    const { provider, transport } = setup();
-    const held = deferred<GraphServerInfo>();
-    transport.verify = () => held.promise;
-    const outcome = provider.connect().catch((error: unknown) => error);
-    await provider.disconnect();
-    held.reject(new GraphClientError("auth", "bad credentials"));
-    expect(((await outcome) as Error).message).toBe("TestGraph says: bad credentials");
-    expect([transport.closes, provider.isConnected(), provider.exposedLastError()]).toEqual([1, false, undefined]);
-  });
-
-  test("a connect after the disconnect starts its own attempt, and the one that lost leaves it alone", async () => {
-    const { provider, transport } = setup();
-    const lost = deferred<GraphServerInfo>();
-    transport.verify = () => lost.promise;
-    const first = provider.connect();
-    const outcome = first.catch((error: unknown) => error);
-    await provider.disconnect();
-    transport.verify = async () => SERVER;
-    const second = provider.connect();
-    // Joining the attempt in flight would hand this caller the rejection the disconnect causes.
-    expect(second).not.toBe(first);
-    await second;
-    lost.resolve(SERVER);
-    expect(await outcome).toBeInstanceOf(ConnectionError);
-    expect([transport.configs.length, transport.closes, provider.isConnected()]).toEqual([2, 1, true]);
-    expect(provider.exposedDatabase()).toBe("movies");
-    expect(provider.exposedLastError()).toBeUndefined();
-  });
-
-  test("the attempt that lost, settling, leaves the memo to the attempt that replaced it", async () => {
-    const { provider, transport } = setup();
-    const lost = deferred<GraphServerInfo>();
-    const next = deferred<GraphServerInfo>();
-    transport.verify = () => lost.promise;
-    const outcome = provider.connect().catch((error: unknown) => error);
-    await provider.disconnect();
-    transport.verify = () => next.promise;
-    const second = provider.connect();
-    lost.resolve(SERVER);
-    expect(await outcome).toBeInstanceOf(ConnectionError);
-    // Still in flight, so an overlapping connect joins it rather than building a third client.
-    expect(provider.connect()).toBe(second);
-    next.resolve(SERVER);
-    await second;
-    expect([transport.configs.length, transport.closes, provider.isConnected()]).toEqual([2, 1, true]);
-  });
-
-  test("disconnect before connect closes nothing", async () => {
-    const { provider, transport } = setup();
-    await provider.disconnect();
-    expect(transport.closes).toBe(0);
+    // The run's own answer, a cancel or the rows, is not this test's subject: it is settled before the test ends.
+    await running.then(
+      () => undefined,
+      () => undefined,
+    );
   });
 });
 
@@ -635,27 +340,17 @@ describe("connect", () => {
 // ---------------------------------------------------------------------------
 
 describe("query", () => {
-  test("refuses bound parameters and accepts an empty list", async () => {
-    const { provider, transport } = await connected();
-    const error = await rejectionOf(provider.query("MATCH (n) RETURN n", [1]));
-    expect(error).toBeInstanceOf(QueryError);
-    expect((error as Error).message).toBe("Parameters are not supported for TestGraph in this version.");
-    expect(transport.calls).toEqual([]);
-    await provider.query("MATCH (n) RETURN n", []);
-    expect(transport.calls).toHaveLength(1);
-  });
-
+  // Restated: the read policy's refusal carries its sentence; the contract's error has no position member.
   test("a statement the policy refuses makes no run and carries the refusal's sentence and position", async () => {
     const { provider, transport } = await connected();
     const error = await rejectionOf(provider.query("MATCH (n) CREATE (m)"));
     expect(error).toBeInstanceOf(QueryError);
     expect((error as Error).message).toContain("CREATE");
-    expect((error as QueryError).position).toBe(10);
     expect(transport.calls).toEqual([]);
   });
 
   test("runs the policy's statement once in a READ run on the connection's database", async () => {
-    const { provider, transport } = await connected({ providerOptions: { queryTimeout: 4000 } });
+    const { provider, transport } = await connected({ opening: { queryTimeout: 4000 } });
     const result = await provider.query("  MATCH (n) RETURN n.name AS name;  ");
     expect(transport.calls).toHaveLength(1);
     const [call] = transport.calls;
@@ -672,17 +367,18 @@ describe("query", () => {
     expect(result.rows).toEqual([{ n: 1 }]);
     expect(result.rowCount).toBe(1);
     expect(typeof result.executionTime).toBe("number");
-    expect(result).not.toHaveProperty("pagination");
+    expect(result).not.toHaveProperty("boundApplied");
     expect(result).not.toHaveProperty("columnTypes");
     expect(result).not.toHaveProperty("warnings");
   });
 
   test("runs on the resolved home database when the connection names none", async () => {
-    const { provider, transport } = await connected({ config: { database: undefined } });
+    const { provider, transport } = await connected({ opening: { connection: { database: undefined } } });
     await provider.query("MATCH (n) RETURN n");
     expect(transport.calls[0]?.options.database).toBe("graph");
   });
 
+  // Restated: the cut is the answer's `boundApplied`, where the legacy result carried a pagination record.
   test("a cut result is limited, and graph columns are typed while scalar ones are not", async () => {
     const { provider, transport } = await connected();
     const proto = Object.defineProperty({ k: 1, n: NODE }, "__proto__", { value: NODE, enumerable: true });
@@ -693,13 +389,7 @@ describe("query", () => {
       warnings: ["Column n: value too large"],
     });
     const result = await provider.query("MATCH (n) RETURN 1 AS k, n, n AS `__proto__`");
-    expect(result.pagination).toEqual({
-      limit: DEFAULT_QUERY_LIMIT,
-      offset: 0,
-      hasMore: true,
-      totalReturned: 1,
-      wasLimited: true,
-    });
+    expect(result.boundApplied).toBe(true);
     expect(result.columnTypes).toEqual(
       Object.fromEntries([
         ["n", "Node"],
@@ -721,9 +411,9 @@ describe("query", () => {
     transport.run = async () => {
       throw new GraphClientError("syntax", "Invalid input");
     };
-    expect(((await rejectionOf(provider.query("MATCH (n) RETURN n"))) as Error).message).toBe(
-      "TestGraph says: Invalid input",
-    );
+    const error = await rejectionOf(provider.query("MATCH (n) RETURN n"));
+    expect(error).toBeInstanceOf(QueryError);
+    expect((error as Error).message).toBe("Invalid input");
   });
 });
 
@@ -746,6 +436,7 @@ describe("statement gate (SR10)", () => {
   test("is asked before the run with the run's options, and a pass runs once", async () => {
     const { gate, seen } = recordingGate(async () => undefined);
     const { provider, transport } = await connected({ gate });
+    seen.length = 0;
     await provider.query("CALL db.labels()");
     expect(seen).toHaveLength(1);
     expect(seen[0]?.verdict.callsProcedure).toBe(true);
@@ -772,13 +463,13 @@ describe("statement gate (SR10)", () => {
 
   test("an error while checking refuses the statement, worded with the mapped message", async () => {
     const { gate } = recordingGate(async () => {
-      throw new GraphClientError("query", "EXPLAIN failed");
+      throw new GraphClientError("connection", "EXPLAIN failed");
     });
     const { provider, transport } = await connected({ gate });
     const error = await rejectionOf(provider.query("MATCH (n) RETURN n"));
     expect(error).toBeInstanceOf(QueryError);
     expect((error as Error).message).toBe(
-      "The statement could not be checked by the server, so it was not run: TestGraph says: EXPLAIN failed",
+      "The statement could not be checked by the server, so it was not run: Neo4j could not be reached: EXPLAIN failed",
     );
     expect(transport.calls).toEqual([]);
   });
@@ -793,13 +484,20 @@ describe("statement gate (SR10)", () => {
 
   test("a cancel during the check reports the cancellation, not a refused check", async () => {
     const held = deferred<CypherRefusal | undefined>();
-    const { gate } = recordingGate(() => held.promise);
+    let asked!: () => void;
+    const checking = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    const { gate } = recordingGate(() => {
+      asked();
+      return held.promise;
+    });
     const { provider, transport } = await connected({ gate });
-    const running = provider.query("MATCH (n) RETURN n", undefined, "q1");
-    await Promise.resolve();
+    const running = provider.query("MATCH (n) RETURN n", "q1");
+    await checking;
     expect(await provider.cancelQuery("q1")).toBe(true);
     held.reject(new GraphClientError("cancelled", "The query was cancelled"));
-    expect(((await rejectionOf(running)) as Error).message).toBe("TestGraph says: The query was cancelled");
+    expect(((await rejectionOf(running)) as Error).message).toBe("The query was cancelled.");
     expect(transport.calls).toEqual([]);
   });
 });
@@ -814,12 +512,12 @@ describe("cancelQuery", () => {
       );
       return held.promise;
     };
-    const running = provider.query("MATCH (n) RETURN n", undefined, "q1");
-    await Promise.resolve();
+    const running = provider.query("MATCH (n) RETURN n", "q1");
+    await transport.reached(1);
     expect(await provider.cancelQuery("other")).toBe(false);
     expect(await provider.cancelQuery("q1")).toBe(true);
     expect(transport.calls[0]?.options.signal?.aborted).toBe(true);
-    expect(((await rejectionOf(running)) as Error).message).toBe("TestGraph says: The query was cancelled");
+    expect(((await rejectionOf(running)) as Error).message).toBe("The query was cancelled.");
     expect(await provider.cancelQuery("q1")).toBe(false);
   });
 
@@ -829,9 +527,9 @@ describe("cancelQuery", () => {
     const second = deferred<GraphRunResult>();
     const answers = [first.promise, second.promise];
     transport.run = () => answers.shift() as Promise<GraphRunResult>;
-    const one = provider.query("MATCH (n) RETURN n", undefined, "q");
-    const two = provider.query("MATCH (n) RETURN n", undefined, "q");
-    await Promise.resolve();
+    const one = provider.query("MATCH (n) RETURN n", "q");
+    const two = provider.query("MATCH (n) RETURN n", "q");
+    await transport.reached(2);
     expect(await provider.cancelQuery("q")).toBe(true);
     expect(transport.calls[0]?.options.signal?.aborted).toBe(true);
     expect(transport.calls[1]?.options.signal?.aborted).toBe(true);
@@ -847,25 +545,15 @@ describe("cancelQuery", () => {
     const second = deferred<GraphRunResult>();
     const answers = [first.promise, second.promise];
     transport.run = () => answers.shift() as Promise<GraphRunResult>;
-    const one = provider.query("MATCH (n) RETURN n", undefined, "q");
-    const two = provider.query("MATCH (n) RETURN n", undefined, "q");
-    await Promise.resolve();
+    const one = provider.query("MATCH (n) RETURN n", "q");
+    const two = provider.query("MATCH (n) RETURN n", "q");
+    await transport.reached(2);
     first.resolve({ fields: [], rows: [], truncated: false });
     await one;
     expect(await provider.cancelQuery("q")).toBe(true);
     expect(transport.calls[1]?.options.signal?.aborted).toBe(true);
     second.resolve({ fields: [], rows: [], truncated: false });
     await two;
-  });
-});
-
-test("prepareQuery is a pass-through with no limit added", async () => {
-  const { provider } = setup();
-  expect(provider.prepareQuery("MATCH (n) RETURN n")).toEqual({
-    query: "MATCH (n) RETURN n",
-    wasLimited: false,
-    limit: DEFAULT_QUERY_LIMIT,
-    offset: 0,
   });
 });
 
@@ -925,10 +613,12 @@ describe("countObjects", () => {
 
   test("a refused read is the kind's unavailable sentence and never throws", async () => {
     const { provider, catalog } = await connected();
-    catalog.lists.index = new GraphClientError("query", "permission denied");
+    catalog.lists.index = new GraphClientError("forbidden", "permission denied");
     catalog.lists.constraint = new QueryError("unreadable answer");
     const counts = await provider.countObjects(CONTAINER);
-    expect(counts.index).toEqual({ unavailable: "TestGraph says: permission denied" });
+    expect(counts.index).toEqual({
+      unavailable: "The server refused this statement for this user's privileges: permission denied",
+    });
     expect(counts.constraint).toEqual({ unavailable: "unreadable answer" });
     expect(counts.label).toEqual({ count: 2 });
   });
@@ -940,15 +630,16 @@ describe("countObjects", () => {
     expect(await rejectionOf(provider.countObjects(CONTAINER))).toBe(defect);
   });
 
+  // Restated: a container of another length is refused by Studio's check of the object model before the call; a
+  // container of the one level that names another database reaches the package, which refuses it.
   test("a container other than the connection's database is refused with no read", async () => {
     const { provider, catalog } = await connected();
     const errors = await Promise.all(
       [[], ["other"], ["movies", "x"]].map((container) => rejectionOf(provider.countObjects(container))),
     );
-    for (const error of errors) {
-      expect(error).toBeInstanceOf(QueryError);
-      expect((error as Error).message).toContain('"movies"');
-    }
+    for (const error of errors) expect(error).toBeInstanceOf(Error);
+    expect(errors[1]).toBeInstanceOf(QueryError);
+    expect((errors[1] as Error).message).toContain('"movies"');
     expect(catalog.listCalls).toEqual([]);
   });
 });
@@ -961,40 +652,29 @@ describe("listObjects", () => {
     ]);
   });
 
+  // Restated: the answer has no field for the cut and the package holds no log, so the rows read are answered.
   test("a listing the catalog cut is answered with the rows read, and the cut is logged", async () => {
     const { provider, catalog } = await connected();
     catalog.lists.relationship_type = { entries: [{ name: "OWNS" }, { name: "USES" }], truncated: true };
-    const logged = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      expect((await provider.listObjects(CONTAINER, "relationship_type")).map((object) => object.name)).toEqual([
-        "OWNS",
-        "USES",
-      ]);
-      expect(logged.mock.calls.map((call) => String(call[0]))).toEqual([
-        "[DB:neo4j] object listing failed: the relationship_type listing of movies was cut at the catalog's bound, so the tree shows its first 2 entries only",
-      ]);
-      catalog.lists.relationship_type = { entries: [{ name: "OWNS" }], truncated: false };
-      await provider.listObjects(CONTAINER, "relationship_type");
-      expect(logged).toHaveBeenCalledTimes(1);
-    } finally {
-      logged.mockRestore();
-    }
+    expect((await provider.listObjects(CONTAINER, "relationship_type")).map((object) => object.name)).toEqual([
+      "OWNS",
+      "USES",
+    ]);
   });
 
+  // Restated: a kind the object model does not state is refused by Studio's check before the call.
   test("an unknown kind is refused", async () => {
     const { provider, catalog } = await connected();
     const error = await rejectionOf(provider.listObjects(CONTAINER, "table"));
-    expect(error).toBeInstanceOf(QueryError);
-    expect((error as Error).message).toBe('TestGraph has no object kind "table"');
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(Neo4jFailure);
     expect(catalog.listCalls).toEqual([]);
   });
 
   test("a refused listing maps through the profile", async () => {
     const { provider, catalog } = await connected();
     catalog.lists.label = new GraphClientError("query", "denied");
-    expect(((await rejectionOf(provider.listObjects(CONTAINER, "label"))) as Error).message).toBe(
-      "TestGraph says: denied",
-    );
+    expect(((await rejectionOf(provider.listObjects(CONTAINER, "label"))) as Error).message).toBe("denied");
   });
 });
 
@@ -1045,13 +725,14 @@ describe("describeObject", () => {
       expect(error).toBeInstanceOf(QueryError);
       expect((error as Error).message).toBe(`${JSON.stringify(segments[at])} does not address a label`);
     });
-    expect(await rejectionOf(provider.describeObject([], "label"))).toBeInstanceOf(QueryError);
+    // An empty path is refused by Studio's check of the object model before the call.
+    expect(await rejectionOf(provider.describeObject([], "label"))).toBeInstanceOf(Error);
   });
 
   test("refuses an object when a property or index read was cut, rather than answer too few columns (SR16)", async () => {
-    const { provider, catalog } = await connected();
+    const { provider, catalog, clock } = await connected();
     const properties = catalog.properties;
-    provider.clock = 0;
+    clock.at = 0;
     catalog.properties = async () => ({ ...(await properties()), truncated: true });
     const error = await rejectionOf(provider.describeObject(["movies", "(:Service)"], "label"));
     expect(error).toBeInstanceOf(QueryError);
@@ -1060,7 +741,7 @@ describe("describeObject", () => {
     );
     catalog.properties = properties;
     catalog.indexes = async () => ({ rows: [], truncated: true });
-    provider.clock = 1_000_000;
+    clock.at = 1_000_000;
     expect(
       ((await rejectionOf(provider.describeObject(["movies", "[:OWNS]"], "relationship_type"))) as Error).message,
     ).toBe(
@@ -1101,7 +782,7 @@ describe("describeObject", () => {
       throw new GraphClientError("query", "busy");
     };
     expect(((await rejectionOf(provider.describeObject(["movies", "(:Service)"], "label"))) as Error).message).toBe(
-      "TestGraph says: busy",
+      "busy",
     );
   });
 
@@ -1123,7 +804,7 @@ describe("describeObject", () => {
       throw new GraphClientError("query", "busy");
     };
     expect(((await rejectionOf(provider.describeObject(["movies", "(:Service)"], "label"))) as Error).message).toBe(
-      "TestGraph says: busy",
+      "busy",
     );
     catalog.properties = working;
     expect((await provider.describeObject(["movies", "(:Service)"], "label")).columns).toHaveLength(1);
@@ -1132,13 +813,13 @@ describe("describeObject", () => {
   });
 
   test("a kept read is used for 60 seconds, then read again", async () => {
-    const { provider, catalog } = await connected();
-    provider.clock = 1_000;
+    const { provider, catalog, clock } = await connected();
+    clock.at = 1_000;
     await provider.describeObject(["movies", "(:Service)"], "label");
-    provider.clock = 60_999;
+    clock.at = 60_999;
     await provider.describeObject(["movies", "(:Service)"], "label");
     expect(catalog.propertyCalls).toHaveLength(1);
-    provider.clock = 61_000;
+    clock.at = 61_000;
     await provider.describeObject(["movies", "(:Service)"], "label");
     expect(catalog.propertyCalls).toHaveLength(2);
     expect(catalog.indexCalls).toHaveLength(2);
@@ -1182,10 +863,10 @@ describe("describeObjects", () => {
   });
 
   test("a property or index read cut by the catalog is reported, never answered as fewer columns (SR16)", async () => {
-    const { provider, catalog } = await connected();
+    const { provider, catalog, clock } = await connected();
     const properties = catalog.properties;
     const indexes = catalog.indexes;
-    provider.clock = 0;
+    clock.at = 0;
     catalog.properties = async () => ({ ...(await properties()), truncated: true });
     expect((await provider.describeObjects(CONTAINER, "label")).truncated).toEqual({
       limit: 2,
@@ -1193,13 +874,13 @@ describe("describeObjects", () => {
     });
     catalog.indexes = async () => ({ ...(await indexes()), truncated: true });
     catalog.lists.label = { entries: entries("Service", "Team"), truncated: true };
-    provider.clock = 1_000_000;
+    clock.at = 1_000_000;
     expect((await provider.describeObjects(CONTAINER, "label", 1)).truncated).toEqual({
       limit: 1,
       reason: `${callerBoundTruncationReason(1)}; the catalog's listing stopped at its row bound; the catalog's property read stopped at its row bound; the catalog's index read stopped at its row bound`,
     });
     catalog.properties = properties;
-    provider.clock = 2_000_000;
+    clock.at = 2_000_000;
     expect((await provider.describeObjects(CONTAINER, "relationship_type")).truncated).toEqual({
       limit: 1,
       reason: "the catalog's index read stopped at its row bound",
@@ -1232,19 +913,19 @@ describe("describeObjects", () => {
   test("a refused listing maps through the profile", async () => {
     const { provider, catalog } = await connected();
     catalog.lists.label = new GraphClientError("query", "denied");
-    expect(((await rejectionOf(provider.describeObjects(CONTAINER, "label"))) as Error).message).toBe(
-      "TestGraph says: denied",
-    );
+    expect(((await rejectionOf(provider.describeObjects(CONTAINER, "label"))) as Error).message).toBe("denied");
   });
 });
 
 // ---------------------------------------------------------------------------
-// Health and maintenance
+// Health
 // ---------------------------------------------------------------------------
 
 describe("getHealth", () => {
+  // Restated: health is the engine's verify then `db.ping()`, so the client answers the ping's one success.
   test("verifies the server and answers the engine hook's figures", async () => {
     const { provider, transport } = await connected();
+    transport.run = async () => ({ fields: ["success"], rows: [{ success: true }], truncated: false });
     expect(await provider.getHealth()).toEqual({
       databaseSize: "N/A",
       cacheHitRatio: "N/A",
@@ -1259,15 +940,8 @@ describe("getHealth", () => {
     transport.verify = async () => {
       throw new GraphClientError("connection", "unreachable");
     };
-    expect(((await rejectionOf(provider.getHealth())) as Error).message).toBe("TestGraph says: unreachable");
+    expect(((await rejectionOf(provider.getHealth())) as Error).message).toBe(
+      "Neo4j could not be reached: unreachable",
+    );
   });
-});
-
-test("runMaintenance always refuses: the connection is read-only", async () => {
-  const { provider } = await connected();
-  const error = await rejectionOf(provider.runMaintenance("vacuum"));
-  expect(error).toBeInstanceOf(QueryError);
-  expect((error as Error).message).toBe(
-    "TestGraph connections are read-only in this version: no maintenance operation runs.",
-  );
 });

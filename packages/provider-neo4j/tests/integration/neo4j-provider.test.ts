@@ -1,15 +1,15 @@
 /**
  * Neo4j provider, end to end (Neo4j provider spec 10; revisions SR4, SR10, SR11, SR16).
  *
- * The real provider, graph base, read policy, statement gate, catalog, monitoring reads and error table all
- * run; only the server is fake. The fake is `recordedGraphClient` of `tests/helpers/neo4j-fixtures.ts`, handed
- * to the provider through its client factory, which answers each run from what the server answered live to the
- * exact statement text and database, and fails on any other. `mock.module()` is not used: it is process-wide in
- * bun and would poison sibling test files.
+ * The record, its session, read policy, statement gate, catalog, monitoring reads and error table all run,
+ * served through the SDK's `serve` (`tests/helpers/served.ts`); only the server is fake. The fake is
+ * `recordedGraphClient` of `tests/helpers/fixtures.ts`, handed to the record through its client factory seam,
+ * which answers each run from what the server answered live to the exact statement text and database, and fails
+ * on any other. `mock.module()` is not used: it is process-wide in bun and would poison sibling test files.
  *
  * The answers were captured by `tests/live/neo4j-evidence.ts` on 2026-10-03 from `neo4j:5.26.31-community`
  * (`sha256:d9cfe82983d27f5a75b3aaae8f316d04f9a698a3b7f6103a508f7caf8362f255`), seeded from
- * `docker/neo4j/seed.cypher`; `tests/fixtures/neo4j/5.26.31/README.md` lists them.
+ * `tests/fixtures/docker/neo4j/seed.cypher`; `tests/fixtures/neo4j/5.26.31/README.md` lists them.
  *
  * What is BUILT from a capture rather than read from one, each said again where it is built:
  * - The statement gate's EXPLAIN of a read the harness ran without one. Its classification is the `queryType`
@@ -20,6 +20,10 @@
  *   holds the sentence used here to that README.
  * - The row-bound cut: no capture holds more than `DEFAULT_QUERY_LIMIT` rows, so one run is replayed with a
  *   smaller bound through the recorded client's own slicing.
+ *
+ * Restated from Studio's legacy tests/integration/db/neo4j-provider.test.ts at 99045ca7a with its titles kept: a cut
+ * result is the answer's `boundApplied`, and the panels the manifest does not offer are refused by Studio before the
+ * call.
  * - The backticked property read ``MATCH (n) RETURN n.`set` ``: no capture holds it, so its EXPLAIN is
  *   answered with the captured classification of `MATCH (n) RETURN n` and its run with one built null row;
  *   what it proves is that the policy and the gate let it through to the server.
@@ -27,35 +31,35 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { QueryCancelledError, QueryError } from "@/lib/db/errors";
-import type { GraphRunOptions, GraphRunResult } from "@/lib/db/graph/bolt/client";
-import { cypherForSegment } from "@/lib/db/graph/cypher/generators";
-import { graphObjectSegment } from "@/lib/db/graph/objects";
-import { Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
-import { NEO4J_MONITORING_STATEMENTS } from "@/lib/db/providers/graph/neo4j/monitoring-reads";
-import type { DatabaseConnection, DatabaseType } from "@/lib/db/types";
-import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
+import type { GraphRunOptions, GraphRunResult } from "../../src/client";
+import { cypherForSegment } from "../../src/generators";
+import { Neo4jFailure, QueryCancelledError, QueryError } from "../../src/kinds";
+import { NEO4J_MONITORING_STATEMENTS } from "../../src/monitoring-reads";
+import { graphObjectSegment } from "../../src/objects-model";
+import { DEFAULT_QUERY_LIMIT } from "../../src/query-limit";
 import {
   capturedError,
   NEO4J_FIXTURES,
   neo4jCapture,
   type RecordedGraphClient,
   recordedGraphClient,
-} from "../../helpers/neo4j-fixtures";
-import { assertObjectSurface } from "../../helpers/object-surface-conformance";
+} from "../helpers/fixtures";
+import { assertObjectSurface } from "../helpers/object-surface";
+import { implOver, type Opening, served, servedProvider } from "../helpers/served";
 
-const NEO4J: DatabaseType = "neo4j";
-
-const CONNECTION: DatabaseConnection = {
-  id: "neo4j-live",
-  name: "Neo4j 5.26",
-  type: NEO4J,
-  host: "127.0.0.1",
-  port: 7687,
-  user: "neo4j",
-  password: "libredb-neo4j",
-  createdAt: new Date(0),
+/** The live connection's fields: the user and a password made at run time, no database (the home one is read). */
+const OPENING: Opening = {
+  connection: { host: "127.0.0.1", port: 7687, user: "neo4j", password: crypto.randomUUID(), database: undefined },
 };
+
+async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected a rejection");
+}
 
 /** The statement of `value-types.json`: every seeded value type and a path. */
 const VALUE_TYPES = neo4jCapture("value-types").statement as string;
@@ -100,10 +104,17 @@ function client(
 
 async function connected(hook?: Parameters<typeof client>[0]) {
   let recorded: RecordedGraphClient | undefined;
-  const provider = new Neo4jProvider(CONNECTION, {}, {}, () => {
-    recorded = client(hook);
-    return recorded;
-  });
+  const provider = servedProvider(
+    OPENING,
+    served(
+      implOver({
+        createClient: () => {
+          recorded = client(hook);
+          return recorded;
+        },
+      }),
+    ),
+  );
   await provider.connect();
   return { provider, calls: (recorded as RecordedGraphClient).calls };
 }
@@ -129,6 +140,7 @@ describe("the object surface (spec 4)", () => {
     await assertObjectSurface(provider, {
       // The one container is the home database the connection resolved (SR4).
       containers: [["neo4j"]],
+      container: ["neo4j"],
       kinds: { label: 7, relationship_type: 4, index: 2, constraint: 1 },
       sampleObject: { path: ["neo4j", "(:Person)"], kind: "label" },
     });
@@ -183,9 +195,11 @@ describe("the monitoring reads (spec 7)", () => {
       ["person_name", false, 30],
       ["service_id", true, 85],
     ]);
-    expect(await provider.getSlowQueries()).toEqual([]);
-    expect(await provider.getStorageStats()).toEqual([]);
-    expect(await provider.getPerformanceMetrics()).toEqual({});
+    for (const panel of ["slowQueries", "storage", "performance"]) {
+      // oxlint-disable-next-line no-await-in-loop -- each refused panel is read in turn.
+      const failure = await rejectionOf(provider.panel(panel));
+      expect(failure).not.toBeInstanceOf(Neo4jFailure);
+    }
     await provider.disconnect();
   });
 });
@@ -209,7 +223,7 @@ describe("the query path (spec 5)", () => {
       relationships: [{ "~graph": "relationship", type: "MEMBER_OF" }],
     });
     expect(result.columnTypes).toEqual({ node: "Node", path: "Path" });
-    expect(result.pagination).toBeUndefined();
+    expect(result.boundApplied).toBeUndefined();
     await provider.disconnect();
   });
 
@@ -243,7 +257,7 @@ describe("the query path (spec 5)", () => {
   ])("a %s is refused by the policy and makes no run", async (_, statement) => {
     const { provider, calls } = await connected();
     const before = calls.length;
-    await expect(provider.query(statement)).rejects.toThrow(QueryError);
+    expect(await rejectionOf(provider.query(statement))).toBeInstanceOf(QueryError);
     expect(calls.length).toBe(before);
     await provider.disconnect();
   });
@@ -286,7 +300,9 @@ describe("the query path (spec 5)", () => {
       statement === "EXPLAIN MATCH (n) RETURN n" ? Promise.resolve(write) : undefined,
     );
     const before = calls.length;
-    await expect(provider.query("MATCH (n) RETURN n")).rejects.toThrow("classifies this statement as write");
+    expect(((await rejectionOf(provider.query("MATCH (n) RETURN n"))) as Error).message).toContain(
+      "classifies this statement as write",
+    );
     expect(calls.slice(before).map((call) => call.statement)).toEqual(["EXPLAIN MATCH (n) RETURN n"]);
     await provider.disconnect();
   });
@@ -315,7 +331,7 @@ describe("the query path (spec 5)", () => {
     const result = await provider.query(statement);
     expect(calls.at(-1)?.options.maxRows).toBe(DEFAULT_QUERY_LIMIT);
     expect(result.rowCount).toBe(5);
-    expect(result.pagination).toMatchObject({ wasLimited: true, hasMore: true, limit: DEFAULT_QUERY_LIMIT });
+    expect(result.boundApplied).toBe(true);
     await provider.disconnect();
   });
 
@@ -332,7 +348,7 @@ describe("the query path (spec 5)", () => {
         replay(sent, options),
       );
     });
-    const query = provider.query(statement, undefined, "q1").catch((caught: unknown) => caught);
+    const query = provider.query(statement, "q1").catch((caught: unknown) => caught);
     await running;
     expect(await provider.cancelQuery("q1")).toBe(true);
     expect(await query).toBeInstanceOf(QueryCancelledError);

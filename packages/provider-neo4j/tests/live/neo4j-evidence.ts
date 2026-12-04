@@ -1,12 +1,13 @@
 /**
  * The evidence harness of the Neo4j provider (spec 10; revisions SR7, SR10).
  *
- * It drives the graph layer's own Bolt client (`createBoltClient`) against the compose `neo4j` service of
- * docker/neo4j/README.md and writes one capture per statement into tests/fixtures/neo4j/<server version>/, as
+ * It drives the package's own Bolt client (`createBoltClient`) against the compose `neo4j` service of
+ * tests/fixtures/docker/neo4j/README.md and writes one capture per statement into tests/fixtures/neo4j/<server
+ * version>/ (every path here is the package's, but the repository's database-compose.yml), as
  * `{ "$captured": { image, digest, date, database }, "statement", "options": { database, maxRows },
  * "outcome": "pass" | "fail", "result" | "error": { category, code, message } }`. The replay helper,
- * tests/helpers/neo4j-fixtures.ts, answers a run from these files, so the catalog, the statement gate and
- * the provider are tested on what 5.26 answered, not on what a test author expected.
+ * tests/helpers/fixtures.ts, answers a run from these files, so the catalog, the statement gate and
+ * the record are tested on what 5.26 answered, not on what a test author expected.
  *
  * What it captures: every catalog statement, the qualified built-in functions the read policy allows, the
  * monitoring reads, the generators' statements for every seeded label and relationship type, every seeded
@@ -23,23 +24,23 @@
  * Read-only check: the node and relationship counts and the index and constraint names are read before and
  * after the whole run, and the run fails when they differ.
  *
- * Run by hand, never by `bun run test` (tests/runner/discover.ts excludes tests/live/):
+ * Run by hand from the repository's root, never by `bun run test` (Studio's runner excludes every tests/live/):
  *   docker compose -f database-compose.yml up -d --wait neo4j
- *   bun tests/live/neo4j-evidence.ts
+ *   bun packages/provider-neo4j/tests/live/neo4j-evidence.ts
  *   docker compose -f database-compose.yml stop neo4j
- * An empty server is seeded from docker/neo4j/seed.cypher first.
+ * An empty server is seeded from tests/fixtures/docker/neo4j/seed.cypher first.
  */
 // oxlint-disable no-await-in-loop -- captures run one at a time, so each answer is the server's to that statement alone.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createBoltClient } from "@/lib/db/graph/bolt/bolt-client";
-import { type GraphClient, GraphClientError, type GraphRunResult } from "@/lib/db/graph/bolt/client";
-import { cypherSelectLabel, cypherSelectRelationship } from "@/lib/db/graph/cypher/generators";
-import { quoteCypherName } from "@/lib/db/graph/cypher/quote";
-import { CATALOG_ROW_BOUND, NEO4J_CATALOG_STATEMENTS } from "@/lib/db/providers/graph/neo4j/catalog";
-import { NEO4J_POLICY_PROFILE } from "@/lib/db/providers/graph/neo4j/profile";
-import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
+import { createBoltClient } from "../../src/bolt-client";
+import { CATALOG_ROW_BOUND, NEO4J_CATALOG_STATEMENTS } from "../../src/catalog";
+import { type GraphClient, GraphClientError, type GraphRunResult } from "../../src/client";
+import { cypherSelectLabel, cypherSelectRelationship } from "../../src/generators";
+import { NEO4J_POLICY_PROFILE } from "../../src/profile";
+import { DEFAULT_QUERY_LIMIT } from "../../src/query-limit";
+import { quoteCypherName } from "../../src/quote";
 import { howItFailed } from "../helpers/spawn-outcome";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -124,7 +125,7 @@ async function main(): Promise<void> {
   const counted = (await run("MATCH (n) RETURN count(n) AS n", home)).rows[0]?.n;
   if (counted === 0) {
     const seeded = spawnSync("docker", ["exec", "-i", CONTAINER, "cypher-shell", "-u", USER, "-p", PASSWORD], {
-      input: readFileSync(join(ROOT, "docker", "neo4j", "seed.cypher")),
+      input: readFileSync(join(ROOT, "tests", "fixtures", "docker", "neo4j", "seed.cypher")),
     });
     if (seeded.status !== 0) throw new Error(`the seed ${howItFailed(seeded)}: ${seeded.stderr}`);
   }
@@ -351,8 +352,8 @@ async function main(): Promise<void> {
   const readme = [
     `# Neo4j ${version} captures`,
     "",
-    "What the compose `neo4j` service answered to the graph layer's Bolt client, one statement per file, written by `tests/live/neo4j-evidence.ts`.",
-    "Tests replay them through `recordedGraphClient` in `tests/helpers/neo4j-fixtures.ts`, which answers a run by the exact database and statement text and fails on any other.",
+    "What the compose `neo4j` service answered to the package's Bolt client, one statement per file, written by `tests/live/neo4j-evidence.ts`.",
+    "Tests replay them through `recordedGraphClient` in `tests/helpers/fixtures.ts`, which answers a run by the exact database and statement text and fails on any other.",
     "No value in these files was typed by hand.",
     "",
     "## Provenance",
@@ -363,7 +364,7 @@ async function main(): Promise<void> {
     `| Digest | \`${digest}\` |`,
     `| Server | \`${server.agent}\`, Bolt ${server.protocolVersion} |`,
     `| Home database | \`${home}\` |`,
-    `| Seed | \`docker/neo4j/seed.cypher\` |`,
+    `| Seed | \`tests/fixtures/docker/neo4j/seed.cypher\` |`,
     `| Captured | ${new Date().toISOString().slice(0, 10)} |`,
     "",
     `There are ${files} statement captures, plus \`verify.json\` and three transport captures under \`transport/\`.`,
