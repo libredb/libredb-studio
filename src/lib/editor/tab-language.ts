@@ -52,7 +52,10 @@ export function resolveTabType(
 
 /**
  * The Monaco language id a tab type renders in (#427, #1085, #1088, #1089): its `DIALECT_EDITORS` record's
- * `monacoId` (`src/lib/editor/dialect-editors.ts`).
+ * `monacoId` (`src/lib/editor/dialect-editors.ts`), Studio's bundled table, which holds only the tab types the legacy
+ * declarations state. A reader of a served engine's tab type reads the served catalog instead: the browser through
+ * `editorLanguageOfTabType` (src/lib/catalog/editor-facts.ts), the server through `servedEditorLanguageOf`
+ * (src/lib/catalog/served-editor-language.ts).
  *
  * A tab type this release has no record for, which a tab saved by a later release and restored here carries,
  * renders in `sql`, the answer this function always gave a type it did not name. So does a stored type that is
@@ -67,10 +70,10 @@ export function editorLanguageForTabType(type: QueryTab["type"]): EditorLanguage
 }
 
 /**
- * The editor language a provider's text is written in, read from its capabilities as a query tab reads it: the tab
- * type `resolveTabType` gives, rendered in its `DIALECT_EDITORS` language.
- *
- * For a caller that holds the capabilities and no tab, such as the VS Code extension's child.
+ * The editor language a provider's text is written in, read from its capabilities and Studio's bundled table only: the
+ * tab type `resolveTabType` gives, rendered in its `DIALECT_EDITORS` language, so a tab type no legacy declaration
+ * states answers `sql`. The analysis route and the VS Code extension's child read a served engine's editor language
+ * from the served catalog instead (`servedEditorLanguageOf` in src/lib/catalog/served-editor-language.ts).
  */
 export function editorLanguageOf(capabilities: ProviderCapabilities): EditorLanguage {
   return editorLanguageForTabType(resolveTabType(capabilities));

@@ -19,7 +19,10 @@
 // withdraws `console.cancel` and states that its statements run on the host's own thread. A package that says how
 // (`requests`) states a query dialect of its own, speaking json in the editor of the bundled engine that speaks json with
 // no dialect, whose row names two request functions its entry exports: each writes `walk <object> <column count>`, or
-// the scope it was handed as JSON, or declines.
+// the scope it was handed as JSON, or declines. A package that says so (`speaksLenderLanguage`) speaks, with no dialect
+// and its SQL text kept, the editor language of the first bundled engine that states no dialect and renders its tab type
+// in a Monaco language other than SQL, read from the bundled records by what its entry states, so its tabs open under
+// that engine's tab type.
 // The repository's own helpers (tests/helpers/provider-artifacts.ts, package-session-fixture.ts) read import.meta.dir
 // or the lock command's Bun-run scanner, so the unit and integration legs, which run under Node, have this one. The
 // import record of an entry that imports nothing is empty, which is what the lock command's scanner answers for it.
@@ -64,6 +67,12 @@ export interface PlantedPackage {
    * (`scope`), or declining every object (`decline`).
    */
   readonly requests?: "walk" | "scope" | "decline";
+  /**
+   * Whether the engine speaks the editor language of the first bundled engine that states no query dialect and renders
+   * its tab type in a Monaco language other than SQL (`lenderLanguage`), with no dialect of its own; absent, it speaks
+   * the minimal manifest's SQL.
+   */
+  readonly speaksLenderLanguage?: boolean;
   /**
    * Connection fields the engine declares for itself, listed after the minimal manifest's fields, each with its label:
    * a text box declared secret, or, with `choices`, a select declared identity that offers None, framed in the provider
@@ -217,6 +226,13 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   if (pkg.presentation !== undefined)
     (engine as Record<string, unknown>).presentation = structuredClone(pkg.presentation);
   if (pkg.requests !== undefined) withRequestDialect(engine as Record<string, unknown>, pkg.engine);
+  if (pkg.speaksLenderLanguage === true) {
+    (engine as Record<string, unknown>).editor = {
+      ...(engine.editor as Record<string, unknown>),
+      dialect: null,
+      language: lenderLanguage(),
+    };
+  }
   const declared = pkg.declaredFields ?? [];
   const connection = engine.connection as Record<string, unknown> & { dialog: Record<string, unknown[]> };
   connection.fields = [...(connection.fields as string[]), ...declared.map(({ name }) => name)];
@@ -288,6 +304,27 @@ function withRequestDialect(engine: Record<string, unknown>, id: string): void {
   engine.sqlText = null;
   engine.sqlWriting = null;
   engine.migrationDdl = null;
+}
+
+/**
+ * The editor language of the first bundled engine, in catalog order, that states no query dialect and renders its tab
+ * type in a Monaco language other than SQL, read from the bundled records by what its entry states, never by its id: its
+ * query language, Monaco id, accent and console, as a manifest's `editor.language` states them.
+ *
+ * @throws {Error} By name, once no bundled engine renders such a tab type: the tests that read it are rewritten then.
+ */
+function lenderLanguage(): Record<string, unknown> {
+  const lender = [...LEGACY_ENGINES.values()].find(
+    ({ client }) => client.editor.queryDialect === null && client.editor.tabEditor.monacoId !== "sql",
+  );
+  if (lender === undefined) throw new Error("no bundled engine renders a non-SQL tab type with no dialect");
+  const { editor } = lender.client;
+  return {
+    queryLanguage: editor.queryLanguage,
+    monacoId: editor.tabEditor.monacoId,
+    accent: editor.language.accent,
+    console: editor.language.console,
+  };
 }
 
 /** The function table a package of `pkg` exports, as entry source: none, or its two request functions. */

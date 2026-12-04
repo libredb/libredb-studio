@@ -24,6 +24,10 @@
  * src/lib/db/server-catalog-compose.ts), and a bundled engine's entry is projected from the same records, which
  * tests/unit/editor/tab-language-inputs.test.ts holds for every bundled engine.
  *
+ * The server reads a tab type's Monaco id through the same reader, over the installed catalog's records rather than the
+ * browser's copy (`servedEditorLanguageOf` in ./served-editor-language), so the analysis route and the VS Code
+ * extension's child render a package engine's tab type as the web editor's tab does.
+ *
  * Besides type imports it loads only the no-connection execution UI, so a module the browser loads reads the facts
  * without loading a generated record.
  */
@@ -32,6 +36,14 @@ import { NO_CONNECTION_EXECUTION_UI } from "@/lib/db/execution-ui/no-connection"
 import type { ExecutionUiSpec } from "@/lib/db/execution-ui/types";
 import type { QueryTab } from "@/lib/types";
 import type { ClientCatalog, ClientEngine } from "./client-catalog";
+
+/**
+ * What the editor index reads of a catalog: its engines' client facts. A browser's `ClientCatalog` is one, and so are
+ * the server's served records, whose `client` is the very object the browser's entry serves.
+ */
+export interface EditorFactsCatalog {
+  readonly engines: readonly Pick<ClientEngine, "client">[];
+}
 
 /** The Monaco language a tab type no served engine states renders in, and the tab type no connection opens. */
 const SQL = "sql";
@@ -43,7 +55,7 @@ interface EditorIndex {
 }
 
 /** Each catalog's editor index, built on its first read; a catalog is never changed once read. */
-const INDEXES = new WeakMap<ClientCatalog, EditorIndex>();
+const INDEXES = new WeakMap<EditorFactsCatalog, EditorIndex>();
 
 /**
  * `map` with `value` set at `key`, refusing by name a key `map` already holds with another value.
@@ -65,7 +77,7 @@ function stateOnce(map: Map<string, string>, key: string, value: string, sentenc
  *
  * @throws {Error} For two Monaco ids of one tab type, or two accents of one Monaco id.
  */
-function indexOf(catalog: ClientCatalog): EditorIndex {
+function indexOf(catalog: EditorFactsCatalog): EditorIndex {
   const known = INDEXES.get(catalog);
   if (known !== undefined) return known;
   const monacoIdOfTabType = new Map<string, string>();
@@ -98,7 +110,7 @@ export function tabTypeOf(engine: ClientEngine | null): QueryTab["type"] {
  * @throws {Error} For a catalog in which two engines state two Monaco ids for one tab type: a host defect, which the
  * server's composition refuses (clause C-106's set rules).
  */
-export function editorLanguageOfTabType(catalog: ClientCatalog, type: unknown): EditorLanguage {
+export function editorLanguageOfTabType(catalog: EditorFactsCatalog, type: unknown): EditorLanguage {
   const monacoId = typeof type === "string" ? indexOf(catalog).monacoIdOfTabType.get(type) : undefined;
   // A member of the union for every served engine; see the module's docblock.
   return (monacoId ?? SQL) as EditorLanguage;

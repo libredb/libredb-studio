@@ -68,7 +68,7 @@ import type {
   QueryPrepareOptions,
 } from "@/lib/db/types";
 import { noGrammarDefect } from "@/lib/editor/statement-analysis";
-import { editorLanguageOf } from "@/lib/editor/tab-language";
+import { servedEditorLanguageOf } from "@/lib/catalog/served-editor-language";
 import { HostDefectError } from "@/lib/provider-host/access";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { isRequestReadRangeList, writePackageRequest } from "@/lib/provider-host/dialect-requests";
@@ -554,7 +554,7 @@ export function createHandlers(
             description: {
               capabilities,
               labels,
-              editorLanguage: editorLanguageOf(capabilities),
+              editorLanguage: servedEditorLanguageOf(capabilities),
               // The engine's record's execution UI facts, as the browser reads them (`executionUiOf`).
               commitKeyword: engine.client.editor.executionUi.commitKeyword,
               spanGrammar: openAnswerSpanGrammar(engine),
@@ -868,7 +868,7 @@ export function createHandlers(
       const grammar = engine.statementGrammar;
       if (grammar === null) throw new Error(noGrammarDefect(engine.id));
       const rule = {
-        editorLanguage: editorLanguageOf(capabilities),
+        editorLanguage: servedEditorLanguageOf(capabilities),
         statementTerminator: capabilities.statementTerminator,
         grammar,
       };

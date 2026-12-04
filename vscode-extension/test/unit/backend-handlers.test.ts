@@ -88,7 +88,7 @@ import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { admitBundledProvidersAtBoot } from "@/lib/provider-host/boot";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import { RESERVED_PROVIDERS_PATH } from "@/lib/db/provider-files";
-import { editorLanguageOf } from "@/lib/editor/tab-language";
+import { servedEditorLanguageOf } from "@/lib/catalog/served-editor-language";
 import type { ColumnSchema, QueryResult } from "@/lib/types";
 import { engineCatalog } from "../../src/backend/engine-catalog";
 import {
@@ -3069,6 +3069,15 @@ describe("a provider package's engine", () => {
     commitKeyword: "SETTLE",
     requests: "decline" as const,
   };
+  // A seventh package, speaking with no dialect the editor language of a bundled engine whose tab type renders in a
+  // Monaco language other than SQL, its SQL text kept, for the editor language read from the served catalog.
+  const speaking = {
+    name: "acme-handlers-speaking",
+    engine: "acmehandlersspeaking",
+    displayName: "Acme Handlers Speaking",
+    commitKeyword: "SETTLE",
+    speaksLenderLanguage: true,
+  };
   const savedBundled = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
   let scratch: string;
   // Every open of the editor's session through the real factory, by its connection's type.
@@ -3077,7 +3086,7 @@ describe("a provider package's engine", () => {
   before(async () => {
     // The real path, so the lock's read reaches the same step on macOS, whose temporary directory is a link.
     scratch = realpathSync.native(mkdtempSync(path.join(tmpdir(), "libredb-handlers-planted-")));
-    writePlantedPackages(scratch, [planted, failing, readOnlyOnly, labelled, requesting, scoping, declining]);
+    writePlantedPackages(scratch, [planted, failing, readOnlyOnly, labelled, requesting, scoping, declining, speaking]);
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = scratch;
     forgetServerCatalog();
     forgetProvidersDirectory();
@@ -3135,7 +3144,7 @@ describe("a provider package's engine", () => {
     assert.deepEqual(description, {
       capabilities: { ...capabilities, supportsQueryCancel: false },
       labels: null,
-      editorLanguage: editorLanguageOf(capabilities),
+      editorLanguage: servedEditorLanguageOf(capabilities),
       commitKeyword: planted.commitKeyword,
       // No register row reviewed the grammar its manifest declares.
       spanGrammar: null,
@@ -3361,7 +3370,7 @@ describe("a provider package's engine", () => {
       text,
       selection: { start: 0, end: 0 },
       cursor: text.length,
-      editorLanguage: editorLanguageOf(capabilities),
+      editorLanguage: servedEditorLanguageOf(capabilities),
       statementTerminator: capabilities.statementTerminator,
       grammar: engine.statementGrammar,
     });
@@ -3379,6 +3388,73 @@ describe("a provider package's engine", () => {
       .selectStatement({ connectionId: "p-target", object }, idle)
       .catch((error: unknown) => (error as Error).message);
     assert.deepEqual(answered, expected);
+  });
+
+  it("the open description and the run target read a package tab type's editor language from the served catalog, not from Studio's bundled table", async () => {
+    // Studio's bundled table renders the speaking engine's tab type in its lender's Monaco language, which is not SQL.
+    // Every record stating that tab type is a frozen copy rendering it in SQL under SQL's accent, which a catalog states
+    // once per Monaco id, installed over the admitted catalog as the masking case installs its copy, so an answer read
+    // from the served records differs from the bundled table's; the admitted catalog is put back after.
+    const admitted = Object.freeze({ engines: servedEngines(), unavailable: unavailableEngines() });
+    const { tabType } = servedEngineRecord(speaking.engine).client.editor;
+    const sqlAccent = [...admitted.engines.values()].find(({ client }) => client.editor.tabEditor.monacoId === "sql")
+      ?.client.editor.language.accent;
+    assert.ok(sqlAccent);
+    const engines = new Map(admitted.engines);
+    for (const [id, record] of admitted.engines) {
+      if (record.client.editor.tabType !== tabType) continue;
+      engines.set(
+        id,
+        Object.freeze({
+          ...record,
+          client: Object.freeze({
+            ...record.client,
+            editor: Object.freeze({
+              ...record.client.editor,
+              tabEditor: Object.freeze({ ...record.client.editor.tabEditor, monacoId: "sql" as const }),
+              language: Object.freeze({ ...record.client.editor.language, accent: sqlAccent }),
+            }),
+          }),
+        }),
+      );
+    }
+    forgetServerCatalog();
+    installServerCatalog(Object.freeze({ engines, unavailable: admitted.unavailable }));
+    try {
+      const engine = servedEngineRecord(speaking.engine);
+      // Control: the admitted record renders the tab type in a Monaco language other than SQL.
+      assert.notEqual(admitted.engines.get(speaking.engine)?.client.editor.tabEditor.monacoId, "sql");
+      const handlers = realHandlers();
+      const { description } = await handlers.openConnection({
+        connection: plantedWire("p-speaking", speaking.engine),
+        posture: POSTURE,
+      });
+      assert.equal(description.editorLanguage, engine.client.editor.tabEditor.monacoId);
+
+      const text = "SELECT 1; SELECT 2";
+      const target = await handlers.runTarget({
+        connectionId: "p-speaking",
+        text,
+        selection: { start: 0, end: 0 },
+        cursor: text.length,
+      });
+      assert.ok(engine.statementGrammar);
+      const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
+      const { statement, range } = runTarget({
+        text,
+        selection: { start: 0, end: 0 },
+        cursor: text.length,
+        // The record's Monaco id, which the open's answer was held to above.
+        editorLanguage: description.editorLanguage,
+        statementTerminator: capabilities.statementTerminator,
+        grammar: engine.statementGrammar,
+      });
+      assert.equal(statement, "SELECT 2");
+      assert.deepEqual({ statement: target.statement, range: target.range }, { statement, range });
+    } finally {
+      forgetServerCatalog();
+      installServerCatalog(admitted);
+    }
   });
 
   it("objects/selectStatement writes the request a package engine's request function wrote, and answers its decline as a 422 refusal", async () => {
