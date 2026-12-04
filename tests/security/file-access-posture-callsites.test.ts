@@ -13,7 +13,7 @@ import { platformTimeoutMs } from "../helpers/platform-timeout";
  * the non-admin DuckDB file-access change exists to prevent, where whichever handle closes last
  * checkpoints over the other's committed rows.
  *
- * `tests/api/db/duckdb-posture-routes.test.ts` pins the posture for every route it names, but that is
+ * `tests/api/db/file-access-posture-routes.test.ts` pins the posture for every route it names, but that is
  * a hand-kept list: a route added without the argument is invisible to it. This is the inversion
  * `tests/security/route-auth.test.ts` and `tests/security/audit-channel-callsites.test.ts` apply,
  * for the same reason: enumerate what is on disk and require a commented reason for every call that

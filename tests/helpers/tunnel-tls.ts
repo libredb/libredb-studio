@@ -1,7 +1,8 @@
 /**
- * The harness of the tunnel TLS identity tests (tests/security/tunnel-tls-identity-*.test.ts): run-time certificates, a
- * TLS listener that speaks an engine's plaintext preamble before its handshake, a stood-in SSH tunnel pool, and a child
- * process whose runtime trusts the run-time CA.
+ * The harness of the tunnel TLS identity tests (tests/unit/db/<id>/tunnel-tls-identity.test.ts and
+ * tests/integration/db/tunnel-tls-identity-http.test.ts): run-time certificates, a TLS listener that speaks an engine's
+ * plaintext preamble before its handshake, a stood-in SSH tunnel pool, and a child process whose runtime trusts the
+ * run-time CA.
  *
  * Every certificate is made with openssl when a test file asks for it (`makeCertificates`), never committed. The far
  * end is `db.far.test`; the impostor is the tunnel's local forward, whose certificate names only `localhost`,

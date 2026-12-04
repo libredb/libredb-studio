@@ -1,6 +1,6 @@
 /**
  * A listener that speaks as much TDS as a SQL Server client needs to reach its TLS handshake and send its login over
- * it, for the SQL Server tunnel TLS identity tests (tests/security/tunnel-tls-identity-mssql.test.ts). It counts what
+ * it, for the SQL Server tunnel TLS identity tests (tests/unit/db/mssql/tunnel-tls-identity.test.ts). It counts what
  * `TlsListener` (tests/helpers/tunnel-tls.ts) counts, so "accepted" means the same thing as for the other engines: the
  * handshake completed and the client then sent application data, its LOGIN7 packet.
  *

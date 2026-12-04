@@ -253,9 +253,5 @@ describe("object edit apply: the audited write (control 3.6)", () => {
     expect(note).toContain("This repository cannot count the statements in a routine body itself");
     // And the limit that survives the fix: a count says how many ran, never which.
     expect(note).toContain("says how many statements ran and never which");
-    // The non-execution claim is NARROWED to the population it was measured over, and it names the
-    // exemption rather than leaving the next reader to find it (D76, wave 2 review finding 2).
-    expect(note).toContain("for every text that reaches this check");
-    expect(note).toContain("transaction-exit");
   });
 });

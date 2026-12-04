@@ -17,7 +17,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { DatabaseConnection, SSLConfig } from "@/lib/types";
-import { tdsPreloginListener } from "../helpers/tds-prelogin-listener";
+import { tdsPreloginListener } from "../../../helpers/tds-prelogin-listener";
 import {
   type ChildOpen,
   FAR_END_HOST,
@@ -26,7 +26,7 @@ import {
   type TunnelTlsCertificates,
   tunnelOn,
   tunnelTlsCertificates,
-} from "../helpers/tunnel-tls";
+} from "../../../helpers/tunnel-tls";
 
 /** An Azure SQL Database host, which SQL Server verifies with no SSL panel. */
 const AZURE_HOST = "studio.database.windows.net";

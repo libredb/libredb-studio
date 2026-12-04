@@ -8,8 +8,9 @@
  * handshake and `ping` the way mongod does, reached as `localhost.`: the trailing dot goes through the driver's seed
  * list, the resolver and the TLS server name. They also pin what the driver does next when the server is a replica
  * set member, which is what MongoDB Community runs: it drops the seed and dials the members the server advertises, by
- * the names the server gives (docs/SECURITY.md, the member-host residual of the discovery controls). Credentials are
- * left out of the client here because the stand-in server speaks no SCRAM; they do not change how hosts are handled.
+ * the names the server gives, a residual of the Kubernetes discovery controls that is the MongoDB provider's own claim.
+ * Credentials are left out of the client here because the stand-in server speaks no SCRAM; they do not change how
+ * hosts are handled.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { createServer as createPlainServer, type Server, type Socket } from "node:net";

@@ -35,7 +35,7 @@ import {
   tlsListener,
   tunnelOn,
   tunnelTlsCertificates,
-} from "../helpers/tunnel-tls";
+} from "../../../helpers/tunnel-tls";
 
 const tunnel = fakeTunnel();
 mock.module("@/lib/ssh/tunnel", () => tunnel.exports);

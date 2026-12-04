@@ -8,7 +8,7 @@
  * to catch. #502 fixed the same shape on the route-guard allowlist. A check that
  * cannot fail is worse than no check, because it is believed.
  *
- * Seven checks, each of which a deliberate sabotage turns red:
+ * Eight checks, each of which a deliberate sabotage turns red:
  *
  *   1. RESOLVE  every markdown link in "Enforced in" and "Verified by" points at a real file
  *   2. RUN      every linked path under tests/, packages/<package>/tests/ or e2e/ is actually executed by a runner
@@ -18,9 +18,14 @@
  *   5. CLAIM    Status is from a closed set, and a claim of Implemented/Partial links a verifier
  *   6. COVER    the row IDs are exactly the programme's controls (a zero-row parse fails here)
  *   7. UNIQUE   no row ID repeats (all-16-plus-a-second-0.1 is neither missing nor extra)
+ *   8. ENGINE   no link on the page, in any cell of a row or in its prose, points at an engine's own file,
+ *               directory or test (`engineOwner`): the page states Studio's controls, and an engine's own control is stated
+ *               and tested with its provider, so moving an engine's files never edits the page
  *
  * NOT checked, deliberately and stated on the page itself: whether a linked test actually
- * exercises the control it is linked from. No script can decide that honestly.
+ * exercises the control it is linked from. No script can decide that honestly. Nor does ENGINE
+ * read what a linked file exercises: it reads where the file lives, so a test at a core path that
+ * drives one engine is not refused by it.
  *
  * Pure functions below are unit tested in tests/unit/security-check.test.ts.
  */
@@ -34,6 +39,11 @@ const POSTURE = "docs/SECURITY.md";
 const TEST_RUNNER = "tests/run-tests.ts";
 const PLAYWRIGHT_CONFIG = "playwright.config.ts";
 const SECURITY_TEST_DIR = "tests/security";
+const ENGINE_DECLARATIONS = "src/lib/db/engine-declarations";
+const LEGACY_PROVIDERS = "src/lib/db/providers";
+const PACKAGES = "packages";
+const PROVIDER_MANIFEST = "libredb-provider.json";
+const GRANT_REGISTER = "packages/grant-register/src/register.json";
 
 /** The header that identifies the control table, matched structurally rather than by heading text. */
 const CONTROL_HEADER = ["ID", "Control", "Status", "Enforced in", "Verified by"];
@@ -41,7 +51,9 @@ const CONTROL_HEADER = ["ID", "Control", "Status", "Enforced in", "Verified by"]
 /**
  * The programme's control set, written here as a SECOND witness. The page is one statement of what
  * exists; this list is another, and the check is that they agree. Adding a control means editing
- * both - deliberate friction, which is what an inventory is for.
+ * both - deliberate friction, which is what an inventory is for. A control that leaves the page,
+ * as an engine's own control did when the page became provider-neutral, leaves this list too, and
+ * its number is not reused.
  */
 export const PROGRAMME_CONTROL_IDS = [
   "0.1",
@@ -79,23 +91,9 @@ export const PROGRAMME_CONTROL_IDS = [
   "3.6",
   "3.7",
   "3.8",
-  "3.9",
-  "3.10",
-  "3.11",
-  "3.12",
-  "3.13",
-  "3.14",
-  "3.15",
-  "3.16",
   "3.17",
-  "3.18",
-  "3.19",
-  "3.20",
-  "3.21",
-  "3.22",
   "3.23",
   "3.24",
-  "3.25",
   "3.26",
   "3.27",
   "3.28",
@@ -124,6 +122,169 @@ export const PROGRAMME_CONTROL_IDS = [
 ];
 
 export const STATUSES = new Set(["Implemented", "Partial", "Not implemented"]);
+
+/** Reads a JSON file of the layout, refusing by name a file that is not JSON. */
+function readLayoutJson(root, file) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
+  } catch (error) {
+    throw new Error(`${file}: not readable as JSON (${error.message})`, { cause: error });
+  }
+}
+
+/** The names of the directories directly under `dir`, or none when `dir` does not exist. */
+function directoriesIn(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+}
+
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Which paths of this repository are an engine's own, read from the repository's own data at run
+ * time, so this script names no engine:
+ *
+ * - `engineIds`: the basename of every engine declaration (`src/lib/db/engine-declarations/<id>.json`)
+ *   and every `engines[].id` of every provider manifest (`packages/<dir>/libredb-provider.json`);
+ * - `providerPackages`: every `packages/<dir>` that holds a provider manifest (the SDK and the grant
+ *   register hold none, so they are Studio's);
+ * - `legacyDirectories`: every directory `src/lib/db/providers/<family>/<name>/`, whose name is not
+ *   always an engine id;
+ * - `singleEngineLanguages`: every `grants.statementLanguage` the grant register grants to exactly
+ *   one engine.
+ *
+ * A directory or file that does not exist reads as empty, which is where the provider isolation ends:
+ * no declarations, no legacy providers, no register. A manifest or register that exists but does not
+ * have the shape read here is refused with an Error naming the file, so the check never passes on
+ * data it could not read.
+ */
+export function readEngineLayout(root) {
+  const engineIds = new Set();
+  const providerPackages = new Set();
+  const legacyDirectories = new Set();
+  const singleEngineLanguages = new Set();
+
+  const declarations = path.join(root, ENGINE_DECLARATIONS);
+  if (fs.existsSync(declarations)) {
+    for (const name of fs.readdirSync(declarations)) {
+      if (name.endsWith(".json")) engineIds.add(name.slice(0, -".json".length));
+    }
+  }
+
+  for (const dir of directoriesIn(path.join(root, PACKAGES)).sort()) {
+    const file = `${PACKAGES}/${dir}/${PROVIDER_MANIFEST}`;
+    if (!fs.existsSync(path.join(root, file))) continue;
+    const manifest = readLayoutJson(root, file);
+    const engines = isObject(manifest) ? manifest.engines : undefined;
+    if (!Array.isArray(engines) || !engines.every((engine) => isObject(engine) && typeof engine.id === "string")) {
+      throw new Error(`${file}: expected an object whose engines is an array of objects with a string id`);
+    }
+    providerPackages.add(dir);
+    for (const engine of engines) engineIds.add(engine.id);
+  }
+
+  for (const family of directoriesIn(path.join(root, LEGACY_PROVIDERS))) {
+    for (const name of directoriesIn(path.join(root, LEGACY_PROVIDERS, family))) legacyDirectories.add(name);
+  }
+
+  if (fs.existsSync(path.join(root, GRANT_REGISTER))) {
+    const register = readLayoutJson(root, GRANT_REGISTER);
+    const shaped = (row) =>
+      isObject(row) &&
+      typeof row.engine === "string" &&
+      isObject(row.grants) &&
+      (row.grants.statementLanguage === undefined ||
+        row.grants.statementLanguage === null ||
+        typeof row.grants.statementLanguage === "string");
+    if (!Array.isArray(register) || !register.every(shaped)) {
+      throw new Error(
+        `${GRANT_REGISTER}: expected an array of rows with a string engine and a grants object whose statementLanguage is a string, null or absent`,
+      );
+    }
+    const speakers = new Map();
+    for (const { engine, grants } of register) {
+      if (typeof grants.statementLanguage !== "string") continue;
+      const engines = speakers.get(grants.statementLanguage) ?? new Set();
+      engines.add(engine);
+      speakers.set(grants.statementLanguage, engines);
+    }
+    for (const [language, engines] of speakers) if (engines.size === 1) singleEngineLanguages.add(language);
+  }
+
+  return { engineIds, providerPackages, legacyDirectories, singleEngineLanguages };
+}
+
+/**
+ * Which rule makes a repository-relative path an engine's own, or null when it is Studio's. The rules,
+ * over the layout `readEngineLayout` reads:
+ *
+ * - a legacy provider's file: `src/lib/db/providers`;
+ * - a provider package's file: `packages/<dir>` where `<dir>` holds a provider manifest;
+ * - an engine declaration: `src/lib/db/engine-declarations`;
+ * - an engine's agent overlay: `src/lib/agent/languages/<language>/engines`;
+ * - a module of a statement language one engine alone speaks: `src/lib/languages/<language>`,
+ *   `src/lib/agent/languages/<language>` or the file `src/lib/db/operations/<language>-admission.ts`;
+ * - a test in an engine's test tree: `tests/unit/db/<name>`, or the file `tests/integration/db/<name>-<rest>`,
+ *   where `<name>` is an engine id or a legacy provider directory name.
+ *
+ * Each directory rule matches the directory itself, with or without a trailing slash, and every path
+ * under it, so a link to an engine's directory is refused as a link to one of its files is.
+ * Every other path is Studio's, a core file whose name only contains an engine's word included.
+ */
+export function engineOwner(target, layout) {
+  const within = (dir) => target === dir || target.startsWith(`${dir}/`);
+  if (within(LEGACY_PROVIDERS)) return "a legacy provider's file";
+  const pkg = /^packages\/([^/]+)(\/|$)/.exec(target);
+  if (pkg && layout.providerPackages.has(pkg[1])) return "a provider package's file";
+  if (within(ENGINE_DECLARATIONS)) return "an engine declaration";
+  if (/^src\/lib\/agent\/languages\/[^/]+\/engines(\/|$)/.test(target)) return "an engine's agent overlay";
+  const language =
+    /^src\/lib\/(?:agent\/)?languages\/([^/]+)(\/|$)/.exec(target)?.[1] ??
+    /^src\/lib\/db\/operations\/([^/]+)-admission\.ts$/.exec(target)?.[1];
+  if (language !== undefined && layout.singleEngineLanguages.has(language)) {
+    return "a module of a statement language one engine alone speaks";
+  }
+  const names = [...layout.engineIds, ...layout.legacyDirectories];
+  const unitTree = /^tests\/unit\/db\/([^/]+)(\/|$)/.exec(target)?.[1];
+  if (unitTree !== undefined && names.includes(unitTree)) return "a test in an engine's test tree";
+  const integration = /^tests\/integration\/db\/([^/]+)$/.exec(target)?.[1];
+  if (integration !== undefined && names.some((name) => integration.startsWith(`${name}-`))) {
+    return "a test in an engine's test tree";
+  }
+  return null;
+}
+
+/**
+ * Every relative link in a piece of the page's text, each target resolved against docs/ to a
+ * repository-relative path with its fragment and any trailing slash dropped. An absolute URL and a link
+ * to a fragment of the page itself name no file and are skipped.
+ */
+function pageLinks(text) {
+  const targets = [];
+  for (const match of text.matchAll(/\]\(([^)\s]+)[^)]*\)/g)) {
+    const target = match[1].replace(/#.*$/, "");
+    if (target === "" || /^[a-z][a-z0-9+.-]*:/i.test(target)) continue;
+    targets.push(path.posix.normalize(path.posix.join(path.posix.dirname(POSTURE), target)).replace(/\/$/, ""));
+  }
+  return targets;
+}
+
+/**
+ * Every relative link of the page outside the control table's rows, as { line, target } (`pageLinks`).
+ * A row's links are read cell by cell where the row is checked, so a row is skipped here and no link
+ * is reported twice.
+ */
+function proseLinks(markdown) {
+  const links = [];
+  markdown.split("\n").forEach((text, index) => {
+    if (/^\|\s*\d+\.\d+\s*\|/.test(text)) return;
+    for (const target of pageLinks(text)) links.push({ line: index + 1, target });
+  });
+  return links;
+}
 
 /**
  * Every test file `bun run test` runs, asked of the runner itself.
@@ -251,7 +412,9 @@ export function isExecuted(target, { discoveredTests, playwrightConfig, requireT
  * `exists` is injected rather than read here so the whole rule set is testable without a
  * filesystem, following checkReadmes in scripts/readme-check.mjs.
  */
-export function checkPosture({ posture, discoveredTests, playwrightConfig, exists, securityTestFiles }) {
+export function checkPosture({ posture, discoveredTests, playwrightConfig, exists, securityTestFiles, engineLayout }) {
+  // A forgotten layout would make the ENGINE check pass on every page, so it is a caller's error.
+  if (!engineLayout) throw new TypeError("checkPosture needs an engineLayout (readEngineLayout) for the ENGINE check");
   const table = findControlTable(parseTables(posture));
   if (!table) {
     return [`${POSTURE}: no control table found (expected a header of exactly: ${CONTROL_HEADER.join(" | ")})`];
@@ -274,6 +437,17 @@ export function checkPosture({ posture, discoveredTests, playwrightConfig, exist
     const verifiers = linkTargets(verified);
     if (verifiers.length === 0 && (status === "Implemented" || status === "Partial")) {
       violations.push(`${POSTURE}: control ${id} claims '${status}' but links nothing that verifies it`);
+    }
+
+    // ENGINE runs first and stops nothing: a moved engine file is reported as an engine's and as missing.
+    // It reads every cell, not only the two whose links the checks below resolve and run.
+    for (const target of row.flatMap(pageLinks)) {
+      const rule = engineOwner(target, engineLayout);
+      if (rule) {
+        violations.push(
+          `${POSTURE}: control ${id} links ${target}, which is an engine's (${rule}): a row links only Studio's own files and tests`,
+        );
+      }
     }
 
     for (const target of linkTargets(enforced)) {
@@ -303,6 +477,15 @@ export function checkPosture({ posture, discoveredTests, playwrightConfig, exist
       if (!executed) {
         violations.push(`${POSTURE}: control ${id} links ${target}, which is never executed (${reason})`);
       }
+    }
+  }
+
+  for (const { line, target } of proseLinks(posture)) {
+    const rule = engineOwner(target, engineLayout);
+    if (rule) {
+      violations.push(
+        `${POSTURE}: line ${line} links ${target}, which is an engine's (${rule}): the page links only Studio's own files and tests`,
+      );
     }
   }
 
@@ -353,6 +536,7 @@ function main(argv) {
     playwrightConfig: fs.readFileSync(path.join(root, PLAYWRIGHT_CONFIG), "utf8"),
     exists: (target) => fs.existsSync(path.join(root, target)),
     securityTestFiles,
+    engineLayout: readEngineLayout(root),
   });
 
   if (violations.length > 0) {

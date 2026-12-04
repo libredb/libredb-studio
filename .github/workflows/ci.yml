@@ -91,8 +91,8 @@ jobs:
         # Same reasoning as the two guards above: inside the required check so it actually gates.
         # docs/SECURITY.md claims which controls exist and names what verifies each one; this fails
         # the build when a row points at a file that is missing or never runs, when a security test
-        # exists that no row accounts for, or when a control claims to be implemented with nothing
-        # verifying it.
+        # exists that no row accounts for, when a control claims to be implemented with nothing
+        # verifying it, or when the page links an engine's own file or test.
         run: bun run security:check
 
       - name: Isolation ratchet counters (report only)

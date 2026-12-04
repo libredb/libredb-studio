@@ -1,6 +1,8 @@
 /**
- * Every route that opens a provider hands it the DuckDB file-access posture the session and the
- * resolved connection decide (non-admin DuckDB file access), never a constant and never nothing.
+ * Every route that opens a provider hands it the file-access posture the session and the resolved
+ * connection decide, never a constant and never nothing. A DuckDB connection is the engine these
+ * cases drive, since its provider reads the posture; what is held is core's: the context each route
+ * hands the factory.
  *
  * `tests/api/db/duckdb-file-access.test.ts` proves the posture end to end on the routes that run a
  * caller's statement. This file holds the other half: each handle-opening route passes
@@ -210,7 +212,7 @@ const READS_DECLARATIONS = new Set(["provider-meta", "statement/analyze"]);
  */
 const READS_DECLARATIONS_AFTER_OPEN = new Set(["maintenance"]);
 
-const workDir = mkdtempSync(join(tmpdir(), "libredb-duckdb-posture-routes-"));
+const workDir = mkdtempSync(join(tmpdir(), "libredb-file-access-posture-routes-"));
 const seedConfigFile = join(workDir, "seed-connections.json");
 writeFileSync(
   seedConfigFile,
@@ -284,7 +286,7 @@ afterAll(() => {
 const ROUTES = Object.keys(handlers);
 const OPEN_TO_EVERY_ROLE = ROUTES.filter((route) => !ADMIN_ONLY.has(route));
 
-describe("each handle-opening route passes the posture the session and the connection decide (non-admin DuckDB file access)", () => {
+describe("each handle-opening route passes the posture the session and the connection decide", () => {
   test.each(OPEN_TO_EVERY_ROLE)("%s: a user's inline DuckDB connection is denied file access", async (route) => {
     role = "user";
     expect(await postureFrom(route, INLINE)).toEqual({ allowExternalFileAccess: false });
@@ -341,7 +343,7 @@ const SHARED_SEED_CLAIM = {
   connection: { id: "seed:duck-shared", name: "Shared", type: "duckdb", database: join(workDir, "shared.duckdb") },
 };
 
-describe("no route takes the posture from the request body (non-admin DuckDB file access)", () => {
+describe("no route takes the file-access posture from the request body", () => {
   test.each(OPEN_TO_EVERY_ROLE)(
     "%s: a user's body claiming the full reach still gets the denied posture",
     async (route) => {
@@ -378,7 +380,7 @@ describe("no route takes the posture from the request body (non-admin DuckDB fil
   );
 });
 
-describe("POST /api/admin/fleet-health passes the same posture for each connection it checks (non-admin DuckDB file access)", () => {
+describe("POST /api/admin/fleet-health passes the same file-access posture for each connection it checks", () => {
   async function fleetPosture(
     connection: Record<string, unknown>,
     body: Record<string, unknown> = {},
@@ -396,7 +398,7 @@ describe("POST /api/admin/fleet-health passes the same posture for each connecti
     return mockGetOrCreateMetadataProvider.mock.calls[0]?.[2];
   }
 
-  test("an inline DuckDB connection keeps the admin's full reach", async () => {
+  test("an inline connection keeps the admin's full reach", async () => {
     expect(await fleetPosture(INLINE.connection)).toEqual({ allowExternalFileAccess: true });
   });
 
