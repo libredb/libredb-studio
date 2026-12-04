@@ -41,12 +41,14 @@ import {
   NOT_WRITTEN_ON_SERVER_SENTENCE,
   PACKAGE_REQUEST_DECLINED_SENTENCE,
   REQUEST_READ_RANGES_SENTENCE,
+  UNDECLARED_ROW_ACTION_SENTENCE,
 } from "@/lib/provider-host/dialect-requests";
 import { libraryAdmission } from "@/lib/provider-host/library-admission";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import type { DatabaseConnection } from "@/lib/types";
 import { type EditableEngine, packageRow } from "../../../helpers/package-catalog";
 import { composedSessionPackage, type SessionPackage, setHooks } from "../../../helpers/package-session-fixture";
+import { PLANTED_ROW_ACTION_MODEL } from "../../../helpers/planted-editor-engine";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
 
@@ -648,7 +650,149 @@ describe("the library's object requests", () => {
     expect((unknown as DatabaseError).outcome).toBe("not-sent");
     expect([list.reads(), composed.loads(), calls]).toEqual([1, 1, 0]);
   });
+
+  test("the library writes the request a package's row action function wrote, handed the action, the kind and its own connection's read-only mode", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = {
+      name: "@acme/provider-rowacts",
+      engine: "acmerowacts",
+      offered: ["objects.tree"],
+      edit: writesRowActions,
+    };
+    const composed = composedSessionPackage(scratch, pkg);
+    const list = composedList([composed.row]);
+    const library = libraryAdmission(list.read);
+    const marker = randomUUID();
+    const handed: unknown[][] = [];
+    setHooks(pkg.engine, {
+      [ROW_ACTION_FUNCTION]: (...args) => {
+        handed.push(args);
+        const [objectPath, actionId, scope] = args as [readonly string[], string, { kind: string; readOnly: boolean }];
+        return `${actionId} ${objectPath.at(-1)} ${scope.kind} ${scope.readOnly}`;
+      },
+    });
+    const path = ["u1", marker];
+    const asked = { form: "rowAction", path, action: "inspect", kind: "widgets" } as const;
+
+    expect([list.reads(), composed.loads()]).toEqual([0, 0]);
+    expect(await library.writeObjectRequest(connection(pkg.engine), asked)).toBe(`inspect ${marker} widgets false`);
+    // The first request for the package's type admitted the composed list, once.
+    expect([list.reads(), composed.loads()]).toEqual([1, 1]);
+    expect(
+      await library.writeObjectRequest(connection(pkg.engine, { readOnly: true }), { ...asked, action: "trace" }),
+    ).toBe(`trace ${marker} widgets true`);
+    expect(handed).toEqual([
+      [path, "inspect", { kind: "widgets", readOnly: false }],
+      [path, "trace", { kind: "widgets", readOnly: true }],
+    ]);
+    const [first] = handed as [readonly string[], string, object][];
+    expect(first?.[0]).not.toBe(path);
+    expect([first?.[0], first?.[2]].every((value) => Object.isFrozen(value))).toBe(true);
+
+    // A declined row action rejects in Studio's sentence; a throw quotes nothing the function wrote.
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      setHooks(pkg.engine, { [ROW_ACTION_FUNCTION]: () => null });
+      const declined = await rejection(() => library.writeObjectRequest(connection(pkg.engine), asked));
+      expect(declined).toBeInstanceOf(GeneratorRefusedError);
+      expect((declined as Error).message).toBe(PACKAGE_REQUEST_DECLINED_SENTENCE);
+      setHooks(pkg.engine, {
+        [ROW_ACTION_FUNCTION]: () => {
+          throw new Error(`no such widget ${marker}`);
+        },
+      });
+      const thrown = await rejection(() => library.writeObjectRequest(connection(pkg.engine), asked));
+      expect(thrown).toBeInstanceOf(PackageFunctionError);
+      expect((thrown as Error).message).not.toContain(marker);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("the library refuses a row action its engine does not declare for the kind, and a row action input holding any member of another form, before any call", async () => {
+    // The catalog the case before installed serves the row action package's engine.
+    const library = libraryAdmission(composedList([]).read);
+    const engine = "acmerowacts";
+    let calls = 0;
+    setHooks(engine, {
+      [ROW_ACTION_FUNCTION]: () => {
+        calls += 1;
+        return "inspect";
+      },
+    });
+    const asked = { form: "rowAction", path: ["u1", "w1"], action: "inspect", kind: "widgets" } as const;
+
+    // An action the model does not declare, a kind that declares it not, and a kind of no action: refused in the
+    // route's sentence, the package never called.
+    for (const [action, kind] of [
+      ["undeclared", "widgets"],
+      ["inspect", "gadgets"],
+      ["inspect", "nowhere"],
+    ]) {
+      const error = await rejection(() =>
+        library.writeObjectRequest(connection(engine), { ...asked, action: action as string, kind: kind as string }),
+      );
+      expect({ action, kind, type: error instanceof Error && !(error instanceof TypeError) }).toEqual({
+        action,
+        kind,
+        type: true,
+      });
+      expect((error as Error).message).toBe(UNDECLARED_ROW_ACTION_SENTENCE);
+    }
+
+    // A malformed row action input is refused by the member it holds wrong; a member of the other form, or the
+    // read-only mode, is not one Studio reads for a row action.
+    const malformed: [unknown, string][] = [
+      [{ form: "rowAction", path: ["u1", "w1"], kind: "widgets" }, '"action"'],
+      [{ ...asked, action: "" }, '"action"'],
+      [{ ...asked, action: 7 }, '"action"'],
+      [{ form: "rowAction", path: ["u1", "w1"], action: "inspect" }, '"kind"'],
+      [{ ...asked, kind: ["widgets"] }, '"kind"'],
+      [{ ...asked, path: [] }, '"path"'],
+      [{ ...asked, columns: [] }, '"columns"'],
+      [{ ...asked, namesKey: true }, '"namesKey"'],
+      [{ ...asked, readRanges: [] }, '"readRanges"'],
+      [{ ...asked, readOnly: false }, '"readOnly"'],
+      // And a request of the two other forms holds no row action member.
+      [{ form: "table", path: ["u1", "w1"], columns: [], action: "inspect" }, '"action"'],
+      [{ form: "select", path: ["u1", "w1"], columns: [], kind: "widgets" }, '"kind"'],
+    ];
+    for (const [input, member] of malformed) {
+      const error = await rejection(() => library.writeObjectRequest(connection(engine), input as ObjectRequestInput));
+      expect({ input, type: error instanceof TypeError }).toEqual({ input, type: true });
+      expect((error as Error).message).toContain(member);
+    }
+    const form = await rejection(() =>
+      library.writeObjectRequest(connection(engine), { ...asked, form: "count" } as unknown as ObjectRequestInput),
+    );
+    expect((form as Error).message).toBe(
+      'The object request input\'s "form" must be "table", "select" or "rowAction".',
+    );
+    expect(calls).toBe(0);
+
+    // A bundled engine writes its row actions in the browser: refused in the route's sentence.
+    const bundled = await rejection(() =>
+      library.writeObjectRequest(connection("duckdb", { database: ":memory:" }), asked),
+    );
+    expect((bundled as Error).message).toBe(NOT_WRITTEN_ON_SERVER_SENTENCE);
+    expect(calls).toBe(0);
+  });
 });
+
+/** The name the row action fixture's dialect row states for its row action function. */
+const ROW_ACTION_FUNCTION = "rowActionRequest";
+
+/**
+ * Gives a session fixture engine `PLANTED_ROW_ACTION_MODEL`, whose kind `widgets` declares the row actions `inspect`
+ * and `trace` and whose kind `gadgets` declares none, and a query dialect of its own whose row names the two request
+ * functions and the row action function, so the package's entry exports the three, each calling the hook of its name.
+ */
+function writesRowActions(engine: EditableEngine): void {
+  writesRequests(engine);
+  (engine as Record<string, unknown>).objects = structuredClone(PLANTED_ROW_ACTION_MODEL);
+  const dialect = engine.editor?.dialect as Record<string, unknown>;
+  dialect.requestFunctions = { ...REQUEST_FUNCTIONS, rowAction: ROW_ACTION_FUNCTION };
+}
 
 describe("the providers entry's reach", () => {
   test("the providers entry reaches no provider loader, lock reader, artifact reader, anchor file or boot admission", () => {

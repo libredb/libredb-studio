@@ -37,9 +37,11 @@
  *   (`cachedSessionBackedProvider`), which `removeProvider`, `clearProviderCache`, `getProviderCacheStats` and the idle
  *   sweep act on as on a legacy engine's cached provider; `withOneShotTunnel` serves any record.
  * - `writeObjectRequest` admits as the opens do, then answers the request a package engine's own function writes for an
- *   object (`writePackageRequest`, ./dialect-requests), for a host's server to answer its browser's workspace with. It
- *   holds its input to `ObjectRequestInput` before it admits anything, reads the engine's record as the opens read it,
- *   and refuses an engine whose requests Studio writes in the browser with the route's own sentence.
+ *   object (`writePackageRequest`, ./dialect-requests), or for a row action its object model declares for the object's
+ *   kind (`writePackageRowAction`), for a host's server to answer its browser's workspace with. It holds its input to
+ *   `ObjectRequestInput` before it admits anything, reads the engine's record as the opens read it, and refuses an
+ *   engine whose requests Studio writes in the browser, and a row action its model does not declare for the kind, with
+ *   the route's own sentences.
  *
  * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider`, `withOneShotTunnel` and
  * `writeObjectRequest`, which the providers entry exports (src/exports/providers.ts), are those of the instance over
@@ -84,13 +86,16 @@ import { PROVIDER_IMPORT_DEADLINE_MS } from "./admission-record";
 import { type ComposedPackage, composedAdmission } from "./composed-admission";
 import {
   DIALECT_REQUEST_FORMS,
+  isDeclaredRowAction,
   isRequestColumnList,
   isRequestReadRangeList,
   NAMES_KEY_SENTENCE,
   NOT_WRITTEN_ON_SERVER_SENTENCE,
   REQUEST_COLUMNS_SENTENCE,
   REQUEST_READ_RANGES_SENTENCE,
+  UNDECLARED_ROW_ACTION_SENTENCE,
   writePackageRequest,
+  writePackageRowAction,
 } from "./dialect-requests";
 import { cachedSessionBackedProvider, sessionBackedProvider } from "./session-backed-provider";
 
@@ -132,46 +137,73 @@ export interface LibraryAdmission {
     connection: DatabaseConnection,
     run: (effective: DatabaseConnection) => Promise<T>,
   ) => Promise<T>;
-  /** The request a package engine's own function writes for an object; see `writeObjectRequest` below. */
+  /** The request a package engine's own function writes for an object or a row action; see `writeObjectRequest`. */
   readonly writeObjectRequest: (connection: DatabaseConnection, input: ObjectRequestInput) => Promise<string>;
 }
 
 /**
- * The members an object request's input holds: the only ones read, so any other is refused by name, `readOnly` among
- * them, since the connection's read-only mode is read from the connection the host's server passes.
+ * The members an object request's input holds, by its form: the only ones read, so any other is refused by name, a
+ * member of the other form and `readOnly` among them, since the connection's read-only mode is read from the connection
+ * the host's server passes.
  */
-const OBJECT_REQUEST_MEMBERS: readonly string[] = Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]);
+const OBJECT_REQUEST_MEMBERS: Readonly<Record<ObjectRequestInput["form"], readonly string[]>> = Object.freeze({
+  table: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
+  select: Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]),
+  rowAction: Object.freeze(["form", "path", "action", "kind"]),
+});
 
 /**
  * `input` held to `ObjectRequestInput` as a host's value, not trusted by its type, since a host's server passes on what
- * its browser sent: a plain record holding `form`, one of the two request forms, `path`, a list of one or more texts,
- * and `columns`, a list of records each holding a name and a type, both texts, and nothing else (`isRequestColumnList`),
- * where the path names one key the key browser opened `namesKey`, the literal true, which is left out otherwise, where
- * the tree listed the object's readable pieces `readRanges`, a list of records each holding one key, one prefix, or a
- * start and an end, all texts, and nothing else (`isRequestReadRangeList`), which is left out otherwise, and no other
- * member. Answers a frozen copy.
+ * its browser sent: a plain record holding `form`, one of the two request forms or `rowAction`, `path`, a list of one
+ * or more texts, and the members of its form (`OBJECT_REQUEST_MEMBERS`) and no other member:
+ * - for a request form, `columns`, a list of records each holding a name and a type, both texts, and nothing else
+ *   (`isRequestColumnList`), where the path names one key the key browser opened `namesKey`, the literal true, which
+ *   is left out otherwise, and where the tree listed the object's readable pieces `readRanges`, a list of records each
+ *   holding one key, one prefix, or a start and an end, all texts, and nothing else (`isRequestReadRangeList`), which
+ *   is left out otherwise;
+ * - for `rowAction`, `action` and `kind`, each a non-empty text, held as they are: whether the engine declares that
+ *   action for that kind is `writeObjectRequest`'s check, after the admission.
+ *
+ * Answers a frozen copy.
  *
  * @throws {TypeError} Naming the input or the member it holds wrong.
  */
 function objectRequestInput(input: unknown): ObjectRequestInput {
   const prototype = typeof input === "object" && input !== null ? Object.getPrototypeOf(input) : undefined;
   if (prototype !== Object.prototype && prototype !== null) {
-    throw new TypeError("The object request input must be a record holding a form, a path and the columns.");
+    throw new TypeError(
+      "The object request input must be a record holding a form, a path and the members of its form.",
+    );
   }
   const record = input as Record<PropertyKey, unknown>;
+  const forms: readonly unknown[] = [...DIALECT_REQUEST_FORMS, "rowAction"];
+  if (!forms.includes(record.form)) {
+    throw new TypeError('The object request input\'s "form" must be "table", "select" or "rowAction".');
+  }
+  const form = record.form as ObjectRequestInput["form"];
   for (const key of Reflect.ownKeys(record)) {
-    if (typeof key !== "string" || !OBJECT_REQUEST_MEMBERS.includes(key)) {
+    if (typeof key !== "string" || !OBJECT_REQUEST_MEMBERS[form].includes(key)) {
       throw new TypeError(
         `The object request input holds ${JSON.stringify(String(key))}, a member Studio does not read.`,
       );
     }
   }
-  const forms: readonly unknown[] = DIALECT_REQUEST_FORMS;
-  if (!forms.includes(record.form))
-    throw new TypeError('The object request input\'s "form" must be "table" or "select".');
   const path = record.path;
   if (!Array.isArray(path) || path.length === 0 || !path.every((segment) => typeof segment === "string")) {
     throw new TypeError('The object request input\'s "path" must be a list of one or more texts naming an object.');
+  }
+  if (form === "rowAction") {
+    for (const member of ["action", "kind"] as const) {
+      if (typeof record[member] !== "string" || record[member] === "") {
+        throw new TypeError(`The object request input's "${member}" must be a non-empty text.`);
+      }
+    }
+    return Object.freeze({
+      form,
+      path: Object.freeze([...path]),
+      action: record.action as string,
+      kind: record.kind as string,
+    });
   }
   if (!isRequestColumnList(record.columns)) {
     throw new TypeError(`The object request input's ${REQUEST_COLUMNS_SENTENCE}.`);
@@ -186,7 +218,7 @@ function objectRequestInput(input: unknown): ObjectRequestInput {
     readRanges = record.readRanges;
   }
   return Object.freeze({
-    form: record.form as ObjectRequestInput["form"],
+    form,
     path: Object.freeze([...path]),
     columns: Object.freeze(record.columns.map(({ name, type }) => Object.freeze({ name, type }))),
     ...(namesKey ? { namesKey: true as const } : {}),
@@ -295,10 +327,16 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
       const engine = await buildPhase(async () => servedEngineRecord(connection.type));
       if (!requestWrittenOnServer(engine)) throw new Error(NOT_WRITTEN_ON_SERVER_SENTENCE);
       // The read-only mode is the connection's the host's server passes, never a member of the input.
+      const readOnly = connection.readOnly === true;
+      if (request.form === "rowAction") {
+        // The action and the kind are the browser's: the package is called only for an action its model declares.
+        if (!isDeclaredRowAction(engine, request.kind, request.action)) throw new Error(UNDECLARED_ROW_ACTION_SENTENCE);
+        return writePackageRowAction(engine, request.path, request.action, { kind: request.kind, readOnly });
+      }
       return writePackageRequest(engine, request.form, request.path, request.columns, {
         namesKey: request.namesKey === true,
         ...(request.readRanges === undefined ? {} : { readRanges: request.readRanges }),
-        readOnly: connection.readOnly === true,
+        readOnly,
       });
     },
   });
