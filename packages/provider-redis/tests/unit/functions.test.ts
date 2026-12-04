@@ -2,8 +2,9 @@
  * The package's function table: by engine id, then by the name the manifest states at a function slot. Studio's host
  * calls a function of the table on its server, never through the record. Redis's engine exports its command redaction
  * reader under the name the manifest's `sqlText.redaction.reader` states, which its granted redaction names too, and
- * rediscli's confirmation reader and agent request reader under the names its statement language data states. The SDK
- * refuses a table holding a name the manifest states at no slot, so each name joins the table with its slot.
+ * rediscli's confirmation reader and agent request reader under the names its statement language data states, and the
+ * dialect's request functions under the names its `editor.dialect.requestFunctions` states. The SDK refuses a table
+ * holding a name the manifest states at no slot, so each name joins the table with its slot.
  */
 import { describe, expect, test } from "bun:test";
 import { readFunctionSlots } from "@libredb/provider-sdk/calls";
@@ -11,6 +12,7 @@ import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { redisConfirmation } from "../../src/confirmation";
 import { REDIS_FUNCTIONS } from "../../src/functions";
+import { redisSelectQuery, redisTableQuery } from "../../src/generators";
 import record from "../../src/index";
 import { readRedisAgentRequest } from "../../src/language";
 import { redactRedisCommand } from "../../src/redaction";
@@ -23,6 +25,8 @@ describe("the function table", () => {
     const { names, unread } = readFunctionSlots(engine);
     expect(unread).toEqual([]);
     expect([...names].sort((a, b) => a.slot.localeCompare(b.slot))).toEqual([
+      { slot: "/editor/dialect/requestFunctions/select", name: "redisSelectQuery" },
+      { slot: "/editor/dialect/requestFunctions/table", name: "redisTableQuery" },
       { slot: "/sqlText/redaction/reader", name: "redactionReader" },
       { slot: "/statementLanguageData/agent/request/reader", name: "redisAgentRequest" },
       { slot: "/statementLanguageData/confirmation/function", name: "redisConfirmation" },
@@ -33,6 +37,8 @@ describe("the function table", () => {
     expect(REDIS_FUNCTIONS.redis.redactionReader).toBe(redactRedisCommand);
     expect(REDIS_FUNCTIONS.redis.redisConfirmation).toBe(redisConfirmation);
     expect(REDIS_FUNCTIONS.redis.redisAgentRequest).toBe(readRedisAgentRequest);
+    expect(REDIS_FUNCTIONS.redis.redisTableQuery).toBe(redisTableQuery);
+    expect(REDIS_FUNCTIONS.redis.redisSelectQuery).toBe(redisSelectQuery);
     expect(Object.isFrozen(REDIS_FUNCTIONS) && Object.isFrozen(REDIS_FUNCTIONS.redis)).toBe(true);
   });
 

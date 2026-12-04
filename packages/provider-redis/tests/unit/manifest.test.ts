@@ -52,12 +52,14 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: the paste's URL form, which
     // Studio's own paste reader for Redis read, its editor tokenizer, which the legacy Monarch grammar drew, the
-    // schema refresh pattern of its capabilities, its grants, its object model, its presentation, and rediscli, which
-    // Studio's own language leg stated (language.test.ts holds it to that leg).
+    // schema refresh pattern of its capabilities, its grants, its object model, its presentation, rediscli, which
+    // Studio's own language leg stated (language.test.ts holds it to that leg), and the request functions of its dialect,
+    // Studio's own generator row for Redis (generators.test.ts).
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/formats",
       "/connection/connectionString/paste/reader",
       "/connection/connectionString/paste/urlForm (added)",
+      "/editor/dialect/requestFunctions (added)",
       "/editor/language/tokenizerData (added)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",

@@ -441,7 +441,11 @@
           "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null
+          "generators": null,
+          "requestFunctions": {
+            "table": "redisTableQuery",
+            "select": "redisSelectQuery"
+          }
         },
         "language": {
           "queryLanguage": "json",
