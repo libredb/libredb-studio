@@ -401,6 +401,30 @@ describe("open and close", () => {
     expect(closesOf(recorded.calls)).toEqual(["admin.close", "consumer.close", "pool.close"]);
   });
 
+  test("an open handed a statement timeout bounds its client's connect and requests and its forced read by it, never past the deadline, and the session keeps it as its request timeout", async () => {
+    const statementTimeoutMs = 1_000 + Math.floor(Math.random() * 30_000);
+    const handed = served();
+    await handed.provider.open(openContext({ statementTimeoutMs }));
+    const [admin] = handed.recorded.constructed.filter(([name]) => name === "Admin").map(([, options]) => options);
+    expect(admin).toMatchObject({ connectTimeout: statementTimeoutMs, requestTimeout: statementTimeoutMs });
+
+    // A statement timeout longer than the time left: the deadline bounds the client.
+    const longer = served();
+    await longer.provider.open(openContext({ deadline: Date.now() + 20_000, statementTimeoutMs: 50_000 }));
+    const [bounded] = longer.recorded.constructed.filter(([name]) => name === "Admin").map(([, options]) => options);
+    expect((bounded as { connectTimeout: number }).connectTimeout).toBeLessThanOrEqual(20_000);
+
+    // A forced read the broker never answers ends at the statement timeout, with the signal never aborted, and the
+    // client it built is closed.
+    const silent = served({ "admin.metadata": () => new Promise(() => {}) });
+    const error = (await silent.provider
+      .open(openContext({ statementTimeoutMs: 1 }))
+      .catch((thrown: unknown) => thrown)) as Error;
+    expect(error.message).toBe("The broker could not be reached (connect-timeout)");
+    expect(recordOf(error)).toEqual({ kind: "connection" });
+    expect(closesOf(silent.recorded.calls)).toEqual(["admin.close", "consumer.close", "pool.close"]);
+  });
+
   test("close closes both clients and the fetch pool, and builds nothing", async () => {
     const { provider, handle, recorded, created } = await opened();
     await provider.close(handle, callContext());

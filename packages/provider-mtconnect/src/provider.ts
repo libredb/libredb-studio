@@ -465,7 +465,9 @@ export function answerOf(result: MtcResult | MtconnectAgentResult): ExecuteAnswe
  * The open: the connection's rules, the egress service, the transport, then one read. An agent-mode session reads the
  * device model and nothing else, so the plan mode that grounds on it reads the model alone; any other session reads
  * the buffer's window from `/current`, whose root element is `MTConnectStreams` in every schema version from 1.3 to
- * 2.8, so it proves an MTConnect agent is answering. A transport that was built is closed on a failure.
+ * 2.8, so it proves an MTConnect agent is answering. The read waits the statement timeout the open is handed
+ * (`ctx.statementTimeoutMs`), or the time left where it is handed none, and never past the deadline. A transport that
+ * was built is closed on a failure.
  */
 async function open(seams: MtconnectSeams, table: EngineTable, ctx: OpenContext): Promise<OpenAnswer<MtcSession>> {
   let transport: TextTransport | undefined;
@@ -500,7 +502,9 @@ async function open(seams: MtconnectSeams, table: EngineTable, ctx: OpenContext)
       model: undefined,
       window: undefined,
     };
-    const read = clientOptions(session, deadlineSignal(ms, ctx));
+    // The statement timeout the open is handed bounds the permit wait and the read, as the legacy query timeout did;
+    // the open's own signal still ends both at its deadline. Handed none, the read waits the time left.
+    const read = clientOptions(session, deadlineSignal(ctx.statementTimeoutMs ?? ms, ctx));
     if (session.agentProfile) await heldModel(session, read);
     else await readWindow(session, read);
     return { handle: session };

@@ -370,6 +370,22 @@ export interface OpenContext extends CallContext {
   readonly policy: OpenPolicy;
   readonly pool?: PoolSettings;
   readonly timezone?: string;
+  /**
+   * The statement timeout the open's caller runs under, in whole milliseconds from 1 to 2,147,483,647
+   * (`isStatementTimeout`), the role a legacy provider's query timeout had at its connect.
+   *
+   * A package bounds each wait of its connect on the server by the shorter of it and the open's time left, where its
+   * engine's connect needs a bound; its timeout sentence names that bound where the sentence is its own, and a driver's
+   * or legacy sentence it keeps may name none. A package that also keeps the value for its session's later calls
+   * states so.
+   *
+   * It is no deadline: the host ends nothing at it, a connect of several waits may take longer than it in total, and it
+   * may be longer than the time left, which `deadline` still ends.
+   *
+   * Absent on a context another host or a test built, and on an open whose caller states none; the package then bounds
+   * its connect by the time left alone.
+   */
+  readonly statementTimeoutMs?: number;
 }
 
 /**

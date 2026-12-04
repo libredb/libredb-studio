@@ -2136,11 +2136,12 @@ async function openCachedSession(
 
 /**
  * Opens `engine` for `connection` once, never cached, for Test Connection: the one open function, which runs the one
- * ordered open check first, with the open's deadline and the signal that stops it, `within`, the test's own. A legacy
- * record answers its provider built with `options` and `execution` and not connected, which the caller connects under
- * its own deadline; a provider package's record answers its connected session, and a session the package answers after
- * the stop is closed by the host core. Every failure is marked not-sent (`buildPhase`), as `createDatabaseProvider`
- * marks a build's: nothing was sent.
+ * ordered open check first, with the open's deadline and the signal that stops it, `within`, the test's own, and the
+ * statement timeout the caller states, `statementTimeoutMs` (`EngineOpen.statementTimeoutMs`). A legacy record answers
+ * its provider built with `options`, that statement timeout as its query timeout, and `execution`, and not connected,
+ * which the caller connects under its own deadline; a provider package's record answers its connected session, its
+ * open handed that statement timeout, and a session the package answers after the stop is closed by the host core.
+ * Every failure is marked not-sent (`buildPhase`), as `createDatabaseProvider` marks a build's: nothing was sent.
  *
  * @throws {DatabaseConfigError} Not-sent, when the open check refuses the connection, or, for a provider package's
  *   record, when it names a local file core does not admit (`packageOpenContext` in src/lib/provider-host/open-context.ts).
@@ -2153,8 +2154,18 @@ export async function openEngineOnce(
   execution: ProviderExecutionContext,
   within: { readonly deadline: number; readonly signal: AbortSignal },
   options: ProviderOptions,
+  statementTimeoutMs?: number,
 ): Promise<OpenedEngine> {
-  return await buildPhase(() => openEngine(engine, { connection, execution, purpose: "connect", options, within }));
+  return await buildPhase(() =>
+    openEngine(engine, {
+      connection,
+      execution,
+      purpose: "connect",
+      options,
+      within,
+      ...(statementTimeoutMs !== undefined && { statementTimeoutMs }),
+    }),
+  );
 }
 
 // ============================================================================

@@ -14,13 +14,22 @@
  *   its open was handed, which every later call is given.
  * A legacy open reads the caller's `options` and is bounded by nothing, since it connects nothing; a package's open
  * reads `within`, its deadline and the signal that stops it, and refuses an open without one as a host defect, before
- * the package's `open` is called.
+ * the package's `open` is called. The statement timeout a caller states (`EngineOpen.statementTimeoutMs`, Test
+ * Connection's) feeds both layouts from one field: a legacy provider is built with it as its query timeout, and a
+ * package's open is handed it as its context's `statementTimeoutMs`, by which the package bounds its connect's waits;
+ * Studio ends nothing at it. One that is no whole number of milliseconds in the SDK's range (`isStatementTimeout`), or
+ * one stated beside a legacy option's own query timeout, is a host defect raised before either open is called.
  *
  * Nothing here wraps an error: the provider factory (src/lib/db/factory.ts) runs it inside `buildPhase` for a build and
  * for Test Connection's one open (`openEngineOnce`), and inside `connectPhase` for the editor's cached open that
  * connects (`getOrCreateEditorSession`), which mark its errors not-sent.
  */
-import type { EnvReader, OpenCautionsCheck, SocketEgress } from "@libredb/provider-sdk/calls";
+import {
+  type EnvReader,
+  isStatementTimeout,
+  type OpenCautionsCheck,
+  type SocketEgress,
+} from "@libredb/provider-sdk/calls";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { assertOpenable, type OpenPurpose } from "@/lib/db/open-check";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
@@ -38,8 +47,17 @@ export interface EngineOpen {
   readonly execution: ProviderExecutionContext;
   /** `"connect"` for an open that may connect, `"declarations"` for a legacy provider read only for its declarations. */
   readonly purpose: OpenPurpose;
-  /** A legacy provider's options (its pool and query timeout); a provider package's open reads none. */
+  /**
+   * A legacy provider's options (its pool and query timeout); a provider package's open reads none. A caller that
+   * states the statement timeout states it on `statementTimeoutMs`, never here as well.
+   */
   readonly options: ProviderOptions;
+  /**
+   * The statement timeout the open's caller runs under, in whole milliseconds, where it states one (Test Connection
+   * does): a legacy provider is built with it as its query timeout, and a package's open is handed it as its context's
+   * `statementTimeoutMs`. No deadline: the open still ends at `within`'s.
+   */
+  readonly statementTimeoutMs?: number;
   /**
    * The open's deadline and the signal that stops it: a provider package's open needs both; a legacy open connects
    * nothing, so neither bounds it.
@@ -94,6 +112,7 @@ async function openPackageEngine(
   execution: ProviderExecutionContext,
   within: { readonly deadline: number; readonly signal: AbortSignal },
   pool: PackageOpenRequest["pool"],
+  statementTimeoutMs: number | undefined,
 ): Promise<OpenedPackageSession> {
   const served = servedPackage(engine);
   const env = packageEnvironment(served.manifest);
@@ -104,6 +123,7 @@ async function openPackageEngine(
     deadline: within.deadline,
     signal: within.signal,
     ...(pool !== undefined && { pool }),
+    ...(statementTimeoutMs !== undefined && { statementTimeoutMs }),
   });
   const late = (error: unknown): void => {
     logger.warn("[DB] A provider package's open Studio stopped waiting for failed afterwards.", {
@@ -130,15 +150,29 @@ async function openPackageEngine(
  * @throws {DatabaseConfigError} Not-sent, when the open check refuses the connection; or a refusal of the record's
  * open.
  * @throws {HostDefectError} When the host refused a package's open, carrying the refusals (`openPackageEngine`).
- * @throws {Error} A host defect: a package's open without `within`, raised before the package's `open` is called.
+ * @throws {Error} A host defect, raised before either open is called: a package's open without `within`, or a
+ * statement timeout that is no whole number of milliseconds in the SDK's range or is stated twice.
  * @throws A provider constructor's or the package's error, by reference.
  */
 export async function openEngine(engine: EngineRecord, open: EngineOpen): Promise<OpenedEngine> {
+  const { statementTimeoutMs } = open;
+  if (statementTimeoutMs !== undefined && !isStatementTimeout(statementTimeoutMs)) {
+    throw new Error(
+      "An engine was opened with a statement timeout that is no whole number of milliseconds from 1 to 2147483647: a host defect.",
+    );
+  }
+  if (statementTimeoutMs !== undefined && open.options.queryTimeout !== undefined) {
+    throw new Error(
+      "An engine was opened with a statement timeout stated twice, on the open and in a legacy provider's options: a host defect.",
+    );
+  }
   assertOpenable(engine, open.connection, open.execution, open.purpose);
   if (engine.source.package === null) {
+    const options =
+      statementTimeoutMs === undefined ? open.options : { ...open.options, queryTimeout: statementTimeoutMs };
     return {
       form: "provider",
-      provider: await openLegacyEngine(engine, open.connection, open.execution, open.options),
+      provider: await openLegacyEngine(engine, open.connection, open.execution, options),
     };
   }
   if (open.within === undefined) {
@@ -148,7 +182,7 @@ export async function openEngine(engine: EngineRecord, open: EngineOpen): Promis
   }
   return {
     form: "session",
-    ...(await openPackageEngine(engine, open.connection, open.execution, open.within, open.pool)),
+    ...(await openPackageEngine(engine, open.connection, open.execution, open.within, open.pool, statementTimeoutMs)),
   };
 }
 

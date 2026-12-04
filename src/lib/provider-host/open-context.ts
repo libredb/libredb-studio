@@ -87,6 +87,8 @@
  *   beside `socketEgress`.
  * - `studioVersion`: Studio's version, read when the context is built, where the build reports one (`callStudioVersion`
  *   in src/lib/app-version.ts), and no key where it reports none, as every later call's context carries it.
+ * - `statementTimeoutMs`: the statement timeout the open's caller states (`PackageOpenRequest.statementTimeoutMs`), Test
+ *   Connection's, and no key where it states none; it is no deadline, and the package bounds its connect's waits by it.
  * No `tunnelRoute` or `timezone`: a tunnel core opens is handed as above.
  */
 import type { LookupFunction } from "node:net";
@@ -137,6 +139,11 @@ export interface PackageOpenRequest {
    * and holds at most `max`, shared or owned (clause C-66). Absent, the pool is core's defaults or the owner's share.
    */
   readonly pool?: { readonly min: 0; readonly max: number };
+  /**
+   * The statement timeout the open's caller runs under, checked by `openEngine` (./open-engine), when the caller states
+   * one: Test Connection's. Absent, the package bounds its connect by the deadline alone.
+   */
+  readonly statementTimeoutMs?: number;
 }
 
 /** How long the host waits for an open of `engine`: the budget its declaration states, or the host's default. */
@@ -399,5 +406,6 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
     signal: request.signal,
     env: packageEnvironment(servedPackage(engine).manifest),
     ...(studioVersion !== undefined && { studioVersion }),
+    ...(request.statementTimeoutMs !== undefined && { statementTimeoutMs: request.statementTimeoutMs }),
   };
 }

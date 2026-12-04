@@ -92,8 +92,9 @@ const NO_ESTIMATE = "Kafka composes no estimating plan for the agent";
 const NO_TIME_LEFT = "The open's deadline passed before the Kafka client was built, so no broker was reached";
 
 /**
- * The forced read of the brokers, failed as a connect timeout once the open's signal aborts. The read settles on its
- * own later, when the client it runs on is closed, and that late answer is dropped.
+ * The forced read of the brokers, failed as a connect timeout once `signal` aborts: the open's signal, or the open's
+ * wait (`open`). The read settles on its own later, when the client it runs on is closed, and that late answer is
+ * dropped.
  */
 async function withinOpen<T>(probe: Promise<T>, signal: AbortSignal): Promise<T> {
   const timedOut = () =>
@@ -234,14 +235,21 @@ async function readBrokerConfigs(client: CallClient, nodeId: number) {
   }
 }
 
+/**
+ * Opens a session: one client whose connect and request timeouts are the statement timeout the open is handed
+ * (`ctx.statementTimeoutMs`), never past the open's time left, or the time left alone where it is handed none, as the
+ * legacy provider built its client with its query timeout. The session keeps that client, so its later requests wait
+ * the same bound. The forced read is bounded by the same wait as well as by the open's signal.
+ */
 async function open(createClient: KafkaClientFactory, ctx: OpenContext): Promise<OpenAnswer<KafkaSession>> {
   const budgetMs = ctx.deadline - Date.now();
   if (budgetMs <= 0) throw thrownFailure({ kind: "timeout", message: NO_TIME_LEFT });
+  const waitMs = ctx.statementTimeoutMs === undefined ? budgetMs : Math.min(ctx.statementTimeoutMs, budgetMs);
   let options: KafkaConnectionOptions;
   try {
     options = kafkaConnectionOptions(
       { connection: ctx.connection, ...(ctx.tls === undefined ? {} : { tls: ctx.tls }) },
-      budgetMs,
+      waitMs,
     );
   } catch (error) {
     throw toThrown(error);
@@ -256,7 +264,7 @@ async function open(createClient: KafkaClientFactory, ctx: OpenContext): Promise
   try {
     // One forced read of the brokers proves a broker answers the protocol at this address, with this credential,
     // while the user is still looking at the connection form.
-    await withinOpen(client.metadata([]), ctx.signal);
+    await withinOpen(client.metadata([]), AbortSignal.any([ctx.signal, AbortSignal.timeout(waitMs)]));
   } catch (error) {
     // A client that was built holds sockets, so an open that fails closes them.
     const closeFailure = await client.close().then(

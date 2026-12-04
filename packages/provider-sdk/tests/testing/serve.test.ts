@@ -647,6 +647,37 @@ describe("serve", () => {
     expect(close?.ctx?.studioVersion).toBe(studioVersion);
   });
 
+  test("an open context's statement timeout reaches the package through the kit's frames, and one that is no whole number of milliseconds is refused at its frame", async () => {
+    const fx = fixture();
+    const { impl, frames } = served(fx);
+    const statementTimeoutMs = 1_000 + Math.floor(Math.random() * 60_000);
+
+    await impl.open({ ...openContext(), statementTimeoutMs });
+
+    expect(fx.seen[0]?.ctx).toMatchObject({ statementTimeoutMs });
+    const [openFrame] = frames.filter((frame) => frame.direction === "to-provider");
+    expect(openFrame?.text).toContain(`"statementTimeoutMs":${statementTimeoutMs}`);
+
+    // A host context without one reaches the provider without the key.
+    const bare = fixture();
+    await served(bare).impl.open(openContext());
+    expect(Object.hasOwn(bare.seen[0]?.ctx as object, "statementTimeoutMs")).toBe(false);
+
+    // Zero, a fraction, NaN, a value past the longest timer and a text are each refused at the frame, before the
+    // provider is called.
+    for (const wrong of [0, 1.5, Number.NaN, 2_147_483_648, "10000"]) {
+      const refusedFx = fixture();
+      // oxlint-disable-next-line no-await-in-loop -- each refusal is read from the fixture it alone recorded.
+      const refused = await failure(() =>
+        served(refusedFx).impl.open({ ...openContext(), statementTimeoutMs: wrong } as unknown as OpenContext),
+      );
+      expect((refused as FrameRefusalError).refusals).toEqual([
+        { rule: "frame-value-unreadable", call: "open", part: "context", pointer: "/statementTimeoutMs" },
+      ]);
+      expect(refusedFx.seen).toEqual([]);
+    }
+  });
+
   test("the host's own context and request are left as the host built them, and the host receives decoded copies of each answer", async () => {
     const fx = fixture();
     const { impl } = served(fx);

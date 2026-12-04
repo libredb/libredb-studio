@@ -411,7 +411,8 @@ const OPTIONS_CENSUS = {
   pool: { where: "open-context", member: "pool", note: "with core's defaults filled in" },
   queryTimeout: {
     where: "host",
-    reason: "The host turns the statement timeout into the deadline of each call it makes.",
+    reason:
+      "The host turns the statement timeout into the deadline of each call it makes, and hands it to a package's open as statementTimeoutMs where the open's caller states one.",
   },
   ssl: {
     where: "host",

@@ -55,6 +55,14 @@ import type { QueryWarning } from "@/lib/types";
  * Test Connection check answers (`packageCheckCautions`), a call Studio makes on no other path.
  */
 
+/**
+ * The statement timeout Test Connection runs under, in milliseconds, handed to both layouts from one field
+ * (`EngineOpen.statementTimeoutMs` in src/lib/provider-host/open-engine.ts): a legacy provider is built with it as its
+ * query timeout, and a package's open is handed it as `statementTimeoutMs`, by which the package bounds its connect's
+ * waits. It is no deadline: the test still waits its engine's connect budget, and ends nothing at it.
+ */
+export const TEST_CONNECTION_STATEMENT_TIMEOUT_MS = 10_000;
+
 /** The caution shown in place of a provider's Test Connection checks that rejected. */
 const CHECKS_DID_NOT_FINISH =
   "The extra checks Test Connection runs for this connection did not finish, so a caution they would give may be missing.";
@@ -289,7 +297,9 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
  * - the open, through the factory's one-shot open of any record (`openEngineOnce`), which runs the one ordered open
  *   check before the open, and, where the record offers an SSH tunnel, inside the one-shot tunnel scope after the
  *   tunnel opens: a legacy provider built and not connected, which this connects, or a provider package's connected
- *   session;
+ *   session; both are handed `TEST_CONNECTION_STATEMENT_TIMEOUT_MS`, a legacy provider as its query timeout and a
+ *   package's open as its context's `statementTimeoutMs`, which bounds the package's connect's waits in its own words
+ *   while the test still waits the budget;
  * - the cautions, where the record offers them (`offers.testCautions`), read only from what this test opened, never
  *   from a borrowed handle: a legacy provider's connect warnings and test-only cautions, or the declared cautions a
  *   package's open named (`packageCautions`; docs/providers/CONTRACT.md, clause C-120) followed by the cautions of its
@@ -418,7 +428,8 @@ export async function testConnection(
             engine,
             besideWriter ? { readOnly: true } : execution,
             { deadline: now + budget, signal: deadline },
-            { queryTimeout: 10_000 },
+            {},
+            TEST_CONNECTION_STATEMENT_TIMEOUT_MS,
           );
         } catch (error) {
           // The deadline is the test's answer; a stop it caused is no failure of the engine's.

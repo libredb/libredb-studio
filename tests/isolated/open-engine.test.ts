@@ -295,6 +295,90 @@ describe("the one open function", () => {
     );
   });
 
+  test("a record's open is handed the statement timeout its caller states, a legacy provider as its query timeout and a package's open as its context's member, and none where it states none", async () => {
+    const statementTimeoutMs = 1_000 + Math.floor(Math.random() * 60_000);
+    const openLegacyEngine = legacyOpen.openLegacyEngine;
+    const legacy = spyOn(legacyOpen, "openLegacyEngine").mockImplementation((...args) => openLegacyEngine(...args));
+    try {
+      const pool = { max: 3 };
+      await openEngine(LEGACY, {
+        connection: legacyConnection(),
+        execution: {},
+        purpose: "connect",
+        options: { pool },
+        statementTimeoutMs,
+      });
+      await openEngine(LEGACY, { connection: legacyConnection(), execution: {}, purpose: "connect", options: {} });
+      expect(legacy.mock.calls.map((call) => call[3])).toEqual([{ pool, queryTimeout: statementTimeoutMs }, {}]);
+    } finally {
+      legacy.mockRestore();
+    }
+
+    await openEngine(pkg, {
+      connection: packageConnection(),
+      execution: {},
+      purpose: "connect",
+      options: {},
+      within: within(),
+      statementTimeoutMs,
+    });
+    await openEngine(pkg, {
+      connection: packageConnection(),
+      execution: {},
+      purpose: "connect",
+      options: {},
+      within: within(),
+    });
+    expect(opens).toHaveLength(2);
+    expect(opens[0]?.statementTimeoutMs).toBe(statementTimeoutMs);
+    expect(Object.hasOwn(opens[1] as object, "statementTimeoutMs")).toBe(false);
+  });
+
+  test("a record's open whose caller states a statement timeout that is no whole number of milliseconds, or states it twice, is a host defect raised before either open is called", async () => {
+    const openLegacyEngine = legacyOpen.openLegacyEngine;
+    const legacy = spyOn(legacyOpen, "openLegacyEngine").mockImplementation((...args) => openLegacyEngine(...args));
+    try {
+      for (const statementTimeoutMs of [0, 1.5, Number.NaN]) {
+        for (const [engine, connection] of [
+          [LEGACY, legacyConnection()],
+          [pkg, packageConnection()],
+        ] as const) {
+          const error = (await rejection(
+            openEngine(engine, {
+              connection,
+              execution: {},
+              purpose: "connect",
+              options: {},
+              within: within(),
+              statementTimeoutMs,
+            }),
+          )) as Error;
+          expect(error.constructor).toBe(Error);
+          expect(error.message).toBe(
+            "An engine was opened with a statement timeout that is no whole number of milliseconds from 1 to 2147483647: a host defect.",
+          );
+        }
+      }
+      const twice = (await rejection(
+        openEngine(LEGACY, {
+          connection: legacyConnection(),
+          execution: {},
+          purpose: "connect",
+          options: { queryTimeout: 5_000 },
+          statementTimeoutMs: 10_000,
+        }),
+      )) as Error;
+      expect(twice.constructor).toBe(Error);
+      expect(twice.message).toBe(
+        "An engine was opened with a statement timeout stated twice, on the open and in a legacy provider's options: a host defect.",
+      );
+      expect(legacy).not.toHaveBeenCalled();
+      expect(opens).toEqual([]);
+    } finally {
+      legacy.mockRestore();
+    }
+  });
+
   test("a package record's open without a deadline and a signal is a host defect raised before the package's open is called", async () => {
     const error = (await rejection(
       openEngine(pkg, { connection: packageConnection(), execution: {}, purpose: "connect", options: {} }),

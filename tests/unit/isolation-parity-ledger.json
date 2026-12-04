@@ -4206,15 +4206,6 @@
       "why": "The SDK bounds a page's text and the host refuses a package answer past it as the package's defect; the package refuses the page itself (redisKeyScanPage in packages/provider-redis/src/objects.ts) so the walk can go on from the same cursor with a smaller count."
     },
     {
-      "id": "redis/connectWaitBudget",
-      "engine": "redis",
-      "surface": "connectWaitBudget",
-      "openedBy": "#2938",
-      "legacy": "A connect that got no answer, a silent address or a TLS mode against a plaintext port, failed at ioredis's connectTimeout, the provider's queryTimeout (redisOptions in src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0): Test Connection answered 503 Failed to connect to Redis: connect ETIMEDOUT, outcome not-sent, after about 10 seconds (measured 10,035 ms to 10.255.255.1 and 10,036 ms with TLS require on a plaintext port).",
-      "now": "The connect waits the call's time left, so Test Connection answers at the end of its budget, 503 The connection test got no answer within 70 seconds: check the address, the port, the network path and that the server is running., outcome unknown (measured 70,008 ms and 70,064 ms), and Studio logs the package's open as failing after it stopped waiting: the connection dialog's Test Connection and API callers.",
-      "why": "Every connection the package opens takes its own call's time left as its connect timeout (redis/callerStopCancelled), and Test Connection's budget is core's, as for every provider package engine."
-    },
-    {
       "id": "redis/planStatementLanguage",
       "engine": "redis",
       "surface": "planStatementLanguage",

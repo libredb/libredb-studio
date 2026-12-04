@@ -19,7 +19,9 @@ import {
   toThrown,
 } from "../../src/kinds";
 import { closeRedisSession, executeRedis, openRedisSession, type RedisSession } from "../../src/session";
+import { redisProviderImpl } from "../../src/provider";
 import { answerRows } from "../helpers/answer-rows";
+import { EDITOR, fakeCall, openContext } from "../helpers/served";
 import { testCall } from "../helpers/call";
 import { carries } from "../helpers/carried-text";
 import { redisInput, type RedisOverrides } from "../helpers/connection";
@@ -302,6 +304,37 @@ describe("connect / disconnect", () => {
       expect(carries(answer, password)).toBe(false);
       expect((await answerRows(answer)).rows).toEqual([{ result: "hello-world" }]);
     });
+  });
+});
+
+describe("an open handed a statement timeout", () => {
+  const record = () => redisProviderImpl({ driver: server.driver, now: () => 0 });
+  const connection = { host: "localhost", port: 6379 };
+
+  test("an open handed a statement timeout dials with it as its connect timeout, never past the deadline, and a sign-in slower than it still opens", async () => {
+    const statementTimeoutMs = 1_000 + Math.floor(Math.random() * 30_000);
+    const handed = await record().open({ ...openContext(connection, EDITOR, fakeCall(70_000)), statementTimeoutMs });
+    expect(server.options[0].connectTimeout).toBe(statementTimeoutMs);
+    await record().close(handed.handle, fakeCall());
+
+    // Longer than the time left: the time left.
+    const longer = await record().open({
+      ...openContext(connection, EDITOR, fakeCall(70_000)),
+      statementTimeoutMs: 90_000,
+    });
+    expect(server.options[1].connectTimeout).toBe(70_000);
+    await record().close(longer.handle, fakeCall());
+
+    // Handed none: the time left, as before.
+    const plain = await record().open(openContext(connection, EDITOR, fakeCall(70_000)));
+    expect(server.options[2].connectTimeout).toBe(70_000);
+    await record().close(plain.handle, fakeCall());
+
+    // The bound is ioredis's dial and TLS bound only, as legacy's was: a sign-in that answers after it still opens.
+    server.connectGate = new Promise((resolve) => setTimeout(resolve, 20));
+    const slow = await record().open({ ...openContext(connection, EDITOR, fakeCall(70_000)), statementTimeoutMs: 1 });
+    expect(slow.handle.session.closed).toBe(false);
+    await record().close(slow.handle, fakeCall());
   });
 });
 

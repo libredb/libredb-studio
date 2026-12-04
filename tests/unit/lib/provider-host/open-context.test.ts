@@ -207,6 +207,23 @@ describe("the open context of a provider package's engine", () => {
     expect(Object.hasOwn(unreported, "studioVersion")).toBe(false);
   });
 
+  test("the open context carries the statement timeout the request names, and no key where it names none", () => {
+    const statementTimeoutMs = 1_000 + Math.floor(Math.random() * 60_000);
+    const request = {
+      connection: connectionOf(plain),
+      engine: plain,
+      execution: {},
+      deadline: Date.now() + 60_000,
+      signal,
+    };
+
+    const named = packageOpenContext({ ...request, statementTimeoutMs });
+    const unnamed = packageOpenContext(request);
+
+    expect(named.statementTimeoutMs).toBe(statementTimeoutMs);
+    expect(Object.hasOwn(unnamed, "statementTimeoutMs")).toBe(false);
+  });
+
   test("a field value outside the contract's value forms is refused by field, never by value", () => {
     const secret = randomUUID();
     for (const [field, value] of [

@@ -53,7 +53,7 @@ import {
   startFakePeer,
   startReplayPeer,
 } from "../helpers/fake-peer";
-import { createManagementStub, requestKey } from "../helpers/management-stub";
+import { createManagementStub, manualDeadlines, requestKey } from "../helpers/management-stub";
 import { ByteReader } from "../helpers/amqp091-reader";
 import { RABBITMQ_SEED_EXCHANGES, RABBITMQ_SEED_TABLE } from "../helpers/seed-facts";
 import { AGENT_METADATA, answered, callContext, openContext, refusalOf, rejection, served } from "../helpers/served";
@@ -637,6 +637,33 @@ describe("the record's own surfaces", () => {
     };
     return { dial, dialled };
   }
+
+  test("an open handed a statement timeout waits it for each management request, under the 15 s management cap, and the session keeps it as its management wait", async () => {
+    const statementTimeoutMs = 1_000 + Math.floor(Math.random() * 10_000);
+    const handed = manualDeadlines();
+    const record = served(
+      rabbitmqProviderImpl({
+        managementTransport: openingStub().factory,
+        deadlineSignal: handed.factory,
+      }) as ProviderImpl<unknown>,
+    );
+    const { handle } = await record.open({ ...openContext(), statementTimeoutMs });
+    // The open's two GETs, whoami and the version, each wait the statement timeout.
+    expect(handed.asked).toEqual([statementTimeoutMs, statementTimeoutMs]);
+    await record.close(handle, callContext());
+
+    // Handed none, each waits the management cap, 15 s.
+    const capped = manualDeadlines();
+    const plain = served(
+      rabbitmqProviderImpl({
+        managementTransport: openingStub().factory,
+        deadlineSignal: capped.factory,
+      }) as ProviderImpl<unknown>,
+    );
+    const opened = await plain.open(openContext());
+    expect(capped.asked).toEqual([15_000, 15_000]);
+    await plain.close(opened.handle, callContext());
+  });
 
   test("open on an empty AMQP port answers its caution, and with a port none", async () => {
     const record = served(
