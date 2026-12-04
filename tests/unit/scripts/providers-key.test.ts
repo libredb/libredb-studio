@@ -10,7 +10,7 @@
  * process, as the reviewed grant census (tests/unit/db/register-package-row-census.test.ts) does, and holds it
  * to what the command prints. Engine ids are fixture ids, or read from the out-of-tree fixture's manifest.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
 import { PROVIDER_CONTRACT } from "@libredb/provider-sdk/calls";
@@ -70,6 +70,13 @@ function runScript(script: string, args: readonly string[]): Run {
 }
 
 const runKey = (...args: string[]): Run => runScript("providers:key", args);
+
+/**
+ * Every test of this file but one runs the key command, a fresh bun process that packs and hashes a package. On CI's
+ * runner a test that runs it twice took 4.1 s, and the test that runs it seven times went past bun's 5 s default, so
+ * the file states its own bound.
+ */
+setDefaultTimeout(30_000);
 
 /** The digest the lock command writes for the one package of `providers`. */
 function lockedDigest(providers: string): string {
