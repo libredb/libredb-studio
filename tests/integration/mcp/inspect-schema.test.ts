@@ -4,10 +4,6 @@
  * fitted to 32 KiB at a table boundary, the container resolved through every level an engine
  * declares, and the decision recorded before anything is acquired.
  *
- * The MongoDB cases run the real provider, because it is the
- * engine that declares no "table" kind, and no server runs here: one over a hand-made client, and three
- * through the real acquisition, over the driver stand-in of tests/helpers/mongodb-driver.ts.
- *
  * Every container listing, relation listing and description, and the database choice's listing, is a host core tree
  * call (docs/providers/CONTRACT.md, clause C-82), so the real host core is installed for the file.
  */
@@ -65,12 +61,8 @@ import {
   writeSeedFile,
 } from "../../helpers/mcp-fixtures";
 import { connectClient, handlerServe, testAuthInfo, type Negotiation } from "../../helpers/mcp-harness";
-import { mongoDriver, mongoDriverModule, resetMongoDriver } from "../../helpers/mongodb-driver";
 import type { ColumnSchema, ForeignKeySchema, IndexSchema } from "@/lib/types";
 import { SAMPLED_MARKER } from "../../fixtures/sampled-schema";
-import ferretBuildInfo from "../../unit/db/mongodb/fixtures/buildinfo-ferretdb-2.7.0.json";
-import noAuthReaderStatus from "../../unit/db/mongodb/fixtures/connection-status-no-auth-libredb-agent-9.0.4.json";
-import rootStatus from "../../unit/db/mongodb/fixtures/connection-status-root-9.0.4.json";
 import {
   FakeLegacyProvider,
   type FakeLegacyTree,
@@ -91,11 +83,6 @@ mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 const STAND_IN_AUTHOR = providerAuthor(LEGACY_STAND_IN.type);
 /** The notice an answer carrying database content opens with on this file's fake legacy provider's connections. */
 const DATABASE_CONTENT_NOTICE = databaseContentNotice(STAND_IN_AUTHOR);
-
-// Before the provider is loaded, so a MongoDB provider the factory opens in this file opens the stand-in's client.
-// Nothing else this file imports loads the provider; the stand-in loads the real driver only for its BSON.
-mock.module("mongodb", () => mongoDriverModule());
-const { MongoDBProvider } = await import("@/lib/db/providers/document/mongodb");
 
 pinMcpTestEnvironment();
 isolateAcquisitionEnvironment();
@@ -203,17 +190,6 @@ const TREES: Record<string, FakeLegacyTree> = {
       })),
     },
   ]),
-};
-/** The compose file's MongoDB admin seed (`database-compose.yml`), the account the editor connects as. */
-const MONGO_ADMIN_SEED = {
-  id: "mongo-admin",
-  type: "mongodb",
-  host: "127.0.0.1",
-  port: 27017,
-  database: "app",
-  user: "admin",
-  password: "admin",
-  authSource: "admin",
 };
 
 // The DuckDB file is written through the real provider. On the Windows runner that
@@ -361,121 +337,6 @@ describe("the answer", () => {
     expect(result.structuredContent?.total_tables).toBe(1);
     expect(result.structuredContent?.tables[0]).toMatchObject({ kind: "collection" });
     expect(result.structuredContent?.tables[0].columns.length).toBeGreaterThan(0);
-  });
-
-  test("works on an engine that declares no table kind, listing and describing each object by its own kind", async () => {
-    const provider = new MongoDBProvider({
-      id: "mongo",
-      name: "mongo",
-      type: "mongodb",
-      connectionString: "mongodb://127.0.0.1:1/app",
-      createdAt: new Date(),
-    });
-    const database = {
-      listCollections: () => ({
-        toArray: async () => [
-          { name: "orders", type: "collection" },
-          { name: "big_orders", type: "view", options: { viewOn: "orders", pipeline: [] } },
-        ],
-      }),
-      collection: () => ({
-        find: () => ({ limit: () => ({ toArray: async () => [{ _id: 1, total: 5 }] }) }),
-        indexes: async () => [{ name: "_id_", key: { _id: 1 }, unique: true }],
-      }),
-      admin: () => ({ command: async () => ({ databases: [{ name: "app" }], ok: 1 }) }),
-    };
-    Object.assign(provider, { client: { db: () => database }, db: database });
-    (provider as unknown as { state: { connected: boolean } }).state.connected = true;
-    const connection = {
-      id: "seed:mongo",
-      name: "mongo",
-      type: "mongodb" as const,
-      seedId: "mongo",
-      createdAt: new Date(),
-    };
-    const context = {
-      caller: { username: "alice", role: "admin" as const },
-      resolve: async () => connection,
-      textScrub: fakeTextScrub,
-      acquire: async () => provider,
-    } as unknown as McpConnectionContext;
-    const result = await inspectSchema(InspectSchemaInputSchema.parse({ connection_id: "seed:mongo" }), {
-      context,
-      signal: new AbortController().signal,
-    });
-    expect(result.isError ?? false).toBe(false);
-    const page = result.structuredContent as {
-      total_tables: number;
-      tables: Array<{ name: string; kind: string; columns: Array<{ name: string }> }>;
-    };
-    expect(page.total_tables).toBe(2);
-    expect(page.tables.map((entry) => [entry.name, entry.kind])).toEqual([
-      ["orders", "collection"],
-      ["big_orders", "view"],
-    ]);
-    expect(page.tables[0].columns.map((column) => column.name)).toContain("total");
-    expect(mcpEvents().at(-1)).toMatchObject({ target: "mcp/execution", result: "success" });
-  });
-
-  /*
-    inspect_schema acquires under agent-operations, which sends no statement, so a MongoDB provider opened for it
-    proves no statement boundary and refuses no principal, as every MongoDB connection opened before agent mode
-    reached the engine (issue #1614). Each server below is one the agent's read-only profile refuses at its open: the
-    compose file's admin seed, a server that enforces no authorization, and FerretDB. None is refused here, and none
-    is asked what only a statement-sending open asks.
-  */
-  test.each([
-    [
-      "an admin principal",
-      () => {
-        mongoDriver.connectionStatus = rootStatus.reply;
-        mongoDriver.probe = "accepted";
-      },
-    ],
-    [
-      "a server that enforces no authorization",
-      () => {
-        mongoDriver.connectionStatus = noAuthReaderStatus.reply;
-        mongoDriver.probe = "accepted";
-      },
-    ],
-    [
-      "a FerretDB server",
-      () => {
-        mongoDriver.buildInfo = ferretBuildInfo.reply;
-      },
-    ],
-  ] as const)("lists the collections of a MongoDB connection to %s, verifying nothing", async (_server, serve) => {
-    resetMongoDriver();
-    serve();
-    mongoDriver.databaseList = [{ name: "app" }];
-    mongoDriver.collectionsByDb = {
-      app: [
-        { name: "customers", type: "collection" },
-        { name: "orders", type: "collection" },
-      ],
-    };
-    mongoDriver.documentsByNs = {
-      "app.customers": [{ _id: 1, name: "Ada", city: "Istanbul" }],
-      "app.orders": [{ _id: 1, customer: "Ada", total: 120 }],
-    };
-    writeSeedFile(dir, [MONGO_ADMIN_SEED]);
-
-    const result = await inspect({ connection_id: "seed:mongo-admin" });
-
-    expect(result.isError ?? false).toBe(false);
-    expect(result.structuredContent?.tables.map((entry: { name: string }) => entry.name)).toEqual([
-      "customers",
-      "orders",
-    ]);
-    expect(tableNamed(result, "orders")?.columns.map((column: { name: string }) => column.name)).toContain("total");
-    const verifying = mongoDriver.commands.filter(
-      ({ command }) =>
-        command.buildInfo !== undefined || command.connectionStatus !== undefined || command.delete !== undefined,
-    );
-    expect(verifying).toEqual([]);
-    // Opened as an execution profile's client all the same: it retries no write and names itself as the agent.
-    expect(mongoDriver.lastOptions).toMatchObject({ retryWrites: false, appName: "libredb-studio-agent" });
   });
 });
 

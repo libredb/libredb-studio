@@ -30,6 +30,7 @@ import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { BUNDLED_FENCE_ALIASES } from "@/lib/db/engine-catalog/editor.generated";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import {
   BUNDLED_DIALECT_EDITORS,
   BUNDLED_EDITOR_LANGUAGES,
@@ -2182,7 +2183,7 @@ describe("the set rules", () => {
     expect(named([studioRow, addsTemplates])).toEqual(["acme-template-b 1.0.0 query-dialect"]);
     expect(named([studioRow])).toEqual([]);
 
-    // A dialect of the packages' own naming, rendered in the editor Studio's catalog renders the json tab type in.
+    // A dialect of the packages' own naming, rendered in the editor Studio's catalog renders the bundled dialect in.
     const own = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const ownOffers = {
       offersColumnProfiling: false,
@@ -2191,8 +2192,7 @@ describe("the set rules", () => {
       offersSqlExport: true,
       historyMask: null,
     };
-    const ownEditor = BUNDLED_DIALECT_EDITORS[QUERY_LANGUAGE_TAB_TYPES.json as keyof typeof BUNDLED_DIALECT_EDITORS]
-      .monacoId as MonacoId;
+    const ownEditor = bundledEditor;
     const ownOf = (name: string, generators: unknown) =>
       admittedFor(
         `acme-template-${name}`,
@@ -2287,7 +2287,7 @@ describe("the set rules", () => {
 
     // A dialect no bundled engine states: two packages stating it with two rows are both refused, with one row neither.
     const own = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
-    const ownEditor = editorOf(QUERY_LANGUAGE_TAB_TYPES.json);
+    const ownEditor = editorOf(bundled);
     const ownA = admittedFor("acme-own-a", admittedManifest("acmeowna", stating(own, {}, "json", ownEditor)));
     const ownB = admittedFor(
       "acme-own-b",
@@ -3681,7 +3681,7 @@ describe("a package engine's register row", () => {
     // that offers the profiler to the menus' language rule.
     const json = (row: boolean) => (engine: EditableEngine) => {
       noForms(engine);
-      const held = BUNDLED_EDITOR_LANGUAGES.json;
+      const held = HELD_EDITOR_LANGUAGES.json;
       (engine.editor as Record<string, unknown>).language = {
         queryLanguage: "json",
         monacoId: "json",

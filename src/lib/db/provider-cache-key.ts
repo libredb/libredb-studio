@@ -215,8 +215,8 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  * - `ssl` decides both what the client PRESENTS (`clientCert`, `clientKey`, which are an
  *   authentication method on their own under PostgreSQL's `cert` auth) and what it TRUSTS
  *   (`mode`, `caCert`, `rejectUnauthorized`).
- * - `authSource` names the database MongoDB looks the user up in (`buildConnectionString` in
- *   `src/lib/db/providers/document/mongodb/index.ts`), so the same user and password under another auth
+ * - `authSource` names the database MongoDB looks the user up in (`buildConnectionString` in MongoDB's provider
+ *   package), so the same user and password under another auth
  *   database are another principal's record. `connectionIdentity` in
  *   `src/lib/agent/context-snapshot.ts` frames it for the same reason.
  * - `allowInsecureAuth` decides whether a Db2, InfluxDB or Databend provider sends its secret with no TLS (#786,

@@ -554,10 +554,9 @@ describe("buildResultExport — a binary value in a statement", () => {
   });
 
   test("writes the standard X'...' form for the dialects that write no SQL of their own", () => {
-    // No statement is ever built for these to read: MongoDB and the embedded store
-    // declare `queryLanguage: "json"`, so the export can claim only the portable form, as
-    // `values.ts` does for their literals.
-    for (const dialect of ["mongodb", "libredb"] as const) {
+    // No statement is ever built for these to read: the embedded store declares `queryLanguage: "json"`, so the export
+    // can claim only the portable form, as `values.ts` does for its literals.
+    for (const dialect of ["libredb"] as const) {
       const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect }));
 
       expect(file.content).toContain("VALUES (X'0102deadbeef');");
@@ -959,15 +958,15 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
     expect(ddl({ c: "year" }, undefined)).toContain('"c" BIGINT');
   });
 
-  // The five dialects no row could be measured for: Druid takes no INSERT without the
-  // MSQ extension and the two search endpoints parse no CREATE TABLE, and MongoDB and the embedded
-  // store declare `queryLanguage: "json"`, so no SQL statement is ever built for those two to read.
+  // The four dialects no row could be measured for: Druid takes no INSERT without the
+  // MSQ extension and the two search endpoints parse no CREATE TABLE, and the embedded
+  // store declares `queryLanguage: "json"`, so no SQL statement is ever built for it to read.
   // A file for one of those is a file meant to run somewhere else, so it gets the same
   // portable spelling as no dialect at all rather than a guessed row.
   test("writes portable standard SQL for the dialects that parse no CREATE TABLE", () => {
     // The identifier quoting differs per dialect and is not what this is about, so the
     // assertion is on the type name alone.
-    for (const dialect of ["druid", "elasticsearch", "opensearch", "mongodb", "libredb"] as const) {
+    for (const dialect of ["druid", "elasticsearch", "opensearch", "libredb"] as const) {
       expect(ddl({ c: "VARCHAR2" }, dialect)).toContain(" TEXT\n");
       expect(ddl({ c: "BINARY_DOUBLE" }, dialect)).toContain(" DOUBLE PRECISION\n");
     }

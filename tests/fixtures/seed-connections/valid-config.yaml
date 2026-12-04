@@ -32,10 +32,10 @@ connections:
     roles: ["*"]
     managed: false
 
-  - id: "test-mongo"
-    name: "Test MongoDB"
-    type: mongodb
-    connectionString: "${TEST_MONGO_URI}"
+  - id: "test-uri"
+    name: "Test PostgreSQL (connection string)"
+    type: postgres
+    connectionString: "${TEST_PG_URI}"
     group: "Platform"
     roles: ["admin"]
     managed: true

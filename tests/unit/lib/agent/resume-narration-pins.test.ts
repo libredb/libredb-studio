@@ -19,7 +19,6 @@ import { providerAuthor } from "@/lib/db/operations/provider-text";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import { MongoDBProvider } from "@/lib/db/providers/document/mongodb";
 import type { DatabaseProvider, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
@@ -44,9 +43,6 @@ afterAll(forgetHostCore);
  * The sentences the run loop speaks from core rather than from a language pack, pinned verbatim as they read before
  * the run resolver: what a resumed run is told about a profile and a statement recommendation it already made, and
  * the plan-bar notice.
- *
- * A resumed mongo run is told its profile under the SQL operation id. That is B127, pinned here as the current
- * behaviour so that no step of the language-pack work moves it by accident; the B127 fix changes this pin on purpose.
  *
  * Each drive is the real `runInvestigation` over a real ledger in a temporary directory and the scripted model the
  * isolated suite drives, over a provider double, as `investigation.test.ts` drives one.
@@ -178,18 +174,6 @@ const POSTGRES: Declarations = {
   labels: TABLE_LABELS,
 };
 
-const mongoConnection: DatabaseConnection = {
-  id: "conn_mongo",
-  name: "MongoDB",
-  type: "mongodb",
-  host: "127.0.0.1",
-  port: 27017,
-  database: "app",
-  createdAt: new Date(0),
-};
-const mongo = new MongoDBProvider(mongoConnection);
-const MONGO: Declarations = { capabilities: mongo.getCapabilities(), labels: mongo.getLabels() };
-
 const artifact = (correlationId: string, operationId: string): AgentArtifactReference => ({
   correlationId,
   runId: "arun_1",
@@ -234,15 +218,6 @@ describe("a resumed run that already profiled a table", () => {
     });
 
     expect(openingMessageWith(run, "A table was already profiled")).toContain(profileNarration(postgres));
-  });
-
-  test("on mongo is told the profile fenced under the SQL profile's operation id too (B127, current behaviour)", async () => {
-    const run = await drive(mongoConnection, MONGO, {
-      workflowType: "database-assessment",
-      prior: [profiled("mongo.collection.profile")],
-    });
-
-    expect(openingMessageWith(run, "A table was already profiled")).toContain(profileNarration(mongoConnection));
   });
 });
 

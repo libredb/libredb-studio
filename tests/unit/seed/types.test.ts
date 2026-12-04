@@ -260,7 +260,7 @@ describe("SeedConnectionSchema", () => {
   });
 
   it("accepts every valid database type", () => {
-    const allTypes = ["postgres", "mysql", "mongodb", "oracle", "db2", "libredb", "druid", "trino", "cassandra"];
+    const allTypes = ["postgres", "mysql", "oracle", "db2", "libredb", "druid", "trino", "cassandra"];
     for (const type of allTypes) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type });
       expect(result.success).toBe(true);
@@ -366,41 +366,6 @@ describe("SeedDefaultsSchema", () => {
 
   it("rejects invalid environment", () => {
     const result = SeedDefaultsSchema.safeParse({ environment: "unknown" });
-    expect(result.success).toBe(false);
-  });
-});
-
-describe("SeedConnectionSchema: MongoDB's authSource", () => {
-  // A seeded MongoDB connection whose users live in `admin` is the ordinary
-  // deployment. Without this key the descriptor could not say so, and the managed
-  // connection reported a credentials error.
-  it("accepts a seeded connection that names its auth database", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "shop",
-      name: "Shop",
-      type: "mongodb",
-      host: "mongo.internal",
-      port: 27017,
-      database: "shop",
-      user: "app",
-      password: "s3cret",
-      authSource: "admin",
-      roles: ["*"],
-    });
-
-    expect(result.success).toBe(true);
-  });
-
-  it("rejects an auth database that is not a string", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "shop",
-      name: "Shop",
-      type: "mongodb",
-      host: "mongo.internal",
-      authSource: 1,
-      roles: ["*"],
-    });
-
     expect(result.success).toBe(false);
   });
 });
@@ -1436,7 +1401,7 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
 
   it("covers both populations, so neither loop below can pass empty", () => {
     expect(accepting).toContain("postgres");
-    expect(accepting).toContain("mongodb");
+    expect(accepting).toContain("oracle");
     expect(refusing.length).toBeGreaterThan(0);
     expect(accepting.length + refusing.length).toBe(SHIPPED_DATABASE_TYPES.length);
   });
@@ -1492,7 +1457,7 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
   });
 
   it.each(["valid-config.yaml", "managed-secrets-config.yaml"])(
-    "still loads %s, whose MongoDB connection carries a connectionString reference",
+    "still loads %s, whose PostgreSQL connection carries a connectionString reference",
     (fixture) => {
       const file = path.resolve(import.meta.dir, "../../fixtures/seed-connections", fixture);
       const result = SeedConfigSchema.safeParse(parseYaml(readFileSync(file, "utf8")));
@@ -1738,11 +1703,11 @@ describe("SeedConnectionSchema: an agent credential", () => {
 
   it("refuses an agent credential beside connectionString, naming the fields the engine takes from its own row", () => {
     expect(
-      issues("mongodb", { connectionString: "${MONGO_URL}", agentUser: "agent", agentPassword: "${AGENT_PASSWORD}" }),
+      issues("oracle", { connectionString: "${ORACLE_URL}", agentUser: "agent", agentPassword: "${AGENT_PASSWORD}" }),
     ).toEqual([
       [
         "connectionString",
-        'Seed connection "store" sets an agent credential beside connectionString, which the provider ignores for the agent: move the value into the separate fields a mongodb seed takes (host, port, user, password, database, authSource), or remove the agent credential.',
+        'Seed connection "store" sets an agent credential beside connectionString, which the provider ignores for the agent: move the value into the separate fields a oracle seed takes (host, port, user, password, database, serviceName), or remove the agent credential.',
       ],
     ]);
   });

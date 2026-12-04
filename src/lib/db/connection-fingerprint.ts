@@ -83,7 +83,7 @@ export const NO_DECLARED_FIELDS: readonly string[] = Object.freeze([]);
  *   `MySQLProvider.buildPoolConfig()` in `src/lib/db/providers/sql/mysql.ts` (`uri`),
  *   `OracleProvider.getConnectString()` in `src/lib/db/providers/sql/oracle/index.ts`,
  *   `admittedFileConnection()` in `src/lib/db/provider-files.ts` (SQLite's file),
- *   `MongoDBProvider.buildConnectionString()` in `src/lib/db/providers/document/mongodb/index.ts`,
+ *   `buildConnectionString()` in MongoDB's provider package,
  *   `resolveConnection()` in libSQL's provider package,
  *   ClickHouse's provider's connection resolution, and
  *   `resolveConnection()` in Couchbase's provider package

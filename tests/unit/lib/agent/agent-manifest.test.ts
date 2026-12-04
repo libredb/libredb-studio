@@ -154,7 +154,7 @@ describe("AGENT_LANGUAGE_COPY", () => {
 
   test("AgentStatementArgument is exactly the arguments the languages name", () => {
     // `satisfies` fails to compile when the union gains or loses a member this record does not name.
-    const everyArgument = { sql: true, statement: true, command: true } satisfies Record<AgentStatementArgument, true>;
+    const everyArgument = { sql: true, statement: true } satisfies Record<AgentStatementArgument, true>;
     const named = new Set<string>(Object.values(AGENT_LANGUAGE_COPY).map((copy) => copy.argument));
     expect([...named].sort()).toEqual(Object.keys(everyArgument).sort());
   });
@@ -164,14 +164,13 @@ describe("the plan-estimate operation of each language", () => {
   test("names each language's plan operation, and null where a language has no plan", () => {
     expect<Readonly<Record<string, unknown>>>(AGENT_PLAN_ESTIMATE_OPERATION).toEqual({
       sql: "sql.explain.estimate",
-      mongo: "mongo.plan.estimate",
       libredbkv: null,
     });
     expect(Object.isFrozen(AGENT_PLAN_ESTIMATE_OPERATION)).toBe(true);
   });
 
   test("PLAN_ESTIMATE_OPERATIONS is the record's non-null values", () => {
-    expect([...PLAN_ESTIMATE_OPERATIONS].sort()).toEqual(["mongo.plan.estimate", "sql.explain.estimate"]);
+    expect([...PLAN_ESTIMATE_OPERATIONS].sort()).toEqual(["sql.explain.estimate"]);
   });
 
   // The mirror the record is held to: what inspect_plan actually drives on each language, read off the definitions
@@ -296,53 +295,6 @@ describe("the SQL variants", () => {
   });
 });
 
-describe("the MongoDB variants (issue #1614)", () => {
-  /*
-    The auto-execute gate weighs the answer's plan by a reading of the engine's explain format, and no reading of a
-    MongoDB plan exists, so a ticked MongoDB run could only ever be declined. The setting is not offered instead: the
-    route refuses it and the rail shows no consent step.
-  */
-  test.each(Object.keys(AGENT_WORKFLOW_VARIANTS.mongo))("the %s variant never auto-executes", (workflow) => {
-    expect(requiredVariant("mongo", workflow as AgentRunWorkflowType, BUNDLED_CLIENT_PACKS).canAutoExecute).toBe(false);
-  });
-
-  test("every statement workflow is offered the read-class four whole, inspect_plan included", () => {
-    expect(requiredVariant("mongo", "investigation", BUNDLED_CLIENT_PACKS).tools).toEqual([
-      "inspect_schema",
-      "run_read_query",
-      "inspect_plan",
-      "compose_report",
-    ]);
-    expect(requiredVariant("mongo", "database-assessment", BUNDLED_CLIENT_PACKS).tools).toEqual([
-      "inspect_schema",
-      "run_read_query",
-      "inspect_plan",
-      "compose_report",
-      "profile_table",
-    ]);
-    expect(requiredVariant("mongo", "data-analysis", BUNDLED_CLIENT_PACKS).tools).toEqual([
-      "inspect_schema",
-      "run_read_query",
-      "inspect_plan",
-      "compose_report",
-      "profile_table",
-      "present_answer",
-    ]);
-    // The optimization keeps its own list: the read-class four and the index card, and no compare_plans.
-    expect(requiredVariant("mongo", "query-optimization", BUNDLED_CLIENT_PACKS).tools).toEqual([
-      "inspect_schema",
-      "run_read_query",
-      "inspect_plan",
-      "recommend_change",
-      "compose_report",
-    ]);
-  });
-
-  test("the operations variant is the one every language shares", () => {
-    expect(AGENT_WORKFLOW_VARIANTS.mongo.operations).toBe(AGENT_WORKFLOW_VARIANTS.sql.operations);
-  });
-});
-
 describe("workflowAvailability", () => {
   const statementWorkflows = ["investigation", "query-optimization", "database-assessment", "data-analysis"] as const;
 
@@ -425,31 +377,6 @@ describe("workflowAvailability", () => {
       statementLanguage: null,
       variant: null,
     });
-  });
-
-  test("a MongoDB run opens under its own language and variants (issue #1614)", () => {
-    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("mongodb"))).toEqual({
-      open: true,
-      statementLanguage: "mongo",
-      variant: requiredVariant("mongo", "data-analysis", BUNDLED_CLIENT_PACKS),
-    });
-    expect(workflowAvailability("agent", "operations", legacyAgentEngine("mongodb"))).toEqual({
-      open: true,
-      statementLanguage: "mongo",
-      variant: requiredVariant("mongo", "operations", BUNDLED_CLIENT_PACKS),
-    });
-    expect(workflowAvailability("planning", "investigation", legacyAgentEngine("mongodb"))).toEqual({
-      open: true,
-      statementLanguage: "mongo",
-      variant: requiredVariant("mongo", "investigation", BUNDLED_CLIENT_PACKS),
-    });
-    // Every statement-sending workflow has a mongo variant: none of them may be the SQL
-    // variant wearing a different name, and this is where that would show first.
-    for (const workflow of ["investigation", "query-optimization", "database-assessment"] as const) {
-      const open = workflowAvailability("agent", workflow, legacyAgentEngine("mongodb"));
-      if (!open.open) throw new Error(`refused ${workflow}`);
-      expect(open.statementLanguage).toBe("mongo");
-    }
   });
 
   /*

@@ -49,7 +49,7 @@ describe("offersColumnProfiling and the opt-out", () => {
   });
 
   test("a non-SQL engine keeps its answer", () => {
-    expect(offersColumnProfiling({ queryLanguage: "json" } as ProviderCapabilities, null)).toBe(true);
+    expect(offersColumnProfiling({ queryLanguage: "json" } as ProviderCapabilities, null)).toBe(false);
     expect(offersColumnProfiling({ queryLanguage: "promql" } as ProviderCapabilities, null)).toBe(false);
   });
 });

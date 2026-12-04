@@ -167,7 +167,7 @@ describe("agentPosture in plan mode", () => {
   });
 
   test("an engine agent mode cannot execute on gets the identical plan posture", () => {
-    const onMongo = agentPosture({
+    const onSpark = agentPosture({
       catalog: CATALOG,
       mode: "planning",
       engine: "spark",
@@ -182,7 +182,7 @@ describe("agentPosture in plan mode", () => {
       handover: false,
     });
 
-    expect(onMongo).toEqual(onPostgres);
+    expect(onSpark).toEqual(onPostgres);
   });
 
   test("the hand-over tick cannot widen plan mode", () => {
@@ -271,75 +271,6 @@ describe("agentPosture in agent mode, on an engine it can execute on", () => {
     );
     expect(posture.title).toBe("Reads only, and one statement lands in your editor");
     expect(posture.body).toBe(autoExecuteTerms("investigation", "sql"));
-  });
-});
-
-describe("the posture on MongoDB", () => {
-  const posture = agentPosture({
-    catalog: CATALOG,
-    mode: "agent",
-    engine: "mongodb",
-    engineLabel: getDBConfig("mongodb").label,
-    handover: false,
-  });
-  const rows = STATEMENT_BUDGETS.maxResultRows;
-  const seconds = STATEMENT_BUDGETS.statementTimeoutMs / 1000;
-
-  // Who holds each bound, in this engine's own terms: the server's deadline with Studio's kill behind it, the server's
-  // row bound, a principal the server must report and test before a command-sending run's first model turn (the
-  // operations workflow sends none and is not verified), and the fence. There is no read-only session to name.
-  test("states the reviewed wording, with the figures read from the policy row", () => {
-    expect(posture.tone).toBe("reads");
-    expect(posture.headline).toBe("Reads only");
-    expect(posture.qualifier).toBe(`${rows} rows and ${seconds} s per command, enforced by the server`);
-    expect(posture.title).toBe("Agent mode reads, under a boundary the server enforces");
-    expect(posture.body).toBe(
-      `Agent mode runs commands it wrote itself, bounded to ${rows} rows and ${seconds} seconds each: maxTimeMS is the server's own deadline, and Studio ends a command the server does not. On the server, find and aggregate stop one row past the budget. Before the first model turn of a run that sends commands, the server must report that this connection's user holds only read privileges on this database and must refuse a write from it: a user that can write, a server without authentication, or a server that is not MongoDB ends that run there. The fence refuses writes, write stages, server-side JavaScript and diagnostic stages before the engine is reached. Nothing reaches your editor.`,
-    );
-  });
-
-  test("a hand-over tick widens nothing, because no hand-over is offered on this engine", () => {
-    const ticked = agentPosture({
-      catalog: CATALOG,
-      mode: "agent",
-      engine: "mongodb",
-      engineLabel: "MongoDB",
-      handover: true,
-    });
-
-    expect(ticked).toEqual(posture);
-  });
-
-  test("autoExecuteTerms on mongo says no hand-over runs there, in the shape of a language whose answer is never run in the editor", () => {
-    expect(autoExecuteTerms("data-analysis", "mongo")).toBe(
-      "A MongoDB answer is never run in your editor: the hand-over is not offered on this engine, so the run produces its answer on its own read-only path only.",
-    );
-  });
-
-  test("no MongoDB sentence promises what the engine does not do", () => {
-    const ticked = agentPosture({
-      catalog: CATALOG,
-      mode: "agent",
-      engine: "mongodb",
-      engineLabel: "MongoDB",
-      handover: true,
-    });
-    const sentences = [
-      ...Object.values(posture),
-      ...Object.values(ticked),
-      ...WORKFLOW_TYPES.map((workflowType) => autoExecuteTerms(workflowType, "mongo")),
-    ];
-    for (const sentence of sentences) {
-      for (const overclaim of [
-        "proven read-only at open",
-        "no time limit",
-        "run it there",
-        "read-only session",
-        "before they cross the wire",
-      ]) {
-        expect(sentence, sentence).not.toContain(overclaim);
-      }
-    }
   });
 });
 
@@ -690,8 +621,8 @@ describe("the agent rail's words of a language declared as data", () => {
   test("the reads arm of an engine granted a declared language draws its entry's words, with the shared plan words and no hand-over", () => {
     const language = marked("acmelang");
     const words = markedWords();
-    const catalog = withAgentRail(CATALOG, "mongodb", language, { reads: words });
-    const base = { catalog, engine: "mongodb" as const, engineLabel: "MongoDB" };
+    const catalog = withAgentRail(CATALOG, "oracle", language, { reads: words });
+    const base = { catalog, engine: "oracle" as const, engineLabel: "Oracle" };
     for (const handover of [false, true]) {
       expect(agentPosture({ ...base, mode: "agent", handover })).toEqual({
         tone: "reads",
@@ -710,8 +641,8 @@ describe("the agent rail's words of a language declared as data", () => {
       }),
     );
     // The rail's reading of the language, and no hand-over in it for any workflow.
-    const entry = catalog.engines.find(({ id }) => id === "mongodb");
-    if (entry === undefined) throw new Error("the catalog serves no mongodb");
+    const entry = catalog.engines.find(({ id }) => id === "oracle");
+    if (entry === undefined) throw new Error("the catalog serves no oracle");
     const read = railLanguageOf(entry);
     expect(read).toEqual({ module: null, id: language, reads: words });
     for (const workflow of WORKFLOW_TYPES) {
@@ -735,8 +666,8 @@ describe("the agent rail's words of a language declared as data", () => {
     const language = marked("acmelang");
     const words = markedWords();
     const plan = markedWords();
-    const catalog = withAgentRail(CATALOG, "mongodb", language, { reads: words, plan });
-    const base = { catalog, engine: "mongodb" as const, engineLabel: "MongoDB" };
+    const catalog = withAgentRail(CATALOG, "oracle", language, { reads: words, plan });
+    const base = { catalog, engine: "oracle" as const, engineLabel: "Oracle" };
     for (const handover of [false, true]) {
       expect(agentPosture({ ...base, mode: "planning", handover })).toEqual({
         tone: "safe",
@@ -750,17 +681,17 @@ describe("the agent rail's words of a language declared as data", () => {
         ...words,
       });
     }
-    const entry = catalog.engines.find(({ id }) => id === "mongodb");
-    if (entry === undefined) throw new Error("the catalog serves no mongodb");
+    const entry = catalog.engines.find(({ id }) => id === "oracle");
+    if (entry === undefined) throw new Error("the catalog serves no oracle");
     expect(railLanguageOf(entry)).toEqual({ module: null, id: language, reads: words, plan });
   });
 
   test("an entry granted a language that is no module language and carries no rail words is refused by name", () => {
     const language = marked("acmelang");
-    const catalog = withAgentRail(CATALOG, "mongodb", language, null);
+    const catalog = withAgentRail(CATALOG, "oracle", language, null);
     for (const mode of ["agent", "planning"] as const) {
-      expect(() => agentPosture({ catalog, mode, engine: "mongodb", engineLabel: "MongoDB", handover: false })).toThrow(
-        `mongodb is granted the statement language ${JSON.stringify(language)}, which is no module language, and its engine catalog entry carries no agent rail words: a host defect of the catalog's composition.`,
+      expect(() => agentPosture({ catalog, mode, engine: "oracle", engineLabel: "Oracle", handover: false })).toThrow(
+        `oracle is granted the statement language ${JSON.stringify(language)}, which is no module language, and its engine catalog entry carries no agent rail words: a host defect of the catalog's composition.`,
       );
     }
   });
@@ -920,12 +851,12 @@ describe("the engine names follow the catalog", () => {
   });
 
   test("whether an engine executes is Studio's grant of its statement language: an engine granted one reads", () => {
-    const planted = withGrants(withGrants(CATALOG, "mongodb", { statementLanguage: "sql" }), "postgres", {
+    const planted = withGrants(withGrants(CATALOG, "oracle", { statementLanguage: "sql" }), "postgres", {
       statementLanguage: null,
     });
     const posture = (engine: DatabaseType | null, engineLabel: string) =>
       agentPosture({ catalog: planted, mode: "agent", engine, engineLabel, handover: false });
-    expect(posture("mongodb", "MongoDB").tone).toBe("reads");
+    expect(posture("oracle", "Oracle").tone).toBe("reads");
     expect(posture("postgres", "PostgreSQL").headline).toBe("Cannot execute on PostgreSQL");
     // No connection is still no engine, whatever the grant holds: it reads as unresolved, not as SQL.
     expect(posture(null, "").headline).toBe("Cannot execute yet");
@@ -947,15 +878,15 @@ describe("a connection whose last run was refused for the connection itself", ()
     const posture = agentPosture({
       catalog: CATALOG,
       mode: "agent",
-      engine: "mongodb",
-      engineLabel: getDBConfig("mongodb").label,
+      engine: "oracle",
+      engineLabel: getDBConfig("oracle").label,
       handover: false,
       refusedHere: refusal,
     });
     expect(posture.tone).toBe("blocked");
     expect(posture.headline).toBe("Refused on this connection");
     expect(posture.qualifier).toContain("plan mode drafts here");
-    expect(posture.title).toContain("MongoDB");
+    expect(posture.title).toContain("Oracle");
     expect(posture.body).toStartWith(refusal);
   });
 
@@ -984,8 +915,8 @@ describe("a connection whose last run was refused for the connection itself", ()
     const posture = agentPosture({
       catalog: CATALOG,
       mode: "agent",
-      engine: "mongodb",
-      engineLabel: getDBConfig("mongodb").label,
+      engine: "oracle",
+      engineLabel: getDBConfig("oracle").label,
       handover: false,
       refusedHere: refusal,
     });
@@ -996,7 +927,7 @@ describe("a connection whose last run was refused for the connection itself", ()
   });
 
   test("leaves plan mode, an unsupported engine and a connection with no refusal as they were", () => {
-    const base = { engine: "mongodb" as const, engineLabel: "MongoDB", handover: false };
+    const base = { engine: "oracle" as const, engineLabel: "Oracle", handover: false };
     expect(agentPosture({ catalog: CATALOG, ...base, mode: "planning", refusedHere: refusal }).tone).toBe("safe");
     expect(agentPosture({ catalog: CATALOG, ...base, mode: "agent", refusedHere: null }).headline).toBe("Reads only");
     expect(
@@ -1074,16 +1005,16 @@ describe("core decides the tone and the headline from the arm and the review rec
   });
 
   test("the widened arm follows the language's variants, not the copy its pack holds", async () => {
-    // MongoDB offers no hand-over, so a tick reads as the reads arm even with a widened copy in the pack.
+    // libredbkv offers no hand-over, so a tick reads as the reads arm even with a widened copy in the pack.
     await withPack(
-      "mongo",
+      "libredbkv",
       (pack) => ({ ...pack, posture: { ...pack.posture, widened: () => copy("widened") } }),
       (posture) => {
         const ticked = posture({
           catalog: CATALOG,
           mode: "agent",
-          engine: "mongodb",
-          engineLabel: "MongoDB",
+          engine: "libredb",
+          engineLabel: "LibreDB",
           handover: true,
         });
         expect(ticked.tone).toBe("reads");
@@ -1093,7 +1024,7 @@ describe("core decides the tone and the headline from the arm and the review rec
     );
     // The same language with a variant that hands a statement over widens, in its own copy.
     await withPack(
-      "mongo",
+      "libredbkv",
       (pack) => ({
         ...pack,
         variants: { ...pack.variants, investigation: { ...pack.variants.investigation!, canAutoExecute: true } },
@@ -1101,7 +1032,7 @@ describe("core decides the tone and the headline from the arm and the review rec
       }),
       (posture) => {
         expect(
-          posture({ catalog: CATALOG, mode: "agent", engine: "mongodb", engineLabel: "MongoDB", handover: true }),
+          posture({ catalog: CATALOG, mode: "agent", engine: "libredb", engineLabel: "LibreDB", handover: true }),
         ).toEqual({
           tone: "widened",
           headline: "Reads only, and one statement in your editor",
@@ -1161,24 +1092,24 @@ describe("core decides the tone and the headline from the arm and the review rec
   });
 
   test("an engine with a statement language whose grants hold no agent execution is blocked, in the start route's words", () => {
-    const catalog = withGrants(CATALOG, "mongodb", { agentExecution: false });
+    const catalog = withGrants(CATALOG, "oracle", { agentExecution: false });
     const unreviewed = (input: Omit<Parameters<typeof agentPosture>[0], "catalog">) =>
       agentPosture({ ...input, catalog });
     for (const handover of [false, true]) {
-      const posture = unreviewed({ mode: "agent", engine: "mongodb", engineLabel: "MongoDB", handover });
+      const posture = unreviewed({ mode: "agent", engine: "oracle", engineLabel: "Oracle", handover });
       expect(posture).toEqual({
         tone: "blocked",
-        headline: "Cannot execute on MongoDB",
+        headline: "Cannot execute on Oracle",
         qualifier: "plan mode drafts here, and the operations workflow still runs",
-        title: "Studio has not reviewed agent mode's read-only statement path on MongoDB",
-        body: manifest.notReviewedSentence("MongoDB", true),
+        title: "Studio has not reviewed agent mode's read-only statement path on Oracle",
+        body: manifest.notReviewedSentence("Oracle", true),
       });
       // The engine's refusal comes before the connection's, as the start route reads them.
       expect(
-        unreviewed({ mode: "agent", engine: "mongodb", engineLabel: "MongoDB", handover, refusedHere: "Refused." }),
+        unreviewed({ mode: "agent", engine: "oracle", engineLabel: "Oracle", handover, refusedHere: "Refused." }),
       ).toEqual(posture);
     }
-    expect(unreviewed({ mode: "planning", engine: "mongodb", engineLabel: "MongoDB", handover: false }).tone).toBe(
+    expect(unreviewed({ mode: "planning", engine: "oracle", engineLabel: "Oracle", handover: false }).tone).toBe(
       "safe",
     );
     expect(unreviewed({ mode: "agent", engine: "postgres", engineLabel: "PostgreSQL", handover: false }).tone).toBe(

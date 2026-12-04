@@ -168,12 +168,11 @@ describe("redactStatement", () => {
     },
   );
 
-  test("the vectors hold every literal form for postgres, mysql and oracle, and MongoDB commands", () => {
+  test("the vectors hold every literal form for postgres, mysql and oracle", () => {
     for (const engine of SQL_ENGINES) {
       const forms = new Set(VECTORS.filter((vector) => vector.engine === engine).map((vector) => vector.form));
       expect(LITERAL_FORMS.filter((form) => !forms.has(form))).toEqual([]);
     }
-    expect(VECTORS.some((vector) => vector.engine === "mongodb")).toBe(true);
   });
 
   // Server side the statement is redacted only after `resolveServedConnection` admitted the
@@ -246,15 +245,6 @@ describe("redactStatement", () => {
     expect(one).toEqual(other);
   });
 
-  test("a MongoDB command nested 100000 levels deep is read without overflowing the stack", () => {
-    const depth = 100_000;
-    const input = `{"collection":"c","operation":"find","filter":${'{"a":'.repeat(depth)}1${"}".repeat(depth)}}`;
-    const { statement } = redactStatement(input, "mongodb");
-    expect(statement).toBe(
-      `{"collection":"c","operation":"find","filter":${'{"a":'.repeat(depth)}?${"}".repeat(depth)}}`,
-    );
-  });
-
   test("reading stays linear on unclosed brackets, comments and quotes, and on password words", () => {
     const inputs: readonly [string, DatabaseType][] = [
       [`SELECT ${"[".repeat(100_000)}`, "postgres"],
@@ -303,7 +293,6 @@ describe("maskCredentials", () => {
     expect(maskCredentials("SELECT 1 -- via mysql://root:pw@db\n", "mysql")).toBe(
       "SELECT 1 -- via mysql://[REDACTED]@db\n",
     );
-    expect(maskCredentials('{"uri": "mongodb://u:p@h/db"}', "mongodb")).toBe('{"uri": "mongodb://[REDACTED]@h/db"}');
     // An engine that reads the `//` as a line comment must not cut the URI in two.
     expect(maskRecordCredentials("\\connect postgres://u:p@h/db", slashCommentRecord())).toBe(
       "\\connect postgres://[REDACTED]@h/db",
@@ -396,8 +385,6 @@ describe("maskCredentials", () => {
     ["mysql", "SET PASSWORD FOR 'ann'@'%'"],
     // MySQL's own escape for an apostrophe: the run cannot be closed, and it names no password, so it is kept.
     ["mysql", "SELECT * FROM users WHERE name = 'O\\'Brien' AND age > 30"],
-    // Password words are SQL syntax: a MongoDB statement is read for its URIs alone.
-    ["mongodb", '{"collection": "users", "operation": "updateOne", "update": {"$set": {"password": "hunter2"}}}'],
   ])("%s: %s names no secret and stays as written", (engine, statement) => {
     expect(maskCredentials(statement, engine)).toBe(statement);
   });

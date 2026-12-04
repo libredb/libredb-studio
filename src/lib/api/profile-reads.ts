@@ -13,7 +13,7 @@ import type { QueryResult } from "@/lib/types";
  * `openProfileReads` is the caller facade of `POST /api/db/profile` (src/app/api/db/profile/route.ts): every read the
  * route sends is one host core execute (clause C-48) on the editor's console target the route opened, so the route
  * calls no provider statement member and forks on no form. A read the route composes, the row count, a column's
- * measures and its null count, MongoDB's sample aggregate and its count, runs as the target's composed read
+ * measures and its null count, runs as the target's composed read
  * (`ConsoleTarget.composedRead`), so it reaches the engine exactly as written, with every row as its page: a legacy
  * provider's on the legacy bridge's composed statement session (clause C-50), a provider package's as the composed
  * statement form of its session, which Studio never pages. The SQL sample runs as the target's sample read

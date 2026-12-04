@@ -567,10 +567,10 @@ describe("connection/open", () => {
   });
 
   it("answers the editor language of the provider it opened, read from its capabilities", async () => {
-    const json = { ...CAPS, queryLanguage: "json" } as ProviderCapabilities;
-    const { handlers } = backend(fakeProvider({ getCapabilities: () => json }));
+    const libredb = { ...CAPS, queryLanguage: "json", queryDialect: "libredb" } as ProviderCapabilities;
+    const { handlers } = backend(fakeProvider({ getCapabilities: () => libredb }));
     const { description } = await handlers.openConnection({ connection: WIRE, posture: POSTURE });
-    assert.equal(description.editorLanguage, "json");
+    assert.equal(description.editorLanguage, "libredb");
   });
 
   it("opens through the factory with an explicit posture, never an owner or readOnly, and stores the record", async () => {
@@ -1815,12 +1815,6 @@ describe("objects/selectStatement", () => {
     ...SQL_CAPS,
     previewProjection: { rules: [], omittedNote: "", unprojectedNote: "No columns." },
   } as ProviderCapabilities;
-  /** A JSON-language engine with one container level, the database, as MongoDB declares it. */
-  const JSON_CAPS = {
-    queryLanguage: "json",
-    containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
-    objectKinds: [{ id: "collection", role: "relation", label: "Collection", labelPlural: "Collections" }],
-  } as unknown as ProviderCapabilities;
 
   const on = (capabilities: ProviderCapabilities, over: ProviderSurface = {}) =>
     openedOn(fakeProvider({ getCapabilities: () => capabilities, ...over }));
@@ -1902,21 +1896,12 @@ describe("objects/selectStatement", () => {
     assert.equal(methodsOf(fresh.provider).includes("describeObject"), false);
   });
 
-  it("answers a JSON command addressed by the declared levels", async () => {
-    const { handlers } = await on(JSON_CAPS);
-    const object = { path: ["shop", "orders"], name: "orders", kind: "collection" };
-    const expected = { database: "shop", collection: "orders", operation: "find", filter: {}, options: { limit: 50 } };
-    assert.deepEqual(await handlers.selectStatement({ connectionId: "c1", object }, idle), {
-      statement: JSON.stringify(expected, null, 2),
-    });
-  });
-
   it("answers the generator's own sentence as INTERNAL_ERROR when it refuses the path", async () => {
-    const { handlers } = await on(JSON_CAPS);
-    const object = { path: ["orders"], name: "orders", kind: "collection" };
+    const { handlers } = await on(SQL_CAPS);
+    const object = { path: [], name: "orders", kind: "table" };
     let sentence = "";
     try {
-      generateTableQuery(object.path, servedEngineRecord("mongodb"), JSON_CAPS);
+      generateTableQuery(object.path, servedEngineRecord(WIRE.type), SQL_CAPS);
     } catch (error) {
       sentence = (error as Error).message;
     }
@@ -2022,8 +2007,12 @@ describe("query/target", () => {
   });
 
   it("answers the whole text with no range in an editor language other than sql, whatever the cursor", async () => {
-    const { handlers } = await on({ ...SQL_CAPS, queryLanguage: "json" } as ProviderCapabilities);
-    const text = '{ "collection": "orders" }';
+    const { handlers } = await on({
+      ...SQL_CAPS,
+      queryLanguage: "json",
+      queryDialect: "libredb",
+    } as ProviderCapabilities);
+    const text = "get user:1 and more";
     assert.deepEqual(await target(handlers, text, 0), { statement: text, confirmation: null });
     assert.deepEqual(await target(handlers, text, 12), { statement: text, confirmation: null });
   });
@@ -2160,14 +2149,34 @@ describe("query/target", () => {
   });
 
   it("offers a confirmation for a non-SQL target by its engine's own vocabulary", async () => {
-    const mongo = await openedOn(
-      fakeProvider({ getCapabilities: () => ({ ...SQL_CAPS, queryLanguage: "json" }) as ProviderCapabilities }),
-      { ...WIRE, type: "mongodb" },
-    );
-    const drop = '{ "collection": "orders", "operation": "deleteMany", "filter": {} }';
-    assert.deepEqual(shaped(await target(mongo.handlers, drop, 0)), { statement: drop, confirmation: ASKED });
-    const find = '{ "collection": "orders", "operation": "find" }';
-    assert.deepEqual(await target(mongo.handlers, find, 0), { statement: find, confirmation: null });
+    // No bundled non-SQL engine's row names an operation it asks about, so LibreDB's record, whose text is its own
+    // commands, has its statement language row replaced by a frozen row that asks about one operation, installed as the
+    // sibling cases install a record, so the ask read is the row's.
+    const standIn = "libredb";
+    const row: DestructiveVocabulary = Object.freeze({
+      operations: Object.freeze(new Set(["detach delete"])),
+      read: (text: string) => (text.includes("DETACH DELETE") ? ["detach delete"] : []),
+      decidesAlone: true,
+    });
+    const studio = composeServerCatalog([], [], STUDIO_GRANT_REGISTER);
+    const engines = new Map(studio.engines);
+    engines.set(standIn, Object.freeze({ ...servedEngineRecord(standIn), statementLanguageRow: row }));
+    installServerCatalog(Object.freeze({ engines, unavailable: studio.unavailable }));
+    try {
+      const cypher = await openedOn(
+        fakeProvider({
+          getCapabilities: () =>
+            ({ ...SQL_CAPS, queryLanguage: "json", queryDialect: "libredb" }) as ProviderCapabilities,
+        }),
+        { ...WIRE, type: standIn },
+      );
+      const drop = "MATCH (n) DETACH DELETE n";
+      assert.deepEqual(shaped(await target(cypher.handlers, drop, 0)), { statement: drop, confirmation: ASKED });
+      const find = "MATCH (n) RETURN n";
+      assert.deepEqual(await target(cypher.handlers, find, 0), { statement: find, confirmation: null });
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   it("offers a confirmation for a statement a row's claim would spare when Studio's review record does not list the claim", async () => {
@@ -3111,15 +3120,6 @@ describe("a provider package's engine", () => {
     commitKeyword: "SETTLE",
     requests: "decline" as const,
   };
-  // A seventh package, speaking with no dialect the editor language of a bundled engine whose tab type renders in a
-  // Monaco language other than SQL, its SQL text kept, for the editor language read from the served catalog.
-  const speaking = {
-    name: "acme-handlers-speaking",
-    engine: "acmehandlersspeaking",
-    displayName: "Acme Handlers Speaking",
-    commitKeyword: "SETTLE",
-    speaksLenderLanguage: true,
-  };
   const savedBundled = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
   let scratch: string;
   // Every open of the editor's session through the real factory, by its connection's type.
@@ -3128,7 +3128,7 @@ describe("a provider package's engine", () => {
   before(async () => {
     // The real path, so the lock's read reaches the same step on macOS, whose temporary directory is a link.
     scratch = realpathSync.native(mkdtempSync(path.join(tmpdir(), "libredb-handlers-planted-")));
-    writePlantedPackages(scratch, [planted, failing, readOnlyOnly, labelled, requesting, scoping, declining, speaking]);
+    writePlantedPackages(scratch, [planted, failing, readOnlyOnly, labelled, requesting, scoping, declining]);
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = scratch;
     forgetServerCatalog();
     forgetProvidersDirectory();
@@ -3432,72 +3432,8 @@ describe("a provider package's engine", () => {
     assert.deepEqual(answered, expected);
   });
 
-  it("the open description and the run target read a package tab type's editor language from the served catalog, not from Studio's bundled table", async () => {
-    // Studio's bundled table renders the speaking engine's tab type in its lender's Monaco language, which is not SQL.
-    // Every record stating that tab type is a frozen copy rendering it in SQL under SQL's accent, which a catalog states
-    // once per Monaco id, installed over the admitted catalog as the masking case installs its copy, so an answer read
-    // from the served records differs from the bundled table's; the admitted catalog is put back after.
-    const admitted = Object.freeze({ engines: servedEngines(), unavailable: unavailableEngines() });
-    const { tabType } = servedEngineRecord(speaking.engine).client.editor;
-    const sqlAccent = [...admitted.engines.values()].find(({ client }) => client.editor.tabEditor.monacoId === "sql")
-      ?.client.editor.language.accent;
-    assert.ok(sqlAccent);
-    const engines = new Map(admitted.engines);
-    for (const [id, record] of admitted.engines) {
-      if (record.client.editor.tabType !== tabType) continue;
-      engines.set(
-        id,
-        Object.freeze({
-          ...record,
-          client: Object.freeze({
-            ...record.client,
-            editor: Object.freeze({
-              ...record.client.editor,
-              tabEditor: Object.freeze({ ...record.client.editor.tabEditor, monacoId: "sql" as const }),
-              language: Object.freeze({ ...record.client.editor.language, accent: sqlAccent }),
-            }),
-          }),
-        }),
-      );
-    }
-    forgetServerCatalog();
-    installServerCatalog(Object.freeze({ engines, unavailable: admitted.unavailable }));
-    try {
-      const engine = servedEngineRecord(speaking.engine);
-      // Control: the admitted record renders the tab type in a Monaco language other than SQL.
-      assert.notEqual(admitted.engines.get(speaking.engine)?.client.editor.tabEditor.monacoId, "sql");
-      const handlers = realHandlers();
-      const { description } = await handlers.openConnection({
-        connection: plantedWire("p-speaking", speaking.engine),
-        posture: POSTURE,
-      });
-      assert.equal(description.editorLanguage, engine.client.editor.tabEditor.monacoId);
-
-      const text = "SELECT 1; SELECT 2";
-      const target = await handlers.runTarget({
-        connectionId: "p-speaking",
-        text,
-        selection: { start: 0, end: 0 },
-        cursor: text.length,
-      });
-      assert.ok(engine.statementGrammar);
-      const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
-      const { statement, range } = runTarget({
-        text,
-        selection: { start: 0, end: 0 },
-        cursor: text.length,
-        // The record's Monaco id, which the open's answer was held to above.
-        editorLanguage: description.editorLanguage,
-        statementTerminator: capabilities.statementTerminator,
-        grammar: engine.statementGrammar,
-      });
-      assert.equal(statement, "SELECT 2");
-      assert.deepEqual({ statement: target.statement, range: target.range }, { statement, range });
-    } finally {
-      forgetServerCatalog();
-      installServerCatalog(admitted);
-    }
-  });
+  // The editor language read from the served catalog for a package speaking a bundled engine's non-SQL tab type left:
+  // MongoDB's move took the last bundled engine rendering a tab type other than SQL with no dialect (backlog PP383).
 
   it("objects/selectStatement writes the request a package engine's request function wrote, and answers its decline as a 422 refusal", async () => {
     const handlers = realHandlers();

@@ -896,13 +896,12 @@ describe("one gate for every engine, reading the record's confirmation reader", 
       "FLUSHALL",
       "ALTER SESSION SET QUERY_TAG = 'x'",
     ];
-    // A legacy record holding Studio's code row that does not decide alone, read at run time, throwing when none is left.
-    const codeRowed = [...LEGACY_ENGINE_IDS].find(
-      (id) => servedEngineRecord(id).statementLanguageRow?.decidesAlone === false,
-    );
-    if (codeRowed === undefined)
-      throw new Error("no legacy record holds a statement language row that does not decide alone");
-    const legacy = ["postgres", codeRowed, "snowflake"].map((type) => servedEngineRecord(type));
+    // No legacy record holds Studio's code row that does not decide alone since MongoDB's, the last, left with its move
+    // into its provider package; the stand-in's record above holds a row the gate reads.
+    expect(
+      [...LEGACY_ENGINE_IDS].filter((id) => servedEngineRecord(id).statementLanguageRow?.decidesAlone === false),
+    ).toEqual([]);
+    const legacy = ["postgres", "snowflake"].map((type) => servedEngineRecord(type));
     for (const engine of [...legacy, loose, packageEngine("acmeplain")]) {
       for (const sql of statements) {
         const { name, environment } = connectionOf(engine.id);

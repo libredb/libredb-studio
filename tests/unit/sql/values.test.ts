@@ -77,13 +77,11 @@ describe("quoteLiteral", () => {
   });
 
   test("gives the standard form to an engine that has no SQL of its own", () => {
-    // MongoDB and the embedded engine both declare `queryLanguage: "json"`,
-    // so no statement is ever built for them to read. What a generator emits for
-    // such a connection is portable SQL meant to run elsewhere, and the standard
-    // form is the only thing it can claim.
-    expect(quoteLiteral("a\\b", "mongodb")).toBe("'a\\b'");
+    // The embedded engine declares `queryLanguage: "json"`, so no statement is ever built for it to read. What a
+    // generator emits for such a connection is portable SQL meant to run elsewhere, and the standard form is the only
+    // thing it can claim.
     expect(quoteLiteral("a\\b", "libredb")).toBe("'a\\b'");
-    expect(quoteLiteral("O'Brien", "mongodb")).toBe("'O''Brien'");
+    expect(quoteLiteral("O'Brien", "libredb")).toBe("'O''Brien'");
   });
 
   test("falls back to the standard form when no dialect is known", () => {
@@ -136,10 +134,8 @@ describe("positionalPlaceholder", () => {
   });
 
   test("returns null where this repo knows there is no positional bind form", () => {
-    // These two declare `queryLanguage: "json"`, so no SQL statement binds anything
-    // for them. Null is the signal to quote the value instead, never to emit an
-    // unbound placeholder.
-    expect(positionalPlaceholder("mongodb", 1)).toBeNull();
+    // The embedded engine declares `queryLanguage: "json"`, so no SQL statement binds anything for it. Null is the
+    // signal to quote the value instead, never to emit an unbound placeholder.
     expect(positionalPlaceholder("libredb", 1)).toBeNull();
     // Nor Databend: the provider refuses bound params and writes every value through `quoteLiteral` (design 5.1).
     expect(positionalPlaceholder("databend", 1)).toBeNull();

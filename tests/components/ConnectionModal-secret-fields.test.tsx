@@ -147,7 +147,6 @@ describe("the connection dialog's secret fields turn spell checking, autocorrect
       "apiKeySecret",
       "privateKey",
       "privateKeyPassphrase",
-      "connectionString",
       "••••••••",
       "Key passphrase (if encrypted)",
     ]) {

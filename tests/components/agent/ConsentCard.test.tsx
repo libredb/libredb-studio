@@ -285,31 +285,20 @@ describe("ConsentCard", () => {
       const other = renderCard({ autoExecute: true, engine: "postgres", catalog: planted.catalog });
       expect(other.getByTestId("agent-consent-bounds").textContent).not.toContain(planted.consentDeadline.chip);
     });
-
-    // A MongoDB answer is never run in the editor, as its terms say, so no chip may bound an editor run beside those
-    // terms: not SQL's session, not the editor's row limit, not its time limit.
-    test.each(["mongo"] as const)(
-      "no editor-run chip is shown for %s, whose answer is never run in the editor",
-      (language) => {
-        const { getByTestId } = renderCard({ autoExecute: true, engine: null, language });
-
-        expect(getByTestId("agent-consent-bounds").textContent).toBe("");
-      },
-    );
   });
 
   describe("the statement language the rail resolved", () => {
-    test.each(["sql", "mongo"] as const)("the terms are %s's own", (language) => {
+    test.each(["sql"] as const)("the terms are %s's own", (language) => {
       const { getByTestId } = renderCard({ language });
 
       expect(getByTestId("agent-auto-execute-terms").textContent).toBe(autoExecuteTerms("data-analysis", language));
     });
 
-    test("a MongoDB card states no SQL session, because the language's own terms are read", () => {
-      const { getByTestId } = renderCard({ engine: "mongodb", language: "mongo" });
+    test("a LibreDB card states no SQL session, because the language's own terms are read", () => {
+      const { getByTestId } = renderCard({ engine: "libredb", language: "libredbkv" });
 
       const terms = getByTestId("agent-auto-execute-terms").textContent ?? "";
-      expect(terms).toContain("A MongoDB answer is never run in your editor");
+      expect(terms).toBe(autoExecuteTerms("data-analysis", "libredbkv"));
       expect(terms).not.toContain("read-only session");
     });
   });

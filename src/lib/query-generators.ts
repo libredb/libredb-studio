@@ -6,6 +6,7 @@ import {
   GeneratorRefusedError,
   languageGeneratorRefusal,
   languageGenerators,
+  languageWriters,
   sqlFormsOf,
   sqlGeneratorRefusal,
 } from "@/lib/db/query-generators";
@@ -91,9 +92,9 @@ function formsOf(engine: GeneratorEngine | undefined): SqlForms {
 /**
  * Why Studio offers no generated statement for `engine`'s objects, or null where it writes them: null with no engine or
  * no capabilities (no connection, or a declaration not yet answered, where no generator reads a row); where the engine's
- * entry states a dialect, `dialectGeneratorRefusal`'s answer for it; null for a language of Studio's own, whose
- * generators never read an SQL form; `languageGeneratorRefusal`'s sentence for a stated language other than SQL that
- * Studio holds no row for, never the SQL forms; otherwise `sqlGeneratorRefusal`'s answer for the engine's entry. Pure:
+ * entry states a dialect, `dialectGeneratorRefusal`'s answer for it; null for a language whose row of Studio's writes
+ * text (`languageWriters`), whose generators never read an SQL form; `languageGeneratorRefusal`'s sentence for a stated
+ * language other than SQL whose text no row of Studio's writes, never the SQL forms; otherwise `sqlGeneratorRefusal`'s answer for the engine's entry. Pure:
  * the row menus draw Generate Query and Generate Count Query disabled with the sentence, and a generator call it
  * answers a sentence for raises `GeneratorRefusedError`.
  */
@@ -103,7 +104,7 @@ export function generatorRefusalFor(
 ): string | null {
   if (engine === null || capabilities === undefined) return null;
   if (engine.client.editor.dialect !== null) return dialectGeneratorRefusal(engine);
-  if (languageGenerators(capabilities) !== undefined) return null;
+  if (languageWriters(capabilities) !== undefined) return null;
   return languageGeneratorRefusal(capabilities) ?? sqlGeneratorRefusal(engine);
 }
 
@@ -419,7 +420,7 @@ export function generateTableQuery(
   const dialect = engine === undefined ? undefined : dialectGeneratorsOf(engine);
   if (dialect !== undefined) return dialect.table(path, columns, scope);
   // A language an engine writes its own text in, from its `LANGUAGE_GENERATORS` record.
-  const language = languageGenerators(capabilities);
+  const language = languageWriters(capabilities);
   if (language !== undefined) return language.table(path, columns, capabilities);
   refuseUnwrittenLanguage(capabilities);
   const forms = formsOf(engine);
@@ -557,7 +558,7 @@ export function generateSelectQuery(
   const dialect = engine === undefined ? undefined : dialectGeneratorsOf(engine);
   if (dialect !== undefined) return dialect.select(path, columns, scope);
   // A language an engine writes its own text in, from its `LANGUAGE_GENERATORS` record.
-  const language = languageGenerators(capabilities);
+  const language = languageWriters(capabilities);
   if (language !== undefined) return language.select(path, columns, capabilities);
   refuseUnwrittenLanguage(capabilities);
   const forms = formsOf(engine);
@@ -621,8 +622,9 @@ export function generateRowActionQuery(
  * Prepare an editable count statement, without a row limit or any execution (#702). Whether a count is offered is the
  * engine's dialect row as its catalog entry states it (`offersCountQuery`); with no engine (no connection) the
  * language alone decides. The count of the dialect the engine's entry states (`dialectGeneratorsOf`) comes before its
- * language's, as the other two generators' do. `registry` is the record this module holds; a test passes its own to
- * reach the refusal no shipped record triggers.
+ * language's, as the other two generators' do, and a language other than SQL that writes no count is refused with
+ * `languageGeneratorRefusal`'s sentence where it answers one, never written as SQL. `registry` is the record this module
+ * holds; a test passes its own to reach the refusal no shipped record triggers.
  */
 export function generateCountQuery(
   path: readonly string[],
@@ -644,8 +646,9 @@ export function generateCountQuery(
     return count(path);
   }
   // A language that writes its own count, from its `LANGUAGE_GENERATORS` record.
-  const languageCount = languageGenerators(capabilities)?.count;
+  const languageCount = languageWriters(capabilities)?.count;
   if (languageCount !== undefined) return languageCount(path, capabilities);
+  refuseUnwrittenLanguage(capabilities);
   // An SQL engine whose count is not `COUNT(*)`, from the forms its entry states.
   const forms = formsOf(engine);
   const countExpression = forms()?.countExpression ?? "COUNT(*)";

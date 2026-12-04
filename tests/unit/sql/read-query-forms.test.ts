@@ -64,8 +64,8 @@ describe("readQueryFormsOf", () => {
 
     expect(readQueryFormsOf(record)).toBe(forms as NonNullable<typeof forms>);
     // A legacy record whose row of core's table is null.
-    expect(() => readQueryFormsOf(servedEngineRecord("mongodb"))).toThrow(
-      "run_read_query has no read query forms for mongodb",
+    expect(() => readQueryFormsOf(servedEngineRecord("snowflake"))).toThrow(
+      "run_read_query has no read query forms for snowflake",
     );
     // A planted package engine that states no forms.
     const { server } = plantedClientCatalog(["acmereads"]);

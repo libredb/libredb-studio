@@ -181,156 +181,6 @@ describe("parseConnectionString", () => {
     });
   });
 
-  // ── MongoDB ─────────────────────────────────────────────────────────────
-
-  describe("mongodb:// and mongodb+srv:// URLs", () => {
-    test("parses standard mongodb URL", () => {
-      const result = parseConnectionString("mongodb://user:pass@localhost:27017/mydb");
-      expect(result).not.toBeNull();
-      expect(result!.type).toBe("mongodb");
-      expect(result!.connectionString).toBe("mongodb://user:pass@localhost:27017/mydb");
-      expect(result!.user).toBe("user");
-      expect(result!.password).toBe("pass");
-      expect(result!.database).toBe("mydb");
-      expect(result!.host).toBe("localhost");
-      expect(result!.port).toBe("27017");
-    });
-
-    test("parses mongodb+srv URL", () => {
-      const result = parseConnectionString("mongodb+srv://user:pass@cluster.example.com/mydb");
-      expect(result).not.toBeNull();
-      expect(result!.type).toBe("mongodb");
-      expect(result!.connectionString).toContain("mongodb+srv://");
-      expect(result!.user).toBe("user");
-      expect(result!.database).toBe("mydb");
-    });
-
-    test("preserves full connection string", () => {
-      const uri = "mongodb://user:pass@host1:27017,host2:27018/mydb?replicaSet=rs0";
-      const result = parseConnectionString(uri);
-      expect(result!.connectionString).toBe(uri);
-    });
-
-    test("parses mongodb URL without credentials", () => {
-      const result = parseConnectionString("mongodb://localhost:27017/mydb");
-      expect(result!.user).toBeUndefined();
-      expect(result!.password).toBeUndefined();
-      expect(result!.database).toBe("mydb");
-    });
-
-    test("parses mongodb URL with query parameters", () => {
-      const result = parseConnectionString("mongodb://user:pass@host/db?authSource=admin");
-      expect(result!.database).toBe("db");
-      expect(result!.user).toBe("user");
-    });
-
-    test("decodes URL-encoded password in mongodb URL", () => {
-      const result = parseConnectionString("mongodb://user:p%40ss@host/db");
-      expect(result!.password).toBe("p@ss");
-    });
-
-    test("a malformed percent-escape keeps the pasted string and fills no field it could not read", () => {
-      // decodeURIComponent refuses `%zz`; the database is decoded first, so nothing after it is set either.
-      const pasted = "mongodb://user:pass@localhost:27017/my%zzdb";
-      const result = parseConnectionString(pasted);
-      expect(result!.type).toBe("mongodb");
-      expect(result!.connectionString).toBe(pasted);
-      expect(result!.database).toBeUndefined();
-      expect(result!.host).toBeUndefined();
-    });
-
-    test("handles mongodb URL without database path", () => {
-      const result = parseConnectionString("mongodb://localhost:27017");
-      expect(result!.type).toBe("mongodb");
-      expect(result!.database).toBeUndefined();
-    });
-
-    // The driver applies `tls=true` for mongodb+srv itself, WITH chain verification, so the
-    // form has to say the same thing rather than sit on its `disable` default while the
-    // connection is in fact encrypted (D26). This stayed unset while `require` was the only
-    // alternative, because require is rejectUnauthorized:false and the options object is a
-    // second channel the driver reads - it would have stopped an Atlas certificate being
-    // verified.
-    test("mongodb+srv:// carries the verifying mode the scheme itself implies", () => {
-      const result = parseConnectionString("mongodb+srv://user:pass@cluster0.abcde.mongodb.net/appdb");
-      expect(result!.sslMode).toBe("verify-system");
-      expect(result!.connectionString).toBe("mongodb+srv://user:pass@cluster0.abcde.mongodb.net/appdb");
-    });
-
-    test("plain mongodb:// with no TLS parameter says nothing about TLS", () => {
-      expect(parseConnectionString("mongodb://user:pass@host:27017/appdb")!.sslMode).toBeUndefined();
-    });
-
-    // #842: an unescaped "@" in the password makes the auth/host split ambiguous instead
-    // of refusing - `p@ss:w#rd` read as password "p", host "ss".
-    describe("ambiguous credentials (#842)", () => {
-      test("more than one literal @ before the host is refused, not guessed at", () => {
-        const result = parseConnectionString("mongodb://user:p@ss:w#rd@realhost/db");
-        expect(result!.credentialsAmbiguous).toBe(true);
-        expect(result!.user).toBeUndefined();
-        expect(result!.password).toBeUndefined();
-        expect(result!.host).toBeUndefined();
-        // the original paste is still there for the connection-string mode to use
-        expect(result!.connectionString).toBe("mongodb://user:p@ss:w#rd@realhost/db");
-      });
-
-      test("a properly percent-encoded password never triggers it", () => {
-        const result = parseConnectionString("mongodb://user:p%40ss@host/db");
-        expect(result!.credentialsAmbiguous).toBeUndefined();
-        expect(result!.password).toBe("p@ss");
-      });
-
-      test("a normal multi-host replica set string never triggers it", () => {
-        const result = parseConnectionString("mongodb://user:pass@host1:27017,host2:27018/mydb?replicaSet=rs0");
-        expect(result!.credentialsAmbiguous).toBeUndefined();
-        expect(result!.host).toBe("host1");
-      });
-
-      test("a string with no credentials never triggers it", () => {
-        expect(parseConnectionString("mongodb://host:27017/db")!.credentialsAmbiguous).toBeUndefined();
-      });
-
-      // The driver accepts this string: its authority ends at the first "/" or "?".
-      test("an @ in an option value after a bare ? never triggers it", () => {
-        const result = parseConnectionString("mongodb://user:pass@host:27017?appName=me@laptop");
-        expect(result!.credentialsAmbiguous).toBeUndefined();
-        expect(result!.user).toBe("user");
-        expect(result!.password).toBe("pass");
-      });
-    });
-
-    // #842: AWS DocumentDB's own console gives out `tlsCAFile=global-bundle.pem`, which the
-    // driver reads as a path on the server process rather than the machine that pasted it.
-    describe("tlsCAFile (#842)", () => {
-      test("is reported rather than passed through silently", () => {
-        const result = parseConnectionString("mongodb://user:pass@host:27017/db?tls=true&tlsCAFile=global-bundle.pem");
-        expect(result!.tlsFileParam).toBe("tlsCAFile=global-bundle.pem");
-        // a CA file pins the chain to that CA rather than the system store, so the form lands
-        // on the mode whose CA box the paste banner points at
-        expect(result!.sslMode).toBe("verify-ca");
-      });
-
-      test("pins an SRV string to verify-ca as well", () => {
-        const uri = "mongodb+srv://user:pass@cluster0.example.net/db?tlsCAFile=ca.pem";
-        expect(parseConnectionString(uri)!.sslMode).toBe("verify-ca");
-      });
-
-      test("leaves a relaxed certificate check on require", () => {
-        const uri = "mongodb://user:pass@host/db?tls=true&tlsCAFile=ca.pem&tlsInsecure=true";
-        expect(parseConnectionString(uri)!.sslMode).toBe("require");
-      });
-
-      test("leaves TLS off when the URI turns it off", () => {
-        const uri = "mongodb://user:pass@host/db?tls=false&tlsCAFile=ca.pem";
-        expect(parseConnectionString(uri)!.sslMode).toBe("disable");
-      });
-
-      test("is absent for a string with no file-path TLS parameter", () => {
-        expect(parseConnectionString("mongodb://user:pass@host:27017/db?tls=true")!.tlsFileParam).toBeUndefined();
-      });
-    });
-  });
-
   // ── Oracle ──────────────────────────────────────────────────────────────
 
   describe("oracle:// URLs", () => {
@@ -505,14 +355,6 @@ describe("detectConnectionStringType", () => {
     expect(detectConnectionStringType("mysql://host")).toBe("mysql");
   });
 
-  test("detects mongodb://", () => {
-    expect(detectConnectionStringType("mongodb://host")).toBe("mongodb");
-  });
-
-  test("detects mongodb+srv://", () => {
-    expect(detectConnectionStringType("mongodb+srv://host")).toBe("mongodb");
-  });
-
   test("detects oracle://", () => {
     expect(detectConnectionStringType("oracle://host")).toBe("oracle");
   });
@@ -536,46 +378,6 @@ describe("detectConnectionStringType", () => {
 
   test("returns null for whitespace-only input", () => {
     expect(detectConnectionStringType("   ")).toBeNull();
-  });
-});
-
-// ─── Additional MongoDB edge cases ──────────────────────────────────────────
-
-describe("parseConnectionString: MongoDB edge cases", () => {
-  test("MongoDB URL with username only (no password)", () => {
-    const result = parseConnectionString("mongodb://admin@localhost:27017/mydb");
-    expect(result).not.toBeNull();
-    expect(result!.user).toBe("admin");
-    expect(result!.password).toBeUndefined();
-    expect(result!.database).toBe("mydb");
-  });
-
-  test("MongoDB+SRV without database path", () => {
-    const result = parseConnectionString("mongodb+srv://user:pass@cluster.example.com");
-    expect(result).not.toBeNull();
-    expect(result!.type).toBe("mongodb");
-    expect(result!.user).toBe("user");
-    expect(result!.database).toBeUndefined();
-  });
-
-  test("MongoDB replica set URL (multiple hosts — takes first)", () => {
-    const uri = "mongodb://user:pass@host1:27017,host2:27018,host3:27019/mydb?replicaSet=rs0";
-    const result = parseConnectionString(uri);
-    expect(result!.host).toBe("host1");
-    expect(result!.port).toBe("27017");
-    expect(result!.database).toBe("mydb");
-  });
-
-  test("MongoDB encoded database name", () => {
-    const result = parseConnectionString("mongodb://user:pass@host:27017/my%20db");
-    expect(result!.database).toBe("my db");
-  });
-
-  test("MongoDB with no slash after host (no database path)", () => {
-    const result = parseConnectionString("mongodb://localhost:27017");
-    expect(result!.type).toBe("mongodb");
-    expect(result!.database).toBeUndefined();
-    expect(result!.host).toBeUndefined();
   });
 });
 
@@ -764,55 +566,6 @@ describe("parseConnectionString: TLS parameters", () => {
       const result = parseConnectionString('mysql://u:p@host/db?ssl={"rejectUnauthorized":true}');
       expect(result!.sslMode).toBeUndefined();
       expect(result!.unmappedTLSParam).toBe('ssl={"rejectUnauthorized":true}');
-    });
-  });
-
-  describe("engines whose scheme already decides", () => {
-    // D26: the driver reads `tls=true` as TLS WITH chain verification, and `verify-system`
-    // is the mode that says exactly that, so the paste is now described instead of ignored.
-    // While `require` was the only non-disable mode this had to stay unset: setting it would
-    // have handed the driver rejectUnauthorized:false and stopped an Atlas certificate being
-    // checked.
-    test("mongodb tls=true maps onto the verifying mode the driver already applies", () => {
-      const result = parseConnectionString("mongodb://u:p@host:27017/db?tls=true");
-      expect(result!.sslMode).toBe("verify-system");
-      expect(result!.unmappedTLSParam).toBeUndefined();
-    });
-
-    test("mongodb ssl=true, the driver's own deprecated alias, maps the same way", () => {
-      expect(parseConnectionString("mongodb://u:p@host:27017/db?ssl=true")!.sslMode).toBe("verify-system");
-    });
-
-    test("mongodb tls=false is explicit plaintext", () => {
-      expect(parseConnectionString("mongodb://u:p@host:27017/db?tls=false")!.sslMode).toBe("disable");
-    });
-
-    // The driver's own relaxing options (`tlsInsecure`, `tlsAllowInvalidCertificates`) turn
-    // `rejectUnauthorized` OFF while leaving TLS on, which is precisely `require`. Reading
-    // `tls=true` on its own here would have set the verifying mode and, because the provider
-    // passes the options object as a second channel the driver prefers over the URI, broken a
-    // string that connects today.
-    test("a relaxing tls option keeps the paste on require, not on the verifying mode", () => {
-      expect(parseConnectionString("mongodb://h:27017/db?tls=true&tlsInsecure=true")!.sslMode).toBe("require");
-      expect(parseConnectionString("mongodb://h:27017/db?tls=true&tlsAllowInvalidCertificates=true")!.sslMode).toBe(
-        "require",
-      );
-      expect(parseConnectionString("mongodb+srv://h/db?tlsAllowInvalidCertificates=true")!.sslMode).toBe("require");
-    });
-
-    test("a relaxing option that is off does not weaken the mode", () => {
-      expect(parseConnectionString("mongodb://h:27017/db?tls=true&tlsInsecure=false")!.sslMode).toBe("verify-system");
-    });
-
-    test("a relaxing option cannot turn plaintext into TLS", () => {
-      expect(parseConnectionString("mongodb://h:27017/db?tlsInsecure=true")!.sslMode).toBeUndefined();
-      expect(parseConnectionString("mongodb://h:27017/db?tls=false&tlsInsecure=true")!.sslMode).toBe("disable");
-    });
-
-    test("a non-boolean tls value is reported rather than guessed at", () => {
-      const result = parseConnectionString("mongodb://u:p@host:27017/db?tls=maybe");
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBe("tls=maybe");
     });
   });
 });
@@ -1534,34 +1287,6 @@ describe("parseConnectionString: case-insensitive schemes (#1916)", () => {
       user: "User",
       database: "MyDB",
     });
-  });
-
-  test("normalizes MONGODB:// and preserves the rest of the URI as typed", () => {
-    const suffix = "://User:PaSS@Host:27018/MyDB?appName=MyApp";
-    expect(parseConnectionString(`MONGODB${suffix}`)).toMatchObject({
-      type: "mongodb",
-      connectionString: `mongodb${suffix}`,
-      host: "Host",
-      port: "27018",
-      user: "User",
-      password: "PaSS",
-      database: "MyDB",
-    });
-  });
-
-  test("MONGODB+SRV:// keeps the SRV host handling and the verifying TLS default", () => {
-    const suffix = "://User:PaSS@Cluster.Example.com/MyDB?appName=MyApp";
-    const result = parseConnectionString(`MONGODB+SRV${suffix}`);
-    expect(result).toEqual({
-      type: "mongodb",
-      connectionString: `mongodb+srv${suffix}`,
-      user: "User",
-      password: "PaSS",
-      database: "MyDB",
-      sslMode: "verify-system",
-    });
-    expect(result).not.toHaveProperty("host");
-    expect(result).not.toHaveProperty("port");
   });
 
   test.each([

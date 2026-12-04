@@ -80,30 +80,6 @@ describe("the server's reader of a connection's editor language", () => {
     });
   });
 
-  test("a tab type renders in the Monaco id the served records state for it, not Studio's bundled one", async () => {
-    const lender = nonSqlTabLender();
-    const { tabType } = lender.client.editor;
-    const monacoId = `m${randomUUID().replaceAll("-", "")}` as EditorLanguage;
-    let catalog = composeServerCatalog([], [], STUDIO_GRANT_REGISTER);
-    const stating = [...catalog.engines.values()].filter(({ client }) => client.editor.tabType === tabType);
-    for (const { id } of stating) {
-      catalog = withEngineRecord(catalog, id, (record) => ({
-        ...record,
-        client: Object.freeze({
-          ...record.client,
-          editor: Object.freeze({
-            ...record.client.editor,
-            tabEditor: Object.freeze({ ...record.client.editor.tabEditor, monacoId }),
-          }),
-        }),
-      }));
-    }
-    // Control: Studio's bundled table renders the tab type in the lender's own Monaco id, never the invented one.
-    expect(lender.client.editor.tabEditor.monacoId).not.toBe(monacoId);
-    expect(stating.map(({ id }) => id)).toContain(lender.id);
-
-    await withCatalog(catalog, () => {
-      expect(servedEditorLanguageOf(declaredPair(lender))).toBe(monacoId);
-    });
-  });
+  // A tab type rendered in the Monaco id the served records state left: MongoDB's move took the last bundled engine
+  // that renders a non-SQL tab type with no dialect (`nonSqlTabLender`, backlog PP383).
 });

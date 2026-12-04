@@ -697,6 +697,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/db/types.ts", ids: ["firestore"], line: '| "firestore"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["kubernetes"], line: '| "kubernetes"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["mssql"], line: '| "mssql"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["mongodb"], line: '| "mongodb"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -760,18 +761,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["snowflake"],
     reason:
       "Snowflake's legacy provider reaches a managed service at a host the service fixes, with no server release of the operator's own to name, the fact this member states as data: the account host suffixes in src/lib/db/providers/sql/snowflake/account-host.ts",
-  },
-  {
-    member: "engines[].statementLanguageData.agent.request.common[].absent",
-    engines: ["mongodb"],
-    reason:
-      "MongoDB's legacy command envelope refuses a command that leaves out a key every read takes, by its own code and sentence: readMongoCommand in src/lib/db/providers/document/mongodb/envelope.ts refuses an absent collection by missing-collection before it reads anything else of the envelope",
-  },
-  {
-    member: "engines[].statementLanguageData.agent.request.common[].rule|name",
-    engines: ["mongodb"],
-    reason:
-      "MongoDB's legacy command envelope takes on every read a name key of at least one character: readMongoCommand in src/lib/db/providers/document/mongodb/envelope.ts refuses a collection that is no string or empty by missing-collection",
   },
   {
     member: "engines[].sqlStatements.writtenIn",

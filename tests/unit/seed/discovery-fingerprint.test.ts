@@ -20,6 +20,7 @@ import {
   valkeyPasswordOf,
 } from "@/lib/seed/discovery-fingerprint";
 import { LiteralSeedConfigSchema, type SeedConnection } from "@/lib/seed/types";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { admittedFor, admittedManifest, VALIDATOR } from "../../helpers/package-catalog";
 
 /** The Redis provider package's committed manifest. */
@@ -378,26 +379,6 @@ describe("mapToSeedConnection (spec section 9.4)", () => {
     });
   });
 
-  it("maps MongoDB with authSource admin and no database", () => {
-    const svc = service("mongo:7", { MONGO_INITDB_ROOT_USERNAME: "root", MONGO_INITDB_ROOT_PASSWORD: "mpw" });
-    const result = mapToSeedConnection(svc, matchOf(svc));
-    expect(result).toEqual({
-      ok: true,
-      connection: {
-        id: "caprover-app1",
-        name: "app1 (MongoDB)",
-        type: "mongodb",
-        host: "srv-captain--app1",
-        port: 27017,
-        user: "root",
-        password: "mpw",
-        authSource: "admin",
-        ...forced,
-      },
-    });
-    expect(result.ok && "database" in result.connection).toBe(false);
-  });
-
   it.each([
     ["MONGO_INITDB_ROOT_USERNAME", { MONGO_INITDB_ROOT_PASSWORD: "mpw" }],
     ["MONGO_INITDB_ROOT_PASSWORD", { MONGO_INITDB_ROOT_USERNAME: "root" }],
@@ -431,6 +412,60 @@ function servingRedis(): ServerCatalog {
   const admitted = admittedFor("@libredb/provider-redis", verdict.manifest);
   return composeServerCatalog([admitted], [], withManifestGrants(STUDIO_GRANT_REGISTER, admitted, verdict.manifest));
 }
+
+/**
+ * A MongoDB service, whose engine the MongoDB provider package serves: the mapping parses its entry by the package's
+ * seed schema, as a seed file's MongoDB entry is parsed. Each password is generated per case.
+ */
+describe("mapToSeedConnection: a MongoDB service, by its provider package's seed schema", () => {
+  const forced: Pick<SeedConnection, "group" | "ssl" | "managed" | "roles"> = {
+    group: "CapRover",
+    ssl: { mode: "disable" },
+    managed: true,
+    roles: ["admin"],
+  };
+
+  beforeEach(() => {
+    installServerCatalog(servingCommittedPackages("provider-mongodb"));
+  });
+
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  it("maps MongoDB with authSource admin and no database", () => {
+    const pw = crypto.randomUUID();
+    const svc = service("mongo:7", { MONGO_INITDB_ROOT_USERNAME: "root", MONGO_INITDB_ROOT_PASSWORD: pw });
+    const result = mapToSeedConnection(svc, matchOf(svc));
+    expect(result).toEqual({
+      ok: true,
+      connection: {
+        id: "caprover-app1",
+        name: "app1 (MongoDB)",
+        type: "mongodb",
+        host: "srv-captain--app1",
+        port: 27017,
+        user: "root",
+        password: pw,
+        authSource: "admin",
+        ...forced,
+      },
+    });
+    expect(result.ok && "database" in result.connection).toBe(false);
+  });
+
+  it("refuses the service, naming that no admitted provider package serves its engine, while no package is admitted", () => {
+    forgetServerCatalog();
+    const svc = service("mongo:7", {
+      MONGO_INITDB_ROOT_USERNAME: "root",
+      MONGO_INITDB_ROOT_PASSWORD: crypto.randomUUID(),
+    });
+    expect(mapToSeedConnection(svc, matchOf(svc))).toEqual({
+      ok: false,
+      reason: "no admitted provider package serves the mongodb engine",
+    });
+  });
+});
 
 /**
  * A Redis, Valkey, KeyDB or Dragonfly service, whose engine a provider package serves: the mapping parses its entry by
@@ -736,7 +771,6 @@ describe("mapToSeedConnection: forced fields", () => {
     const services = [
       service("postgres:16", { POSTGRES_PASSWORD: "pw" }),
       service("mariadb:11", { MYSQL_ROOT_PASSWORD: "pw" }),
-      service("mongo:7", { MONGO_INITDB_ROOT_USERNAME: "u", MONGO_INITDB_ROOT_PASSWORD: "pw" }),
     ];
     for (const svc of services) {
       const result = mapToSeedConnection(svc, matchOf(svc));

@@ -1447,9 +1447,10 @@ describe("script golden readings", () => {
     for (const name of new Set(Object.values(ROW_CLASS))) expect(EXPECTED[name]).toHaveLength(CORPUS.length);
   });
 
-  test("some legacy engines read SQL text and some do not, so the classes are read on both sides", () => {
+  test("some legacy engines read SQL text, so the classes are read on that side", () => {
+    // Every legacy engine reads SQL text since MongoDB's move took the last one that does not; the no-dialect row reads
+    // the other side.
     expect(SQL_TYPES.length).toBeGreaterThan(0);
-    expect(SQL_TYPES.length).toBeLessThan(LEGACY_TYPES.length);
   });
 
   describe.each(Object.entries(ROW_CLASS))("%s (%s)", (row, name) => {

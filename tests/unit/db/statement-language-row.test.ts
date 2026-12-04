@@ -95,20 +95,11 @@ describe("a statement language row's readers", () => {
     expect(sends?.decidesAlone).toBe(false);
     expect(rowTextByteLimit(sends)).toBeUndefined();
 
-    // No data: Studio's code row of a legacy engine, by identity, and none where the engine's statements are SQL.
-    // The example is the first shipped type-id Studio holds a code row for, read at run time.
-    const coded = SHIPPED_DATABASE_TYPES.find((type) => codeStatementLanguageRow(type) !== null);
-    if (coded === undefined) throw new Error("Studio holds a code row for no shipped type-id");
-    const code = codeStatementLanguageRow(coded);
-    expect(code).not.toBeNull();
-    expect(statementLanguageRow(coded, null, null, code, null)).toBe(code);
+    // No data: none where the engine's statements are SQL. Studio holds a code row for no legacy engine since MongoDB's
+    // move took the last, so the code-row cases left with it.
     expect(statementLanguageRow("postgres", null, null, null, null)).toBeNull();
     expect(rowTextByteLimit(null)).toBeUndefined();
 
-    // Data beside a code row is a host defect: Studio holds a code row only for an engine that declares none.
-    expect(() => statementLanguageRow(coded, ACME_LANGUAGE_DATA, null, code, null)).toThrow(
-      `The engine "${coded}" declares its statement language as data and Studio also holds a code row for it`,
-    );
     // A reader kind core does not hold is refused by name, never read as some other kind.
     const unknownKind = {
       name: "acmeql",

@@ -248,7 +248,6 @@ const nextConfig: NextConfig = {
   serverExternalPackages: [
     "pg",
     "mysql2",
-    "mongodb",
     "better-sqlite3",
     "ssh2",
     "cassandra-driver",

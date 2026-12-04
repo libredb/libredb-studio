@@ -13,6 +13,7 @@ import { TLSSocket } from "node:tls";
 import { Pool, type PoolConfig } from "pg";
 import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
 import { mapKubernetesDatabase } from "@/lib/seed/kubernetes-discovery-contract";
+import { isBundledSeedConnection } from "@/lib/seed/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { goldenDatabases } from "../../helpers/kubernetes-discovery-fixture";
 import { loadTlsFixtures } from "../../helpers/tls-fixtures";
@@ -43,6 +44,7 @@ afterEach(async () => {
 function discoveredConnection(): DatabaseConnection {
   const mapped = mapKubernetesDatabase(goldenDatabases()[0]);
   if (!mapped.ok) throw new Error(mapped.reason);
+  if (!isBundledSeedConnection(mapped.connection)) throw new Error("the first golden database is no bundled engine's");
   const { id, name, type, host, port, user, password, database, ssl } = mapped.connection;
   if (ssl?.mode === undefined) throw new Error("the discovered connection names no TLS mode");
   return {

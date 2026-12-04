@@ -76,10 +76,8 @@ const statementLanguage = legacyStatementLanguageTable();
 const BUNDLED_ARMS = mcpStatementSurface().arms;
 const ARMS = Object.values(BUNDLED_ARMS).flatMap((arm) => (arm === null ? [] : [arm]));
 const RUN_READ_QUERY_ARM = mcpStatementArm("run_read_query");
-const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 const RunReadQueryInputSchema = RUN_READ_QUERY_ARM.inputSchema;
-const RunMongoCommandInputSchema = RUN_MONGO_COMMAND_ARM.inputSchema;
 const RunLibredbReadInputSchema = RUN_LIBREDB_READ_ARM.inputSchema;
 
 /** True only when `A` and `B` are the same union, member for member. */
@@ -408,101 +406,6 @@ describe("the SQL arm", () => {
   });
 });
 
-describe("the MongoDB arm", () => {
-  const server = languageServer("mongo");
-  const find = JSON.stringify({ collection: "orders", operation: "find" });
-
-  test("takes the command object, no offset, and sends the command as written", () => {
-    expect(RUN_MONGO_COMMAND_ARM.title).toBe("Run a read-only MongoDB command");
-    expect(RUN_MONGO_COMMAND_ARM.argument).toBe("command");
-    expect(RUN_MONGO_COMMAND_ARM.paging).toBe("none");
-    expect(RUN_MONGO_COMMAND_ARM.inputSchema.shape).not.toHaveProperty("offset");
-    expect(
-      RunMongoCommandInputSchema.safeParse({ connection_id: "seed:m", command: { operation: "find" }, offset: 5 })
-        .success,
-    ).toBe(false);
-  });
-
-  test("offers no database: a MongoDB connection reads the database it is bound to, as the agent's tool does", () => {
-    expect(RUN_MONGO_COMMAND_ARM.inputSchema.shape).not.toHaveProperty("database");
-    expect(
-      RunMongoCommandInputSchema.safeParse({ connection_id: "seed:m", command: { operation: "find" }, database: "app" })
-        .success,
-    ).toBe(false);
-  });
-
-  test("reads its argument with the agent's canonicalize, in the order the command was written", () => {
-    const command = { collection: "orders", operation: "find", options: { sort: { b: 1, a: 1 } } };
-    expect(RUN_MONGO_COMMAND_ARM.canonicalize(command)).toBe(server.canonicalize(command));
-    expect(RUN_MONGO_COMMAND_ARM.canonicalize(command)).toBe(JSON.stringify(command));
-    expect(RUN_MONGO_COMMAND_ARM.canonicalize({})).toBeNull();
-  });
-
-  test("fences with the agent's admission and quotes its sentence", () => {
-    expect(RUN_MONGO_COMMAND_ARM.fence(find, "mongodb")).toBeNull();
-    const out = JSON.stringify({ collection: "orders", operation: "aggregate", pipeline: [{ $out: "copy" }] });
-    const refusal = server.admit?.(out);
-    expect(refusal).not.toBeNull();
-    expect(RUN_MONGO_COMMAND_ARM.fence(out, "mongodb")).toBe(
-      `The command was refused before it reached the database (${refusal?.code}). ${refusal?.message}`,
-    );
-    const insert = JSON.stringify({ collection: "orders", operation: "insertOne", document: { a: 1 } });
-    expect(RUN_MONGO_COMMAND_ARM.fence(insert, "mongodb")).toStartWith(
-      "The command was refused before it reached the database (",
-    );
-  });
-
-  test("answers a row refusal with the language's row-cap advice for the operation", () => {
-    const rows = classifyReadQueryFailure(
-      new RowBudgetRefusal("Read-only execution exceeded the row budget: 1001 rows > 1000 allowed"),
-      1,
-      2,
-      RUN_MONGO_COMMAND_ARM.tooLarge(find, "mongodb"),
-    );
-    expect(rows).toEqual({
-      kind: "too-large",
-      text: `The result has more than 1000 rows, the most this server reads for one call. ${server.rowCapAdvice(find, "1000")}`,
-    });
-    const bytes = classifyReadQueryFailure(
-      new ByteBudgetRefusal("Read-only execution exceeded the byte budget: 2 > 1"),
-      1,
-      2,
-      RUN_MONGO_COMMAND_ARM.tooLarge(find, "mongodb"),
-    );
-    expect(bytes).toEqual({ kind: "too-large", text: RUN_MONGO_COMMAND_ARM.tooLarge(find, "mongodb").bytes as string });
-    expect(RUN_MONGO_COMMAND_ARM.tooLarge(find, "mongodb").bytes).not.toContain("LIMIT");
-  });
-
-  test("names no SQL clause where more rows exist, says the tool takes no offset, and pages with skip", () => {
-    const hint = RUN_MONGO_COMMAND_ARM.moreRows(find, "mongodb", { maxRows: 100, shown: 100, cut: "max_rows" });
-    expect(hint).toBe(
-      `More rows exist than this result holds, and this tool does not page with offset. ${server.rowCapAdvice(find, "100")} To read past the 100 rows returned, skip them with a find's "skip" or a $skip stage.`,
-    );
-    expect(RUN_MONGO_COMMAND_ARM.rowOverCap).not.toContain("column");
-    expect(RUN_MONGO_COMMAND_ARM.rowOverCap).toBe(
-      "One row of this result is larger than the 32 KiB result limit. Narrow the read to fewer or smaller fields, and run it again.",
-    );
-  });
-
-  test("a cut at one row names one document and one row", () => {
-    expect(RUN_MONGO_COMMAND_ARM.moreRows(find, "mongodb", { maxRows: 1, shown: 1, cut: "max_rows" })).toBe(
-      'More rows exist than this result holds, and this tool does not page with offset. Ask for at most 1 document: narrow the filter, or set "options": {"limit": 1}, and run it again. To read past the 1 row returned, skip it with a find\'s "skip" or a $skip stage.',
-    );
-    expect(RUN_MONGO_COMMAND_ARM.moreRows(find, "mongodb", { maxRows: 100, shown: 1, cut: "result_bytes" })).toBe(
-      'More rows exist than the 32 KiB result limit holds, and 1 of them fitted; this tool does not page with offset. Project fewer fields to fit more rows, and to read past the 1 row returned, skip it with a find\'s "skip" or a $skip stage.',
-    );
-  });
-
-  test("a cut at the result cap advises fewer fields and skipping the rows that fitted, never the same limit", () => {
-    const limited = JSON.stringify({ collection: "orders", operation: "find", options: { limit: 100 } });
-    const hint = RUN_MONGO_COMMAND_ARM.moreRows(limited, "mongodb", { maxRows: 100, shown: 15, cut: "result_bytes" });
-    expect(hint).toBe(
-      `More rows exist than the 32 KiB result limit holds, and 15 of them fitted; this tool does not page with offset. Project fewer fields to fit more rows, and to read past the 15 rows returned, skip them with a find's "skip" or a $skip stage.`,
-    );
-    expect(hint).not.toContain(`"limit": 100`);
-  });
-});
-
 describe("the tool each engine is read with", () => {
   test("is the tool whose arm serves it, and null where none does", () => {
     for (const type of SHIPPED_DATABASE_TYPES) {
@@ -526,24 +429,24 @@ describe("the tool each engine is read with", () => {
   });
 
   test("an arm that serves no engine is neither listed nor registered", () => {
-    const idle = Object.freeze({ ...RUN_MONGO_COMMAND_ARM, types: [] });
+    const idle = Object.freeze({ ...RUN_LIBREDB_READ_ARM, types: [] });
     const arms = {
       ...Object.fromEntries(Object.keys(BUNDLED_ARMS).map((language) => [language, null])),
       sql: RUN_READ_QUERY_ARM,
-      mongo: idle,
+      libredbkv: idle,
     } as unknown as McpStatementSurface["arms"];
     expect(servingStatementArms(arms)).toEqual([RUN_READ_QUERY_ARM]);
     const registerTool = mock<(name: string) => undefined>(() => undefined);
     registerStatementTools({ registerTool } as unknown as McpServer, {} as McpConnectionContext, undefined, arms);
     expect(registerTool.mock.calls.map(([name]) => name)).toEqual(["run_read_query"]);
-    const reachMongo = mock<(name: string) => undefined>(() => undefined);
+    const reachGraph = mock<(name: string) => undefined>(() => undefined);
     registerStatementTools(
-      { registerTool: reachMongo } as unknown as McpServer,
+      { registerTool: reachGraph } as unknown as McpServer,
       {} as McpConnectionContext,
-      new Set(["mongodb"]),
+      new Set(["libredb"]),
       arms,
     );
-    expect(reachMongo.mock.calls).toEqual([]);
+    expect(reachGraph.mock.calls).toEqual([]);
     const reachSql = mock<(name: string) => undefined>(() => undefined);
     registerStatementTools(
       { registerTool: reachSql } as unknown as McpServer,
@@ -676,7 +579,7 @@ describe("listedStatementArms", () => {
   });
 
   test("lists the arm that serves a reached engine", () => {
-    expect(listedStatementArms(new Set(["mongodb"]))).toEqual([RUN_MONGO_COMMAND_ARM]);
+    expect(listedStatementArms(new Set(["libredb"]))).toEqual([RUN_LIBREDB_READ_ARM]);
   });
 
   test("lists nothing for an engine no statement tool serves", () => {
@@ -696,13 +599,13 @@ describe("listedStatementArms", () => {
   });
 
   test("never lists an arm that serves nothing, whatever the reach", () => {
-    const idle = Object.freeze({ ...RUN_MONGO_COMMAND_ARM, types: [] });
+    const idle = Object.freeze({ ...RUN_LIBREDB_READ_ARM, types: [] });
     const arms = {
       ...Object.fromEntries(Object.keys(BUNDLED_ARMS).map((language) => [language, null])),
       sql: RUN_READ_QUERY_ARM,
-      mongo: idle,
+      libredbkv: idle,
     } as unknown as McpStatementSurface["arms"];
-    expect(listedStatementArms(new Set(["mongodb", "postgres"]), arms)).toEqual([RUN_READ_QUERY_ARM]);
+    expect(listedStatementArms(new Set(["libredb", "postgres"]), arms)).toEqual([RUN_READ_QUERY_ARM]);
   });
 
   test("lists every serving arm for a reach of every served engine", () => {
@@ -823,9 +726,8 @@ describe("the libredbkv arm", () => {
  * to its provider's own declaration: no relation kind where the arm says none, at least one where it does not.
  */
 describe("the arms whose engines hold no table", () => {
-  test("SQL, MongoDB and libredbkv do not declare it", () => {
+  test("SQL and libredbkv do not declare it", () => {
     expect(RUN_READ_QUERY_ARM.holdsNoTables).toBe(false);
-    expect(RUN_MONGO_COMMAND_ARM.holdsNoTables).toBe(false);
     // A LibreDB table, collection and keyspace are relations, so inspect_schema lists them.
     expect(RUN_LIBREDB_READ_ARM.holdsNoTables).toBe(false);
   });

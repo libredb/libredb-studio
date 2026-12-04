@@ -2,11 +2,11 @@ import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, holdsFunction, slotFunctionTable } from "@/lib/db/function-table";
-import { MONGODB_JSON_GENERATORS } from "@/lib/db/providers/document/mongodb/generators";
 import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generators";
 import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
 import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
 import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
+import { JSON_NAMING } from "@/lib/db/query-generators/json-naming";
 import { templateGenerators } from "@/lib/db/query-generators/request-template";
 import type { BundledQueryDialect } from "@/lib/db/query-dialects";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -103,13 +103,13 @@ type EngineQueryLanguage = Exclude<ProviderCapabilities["queryLanguage"], "sql">
  * before any SQL form. Partial over those languages: a package engine's text comes from its own dialect row (its
  * request functions), never from a row here, so a language only package engines speak has none, and
  * tests/unit/lib/query-generators-isolation.test.ts holds the rows to exactly the languages legacy engines write in.
- * A declaration of a language with no row here that states no dialect is refused by `languageGeneratorRefusal`, never
- * written as SQL.
- * The `json` row's quoting is read for every JSON-language declaration, a dialect's included; its documents only where
- * no dialect row answers.
+ * A declaration of a language with no row here, or whose row writes no text (states no `table` and `select`), that
+ * states no dialect is refused by `languageGeneratorRefusal`, never written as SQL.
+ * The `json` row is the language's naming alone (`JSON_NAMING`), read for every JSON-language declaration, a dialect's
+ * included: every JSON engine's text is its own dialect row's.
  */
 export const LANGUAGE_GENERATORS: Readonly<Partial<Record<EngineQueryLanguage, LanguageGenerators>>> = Object.freeze({
-  json: MONGODB_JSON_GENERATORS,
+  json: JSON_NAMING,
 } satisfies Partial<Record<EngineQueryLanguage, LanguageGenerators>>);
 
 /**
@@ -333,8 +333,9 @@ export const LANGUAGE_GENERATORS_REFUSED_SENTENCE =
 
 /**
  * Why Studio writes no text in the language `capabilities` names, or null: `LANGUAGE_GENERATORS_REFUSED_SENTENCE` for a
- * stated language other than SQL with no row in `LANGUAGE_GENERATORS`, and null for SQL, for a language with a row and
- * for a capability set that states no query language, which every caller has always been written SQL for. Asked
+ * stated language other than SQL whose row in `LANGUAGE_GENERATORS` writes no text (`languageWriters`: no row, or a
+ * naming row alone), and null for SQL, for a language whose row writes text and for a capability set that states no
+ * query language, which every caller has always been written SQL for. Asked
  * only after an engine's dialect row, which writes a dialect engine's text whatever its language, so a language only
  * package engines speak is written by its package's dialect row and refused only where a declaration states no dialect.
  * Pure: `generatorRefusalFor` answers it for the row menus, and the tree click and Generate Query raise
@@ -342,7 +343,27 @@ export const LANGUAGE_GENERATORS_REFUSED_SENTENCE =
  */
 export function languageGeneratorRefusal(capabilities: Pick<ProviderCapabilities, "queryLanguage">): string | null {
   if (capabilities.queryLanguage === "sql" || capabilities.queryLanguage === undefined) return null;
-  return languageGenerators(capabilities) === undefined ? LANGUAGE_GENERATORS_REFUSED_SENTENCE : null;
+  return languageWriters(capabilities) === undefined ? LANGUAGE_GENERATORS_REFUSED_SENTENCE : null;
+}
+
+/** What a language row writes: its tree click, its Generate Query and, where it writes one, its count. */
+export interface LanguageWriters {
+  readonly table: NonNullable<LanguageGenerators["table"]>;
+  readonly select: NonNullable<LanguageGenerators["select"]>;
+  readonly count: LanguageGenerators["count"];
+}
+
+/**
+ * The text the row of the language a declaration names writes, or undefined: undefined for SQL, for a language with no
+ * row and for a row that states no `table` or no `select`, as the `json` row's naming alone does, so a language row
+ * writes its tree click and its Generate Query together or neither.
+ */
+export function languageWriters(
+  capabilities: Pick<ProviderCapabilities, "queryLanguage">,
+): LanguageWriters | undefined {
+  const row = languageGenerators(capabilities);
+  if (row?.table === undefined || row.select === undefined) return undefined;
+  return { table: row.table, select: row.select, count: row.count };
 }
 
 /**

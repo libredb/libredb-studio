@@ -4,7 +4,7 @@ import { engineCatalog } from "../../src/backend/engine-catalog";
 import { BackendCatalog, listsEngine } from "../../src/host/backend-catalog";
 import type { EngineCatalog } from "../../src/protocol";
 
-const CATALOG: EngineCatalog = engineCatalog(LEGACY_ENGINES, ["postgres", "mongodb"]);
+const CATALOG: EngineCatalog = engineCatalog(LEGACY_ENGINES, ["postgres", "mysql"]);
 
 describe("BackendCatalog", () => {
   it("loads once, and loads again after a failed load", async () => {
@@ -87,7 +87,7 @@ describe("BackendCatalog", () => {
 describe("listsEngine", () => {
   it("lists an engine by its exact id only", () => {
     assert.equal(listsEngine(CATALOG, "postgres"), true);
-    assert.equal(listsEngine(CATALOG, "mongodb"), true);
+    assert.equal(listsEngine(CATALOG, "mysql"), true);
     for (const type of ["Postgres", " postgres", "postgresql", "constructor", "__proto__", "toString", ""]) {
       assert.equal(listsEngine(CATALOG, type), false, JSON.stringify(type));
     }

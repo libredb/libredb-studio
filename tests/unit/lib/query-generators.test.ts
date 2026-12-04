@@ -11,7 +11,6 @@ import {
 } from "@/lib/query-generators";
 // The whole module, for the one assertion that is about what it does NOT export.
 import * as generators from "@/lib/query-generators";
-import { outermostFieldPaths } from "@/lib/db/providers/document/mongodb/generators";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
@@ -19,6 +18,11 @@ import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredLevels } from "@/lib/db/object-kinds";
 import { db2Capabilities } from "@/lib/db/providers/sql/db2/capabilities";
+import {
+  GeneratorRefusedError,
+  LANGUAGE_GENERATORS,
+  LANGUAGE_GENERATORS_REFUSED_SENTENCE,
+} from "@/lib/db/query-generators";
 import { bundledGeneratorCatalog, generatorEngine, plantedSqlEngines } from "../../helpers/generator-engine";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
@@ -119,18 +123,39 @@ describe("generateTableQuery", () => {
     expect(result).toBe("SELECT * FROM users;");
   });
 
-  test("JSON (MongoDB) generates JSON find query", () => {
-    const result = generateTableQuery(
-      ["users"],
-      generatorEngine("mongodb"),
-      makeCaps({ queryLanguage: "json", defaultPort: null }),
-    );
-    const parsed = JSON.parse(result);
-    expect(parsed.collection).toBe("users");
-    expect(parsed.operation).toBe("find");
-    expect(parsed.options.limit).toBe(50);
-    // A one-segment path names no database, so no `database` key is emitted.
-    expect(parsed.database).toBeUndefined();
+  test("a JSON engine with no dialect is refused Generate Query in the language's sentence, and a JSON dialect engine keeps JSON's naming", () => {
+    // A planted engine whose entry states no dialect, speaking JSON: Studio holds JSON's naming and writes no JSON
+    // document of any engine's, so every generator refuses it with the language's sentence and never writes SQL.
+    const planted = plantedSqlEngines().shared.engine;
+    expect(planted.client.editor.dialect).toBeNull();
+    const jsonCaps = makeCaps({
+      queryLanguage: "json",
+      defaultPort: null,
+      containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
+    });
+    expect(generators.generatorRefusalFor(planted, jsonCaps)).toBe(LANGUAGE_GENERATORS_REFUSED_SENTENCE);
+    const calls: readonly (readonly [string, () => unknown])[] = [
+      ["generateTableQuery", () => generateTableQuery(["shop", "users"], planted, jsonCaps)],
+      ["generateSelectQuery", () => generateSelectQuery(["shop", "users"], sampleColumns, planted, jsonCaps)],
+      ["generateCountQuery", () => generators.generateCountQuery(["shop", "users"], planted, jsonCaps)],
+      ["generateTableQuery with no engine", () => generateTableQuery(["shop", "users"], undefined, jsonCaps)],
+    ];
+    for (const [name, call] of calls) {
+      let raised: unknown;
+      try {
+        call();
+      } catch (error) {
+        raised = error;
+      }
+      expect([name, raised instanceof GeneratorRefusedError]).toEqual([name, true]);
+      expect([name, (raised as Error).message]).toEqual([name, LANGUAGE_GENERATORS_REFUSED_SENTENCE]);
+    }
+    // A JSON dialect engine keeps JSON's naming, read before any SQL rule: a name as it is, a path dot-joined.
+    const libre = generatorEngine("libredb");
+    const libreCaps = makeCaps({ queryLanguage: "json", defaultPort: null, queryDialect: "libredb" });
+    expect(quoteIdentifier("Customer", libre, libreCaps)).toBe("Customer");
+    expect(quoteObjectPath(["shop", "Order Lines"], libre, libreCaps)).toBe("shop.Order Lines");
+    expect(quoteIdentifier("Customer", planted, jsonCaps)).toBe("Customer");
   });
 
   test("Oracle (port 1521) carries no row bound either", () => {
@@ -343,27 +368,6 @@ describe("generateSelectQuery — LibreDB dialect", () => {
   });
 });
 
-describe("outermostFieldPaths", () => {
-  test("drops every path whose ancestor is listed, at any depth and in any order", () => {
-    expect(outermostFieldPaths(["address.geo.lat", "address.city", "_id", "address", "address.geo"])).toEqual([
-      "_id",
-      "address",
-    ]);
-  });
-
-  test("a shared prefix that is not a whole segment is not an ancestor", () => {
-    expect(outermostFieldPaths(["address", "addressBook", "address2.city"])).toEqual([
-      "address",
-      "addressBook",
-      "address2.city",
-    ]);
-  });
-
-  test("children whose subdocument is not listed are kept, and duplicates collapse", () => {
-    expect(outermostFieldPaths(["geo.lat", "geo.lng", "name", "name"])).toEqual(["geo.lat", "geo.lng", "name"]);
-  });
-});
-
 // ============================================================================
 // generateSelectQuery
 // ============================================================================
@@ -380,38 +384,6 @@ describe("generateSelectQuery", () => {
     expect(result).toContain("name");
     expect(result).toContain("LIMIT 100");
     expect(result).toContain("WHERE 1=1");
-  });
-
-  test("JSON (MongoDB) generates projection", () => {
-    const result = generateSelectQuery(
-      ["users"],
-      sampleColumns,
-      generatorEngine("mongodb"),
-      makeCaps({ queryLanguage: "json", defaultPort: null }),
-    );
-    const parsed = JSON.parse(result);
-    expect(parsed.collection).toBe("users");
-    expect(parsed.options.projection.id).toBe(1);
-    expect(parsed.options.projection.name).toBe(1);
-    expect(parsed.options.limit).toBe(100);
-  });
-
-  test("JSON (MongoDB) never projects a subdocument beside one of its own paths", () => {
-    // Inference lists a subdocument and its dotted children side by side, and MongoDB refuses
-    // a projection that names both: `Path collision at address.city remaining portion city`
-    // (measured on mongo:8.2.12). The subdocument already returns every child.
-    const nested = ["_id", "address", "address.city", "address.geo", "address.geo.lat", "addressBook", "name"].map(
-      (name) => ({ name, type: "string", nullable: true, isPrimary: name === "_id" }),
-    );
-    const parsed = JSON.parse(
-      generateSelectQuery(
-        ["people"],
-        nested,
-        generatorEngine("mongodb"),
-        makeCaps({ queryLanguage: "json", defaultPort: null }),
-      ),
-    );
-    expect(parsed.options.projection).toEqual({ _id: 1, address: 1, addressBook: 1, name: 1 });
   });
 
   test("Oracle uses FETCH FIRST 100 ROWS ONLY", () => {
@@ -1086,12 +1058,6 @@ describe("quoteIdentifier", () => {
     );
   });
 
-  test("MongoDB (json): never quotes (collection name used as-is)", () => {
-    expect(
-      quoteIdentifier("Customer", generatorEngine("mongodb"), makeCaps({ queryLanguage: "json", defaultPort: null })),
-    ).toBe("Customer");
-  });
-
   test("escapes embedded quote characters per dialect", () => {
     // Postgres/SQLite: embedded double-quote is doubled
     expect(quoteIdentifier('we"ird', generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe('"we""ird"');
@@ -1307,85 +1273,11 @@ describe("the generated statement addresses an object by its path", () => {
   });
 });
 
-// The MongoDB declaration, as `MONGODB_CONTAINER_LEVELS` states it: one level, the database.
-const mongoCaps = makeCaps({
-  queryLanguage: "json",
-  defaultPort: null,
-  containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
-});
-
 // ============================================================================
 // The four branches that must NOT be qualified, one test each (#789, Task 30)
 // ============================================================================
 
 describe("the dialects that address one key or collection, not a qualified name", () => {
-  test("MongoDB names the collection and carries its database as its own key", () => {
-    // A collection's path is [database, collection] (`MONGODB_CONTAINER_LEVELS`), and the
-    // driver takes the collection name alone: `db.collection("sample_shop.users")` would
-    // create a collection literally called that. The database rides as the `database`
-    // key instead (#843), which is what makes the statement read the collection's own
-    // database rather than the connected one.
-    const parsed = JSON.parse(generateTableQuery(["sample_shop", "users"], generatorEngine("mongodb"), mongoCaps));
-    expect(parsed.collection).toBe("users");
-    expect(parsed.database).toBe("sample_shop");
-  });
-
-  test("MongoDB's Generate Query names the collection and its database too", () => {
-    const parsed = JSON.parse(
-      generateSelectQuery(["sample_shop", "users"], sampleColumns, generatorEngine("mongodb"), mongoCaps),
-    );
-    expect(parsed.collection).toBe("users");
-    expect(parsed.database).toBe("sample_shop");
-  });
-
-  test("the database is the segment the declaration assigns to its level, never path[0]", () => {
-    // Standing ruling 5g. MongoDB declares one level, so `path[0]` would pass every other
-    // test in this file; a second level in front of it is what tells the two apart.
-    const caps = makeCaps({
-      queryLanguage: "json",
-      defaultPort: null,
-      containerLevels: [
-        { id: "catalog", label: "Catalog", labelPlural: "Catalogs" },
-        { id: "schema", label: "Database", labelPlural: "Databases" },
-      ],
-    });
-    expect(
-      JSON.parse(generateTableQuery(["outer", "sample_shop", "users"], generatorEngine("mongodb"), caps)).database,
-    ).toBe("sample_shop");
-    expect(
-      JSON.parse(
-        generateSelectQuery(["outer", "sample_shop", "users"], sampleColumns, generatorEngine("mongodb"), caps),
-      ).database,
-    ).toBe("sample_shop");
-  });
-
-  test("a path that does not match the declared levels is refused, not addressed by guess", () => {
-    // One segment on an engine that declares a database level has lost its database:
-    // emitting no key would read the connected database's same-named collection, which is
-    // the #843 wrong answer again.
-    expect(() => generateTableQuery(["users"], generatorEngine("mongodb"), mongoCaps)).toThrow("[schema, name]");
-    expect(() => generateTableQuery(["a", "b", "users"], generatorEngine("mongodb"), mongoCaps)).toThrow(
-      "[schema, name]",
-    );
-    // A declared level that is not the database level cannot be read as one.
-    const noDatabaseLevel = makeCaps({
-      queryLanguage: "json",
-      defaultPort: null,
-      containerLevels: [{ id: "catalog", label: "Catalog", labelPlural: "Catalogs" }],
-    });
-    expect(() => generateTableQuery(["outer", "users"], generatorEngine("mongodb"), noDatabaseLevel)).toThrow(
-      '"schema" container level',
-    );
-  });
-
-  test("requestAddress is the language row's address: the database rides as its own key (#843)", () => {
-    expect(generators.requestAddress(["sample_shop", "users"], mongoCaps)).toEqual({
-      database: "sample_shop",
-      collection: "users",
-    });
-    expect(() => generators.requestAddress(["users"], mongoCaps)).toThrow("[schema, name]");
-  });
-
   test("requestAddress refuses a language whose requests carry no address of their own", () => {
     expect(() => generators.requestAddress(["public", "users"], makeCaps({ queryLanguage: "sql" }))).toThrow(
       "the sql language writes no request address",

@@ -29,7 +29,6 @@ const planted = (id: string, edit: Partial<EngineGrants>): EngineGrants =>
   Object.freeze({ ...legacyEngineGrants(id), ...edit });
 const PLANTED: Readonly<Record<string, EngineGrants>> = Object.freeze({
   snowflake: planted("snowflake", { confirmExemptForms: Object.freeze([]) }),
-  mongodb: planted("mongodb", { readsSqlText: true }),
   oracle: planted("oracle", { reviewedGrammar: false }),
   postgres: planted("postgres", { redaction: Object.freeze({ kind: "none" }) }),
 });
@@ -47,18 +46,13 @@ describe("the SQL text gates", () => {
     // The declarations and the register rows hold the values the planted grants differ from.
     expect(BUNDLED_SQL_TEXT.snowflake.grammar.confirmExemptForms?.length).toBe(2);
     expect(rowOf("snowflake")?.grants.confirmExemptForms.length).toBe(2);
-    expect(BUNDLED_SQL_TEXT.mongodb.readsSqlText).toBe(false);
-    expect(rowOf("mongodb")?.grants.readsSqlText).toBe(false);
     expect(rowOf("oracle")?.grants.grammarSha256).not.toBeNull();
     expect(rowOf("postgres")?.grants.redaction).toEqual({ kind: "sql", nameQuote: '"' });
 
     // A snowflake session form asks where its exempt forms are granted none.
     expect(isDangerousQuery("ALTER SESSION SET TIMEZONE = 'UTC'", "snowflake")).toBe(true);
-    // A mongodb text granted as SQL is read as SQL: an unclosed run is unreadable, and the gate asks.
-    expect(hasUnreadableRun('{"a": "\\', "mongodb")).toBe(true);
-    expect(isDangerousQuery('{"a": "\\', "mongodb")).toBe(true);
-    // The control that read the same text on another legacy engine granted text-not-SQL is gone: Firestore's move took
-    // the last such row the planted grants left alone (backlog PP380 plants one).
+    // The planted text-not-SQL row is gone: MongoDB's move took the last legacy row granted text-not-SQL, as
+    // Firestore's took the control that read the same text elsewhere (backlog PP380 plants both).
     // An Oracle statement asks when its row is granted as reviewing no grammar; mysql's row reviewed its grammar, so
     // the same statement does not ask there.
     expect(isDangerousQuery("SELECT 1", "oracle")).toBe(true);

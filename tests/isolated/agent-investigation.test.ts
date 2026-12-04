@@ -1414,7 +1414,7 @@ describe("planning mode runs no statement of the user's", () => {
         // be told something true about the declaration instead of about the database.
         resources: {
           ...b.resources,
-          connection: { ...CONNECTION, type: "mongodb" },
+          connection: { ...CONNECTION, type: "libredb" },
           capabilities: OBJECT_CAPABILITIES,
         },
       });
@@ -1430,7 +1430,7 @@ describe("planning mode runs no statement of the user's", () => {
       expect(script.turns[0]?.transcript).not.toContain("table(s) read at epoch");
       // It is told WHY, in the capture's own words and without naming a tool it does
       // not have (#350). Until #414 this note was written by `investigation.ts` and
-      // named the engine ("on this mongodb connection"), because the engine WAS the
+      // named the engine ("on this neo4j connection"), because the engine WAS the
       // reason: `CATALOG_PLANS` refused the dialect before touching anything. Now the
       // dialect only decides which of two readings is taken, and what this run is told
       // is the thing that actually stopped it — the same forwarding `operations` has
@@ -1455,8 +1455,9 @@ describe("planning mode runs no statement of the user's", () => {
       taken, what language to answer in, what an empty relations block means, and what
       the statistics block's absence means.
 
-      The fixture is deliberately a `mongodb` connection with `queryLanguage: "json"`
-      and `declaresForeignKeys: false`, which is what that provider really declares.
+      The fixture is a `neo4j` connection handed `queryLanguage: "json"` and
+      `declaresForeignKeys: false`: the type reaches only the sentences that name the
+      engine, and the language it is handed selects the arm under test.
     */
     describe("a plan run grounded through the engine's own schema inspection", () => {
       const column = (name: string): ColumnSchema => ({ name, type: "string", nullable: true, isPrimary: false });
@@ -1468,7 +1469,7 @@ describe("planning mode runs no statement of the user's", () => {
       const planOnProvider = async (
         language: ProviderCapabilities["queryLanguage"],
         labels?: ProviderLabels,
-        type: DatabaseType = "mongodb",
+        type: DatabaseType = "libredb",
       ): Promise<{ readonly rules: string; readonly transcript: string }> => {
         const b = boot(freshDataDir(), { describesSchema: async () => PROVIDER_INVENTORY });
         const run = await startRun(b, "planning");
@@ -1557,9 +1558,9 @@ describe("planning mode runs no statement of the user's", () => {
       test("a json engine is asked for its own language, in a block still tagged with its type-id", async () => {
         const { rules } = await planOnProvider("json");
 
-        expect(rules).toContain("written in this mongodb database's own query language");
+        expect(rules).toContain("written in this libredb database's own query language");
         expect(rules).toContain("This engine speaks no SQL");
-        expect(rules).toContain("Put it in a single fenced block tagged `mongodb`");
+        expect(rules).toContain("Put it in a single fenced block tagged `libredb`");
         // The SQL arm's own opening, which must not also be present: one message with
         // two contracts in it leaves the model to pick (the #350 failure).
         expect(rules).not.toContain("Produce ONE runnable statement: the statement that answers the question.");
@@ -1570,7 +1571,7 @@ describe("planning mode runs no statement of the user's", () => {
 
       /*
         #1085: a third language takes the non-SQL arm of `planningStatementContract`, and that arm
-        says nothing that is only true of JSON. The connection stays this describe's `mongodb`
+        says nothing that is only true of JSON. The connection stays this describe's `neo4j`
         fixture, because the type reaches only the two sentences that name the engine; what is
         under test is which arm the LANGUAGE selects.
       */
@@ -2217,7 +2218,7 @@ describe("planning mode runs no statement of the user's", () => {
         // The engine decides it: grounding is served for the dialects
         // that supply a `catalogCapture`, and on anything else the run has no inventory
         // at all.
-        resources: { ...b.resources, connection: { ...CONNECTION, type: "mongodb" } },
+        resources: { ...b.resources, connection: { ...CONNECTION, type: "libredb" } },
       });
 
       const rules = rulesOfTurn(script.turns[0] as Turn);
@@ -2314,7 +2315,7 @@ describe("planning mode runs no statement of the user's", () => {
         model: await modelOver(script.fetch),
         resources: {
           ...b.resources,
-          connection: { ...CONNECTION, type: "mongodb" },
+          connection: { ...CONNECTION, type: "libredb" },
           capabilities: OBJECT_CAPABILITIES,
         },
       });
@@ -2626,7 +2627,7 @@ describe("planning mode runs no statement of the user's", () => {
 
     /*
       `language` is separate from `type` because the two are separate facts and this
-      suite's fixture proves it: overriding the connection's type to `mongodb` leaves
+      suite's fixture proves it: overriding the connection's type to `neo4j` leaves
       `CAPABILITIES.queryLanguage` at `"sql"`, so a test that only swaps the type is
       still driving a SQL-speaking engine. What decides whether the validation judges a
       draft is the capability the provider declares, never the type-id (#414).
@@ -2710,13 +2711,13 @@ describe("planning mode runs no statement of the user's", () => {
     test("a run with no inventory records that it checked nothing, not that nothing was wrong", async () => {
       // Tagged `sql`, which names no engine: a `postgres` tag here would be the model
       // writing for one database while connected to another, and is refused as such.
-      const drafted = draftedIn(await planWith(fenced("SELECT * FROM anything", "sql"), { type: "mongodb" }));
+      const drafted = draftedIn(await planWith(fenced("SELECT * FROM anything", "sql"), { type: "libredb" }));
 
-      // The type is `mongodb` and the CAPABILITIES are still SQL's, which is what makes
+      // The type is `neo4j` and the CAPABILITIES are still SQL's, which is what makes
       // this the no-inventory case rather than #414's: the validation asks the
       // provider's declared language, so this run is a SQL engine with no inventory.
       expect(drafted).toMatchObject({
-        dialect: "mongodb",
+        dialect: "libredb",
         guardApplicable: true,
         identifiers: { kind: "no-inventory" },
       });
@@ -2732,10 +2733,10 @@ describe("planning mode runs no statement of the user's", () => {
     */
     test("a draft on an engine whose statements are not SQL is recorded as unjudged, not as an objection", async () => {
       const aggregation = 'db.orders.aggregate([{ $group: { _id: "$customerId", n: { $sum: 1 } } }])';
-      const drafted = draftedIn(await planWith(fenced(aggregation, "mongodb"), { type: "mongodb", language: "json" }));
+      const drafted = draftedIn(await planWith(fenced(aggregation, "libredb"), { type: "libredb", language: "json" }));
 
       expect(drafted).toMatchObject({
-        dialect: "mongodb",
+        dialect: "libredb",
         sql: aggregation,
         guardApplicable: false,
         // `false`, because a guard that read nothing established nothing — and no
@@ -2746,7 +2747,7 @@ describe("planning mode runs no statement of the user's", () => {
       expect(drafted).not.toHaveProperty("guardViolation");
       // Still recorded, and still the run's deliverable: declining to judge a draft is
       // not declining to keep it.
-      expect(kindsOf(await planWith(fenced(aggregation, "mongodb"), { type: "mongodb", language: "json" }))).toContain(
+      expect(kindsOf(await planWith(fenced(aggregation, "libredb"), { type: "libredb", language: "json" }))).toContain(
         "plan-statement-drafted",
       );
     });
@@ -5578,349 +5579,6 @@ describe("a run opened with auto-execute is told what the gate needs", () => {
 });
 
 /*
-  A MongoDB run is offered no `compare_plans` (`languages/mongo/client.ts` says why), so every sentence it is told must name only
-  the tools it holds. Its plans are recorded under `mongo.plan.estimate`, and a count of plans taken over the SQL id
-  alone told a run that had inspected one plan that it had "inspected none", and sent it to a tool it does not have.
-*/
-describe("a MongoDB run is told only what its own tools can do", () => {
-  const column = (name: string): ColumnSchema => ({ name, type: "string", nullable: true, isPrimary: false });
-  const ORDERS: GroundedObject = { name: "orders", columns: [column("customerId")], indexes: [], foreignKeys: [] };
-
-  const mongoResources = (b: Boot): AgentToolResources => ({
-    ...b.resources,
-    connection: { ...CONNECTION, type: "mongodb" },
-    capabilities: { ...OBJECT_CAPABILITIES, queryLanguage: "json", declaresForeignKeys: false },
-  });
-
-  async function startMongoRun(
-    b: Boot,
-    workflowType: AgentRunWorkflowType,
-    autoExecute = false,
-    verifier?: "agent-query-optimization.3",
-  ): Promise<AgentRunRecord> {
-    const availability = workflowAvailability("agent", workflowType, legacyAgentEngine("mongodb"));
-    if (!availability.open) throw new Error(`${workflowType} does not open on mongodb`);
-    return b.service.start({
-      mode: "agent",
-      workflowType,
-      autoExecute,
-      ...persistedRunFacts("agent", workflowType, "mongodb", availability),
-      // A ledger opened before `agent-query-optimization-mongo.1` existed carries `.3`, and keeps its rule.
-      ...(verifier === undefined ? {} : { verifier }),
-      actor: ACTOR,
-      connectionId: "conn_1",
-      objective: OBJECTIVE,
-    });
-  }
-
-  /** A report whose one claim cites only the captured inventory, never an artifact the run read. */
-  const reportOnTheInventory =
-    (claim: string) =>
-    (turn: Turn): Response =>
-      chatToolCallStream(
-        "compose_report",
-        JSON.stringify({
-          claims: [
-            {
-              claim,
-              evidence: [{ source: "context-snapshot", fingerprint: /ctx_[0-9a-f]+/.exec(turn.transcript)?.[0] }],
-            },
-          ],
-        }),
-        "call_report",
-      );
-
-  test("a run whose plan already uses an index answers by citing that plan and recommending nothing", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization");
-    const script = scriptedModel(
-      callsTool("inspect_plan", { command: { collection: "orders", operation: "find", filter: { customerId: 7 } } }),
-      reportOn("The plan already reaches the orders through an index, so nothing needs to change."),
-    );
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    });
-
-    const events = await eventsOf(b.store, run.runId);
-    expect(events.find((event) => event.kind === "call-held")).toBeUndefined();
-    expect(events.find((event) => event.kind === "recommendation")).toBeUndefined();
-    expect(events.find((event) => event.kind === "run-finished")).toMatchObject({
-      goalVerdict: { outcome: "answered", verifier: "agent-query-optimization-mongo.1" },
-    });
-  });
-
-  test("a run that holds a plan and reports off the inventory is told both routes, naming the plan, and narrowed to them", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization");
-    const script = scriptedModel(
-      callsTool("inspect_plan", { command: { collection: "orders", operation: "find", filter: { customerId: 7 } } }),
-      reportOnTheInventory("The orders collection holds a customerId field."),
-      answersProse("No report."),
-      answersProse("No report."),
-    );
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    }).catch(() => undefined);
-
-    const events = await eventsOf(b.store, run.runId);
-    const plan = events.find(
-      (event) => event.kind === "tool-completed" && event.artifact.operationId === "mongo.plan.estimate",
-    );
-    if (plan?.kind !== "tool-completed") throw new Error("the run took no plan");
-    const held = events.find((event) => event.kind === "call-held");
-    if (held?.kind !== "call-held") throw new Error("the report was not held");
-    expect(held).toMatchObject({ tool: "compose_report", shortfall: "no-plan-cited" });
-    expect(held.reason).toContain(`call recommend_change for an index citing it`);
-    expect(held.reason).toContain("nothing needs to change");
-    expect(held.reason).toContain(plan.artifact.correlationId);
-    expect(held.reason).not.toContain("compare_plans");
-    const declared = (script.turns[2]?.body.tools ?? []) as { function?: { name?: string } }[];
-    expect(declared.map((entry) => entry.function?.name)).toEqual(["recommend_change", "compose_report"]);
-  });
-
-  test("a run that reports holding no plan is sent to plan its command, then to either route", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization");
-    const script = scriptedModel(
-      callsTool("run_read_query", {
-        command: { collection: "orders", operation: "find", filter: { customerId: 7 }, options: { limit: 5 } },
-      }),
-      reportOn("The orders read returns few documents."),
-      answersProse("No report."),
-      answersProse("No report."),
-    );
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    }).catch(() => undefined);
-
-    const held = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "call-held");
-    if (held?.kind !== "call-held") throw new Error("the report was not held");
-    expect(held).toMatchObject({ tool: "compose_report", shortfall: "no-plan-cited" });
-    expect(held.reason).toContain(
-      "Call inspect_plan on the command in question, then either recommend_change for an index citing that plan's artifact id, or, if the plan already uses an index, cite it in a claim that nothing needs to change",
-    );
-  });
-
-  test("a run opened under agent-query-optimization.3 that inspected one plan is asked for an index citing that plan, never told it has none", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization", false, "agent-query-optimization.3");
-    const script = scriptedModel(
-      callsTool("inspect_plan", { command: { collection: "orders", operation: "find", filter: { customerId: 7 } } }),
-      reportOn("The orders read scans the whole collection."),
-      answersProse("No report."),
-      answersProse("No report."),
-    );
-
-    // A script that runs out is the driving process dying, which the drive surfaces as a rejection; the ledger it
-    // left is what this reads.
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    }).catch(() => undefined);
-
-    const events = await eventsOf(b.store, run.runId);
-    const plan = events.find(
-      (event) => event.kind === "tool-completed" && event.artifact.operationId === "mongo.plan.estimate",
-    );
-    if (plan?.kind !== "tool-completed") throw new Error("the run took no plan");
-    const held = events.find((event) => event.kind === "call-held");
-    if (held?.kind !== "call-held") throw new Error("the report was not held");
-    expect(held).toMatchObject({ tool: "compose_report", shortfall: "no-plan-comparison" });
-    expect(held.reason).toContain("recommend_change");
-    expect(held.reason).toContain(plan.artifact.correlationId);
-    expect(held.reason).not.toContain("inspected none");
-    expect(held.reason).not.toContain("compare_plans");
-    // The model reads the same sentence the ledger records.
-    expect(promptText(script.turns[2] as Turn)).toContain(plan.artifact.correlationId);
-    // And holds only what the sentence asks for: the run is narrowed to the variant's `narrowedExtras` and the report.
-    const declared = (script.turns[2]?.body.tools ?? []) as { function?: { name?: string } }[];
-    expect(declared.map((entry) => entry.function?.name)).toEqual(["recommend_change", "compose_report"]);
-  });
-
-  test("a run whose index rests on a read rather than a plan is sent to plan the slow command, in its own noun", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization");
-    const recommendsOnTheRead = (turn: Turn): Response =>
-      chatToolCallStream(
-        "recommend_change",
-        JSON.stringify({
-          change: "document-index",
-          collection: "orders",
-          keys: { customerId: 1 },
-          evidence: [{ source: "artifact", correlationId: correlationIdIn(turn.transcript) }],
-        }),
-        "call_recommend",
-      );
-    const script = scriptedModel(
-      callsTool("run_read_query", {
-        command: { collection: "orders", operation: "find", filter: { customerId: 7 }, options: { limit: 5 } },
-      }),
-      recommendsOnTheRead,
-      reportOn("The orders read needs an index on customerId."),
-      answersProse("No report."),
-      answersProse("No report."),
-    );
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    }).catch(() => undefined);
-
-    const events = await eventsOf(b.store, run.runId);
-    expect(events.find((event) => event.kind === "recommendation")).toMatchObject({ change: "document-index" });
-    const held = events.find((event) => event.kind === "call-held");
-    if (held?.kind !== "call-held") throw new Error("the report was not held");
-    expect(held).toMatchObject({ tool: "compose_report", shortfall: "no-plan-evidence" });
-    expect(held.reason).toContain("Call inspect_plan on the slow command, then call recommend_change again");
-  });
-
-  test("a run opened under agent-query-optimization.3 that reports holding no plan is sent to plan its command and recommend an index, never to compare", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization", false, "agent-query-optimization.3");
-    const script = scriptedModel(
-      callsTool("run_read_query", {
-        command: { collection: "orders", operation: "find", filter: { customerId: 7 }, options: { limit: 5 } },
-      }),
-      reportOn("The orders read returns few documents."),
-      answersProse("No report."),
-      answersProse("No report."),
-    );
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    }).catch(() => undefined);
-
-    const held = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "call-held");
-    if (held?.kind !== "call-held") throw new Error("the report was not held");
-    expect(held).toMatchObject({ tool: "compose_report", shortfall: "no-plan-comparison" });
-    // In the language's own noun, and by the one route its variant holds.
-    expect(held.reason).toContain(
-      "Call inspect_plan on the command in question, then recommend_change for an index citing that plan's artifact id",
-    );
-    expect(held.reason).not.toContain("compare_plans");
-  });
-
-  // Every workflow whose variant writes a command, read off the variants rather than listed, so a workflow added later
-  // is held to the rule by being offered the read.
-  const commandWorkflows = Object.entries(AGENT_WORKFLOW_VARIANTS.mongo).flatMap(([workflow, variant]) =>
-    variant?.tools.includes("run_read_query") === true ? [workflow as AgentRunWorkflowType] : [],
-  );
-
-  test.each(commandWorkflows)(
-    "a %s run is told a command names the collection alone, not as the inventory spells it",
-    async (workflowType) => {
-      // Written whole, the inventory's app.orders names a collection of that name inside the bound database, which does
-      // not exist, and the read answers empty rather than failing, so nothing else would tell the run its spelling.
-      const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-      const run = await startMongoRun(b, workflowType);
-      const script = scriptedModel(answersProse("ok"), answersProse("ok"));
-
-      await runInvestigation(run.runId, {
-        service: b.service,
-        model: await modelOver(script.fetch),
-        resources: mongoResources(b),
-      });
-
-      expect(rulesOfTurn(script.turns[0] as Turn)).toContain(
-        'a command names the collection alone, as in "collection": "orders", and reads the database this run\'s connection is bound to.',
-      );
-    },
-  );
-
-  test.each(commandWorkflows)(
-    "a %s run is told an aggregation reads a field with its dollar sign, and a filter names it without",
-    async (workflowType) => {
-      // A real model summed {"$sum": "total"} on the browser pass: the server answers 0 for a string it cannot add, so
-      // the run reported every customer's total as 0 and was scored answered, and nothing else would have told it.
-      const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-      const run = await startMongoRun(b, workflowType);
-      const script = scriptedModel(answersProse("ok"), answersProse("ok"));
-
-      await runInvestigation(run.runId, {
-        service: b.service,
-        model: await modelOver(script.fetch),
-        resources: mongoResources(b),
-      });
-
-      const rules = rulesOfTurn(script.turns[0] as Turn);
-      expect(rules).toContain('write "$<field>", with the dollar sign, as in {"$sum": "$total"}');
-      expect(rules).toContain('a bare "total" is the string itself, which $sum ignores, so the sum reads 0');
-      expect(rules).toContain("A filter, in a find or a $match stage, names its fields without the dollar sign.");
-    },
-  );
-
-  test("its rules name neither a plan comparison nor an untouched document", async () => {
-    // A plan with several candidates runs each for a bounded trial, so "no document touched" is not true of it, and
-    // a comparison tool the run does not hold is a rule its tool set cannot satisfy (#350).
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "query-optimization");
-    const script = scriptedModel(answersProse("ok"), answersProse("ok"));
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    });
-
-    const rules = rulesOfTurn(script.turns[0] as Turn);
-    expect(rules).toContain("recommend_change");
-    expect(rules).not.toContain("compare_plans");
-    expect(rules).not.toContain("no document touched");
-  });
-
-  test("a data-analysis run is told a plan returns none of the command's documents, never that it runs nothing", async () => {
-    // The variant offers inspect_plan as well, and a plan with several candidates runs each for a bounded trial, so
-    // "without running it" is not true of it: what a plan never does is answer with the command's documents. The
-    // opening turn says so in both places it states the rule, the rules and the answer tool's own description, and
-    // the refusal a presented plan meets says so too (`mongo-tools.test.ts`).
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "data-analysis");
-    const script = scriptedModel(answersProse("ok"), answersProse("ok"));
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    });
-
-    const rules = rulesOfTurn(script.turns[0] as Turn);
-    expect(rules).toContain("a plan returns none of the command's documents");
-    expect(rules).not.toContain("without running it");
-    const declared = (script.turns[0]?.body.tools ?? []) as { function?: { name?: string; description?: string } }[];
-    const answer = declared.find((entry) => entry.function?.name === "present_answer")?.function?.description;
-    expect(answer).toContain("a plan returns none of the command's documents");
-    expect(answer).not.toContain("without running it");
-  });
-
-  test("a data-analysis record carrying auto-execute is not told it is on, because no mongo variant hands over", async () => {
-    const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS] });
-    const run = await startMongoRun(b, "data-analysis", true);
-    const script = scriptedModel(answersProse("ok"), answersProse("ok"));
-
-    await runInvestigation(run.runId, {
-      service: b.service,
-      model: await modelOver(script.fetch),
-      resources: mongoResources(b),
-    });
-
-    expect(rulesOfTurn(script.turns[0] as Turn)).not.toContain("AUTO-EXECUTE IS ON");
-  });
-});
-
-/*
   A run that sends statements and whose grounding the execution profile refuses ends before its first model turn, on
   every engine (#1614). Every database tool such a run holds acquires the same profile and would be refused the same
   way, so a model turn there buys nothing but a drafted statement that never runs. Plan mode and the operations workflow
@@ -5932,9 +5590,9 @@ describe("a run whose grounding the execution profile refuses", () => {
   const tooBroad = () =>
     new ExecutionProfileError("this user can write, so the profile will not run as it", "PROFILE_PRIVILEGES_TOO_BROAD");
 
-  const mongoResources = (b: Boot): AgentToolResources => ({
+  const clusterResources = (b: Boot): AgentToolResources => ({
     ...b.resources,
-    connection: { ...CONNECTION, type: "mongodb" },
+    connection: { ...CONNECTION, type: "libredb" },
     capabilities: { ...OBJECT_CAPABILITIES, queryLanguage: "json", declaresForeignKeys: false },
   });
 
@@ -5943,10 +5601,10 @@ describe("a run whose grounding the execution profile refuses", () => {
     // statement-sending agent run on a language of its own, so its refusal lands at the grounding, before any turn.
     const run = (fields: Pick<AgentToolContext, "mode" | "workflowType" | "statementLanguage">) =>
       groundsUnderExecutionProfile(fields as AgentToolContext);
-    expect(run({ mode: "agent", workflowType: "investigation", statementLanguage: "mongo" })).toBe(true);
+    expect(run({ mode: "agent", workflowType: "investigation", statementLanguage: "libredbkv" })).toBe(true);
     expect(run({ mode: "agent", workflowType: "data-analysis", statementLanguage: "libredbkv" })).toBe(true);
-    expect(run({ mode: "agent", workflowType: "operations", statementLanguage: "mongo" })).toBe(false);
-    expect(run({ mode: "planning", workflowType: "investigation", statementLanguage: "mongo" })).toBe(false);
+    expect(run({ mode: "agent", workflowType: "operations", statementLanguage: "libredbkv" })).toBe(false);
+    expect(run({ mode: "planning", workflowType: "investigation", statementLanguage: "libredbkv" })).toBe(false);
     expect(run({ mode: "agent", workflowType: "investigation" })).toBe(false);
   });
 
@@ -5991,16 +5649,16 @@ describe("a run whose grounding the execution profile refuses", () => {
     });
   }
 
-  test("a MongoDB run ends before its first model turn, its grounding taken under the profile its reads take", async () => {
+  test("a Kubernetes run ends before its first model turn, its grounding taken under the profile its reads take", async () => {
     // Only the read-only profile refuses here: a grounding taken under the operations profile, which sends no
     // statement and so proves nothing, would be granted, and the run would go on to a turn it cannot use.
     const b = boot(freshDataDir(), {
       describesSchema: async () => [ORDERS],
       acquireFails: (profile) => (profile === "agent-read-only" ? tooBroad() : undefined),
     });
-    const run = await startRunIn(b, "agent", "investigation", "mongodb");
+    const run = await startRunIn(b, "agent", "investigation", "libredb");
 
-    await expectEndedBeforeAnyTurn(b, run, mongoResources(b));
+    await expectEndedBeforeAnyTurn(b, run, clusterResources(b));
     expect(b.acquireProvider.mock.calls.map((call) => call[1])).toEqual(["agent-read-only"]);
   });
 
@@ -6020,13 +5678,13 @@ describe("a run whose grounding the execution profile refuses", () => {
     "a %s %s run records the refusal and goes on to its first turn, ungrounded",
     async (mode, workflowType) => {
       const b = boot(freshDataDir(), { describesSchema: async () => [ORDERS], acquireFails: () => tooBroad() });
-      const run = await startRunIn(b, mode, workflowType, "mongodb");
+      const run = await startRunIn(b, mode, workflowType, "libredb");
       const script = scriptedModel(answersProse("a plan"), answersProse("a plan"));
 
       await runInvestigation(run.runId, {
         service: b.service,
         model: await modelOver(script.fetch),
-        resources: mongoResources(b),
+        resources: clusterResources(b),
       });
 
       expect(script.turns.length).toBeGreaterThan(0);

@@ -255,21 +255,13 @@ describe("src/lib/db/connection-form.ts", () => {
   test("the v0 rows still bundled hold the values part 2's table derives", () => {
     expect(CONNECTION_FORM.postgres).toMatchObject({ label: "PostgreSQL", defaultPort: "5432" });
     expect(CONNECTION_FORM.mysql).toMatchObject({ label: "MySQL", defaultPort: "3306" });
-    expect(CONNECTION_FORM.mongodb).toMatchObject({ label: "MongoDB", defaultPort: "27017" });
-    for (const type of ["postgres", "mysql", "mongodb"] as const) {
+    for (const type of ["postgres", "mysql"] as const) {
       expect({ type, defaultHost: CONNECTION_FORM[type].defaultHost, ssl: offersSslPanel(type) }).toEqual({
         type,
         defaultHost: undefined,
         ssl: true,
       });
     }
-    expect(connectionFieldPlacement(CONNECTION_FORM.mongodb, "authSource")).toBe("open");
-    expect(connectionFieldHint(CONNECTION_FORM.mongodb, "authSource")).toBe(
-      "The database the user was created in, usually admin. Leave empty when the credentials live in the database above.",
-    );
-    expect(connectionFieldPlaceholder(CONNECTION_FORM.mongodb, "connectionString", "")).toBe(
-      "mongodb://localhost:27017/mydb  or  mongodb+srv://...",
-    );
   });
 });
 

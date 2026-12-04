@@ -125,7 +125,7 @@ export interface AgentLanguageServerAdapter {
    * The check of an admitted statement against the run's captured inventory, for a language whose engine answers a
    * mistake the inventory already shows with an empty result instead of an error: the model's sentence, or null when
    * the inventory sees nothing wrong or cannot tell. Absent for SQL and kubectl, whose engines refuse such a statement
-   * themselves. See `mongo/inventory-check.ts`.
+   * themselves. No module language states one now: the legacy MongoDB pack's was the one there was.
    */
   readonly inventoryProblem?: (text: string, inventory: AgentInventory | null) => string | null;
   /**

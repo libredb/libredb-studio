@@ -11,7 +11,7 @@
  *
  * - R1a: a string literal, no-substitution template or literal type whose whole text is a pack id.
  * - R1b: a property named by a pack id: an assignment, a shorthand, a signature, a `.x` access or an `["x"]` access.
- * - R1c: any other identifier that contains a pack id, in any case, except an engine's own name (`mongodb`, an id of
+ * - R1c: any other identifier that contains a pack id, in any case, except an engine's own name (an id of
  *   `SHIPPED_DATABASE_TYPES`): engine names are the `DatabaseType` rule's, which is PR 3's.
  * - R1d: a string or template part that names a MongoDB plan stage (`COLLSCAN`, `IXSCAN`).
  * - R1e: a string literal or literal type that starts with a pack id and a separator, or ends in `-<id>.<n>`: an
@@ -1043,11 +1043,13 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
   });
 
   test("an overlay declared satisfies another type fails R6", () => {
-    const mongodb = `${LANGUAGES}/mongo/engines/mongodb.ts`;
-    const text = read(mongodb);
-    const planted = { [mongodb]: text.replace('satisfies AgentEngineServerOverlay<"mongo">', "satisfies object") };
-    expect(planted[mongodb]).not.toBe(text);
-    expect(overlayShapeFindings(planted)).toEqual([`${mongodb}#MONGODB_SERVER_OVERLAY: R6`]);
+    const kubernetes = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
+    const text = read(kubernetes);
+    const planted = {
+      [kubernetes]: text.replace('satisfies AgentEngineServerOverlay<"libredbkv">', "satisfies object"),
+    };
+    expect(planted[kubernetes]).not.toBe(text);
+    expect(overlayShapeFindings(planted)).toEqual([`${kubernetes}#LIBREDB_SERVER_OVERLAY: R6`]);
   });
 
   test("an overlay declared without export and exported by name still fails R6", () => {
@@ -1088,9 +1090,11 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
   });
 
   test("a name exported as an overlay that is no shaped overlay declaration fails R6", () => {
-    const mongodb = `${LANGUAGES}/mongo/engines/mongodb.ts`;
-    const planted = { [mongodb]: `${read(mongodb)}\nconst loose = {};\nexport { loose as LOOSE_SERVER_OVERLAY };\n` };
-    expect(overlayShapeFindings(planted)).toEqual([`${mongodb}#LOOSE_SERVER_OVERLAY: R6`]);
+    const kubernetes = `${LANGUAGES}/libredbkv/engines/libredb.ts`;
+    const planted = {
+      [kubernetes]: `${read(kubernetes)}\nconst loose = {};\nexport { loose as LOOSE_SERVER_OVERLAY };\n`,
+    };
+    expect(overlayShapeFindings(planted)).toEqual([`${kubernetes}#LOOSE_SERVER_OVERLAY: R6`]);
   });
 });
 
@@ -1136,9 +1140,9 @@ describe("planted violations yield exactly their findings", () => {
   const GOAL_VERIFIER = `${AGENT}/goal-verifier.ts`;
 
   test("a pack id compared as a string fails R1a", () => {
-    expect(boundaryFindings(plantInFunction(TOOLS, "agentToolDefinition", 'if (language === "mongo") {}'))).toEqual([
-      `${TOOLS}#agentToolDefinition: R1a "mongo"`,
-    ]);
+    expect(boundaryFindings(plantInFunction(TOOLS, "agentToolDefinition", 'if (language === "libredbkv") {}'))).toEqual(
+      [`${TOOLS}#agentToolDefinition: R1a "libredbkv"`],
+    );
   });
 
   test("a pack id as a property name fails R1b", () => {
@@ -1148,21 +1152,28 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("a pack's tool imported by a named binding fails R1c and R2", () => {
-    const planted = prepend(INVESTIGATION, 'import { mongoInspectPlanTool } from "./languages/mongo/tools";');
+    const planted = prepend(
+      INVESTIGATION,
+      'import { LIBREDBKV_TOOL_OVERRIDES as kvTools } from "./languages/libredbkv/definitions";',
+    );
     expect(boundaryFindings(planted)).toEqual([
-      `${INVESTIGATION}#<module>: R1c mongoInspectPlanTool`,
-      `${INVESTIGATION}#<module>: R2 ${LANGUAGES}/mongo/tools.ts`,
+      `${INVESTIGATION}#<module>: R1c LIBREDBKV_TOOL_OVERRIDES`,
+      `${INVESTIGATION}#<module>: R2 ${LANGUAGES}/libredbkv/definitions.ts`,
     ]);
   });
 
   test("a pack's server module imported under a neutral name fails R2 alone", () => {
-    const planted = prepend(INVESTIGATION, 'import * as pack from "./languages/mongo/server";');
-    expect(boundaryFindings(planted)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/mongo/server.ts`]);
+    const planted = prepend(INVESTIGATION, 'import * as pack from "./languages/libredbkv/server";');
+    expect(boundaryFindings(planted)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/libredbkv/server.ts`]);
   });
 
   test("a pack module loaded by a dynamic import or a require fails R2", () => {
-    const dynamic = plantInFunction(INVESTIGATION, "workflowToolRules", 'void import("./languages/mongo/tools");');
-    expect(boundaryFindings(dynamic)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/mongo/tools.ts`]);
+    const dynamic = plantInFunction(
+      INVESTIGATION,
+      "workflowToolRules",
+      'void import("./languages/libredbkv/definitions");',
+    );
+    expect(boundaryFindings(dynamic)).toEqual([`${INVESTIGATION}#<module>: R2 ${LANGUAGES}/libredbkv/definitions.ts`]);
     const required = plantInFunction(
       INVESTIGATION,
       "workflowToolRules",
@@ -1176,8 +1187,8 @@ describe("planted violations yield exactly their findings", () => {
     expect(
       boundaryFindings(plantInFunction(arms, "servingStatementArms", 'if (String(arms) === "libredbkv") {}')),
     ).toEqual([`${arms}#servingStatementArms: R1a "libredbkv"`]);
-    const facet = prepend(arms, 'import * as facet from "@/lib/agent/languages/mongo/mcp";');
-    expect(boundaryFindings(facet)).toEqual([`${arms}#<module>: R2 ${LANGUAGES}/mongo/mcp.ts`]);
+    const facet = prepend(arms, 'import * as facet from "@/lib/agent/languages/libredbkv/mcp";');
+    expect(boundaryFindings(facet)).toEqual([`${arms}#<module>: R2 ${LANGUAGES}/libredbkv/mcp.ts`]);
   });
 
   test("a statement tool written out by name in the MCP module fails R1f, whichever language declares it", () => {
@@ -1240,8 +1251,8 @@ describe("planted violations yield exactly their findings", () => {
   });
 
   test("an operation id outside its union fails R1e", () => {
-    const planted = plantInFunction(TOOLS, "runReadQueryTool", 'if (operation === "mongo.plan.estimate") {}');
-    expect(boundaryFindings(planted)).toEqual([`${TOOLS}#runReadQueryTool: R1e "mongo.plan.estimate"`]);
+    const planted = plantInFunction(TOOLS, "runReadQueryTool", 'if (operation === "libredbkv.query.read") {}');
+    expect(boundaryFindings(planted)).toEqual([`${TOOLS}#runReadQueryTool: R1e "libredbkv.query.read"`]);
   });
 
   test("a family's verifier id written back into the core union fails R1e", () => {
@@ -1444,7 +1455,6 @@ describe("planted violations yield exactly their findings", () => {
     const index = `${LANGUAGES}/index.ts`;
     const executions = `${LANGUAGES}/engines/legacy-language-executions.generated.ts`;
     expect(layeringFindings(planted)).toEqual([
-      `R3 cycle: ${executions} -> ${LANGUAGES}/mongo/execution.ts -> ${LANGUAGES}/mongo/tools.ts -> ${TOOLS} -> ${index} -> ${executions}`,
       `R3 cycle: ${index} -> ${LANGUAGES}/sql/index.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/schema-stats.ts reaches ${index} through ${AGENT}/schema-stats.ts -> ${TOOLS} -> ${index}`,
@@ -1457,7 +1467,6 @@ describe("planted violations yield exactly their findings", () => {
     const index = `${LANGUAGES}/index.ts`;
     const executions = `${LANGUAGES}/engines/legacy-language-executions.generated.ts`;
     expect(layeringFindings(planted)).toEqual([
-      `R3 cycle: ${executions} -> ${LANGUAGES}/mongo/execution.ts -> ${LANGUAGES}/mongo/tools.ts -> ${TOOLS} -> ${index} -> ${executions}`,
       `R3 cycle: ${index} -> ${LANGUAGES}/sql/index.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/context-snapshot.ts reaches ${index} through ${AGENT}/context-snapshot.ts -> ${TOOLS} -> ${index}`,
       `R3 server: ${AGENT}/schema-stats.ts reaches ${index} through ${AGENT}/schema-stats.ts -> ${TOOLS} -> ${index}`,
@@ -1499,8 +1508,7 @@ describe("planted violations yield exactly their findings", () => {
       `R3 cycle: ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
       `R3 verifier: ${claims} reaches ${TOOLS} through ${claims} -> ${toTools}`,
       `R3 verifier: ${GOAL_VERIFIER} reaches ${TOOLS} through ${GOAL_VERIFIER} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS}`,
-      `R3 verifier: ${LANGUAGES}/mongo/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/mongo/verifiers.ts -> ${claims} -> ${toTools}`,
-      `R3 verifier: ${LANGUAGES}/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/verifiers.ts -> ${LANGUAGES}/mongo/verifiers.ts -> ${claims} -> ${toTools}`,
+      `R3 verifier: ${LANGUAGES}/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/verifiers.ts -> ${LANGUAGES}/declared-verifiers.ts -> ${claims} -> ${toTools}`,
     ]);
   }, 60_000);
 
@@ -1515,27 +1523,8 @@ describe("planted violations yield exactly their findings", () => {
     ]);
   }, 60_000);
 
-  test("goal-verifier.ts imported at run time by a language verifier fails the verifier tier and closes a cycle", () => {
-    const verifiers = `${LANGUAGES}/mongo/verifiers.ts`;
-    const planted = prepend(verifiers, 'import "../../goal-verifier";');
-    expect(layeringFindings(planted)).toEqual([
-      `R3 cycle: ${GOAL_VERIFIER} -> ${LANGUAGES}/verifiers.ts -> ${verifiers} -> ${GOAL_VERIFIER}`,
-      `R3 verifier: ${verifiers} reaches ${GOAL_VERIFIER} through ${verifiers} -> ${GOAL_VERIFIER}`,
-    ]);
-    // A type-only import loads nothing.
-    expect(layeringFindings(prepend(verifiers, 'import type { AgentGoalRule } from "../pack";'))).toEqual([]);
-  }, 60_000);
-
-  test("tools.ts imported at run time by a language verifier fails the verifier closure", () => {
-    const verifiers = `${LANGUAGES}/mongo/verifiers.ts`;
-    const all = `${LANGUAGES}/verifiers.ts`;
-    const planted = prepend(verifiers, 'import "../../tools";');
-    expect(layeringFindings(planted)).toEqual([
-      `R3 verifier: ${GOAL_VERIFIER} reaches ${TOOLS} through ${GOAL_VERIFIER} -> ${all} -> ${verifiers} -> ${TOOLS}`,
-      `R3 verifier: ${verifiers} reaches ${TOOLS} through ${verifiers} -> ${TOOLS}`,
-      `R3 verifier: ${all} reaches ${TOOLS} through ${all} -> ${verifiers} -> ${TOOLS}`,
-    ]);
-  }, 60_000);
+  // The language verifier tier's plants left: no module language keeps a verifiers module since MongoDB's move took
+  // the last (kubectl's left with Kubernetes').
 
   test("an engine module imported by the core fails R2", () => {
     const posture = `${AGENT}/posture.ts`;
@@ -1565,8 +1554,7 @@ describe("planted violations yield exactly their findings", () => {
       `R3 cycle: ${engines} -> ${client} -> ${server} -> ${engines}`,
       `R3 verifier: ${claims} reaches ${server} through ${claims} -> ${toServer}`,
       `R3 verifier: ${GOAL_VERIFIER} reaches ${server} through ${GOAL_VERIFIER} -> ${toServer}`,
-      `R3 verifier: ${LANGUAGES}/mongo/verifiers.ts reaches ${server} through ${LANGUAGES}/mongo/verifiers.ts -> ${claims} -> ${toServer}`,
-      `R3 verifier: ${LANGUAGES}/verifiers.ts reaches ${server} through ${LANGUAGES}/verifiers.ts -> ${LANGUAGES}/mongo/verifiers.ts -> ${claims} -> ${toServer}`,
+      `R3 verifier: ${LANGUAGES}/verifiers.ts reaches ${server} through ${LANGUAGES}/verifiers.ts -> ${LANGUAGES}/declared-verifiers.ts -> ${claims} -> ${toServer}`,
     ]);
   }, 60_000);
 
@@ -1648,17 +1636,6 @@ describe("planted violations yield exactly their findings", () => {
     const index = `${LANGUAGES}/index.ts`;
     expect(layeringFindings(prepend(registry, 'import "./index";'))).toEqual([
       `R3 mcp: ${registry} reaches ${index} through ${registry} -> ${index}`,
-    ]);
-  }, 60_000);
-
-  test("an engine server overlay imported by a language verifier fails the verifier closure", () => {
-    const verifiers = `${LANGUAGES}/mongo/verifiers.ts`;
-    const all = `${LANGUAGES}/verifiers.ts`;
-    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
-    expect(layeringFindings(prepend(verifiers, 'import "../sql/engines/postgres";'))).toEqual([
-      `R3 verifier: ${GOAL_VERIFIER} reaches ${postgres} through ${GOAL_VERIFIER} -> ${all} -> ${verifiers} -> ${postgres}`,
-      `R3 verifier: ${verifiers} reaches ${postgres} through ${verifiers} -> ${postgres}`,
-      `R3 verifier: ${all} reaches ${postgres} through ${all} -> ${verifiers} -> ${postgres}`,
     ]);
   }, 60_000);
 });

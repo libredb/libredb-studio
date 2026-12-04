@@ -302,7 +302,7 @@ export const REGISTRIES: readonly Listed[] = [
   {
     path: "src/lib/seed/discovery-fingerprint.ts",
     declaration: "credentialsOf",
-    count: 3,
+    count: 2,
     reason: "an inbound mapping of a container image's env names, owned by the discovery spec",
   },
   {

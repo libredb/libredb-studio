@@ -43,7 +43,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("pgsql", BUNDLED_FENCE_TAGS)).toBe("postgres");
     expect(fenceTagEngine("mariadb", BUNDLED_FENCE_TAGS)).toBe("mysql");
     expect(fenceTagEngine("plsql", BUNDLED_FENCE_TAGS)).toBe("oracle");
-    expect(fenceTagEngine("mongo", BUNDLED_FENCE_TAGS)).toBe("mongodb");
   });
 
   test("no alias is registered for duckdb, because every candidate names something else", () => {

@@ -35,7 +35,7 @@ describe("seed pipeline integration", () => {
     delete process.env.SEED_CONFIG_PATH;
     delete process.env.TEST_PG_PASSWORD;
     delete process.env.TEST_MYSQL_PASSWORD;
-    delete process.env.TEST_MONGO_URI;
+    delete process.env.TEST_PG_URI;
     delete process.env.TEST_REPLICA_PASSWORD;
     delete process.env.SEED_CACHE_TTL_MS;
     delete process.env.GOOD_PASSWORD;
@@ -46,7 +46,7 @@ describe("seed pipeline integration", () => {
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
     process.env.TEST_PG_PASSWORD = "pg-secret";
     process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
-    process.env.TEST_MONGO_URI = "mongodb://host/db";
+    process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns = await getManagedConnections(["admin"]);
@@ -60,7 +60,7 @@ describe("seed pipeline integration", () => {
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
     process.env.TEST_PG_PASSWORD = "pg-secret";
     process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
-    process.env.TEST_MONGO_URI = "mongodb://host/db";
+    process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns = await getManagedConnections(["user"]);
@@ -89,7 +89,7 @@ describe("seed pipeline integration", () => {
     process.env.SEED_CACHE_TTL_MS = "1";
     process.env.TEST_PG_PASSWORD = "pg-secret";
     process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
-    process.env.TEST_MONGO_URI = "mongodb://host/db";
+    process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns1 = await getManagedConnections(["admin"]);
@@ -109,7 +109,7 @@ describe("seed pipeline integration", () => {
     process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "valid-config.yaml");
     process.env.TEST_PG_PASSWORD = "pg-secret";
     process.env.TEST_MYSQL_PASSWORD = "mysql-secret";
-    process.env.TEST_MONGO_URI = "mongodb://host/db";
+    process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
 
     const conns = await getManagedConnections(["admin"]);

@@ -79,23 +79,6 @@ describe("editable count queries (#702)", () => {
     expect(offersCountQuery(undefined, null)).toBe(false);
   });
 
-  test("MongoDB emits an editable count/filter document with a lossless collection name", () => {
-    const capabilities = caps({
-      queryLanguage: "json",
-      defaultPort: 27017,
-      containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
-    });
-    const collection = 'Order.Items"\n';
-    expect(
-      JSON.parse(generators.generateCountQuery(["shop", collection], generatorEngine("mongodb"), capabilities)!),
-    ).toEqual({
-      database: "shop",
-      collection,
-      operation: "count",
-      filter: {},
-    });
-  });
-
   test("a derived grouping on a language that has a count grammar is still not counted", () => {
     // No shipped provider pairs the two, so the census above cannot reach this arm: Redis and
     // LibreDB are refused by their dialect first. The grouping alone must be enough.

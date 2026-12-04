@@ -2,7 +2,6 @@ import type { LucideIcon } from "lucide-react";
 import {
   PostgreSQLIcon,
   MySQLIcon,
-  MongoDBIcon,
   OracleIcon,
   LibreDBIcon,
   DruidIcon,
@@ -73,7 +72,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // in both palettes; the distinct-colour assertion in
   // tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
   duckdb: branded(CONNECTION_FORM.duckdb, DuckDBIcon, "text-hue-yellow-alt"),
-  mongodb: branded(CONNECTION_FORM.mongodb, MongoDBIcon, "text-hue-emerald"),
   oracle: branded(CONNECTION_FORM.oracle, OracleIcon, "text-hue-red"),
   db2: branded(CONNECTION_FORM.db2, Db2Icon, "text-hue-purple"),
   // Issue #265 specified sky, which mssql already owns; the distinct-colour

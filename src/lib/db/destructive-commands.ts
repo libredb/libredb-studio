@@ -9,7 +9,6 @@ import {
 } from "@/lib/db/statement-language-row";
 import { typeIdRow } from "@/lib/db/type-id";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
-import { MONGODB_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/mongo/destructive";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -32,7 +31,7 @@ import type { DatabaseType } from "@/lib/types";
  * (docs/PROVIDER_IMPORTS.md), with the shape in `./destructive-vocabulary.ts`; this module only collects the rows and
  * answers the gate from them, so it names no engine's commands, operations or readers of its own.
  *
- * `isDangerousQuery` reads a statement's SQL keywords, and for `mongodb` and `redis`
+ * `isDangerousQuery` reads a statement's SQL keywords, and for MongoDB and Redis
  * it had nothing to read: it returned false outright, so a `FLUSHALL`, a `DEL` and a
  * `deleteMany` ran with no confirmation at all while a `DELETE FROM` on any SQL
  * engine asked (S8). The vocabulary lives here rather than in the dialog for the
@@ -52,9 +51,7 @@ import type { DatabaseType } from "@/lib/types";
  * one whose statements the SQL half of the gate reads; a row would be a second, weaker opinion
  * about the same text.
  */
-export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseType, DestructiveVocabulary>>> = {
-  mongodb: MONGODB_DESTRUCTIVE_VOCABULARY,
-};
+export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseType, DestructiveVocabulary>>> = {};
 
 /**
  * Studio's code row of `databaseType`, the statement language row of a legacy engine whose language is still a module

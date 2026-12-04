@@ -194,7 +194,8 @@ export type AgentGoalShortfall =
   /**
    * A query-optimization run that cannot compare plans recommended no index, and its report cites no plan it read.
    *
-   * The MongoDB rule's own shortfall (`agent-query-optimization-mongo.1`). Kept apart from `no-plan-comparison`,
+   * The legacy MongoDB rule's own shortfall (`agent-query-optimization-mongo.1`), which no rule of Studio's states now,
+   * kept so a stored run that rule judged reads as it was judged. Kept apart from `no-plan-comparison`,
    * which names an artifact this run could never produce: what it can produce is a plan, cited either by an index
    * recommendation or by a finding that nothing needs to change.
    */

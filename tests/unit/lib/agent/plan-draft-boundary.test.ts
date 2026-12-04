@@ -227,7 +227,6 @@ describe("the plan-draft reader stays reachable from a browser", () => {
       expect(valueSpecifiers(fs.readFileSync(path.join(ROOT, file), "utf8"))).toEqual(imports);
     }
     expect([...registry].filter((file) => file.startsWith("src/lib/db/providers/")).sort()).toEqual([
-      "src/lib/db/providers/document/mongodb/sql-grammar.ts",
       "src/lib/db/providers/sql/postgres-sql-grammar.ts",
     ]);
     for (const file of COMPOSITION) {

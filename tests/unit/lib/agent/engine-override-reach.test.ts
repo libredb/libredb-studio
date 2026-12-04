@@ -52,7 +52,7 @@ const { AGENT_WORKFLOW_BUDGETS } = await import("@/lib/agent/execution-policy");
 const { runInvestigation } = await import("@/lib/agent/investigation");
 const { agentEnginePack } = await import("@/lib/agent/languages/engines/index");
 const { runServerPack } = await import("@/lib/agent/languages/engines/server");
-const { MONGO_SERVER_PACK } = await import("@/lib/agent/languages/mongo/server");
+const { LIBREDBKV_SERVER_PACK } = await import("@/lib/agent/languages/libredbkv/server");
 const { SQL_SERVER_PACK } = await import("@/lib/agent/languages/sql/server");
 const { AgentRepairLedger } = await import("@/lib/agent/repair-ledger");
 const { AgentRunService } = await import("@/lib/agent/run-service");
@@ -221,7 +221,7 @@ describe("an engine overlay's override", () => {
     expect(postgres.grounding).toBe(SQL_SERVER_PACK.grounding);
     expect(postgres.workflowToolRules).toBe(SQL_SERVER_PACK.workflowToolRules);
     expect(postgres.answerNotADataRead).toBe(SQL_SERVER_PACK.answerNotADataRead);
-    expect(runServerPack("mongo", "duckdb")).toBe(MONGO_SERVER_PACK);
+    expect(runServerPack("libredbkv", "duckdb")).toBe(LIBREDBKV_SERVER_PACK);
   });
 
   test("reaches a plan-mode draft's statement contract through the planning rules", async () => {

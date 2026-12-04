@@ -37,7 +37,7 @@ afterEach(cleanup);
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 
 /** An engine agent mode has no read-only statement path on, taken from the real gate. */
-const UNSUPPORTED_ENGINE: DatabaseType = (["mongodb", "spark", "oracle", "mssql", "mysql"] as DatabaseType[]).filter(
+const UNSUPPORTED_ENGINE: DatabaseType = (["spark", "oracle", "mssql", "mysql"] as DatabaseType[]).filter(
   (type) => !AGENT_EXECUTION.includes(type),
 )[0] as DatabaseType;
 
@@ -85,8 +85,8 @@ describe("SafetyStrip on a connection that was refused", () => {
     const refused = render(
       <SafetyStrip
         mode="agent"
-        engine="mongodb"
-        engineLabel={labelFor("mongodb")}
+        engine={SUPPORTED_ENGINE}
+        engineLabel={labelFor(SUPPORTED_ENGINE)}
         handover={false}
         refusedHere={refusal}
       />,
@@ -96,7 +96,7 @@ describe("SafetyStrip on a connection that was refused", () => {
     refused.unmount();
 
     const plain = render(
-      <SafetyStrip mode="agent" engine="mongodb" engineLabel={labelFor("mongodb")} handover={false} />,
+      <SafetyStrip mode="agent" engine={SUPPORTED_ENGINE} engineLabel={labelFor(SUPPORTED_ENGINE)} handover={false} />,
     );
     expect(plain.getByTestId("agent-safety-headline").textContent).toBe("Reads only");
   });

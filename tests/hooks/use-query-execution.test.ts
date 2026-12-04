@@ -6031,21 +6031,8 @@ describe("the background plan opt-out and the non-SQL explain gate", () => {
     expect(queryBodies(fetchMock).map((body) => body.explain ?? null)).toEqual([null, { mode: "estimate" }]);
   });
 
-  test("an Explain on an engine whose text is not SQL is not counted by the SQL splitter: it is sent", async () => {
-    strategySpy = spyOn(explainModule, "getExplainStrategy").mockImplementation(() => stub());
-    const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
-    const mongo = { ...mockConnection, type: "mongodb" as const };
-    const { result } = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: mongo })));
-    await act(async () => {
-      await result.current.executeQuery("first; second; third", undefined, true);
-    });
-    expect(queryBodies(fetchMock)).toEqual([
-      expect.objectContaining({ sql: "first; second; third", explain: { mode: "analyze" } }),
-    ]);
-    expect(mockToastError).not.toHaveBeenCalledWith("Not Supported", {
-      description: "Only a single statement can be explained.",
-    });
-  });
+  // The Explain on an engine whose text is not SQL left: MongoDB's move took the last legacy engine whose text is not
+  // SQL (backlog PP383).
 
   test("a SQL engine's multi-statement Explain is still refused before anything is sent", async () => {
     strategySpy = spyOn(explainModule, "getExplainStrategy").mockImplementation(() => stub());

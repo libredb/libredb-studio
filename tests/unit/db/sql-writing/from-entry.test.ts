@@ -63,7 +63,8 @@ describe("an engine's SQL writing from its catalog entry", () => {
     for (const engine of engines) {
       expectSameRow(sqlWritingOf(engine), SQL_WRITING[engine.id as BundledEngineId], engine.id);
     }
-    // Vacuity: the census reads every kind of function member, and a changed name composes a different row.
+    // Vacuity: the census reads every kind of function member a bundled row binds, and a changed name composes a
+    // different row. No bundled row binds a document insert since MongoDB's move into its provider package.
     const paths = new Set(engines.flatMap((engine) => functionsOf(sqlWritingOf(engine)).map(([at]) => at)));
     for (const at of [
       "row.inlineEdit.boundEdit",
@@ -72,10 +73,10 @@ describe("an engine's SQL writing from its catalog entry", () => {
       "row.export.typedLiteral",
       "row.export.columnWriters",
       "row.export.createTableKey.clause",
-      "row.insertDocuments",
     ]) {
       expect([at, paths.has(at)]).toEqual([at, true]);
     }
+    expect(paths.has("row.insertDocuments")).toBe(false);
     const postgres = generatorEngine("postgres");
     const backticked = withSqlWriting(postgres, {
       ...structuredClone(statedWriting(postgres)),

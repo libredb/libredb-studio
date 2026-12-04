@@ -16,7 +16,6 @@ import { join } from "node:path";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import type { StatementRedaction } from "@libredb/provider-sdk/manifest";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { MONGODB_REDACTION_READER } from "@/lib/db/providers/document/mongodb/sql-grammar";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { SQL_GRAMMAR_FUNCTIONS, type SqlGrammarFunctions } from "@/lib/db/sql-grammar";
 import { LEGACY_KEY, readGrantRegister } from "@libredb/grant-register";
@@ -83,13 +82,11 @@ describe("the statement redaction composed from the engine record's grant", () =
         if (granted.kind === "sql") nameQuotes.add(granted.nameQuote);
       }
     }
-    // Vacuity: every kind and three name quotes occur among the legacy engines.
-    expect([...kinds].sort()).toEqual(["command", "none", "sql"]);
+    // Vacuity: both kinds a legacy engine is granted and three name quotes occur among the legacy engines. No legacy
+    // engine is granted a command redaction since MongoDB's move into its provider package; the binding through the
+    // grammar function table is held over a crafted table below.
+    expect([...kinds].sort()).toEqual(["none", "sql"]);
     expect(nameQuotes).toEqual(new Set(['"', "`", null]));
-    expect(composeStatementRedaction(servedEngineRecord("mongodb"))).toEqual({
-      kind: "command",
-      read: MONGODB_REDACTION_READER,
-    });
     // Each legacy record granted a command redaction composes to the reader its engine's census names.
     for (const { id, reader } of commandRedacted()) {
       expect<{ id: string; redaction: unknown }>({
@@ -98,8 +95,8 @@ describe("the statement redaction composed from the engine record's grant", () =
       }).toEqual({ id, redaction: { kind: "command", read: censusOf(id).namedFunctions[reader] } });
     }
     // The composition reads the grant it is handed: a granted none redacts to nothing whatever the engine.
-    const mongodb = grantingRedaction(servedEngineRecord("mongodb"), { kind: "none" });
-    expect(composeStatementRedaction(mongodb)).toEqual({ kind: "none" });
+    const postgres = grantingRedaction(servedEngineRecord("postgres"), { kind: "none" });
+    expect(composeStatementRedaction(postgres)).toEqual({ kind: "none" });
   });
 
   test("a granted command reader Studio's table holds no function for is refused by name", () => {
@@ -108,17 +105,20 @@ describe("the statement redaction composed from the engine record's grant", () =
       composeStatementRedaction(grantingRedaction(postgres, { kind: "command", reader: "formatSegment" })),
     ).toThrow('postgres names the function "formatSegment", which Studio holds no function for.');
     expect(() =>
-      composeStatementRedaction(
-        grantingRedaction(servedEngineRecord("mongodb"), { kind: "command", reader: "toString" }),
-      ),
-    ).toThrow('mongodb names the function "toString", which Studio holds no function for.');
-    // The reader is bound through the table handed in: one that holds none for the engine refuses it by name.
-    const empty: SqlGrammarFunctions = { ...SQL_GRAMMAR_FUNCTIONS, redactionReaders: {} };
-    const first = commandRedacted()[0];
-    if (first === undefined) throw new Error("no legacy record is granted a command redaction");
-    const { id, reader } = first;
-    expect(() => composeStatementRedaction(servedEngineRecord(id), empty)).toThrow(
-      `${id} names the function "${reader}", which Studio holds no function for.`,
+      composeStatementRedaction(grantingRedaction(postgres, { kind: "command", reader: "toString" })),
+    ).toThrow('postgres names the function "toString", which Studio holds no function for.');
+    // The reader is bound through the table handed in: a crafted table holding one for the engine binds it, and the
+    // shipped table, which holds none, refuses it by name.
+    const reader = `acmereader${randomUUID().replaceAll("-", "")}`;
+    const read = (text: string) => `kept ${text.length}`;
+    const crafted: SqlGrammarFunctions = {
+      ...SQL_GRAMMAR_FUNCTIONS,
+      redactionReaders: Object.freeze({ postgres: Object.freeze({ [reader]: read }) }),
+    };
+    const granted = grantingRedaction(postgres, { kind: "command", reader });
+    expect(composeStatementRedaction(granted, crafted)).toEqual({ kind: "command", read });
+    expect(() => composeStatementRedaction(granted)).toThrow(
+      `postgres names the function "${reader}", which Studio holds no function for.`,
     );
   });
 

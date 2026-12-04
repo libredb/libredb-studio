@@ -3,7 +3,7 @@ import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { DEFAULT_STATEMENT_LANGUAGE, statementFamilyOf } from "@/lib/agent/languages/client";
 import { engineFamily } from "@/lib/agent/languages/engines/client";
 import { engineServerDialect, engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
-import { MONGO_SERVER_PACK } from "@/lib/agent/languages/mongo/server";
+import { LIBREDBKV_SERVER_PACK } from "@/lib/agent/languages/libredbkv/server";
 import { CURATED_CALL_LANGUAGE, languageServerPack } from "@/lib/agent/languages/server";
 import { SQL_SERVER_PACK } from "@/lib/agent/languages/sql/server";
 import { AGENT_WORKFLOW_PRESENTS_ANSWER } from "@/lib/agent/types";
@@ -23,13 +23,12 @@ const statementLanguage = legacyStatementLanguageTable();
  */
 
 const ALL_TYPES = SHIPPED_DATABASE_TYPES;
-const LANGUAGES = [undefined, "sql", "mongo", "libredbkv"] as const;
+const LANGUAGES = [undefined, "sql", "libredbkv"] as const;
 
 describe("statementFamilyOf", () => {
   test("an absent language reads as the default, and a present one as itself", () => {
     expect(DEFAULT_STATEMENT_LANGUAGE).toBe("sql");
     expect(statementFamilyOf(undefined)).toBe(DEFAULT_STATEMENT_LANGUAGE);
-    expect(statementFamilyOf("mongo")).toBe("mongo");
     expect(statementFamilyOf("libredbkv")).toBe("libredbkv");
   });
 
@@ -89,7 +88,7 @@ describe("runServerPack", () => {
   });
 
   test("an engine whose family is not the run's reads the run's family pack itself", () => {
-    expect(runServerPack("mongo", "postgres")).toBe(MONGO_SERVER_PACK);
+    expect(runServerPack("libredbkv", "postgres")).toBe(LIBREDBKV_SERVER_PACK);
   });
 
   test("an engine of the run's family carries its own dialect", () => {
@@ -102,7 +101,7 @@ describe("runServerPack", () => {
   // that names no provider (FND-1).
   test("runServerPack refuses a connection type that is no type id before it reads the run's language", () => {
     for (const type of ["acmefoo", "constructor", undefined, 5] as unknown[]) {
-      for (const language of [undefined, "mongo", "cobol"] as const) {
+      for (const language of [undefined, "libredbkv", "cobol"] as const) {
         let thrown: unknown;
         try {
           runServerPack(language as never, type as DatabaseType);

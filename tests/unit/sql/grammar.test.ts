@@ -67,7 +67,7 @@ describe("resolveSqlGrammar", () => {
   // dialect's rule from a neighbouring one is exactly what this milestone forbids.
   // They keep today's reading, which costs them nothing they had.
 
-  test.each<DatabaseType>(["libredb", "mongodb"])("%s is left at the compatibility default", (type) => {
+  test.each<DatabaseType>(["libredb"])("%s is left at the compatibility default", (type) => {
     expect(resolveSqlGrammar(type)).toEqual(DEFAULT_SQL_GRAMMAR);
   });
 
@@ -557,10 +557,10 @@ describe("every database type has a recorded grammar decision", () => {
 });
 
 describe("readsSqlText", () => {
-  test("some legacy engines write SQL text and some do not", () => {
+  test("some legacy engines write SQL text", () => {
+    // Every legacy engine writes SQL text since MongoDB's move took the last one that does not.
     const writing = LEGACY_TYPES.filter((type) => censusOf(type).sqlTextCoverage);
     expect(writing.length).toBeGreaterThan(0);
-    expect(writing.length).toBeLessThan(LEGACY_TYPES.length);
   });
 
   test.each(LEGACY_TYPES.map((type) => [type, censusOf(type).sqlTextCoverage] as const))(
@@ -582,9 +582,9 @@ describe("readsSqlText", () => {
   // Such a value is not text, so it is refused as malformed (FND-1) rather than read under the row its property key
   // names or as SQL.
   test.each<[string, unknown]>([
-    ["a String object", new String("mongodb")],
-    ["an array", ["mongodb"]],
-    ["an object with toString", { toString: () => "mongodb" }],
+    ["a String object", new String("neo4j")],
+    ["an array", ["neo4j"]],
+    ["an object with toString", { toString: () => "neo4j" }],
   ])("%s naming a non-SQL type is refused as not text", (_label, value) => {
     const refusal = refusalThrownBy(() => readsSqlText(value as DatabaseType));
     expect(refusal).toEqual(refusalOf(value));

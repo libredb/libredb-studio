@@ -78,75 +78,6 @@ describe("a code row's named operations (rowNamesAsked)", () => {
     expect(rowAsks("FLUSHALL")).toBe(false);
   });
 
-  // ── MongoDB ──────────────────────────────────────────────────────────────
-
-  test.each<[string, string]>([
-    ["deleteMany", '{"collection":"users","operation":"deleteMany","filter":{}}'],
-    ["deleteOne", '{"collection":"users","operation":"deleteOne","filter":{"_id":1}}'],
-    ["updateMany", '{"collection":"users","operation":"updateMany","filter":{},"update":{"$unset":{"email":""}}}'],
-    ["updateOne", '{"collection":"users","operation":"updateOne","filter":{"_id":1},"update":{"$set":{"a":1}}}'],
-  ])("asks before a MongoDB %s", (_label, query) => {
-    expect(rowAsks(query, "mongodb")).toBe(true);
-  });
-
-  test.each<[string, string]>([
-    ["find", '{"collection":"users","operation":"find","filter":{"age":{"$gt":18}}}'],
-    ["findOne", '{"collection":"users","operation":"findOne","filter":{}}'],
-    ["count", '{"collection":"users","operation":"count","filter":{}}'],
-    ["distinct", '{"collection":"products","operation":"distinct","field":"category"}'],
-    ["insertOne", '{"collection":"users","operation":"insertOne","documents":[{"name":"J"}]}'],
-    ["insertMany", '{"collection":"users","operation":"insertMany","documents":[{"name":"J"}]}'],
-    ["aggregate", '{"collection":"orders","operation":"aggregate","pipeline":[{"$group":{"_id":"$status"}}]}'],
-  ])("does not ask before a MongoDB %s", (_label, query) => {
-    expect(rowAsks(query, "mongodb")).toBe(false);
-  });
-
-  test.each<[string, string]>([
-    ["$out", '{"collection":"orders","operation":"aggregate","pipeline":[{"$match":{}},{"$out":"orders_copy"}]}'],
-    [
-      "$merge",
-      '{"collection":"orders","operation":"aggregate","pipeline":[{"$merge":{"into":"totals","whenMatched":"replace"}}]}',
-    ],
-  ])("asks before an aggregate whose pipeline carries %s", (_label, query) => {
-    expect(rowAsks(query, "mongodb")).toBe(true);
-  });
-
-  test.each<[string, string]>([
-    ["a pipeline that is not an array", '{"collection":"o","operation":"aggregate","pipeline":{"$out":"x"}}'],
-    ["a stage that is not an object", '{"collection":"o","operation":"aggregate","pipeline":[1,null,"$out"]}'],
-    ["no pipeline at all", '{"collection":"o","operation":"aggregate"}'],
-  ])("does not ask for an aggregate with %s", (_label, query) => {
-    expect(rowAsks(query, "mongodb")).toBe(false);
-  });
-
-  test.each<[string, string]>([
-    ["a document that never closes", '{"collection":"users","operation":"deleteMany"'],
-    ["a trailing comma", '{"operation":"find",}'],
-    ["mongosh shell syntax", "db.users.deleteMany({})"],
-    ["a bare word", "deleteMany"],
-    ["a JSON array", '[{"operation":"find"}]'],
-    ["a JSON null", "null"],
-    ["a JSON number", "5"],
-    ["an operation that is not a string", '{"collection":"users","operation":7}'],
-    ["no operation key", '{"collection":"users"}'],
-  ])("asks when the payload cannot be read as a command document: %s", (_label, query) => {
-    expect(rowAsks(query, "mongodb")).toBe(true);
-  });
-
-  test.each<[string, string]>([
-    ["nothing", ""],
-    ["whitespace", "  \n "],
-  ])("does not ask for %s, which is not a command", (_label, query) => {
-    expect(rowAsks(query, "mongodb")).toBe(false);
-  });
-
-  test("matches the operation spelling the provider dispatches on", () => {
-    // `SUPPORTED_OPERATIONS` is checked case-sensitively, so `DELETEMANY` is refused
-    // before any collection is touched: prompting for it would be a prompt about text
-    // that cannot run.
-    expect(rowAsks('{"collection":"users","operation":"DELETEMANY"}', "mongodb")).toBe(false);
-  });
-
   // ── A row that names no operation ────────────────────────────────────────
 
   test("names nothing on a row that names no operation, whatever the text", () => {
@@ -254,7 +185,7 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     const moduleLanguage = shippedEngines().filter(
       ({ declaration }) => declaration.sqlText?.readsSqlText !== true && declaration.statementLanguageData === null,
     );
-    expect(moduleLanguage.length).toBeGreaterThan(0);
+    // No legacy engine's language is such a module since MongoDB's move, so both sides are empty.
     expect(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).sort()).toEqual(
       moduleLanguage
         .filter(({ layout }) => layout === "legacy")
@@ -301,33 +232,35 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
   test("refuses a row from another language's family module, a row declared inline and a row from a family module other than destructive", () => {
     // The row from a module other than destructive is keyed by the first shipped engine, in id order, granted a
     // statement language and named by no other planted row: chosen by shape, so the case names no further engine.
-    const subject = SHIPPED_DATABASE_TYPES.find((type) => statementLanguage[type] !== null && type !== "mongodb");
+    const subject = SHIPPED_DATABASE_TYPES.find((type) => statementLanguage[type] !== null);
     const language = subject === undefined ? null : statementLanguage[subject];
     if (subject === undefined || language === null) throw new Error("no other shipped engine is granted a language");
     // The row beside its provider, which the check accepts, is keyed by the next legacy type id named by no other
     // planted row, and imported from a planted provider directory's destructive module: the check reads the path's
     // shape, so no shipped provider's module is named.
-    const beside = SHIPPED_DATABASE_TYPES.find(
-      (type) => Object.hasOwn(statementLanguage, type) && !["mongodb", subject].includes(type),
-    );
+    const beside = SHIPPED_DATABASE_TYPES.find((type) => Object.hasOwn(statementLanguage, type) && type !== subject);
     if (beside === undefined) throw new Error("no further legacy type id keys the planted row beside its provider");
     const commandText = `@/${statementLanguageFamilyDirectory(language).replace(/^src\//, "")}/command-text`;
-    // The row from another language's family module is keyed by mongodb and imported from the destructive module of
-    // the first legacy engine's granted language that is not mongodb's, chosen by shape as the subject is.
+    // The row from another language's family module is keyed by a third legacy type id and imported from the destructive module of
+    // the first legacy engine's granted language that is not the subject's, chosen by shape as the subject is.
     const otherLanguage = legacyEngineIds()
       .map((id) => statementLanguage[id])
-      .find((candidate) => candidate !== null && candidate !== statementLanguage.mongodb);
+      .find((candidate) => candidate !== null && candidate !== language);
     if (otherLanguage === undefined || otherLanguage === null)
-      throw new Error("no legacy engine is granted a language other than mongodb's");
+      throw new Error("no legacy engine is granted a language other than the subject's");
     const otherFamily = `@/${statementLanguageFamilyDirectory(otherLanguage).replace(/^src\//, "")}/destructive`;
+    const keyed = SHIPPED_DATABASE_TYPES.find(
+      (type) => Object.hasOwn(statementLanguage, type) && type !== subject && type !== beside,
+    );
+    if (keyed === undefined) throw new Error("no third legacy type id keys the row from another family module");
     const planted = ts.createSourceFile(
       "planted.ts",
       [
-        `import { MONGODB_DESTRUCTIVE_VOCABULARY } from "${otherFamily}";`,
+        `import { KUBERNETES_DESTRUCTIVE_VOCABULARY } from "${otherFamily}";`,
         `import { SUBJECT_DESTRUCTIVE_VOCABULARY } from "${commandText}";`,
         'import { ACMEKV_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/keyvalue/acmekv/destructive";',
         "export const NON_SQL_DESTRUCTIVE_VOCABULARY = {",
-        "  mongodb: MONGODB_DESTRUCTIVE_VOCABULARY,",
+        `  ${keyed}: KUBERNETES_DESTRUCTIVE_VOCABULARY,`,
         "  acmeinline: { operations: new Set() },",
         `  ${subject}: SUBJECT_DESTRUCTIVE_VOCABULARY,`,
         `  ${beside}: ACMEKV_DESTRUCTIVE_VOCABULARY,`,
@@ -337,20 +270,10 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
       true,
     );
     expect(rowsNotFromARowModule(planted)).toEqual([
-      `mongodb ${otherFamily}`,
+      `${keyed} ${otherFamily}`,
       "acmeinline inline",
       `${subject} ${commandText}`,
     ]);
-  });
-
-  test("names no MongoDB operation the provider cannot dispatch", () => {
-    // The gate's vocabulary may not invent operations: `drop`, `dropDatabase` and
-    // `createIndex` are absent from `SUPPORTED_OPERATIONS`, so this editor cannot run
-    // them and a row for them would be a prompt about something unreachable.
-    const operations = NON_SQL_DESTRUCTIVE_VOCABULARY.mongodb?.operations;
-    for (const absent of ["drop", "dropCollection", "dropDatabase", "createIndex", "renameCollection"]) {
-      expect(operations?.has(absent)).toBe(false);
-    }
   });
 });
 
@@ -369,10 +292,7 @@ describe("vocabularyTypedConfirmation", () => {
     remove = () => {};
   });
 
-  test.each<[DatabaseType, string]>([
-    ["postgres", "DROP TABLE users"],
-    ["mongodb", '{"collection":"users","operation":"deleteMany","filter":{}}'],
-  ])(
+  test.each<[DatabaseType, string]>([["postgres", "DROP TABLE users"]])(
     "asks for nothing to be typed on %s, whose row declares no typed confirmation or which has no row",
     (type, text) => {
       expect(vocabularyTypedConfirmation(type, text)).toBeUndefined();

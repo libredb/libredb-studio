@@ -92,8 +92,3 @@ export interface DestructiveVocabulary {
    */
   readonly maxTextBytes?: number;
 }
-
-/** Whether `value` is a JSON object - not an array, not null. */
-export function isJsonObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}

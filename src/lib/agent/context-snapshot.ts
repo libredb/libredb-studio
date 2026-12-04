@@ -416,9 +416,7 @@ export function fingerprintInventory(inventory: AgentInventory): string {
  * silent: reword the provider's sentence and this returns `undefined` for ever, the
  * ledger quietly loses the pair, and B54 re-opens with nothing going red. So
  * `tests/unit/db/operations/budget-sentences.test.ts` holds every provider to the one
- * shared sentence and reads it the way this does, and MongoDB's provider tests drive a REAL
- * over-budget read, catch the error the provider itself threw, and feed its kind and its
- * message through here.
+ * shared sentence and reads it the way this does.
  */
 export function rowBudgetIn(kind: ErrorKind | undefined, detail: string): AgentContextRowBudget | undefined {
   if (kind !== "row-budget-refusal" && kind !== "studio-row-budget-refusal") return undefined;

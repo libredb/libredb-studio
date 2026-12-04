@@ -25,7 +25,7 @@ import type {
   EditorLanguageCode,
   EditorLanguageContribution,
 } from "@/lib/db/editor-language/types";
-import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { EditorLanguage as TabEditorLanguage } from "@/lib/editor/tab-language";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
@@ -156,14 +156,16 @@ describe("composeEditorLanguages", () => {
     expect(Object.isFrozen(composed)).toBe(true);
     for (const row of Object.values(composed)) expect(Object.isFrozen(row)).toBe(true);
     expect(composed.beta).not.toBe(code.beta);
-    // The registry is Studio's code composed with the generated record: each accent the declarations', in the code's
-    // order, which is not the record's ascending one.
+    // The registry is Studio's code composed with the held record, the generated one and Studio's own languages: each
+    // accent the held one, in the code's order, which is not the record's ascending one.
+    const held: Readonly<Record<string, { readonly accent: string; readonly console: boolean }>> =
+      HELD_EDITOR_LANGUAGES;
     for (const [key, row] of Object.entries(EDITOR_LANGUAGES)) {
-      expect(row.accent, key).toBe(BUNDLED_EDITOR_LANGUAGES[key as EditorLanguage].accent);
-      expect(row.console !== undefined, key).toBe(BUNDLED_EDITOR_LANGUAGES[key as EditorLanguage].console);
+      expect(row.accent, key).toBe(held[key].accent);
+      expect(row.console !== undefined, key).toBe(held[key].console);
     }
-    expect(Object.keys(EDITOR_LANGUAGES)).not.toEqual(Object.keys(BUNDLED_EDITOR_LANGUAGES));
-    expect(sortedKeys(EDITOR_LANGUAGES)).toEqual(sortedKeys(BUNDLED_EDITOR_LANGUAGES));
+    expect(Object.keys(EDITOR_LANGUAGES)).not.toEqual(Object.keys(HELD_EDITOR_LANGUAGES));
+    expect(sortedKeys(EDITOR_LANGUAGES)).toEqual(sortedKeys(HELD_EDITOR_LANGUAGES));
   });
 
   test("composeEditorLanguages refuses by name a stated language Studio holds no code for, a language no declaration states, and a console the code and the declarations disagree on", () => {
@@ -781,16 +783,16 @@ describe("registerEditorLanguages", () => {
 });
 
 describe("the json row", () => {
-  test("is declared in the shared layer, and MongoDB contributes its completion source alone", async () => {
+  test("is declared in the shared layer with the accent Studio holds json with, and holds no completion source", async () => {
     const { JSON_EDITOR_LANGUAGE } = await import("@/lib/db/editor-language/json");
-    const { MONGODB_JSON_COMPLETIONS } = await import("@/lib/db/providers/document/mongodb/editor-language");
-    // Format is the shared row's: every JSON read request (Kafka's, MQTT's, the industrial engines') formats through
-    // it, so no engine's module may change it. The accent is the one the declarations state for json.
+    // Format is the shared row's: every JSON request (Kafka's, MQTT's, the industrial engines') formats through it, so
+    // no engine's module may change it. The accent is the one Studio holds for json, which no bundled declaration
+    // needs to state.
     expect(EDITOR_LANGUAGES.json.format).toBe(JSON_EDITOR_LANGUAGE.format);
     expect(Object.hasOwn(JSON_EDITOR_LANGUAGE, "accent")).toBe(false);
-    expect(EDITOR_LANGUAGES.json.accent).toBe(BUNDLED_EDITOR_LANGUAGES.json.accent);
+    expect(EDITOR_LANGUAGES.json.accent).toBe(HELD_EDITOR_LANGUAGES.json.accent);
     expect(JSON_EDITOR_LANGUAGE.completions).toBeUndefined();
-    expect(EDITOR_LANGUAGES.json.completions).toBe(MONGODB_JSON_COMPLETIONS);
+    expect(EDITOR_LANGUAGES.json.completions).toBeUndefined();
   });
 
   test("the shared json row imports no provider module", () => {
@@ -800,7 +802,7 @@ describe("the json row", () => {
 });
 
 describe("registerEditorCompletions", () => {
-  const MONGO: ProviderCapabilities = { queryLanguage: "json" } as ProviderCapabilities;
+  const PLAIN_JSON: ProviderCapabilities = { queryLanguage: "json" } as ProviderCapabilities;
   const KAFKA: ProviderCapabilities = { queryLanguage: "json", queryDialect: "kafka" } as ProviderCapabilities;
 
   test("registers each completing language's source for that language alone", () => {
@@ -815,14 +817,16 @@ describe("registerEditorCompletions", () => {
     }
   });
 
-  test("registers MongoDB's JSON source where no dialect is declared, and none for a JSON read request", () => {
-    const mongo = recordingMonaco();
-    expect(registerEditorCompletions(mongo.monaco, "json", { ...EMPTY_CONTEXT, capabilities: MONGO })).toBeDefined();
-    expect(mongo.completions).toEqual(["json"]);
+  test("registers no JSON source of Studio's, whether or not a dialect is declared", () => {
+    const plain = recordingMonaco();
+    expect(
+      registerEditorCompletions(plain.monaco, "json", { ...EMPTY_CONTEXT, capabilities: PLAIN_JSON }),
+    ).toBeUndefined();
+    expect(plain.completions).toEqual([]);
 
     const bare = recordingMonaco();
-    expect(registerEditorCompletions(bare.monaco, "json", EMPTY_CONTEXT)).toBeDefined();
-    expect(bare.completions).toEqual(["json"]);
+    expect(registerEditorCompletions(bare.monaco, "json", EMPTY_CONTEXT)).toBeUndefined();
+    expect(bare.completions).toEqual([]);
 
     const kafka = recordingMonaco();
     expect(registerEditorCompletions(kafka.monaco, "json", { ...EMPTY_CONTEXT, capabilities: KAFKA })).toBeUndefined();

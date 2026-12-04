@@ -26,7 +26,6 @@ import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { editorLanguageOfTabType, tabTypeOf } from "@/lib/catalog/editor-facts";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
-import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import {
   BUNDLED_DIALECT_EDITORS,
   BUNDLED_EDITOR_LANGUAGES,
@@ -739,7 +738,7 @@ describe("boot admission", () => {
     const providers = freshProviders();
     // Every name is generated or read from Studio's bundled catalog at run time: the own dialect and its template's
     // member names are of their forms and no engine id or dialect of Studio's; the editor is the one Studio's catalog
-    // renders the json query language's tabs in, with its accent and console.
+    // renders its first bundled dialect's tabs in, with its accent and console.
     const generated = () => `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     type MonacoId = keyof typeof BUNDLED_EDITOR_LANGUAGES;
     const editorOf = (tabType: string) =>
@@ -751,7 +750,7 @@ describe("boot admission", () => {
       console: BUNDLED_EDITOR_LANGUAGES[monacoId].console,
     });
     const own = generated();
-    const monacoId = editorOf(QUERY_LANGUAGE_TAB_TYPES.json);
+    const monacoId = editorOf(Object.keys(BUNDLED_QUERY_DIALECTS)[0] as string);
     const [tableMember, selectMember] = [generated(), generated()];
     const ownMembers = {
       offersColumnProfiling: false,

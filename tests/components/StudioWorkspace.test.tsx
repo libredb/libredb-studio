@@ -1299,12 +1299,6 @@ describe("StudioWorkspace", () => {
     expect(capturedQueryEditorProps.language).toBe("libredb");
   });
 
-  test("editor language is json for mongodb tabs", () => {
-    tabMgrOverride = { currentTab: { ...baseTab, type: "mongodb" } };
-    renderWorkspace();
-    expect(capturedQueryEditorProps.language).toBe("json");
-  });
-
   test("editor language is the planted engine's for its tabs (#427)", () => {
     tabMgrOverride = { currentTab: { ...baseTab, type: PLANTED.engine.client.editor.tabType as QueryTab["type"] } };
     renderWorkspace();

@@ -61,11 +61,9 @@ describe("hasUnreadableRun", () => {
     expect(hasUnreadableRun("SELECT 1 -- note\r\nFROM t", "postgres")).toBe(false);
   });
 
-  test("text that is not SQL is never read as SQL, so its escaped quote is no unreadable run", () => {
-    const document = '{"collection":"users","operation":"find","filter":{"msg":"say \\"hi\\""}}';
-    expect(hasUnreadableRun(document, "mongodb")).toBe(false);
-    // The control: read as SQL, the same document's escaped quote is a literal that never closes.
-    expect(hasUnreadableRun(document, "postgres")).toBe(true);
+  test("read as SQL, an escaped quote is a literal that never closes", () => {
+    // The case of the same text on an engine whose text is not SQL left: MongoDB's move took the last legacy engine whose text is not SQL (backlog PP383 plants one).
+    expect(hasUnreadableRun('MATCH (n {msg: "say \\"hi\\""}) RETURN n', "postgres")).toBe(true);
   });
 
   test("no type at all reads the text as SQL", () => {

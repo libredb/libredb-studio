@@ -1210,8 +1210,8 @@ describe("TableItem", () => {
     const ROW_ACTIONS = ["Profile Table", "Generate Code", "Generate Test Data"] as const;
 
     /**
-     * MongoDB-shaped: a collection takes a document write, the engine declares the generator,
-     * and it declares no grid row edit, since the grid has no `UPDATE ... SET` to emit (#1468).
+     * A document engine's shape: a collection takes a document write, the engine declares the generator, and it
+     * declares no grid row edit, since the grid has no `UPDATE ... SET` to emit (#1468).
      */
     const collectionKind = {
       id: "collection",
@@ -1220,7 +1220,7 @@ describe("TableItem", () => {
       labelPlural: "Collections",
       acceptsRowWrites: true,
     } as const;
-    const mongoCaps = caps({
+    const documentCaps = caps({
       queryLanguage: "json",
       objectKinds: [collectionKind],
       supportsInlineRowEdit: false,
@@ -1265,11 +1265,10 @@ describe("TableItem", () => {
       expect(offered(menuOf(largeTable, sqlCaps))).toContain("Generate Test Data");
     });
 
-    test("a MongoDB collection is offered Generate Test Data although its grid edits no row (#1468)", () => {
-      expect(offered(menuOf(collection, mongoCaps))).toEqual(["Profile Table", "Generate Code", "Generate Test Data"]);
+    test("a collection is offered Generate Test Data although its grid edits no row (#1468)", () => {
+      expect(offered(menuOf(collection, documentCaps))).toEqual(["Generate Code", "Generate Test Data"]);
       // The control: the same declaration with the engine's generator flag switched off.
-      expect(offered(menuOf(collection, { ...mongoCaps, supportsTestDataGeneration: false }))).toEqual([
-        "Profile Table",
+      expect(offered(menuOf(collection, { ...documentCaps, supportsTestDataGeneration: false }))).toEqual([
         "Generate Code",
       ]);
     });
@@ -1355,11 +1354,11 @@ describe("TableItem", () => {
       // that failed to render.
       expect(within(menu).queryByText("Select Top 50")).not.toBeNull();
       expect(within(menu).queryByText("Copy Name")).not.toBeNull();
-      // The control, in the one field under test: the same declaration with the dialect removed is
-      // MongoDB's JSON, which is profiled and generates code. Generate Test Data stays withheld there
-      // too, because the object kind declares no row writes and the engine no generator.
+      // The control, in the one field under test: the same declaration with the dialect removed is JSON with no
+      // dialect, which generates code and is not profiled: the route writes no profile statement in it. Generate Test
+      // Data stays withheld there too, because the object kind declares no row writes and the engine no generator.
       const jsonMenu = menuOf(object, { ...plantedDialectCaps, queryDialect: undefined }, null);
-      expect(offered(jsonMenu)).toEqual(["Profile Table", "Generate Code"]);
+      expect(offered(jsonMenu)).toEqual(["Generate Code"]);
       expect(jsonMenu.querySelectorAll("hr")).toHaveLength(1);
     });
 
@@ -1375,8 +1374,8 @@ describe("TableItem", () => {
       expect(offered(menu)).toEqual([]);
       expect(menu.querySelectorAll("hr")).toHaveLength(0);
       expect(within(menu).queryByText("Copy Name")).not.toBeNull();
-      // The control, in the one field under test: with the dialect and its row removed the declaration is MongoDB's
-      // JSON, which generates code, so that refusal is the row's. Profile stays withheld by the derived grouping, and
+      // The control, in the one field under test: with the dialect and its row removed the declaration is JSON with no
+      // dialect, which generates code, so that refusal is the row's. Profile stays withheld by the derived grouping, and
       // Generate Test Data because no kind of the planted engine takes row writes.
       const jsonMenu = menuOf(group, { ...prefixGroupCaps, queryDialect: undefined }, null);
       expect(offered(jsonMenu)).toEqual(["Generate Code"]);

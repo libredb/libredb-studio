@@ -309,20 +309,6 @@ const CASES: readonly Case[] = [
 
   // 5.4 Engines whose text is not SQL.
   {
-    id: "C6",
-    type: "mongodb",
-    text: '{"collection":"users","operation":"deleteMany","filter":{}}',
-    ...at(59),
-    expected: confirm('{"collection":"users","operation":"deleteMany","filter":{}}', 0, 59),
-  },
-  {
-    id: "C7",
-    type: "mongodb",
-    text: '{"collection":"users","operation":"find","filter":{}}',
-    ...at(53),
-    expected: run('{"collection":"users","operation":"find","filter":{}}', 0, 53),
-  },
-  {
     id: "C15",
     type: "libredb",
     text: "SELECT 1; DELETE FROM t",
@@ -470,14 +456,15 @@ const BATCH_CASES: readonly Omit<Case, "type">[] = [
 ];
 
 describe("analyzeStatement", () => {
-  test("the table holds the 49 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
+  test("the table holds the 47 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
     // W15, a trigger body, and the batch cases (`BATCH_CASES`) run on a package engine whose grammar reads one (the
     // describe "analyzeStatement of a package engine's reading"). The thirteen cases that are one engine's own (N7, C1 to C5, and C8 to C14) run in that
     // engine's own statement-analysis test under tests/unit/db/, which its switch removes with it; the rules C8 to C14
-    // stated are held here on the stand-in row (S1 to S3).
+    // stated are held here on the stand-in row (S1 to S3). C6 and C7, MongoDB's commands, left with MongoDB's move into
+    // its provider package, whose confirmation tests hold its verdicts.
     const ids = [...CASES.map((c) => c.id), ...BATCH_CASES.map((c) => c.id), "W15"];
-    expect(ids.length).toBe(49);
-    expect(new Set(ids).size).toBe(49);
+    expect(ids.length).toBe(47);
+    expect(new Set(ids).size).toBe(47);
   });
 
   test.each(ALL_CASES.map((c) => [c.id, c] as const))("%s", (_id, c) => {
@@ -647,7 +634,7 @@ describe("runsAsScript", () => {
   });
 
   test("a text in a query language other than SQL never runs as a script", () => {
-    expect(runsAsScript("SELECT 1; SELECT 2", "mongodb", "json")).toBe(false);
+    expect(runsAsScript("SELECT 1; SELECT 2", "libredb", "json")).toBe(false);
     expect(runsAsScript("SELECT 1; SELECT 2", "postgres", "json")).toBe(false);
   });
 
@@ -1325,7 +1312,7 @@ describe("the browser's reading of an engine whose confirmation reader is its pa
     const planted = plantedGateCatalog();
     // Every bundled engine and every planted engine stating another reader, or no language at all.
     expect(planted.client.engines.map((engine) => engine.id)).toEqual(
-      expect.arrayContaining([...Object.values(PLANTED_GATE_IDS), "postgres", "mongodb"]),
+      expect.arrayContaining([...Object.values(PLANTED_GATE_IDS), "postgres", "libredb"]),
     );
     for (const engine of planted.client.engines)
       expect([engine.id, confirmationReadByServer(engine)]).toEqual([engine.id, false]);

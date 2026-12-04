@@ -70,7 +70,7 @@ const KEYRING: Keyring = new Map([[KEY.kid, x25519PrivateKey(KEY.raw)]]);
 const opened: SecretBinding[] = [];
 
 const OPTIONS: AdmissionOptions = {
-  allowedEngines: ["postgres", "mysql", "oracle", "mongodb"],
+  allowedEngines: ["postgres", "mysql", "oracle"],
   openSecret: (envelope, binding) => {
     opened.push(binding);
     return openSealedSecret(KEYRING, envelope, binding);
@@ -261,11 +261,11 @@ describe("admitConnectionRows", () => {
     expect(opened).toEqual([]);
 
     // An engine whose provider opens no server-level sessions takes a definition without a database.
-    const mongodb = admit([
-      connectionRow({ engine: "mongodb", definition: { host: "documents.example.internal", port: 27017 } }),
+    const mysql = admit([
+      connectionRow({ engine: "mysql", definition: { host: "orders.example.internal", port: 3306 } }),
     ]);
-    expect(itemsOf(mongodb)).toEqual([]);
-    expect(mongodb.admitted.map((connection) => connection.read.type)).toEqual(["mongodb"]);
+    expect(itemsOf(mysql)).toEqual([]);
+    expect(mysql.admitted.map((connection) => connection.read.type)).toEqual(["mysql"]);
   });
 
   test("a legacy engine whose record opens a local file is ENGINE_UNSUPPORTED and db2 outside the allowlist is ENGINE_NOT_ALLOWED", () => {

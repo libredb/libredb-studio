@@ -19,6 +19,7 @@ import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { hostManifestValidator } from "@/lib/provider-host/admission";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
+import { withManifestGrants } from "@/lib/provider-host/manifest-grants";
 
 const REPOSITORY_ROOT = join(__dirname, "..", "..", "..");
 const SCHEMA_FILE = join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
@@ -242,6 +243,51 @@ export function plantedPackageCatalog(
 }
 
 /**
+ * The served catalog of the legacy records and the repository's provider packages under packages/<directory> for each
+ * directory named, in order: each package's committed manifest (libredb-provider.json), admitted by the host's
+ * validator, frozen as admission freezes it, with the grants it states as its register rows, composed as boot composes
+ * the bundled packages. No package code is imported, so its record exports no function: a case reads only the engine's
+ * record, its form and its catalog facts. The repository's own helper (tests/helpers/committed-package-catalog.ts) reads
+ * import.meta.dir, which only Bun defines.
+ *
+ * @throws {Error} Naming the package, for a manifest the validator refuses.
+ */
+export function committedPackageCatalog(...directories: readonly string[]): ServerCatalog {
+  const validator = hostManifestValidator(readFileSync(SCHEMA_FILE));
+  let register = STUDIO_GRANT_REGISTER;
+  const admitted = directories.map((directory) => {
+    const name = `@libredb/${directory}`;
+    const verdict = validator.validate(
+      JSON.parse(readFileSync(join(REPOSITORY_ROOT, "packages", directory, "libredb-provider.json"), "utf8")),
+    );
+    if (!verdict.admitted) throw new Error(`the ${name} provider package's manifest is refused`);
+    const manifest = deepFrozen(verdict.manifest);
+    const key = {
+      name,
+      version: "1.0.0",
+      digest: `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`,
+    };
+    register = withManifestGrants(register, key, manifest);
+    return {
+      ...key,
+      directory: join(REPOSITORY_ROOT, "never-read", directory),
+      bundled: true,
+      manifest,
+      record: {
+        contract: "0.1" as const,
+        manifest,
+        impl: {} as ProviderImpl<unknown>,
+        // Studio's copy of a table that exports no function: an empty record per engine, as admission builds one.
+        functions: Object.freeze(
+          Object.fromEntries(manifest.engines.map((declared) => [declared.id, Object.freeze(Object.create(null))])),
+        ),
+      },
+    };
+  });
+  return composeServerCatalog(admitted, [], register);
+}
+
+/**
  * An edit of the planted engine into one that opens a local file, named by `database` or by a connection string it
  * accepts, as the file admission reads the name: its one field is the database, it states no default, and its record
  * refuses a tunnel.
@@ -258,48 +304,4 @@ export function opensFile(engine: Editable): void {
   engine.connection.dialog.labels = [];
   engine.connection.dialog.hints = [];
   engine.connection.dialog.placeholders = [];
-}
-
-/**
- * The served catalog of the legacy records and one of the repository's provider packages, `packages/<directory>`, as the
- * backend serves a bundled package: its manifest read by path and admitted by the host's validator, Studio's register
- * gaining the grant rows its manifest states, as boot adds them. No package code is imported: its function table is an
- * empty record per engine, so a case reads the engine's served record and form, never a function the package binds.
- *
- * @throws {Error} Naming the first refusal, for a manifest the validator refuses.
- */
-export function repositoryPackageCatalog(directory: string): ServerCatalog {
-  const base = join(REPOSITORY_ROOT, "packages", directory);
-  const { name, version } = JSON.parse(readFileSync(join(base, "package.json"), "utf8")) as {
-    name: string;
-    version: string;
-  };
-  const verdict = hostManifestValidator(readFileSync(SCHEMA_FILE)).validate(
-    JSON.parse(readFileSync(join(base, "libredb-provider.json"), "utf8")),
-  );
-  if (!verdict.admitted) {
-    throw new Error(`${directory}'s manifest is refused: ${JSON.stringify(verdict.refusals.slice(0, 3))}`);
-  }
-  const manifest = deepFrozen(verdict.manifest);
-  const key = { name, version, digest: `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}` };
-  return composeServerCatalog(
-    [
-      {
-        ...key,
-        directory: base,
-        bundled: true,
-        manifest,
-        record: {
-          contract: "0.1",
-          manifest,
-          impl: {} as ProviderImpl<unknown>,
-          functions: Object.freeze(
-            Object.fromEntries(manifest.engines.map((declared) => [declared.id, Object.freeze(Object.create(null))])),
-          ),
-        },
-      },
-    ],
-    [],
-    STUDIO_GRANT_REGISTER.withPackageRows(manifestGrantRows(key, manifest)),
-  );
 }

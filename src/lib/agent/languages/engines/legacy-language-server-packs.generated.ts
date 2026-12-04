@@ -3,10 +3,8 @@
 import type { AgentLanguageServerPack } from "@/lib/agent/languages/pack";
 import type { LegacyModuleLanguageId } from "./legacy-language-families.generated";
 import { LIBREDBKV_SERVER_PACK } from "@/lib/agent/languages/libredbkv/server";
-import { MONGO_SERVER_PACK } from "@/lib/agent/languages/mongo/server";
 
 /** Each module language's server facet, imported from its own server module, read by `languages/server.ts`. */
 export const LEGACY_LANGUAGE_SERVER_PACKS = Object.freeze({
   libredbkv: LIBREDBKV_SERVER_PACK,
-  mongo: MONGO_SERVER_PACK,
 } satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageServerPack>>);

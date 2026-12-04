@@ -72,12 +72,7 @@ import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { CommandPalette } from "@/components/CommandPalette";
 import { storage } from "@/lib/storage";
 import { getDBConfig } from "@/lib/db-ui-config";
-import {
-  mockPostgresConnection,
-  mockMySQLConnection,
-  mockMongoDBConnection,
-  mockOracleConnection,
-} from "../fixtures/connections";
+import { mockPostgresConnection, mockMySQLConnection, mockOracleConnection } from "../fixtures/connections";
 import { mockSchema } from "../fixtures/schemas";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -579,7 +574,7 @@ describe("CommandPalette", () => {
 
   test("DB icon is rendered for each connection", () => {
     const props = createDefaultProps({
-      connections: [mockPostgresConnection, mockMySQLConnection, mockMongoDBConnection, mockOracleConnection],
+      connections: [mockPostgresConnection, mockMySQLConnection, mockOracleConnection],
     });
     const { getByTestId } = render(<CommandPalette {...props} />);
 
@@ -588,7 +583,7 @@ describe("CommandPalette", () => {
 
     // Each connection draws its engine's own icon, read from the real presentation rows.
     const items = getByTestId("command-group-Connections").querySelectorAll('[role="option"]');
-    expect(items.length).toBe(4);
+    expect(items.length).toBe(3);
     props.connections.forEach((connection, index) => {
       expect(items[index].querySelector("svg")?.outerHTML).toBe(
         renderToStaticMarkup(React.createElement(getDBConfig(connection.type).icon, { className: "w-3.5 h-3.5" })),

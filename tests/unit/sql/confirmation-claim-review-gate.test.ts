@@ -197,11 +197,7 @@ describe("a listed claim", () => {
     expect(isDangerousQuery("ALTER SESSION POLICY p", "snowflake")).toBe(true);
   });
 
-  test("mongodb text is not read as SQL", () => {
-    const find = '{"collection":"t","operation":"find","filter":{"msg":"say \\"hi\\""}}';
-    expect(hasUnreadableRun(find, "mongodb")).toBe(false);
-    expect(isDangerousQuery(find, "mongodb")).toBe(false);
-  });
+  // The case of a text that is not SQL left: MongoDB's move took the last legacy engine whose text is not SQL (backlog PP383 plants one).
 });
 
 describe("the readers of the verdict", () => {

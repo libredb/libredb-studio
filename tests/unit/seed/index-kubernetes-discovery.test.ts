@@ -20,6 +20,8 @@ import {
   resetCache,
 } from "@/lib/seed";
 import { UnknownProviderError } from "@/lib/db/errors";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import { resetDiscoveryCache } from "@/lib/seed/discovery-loader";
 import type { KubernetesDiscoveredDatabase } from "@/lib/seed/kubernetes-discovery-export";
@@ -96,6 +98,8 @@ function writeSeedFile(connections: Record<string, unknown>[]): void {
 
 describe("seed/index with the Kubernetes discovery source", () => {
   beforeEach(() => {
+    // The MongoDB Community row's engine is served by the MongoDB provider package, as a deployment bundles it.
+    installServerCatalog(servingCommittedPackages("provider-mongodb"));
     scratch = mkdtempSync(path.join(tmpdir(), "seed-index-kubernetes-"));
     resetCache();
     resetDiscoveryCache();
@@ -108,6 +112,7 @@ describe("seed/index with the Kubernetes discovery source", () => {
   });
 
   afterEach(() => {
+    forgetServerCatalog();
     kubernetes.remove();
     caprover.remove();
     rmSync(scratch, { recursive: true, force: true });

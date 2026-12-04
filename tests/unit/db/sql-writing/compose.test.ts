@@ -11,7 +11,6 @@
 import { describe, expect, test } from "bun:test";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
-import { MONGODB_INSERT_DOCUMENTS } from "@/lib/db/providers/document/mongodb/sql-writing";
 import { CASSANDRA_CREATE_TABLE_KEY_CLAUSE } from "@/lib/db/providers/sql/cassandra/sql-writing";
 import { cassandraLiteral, cqlFrozenNested } from "@/lib/db/providers/sql/cassandra/typed-literals";
 import {
@@ -231,7 +230,6 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       note: BUNDLED_SQL_WRITING.cassandra.export.createTableKey?.note ?? "",
       clause: CASSANDRA_CREATE_TABLE_KEY_CLAUSE,
     });
-    expect(SQL_WRITING.mongodb.insertDocuments).toBe(MONGODB_INSERT_DOCUMENTS);
     expect(Object.keys(SQL_WRITING.oracle.inlineEdit)).toContain("boundEdit");
     // A composition of an entry stating every hook null leaves every hook out.
     const bare = composeSqlWriting(
@@ -463,7 +461,6 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     // are bound by name in `shared` alone.
     const bindings = (Object.keys(SLOT_NAMES) as OwnKind[]).flatMap((kind) => Object.keys(SQL_WRITING_FUNCTIONS[kind]));
     expect(bindings.length).toBeGreaterThan(0);
-    expect(SQL_WRITING_FUNCTIONS.insertDocuments.mongodb?.insertDocuments).toBe(MONGODB_INSERT_DOCUMENTS);
     expect(SQL_WRITING_FUNCTIONS.createTableKeyClauses.cassandra?.createTableKeyClause).toBe(
       CASSANDRA_CREATE_TABLE_KEY_CLAUSE,
     );

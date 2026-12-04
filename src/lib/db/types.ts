@@ -106,9 +106,9 @@ export interface HealthInfo {
  * The six maintenance operations of the engines that shipped before etcd, the type each of their providers'
  * own `runMaintenance` dispatches on.
  *
- * Kept to these six (#1089, section 7.2): `MongoDBProvider.runMaintenance` ends its work in a `switch` over
- * exactly these members with no `default`, so a seventh member here makes that method's result possibly
- * undefined to the compiler, and the etcd work edits no other provider's file. Every operation a provider may
+ * Kept to these six (#1089, section 7.2): the legacy MongoDB provider's `runMaintenance` ended its work in a `switch`
+ * over exactly these members with no `default`, so a seventh member here made that method's result possibly
+ * undefined to the compiler, and the etcd work edited no other provider's file. Every operation a provider may
  * declare and be asked to run is `MaintenanceOperation`.
  */
 export type MaintenanceType = "vacuum" | "analyze" | "reindex" | "kill" | "optimize" | "check";
@@ -514,19 +514,10 @@ export interface DialectOffers {
  * `src/components/schema-explorer/TableItem.tsx`) and `POST /api/db/profile` ask, so that no
  * menu offers an action the route refuses.
  *
- * The route writes exactly two statement shapes: SQL aggregates, and a MongoDB `aggregate`
- * document with a `$sample` stage. So profiling is offered for `"sql"`, and for `"json"` only
- * when no dialect row says the JSON is some other grammar. Several engines, among them Redis, LibreDB, Kafka
- * and etcd, declare
- * `"json"` with a dialect of their own, a Kafka read request being JSON of this product's own
- * schema (#1088) and an etcd command a line of etcdctl's (#1089), and `"promql"` is not JSON at all;
- * before this gate the route sent Redis,
- * LibreDB and Prometheus the MongoDB document, which only MongoDB reads (#1085).
- *
- * A dialect's answer is the `offersColumnProfiling` of the engine's dialect row, `dialect`, which its reader passes from
- * the engine's catalog entry. It is read beside `"json"` only: the language is
- * first, so a dialect declared beside `"sql"` is offered profiling, while `offersCountQuery` below withholds its
- * count. The asymmetry is kept on purpose, because changing either answer would change what a menu offers.
+ * The route writes SQL aggregates alone, so profiling is offered for `"sql"` and for no other language: a
+ * language's own grammar, JSON's dialects included, is never sent an SQL aggregate (#1085). The engine's dialect row,
+ * `dialect`, is not read: a dialect declared beside `"sql"` is offered profiling, while `offersCountQuery` below
+ * withholds its count, and a row's `offersColumnProfiling` beside any other language offers nothing the route writes.
  *
  * An engine declaring `supportsColumnProfiling: false` is refused before the language rule, whatever it speaks.
  *
@@ -539,8 +530,7 @@ export function offersColumnProfiling(
 ): boolean {
   if (capabilities === undefined) return false;
   if (capabilities.supportsColumnProfiling === false) return false;
-  if (capabilities.queryLanguage === "sql") return true;
-  return capabilities.queryLanguage === "json" && (dialect === null || dialect.offersColumnProfiling);
+  return capabilities.queryLanguage === "sql";
 }
 
 /**
@@ -575,7 +565,8 @@ export function offersCodeGeneration(
  * Whether "Generate Count Query" may be offered for this engine, asked by both row menus and by
  * `generateCountQuery` itself (#702).
  *
- * The generator writes two shapes: a SQL `SELECT COUNT(*)`, and a MongoDB `count` document. So
+ * The generator writes a SQL `SELECT COUNT(*)`, a JSON dialect's count where its row offers one, and a language row's
+ * own count, and refuses a JSON declaration with no dialect by the language's sentence, which the menus draw. So
  * it is offered for `"sql"` and `"json"`, and only when no dialect row says the language is
  * some other grammar. The row is read for both languages rather than for JSON alone, as
  * `offersColumnProfiling` does, so that a dialect declared on a SQL engine later refuses the

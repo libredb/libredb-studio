@@ -24,7 +24,6 @@ import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated"
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable } from "@/lib/db/function-table";
-import { MONGODB_REDACTION_READER } from "@/lib/db/providers/document/mongodb/sql-grammar";
 import { POSTGRES_FORMAT_SEGMENT, POSTGRES_READ_QUOTED_QUALIFIER } from "@/lib/db/providers/sql/postgres-sql-grammar";
 import { typeIdRow } from "@/lib/db/type-id";
 import { NO_CONNECTION_SQL_GRAMMAR } from "./no-connection";
@@ -46,9 +45,9 @@ export interface SqlGrammarFunctions {
 
 /**
  * The functions the committed declarations and the legacy engines' granted redactions name, each the one Studio's
- * source holds for that engine at that slot: MongoDB's command redaction reader, bound per event by
- * ./statement-redaction.ts for its legacy record, a package engine's reader being bound through its package's
- * function table instead, and PostgreSQL's completion quoting. The completion readers run in the browser, so only
+ * source holds for that engine at that slot: a legacy record's command redaction reader, bound per event by
+ * ./statement-redaction.ts, of which no legacy engine holds one now (a package engine's reader is bound through its
+ * package's function table), and PostgreSQL's completion quoting. The completion readers run in the browser, so only
  * Studio's own functions are bound here: a name this table does not hold is refused when the grammar is composed, and
  * a package's engine names none, since the SDK's manifest validator, which admission runs, refuses a completion reader
  * it names (packages/provider-sdk/src/manifest/validate.ts; docs/providers/CONTRACT.md, clauses S-9 and S-10).
@@ -56,9 +55,7 @@ export interface SqlGrammarFunctions {
  * legacy records' grants give.
  */
 export const SQL_GRAMMAR_FUNCTIONS: SqlGrammarFunctions = Object.freeze({
-  redactionReaders: Object.freeze({
-    mongodb: Object.freeze({ redactionReader: MONGODB_REDACTION_READER }),
-  }),
+  redactionReaders: Object.freeze({}),
   segmentFormatters: Object.freeze({ postgres: Object.freeze({ formatSegment: POSTGRES_FORMAT_SEGMENT }) }),
   quotedQualifierReaders: Object.freeze({
     postgres: Object.freeze({ readQuotedQualifier: POSTGRES_READ_QUOTED_QUALIFIER }),

@@ -77,12 +77,6 @@ describe("a host declaring a dialect this release has no record for", () => {
   test("gets the statement its language gives, as before the registry", () => {
     for (const dialect of ["a-later-engine", "constructor", "__proto__"]) {
       const caps = makeCaps({ queryDialect: dialect as ProviderCapabilities["queryDialect"] });
-      expect(JSON.parse(generateTableQuery(["orders"], generatorEngine("mongodb"), caps, COLUMNS))).toEqual({
-        collection: "orders",
-        operation: "find",
-        filter: {},
-        options: { limit: 50 },
-      });
       expect(
         generateTableQuery(["orders"], generatorEngine("postgres"), {
           ...caps,
@@ -98,19 +92,17 @@ describe("a host declaring a dialect that is not a string", () => {
   test("gets the statement its language gives and never throws, as before the registry", () => {
     // The dialect is read from the engine's catalog entry, never from these capabilities. A generator that read the
     // declared dialect by an own-key lookup would coerce a one-name array to that dialect and write its read where
-    // MongoDB's document stands, which this row turns red (measured by such a mutant on the dispatch of
-    // `generateTableQuery`).
+    // PostgreSQL's statement stands, which this row turns red.
     const [firstWritten] = studioWrittenDialectEngines();
     for (const dialect of [{ toString: 0 }, [firstWritten?.dialect], 42, true]) {
-      const caps = makeCaps({ queryDialect: dialect as unknown as ProviderCapabilities["queryDialect"] });
-      expect(JSON.parse(generateTableQuery(["orders"], generatorEngine("mongodb"), caps, COLUMNS))).toEqual({
-        collection: "orders",
-        operation: "find",
-        filter: {},
-        options: { limit: 50 },
+      const caps = makeCaps({
+        queryLanguage: "sql",
+        defaultPort: 5432,
+        queryDialect: dialect as unknown as ProviderCapabilities["queryDialect"],
       });
-      expect(JSON.parse(generateSelectQuery(["orders"], COLUMNS, generatorEngine("mongodb"), caps)).collection).toBe(
-        "orders",
+      expect(generateTableQuery(["orders"], generatorEngine("postgres"), caps, COLUMNS)).toBe("SELECT * FROM orders;");
+      expect(generateSelectQuery(["orders"], COLUMNS, generatorEngine("postgres"), caps)).toBe(
+        "SELECT\n  id\nFROM orders\nWHERE 1=1\nLIMIT 100;",
       );
     }
   });

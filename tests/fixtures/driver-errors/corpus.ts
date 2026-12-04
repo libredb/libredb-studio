@@ -69,10 +69,6 @@ export const CORPUS_FIELDS: readonly Readonly<Record<string, unknown>>[] = [
   { sqlstate: "08004", sqlcode: -1060 },
   { sqlcode: -30082 },
   { sqlstate: "42704", sqlcode: -204 },
-  { code: 13, codeName: "Unauthorized" },
-  { code: 18, codeName: "AuthenticationFailed" },
-  { code: 2, codeName: "BadValue" },
-  { code: 13 },
   { code: "ECANCELED" },
   { code: "EPIPE" },
 ];

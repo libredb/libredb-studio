@@ -84,15 +84,12 @@ const UNAVAILABLE_CODES: Readonly<Record<AgentToolUnavailableCode, true>> = {
   TABLE_NOT_INVENTORIED: true,
   TABLE_SPELLING_AMBIGUOUS: true,
   OBJECT_NOT_PROFILABLE: true,
-  KIND_REFUSED: true,
   CATALOG_MATCHED_NOTHING: true,
-  CATALOG_OBJECT_EMPTY: true,
   CATALOG_INVENTORY_EMPTY: true,
   PROFILE_UNREADABLE: true,
   NO_COLUMNS_AT_OFFSET: true,
   IDENTICAL_PLANS: true,
   RECOMMENDATION_SHAPE_MISMATCH: true,
-  INDEX_ALREADY_EXISTS: true,
   PLAN_RESULT_RELEASED: true,
   ANSWER_ALREADY_RECORDED: true,
   ANSWER_ARTIFACT_UNKNOWN: true,
@@ -133,7 +130,6 @@ describe("the refusal tables", () => {
 const MODULE_LANGUAGE_IDS: Readonly<Record<AgentModuleLanguageId, true>> = {
   sql: true,
   libredbkv: true,
-  mongo: true,
 };
 
 describe("the module language ids", () => {
@@ -177,10 +173,10 @@ describe("the server packs", () => {
 
 describe("the definitions the packs register", () => {
   test("a workflow's offer is its pack's override where one exists, and the core definition otherwise", () => {
-    const mongoRead = languageServerPack("mongo").toolOverrides.investigation?.run_read_query;
-    expect(mongoRead).toBeDefined();
-    expect(agentToolDefinition("mongo", "investigation", "run_read_query")).toBe(
-      mongoRead as NonNullable<typeof mongoRead>,
+    const libredbkvRead = languageServerPack("libredbkv").toolOverrides.investigation?.run_read_query;
+    expect(libredbkvRead).toBeDefined();
+    expect(agentToolDefinition("libredbkv", "investigation", "run_read_query")).toBe(
+      libredbkvRead as NonNullable<typeof libredbkvRead>,
     );
     expect(agentToolDefinition("libredbkv", "operations", "inspect_operations")).toBe(
       AGENT_TOOL_DEFINITIONS.inspect_operations,
@@ -196,10 +192,9 @@ describe("the definitions the packs register", () => {
     );
   });
 
-  test("SQL and libredbkv refuse a plan as the answer in the shared words, MongoDB in its own", () => {
+  test("SQL and libredbkv refuse a plan as the answer in the shared words", () => {
     expect(languageServerPack("sql").answerNotADataRead).toBe(UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ);
     expect(languageServerPack("libredbkv").answerNotADataRead).toBe(UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ);
-    expect(languageServerPack("mongo").answerNotADataRead).not.toBe(UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ);
   });
 
   test("only SQL advises on a foreign catalog, and only when the message names one", () => {
@@ -210,7 +205,6 @@ describe("the definitions the packs register", () => {
     expect(advice?.("no such table: main.orders", "sqlite")).toStartWith("That catalog belongs to another engine");
     expect(advice?.('relation "orders" does not exist', "postgres")).toBeUndefined();
     expect(languageServerPack("libredbkv").catalogAdvice).toBeUndefined();
-    expect(languageServerPack("mongo").catalogAdvice).toBeUndefined();
   });
 
   test("a language's recommendation card is the schema its recommend_change offer parses with", () => {
@@ -220,11 +214,6 @@ describe("the definitions the packs register", () => {
       agentToolDefinition("sql", "query-optimization", "recommend_change").inputSchema,
     );
     expect(REFERENCE_RECOMMENDATION_CARD as unknown).toBe(statement);
-    const documentIndex = languageServerPack("mongo").recommendationCard;
-    expect(Object.isFrozen(documentIndex)).toBe(true);
-    expect(documentIndex?.inputSchema as unknown).toBe(
-      agentToolDefinition("mongo", "query-optimization", "recommend_change").inputSchema,
-    );
   });
 });
 
@@ -266,29 +255,26 @@ describe("the prompt tables the packs hold", () => {
     }
   });
 
-  test("the language shortfall notices are MongoDB's one, and SQL adds none", () => {
+  test("no language states a shortfall notice, and SQL adds none", () => {
     expect(Object.keys(languageServerPack("sql").shortfallNotices)).toEqual([]);
-    expect(Object.keys(LANGUAGE_SHORTFALL_NOTICES)).toEqual(["no-plan-cited"]);
+    expect(Object.keys(LANGUAGE_SHORTFALL_NOTICES)).toEqual([]);
     expect(Object.isFrozen(LANGUAGE_SHORTFALL_NOTICES)).toBe(true);
   });
 
-  test("each pack grounds a run in its own tools' words, and only MongoDB adds planning rules", () => {
+  test("each pack grounds a run in its own tools' words, and none adds planning rules", () => {
     for (const id of ids) expect(Object.isFrozen(languageServerPack(id).grounding)).toBe(true);
     expect(languageServerPack("sql").grounding.relations).toBe(true);
     expect(languageServerPack("libredbkv").grounding.relations).toBe(false);
-    expect(languageServerPack("mongo").grounding.relations).toBe(false);
     expect(languageServerPack("sql").grounding.planningRules).toBeUndefined();
     expect(languageServerPack("libredbkv").grounding.planningRules).toBeUndefined();
-    const [collectionRule] = languageServerPack("mongo").grounding.planningRules ?? [];
-    expect(workflowToolRules().mongo.investigation).toContain(collectionRule as string);
   });
 });
 
 describe("the goal rules the packs register", () => {
   const ids = Object.keys(LANGUAGE_IDS) as AgentStatementLanguageId[];
 
-  test("the language rules are MongoDB's one, and no SQL variant names any of them", () => {
-    expect(Object.keys(LANGUAGE_GOAL_RULES)).toEqual(["agent-query-optimization-mongo.1"]);
+  test("no language states a goal rule, and no SQL variant names any", () => {
+    expect(Object.keys(LANGUAGE_GOAL_RULES)).toEqual([]);
     expect(Object.isFrozen(LANGUAGE_GOAL_RULES)).toBe(true);
     for (const variant of Object.values(AGENT_WORKFLOW_VARIANTS.sql)) {
       expect(Object.hasOwn(LANGUAGE_GOAL_RULES, variant.verifier)).toBe(false);
@@ -350,7 +336,6 @@ describe("the client packs", () => {
     expect(AGENT_PLAN_ESTIMATE_OPERATION.libredbkv).toBeNull();
     expect<Readonly<Record<string, null>>>(projectClientPacks(() => null)).toEqual({
       sql: null,
-      mongo: null,
       libredbkv: null,
     });
   });
@@ -369,7 +354,7 @@ describe("the client packs", () => {
   });
 
   test("a type's granted agent statement language is its grant read as the agent's language, null for a type granted none, and a name that is no type id is refused before any grant is read", () => {
-    expect(grantedAgentStatementLanguage(legacyAgentEngine("mongodb"), BUNDLED_CLIENT_PACKS)).toBe("mongo");
+    expect(grantedAgentStatementLanguage(legacyAgentEngine("libredb"), BUNDLED_CLIENT_PACKS)).toBe("libredbkv");
     // Each shipped engine whose declaration states agent data for its language is granted that language.
     const declaring = SHIPPED_DATABASE_TYPES.flatMap((type) => {
       const data = BUNDLED_STATEMENT_LANGUAGE_DATA[type];
@@ -493,7 +478,9 @@ describe("the module languages' registries, against their own modules", () => {
 
 /**
  * The merged tables as the hand-written registries composed them, before their rows were generated, less the rows of
- * the kubectl module, which left Studio when Kubernetes' provider package came to state its language as data.
+ * the kubectl module, which left Studio when Kubernetes' provider package came to state its language as data, and the
+ * mongo language's rows (its tool arms and its shortfall notice), which left with MongoDB's move into its provider
+ * package.
  */
 const MERGED_TABLES_ON_THE_HAND_WRITTEN_REGISTRIES = {
   events: [],
@@ -501,6 +488,6 @@ const MERGED_TABLES_ON_THE_HAND_WRITTEN_REGISTRIES = {
   headlines: [],
   requirements: [],
   definitions: [],
-  notices: ["no-plan-cited"],
-  arms: ["inspect_schema,inspect_plan,profile_table", "inspect_schema,inspect_plan,profile_table"],
+  notices: [],
+  arms: ["inspect_schema,inspect_plan,profile_table"],
 };

@@ -24,7 +24,6 @@ import { openWithinBudget, queryTimeoutError } from "@/lib/api/editor-query";
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { openProfileReads, type ProfileReads } from "@/lib/api/profile-reads";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
-import { jsonCommandAddress, outermostFieldPaths } from "@/lib/db/providers/document/mongodb/generators";
 import { objectSegment, quoteIdentifier, quoteObjectPath } from "@/lib/query-generators";
 import type { ColumnProfile } from "@/lib/export/data-profile";
 import { renderValue } from "@/lib/export/csv";
@@ -71,21 +70,6 @@ function field(row: Record<string, unknown> | undefined, name: string): unknown 
   if (Object.hasOwn(row, name)) return row[name];
   const folded = Object.keys(row).find((key) => key.toLowerCase() === name.toLowerCase());
   return folded === undefined ? undefined : row[folded];
-}
-
-/**
- * A MongoDB field's value in a sampled document, `address.geo.lat` read by walking the nested
- * document: a projected document stays nested, so a dotted column is never a key of the row,
- * and reading it as one profiled every nested field as 100 % null. A path that crosses a
- * scalar, an array or a missing field is absent, as the field is in that document.
- */
-function valueAtPath(row: Record<string, unknown>, path: string): unknown {
-  let value: unknown = row;
-  for (const segment of path.split(".")) {
-    if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
-    value = (value as Record<string, unknown>)[segment];
-  }
-  return value;
 }
 
 /** A MIN or MAX as the text the profiler shows, through the export's own spelling of a value. */
@@ -306,8 +290,7 @@ export async function POST(req: NextRequest) {
       const capabilities = target.capabilities();
 
       // A language this route writes no statement in is refused BEFORE anything is sent
-      // (#1085). The branch below took every language that is not SQL for MongoDB and sent
-      // it an `aggregate` document, which only MongoDB reads. The gate is the one both row
+      // (#1085): the route writes SQL alone. The gate is the one both row
       // menus ask, over the dialect row of the engine's record as the menus read it from its catalog
       // entry, so no menu offers what this refuses. The message names the target's own
       // declared language and never the request's table or columns.
@@ -322,16 +305,13 @@ export async function POST(req: NextRequest) {
         }
         const dialect = capabilities.queryDialect === undefined ? "" : ` in the ${capabilities.queryDialect} dialect`;
         throw new DatabaseConfigError(
-          "Column profiling runs as SQL or as a MongoDB aggregate document, and this connection speaks " +
+          "Column profiling runs as SQL, and this connection speaks " +
             `"${capabilities.queryLanguage}"${dialect}, so nothing was sent.`,
           providerType,
         );
       }
 
-      const isSQL = capabilities.queryLanguage === "sql";
-
-      // Refused for both branches: SQL has no statement to write without a column, and
-      // MongoDB refuses the empty `$project` an empty list would build.
+      // SQL has no statement to write without a column.
       const colList = (columns || []) as string[];
       if (colList.length === 0) {
         return NextResponse.json({ error: "No columns to profile" }, { status: 400 });
@@ -345,65 +325,6 @@ export async function POST(req: NextRequest) {
         scrub: connectionScrub,
         answer: (error) => answering.answer("execute", error),
       });
-
-      if (!isSQL) {
-        // MongoDB profiling. The database rides as its own key: the connected database is
-        // not the collection's database in general, and without the key both reads went to
-        // the connected database's same-named collection (#843).
-        const address = jsonCommandAddress(path, capabilities);
-        const profileQuery = JSON.stringify({
-          ...address,
-          operation: "aggregate",
-          pipeline: [
-            { $sample: { size: 1000 } },
-            // The outermost paths only: the column list names a subdocument beside its own
-            // dotted children, and a `$project` naming both is refused as a path collision.
-            { $project: Object.fromEntries(outermostFieldPaths(colList).map((c) => [c, 1])) },
-          ],
-        });
-        // The run is recorded with the address as the route writes it into both reads
-        // (docs/GOVERNANCE.md#query-events).
-        return await runRecorded(profileUnit(JSON.stringify(address)), async () => {
-          const sampleResult = await reads.composed(profileQuery);
-          const totalCountResult = await reads.composed(
-            JSON.stringify({
-              ...address,
-              // `count`, the operation MongoDBProvider dispatches (it calls the
-              // driver's countDocuments internally). `countDocuments` is not in its
-              // SUPPORTED_OPERATIONS, so every MongoDB profile answered 400
-              // "Unsupported operation: countDocuments" - the route's own test mock
-              // had accepted the name and hid it.
-              operation: "count",
-              filter: {},
-            }),
-          );
-
-          const totalRows = totalCountResult.rows[0]?.count || sampleResult.rows.length;
-          const columnProfiles = colList.map((col) => {
-            // Absent and `null` are both empty (#1456): MongoDB has no declared nullability, so
-            // counting only the absent ones made an explicit null a value, and a distinct one.
-            // The samples keep the nulls, shown as `NULL` like the SQL branch shows them.
-            const present = sampleResult.rows.map((r) => valueAtPath(r, col)).filter((v) => v !== undefined);
-            const values = present.filter((v) => v !== null);
-            const nullCount = sampleResult.rows.length - values.length;
-            const distinctValues = new Set(values.map((v) => JSON.stringify(v)));
-
-            return {
-              name: col,
-              type: values.length > 0 ? typeof values[0] : "unknown",
-              totalRows,
-              nullCount,
-              nullPercent: sampleResult.rows.length > 0 ? Math.round((nullCount / sampleResult.rows.length) * 100) : 0,
-              distinctCount: distinctValues.size,
-              // Spelled as the SQL branch spells them: a subdocument or an array as its JSON
-              // (`String` answered `[object Object]`), and a null as `NULL`.
-              sampleValues: present.slice(0, 5).map((v) => (v === null ? "NULL" : renderValue(v))),
-            };
-          });
-
-          return NextResponse.json({ tableName, totalRows, columns: columnProfiles });
-        });
-      }
 
       // SQL profiling
       // Quote the ADDRESS once for the target dialect, per segment and never by splitting a

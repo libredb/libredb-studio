@@ -3,10 +3,8 @@
 import type { AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";
 import type { LegacyModuleLanguageId } from "./legacy-language-families.generated";
 import { LIBREDBKV_MCP_FACET } from "@/lib/agent/languages/libredbkv/mcp";
-import { MONGO_MCP_FACET } from "@/lib/agent/languages/mongo/mcp";
 
 /** Each module language's MCP facet, or null where it has no MCP statement tool, read by `languages/mcp.ts`. */
 export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
   libredbkv: LIBREDBKV_MCP_FACET,
-  mongo: MONGO_MCP_FACET,
 } satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageMcpFacet | null>>);

@@ -31,11 +31,11 @@ import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { composedCapabilities } from "./generator-engine";
 import {
@@ -229,16 +229,13 @@ function plantedManifest(id: string, edit: (engine: EditableEngine) => void, mod
 }
 
 /**
- * The planted engine's editor language: the console or tokenizer `options` states as data, or the language `lender`'s
- * entry renders in.
+ * The planted engine's editor language: the console or tokenizer `options` states as data, or Monaco's `json` with the
+ * facts Studio holds it with (`HELD_EDITOR_LANGUAGES`).
  *
  * @throws {Error} Where `options` states both a console and a tokenizer, or a completion table with no tokenizer,
  * which no case means.
  */
-function plantedLanguage(
-  options: PlantedEditorOptions,
-  lender: EngineRecord["client"]["editor"],
-): Record<string, unknown> {
+function plantedLanguage(options: PlantedEditorOptions): Record<string, unknown> {
   if (options.console !== undefined && options.tokenizer !== undefined) {
     throw new Error("a planted engine states a console or a tokenizer as data, not both");
   }
@@ -266,21 +263,14 @@ function plantedLanguage(
   }
   return {
     queryLanguage: "json",
-    monacoId: lender.tabEditor.monacoId,
-    accent: lender.language.accent,
-    console: lender.language.console,
+    monacoId: "json",
+    accent: HELD_EDITOR_LANGUAGES.json.accent,
+    console: HELD_EDITOR_LANGUAGES.json.console,
   };
 }
 
 /** The planted engine `PLANTED_EDITOR_ENGINE_ID` beside the bundled engines, changed as `options` asks. */
 export function plantedEditorEngine(options: PlantedEditorOptions = {}): PlantedEditorEngine {
-  // The bundled engine that speaks json with no dialect lends its rendering: read from the bundled records, by what its
-  // entry states, never by its id.
-  const lender = [...LEGACY_ENGINES.values()].find(
-    (record) => record.client.editor.queryLanguage === "json" && record.client.editor.queryDialect === null,
-  );
-  if (lender === undefined) throw new Error("no bundled engine speaks json with no dialect");
-  const { editor } = lender.client;
   const commitKeyword = keywordMarker();
   const consentDeadline = { chip: `chip-${randomUUID()}`, sentence: `sentence-${randomUUID()}` };
 
@@ -309,7 +299,7 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
                 },
               }),
         },
-        language: plantedLanguage(options, editor),
+        language: plantedLanguage(options),
       };
       (engine as Record<string, unknown>).sqlText = null;
       (engine as Record<string, unknown>).sqlWriting = null;

@@ -57,11 +57,6 @@ const ALLOWED: readonly Reader[] = [
     owner: "the profile route's refusal sentence, which names the declared dialect after offersColumnProfiling refused",
   },
   {
-    path: "src/lib/db/providers/document/mongodb/editor-language.ts",
-    text: "context.capabilities?.queryDialect === undefined",
-    owner: "MongoDB's completion source for the shared json language: it registers only where no dialect is declared",
-  },
-  {
     path: "src/components/TestDataGenerator.tsx",
     text: 'queryLanguage === "json"',
     owner:
@@ -72,11 +67,6 @@ const ALLOWED: readonly Reader[] = [
     text: 'if (capabilities?.queryLanguage === "json") {',
     owner:
       "Generate Test Data: MongoDB's insertMany, unreachable for a dialect since no dialect kind accepts row writes",
-  },
-  {
-    path: "src/lib/db/types.ts",
-    text: 'return capabilities.queryLanguage === "json" && (dialect === null || dialect.offersColumnProfiling);',
-    owner: "offersColumnProfiling: the language half, a dialect's answer read from the engine's catalog entry's row",
   },
   {
     path: "src/lib/db/types.ts",

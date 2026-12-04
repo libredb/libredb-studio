@@ -129,7 +129,6 @@ export default defineConfig({
     // Pure JS, but external for the same reason it is in `serverExternalPackages`:
     // its optional `require('kerberos')` is unresolvable at build time.
     "cassandra-driver",
-    "mongodb",
     // Apache Spark's gRPC client, through core's binding of the SDK's gRPC entry, and the loader that reads its
     // generated descriptor.
     "@grpc/grpc-js",

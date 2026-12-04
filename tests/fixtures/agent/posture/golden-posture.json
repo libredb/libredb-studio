@@ -49,66 +49,59 @@
       "widened": 9,
       "refused": 10
     },
-    "mongodb": {
-      "plan": 0,
-      "plan-handover": 0,
-      "reads": 11,
-      "widened": 11,
-      "refused": 12
-    },
     "mysql": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
-      "refused": 13
+      "refused": 11
     },
     "opensearch": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
-      "refused": 14
+      "refused": 12
     },
     "oracle": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
-      "refused": 15
+      "refused": 13
     },
     "postgres": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
-      "refused": 16
+      "refused": 14
     },
     "snowflake": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 17,
-      "widened": 17,
-      "refused": 17
+      "reads": 15,
+      "widened": 15,
+      "refused": 15
     },
     "spark": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 18,
-      "widened": 18,
-      "refused": 18
+      "reads": 16,
+      "widened": 16,
+      "refused": 16
     },
     "trino": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
-      "refused": 19
+      "refused": 17
     }
   },
   "unresolved": {
     "plan": 0,
-    "agent": 20
+    "agent": 18
   },
   "answers": [
     {
@@ -144,7 +137,7 @@
       "headline": "Cannot execute on Databend",
       "qualifier": "plan mode drafts here, and the operations workflow still runs",
       "title": "Agent mode has no read-only statement path on Databend",
-      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, LibreDB, MongoDB, MySQL, OpenSearch, Oracle, PostgreSQL and Trino. On Databend a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
+      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, LibreDB, MySQL, OpenSearch, Oracle, PostgreSQL and Trino. On Databend a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
     },
     {
       "tone": "blocked",
@@ -189,20 +182,6 @@
       "body": "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain. Plan mode drafts on every connection, and the operations workflow still runs here, because it sends no statement."
     },
     {
-      "tone": "reads",
-      "headline": "Reads only",
-      "qualifier": "200 rows and 10 s per command, enforced by the server",
-      "title": "Agent mode reads, under a boundary the server enforces",
-      "body": "Agent mode runs commands it wrote itself, bounded to 200 rows and 10 seconds each: maxTimeMS is the server's own deadline, and Studio ends a command the server does not. On the server, find and aggregate stop one row past the budget. Before the first model turn of a run that sends commands, the server must report that this connection's user holds only read privileges on this database and must refuse a write from it: a user that can write, a server without authentication, or a server that is not MongoDB ends that run there. The fence refuses writes, write stages, server-side JavaScript and diagnostic stages before the engine is reached. Nothing reaches your editor."
-    },
-    {
-      "tone": "blocked",
-      "headline": "Refused on this connection",
-      "qualifier": "plan mode drafts here, and the operations workflow still runs",
-      "title": "Agent mode cannot run on this MongoDB connection as it is configured",
-      "body": "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain. Plan mode drafts on every connection, and the operations workflow still runs here, because it sends no statement."
-    },
-    {
       "tone": "blocked",
       "headline": "Refused on this connection",
       "qualifier": "plan mode drafts here, and the operations workflow still runs",
@@ -235,14 +214,14 @@
       "headline": "Cannot execute on Snowflake",
       "qualifier": "plan mode drafts here, and the operations workflow still runs",
       "title": "Agent mode has no read-only statement path on Snowflake",
-      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, LibreDB, MongoDB, MySQL, OpenSearch, Oracle, PostgreSQL and Trino. On Snowflake a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
+      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, LibreDB, MySQL, OpenSearch, Oracle, PostgreSQL and Trino. On Snowflake a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
     },
     {
       "tone": "blocked",
       "headline": "Cannot execute on Apache Spark",
       "qualifier": "plan mode drafts here, and the operations workflow still runs",
       "title": "Agent mode has no read-only statement path on Apache Spark",
-      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, LibreDB, MongoDB, MySQL, OpenSearch, Oracle, PostgreSQL and Trino. On Apache Spark a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
+      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, LibreDB, MySQL, OpenSearch, Oracle, PostgreSQL and Trino. On Apache Spark a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
     },
     {
       "tone": "blocked",
@@ -256,7 +235,7 @@
       "headline": "Cannot execute yet",
       "qualifier": "no connection is resolved, so no engine has been established",
       "title": "Agent mode has no connection to execute on",
-      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, LibreDB, MongoDB, MySQL, OpenSearch, Oracle, PostgreSQL and Trino. No connection is resolved here, so this panel cannot say which engine you are on, or whether it is one of those: until one is resolved, agent mode executes nothing. The operations workflow sends no statement at all, so it runs on every engine that offers agent mode an operational reading, and plan mode drafts on every engine."
+      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, Db2 LUW, Apache Druid, DuckDB, Elasticsearch, LibreDB, MySQL, OpenSearch, Oracle, PostgreSQL and Trino. No connection is resolved here, so this panel cannot say which engine you are on, or whether it is one of those: until one is resolved, agent mode executes nothing. The operations workflow sends no statement at all, so it runs on every engine that offers agent mode an operational reading, and plan mode drafts on every engine."
     }
   ]
 }

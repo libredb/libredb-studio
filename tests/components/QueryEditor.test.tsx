@@ -229,19 +229,6 @@ mock.module("@/lib/editor/sql-completions", () => ({
   registerSQLCompletionProvider: mockRegisterSQLCompletionProvider,
 }));
 
-// ── Mock editor/mongodb-completions ─────────────────────────────────────────
-// Named, so a test can read which editors register the MongoDB completion provider (#1088): each
-// registration answers its own dispose, so a test can also read that one was taken down.
-const mockMongoDBCompletionDisposals: Array<Mock<() => void>> = [];
-const mockRegisterMongoDBCompletionProvider = mock<(...args: unknown[]) => { dispose: () => void }>(() => {
-  const dispose = mock(() => {});
-  mockMongoDBCompletionDisposals.push(dispose);
-  return { dispose };
-});
-mock.module("@/lib/db/providers/document/mongodb/editor-completions", () => ({
-  registerMongoDBCompletionProvider: mockRegisterMongoDBCompletionProvider,
-}));
-
 // ── Mock lucide-react icons ─────────────────────────────────────────────────
 mock.module("lucide-react", () => {
   return new Proxy(
@@ -1667,128 +1654,6 @@ describe("QueryEditor", () => {
     unmount();
   });
 
-  test("MongoDB completion provider registered for json language", () => {
-    mockUseMonacoReturn = { Range: class {} };
-    const { unmount } = render(React.createElement(QueryEditor, createDefaultProps({ language: "json" })));
-    unmount();
-  });
-
-  /*
-    #1088. A tab of an engine whose JSON is a dialect of its own renders in Monaco's json mode, and
-    the MongoDB completion provider registers for that mode: its snippets are MongoDB documents
-    (`find`, `aggregate`, `insertOne`, keyed by `collection` and `operation`), which that dialect's
-    reader refuses, and its field items offer the engine's result columns as if they were keys of
-    its request. So it registers only where the declared capabilities name no JSON dialect, and, for
-    the published component's callers, where none are passed. The engine with a dialect of its own
-    is a planted package engine with a json editor, served by a planted catalog.
-  */
-  describe("the MongoDB completion provider registers for MongoDB's JSON only (#1088)", () => {
-    const jsonCapabilities = { ...defaultCapabilities, queryLanguage: "json" as const, supportsExplain: false };
-    const plantedId = "acmejsonown";
-    // A dialect name outside the published union, so the cast; generated, so no row of Studio's answers it.
-    const plantedCapabilities = { ...jsonCapabilities, queryDialect: `acmedialect${randomUUID()}` as never };
-    const plantedCatalog = () => {
-      // The json editor language's accent as the bundled catalog states it for a json tab editor, not written here.
-      const json = bundledClientCatalog().engines.find((engine) => engine.client.editor.tabEditor.monacoId === "json");
-      if (json === undefined) throw new Error("the bundled catalog serves no engine with a json tab editor");
-      return plantedClientCatalog([plantedId], [], {
-        [plantedId]: (engine) => {
-          engine.editor = {
-            ...engine.editor,
-            language: {
-              queryLanguage: "json",
-              monacoId: "json",
-              accent: json.client.editor.language.accent,
-              console: false,
-            },
-          };
-        },
-      }).client;
-    };
-
-    beforeEach(() => {
-      mockUseMonacoReturn = { Range: class {} };
-      mockRegisterMongoDBCompletionProvider.mockClear();
-      mockMongoDBCompletionDisposals.length = 0;
-    });
-
-    test("a json editor on a package engine declaring its own dialect registers none", () => {
-      render(
-        React.createElement(
-          QueryEditor,
-          createDefaultProps({
-            language: "json",
-            databaseType: plantedId as DatabaseType,
-            capabilities: plantedCapabilities,
-          }),
-        ),
-        { catalog: plantedCatalog() },
-      );
-      expect(mockRegisterMongoDBCompletionProvider).not.toHaveBeenCalled();
-    });
-
-    test("the control: a json editor on MongoDB's JSON, with no dialect, registers it", () => {
-      render(
-        React.createElement(
-          QueryEditor,
-          createDefaultProps({ language: "json", databaseType: "mongodb", capabilities: jsonCapabilities }),
-        ),
-      );
-      expect(mockRegisterMongoDBCompletionProvider).toHaveBeenCalledTimes(1);
-    });
-
-    test("a json editor handed no capabilities still registers it, as the published component always has", () => {
-      render(React.createElement(QueryEditor, createDefaultProps({ language: "json", capabilities: undefined })));
-      expect(mockRegisterMongoDBCompletionProvider).toHaveBeenCalledTimes(1);
-    });
-
-    test("the rule is any declared dialect, not one dialect's name: a json editor on another dialect registers none", () => {
-      // Reachable for a render while a tab is retyped after a connection switch, and the shape a
-      // JSON dialect added later arrives in: MongoDB's snippets are no more its grammar than any other's.
-      const { engine, catalog, capabilities } = plantedEditorEngine();
-      render(
-        React.createElement(
-          QueryEditor,
-          createDefaultProps({
-            language: "json",
-            databaseType: engine.id as DatabaseType,
-            capabilities: { ...jsonCapabilities, queryDialect: capabilities.queryDialect },
-          }),
-        ),
-        { catalog },
-      );
-      expect(mockRegisterMongoDBCompletionProvider).not.toHaveBeenCalled();
-    });
-
-    test("a sql editor registers none, whatever its capabilities", () => {
-      render(
-        React.createElement(
-          QueryEditor,
-          createDefaultProps({ language: "sql", databaseType: "mongodb", capabilities: jsonCapabilities }),
-        ),
-      );
-      expect(mockRegisterMongoDBCompletionProvider).not.toHaveBeenCalled();
-    });
-
-    test("a switch from MongoDB to a package engine's dialect takes the registration down, and registers none in its place", () => {
-      const props = createDefaultProps({ language: "json", databaseType: "mongodb", capabilities: jsonCapabilities });
-      const { rerender } = render(React.createElement(QueryEditor, props), { catalog: plantedCatalog() });
-      expect(mockRegisterMongoDBCompletionProvider).toHaveBeenCalledTimes(1);
-
-      rerender(
-        React.createElement(QueryEditor, {
-          ...props,
-          databaseType: plantedId as DatabaseType,
-          capabilities: plantedCapabilities,
-        }),
-      );
-
-      expect(mockMongoDBCompletionDisposals).toHaveLength(1);
-      expect(mockMongoDBCompletionDisposals[0]).toHaveBeenCalledTimes(1);
-      expect(mockRegisterMongoDBCompletionProvider).toHaveBeenCalledTimes(1);
-    });
-  });
-
   // -----------------------------------------------------------------------
   // Context menu actions
   // -----------------------------------------------------------------------
@@ -2407,7 +2272,7 @@ describe("QueryEditor", () => {
   });
 
   test("a JSON tab is not offered Format SQL, and its shortcut still formats JSON", () => {
-    // The entry's label is fixed when it is registered, so on a MongoDB tab it read "Format SQL"
+    // The entry's label is fixed when it is registered, so on a JSON tab it read "Format SQL"
     // over the JSON formatter. The toolbar button and the shortcut are what format JSON there.
     const { queryByTestId } = render(
       React.createElement(QueryEditor, createDefaultProps({ language: "json", value: '{"collection":"users"}' })),

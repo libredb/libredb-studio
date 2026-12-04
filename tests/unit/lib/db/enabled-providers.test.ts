@@ -59,7 +59,7 @@ const { composeServerCatalog } = await import("@/lib/db/server-catalog-compose")
 const { STUDIO_GRANT_REGISTER } = await import("@/lib/db/claim-grants");
 const { admittedFor, admittedManifest } = await import("../../../helpers/package-catalog");
 
-const VSCODE_LIST = "postgres,trino,mysql,mongodb";
+const VSCODE_LIST = "postgres,trino,mysql";
 
 afterEach(() => {
   delete process.env.LIBREDB_ENABLED_PROVIDERS;
@@ -76,7 +76,7 @@ describe("enabledProviderTypes", () => {
   });
   test("the VS Code list parses in order", () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = VSCODE_LIST;
-    expect(enabledProviderTypes()).toEqual(["postgres", "trino", "mysql", "mongodb"]);
+    expect(enabledProviderTypes()).toEqual(["postgres", "trino", "mysql"]);
   });
   test("entries are trimmed, empty ones dropped, duplicates kept once", () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = " postgres , ,trino,postgres,, libredb ";

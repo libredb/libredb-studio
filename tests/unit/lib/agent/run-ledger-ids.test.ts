@@ -57,7 +57,6 @@ const WITHOUT_READINGS = shippedEngines()
 /* Total over the module language ids, so the compiler fails here when a module language is added without a row. */
 const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   sql: true,
-  mongo: true,
   libredbkv: true,
 };
 
@@ -74,7 +73,6 @@ const JUDGED_VERIFIERS: readonly AgentGoalVerifierId[] = [
   "agent-database-assessment.1",
   "agent-operations.2",
   "agent-data-analysis.1",
-  "agent-query-optimization-mongo.1",
 ];
 
 const RETIRED_VERIFIERS: readonly AgentGoalVerifierId[] = [
@@ -489,12 +487,20 @@ describe("the ids a run header can carry", () => {
     expect(missing).toEqual([]);
   });
 
-  test("a persisted verifier keeps its rule and is never retired", () => {
+  test("a persisted verifier keeps its rule and is never retired, but a module language's that left with its move", () => {
     // A rule a bundled package's curated reading states resolves once the server admits that package, so the rules of
     // this process, which admits none, are asked only of the verifiers no listed package states.
+    // MongoDB's optimization verifier left with the mongo language's module when MongoDB moved into its provider
+    // package, which states the language as data and no reading: a stored run that names it is read with its goal
+    // verdict withheld (`withheldGoalRule`), as a run of a withdrawn reading is. Its language is a published package's.
+    const leftWithAMove = ["agent-query-optimization-mongo.1"];
+    expect(leftWithAMove.filter((id) => hasGoalRule(id))).toEqual([]);
+    expect(publishedPackageAgentLanguages()).toContain("mongo");
     const published = publishedPackageGoalVerifiers();
     const lost = PERSISTED_GOAL_VERIFIERS.filter(
-      (id) => !published.includes(id) && (!hasGoalRule(id) || RETIRED_GOAL_VERIFIERS.has(id as never)),
+      (id) =>
+        !published.includes(id) &&
+        ((!hasGoalRule(id) && !leftWithAMove.includes(id)) || RETIRED_GOAL_VERIFIERS.has(id as never)),
     );
     // A verifier a header can carry keeps its rule; a changed rule takes a new id.
     expect(lost).toEqual([]);
@@ -513,8 +519,9 @@ describe("the ids a run header can carry", () => {
   });
 
   test("every persisted agent-mode pair is still read by the header check", () => {
-    // A pair whose language a bundled package states is read once the server admits that package, so the header check
-    // of this process, which admits none, is asked only of the bundled languages' pairs.
+    // A pair whose language a bundled package states is read only once the server admits that package, so the header
+    // check of this process, which admits none, is asked only of the bundled languages' pairs. A package's pairs are
+    // measured at its switch: MongoDB's database-assessment pair is refused since its move, a recorded gap.
     const published = publishedPackageAgentLanguages();
     const lost = PERSISTED_AGENT_PAIRS.filter(
       ([language, workflow]) =>

@@ -279,7 +279,7 @@ describe("GET /api/connections/managed", () => {
     process.env.MANAGED_ES_KEY_ID = "CANARY-MANAGED-KEY-ID";
     process.env.MANAGED_ES_KEY_SECRET = "CANARY-MANAGED-KEY-SECRET";
     process.env.MANAGED_PG_PASSWORD = "CANARY-MANAGED-PG-PASSWORD";
-    process.env.MANAGED_MONGO_URI = "mongodb://app:CANARY-MANAGED-URI-PASSWORD@mongo.internal/app";
+    process.env.MANAGED_PG_URI = "postgresql://app:CANARY-MANAGED-URI-PASSWORD@pg.internal/app";
     process.env.EDITABLE_ES_KEY_ID = "editable-key-id";
     process.env.EDITABLE_ES_KEY_SECRET = "editable-key-secret";
     resetCache();
@@ -295,7 +295,7 @@ describe("GET /api/connections/managed", () => {
       // Control: each is listed, and what is not a credential still reaches the browser.
       expect(search.host).toBe("es.internal");
       expect(mtls.user).toBe("app");
-      expect(uri.type).toBe("mongodb");
+      expect(uri.type).toBe("postgres");
       expect(mtls.ssl).toEqual({
         mode: "verify-full",
         caCert: "CA-CERTIFICATE-PEM",
@@ -321,7 +321,7 @@ describe("GET /api/connections/managed", () => {
       delete process.env.MANAGED_ES_KEY_ID;
       delete process.env.MANAGED_ES_KEY_SECRET;
       delete process.env.MANAGED_PG_PASSWORD;
-      delete process.env.MANAGED_MONGO_URI;
+      delete process.env.MANAGED_PG_URI;
       delete process.env.EDITABLE_ES_KEY_ID;
       delete process.env.EDITABLE_ES_KEY_SECRET;
       resetCache();
@@ -336,7 +336,7 @@ describe("GET /api/connections/managed", () => {
     process.env.MANAGED_ES_KEY_ID = "managed-key-id";
     process.env.MANAGED_ES_KEY_SECRET = "managed-key-secret";
     process.env.MANAGED_PG_PASSWORD = "managed-pg-password";
-    process.env.MANAGED_MONGO_URI = "mongodb://app:managed-uri-password@mongo.internal/app";
+    process.env.MANAGED_PG_URI = "postgresql://app:managed-uri-password@pg.internal/app";
     process.env.EDITABLE_ES_KEY_ID = "editable-key-id";
     process.env.EDITABLE_ES_KEY_SECRET = "editable-key-secret";
     resetCache();
@@ -354,7 +354,7 @@ describe("GET /api/connections/managed", () => {
       delete process.env.MANAGED_ES_KEY_ID;
       delete process.env.MANAGED_ES_KEY_SECRET;
       delete process.env.MANAGED_PG_PASSWORD;
-      delete process.env.MANAGED_MONGO_URI;
+      delete process.env.MANAGED_PG_URI;
       delete process.env.EDITABLE_ES_KEY_ID;
       delete process.env.EDITABLE_ES_KEY_SECRET;
       resetCache();
@@ -387,7 +387,7 @@ describe("GET /api/connections/managed", () => {
     );
     process.env.TEST_PG_PASSWORD = "pg-pass";
     process.env.TEST_MYSQL_PASSWORD = "mysql-pass";
-    process.env.TEST_MONGO_URI = "mongodb://host/db";
+    process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
     resetCache();
 
@@ -400,7 +400,7 @@ describe("GET /api/connections/managed", () => {
     process.env.SEED_CONFIG_PATH = origPath;
     delete process.env.TEST_PG_PASSWORD;
     delete process.env.TEST_MYSQL_PASSWORD;
-    delete process.env.TEST_MONGO_URI;
+    delete process.env.TEST_PG_URI;
     delete process.env.TEST_REPLICA_PASSWORD;
     resetCache();
   });

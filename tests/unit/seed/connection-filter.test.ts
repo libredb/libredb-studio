@@ -162,20 +162,8 @@ describe("filterByRoles: engine-specific fields", () => {
     expect(managed.localDataCenter).toBe("datacenter1");
   });
 
-  it("carries a MongoDB connection's auth database through to the managed connection", () => {
-    // Dropped here, a seeded connection whose users live in `admin` authenticates
-    // against the data database instead and reports a credentials error - the same
-    // silent loss, in the mapping that fails no gate.
-    const [managed] = filterByRoles(
-      [{ ...baseConn, type: "mongodb", port: 27017, database: "shop", authSource: "admin" }],
-      ["user"],
-    );
-
-    expect(managed.authSource).toBe("admin");
-  });
-
   it("carries an Elasticsearch connection's API key pair through to the managed connection", () => {
-    // Same silent-loss shape as authSource above (#708). Deleting either half from
+    // The silent-loss shape of Cassandra's data centre above (#708). Deleting either half from
     // the mapper left every suite green: the seed validated, the connection listed,
     // and the transport fell back to user/password on a key that works.
     const [managed] = filterByRoles(
@@ -583,7 +571,6 @@ describe("projectSeedConnection", () => {
     [{ ...baseConn, roles: ["*", "team-secret"] }, ["user"]],
     [{ ...baseConn, skipObjectScan: true, mcp: true, readOnly: true, ssl: { mode: "require" } }, ["admin"]],
     [{ ...baseConn, type: "cassandra", localDataCenter: "dc1" }, ["admin"]],
-    [{ ...baseConn, type: "mongodb", authSource: "admin" }, ["admin"]],
     [{ ...baseConn, type: "elasticsearch", apiKeyId: "seed-key-id", apiKeySecret: "seed-key-secret" }, ["admin"]],
   ];
 

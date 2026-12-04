@@ -234,8 +234,8 @@ fi
 find "$DB2_NODE_DIR" -maxdepth 1 -type f -name 'db2-node.*.node' \
   ! -name "db2-node.linux-${ARCH}-gnu.node" -delete
 
-# Turbopack resolves the externalized database drivers (pg, mysql2, mongodb,
-# ssh2, better-sqlite3, @duckdb/node-api, db2-node) through hashed SYMLINKS under
+# Turbopack resolves the externalized database drivers (pg, mysql2, ssh2,
+# better-sqlite3, @duckdb/node-api, db2-node) through hashed SYMLINKS under
 # .next/node_modules, and
 # Tauri's resource copy silently drops symlinks: the directory is simply absent
 # from the bundle and every request dies with

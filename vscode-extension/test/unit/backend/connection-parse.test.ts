@@ -30,9 +30,6 @@ describe("connection/parse", () => {
   const cases: [string, string, string][] = [
     [`postgresql://app:${TEST_PASSWORD}@db.example:6543/shop?sslmode=require`, "postgres", "PostgreSQL"],
     [`mysql://app:${TEST_PASSWORD}@db.example:3306/shop`, "mysql", "MySQL"],
-    [`mongodb+srv://app:${TEST_PASSWORD}@cluster0.example.net/orders`, "mongodb", "MongoDB"],
-    // Ambiguous: the parser marks it credentialsAmbiguous.
-    ["mongodb://app:p@ss@db.example/orders", "mongodb", "MongoDB"],
   ];
   for (const [text, type, label] of cases) {
     it(`answers the parser's own reading of ${text}, with its type's label`, () => {
@@ -41,10 +38,6 @@ describe("connection/parse", () => {
       assert.deepEqual(answerOf(text), json({ parsed, label }));
     });
   }
-
-  it("marks the ambiguous MongoDB string as the parser does", () => {
-    assert.equal(answerOf("mongodb://app:p@ss@db.example/orders").parsed.credentialsAmbiguous, true);
-  });
 
   it("answers a refusal with the refused type's label", () => {
     const text = "databend://app:pa#ss@db.example:8000/shop";

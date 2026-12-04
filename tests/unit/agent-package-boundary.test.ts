@@ -242,7 +242,8 @@ function isAgentModule(file: string): boolean {
  * in it.
  */
 const NOT_AGENT_CODE: ReadonlySet<string> = new Set(
-  ["src/lib/db/providers", "src/lib/languages"].flatMap((directory) =>
+  // src/lib/languages left with MongoDB's move, the last statement language family module there.
+  ["src/lib/db/providers"].flatMap((directory) =>
     (fs.readdirSync(path.join(ROOT, directory), { recursive: true }) as string[])
       .map((entry) => `${directory}/${entry.split(path.sep).join("/")}`)
       .filter((file) => /\/agent[^/]*\.ts$/.test(file))

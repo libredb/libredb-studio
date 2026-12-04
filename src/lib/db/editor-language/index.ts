@@ -1,5 +1,4 @@
 import type * as Monaco from "monaco-editor";
-import { MONGODB_JSON_COMPLETIONS } from "@/lib/db/providers/document/mongodb/editor-language";
 import { LIBREDB_EDITOR_LANGUAGE } from "@/lib/db/providers/embedded/libredb-editor-language";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { EditorLanguageEntry } from "@/lib/db/engine-catalog/projection";
@@ -12,6 +11,7 @@ import { registerConsoleLanguage } from "@/lib/editor/console-language";
 import { registerDeclaredCompletions } from "@/lib/editor/declared-completions";
 import { registerTokenizerLanguage } from "@/lib/editor/tokenizer-language";
 import { declaredConsoleLanguage } from "./declared-console";
+import { HELD_EDITOR_LANGUAGES } from "../held-editor-languages";
 import { JSON_EDITOR_LANGUAGE } from "./json";
 import { SQL_EDITOR_LANGUAGE } from "./sql";
 import type { EditorCompletionContext, EditorLanguageCode, EditorLanguageContribution } from "./types";
@@ -24,7 +24,7 @@ import type { EditorCompletionContext, EditorLanguageCode, EditorLanguageContrib
  *
  * The editor registers, completes and formats from the composed rows alone, so a new language is one row here and its
  * code beside its provider, or a console its declaration states as data. `sql` and `json`, which Monaco ships and no
- * one engine owns, are declared in this directory, and an engine's completion source joins the shared row here. The
+ * one engine owns, are declared in this directory. The
  * order is the order the languages register in before an editor mounts, the custom languages first, then the console
  * dialects, which no registration depends on, and after them the consoles stated as data. A served package engine's
  * console or tokenizer stated as data, with the completion table stated beside a tokenizer, has no row here either:
@@ -33,7 +33,7 @@ import type { EditorCompletionContext, EditorLanguageCode, EditorLanguageContrib
  */
 const EDITOR_LANGUAGE_CODE = Object.freeze({
   sql: SQL_EDITOR_LANGUAGE,
-  json: Object.freeze<EditorLanguageCode>({ ...JSON_EDITOR_LANGUAGE, completions: MONGODB_JSON_COMPLETIONS }),
+  json: JSON_EDITOR_LANGUAGE,
   libredb: LIBREDB_EDITOR_LANGUAGE,
 } satisfies Readonly<Record<string, EditorLanguageCode>>);
 
@@ -177,7 +177,7 @@ function declaredContribution(
  * this module from loading, naming it.
  */
 export const EDITOR_LANGUAGES: Readonly<Record<EditorLanguage, Readonly<EditorLanguageContribution>>> =
-  composeEditorLanguages(BUNDLED_EDITOR_LANGUAGES, EDITOR_LANGUAGE_CODE);
+  composeEditorLanguages(HELD_EDITOR_LANGUAGES, EDITOR_LANGUAGE_CODE);
 
 /**
  * Register every language that Monaco does not ship, before an editor mounts (`QueryEditor`'s `handleBeforeMount`).

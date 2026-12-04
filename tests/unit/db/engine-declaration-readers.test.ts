@@ -409,6 +409,12 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     reason: "each engine's execution UI, read from the generated execution UI record",
   },
   {
+    path: "src/lib/db/held-editor-languages.ts",
+    members: ["editor.language"],
+    reason:
+      "the editor languages Studio holds, with the accent and console each is drawn with: the generated editor language record's facts beside Studio's own json, read by the editor registry, admission's held names and the catalog's editor-language set rule",
+  },
+  {
     path: "src/lib/db/migration-ddl/index.ts",
     members: MIGRATION_DDL_MEMBERS,
     reason:

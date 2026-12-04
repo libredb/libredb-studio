@@ -18,7 +18,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
   duckdb: null,
   elasticsearch: null,
   libredb: null,
-  mongodb: null,
   mysql: Object.freeze({
     quote: "generatorQuote",
     table: null,

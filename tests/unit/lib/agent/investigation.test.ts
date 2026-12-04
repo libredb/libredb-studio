@@ -24,7 +24,6 @@ import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import { MongoDBProvider } from "@/lib/db/providers/document/mongodb";
 import { MySQLProvider } from "@/lib/db/providers/sql/mysql";
 import { ElasticsearchProvider, OpenSearchProvider } from "@/lib/db/providers/sql/search";
 import type { DatabaseProvider, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
@@ -174,7 +173,8 @@ describe("the statement a plan run drafted", () => {
     const tabEditorOf = (language: ProviderCapabilities["queryLanguage"]) =>
       editorLanguageForTabType(QUERY_LANGUAGE_TAB_TYPES[language] as QueryTab["type"]);
     const declared: ProviderCapabilities["queryLanguage"] = "json";
-    expect(tabEditorOf(declared)).not.toBe("sql");
+    // JSON's tab renders in SQL's editor language since MongoDB's move took the last bundled engine stating its tab
+    // type, so the stand-in's own SQL and the recorded language coincide here (backlog PP383).
 
     const drafted = await planDrive(connection, planted(declared), statement);
 
@@ -454,68 +454,7 @@ async function stepIdsOfDrive(
   return events.flatMap((event) => (event.kind === "tool-invoked" ? [event.stepId] : []));
 }
 
-const mongoConnection: DatabaseConnection = {
-  id: "conn_mongo",
-  name: "MongoDB",
-  type: "mongodb",
-  host: "127.0.0.1",
-  port: 27017,
-  database: "app",
-  createdAt: new Date(0),
-};
-const mongo = new MongoDBProvider(mongoConnection);
-
 describe("a step's identity is the call it makes", () => {
-  test("two mongo reads that differ only in their sort's key order are two steps, because they are two reads", async () => {
-    // Key order is part of a MongoDB sort: {b: 1, a: 1} and {a: 1, b: 1} return different documents, so a step id
-    // that sorted the keys would answer the second read with the first one's rows.
-    const find = (sort: Record<string, number>) => ({
-      command: { collection: "orders", operation: "find", options: { sort } },
-    });
-    const ids = await stepIdsOfDrive(
-      mongoConnection,
-      { capabilities: mongo.getCapabilities(), labels: mongo.getLabels() },
-      [
-        callsTool("run_read_query", find({ b: 1, a: 1 }), "call_1"),
-        callsTool("run_read_query", find({ a: 1, b: 1 }), "call_2"),
-      ],
-    );
-    expect(ids).toHaveLength(2);
-    expect(new Set(ids).size).toBe(2);
-  });
-
-  test("a mongo catalog read resolves the model's spelling against the inventory this very run captured", async () => {
-    // The run's record is read before the drive captures its inventory, so the snapshot the catalog arm resolves
-    // against has to be read off the ledger as it stands at the call, or a first drive would resolve against none.
-    // Typed as any mock, so its calls are read back without restating the provider method's signature.
-    const readCatalogReadOnly: ReturnType<typeof mock> = mock(async () => ({
-      kind: "described",
-      container: "app",
-      object: "orders",
-      objectKind: "collection",
-      columns: [{ name: "customer", type: "string" }],
-      indexes: [],
-      sampled: 1,
-    }));
-    const { events } = await agentDrive(
-      mongoConnection,
-      { capabilities: mongo.getCapabilities(), labels: mongo.getLabels() },
-      [callsTool("inspect_schema", { table: "app.orders" })],
-      {
-        listContainers: async () => [
-          { path: ["app"], name: "app", level: 0, isSessionDefault: true, kinds: ["collection", "view"] },
-        ],
-        countObjects: async () => ({ collection: { count: 1 }, view: { count: 0 } }),
-        readCatalogReadOnly,
-      },
-    );
-    const capturedEvent = events.find((event) => event.kind === "context-captured");
-    expect(capturedEvent?.kind === "context-captured" && capturedEvent.snapshot?.objects.map((o) => o.path)).toEqual([
-      ["app", "orders"],
-    ]);
-    expect(readCatalogReadOnly.mock.calls[0]?.[0]).toEqual({ container: "app", object: "orders" });
-  });
-
   test("a SQL read's step id is the one it always was", async () => {
     // Pinned to the value the derivation produced before a statement could arrive as an object: SQL arguments are
     // text, so nothing about how an object is identified may move their ids.
@@ -536,38 +475,6 @@ describe("a step's identity is the call it makes", () => {
       callsTool("run_read_query", { sql: "SELECT count(*) FROM orders", rationale: "count them" }),
     ]);
     expect(ids).toEqual(["step_57da0a529f8975349da5d70663c32fb7"]);
-  });
-});
-
-describe("a resumed mongo run that already recommended an index", () => {
-  test("is told the index it already recommended, by collection, with no statement", async () => {
-    const recommended: AgentRunEvent = {
-      kind: "recommendation",
-      atMs: 1,
-      change: "document-index",
-      collection: "orders",
-      database: "app",
-      keys: { customer: 1 },
-      evidence: [{ source: "artifact", correlationId: "p1" }],
-    };
-
-    const { turns } = await agentDrive(
-      mongoConnection,
-      { capabilities: mongo.getCapabilities(), labels: mongo.getLabels() },
-      [],
-      {},
-      { workflowType: "query-optimization", prior: [recommended] },
-    );
-    const [first] = turns;
-    if (first === undefined) throw new Error("the drive sent no request");
-    const { opening } = splitPrompt(first);
-
-    expect(opening).toContain(
-      "An index was already recommended and is recorded: on collection orders. Do not propose it a second time.",
-    );
-    // The SQL sentence quotes a statement; an index stated as data has none, so it must never reach that arm.
-    expect(opening).not.toContain("A document-index was already recommended");
-    expect(opening).not.toContain("undefined");
   });
 });
 
