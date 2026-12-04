@@ -113,16 +113,6 @@ describe("the statement arms", () => {
     }
   });
 
-  test("a language with no MCP tool yet has no arm, and its engine no read tool", () => {
-    const idle = Object.entries(agentLanguageMcpFacets()).filter(([, facet]) => facet === null);
-    expect(idle).not.toEqual([]);
-    for (const [language] of idle) {
-      expect(BUNDLED_ARMS[language as keyof McpStatementSurface["arms"]]).toBeNull();
-      for (const type of SHIPPED_DATABASE_TYPES.filter((shipped) => statementLanguage[shipped] === language))
-        expect(mcpStatementToolFor(type)).toBeNull();
-    }
-  });
-
   test("an arm's argument and refusal noun are its language's composed copy, the browser projection's own for every bundled language", () => {
     expect(ARMS.length).toBeGreaterThan(0);
     for (const language of Object.keys(AGENT_LANGUAGE_COPY) as (keyof typeof AGENT_LANGUAGE_COPY)[]) {

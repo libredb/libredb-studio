@@ -130,12 +130,6 @@ describe("the agent execution review rows", () => {
     expect(measured.sort()).toEqual([...AGENT_EXECUTION].sort());
   });
 
-  test("firestore offers its metadata-only read path, so agent mode executes on it", async () => {
-    expect(databaseTypes).toContain("firestore");
-    expect(await hasReadOnlyPath("firestore")).toBe(true);
-    expect(AGENT_EXECUTION).toContain("firestore");
-  });
-
   test("spark still offers no read-only statement path, so agent mode does not execute on it", async () => {
     expect(databaseTypes).toContain("spark");
     expect(await hasReadOnlyPath("spark")).toBe(false);

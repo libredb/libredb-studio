@@ -2090,18 +2090,6 @@ describe("QueryEditor", () => {
   });
 
   // -----------------------------------------------------------------------
-  // Command languages registered before the editor mounts (#1085)
-  // -----------------------------------------------------------------------
-
-  test("registers the firestore language before the editor mounts, beside LibreDB", () => {
-    render(
-      React.createElement(QueryEditor, createDefaultProps({ language: "firestore", value: 'db.collection("users")' })),
-    );
-    // LibreDB's registration is the control: it reaches the same capture, so a missing "firestore" is the component.
-    expect(capturedLanguageRegistrations).toContain("libredb");
-    expect(capturedLanguageRegistrations).toContain("firestore");
-  });
-
   test("registers the console languages after the custom languages, before the editor mounts (vector-family spec 3.8)", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "sql", value: "SELECT 1" })));
 
@@ -2186,65 +2174,6 @@ describe("QueryEditor", () => {
     expect(registrations.map(({ languageId }) => languageId)).toEqual([monacoId, monacoId]);
     expect(registrations[0]?.dispose).toHaveBeenCalledTimes(1);
     expect(registrations[1]?.dispose).not.toHaveBeenCalled();
-  });
-
-  describe("the Firestore completion provider registers for a firestore editor only", () => {
-    type Provider = {
-      triggerCharacters?: string[];
-      provideCompletionItems: (model: unknown, position: unknown) => { suggestions: Array<{ label: string }> };
-    };
-    let registrations: Array<{ languageId: string; provider: Provider; dispose: Mock<() => void> }> = [];
-    const collectionSchema = JSON.stringify([
-      { name: "users", kind: "collection", path: ["users"], columns: [] },
-      { name: "orders", kind: "collection", path: ["orders"], columns: [] },
-    ]);
-    const modelOf = (text: string) => ({ getValue: () => text, getOffsetAt: () => text.length });
-
-    beforeEach(() => {
-      registrations = [];
-      mockRegisterSQLCompletionProvider.mockClear();
-      mockRegisterMongoDBCompletionProvider.mockClear();
-      mockUseMonacoReturn = {
-        Range: class {},
-        languages: {
-          CompletionItemKind: { Keyword: 17, Method: 0, Folder: 23, Operator: 11 },
-          registerCompletionItemProvider: (languageId: string, provider: Provider) => {
-            const dispose = mock(() => {});
-            registrations.push({ languageId, provider, dispose });
-            return { dispose };
-          },
-        },
-      };
-    });
-
-    test("a firestore editor completes collection ids from the schema it holds, and disposes the provider on unmount", () => {
-      const { unmount } = render(
-        React.createElement(
-          QueryEditor,
-          createDefaultProps({
-            language: "firestore",
-            schemaContext: collectionSchema,
-            databaseType: "firestore",
-            capabilities: { queryLanguage: "json", queryDialect: "firestore" } as never,
-          }),
-        ),
-      );
-      expect(registrations.map((entry) => entry.languageId)).toEqual(["firestore"]);
-      expect(mockRegisterSQLCompletionProvider).not.toHaveBeenCalled();
-      expect(mockRegisterMongoDBCompletionProvider).not.toHaveBeenCalled();
-      const text = 'db.collection("';
-      const labels = registrations[0]!.provider
-        .provideCompletionItems(modelOf(text), { lineNumber: 1, column: text.length + 1 })
-        .suggestions.map((item) => item.label);
-      expect(labels).toEqual(["users", "orders"]);
-      unmount();
-      expect(registrations[0]!.dispose).toHaveBeenCalledTimes(1);
-    });
-
-    test("a sql editor registers no Firestore completion", () => {
-      render(React.createElement(QueryEditor, createDefaultProps({ language: "sql" })));
-      expect(registrations).toEqual([]);
-    });
   });
 
   test("a buffer in an editor language other than sql runs whole, and draws no Format control and no SQL completions", () => {
@@ -2408,7 +2337,6 @@ describe("QueryEditor", () => {
     const steps = [
       ["json", false],
       ["libredb", false],
-      ["firestore", false],
       ["sql", true],
     ] as const;
     for (const [language, offered] of steps) {

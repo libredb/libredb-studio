@@ -184,7 +184,11 @@ describe("the connection form layout", () => {
   });
 
   test("opens a form with no address row with the login row", () => {
-    expect(bodyOf("firestore")).toEqual(["login(password)", "database", "schema"]);
+    expect(connectionFormLayout(spec(["database", "schema", "password"]), {}).body.map(word)).toEqual([
+      "login(password)",
+      "database",
+      "schema",
+    ]);
   });
 
   test("draws an engine's fields in its declared dialog order where it has one", () => {

@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test";
 import * as generators from "@/lib/query-generators";
 import * as formatting from "@/lib/db/utils/pool-manager";
 import { createDatabaseProvider } from "@/lib/db/factory";
-import { offersCountQuery, type ProviderCapabilities } from "@/lib/db/types";
+import { type DialectOffers, offersCountQuery, type ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
 import { censusConnection } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
-import { bundledGeneratorCatalog, generatorEngine } from "../../helpers/generator-engine";
+import { generatorEngine } from "../../helpers/generator-engine";
 
 function caps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
   return { queryLanguage: "sql", defaultPort: 5432, ...overrides } as ProviderCapabilities;
@@ -105,17 +105,21 @@ describe("editable count queries (#702)", () => {
   });
 
   test("a count is written only where the engine's entry offers it", async () => {
-    // The bundled engine whose dialect row offers a count, found by what its entry states, and a crafted copy of its
-    // entry whose row withholds it: the copy is written no count, beside the same capabilities.
-    const offering = bundledGeneratorCatalog().engines.find(
-      ({ client }) => client.editor.dialect?.offersCountQuery === true,
-    );
-    if (offering === undefined) throw new Error("no bundled dialect row offers a count");
-    const capabilities = await censusCapabilities(offering.id as DatabaseType);
+    // PostgreSQL's entry, which states no dialect row and is written a count, and a crafted copy of its entry whose
+    // dialect row withholds the count: the copy is written no count, beside the same capabilities.
+    const offering = generatorEngine("postgres");
+    expect(offering.client.editor.dialect).toBeNull();
+    const capabilities = await censusCapabilities("postgres");
     const path = censusPath(capabilities);
     expect(generators.generateCountQuery(path, offering, capabilities)).not.toBeNull();
-    const crafted = structuredClone(offering) as { client: { editor: { dialect: { offersCountQuery: boolean } } } };
-    crafted.client.editor.dialect.offersCountQuery = false;
+    const crafted = structuredClone(offering) as { client: { editor: { dialect: DialectOffers | null } } };
+    crafted.client.editor.dialect = {
+      offersColumnProfiling: true,
+      offersCodeGeneration: true,
+      offersCountQuery: false,
+      offersSqlExport: true,
+      generators: null,
+    };
     const withheld = crafted as unknown as typeof offering;
     expect(offersCountQuery(capabilities, withheld.client.editor.dialect)).toBe(false);
     expect(generators.generateCountQuery(path, withheld, capabilities)).toBeNull();

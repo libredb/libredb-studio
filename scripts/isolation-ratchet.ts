@@ -785,15 +785,9 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
   },
   {
     member: "compatibility[].versions|service",
-    engines: ["firestore", "snowflake"],
+    engines: ["snowflake"],
     reason:
-      "each legacy provider reaches a managed service at a host the service fixes, with no server release of the operator's own to name, the fact this member states as data: FIRESTORE_API_ORIGIN in src/lib/db/providers/document/firestore/constants.ts and the account host suffixes in src/lib/db/providers/sql/snowflake/account-host.ts",
-  },
-  {
-    member: "calls.testConnection",
-    engines: ["spark"],
-    reason:
-      "Spark's legacy provider runs a check of its own on Test Connection alone and answers its cautions: SparkProvider's testConnectionWarnings() in src/lib/db/providers/sql/spark/index.ts, which with a token configured asks the server without it and cautions when the server answers",
+      "Snowflake's legacy provider reaches a managed service at a host the service fixes, with no server release of the operator's own to name, the fact this member states as data: the account host suffixes in src/lib/db/providers/sql/snowflake/account-host.ts",
   },
   {
     member: "engines[].statementLanguageData.agent.request.common[].absent",
@@ -808,22 +802,10 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
       "MongoDB's legacy command envelope takes on every read a name key of at least one character: readMongoCommand in src/lib/db/providers/document/mongodb/envelope.ts refuses a collection that is no string or empty by missing-collection",
   },
   {
-    member: "engines[].editor.language.completionData.positions[].typed.open",
-    engines: ["firestore"],
-    reason:
-      "Firestore's legacy completion reads a name the cursor stands in as typed so far, an open quoted collection id in its chain (firestoreCompletionContext in src/lib/db/providers/document/firestore/editor-completions.ts), held by tests/unit/editor/firestore-completions.test.ts",
-  },
-  {
     member: "engines[].sqlStatements.writtenIn",
     engines: ["cassandra", "elasticsearch", "opensearch", "spark"],
     reason:
       "each legacy SQL provider says what its SQL is written in as its statementLanguage label (src/lib/db/providers/sql/{cassandra,search,spark}/index.ts), the words this member states as data, held by tests/unit/lib/agent/engine-view.test.ts",
-  },
-  {
-    member: "engines[].objects.keyScan.levels|keyScanRootedLevels",
-    engines: ["firestore"],
-    reason:
-      'Firestore\'s legacy Keys panel walks its keys one level at a time from a root of its own kind, levels { rootKind: "collection" }: FIRESTORE_KEY_SCAN in src/lib/db/providers/document/firestore/key-scan.ts, held by tests/unit/db/firestore/key-scan-ids.test.ts "the Keys panel declaration"',
   },
   {
     member: "engines[].presentation.icon.shapes[]|iconEllipseShape",

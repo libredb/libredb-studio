@@ -313,18 +313,6 @@ describe("wire-compatibility registry", () => {
     // 63 and not 62 because MTConnect joined as an external engine with no wire-compatible relative:
   });
 
-  test("firestore ships as an external engine that keeps the read-only mode, is not offered to MCP and has no relatives", () => {
-    // A Firestore database the user already runs in Google Cloud, read over Firestore REST v1; no relative is recorded.
-    expect(SHIPPED_DATABASE_TYPES).toContain("firestore");
-    expect(isExternalDatabaseType("firestore")).toBe(true);
-    expect(compatibleEnginesFor("firestore")).toEqual([]);
-    expect(legacyEngineGrants("firestore").readOnlyEnforced).toBe(true);
-    expect(exposable.firestore).toBe(false);
-    expect(readsFileAccessPosture.firestore).toBe(false);
-    expect(CONNECTION_FORM_URI_MODE.firestore).toBe(false);
-    expect(CONNECTION_STRING_ACCEPTED.firestore).toBe(false);
-  });
-
   test("duckdb ships as a driver and is a relative of nothing", () => {
     // The negative half is the load-bearing one. DuckDB speaks no wire protocol at all -
     // it is an in-process library reading a file - so no engine can be compatible with

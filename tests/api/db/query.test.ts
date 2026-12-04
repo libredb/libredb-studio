@@ -1439,9 +1439,9 @@ describe("POST /api/db/query with an explain request", () => {
   });
 
   test("an explain on an engine whose text is not SQL is not counted as SQL statements: the provider's own gate answers", async () => {
-    // A Firestore statement enforces one statement in its own parser; the SQL counter would read a `;` in its comment as a
-    // second statement. On every other non-SQL engine no EXPLAIN is declared, so the answer moves from the statement-count
-    // sentence to this one, and no UI path sends such a request (Firestore spec 3.2).
+    // The SQL counter would read a `;` in a non-SQL statement as a second statement. No non-SQL engine declares an
+    // EXPLAIN, so the answer is this sentence rather than the statement count's, and no UI path sends such a request
+    // (Firestore spec 3.2).
     const req = createMockRequest("/api/db/query", {
       method: "POST",
       body: {

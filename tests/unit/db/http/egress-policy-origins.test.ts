@@ -2,8 +2,8 @@
  * The HTTP origins take the egress decision their provider was built with (FND-2 slices 2b-3a and 2b-3b,
  * docs/SECURITY.md row 0.6).
  *
- * Databend and Firestore's emulator each build their origin through `httpOrigin` in `src/lib/db/http/endpoint.ts`,
- * which checks an address literal against the decision it is handed and reads no setting. Each provider here is built directly, as a test or a live
+ * Databend builds its origin through `httpOrigin` in `src/lib/db/http/endpoint.ts`, which checks an address literal
+ * against the decision it is handed and reads no setting. Each provider here is built directly, as a test or a live
  * script builds it outside Studio's factory, with a decision the test hands it, and connects to a local HTTP server on
  * 127.0.0.1 that counts the connections it accepts and the requests it receives.
  * The variable is left unset, so a refusal shows the handed decision decided. The accepted connections are counted as
@@ -19,7 +19,6 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { BLOCKED_HOST, EGRESS_DECISION_MISSING } from "@/lib/db/http/egress-policy";
-import { FirestoreProvider } from "@/lib/db/providers/document/firestore/index";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend/index";
 import type { DatabaseConnection, DatabaseProvider, EgressDecision } from "@/lib/db/types";
 import { ALLOWS_PRIVATE_HOSTS, BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
@@ -89,15 +88,6 @@ const BUILDS: readonly [string, Build][] = [
     // A user and no password, so neither the missing-user refusal nor the plaintext-password refusal fires first.
     (host, port, context) =>
       new DatabendProvider({ ...connection("databend", host, port), user: "tester" }, OPTIONS, context),
-  ],
-  [
-    "Firestore's emulator",
-    // The emulator address comes through the seams' env, never process.env; an emulator connection carries no
-    // credential, and the project id is a valid one.
-    (host, port, context) =>
-      new FirestoreProvider({ ...connection("firestore", host, port), database: "demo-project" }, OPTIONS, context, {
-        env: { FIRESTORE_EMULATOR_HOST: `${host}:${port}` },
-      }),
   ],
 ];
 

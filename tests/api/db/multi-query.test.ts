@@ -1538,21 +1538,6 @@ describe("POST /api/db/multi-query: a type that declares a console text bound", 
     expect(res.status).toBe(200);
     expect(mockGetOrCreateProvider).toHaveBeenCalledTimes(1);
   });
-
-  test("the real firestore row declares a bound, so a Firestore text is refused instead of split (Firestore spec 3.2)", async () => {
-    const res = await POST(
-      createMockRequest("/api/db/multi-query", {
-        method: "POST",
-        body: {
-          connection: { id: "firestore-1", name: "Orders", type: "firestore", database: "acme-orders" },
-          sql: 'db.collection("a").get(); db.collection("b").get()',
-        },
-      }) as never,
-    );
-    expect(res.status).toBe(400);
-    expect((await parseResponseJSON<{ error: string }>(res)).error).toBe(REFUSAL);
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-  });
 });
 
 describe("POST /api/db/multi-query: the request's abort", () => {

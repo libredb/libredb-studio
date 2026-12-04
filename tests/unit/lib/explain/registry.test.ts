@@ -27,7 +27,6 @@ const EVERY_FORMAT: Record<ExplainFormat, true> = {
   "databend-text": true,
   "bigquery-dryrun": true,
   "snowflake-json": true,
-  "firestore-explain": true,
   "spark-text": true,
 };
 
@@ -142,10 +141,6 @@ describe("getExplainStrategy", () => {
 
   test("resolves snowflake-json", () => {
     expect(getExplainStrategy("snowflake-json")?.format).toBe("snowflake-json");
-  });
-
-  test("resolves firestore-explain", () => {
-    expect(getExplainStrategy("firestore-explain")?.format).toBe("firestore-explain");
   });
 
   test("resolves spark-text", () => {

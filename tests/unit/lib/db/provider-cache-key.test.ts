@@ -279,7 +279,7 @@ describe("providerCacheKey frames every public field that decides who a connecti
  * The operator's grant. `managed: true` decides whom an empty credential signs in as: BigQuery and Firestore sign a
  * keyless connection in with the server's own identity only under it. A seed demoted to `managed: false` keeps its id,
  * server and empty credential, so without the grant in the key it was handed the provider opened as the server
- * (tests/api/db/demoted-seed.test.ts reproduces it through POST /api/db/query).
+ * (BigQuery's and Firestore's provider packages hold the server identity gate in their own tests).
  */
 describe("providerCacheKey frames the operator's managed grant", () => {
   const today =
@@ -296,12 +296,14 @@ describe("providerCacheKey frames the operator's managed grant", () => {
     expect(await providerCacheKey({ ...base, managed: false })).toBe(today);
   });
 
-  test("a governed-shape keyless Firestore seed and its demoted copy never share an entry", async () => {
+  // BigQuery's and Firestore's moves took the keyless Google seeds this case named; the framing reads no engine, so a
+  // bundled engine's keyless seed holds it.
+  test("a governed-shape keyless seed and its demoted copy never share an entry", async () => {
     const seeded: DatabaseConnection = {
-      id: "seed:fs",
-      name: "Demo Firestore",
-      type: "firestore",
-      database: "demo-project",
+      id: "seed:pg",
+      name: "Demo Postgres",
+      type: "postgres",
+      database: "demo",
       password: "",
       managed: true,
       createdAt: new Date(0),
@@ -322,16 +324,16 @@ describe("providerCacheKey frames the operator's managed grant", () => {
  */
 describe("providerCacheKey frames the literal-mode seed-file marker", () => {
   const seeded: DatabaseConnection & WithLiteralSeedFile = {
-    id: "seed:fs",
-    name: "Demo Firestore",
-    type: "firestore",
-    database: "demo-project",
+    id: "seed:pg",
+    name: "Demo Postgres",
+    type: "postgres",
+    database: "demo",
     password: "",
     managed: true,
     createdAt: new Date(0),
   };
   const today =
-    "7:seed:fs64:0765c6850d685882c81bd722b0b11e97a0b22ab757bad5245000e2f315fa922a64:e418ef0ce22bc6e06582a93c1f496129e56c82f0f40e5891a880559a71b3ff6e10:read-write";
+    "7:seed:pg64:be264923070ec120ecf0c798409432a76a4596a3b73001d95f7c4fd6e8ef46d464:e418ef0ce22bc6e06582a93c1f496129e56c82f0f40e5891a880559a71b3ff6e10:read-write";
 
   test("the same record with and without the marker answers different keys", async () => {
     expect(await providerCacheKey({ ...seeded, [LITERAL_SEED_FILE]: true })).not.toBe(await providerCacheKey(seeded));

@@ -76,7 +76,6 @@ import { REFUSED_CONNECTION_FIELDS } from "@/lib/db/connection-fields";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredKinds } from "@/lib/db/object-kinds";
 import type { DatabaseConnection } from "@/lib/db/types";
-import { FIRESTORE_LANGUAGE_ID } from "@/lib/db/providers/document/firestore/editor-syntax";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import type { DatabaseType } from "@/lib/types";
 import { censusOf } from "../helpers/engine-census";
@@ -294,15 +293,16 @@ describe("the installed editor's language ids", () => {
     expect(core.has(SOURCE_PART_FALLBACK_LANGUAGE)).toBe(true);
   });
 
-  test("no id the installed editor registers is a console language an engine's census states, nor named firestore, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {
-    // registerConsoleLanguage and registerFirestoreLanguage return early when their id is already registered, as every
-    // registration does, so a built-in id of any of these names would leave the console lexer out of the editor. The console languages are the ones whose census `editorLanguage` states a console.
+  test("no id the installed editor registers is a console language an engine's census states, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {
+    // registerConsoleLanguage returns early when its id is already registered, as every registration does, so a
+    // built-in id of any of these names would leave the console lexer out of the editor. The console languages are the ones whose census `editorLanguage` states a console.
     const consoles = legacyEngineIds().flatMap((id) => {
       const language = censusOf(id).editorLanguage;
       return language?.console === true ? [language.id] : [];
     });
-    // None since the last console engine moved into its provider package; the named id is held either way.
-    for (const id of [...consoles, FIRESTORE_LANGUAGE_ID]) {
+    // None since the last console engine moved into its provider package; a language a package states as data under
+    // one of the editor's own ids is refused at admission instead, held by the test after this one.
+    for (const id of consoles) {
       expect(basic.has(id)).toBe(false);
       expect(rich).not.toContain(id);
       expect(core.has(id)).toBe(false);

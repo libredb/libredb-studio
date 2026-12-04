@@ -306,15 +306,13 @@ describe("the one core kind a provider passes on", () => {
   test("provider code charges the read allowance only where the record names, so its refusal is the one core kind a provider passes on", () => {
     const core: readonly string[] = CORE_ERROR_KINDS;
     expect(core).toContain("read-allowance-exceeded");
-    expect(errorKind(new errorClasses.ReadAllowanceExceededError("spent", "firestore"))).toBe(
-      "read-allowance-exceeded",
-    );
+    expect(errorKind(new errorClasses.ReadAllowanceExceededError("spent", "postgres"))).toBe("read-allowance-exceeded");
     expect(constructionsOf(providerSources(["ReadAllowanceExceededError"]), ["ReadAllowanceExceededError"])).toEqual(
       [],
     );
     expect(chargeCalls(providerSources(["charge("]))).toEqual([
       {
-        file: "src/lib/db/providers/document/firestore/agent-client.ts",
+        file: "packages/provider-firestore/src/agent-client.ts",
         declaration: "send",
         what: "call.allowance.charge",
       },

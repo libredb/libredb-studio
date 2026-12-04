@@ -123,26 +123,6 @@ function declaredLanguageModules(closure: readonly string[], declared: readonly 
   );
 }
 
-/**
- * The first legacy engine, in id order, granted a statement language and whose provider code is a directory holding a
- * `destructive.ts` that `closure` reaches, with that language's name and the module.
- *
- * @throws {Error} Where no legacy engine's `destructive.ts` is in the closure, so the control has no subject left.
- */
-function legacyProviderLanguage(closure: readonly string[]): { engine: string; name: string; destructive: string } {
-  const granted = Object.entries(legacyStatementLanguageTable()).sort(([a], [b]) => a.localeCompare(b));
-  for (const [engine, name] of granted) {
-    if (typeof name !== "string") continue;
-    const code = providerTriad(ROOT, engine as DatabaseType).code;
-    if (!existsSync(code) || !statSync(code).isDirectory()) continue;
-    const destructive = repoRelative(path.join(code, "destructive.ts"));
-    if (closure.includes(destructive)) return { engine, name, destructive };
-  }
-  throw new Error(
-    "No legacy engine's provider destructive.ts is in the confirmation gate's closure, so the control of a provider's own module has no subject: plant one",
-  );
-}
-
 describe("the confirmation gate's imports", () => {
   test("the confirmation gate imports no module of a statement language some engine declares as data", () => {
     const declared = declaredLanguages();
@@ -240,12 +220,8 @@ describe("the confirmation gate's imports", () => {
         member.startsWith(`src/lib/languages/${name}/`),
       ),
     ).toBe(true);
-    // The first legacy engine, in id order, whose provider's own destructive.ts the gate reaches, crafted as declaring
-    // the language Studio grants it.
-    const legacy = legacyProviderLanguage(closure);
-    expect(declaredLanguageModules(closure, [{ engine: legacy.engine, name: legacy.name }])).toContain(
-      legacy.destructive,
-    );
+    // A legacy provider's own destructive.ts was the control of a provider module here until Firestore, the last legacy
+    // engine whose provider held one in the gate's closure, moved into its provider package (backlog PP380 plants one).
     // A language the gate reaches no module of is not named.
     expect(existsSync(path.join(ROOT, "src", "lib", "languages", "nolanguage"))).toBe(false);
     expect(declaredLanguageModules(closure, [{ engine: "postgres", name: "nolanguage" }])).toEqual([]);

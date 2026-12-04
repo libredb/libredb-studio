@@ -4,9 +4,9 @@
  *
  * The read runs in a child process, this module run as a script, with `CAPABILITY_READ_ENVIRONMENT` as its whole
  * environment and no `.env` file loaded, the environment the engine declaration generator reads capabilities in
- * (scripts/generate-engine-declarations.ts). A provider reads variables when it is built and some change what it
- * declares (the Firestore provider declares no explain format when `FIRESTORE_EMULATOR_HOST` is set), so a variable set
- * where the tests run changes neither the declarations nor the census that reads them back.
+ * (scripts/generate-engine-declarations.ts). A provider reads variables when it is built and some could change what it
+ * declares (Firestore's legacy provider declared no explain format when `FIRESTORE_EMULATOR_HOST` was set), so a
+ * variable set where the tests run changes neither the declarations nor the census that reads them back.
  *
  * The generator's child reads through `readProviderDeclarations` and this one through `createDatabaseProvider`, so the
  * two reads share the connection record, the environment and the JSON round trip check, `refuseInexactJson`, which

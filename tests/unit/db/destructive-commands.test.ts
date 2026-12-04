@@ -6,7 +6,6 @@ import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { NON_SQL_DESTRUCTIVE_VOCABULARY } from "@/lib/db/destructive-commands";
 import {
   consoleTextByteLimit,
-  isDangerousQuery,
   statementRefusal,
   typeStatementLanguageRow,
   vocabularySendsToModel,
@@ -15,8 +14,6 @@ import {
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { consoleTextOverLimit, rowDecidesAlone, rowNamesAsked } from "@/lib/db/statement-language-row";
-import { firestoreRefusal } from "@/lib/db/providers/document/firestore/console/guard";
-import { LIMITS as FIRESTORE_LIMITS } from "@/lib/db/providers/document/firestore/constants";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { readsSqlText } from "@/lib/sql/grammar";
@@ -558,44 +555,6 @@ describe("statementRefusal and the console text bound", () => {
 
   test("never quotes the text it refuses", () => {
     expect(consoleTextOverLimit("SECRET-TEXT", 3)).not.toContain("SECRET");
-  });
-});
-
-/**
- * Firestore's row (Firestore spec 3.2), on the model of a console that guards its own text. The console's own guard
- * reads the text with the parser the provider runs, so what is refused and what runs are one parse; a statement only
- * reads, so nothing asks, and no statement is posted for an AI analysis because a statement names collections, ids and
- * values.
- */
-describe("the firestore row", () => {
-  const READ = 'db.collection("users").where("age", ">=", 18).limit(10)';
-  const WRITE = 'db.collection("users").doc("alice").set({ age: 31 })';
-
-  test("decides alone, names no destructive operation, asks about nothing and keeps statements from the AI analysis", () => {
-    const row = NON_SQL_DESTRUCTIVE_VOCABULARY.firestore;
-    expect(row?.decidesAlone).toBe(true);
-    expect(row?.operations.size).toBe(0);
-    expect(row?.read(READ)).toEqual([]);
-    expect(row?.read(WRITE)).toEqual([]);
-    expect(rowAsks(WRITE, "firestore")).toBe(false);
-    expect(isDangerousQuery('db.collection("drop").where("delete", "==", "truncate")', "firestore")).toBe(false);
-    expect(vocabularySendsToModel("firestore")).toBe(false);
-  });
-
-  test("refuses with the console guard's own sentence and declares the 65536-byte bound", () => {
-    // The editor's bound is the lexer's own constant, so the two cannot drift; the literal pins spec 8.2's 64 KiB.
-    expect(consoleTextByteLimit("firestore")).toBe(FIRESTORE_LIMITS.maxConsoleBytes);
-    expect(consoleTextByteLimit("firestore")).toBe(65536);
-    expect(statementRefusal(WRITE, "firestore")).toBe(firestoreRefusal(WRITE) ?? undefined);
-    expect(statementRefusal(WRITE, "firestore")).toContain("Studio is read-only for Firestore in this version");
-    expect(statementRefusal(READ, "firestore")).toBeUndefined();
-  });
-
-  test("refuses a text one byte past the bound before the guard reads it", () => {
-    const over = `${READ} // ${"x".repeat(65536)}`.slice(0, 65537);
-    expect(statementRefusal(over, "firestore")).toBe(
-      "The statement is 65537 bytes in UTF-8, over the 65536-byte limit for this connection type. Shorten it to run it.",
-    );
   });
 });
 

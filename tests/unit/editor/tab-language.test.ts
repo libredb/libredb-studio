@@ -30,10 +30,6 @@ describe("resolveTabType", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "libredb" }))).toBe("libredb");
   });
 
-  test("Firestore gets a firestore tab, not the MongoDB one its queryLanguage json would give", () => {
-    expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "firestore" }))).toBe("firestore");
-  });
-
   test("queryLanguage cypher with no dialect gets a cypher tab, not the SQL fallback", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "cypher" }))).toBe("cypher");
   });
@@ -49,10 +45,6 @@ describe("editorLanguageForTabType", () => {
     expect(editorLanguageForTabType("sql")).toBe("sql");
     expect(editorLanguageForTabType("mongodb")).toBe("json");
     expect(editorLanguageForTabType("libredb")).toBe("libredb");
-  });
-
-  test("a firestore tab renders in the firestore language, restored with no capabilities", () => {
-    expect(editorLanguageForTabType("firestore")).toBe("firestore");
   });
 });
 

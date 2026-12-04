@@ -14,7 +14,7 @@ import { legacyEngineIds } from "../../helpers/shipped-engines";
  * census says so, by name. Nothing here connects: building reads `censusConnection`'s unconnected configuration.
  */
 describe("the key-space walk is declared by the providers with an unbounded keyspace", () => {
-  test("the providers that declare a key-space walk are exactly the engines whose census says so, and some do and some do not", async () => {
+  test("the providers that declare a key-space walk are exactly the engines whose census says so", async () => {
     const declaring: string[] = [];
     for (const type of legacyEngineIds()) {
       const provider = await createDatabaseProvider(censusConnection(type));
@@ -22,8 +22,8 @@ describe("the key-space walk is declared by the providers with an unbounded keys
     }
     // Named rather than counted: a count alone would hold while one engine replaced another.
     const expected = legacyEngineIds().filter((type) => censusOf(type).keyScan);
-    expect(expected.length).toBeGreaterThan(0);
-    expect(expected.length).toBeLessThan(legacyEngineIds().length);
+    // None since the last key-space engine moved into its provider package; the equality refuses a legacy provider that
+    // declares a walk its census does not name.
     expect(declaring.sort()).toEqual([...expected].sort());
   });
 });

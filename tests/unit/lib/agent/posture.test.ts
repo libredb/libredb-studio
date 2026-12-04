@@ -466,38 +466,6 @@ describe("agentPosture in agent mode, where it cannot execute", () => {
   });
 });
 
-describe("the posture on Google Cloud Firestore", () => {
-  const posture = agentPosture({
-    catalog: CATALOG,
-    mode: "agent",
-    engine: "firestore",
-    engineLabel: "Google Cloud Firestore",
-    handover: false,
-  });
-
-  test("names exactly what the agent reads: collection ids, whole counts and named documents' times, never a value", () => {
-    expect(posture.qualifier).toBe(
-      `metadata only, ${STATEMENT_BUDGETS.maxResultRows} rows and ${STATEMENT_BUDGETS.statementTimeoutMs / 1000} s per read, each read charged to the run's read allowance, over a client that holds only collection id listings, whole-collection counts and named-document times`,
-    );
-    expect(posture.body).toContain("never a document id or path it was not given, a field name or a field value");
-    expect(posture.body).toContain("A collection is counted whole, never through a filter");
-    expect(posture.body).not.toMatch(/previews|sampled fields|document contents are shown/);
-  });
-
-  test("names the billing: every read, the grounding's included, is charged to the run's allowance before it is sent", () => {
-    expect(posture.body).toContain(
-      "Firestore bills every read, so each one, the grounding's collection id listings included, is charged to the run's read allowance before it is sent and refused once the allowance is spent.",
-    );
-  });
-
-  test("names the client's three requests before it counts them, so the four reads are not taken for the three", () => {
-    expect(posture.body).toContain(
-      "Studio's agent client holds only three kinds of request, a collection id listing, a count that nothing narrows and a read of one named document's times, so it cannot",
-    );
-    expect(posture.body).not.toContain("those three kinds");
-  });
-});
-
 describe("autoExecuteTerms", () => {
   // No default: a caller that names no language would be shown SQL's terms on whatever engine it is on, SQL's
   // read-only session included, on an engine that has none.

@@ -32,7 +32,9 @@
     "mcpReadPast": "The text MCP's statement tool answers past a cut result, by cut reason and count; legacy: the language's MCP facet in src/lib/agent/languages/<language>/mcp.ts.",
     "agentPlanningRules": "What a plan run on the engine is told on top of the SQL contract about how its statements name what they read, and whether it is handed a relations block; legacy: the engine's grounding derivation in src/lib/agent/languages/sql/engines/<id>.ts.",
     "explainPlan": "The editor's Explain of a statement and the plan or estimate Studio draws for it, the live dry-run estimate included; legacy: the provider's getCapabilities supportsExplain and explainFormat, answered by POST /api/db/provider-meta, and the provider's answer to the statement the explain strategy of src/lib/explain/ wrote.",
-    "serverIdentity": "The server's own credentials a connection signs in with when its seed or the operator names no credential of its own; legacy: the provider's credential chain, such as the Google application default credentials of src/lib/db/auth/google/credentials.ts."
+    "serverIdentity": "The server's own credentials a connection signs in with when its seed or the operator names no credential of its own; legacy: the provider's credential chain, such as the Google application default credentials of src/lib/db/auth/google/credentials.ts.",
+    "countQuery": "The Generate Count Query item of the tree's row menu, which writes a count of the object into the editor; legacy: the engine's query generator row's countQuery, offered by its dialect row's offersCountQuery.",
+    "agentGrounding": "What an agent or plan run's grounding reads of the engine's objects before its first turn; legacy: the session's tree count and list calls, handed the run's read allowance by src/lib/provider-host/legacy-bridge.ts."
   },
   "gaps": [
     {
@@ -716,6 +718,90 @@
       "legacy": "qualifiedName in src/lib/agent/context-snapshot.ts@0e59cecd0 grounded an agent or plan run on an InfluxQL measurement whose name holds a lone surrogate with the address the InfluxQL generators' quotePath wrote.",
       "now": "InfluxDB's object model names its measurements name list as its address name list, which has no spelling of a lone surrogate, so qualifiedName refuses the grounding of such a measurement with Studio's named error where legacy wrote an address: agent mode. No server is measured to answer such a name: both servers' JSON encoders write valid UTF-8 by their documentation, and #3078 stage 4's live leg writes such names on each server and measures it.",
       "closingItem": "m13-10 stage 4 (#3078)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "firestore/explainPlan",
+      "engine": "firestore",
+      "surface": "explainPlan",
+      "kind": "switch",
+      "openedBy": "#3149",
+      "foundIn": null,
+      "legacy": "The Explain button planned a Firestore statement, plan-only, and answered its plan rows through the firestore-explain strategy (src/lib/explain/firestore-explain.ts@e2f35740b over the console's run in src/lib/db/providers/document/firestore/console/execute.ts@e2f35740b).",
+      "now": "The package states no explain format, since Studio withholds every plan of a package engine whose grants say Studio reads its text as not SQL, so the Explain button is not offered on a Firestore tab; a statement's own .explain() still runs and answers its plan: the editor.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "firestore/countQuery",
+      "engine": "firestore",
+      "surface": "countQuery",
+      "kind": "switch",
+      "openedBy": "#3149",
+      "foundIn": null,
+      "legacy": "Generate Count Query wrote db.collection(\"<id>\").count() into the editor for a collection (the firestore row of src/lib/db/query-generators/index.ts@e2f35740b over src/lib/db/providers/document/firestore/console/generators.ts@e2f35740b).",
+      "now": "The package's dialect states offersCountQuery false, since a dialect row's request functions are offered only where the count is not and the only other route, a row action, runs its statement, so the row menu offers no Generate Count Query on a collection; a typed count still runs: the tree's row menu.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "firestore/serverIdentity",
+      "engine": "firestore",
+      "surface": "serverIdentity",
+      "kind": "switch",
+      "openedBy": "#3149",
+      "foundIn": null,
+      "legacy": "An operator-seeded keyless connection on GCE, GKE or Cloud Run with FIRESTORE_SERVER_CREDENTIALS=true signed in through the metadata server, the last step of the Google credential chain (src/lib/db/auth/google/credentials.ts@e2f35740b, read by src/lib/db/providers/document/firestore/credential-policy.ts@e2f35740b).",
+      "now": "The package dials every lane through the call's egress service, which refuses the metadata server's link-local address, so only a credential file, GOOGLE_APPLICATION_CREDENTIALS or gcloud's well-known file, serves the server's identity; such a connection without one is refused at open: seeded connections.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "firestore/agentGrounding",
+      "engine": "firestore",
+      "surface": "agentGrounding",
+      "kind": "switch",
+      "openedBy": "#3149",
+      "foundIn": null,
+      "legacy": "An agent or plan run's grounding listed the collection ids within the run's read allowance, each listing charged before it was sent (the agent surface of src/lib/db/providers/document/firestore/agent-surface.ts@e2f35740b, handed the allowance by src/lib/provider-host/legacy-bridge.ts@e2f35740b).",
+      "now": "Studio's host hands a package's tree call no read allowance, so the grounding answers the withheld sentence and holds no collection id, and the run reads the ids with db.listCollections() instead (measured: the host passes readAllowance only on a read-only execute and an agent reading): agent and plan runs.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "firestore/completionOffers",
+      "engine": "firestore",
+      "surface": "completionOffers",
+      "kind": "switch",
+      "openedBy": "#3149",
+      "foundIn": null,
+      "legacy": "The Firestore completion provider (src/lib/db/providers/document/firestore/editor-completions.ts@e2f35740b) offered the connection's collection ids inside collection(), collectionGroup() and doc(), and where()'s ten operators, each after its quote trigger, and offered methods as methods.",
+      "now": "The completions are stated as data and offered by Studio: collection ids and where()'s operators are not offered, since a string inside a call is one nested state of the grammar and twelve states hold no position per path argument, so the quote triggers are gone; methods are offered as properties; explain and get are also offered after get(), explain(), listCollections(), listDocuments(), getAll() and an unknown method, and db where no chain started: the editor.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "firestore/confirmationOnServer",
+      "engine": "firestore",
+      "surface": "confirmationOnServer",
+      "kind": "switch",
+      "openedBy": "#3149",
+      "foundIn": null,
+      "legacy": "FIRESTORE_DESTRUCTIVE_VOCABULARY in src/lib/db/providers/document/firestore/destructive.ts@e2f35740b, read in the browser (decidesAlone, refuse: firestoreRefusal): a statement the console guard refuses (a write, a second statement, the modular API) was refused in the editor with the guard's sentence before anything was sent, and nothing asked the person to confirm it.",
+      "now": "Firestore's confirmation reader is a package function read on Studio's server, so the browser's dialog asks the person to confirm a statement the guard refuses, and the server's run gate then refuses it with the guard's sentence after the person confirmed: the console.",
+      "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
       "heldBy": null
@@ -5013,6 +5099,141 @@
       "legacy": "Governance mode admitted no InfluxDB 3 row by default: influxdb3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0e59cecd0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming influxdb3 in GOVERNANCE_ALLOWED_ENGINES skips a governed InfluxDB 3 row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so InfluxDB 3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "firestore/transportSentences",
+      "engine": "firestore",
+      "surface": "transportSentences",
+      "openedBy": "#3149",
+      "legacy": "The legacy client answered a body cut short, a 101 and a socket failure in the words of the shared node transport (src/lib/db/http/node-transport.ts@e2f35740b, read by src/lib/db/providers/document/firestore/transport.ts@e2f35740b).",
+      "now": "They answer the SDK text transport's sentences: every surface.",
+      "why": "Every request goes through the SDK's text transport."
+    },
+    {
+      "id": "firestore/egressLiteral",
+      "engine": "firestore",
+      "surface": "egressLiteral",
+      "openedBy": "#3149",
+      "legacy": "DB_HTTP_BLOCK_PRIVATE_HOSTS=true refused a loopback emulator address with core's blocked-host sentence when the client was built, and the API, token and emulator lanes refused a link-local address while the metadata lane could not (src/lib/db/providers/document/firestore/transport.ts@e2f35740b).",
+      "now": "An address literal is refused by the call's egress service with its own refusal, asked once for the API or emulator host when the client is built and for each credential host when its lane dials, the metadata server's included: every surface.",
+      "why": "Every socket dials through core's socket egress service, which the host hands each call."
+    },
+    {
+      "id": "firestore/agentRefusalCode",
+      "engine": "firestore",
+      "surface": "agentRefusalCode",
+      "openedBy": "#3149",
+      "legacy": "An agent refusal answered the codes request, metadata-only and oracle, each over several sentences, and a statement the parser refused quoted the parser's sentence with its line, column and excerpt (src/lib/db/providers/document/firestore/agent-statement.ts@e2f35740b through src/lib/db/operations/fsquery-admission.ts@e2f35740b).",
+      "now": "Each fixed sentence answers a code of its own (empty, narrowed, one-count, value-oracle, documents, document-ids, explain, colon, control), and a statement the parser refuses answers code statement with a fixed sentence quoting nothing of the request: agent mode and the repair ledger.",
+      "why": "The request rules are stated as data, each declared refusal with its own code and sentence."
+    },
+    {
+      "id": "firestore/agentAllowanceLabel",
+      "engine": "firestore",
+      "surface": "agentAllowanceLabel",
+      "openedBy": "#3149",
+      "legacy": "A read refused for want of allowance named the request it would have sent: a collection id listing request, a document count of up to N documents, or a document read (src/lib/db/providers/document/firestore/agent-client.ts@e2f35740b).",
+      "now": "It names Studio's words for a package's read, the provider package's read: agent and plan runs.",
+      "why": "The SDK's read allowance charges units and carries no label of the package's."
+    },
+    {
+      "id": "firestore/confirmationSentenceShown",
+      "engine": "firestore",
+      "surface": "confirmationSentenceShown",
+      "openedBy": "#3149",
+      "legacy": "The browser's guard showed the guard's refusal sentence as it was written, an excerpt holding a format character included, at any length (src/lib/db/providers/document/firestore/console/guard.ts@e2f35740b).",
+      "now": "A refusal whose sentence would hold such a character or exceed the confirmation sentence bound places the refused statement by its line and column instead (a 5,000-character operator string gave a 5,161-character legacy sentence): the console.",
+      "why": "Studio checks a confirmation reader's sentence for such characters and for its length."
+    },
+    {
+      "id": "firestore/treeClickRequest",
+      "engine": "firestore",
+      "surface": "treeClickRequest",
+      "openedBy": "#3149",
+      "legacy": "The tree click, Generate Query and the Keys panel's Source text wrote a collection id holding a C1 control or a format character as itself (src/lib/db/providers/document/firestore/console/generators.ts@e2f35740b, jsString).",
+      "now": "Such a character is written as its \\u escape, which the console reads back as the same id: the editor and the Source tab.",
+      "why": "Studio's request check refuses a function's answer holding such a character written as itself."
+    },
+    {
+      "id": "firestore/editorGrammar",
+      "engine": "firestore",
+      "surface": "editorGrammar",
+      "openedBy": "#3149",
+      "legacy": "The editor drew Firestore statements through the provider's Monarch grammar (src/lib/db/providers/document/firestore/editor-syntax.ts@e2f35740b).",
+      "now": "It is drawn by the tokenizer the package states as data: delimiters drawn plain and types as identifiers, the rest of a template after ${ read as code and no template spanning lines, and a block comment inside call arguments ended at its line: the editor.",
+      "why": "The SDK's tokenizer data holds twelve states and has no type or delimiter class."
+    },
+    {
+      "id": "firestore/googleKeyRefusal",
+      "engine": "firestore",
+      "surface": "googleKeyRefusal",
+      "openedBy": "#3149",
+      "legacy": "A service-account key under 2048 bits was refused by jose's own TypeError when the assertion was signed (src/lib/db/auth/google/token-source.ts@e2f35740b).",
+      "now": "It is refused before any request with the token source's own sentence for a key too short to sign RS256: Test Connection and every open.",
+      "why": "The package signs the assertion with node:crypto, and refuses a key RS256 does not sign with."
+    },
+    {
+      "id": "firestore/hostTypedOptions",
+      "engine": "firestore",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3149",
+      "legacy": "The provider answered bound parameters with Firestore statements take no parameters: write the values in the statement., and a read-only execute on an editor session with its own refusal (src/lib/db/providers/document/firestore/index.ts@e2f35740b).",
+      "now": "Bound parameters and a read-only execute on an editor session are refused by Studio's host in its words: API callers.",
+      "why": "The host refuses a call the manifest does not offer before it reaches the package."
+    },
+    {
+      "id": "firestore/monitoringPanel",
+      "engine": "firestore",
+      "surface": "monitoringPanel",
+      "openedBy": "#3149",
+      "legacy": "The performance, slow query, session, table, index and storage readings answered empty on an editor handle and a withheld sentence on an agent handle (src/lib/db/providers/document/firestore/index.ts@e2f35740b).",
+      "now": "They are not offered panels and the host refuses a request for one: the monitoring dashboard and API callers.",
+      "why": "The manifest offers the overview panel only, the one reading the connect probe answers without a billed read."
+    },
+    {
+      "id": "firestore/logLines",
+      "engine": "firestore",
+      "surface": "logLines",
+      "openedBy": "#3149",
+      "legacy": "A failed open was logged by the provider itself (src/lib/db/providers/document/firestore/index.ts@e2f35740b).",
+      "now": "It is logged by Studio's host: operators reading Studio's log.",
+      "why": "A package reports its failure to the host, which logs it."
+    },
+    {
+      "id": "firestore/governance",
+      "engine": "firestore",
+      "surface": "governance",
+      "openedBy": "#3149",
+      "legacy": "Firestore was a legacy engine governance mode could admit when GOVERNANCE_ALLOWED_ENGINES named it (src/lib/governance/config.ts@e2f35740b).",
+      "now": "Governance mode admits no provider package engine, so an install naming firestore in GOVERNANCE_ALLOWED_ENGINES skips a governed Firestore row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123)."
+    },
+    {
+      "id": "firestore/enginesCatalog",
+      "engine": "firestore",
+      "surface": "enginesCatalog",
+      "openedBy": "#3149",
+      "legacy": "Firestore's row of GET /api/engines from src/lib/db/engine-declarations/firestore.json@e2f35740b: explainFormat firestore-explain, the dialect firestore offering its count and no request functions, no object model, no tokenizer or completion data, no presentation and no language confirmation row, a legacy record's.",
+      "now": "The row carries the object model (collection and document, the Keys panel rooted at a collection), the tokenizer and completion data, the dialect firestore with its request functions (firestoreTableQuery, firestoreSelectQuery) and offersCountQuery false, explainFormat null, the language confirmation row (fsquery, the package's confirmation function, maxTextBytes 65,536, deciding alone), the agent rail and the presentation, a package record's: GET /api/engines' readers and the browser's served catalog.",
+      "why": "The package states each as manifest data; the lost Explain and count are firestore/explainPlan and firestore/countQuery."
+    },
+    {
+      "id": "firestore/engineListOrder",
+      "engine": "firestore",
+      "surface": "engineListOrder",
+      "openedBy": "#3149",
+      "legacy": "Firestore was listed in the bundled catalog's order in GET /api/engines, from src/lib/db/engine-declarations/firestore.json@e2f35740b among the bundled declarations, and so in the agent posture's list of the engines agent mode executes on (agentExecutionEngineNames in src/lib/agent/posture.ts@e2f35740b), between Elasticsearch and Kubernetes.",
+      "now": "Firestore is listed among the provider package engines, after the bundled engines, in admission order, in GET /api/engines and in the posture's list of the engines agent mode executes on; MCP's tools/list and list_connections are unchanged, since Firestore has no MCP statement tool on either side: the connection dialog's engine list, the agent posture popover and GET /api/engines' readers.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, and the posture reads the engines agent mode executes on from it."
+    },
+    {
+      "id": "firestore/providerMetaCapabilities",
+      "engine": "firestore",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3149",
+      "legacy": "FirestoreProvider.getCapabilities and getLabels in src/lib/db/providers/document/firestore/index.ts@e2f35740b, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the members a record leaves out are left out, and POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls.",
+      "why": "The capabilities a package engine answers are its record's; the browser reads the object model and the labels from GET /api/engines."
     },
     {
       "id": "bigquery/governance",
