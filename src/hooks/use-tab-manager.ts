@@ -15,7 +15,6 @@ import {
   objectSegment,
 } from "@/lib/query-generators";
 import { rowActionsForKind } from "@/lib/db/object-kinds";
-import { CypherNameError } from "@/lib/db/graph/cypher/quote";
 import { GeneratorRefusedError, requestWrittenOnServer } from "@/lib/db/query-generators";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import { servedEngine } from "@/lib/catalog/client-catalog";
@@ -29,17 +28,16 @@ import { useStableCallback } from "@/hooks/use-stable-callback";
 /**
  * What `generate` answers, or undefined once a toast has said why there is none.
  *
- * Two refusals are the user's to read rather than a defect: a Cypher name holding a unicode escape cannot be written
- * safely, so the quoting refuses it with a `CypherNameError` (#1295), and an engine whose SQL generator forms name a
- * function Studio does not run, which only a provider package's can, is refused with `GeneratorRefusedError` and
- * Studio's sentence. Thrown out of a click handler, either left the user with no tab and no word; the toast carries
- * the refusal instead, and nothing opens. Any other error is neither and is raised.
+ * One refusal is the user's to read rather than a defect: an engine whose SQL generator forms name a function Studio
+ * does not run, which only a provider package's can, is refused with `GeneratorRefusedError` and Studio's sentence.
+ * Thrown out of a click handler, it left the user with no tab and no word; the toast carries the refusal instead, and
+ * nothing opens. Any other error is raised.
  */
 function generatedOrRefused<Answer>(generate: () => Answer): Answer | undefined {
   try {
     return generate();
   } catch (error) {
-    if (!(error instanceof CypherNameError || error instanceof GeneratorRefusedError)) throw error;
+    if (!(error instanceof GeneratorRefusedError)) throw error;
     toast.error(error.message);
     return undefined;
   }

@@ -201,15 +201,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
     dropTable: "dropTableStandard",
     reasons: Object.freeze([] as const),
   }),
-  neo4j: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- Neo4j: Cannot generate table DDL. A node label groups nodes whose properties are not declared columns, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "A node label groups nodes whose properties are not declared columns, so there is no column definition to change.",
-    ] as const),
-  }),
   opensearch: Object.freeze({
     tableDdl: "refused",
     refusal:

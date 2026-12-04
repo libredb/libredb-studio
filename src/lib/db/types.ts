@@ -1036,10 +1036,11 @@ export interface ProviderCapabilities {
    * (MongoDB) branch. So a new member lands with an explicit arm in every reader, or with a test
    * pinning that the branch it falls into is right for it. `"promql"` is the Prometheus provider's
    * (#1085), served from its provider package, which states a `queryDialect` of its own beside it.
-   * `"cypher"` is the graph providers' (Neo4j spec 6.5), declared with no `queryDialect` for the
-   * same reason: Cypher is neither JSON nor SQL. Its tabs render in the `graph-cypher` language, a
-   * tree click writes a bounded Cypher read, and the count, profiling and code-generation gates
-   * below refuse it by naming the languages they serve.
+   * `"cypher"` is the Neo4j provider's (Neo4j spec 6.5), served from its provider package, which
+   * states a `queryDialect` of its own beside it: Cypher is neither JSON nor SQL. Its tabs render in
+   * the `graph-cypher` language the package states as data, a tree click writes the bounded Cypher
+   * read the package's request functions write, and the count, profiling and code-generation gates
+   * refuse it by naming the languages they serve.
    * `"influxql"` is the InfluxDB provider's (InfluxDB spec I12), served from its provider package,
    * which states a `queryDialect` of its own beside it. Its tabs render in the `influxql` language
    * the package states as data, a tree click writes a time-windowed newest-first read, and the count,

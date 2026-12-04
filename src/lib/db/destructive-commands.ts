@@ -1,6 +1,5 @@
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
-import { NEO4J_DESTRUCTIVE_VOCABULARY } from "@/lib/db/graph/cypher/destructive";
 import { FIRESTORE_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/document/firestore/destructive";
 import { KUBERNETES_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/kubectl/destructive";
 import {
@@ -30,7 +29,7 @@ import type { DatabaseType } from "@/lib/types";
  * data of its own.
  *
  * Each engine's row is declared in its statement language's core family module, `destructive.ts` under
- * `src/lib/languages/<language>/`, or under `src/lib/db/graph/cypher/` for Cypher, or, until the provider plugin
+ * `src/lib/languages/<language>/`, or, until the provider plugin
  * program's slice for that language moves it, beside its provider in its `destructive.ts` module
  * (docs/PROVIDER_IMPORTS.md), with the shape in `./destructive-vocabulary.ts`; this module only collects the rows and
  * answers the gate from them, so it names no engine's commands, operations or readers of its own.
@@ -59,7 +58,6 @@ export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseTyp
   firestore: FIRESTORE_DESTRUCTIVE_VOCABULARY,
   kubernetes: KUBERNETES_DESTRUCTIVE_VOCABULARY,
   mongodb: MONGODB_DESTRUCTIVE_VOCABULARY,
-  neo4j: NEO4J_DESTRUCTIVE_VOCABULARY,
 };
 
 /**

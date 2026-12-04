@@ -715,6 +715,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["influxdb3"], line: '| "influxdb3"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["s3"], line: '| "s3"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["s3"], line: '| "s3"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["neo4j"], line: '| "neo4j"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =

@@ -36,7 +36,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
     selectList: null,
     countExpression: "COUNT(*)",
   }),
-  neo4j: null,
   opensearch: null,
   oracle: Object.freeze({
     quote: "generatorQuote",

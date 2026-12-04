@@ -121,11 +121,10 @@ export type DatabaseType =
   // The connection is one endpoint plus TLS and an optional password; a client certificate names the user where
   // etcd's RBAC is on, and `readOnly` below is a mode the package enforces.
   | "etcd"
-  // Neo4j (issue #424). A property graph queried in Cypher over Bolt, the first member of the
-  // `graph/` family, served read-only on the shared graph layer in `src/lib/db/graph/`. The
-  // connection is one Bolt endpoint plus TLS, a user and password, and an optional `database`;
-  // with none, the server's home database is used. Every write is refused before it is sent,
-  // whatever `readOnly` says.
+  // Neo4j (issue #424). A property graph queried in Cypher over Bolt, served read-only from its provider package,
+  // which states Cypher as data. The connection is one Bolt endpoint plus TLS, a user and password, and an optional
+  // `database`; with none, the server's home database is used. Every write is refused before it is sent, whatever
+  // `readOnly` says.
   | "neo4j"
   // Milvus (vector-family spec 5). A vector database read over its gRPC API, served from its provider package by the
   // package's own client. Its editor text is Milvus's own `POST /v2/vectordb/<route>` request with one JSON body, so it

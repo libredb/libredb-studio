@@ -2,7 +2,6 @@ import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, holdsFunction, slotFunctionTable } from "@/lib/db/function-table";
-import { CYPHER_GENERATORS } from "@/lib/db/graph/cypher/generators";
 import { MONGODB_JSON_GENERATORS } from "@/lib/db/providers/document/mongodb/generators";
 import { FIRESTORE_GENERATORS } from "@/lib/db/providers/document/firestore/console/generators";
 import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generators";
@@ -115,7 +114,6 @@ type EngineQueryLanguage = Exclude<ProviderCapabilities["queryLanguage"], "sql">
  * no dialect row answers.
  */
 export const LANGUAGE_GENERATORS: Readonly<Partial<Record<EngineQueryLanguage, LanguageGenerators>>> = Object.freeze({
-  cypher: CYPHER_GENERATORS,
   json: MONGODB_JSON_GENERATORS,
 } satisfies Partial<Record<EngineQueryLanguage, LanguageGenerators>>);
 

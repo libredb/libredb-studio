@@ -47,7 +47,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["mysql://"] as const) }),
     seedCheck: null,
   }),
-  neo4j: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   opensearch: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   oracle: Object.freeze({
     scheme: "oracle",
