@@ -475,8 +475,11 @@ describe("the copied target grammar, held to the byte transport's", () => {
     }
   };
 
-  test("node-transport.ts still holds the query grammar and the sentence the replay copies", () => {
-    const source = readFileSync(path.join(import.meta.dir, "../../../../src/lib/db/http/node-transport.ts"), "utf8");
+  test("the SDK's byte-transport.ts still holds the query grammar and the sentence the replay copies", () => {
+    const source = readFileSync(
+      path.join(import.meta.dir, "../../../../packages/provider-sdk/src/net/byte-transport.ts"),
+      "utf8",
+    );
     expect(source).toContain('const TARGET_QUERY_CHARACTER = "(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})";');
     expect(source).toContain(
       "`^(?:${TARGET_QUERY_CHARACTER}+=${TARGET_QUERY_CHARACTER}*(?:&${TARGET_QUERY_CHARACTER}+=${TARGET_QUERY_CHARACTER}*)*)?$`,",

@@ -236,9 +236,9 @@ export function signingInput(
 
 /**
  * The byte transport's target grammar and its sentences, copied from TARGET_PATH, TARGET_QUERY, MAX_TARGET_LENGTH and
- * their sentences in src/lib/db/http/node-transport.ts, and the signer sentence UNLISTED_SIGNATURE_HEADER from
- * packages/provider-sdk/src/net/headers.ts, neither of which exports them (tests/unit/db/s3/s3-wire.test.ts reads both
- * files to hold the copies to them): an absolute path, name=value pairs only, so a valueless subresource such as
+ * their sentences in packages/provider-sdk/src/net/byte-transport.ts, and the signer sentence UNLISTED_SIGNATURE_HEADER
+ * from packages/provider-sdk/src/net/headers.ts, neither of which exports them (tests/unit/db/s3/s3-wire.test.ts reads
+ * both files to hold the copies to them): an absolute path, name=value pairs only, so a valueless subresource such as
  * `versions` is refused here as it is refused before any socket on the wire, and at most 16384 bytes in all.
  */
 const TARGET_PATH = /^\/(?!\/)(?:[A-Za-z0-9._~/-]|%[0-9A-F]{2})*$/;
