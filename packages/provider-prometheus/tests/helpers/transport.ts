@@ -3,9 +3,9 @@
  * seam (`send.ts`'s `TransportFactory`), so a test of the record sees every request the session's sender would have
  * put on the wire and answers it from memory: no socket, no global replaced and no `mock.module()`.
  *
- * Every request is recorded as the legacy provider's tests recorded what left the process: its method, path, URL
- * parameters, form body, response byte cap and signal, beside the connection headers the transport was built with. An
- * answer is the status, content type and body a server sent (`InboundResponse`), and a failure is built by the
+ * Every request is recorded as the legacy provider's tests recorded what left the process: its method, origin, path,
+ * URL parameters, form body, response byte cap and signal, beside the connection headers the transport was built with.
+ * An answer is the status, content type and body a server sent (`InboundResponse`), and a failure is built by the
  * failure factory the record built the transport with (`fail`), so it is born as the package's own class in the
  * legacy sender's categories, exactly as the SDK's transport would build it. A request whose signal is already aborted,
  * or aborts while it is held, fails as the SDK's transport fails it: a timer's `TimeoutError` reason is the deadline,
@@ -23,6 +23,8 @@ import type { InboundResponse, TransportFactory } from "../../src/send";
 /** One request as it reached the transport. */
 export interface SentRequest {
   readonly method: string;
+  /** The origin of the URL the request was sent to. */
+  readonly origin: string;
   readonly pathname: string;
   /** The URL's own parameters: where every read that is not a query carries them. */
   readonly search: URLSearchParams;
@@ -70,6 +72,7 @@ function record(request: TextRequest, options: TextTransportOptions): SentReques
   const url = new URL(request.url);
   return {
     method: request.method,
+    origin: url.origin,
     pathname: url.pathname,
     search: url.searchParams,
     searchText: url.search,
