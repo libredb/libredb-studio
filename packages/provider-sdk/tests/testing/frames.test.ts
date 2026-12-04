@@ -573,6 +573,28 @@ function wellFormed(): readonly (readonly [ServedCall, FramePart, unknown])[] {
     ["testConnection.check", "context", { deadline: 1 }],
     ["testConnection.check", "answer", { cautions: [] }],
     ["testConnection.check", "answer", { cautions: [{ text: marker() }, { id: "named-object", text: marker() }] }],
+    ["agent.reading", "context", { deadline: 1 }],
+    [
+      "agent.reading",
+      "request",
+      { reading: "sample", input: { space: "a", filter: marker() }, maxRows: 50, maxBytes: 1 },
+    ],
+    ["agent.reading", "request", { reading: "sample", input: {}, maxRows: 1, maxBytes: 1 }],
+    [
+      "agent.reading",
+      "answer",
+      {
+        kind: "rows",
+        columns: [{ name: "id" }, { name: "label", type: "text" }],
+        rows: [
+          [1, marker()],
+          [null, { a: [1] }],
+        ],
+      },
+    ],
+    ["agent.reading", "answer", { kind: "rows", columns: [], rows: [] }],
+    ["agent.reading", "answer", { kind: "refused", code: "SAMPLER_OFFLINE" }],
+    ["agent.reading", "answer", { kind: "over-ceiling" }],
     ["result.next", "request", { maxRows: 100, maxBytes: 1_048_576 }],
     [
       "result.next",
@@ -684,6 +706,9 @@ describe("readFrame", () => {
       "monitoring.poolStats answer",
       "testConnection.check context",
       "testConnection.check answer",
+      "agent.reading context",
+      "agent.reading request",
+      "agent.reading answer",
       "result.next request",
       "result.next answer",
     ]);
@@ -1140,6 +1165,40 @@ describe("readFrame", () => {
     expect(answer({ storage: {} })).toEqual([unreadable("/storage")]);
     expect(answer({ storage: [{ name: marker(), size: "0 B", sizeBytes: 0, extra: 1 }] })).toEqual([
       unknown("/storage/0/extra", "extra"),
+    ]);
+  });
+
+  test("an agent reading request and answer are each read as their closed shape, the answer as the form its kind names", () => {
+    const request = (value: unknown) => readFrame("agent.reading", "request", value);
+    const answer = (value: unknown) => readFrame("agent.reading", "answer", value);
+    const unreadable = (part: "request" | "answer", pointer: string) =>
+      refusal("frame-value-unreadable", "agent.reading", part, pointer);
+    const missing = (part: "request" | "answer", key: string) =>
+      refusal("frame-key-missing", "agent.reading", part, `/${key}`, key);
+
+    expect(request({ input: { space: "a" }, maxRows: 1, maxBytes: 1 })).toEqual([missing("request", "reading")]);
+    expect(request({ reading: "sample", input: { space: 1 }, maxRows: "1", maxBytes: 1 })).toEqual([
+      unreadable("request", "/input/space"),
+      unreadable("request", "/maxRows"),
+    ]);
+    expect(request({ reading: "sample", input: [], maxRows: 1, maxBytes: 1, extra: 1 })).toEqual([
+      unreadable("request", "/input"),
+      refusal("frame-key-unknown", "agent.reading", "request", "/extra", "extra"),
+    ]);
+
+    // The kind names the form, and a kind outside the three is refused there, nothing more read.
+    expect(answer({ kind: "rows", columns: [] })).toEqual([missing("answer", "rows")]);
+    expect(answer({ kind: "maybe", rows: [] })).toEqual([unreadable("answer", "/kind")]);
+    expect(answer({ rows: [] })).toEqual([missing("answer", "kind")]);
+    expect(answer([])).toEqual([unreadable("answer", "")]);
+    expect(answer({ kind: "refused" })).toEqual([missing("answer", "code")]);
+    expect(answer({ kind: "refused", code: 1 })).toEqual([unreadable("answer", "/code")]);
+    expect(answer({ kind: "over-ceiling", rows: [] })).toEqual([
+      refusal("frame-key-unknown", "agent.reading", "answer", "/rows", "rows"),
+    ]);
+    expect(answer({ kind: "rows", columns: [{ name: 1 }], rows: {} })).toEqual([
+      unreadable("answer", "/columns/0/name"),
+      unreadable("answer", "/rows"),
     ]);
   });
 

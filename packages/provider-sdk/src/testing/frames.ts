@@ -25,6 +25,7 @@ export const SERVED_CALLS = Object.freeze([
   "monitoring.panel",
   "monitoring.poolStats",
   "testConnection.check",
+  "agent.reading",
   "result.next",
   "result.close",
 ] as const);

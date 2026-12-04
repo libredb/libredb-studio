@@ -19,6 +19,8 @@ import { isStatementTimeout } from "../calls/deadline";
 import { isPlainRecord, pointerTo, readOwn } from "../calls/records";
 import type { SessionState } from "../errors";
 import type {
+  AgentReadingAnswer,
+  AgentReadingRequest,
   BatchLimit,
   CallContext,
   CancelAnswer,
@@ -247,6 +249,11 @@ export interface FrameShapes {
   readonly "testConnection.check": {
     readonly context: ContextData<CallContext>;
     readonly answer: TestConnectionCheckAnswer;
+  };
+  readonly "agent.reading": {
+    readonly context: ContextData<CallContext>;
+    readonly request: AgentReadingRequest;
+    readonly answer: AgentReadingAnswer;
   };
   readonly "result.next": { readonly request: BatchLimitData; readonly answer: RowBatchFrame };
   readonly "result.close": Readonly<Record<never, never>>;
@@ -1441,6 +1448,36 @@ const executeAnswer = record<ExecuteAnswerFrame>({
   sessionState: optional(vocabulary(SESSION_STATE_WORDS)),
 });
 
+const agentReadingRequest = record<AgentReadingRequest>({
+  reading: required(text),
+  input: required(mapOf(text)),
+  maxRows: required(number),
+  maxBytes: required(number),
+});
+
+/** A reader of exactly `word`, the kind of the one form of a union `byMember` chose by it. */
+const exactly = (word: string): Reader => value((item) => item === word);
+
+/**
+ * An agent reading answer, read as the closed shape of the form its `kind` names: its columns and its rows, each row a
+ * list of values in the codec's domain; a refusal's code; or the reading's over-ceiling. Whether the rows are one cell
+ * for each column, at most the request's maxRows, and the code one the reading declares is `checkAgentReadingAnswer`'s.
+ */
+const agentReadingAnswer = byMember("kind", {
+  rows: record<Extract<AgentReadingAnswer, { kind: "rows" }>>({
+    kind: required(exactly("rows")),
+    columns: required(listOf(column)),
+    rows: required(listOf(listOf(anyValue))),
+  }),
+  refused: record<Extract<AgentReadingAnswer, { kind: "refused" }>>({
+    kind: required(exactly("refused")),
+    code: required(text),
+  }),
+  "over-ceiling": record<Extract<AgentReadingAnswer, { kind: "over-ceiling" }>>({
+    kind: required(exactly("over-ceiling")),
+  }),
+});
+
 /** The reader of each part of each call's frame, typed so every part `FrameShapes` names has one. */
 const READERS = Object.freeze<{
   readonly [Call in ServedCall]: { readonly [Part in keyof FrameShapes[Call]]: Reader };
@@ -1476,6 +1513,7 @@ const READERS = Object.freeze<{
   "monitoring.panel": { context: callContext, request: panelRequest, answer: panelAnswer },
   "monitoring.poolStats": { context: callContext, answer: poolStats },
   "testConnection.check": { context: callContext, answer: testConnectionCheck },
+  "agent.reading": { context: callContext, request: agentReadingRequest, answer: agentReadingAnswer },
   "result.next": {
     request: record<BatchLimitData>({ maxRows: required(number), maxBytes: required(number) }),
     answer: record<RowBatchFrame>({
