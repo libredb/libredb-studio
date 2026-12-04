@@ -7,12 +7,19 @@
  * from the record's package (`servedPackage`), and the explain and foreign key answers the capabilities provider-meta
  * composes for the browser from the engine's record (`recordCapabilities` in src/lib/db/client-capabilities.ts), whose
  * name guards it shares, so the view and provider-meta give one answer for each. Every member
- * of the view is one `ProviderCapabilities` or `ProviderLabels` states, under the same type, so a legacy provider's own
- * objects are views as they are and are handed on unchanged: a legacy run reads exactly what its provider declared.
+ * of the view but one is one `ProviderCapabilities` or `ProviderLabels` states, under the same type, so a legacy
+ * provider's own objects are views as they are and are handed on unchanged: a legacy run reads exactly what its
+ * provider declared. The one is `addressSpelling`, which only a package declaration states and a legacy provider
+ * leaves absent.
  *
  * Server tier: it reads the provider factory and the record's package, so no client module imports it.
  */
-import type { EngineDeclaration, ObjectModel, PresentationLabels } from "@libredb/provider-sdk/manifest";
+import type {
+  EditorCompletionNameList,
+  EngineDeclaration,
+  ObjectModel,
+  PresentationLabels,
+} from "@libredb/provider-sdk/manifest";
 import type { ProviderExecutionContext } from "@/lib/db/types";
 import { readProviderDeclarations } from "@/lib/db";
 import { heldQueryLanguage, recordCapabilities } from "@/lib/db/client-capabilities";
@@ -23,8 +30,8 @@ import { quoteTypeId } from "@/lib/db/type-id";
 
 /**
  * The engine facts an agent run reads: the object model the grounding walk reads, and beside it the members of
- * `ProviderCapabilities` the agent reads, each under that interface's type. A legacy provider's capabilities are one as
- * they are.
+ * `ProviderCapabilities` the agent reads, each under that interface's type, and the address spelling a package
+ * declaration states. A legacy provider's capabilities are one as they are.
  */
 export interface AgentEngineCapabilities extends ObjectModelView {
   readonly queryLanguage: ProviderCapabilities["queryLanguage"];
@@ -35,6 +42,13 @@ export interface AgentEngineCapabilities extends ObjectModelView {
   readonly tablesAreDerivedGroupings?: boolean;
   readonly declaresForeignKeys?: boolean;
   readonly agentWalkScope?: ProviderCapabilities["agentWalkScope"];
+  /**
+   * The name list of the engine's completion table its object model names as its address name list
+   * (`objects.addressNameList`), by whose spelling the grounding writes the address of an object of the list's kinds
+   * (`spelledName` of `@libredb/provider-sdk/completion`); absent where the model names none, the dotted segments then
+   * being every object's address. The one member no `ProviderCapabilities` states: a legacy provider states none.
+   */
+  readonly addressSpelling?: EditorCompletionNameList;
 }
 
 /** The words an agent run's prose names the engine's objects by; a legacy provider's labels are one as they are. */
@@ -59,21 +73,23 @@ const OBJECT_NOUN: AgentEngineLabels = Object.freeze({ entityName: "Object", ent
  *
  * - a record that offers a legacy provider: its provider's own capabilities and labels, the very objects
  *   `readProviderDeclarations` answers, read under `execution` without connecting;
- * - any other record: its package's admitted declaration of the engine. The object model's members where it states
- *   one (none where it states none, so the grounding walk finds no kind to read); the query language of its editor
- *   facts; `supportsExplain`, `explainFormat` and `declaresForeignKeys` as `recordCapabilities` composes them from the
- *   record, its declared session and that model, so the format is stated exactly where the record offers an explain
- *   and the foreign key claim exactly where the model states one (clause M-97); as the inventory's words, the entity
- *   name its presentation's labels state (docs/providers/CONTRACT.md, clause C-119), else the noun of its first
- *   relation kind, and "Object" where its model states no relation kind. It states no query dialect in Studio's
- *   registry form and no statement language or statistics caption, so those are absent, the reading a reader has for
- *   an unknown;
+ * - any other record: its package's admitted declaration of the engine. The object model's members where it states one
+ *   (none where it states none, so the grounding walk finds no kind to read); the query language of its editor facts;
+ *   `supportsExplain`, `explainFormat` and `declaresForeignKeys` as `recordCapabilities` composes them from the record,
+ *   its declared session and that model, so the format is stated exactly where the record offers an explain and the
+ *   foreign key claim exactly where the model states one (clause M-97); as the inventory's words, the entity name its
+ *   presentation's labels state (docs/providers/CONTRACT.md, clause C-119), else the noun of its first relation kind,
+ *   and "Object" where its model states no relation kind; as its address spelling, the name list of its language's
+ *   completion table its model names as its address name list, absent where it names none. It states no query dialect
+ *   in Studio's registry form and no statement language or statistics caption, so those are absent, the reading a
+ *   reader has for an unknown;
  *   the words its statements are written in reach a prompt through the run's server pack instead, as its granted
  *   declared language's `writtenIn` (`planningEngine` in `investigation.ts`).
  *
  * @throws {Error} A host defect: when the record's package declares no engine of the record's id, when its query
  * language is one Studio holds no tab type for, when its explain format is one Studio holds no strategy for, or when
- * its model states more container levels than the tree draws, each of which admission refuses.
+ * its model states more container levels than the tree draws, or when its model names an address name list its
+ * completion table does not hold, each of which admission refuses.
  */
 export async function agentEngineDeclarations(
   engine: EngineRecord,
@@ -98,9 +114,11 @@ export async function agentEngineDeclarations(
     model ?? null,
     servedPackage(engine).session,
   );
+  const addressSpelling = addressSpellingOf(engine, declaration);
   return {
     capabilities: {
       ...(model === undefined ? {} : modelMembers(model)),
+      ...(addressSpelling === undefined ? {} : { addressSpelling }),
       queryLanguage: heldQueryLanguage(engine, declaration.editor.language.queryLanguage),
       supportsExplain,
       ...(explainFormat === undefined ? {} : { explainFormat }),
@@ -108,6 +126,24 @@ export async function agentEngineDeclarations(
     },
     labels: inventoryNoun(declaration.presentation?.labels, model),
   };
+}
+
+/**
+ * The name list of `declaration`'s completion table its object model names as its address name list, or undefined
+ * where the model names none.
+ *
+ * @throws {Error} A host defect, where the table holds no name list of that name, which admission refuses.
+ */
+function addressSpellingOf(engine: EngineRecord, declaration: EngineDeclaration): EditorCompletionNameList | undefined {
+  const name = declaration.objects?.addressNameList;
+  if (name === undefined) return undefined;
+  const list = declaration.editor.language.completionData?.nameLists.find((candidate) => candidate.name === name);
+  if (list === undefined) {
+    throw new Error(
+      `The engine ${quoteTypeId(engine.id)} names the address name list "${name}", which its completion table does not hold and admission refuses: a host defect.`,
+    );
+  }
+  return list;
 }
 
 /**

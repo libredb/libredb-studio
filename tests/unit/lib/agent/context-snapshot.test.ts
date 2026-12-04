@@ -69,6 +69,7 @@ import {
   type TableIndex,
 } from "@libredb/provider-sdk/agent";
 import { type Column, type ExecuteRequest, rowsSource } from "@libredb/provider-sdk/calls";
+import type { EditorCompletionNameList } from "@libredb/provider-sdk/manifest";
 import { randomUUID } from "node:crypto";
 import { logger } from "@/lib/logger";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
@@ -2026,6 +2027,83 @@ describe("captureContextSnapshot — the object surface that says what each entr
     const packed = packContextForTask(snapshot, "home", RELAYED_BY);
     expect(packed).toContain('"home".."home"');
     expect(packed).not.toContain("home.home");
+  });
+
+  /**
+   * A planted address spelling, the name list a package declaration names as its address name list: every segment
+   * between brackets with `]]` for a `]`, joined by `::`, for the objects of kind `table` only. No engine's.
+   */
+  const SPELLING: EditorCompletionNameList = {
+    name: "shelves",
+    objectKinds: ["table"],
+    segments: "all",
+    join: "::",
+    quote: { open: "[", close: "]", escapes: [{ of: "]", as: "]]" }] },
+    label: "inserted",
+    kind: "class",
+  };
+
+  /** The object harness's capture with `SPELLING` stated as its engine's address spelling. */
+  const spelledHarness = (options: Parameters<typeof objectHarness>[0] = {}): ObjectHarness => {
+    const harness = objectHarness(options);
+    return {
+      ...harness,
+      context: { ...harness.context, capabilities: { ...harness.context.capabilities, addressSpelling: SPELLING } },
+    };
+  };
+
+  test("a stated address spelling writes the address of an object of its kinds, with its own name as the label", async () => {
+    const container = randomUUID();
+    const table = `${randomUUID()}]x`;
+    const snapshot = await inventoryOf(
+      spelledHarness({
+        containers: () => [{ path: [container], name: container, level: 0 }],
+        objects: (folder, kind) => (kind === "table" ? [{ path: [...folder, table], name: table, kind }] : []),
+        counts: () => ({ table: { count: 1 }, view: { count: 0 }, function: { count: 0 } }),
+      }),
+    );
+
+    const address = `[${container}]::[${table.replace("]", "]]")}]`;
+    expect(snapshot.objects.map((object) => [object.name, object.label])).toEqual([[address, table]]);
+    // And the context a run is handed spells it the same way, never as the dotted segments.
+    const packed = packContextForTask(snapshot, table, RELAYED_BY);
+    expect(packed).toContain(address);
+    expect(packed).not.toContain(`${container}.${table}`);
+  });
+
+  test("an object of a kind the address spelling does not name keeps the dotted address", async () => {
+    const spelled = await inventoryOf(spelledHarness());
+    // Ordered by the name a reader sees, so the bracketed address sorts first.
+    expect(spelled.objects.map((object) => [object.kind, object.name, object.label])).toEqual([
+      ["table", "[public]::[orders]", "orders"],
+      ["view", "public.order_summary", "order_summary"],
+    ]);
+    // An engine stating no spelling: every object dotted, as before.
+    const dotted = await inventoryOf(objectHarness());
+    expect(dotted.objects.map((object) => [object.kind, object.name])).toEqual([
+      ["view", "public.order_summary"],
+      ["table", "public.orders"],
+    ]);
+  });
+
+  test("an object the stated address spelling cannot write is refused by name, never written dotted", async () => {
+    const unwritable = `${randomUUID()}\t${randomUUID()}`;
+    const harness = spelledHarness({
+      objects: (folder, kind) => (kind === "table" ? [{ path: [...folder, unwritable], name: unwritable, kind }] : []),
+      counts: () => ({ table: { count: 1 }, view: { count: 0 }, function: { count: 0 } }),
+    });
+    let thrown: unknown;
+    try {
+      await captureContextSnapshot(harness.context);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    const { message } = thrown as Error;
+    expect(message).toBe(
+      'The address name list "shelves" has no spelling of the path of a table object: a segment holds a control character no escape of the list names, the list\'s close character with no escape of it, or a lone surrogate, so the run is not grounded on an address its language would read otherwise.',
+    );
+    expect(message).not.toContain(unwritable);
   });
 
   /**

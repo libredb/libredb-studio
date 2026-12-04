@@ -5,6 +5,7 @@
  * opened. Every catalog is composed in memory (tests/helpers/package-catalog.ts), so no file, mode or line ending is read.
  */
 import { describe, expect, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import { renderErDiagram } from "@/lib/agent/er-diagram";
@@ -22,6 +23,11 @@ import {
   withEngineRecord,
 } from "../../../helpers/package-catalog";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
+import {
+  PLANTED_COMPLETION_MODEL,
+  statementCompletion,
+  statementTokenizer,
+} from "../../../helpers/planted-completions";
 
 /** A connection of `type`, at an address no case connects to. */
 function connectionOf(type: string): DatabaseConnection {
@@ -293,4 +299,50 @@ describe("agentEngineDeclarations", () => {
       'The engine "acmeagentplan" declares the explain format "acme-plan", which LibreDB Studio holds no explain strategy for and admission refuses: a host defect.',
     );
   });
+
+  test("a package engine's address name list is its run's address spelling, the list its completion table states", async () => {
+    const id = `acmespell${randomUUID().slice(0, 8)}`;
+    const engine = packageEngine(id, (declared) => {
+      stateCompletionTable(declared);
+      (declared as Record<string, unknown>).objects = {
+        ...structuredClone(PLANTED_COMPLETION_MODEL),
+        addressNameList: "shelves",
+      };
+    });
+    const { capabilities } = await agentEngineDeclarations(engine, connectionOf(id), {});
+    expect(capabilities.addressSpelling).toEqual(statementCompletion().nameLists[0]);
+
+    // A model naming a list its declaration does not hold, which admission refuses, is a host defect.
+    const served = engine.source.package;
+    if (served === null) throw new Error(`the crafted catalog serves ${id} from no package`);
+    const manifest = structuredClone(served.manifest);
+    (manifest.engines[0] as unknown as { objects: Record<string, unknown> }).objects.addressNameList = "unheld";
+    const unheld: EngineRecord = { ...engine, source: { ...engine.source, package: { ...served, manifest } } };
+    await expect(agentEngineDeclarations(unheld, connectionOf(id), {})).rejects.toThrow(
+      `The engine "${id}" names the address name list "unheld", which its completion table does not hold and admission refuses: a host defect.`,
+    );
+  });
+
+  test("a package engine whose model names no address name list states no address spelling", async () => {
+    const id = `acmespell${randomUUID().slice(0, 8)}`;
+    const engine = packageEngine(id, (declared) => {
+      stateCompletionTable(declared);
+      (declared as Record<string, unknown>).objects = structuredClone(PLANTED_COMPLETION_MODEL);
+    });
+    const { capabilities } = await agentEngineDeclarations(engine, connectionOf(id), {});
+    expect(Object.hasOwn(capabilities, "addressSpelling")).toBe(false);
+  });
 });
+
+/**
+ * The planted statement tokenizer and its completion table stated on `declared`'s editor language, under a Monaco id
+ * of its own.
+ */
+function stateCompletionTable(declared: EditableEngine): void {
+  Object.assign(declared.editor.language as Record<string, unknown>, {
+    queryLanguage: "json",
+    monacoId: "acme-spelled",
+    tokenizerData: statementTokenizer(),
+    completionData: statementCompletion(),
+  });
+}

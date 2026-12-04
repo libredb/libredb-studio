@@ -12,6 +12,9 @@
  * `readOnlyStatementSession`), whose opener refuses by name, before the package opens, a package that takes no
  * read-only execute.
  *
+ * A package engine whose object model names an address name list is grounded on its objects' addresses written by
+ * that list's spelling, and one naming none on the dotted segments.
+ *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), each function calling the hook a case sets; the ledger is a local world in
  * a scratch directory and the model a scripted transport (tests/isolated/fixtures/agent-scripted-model.ts). Paths are
@@ -51,6 +54,7 @@ import type { QueryResult } from "@/lib/types";
 import { type EditableEngine, plantedAgentCredential } from "../helpers/package-catalog";
 import { CONSOLE_ROUTE_DATA, CONSOLE_ROUTE_MONACO_ID } from "../helpers/console-route-engine";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
+import { statementCompletion, statementTokenizer } from "../helpers/planted-completions";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { answersProse, modelOver, promptText, scriptedModel } from "./fixtures/agent-scripted-model";
 import { workflowAvailability } from "../helpers/bundled-agent-registry";
@@ -130,6 +134,46 @@ const withOwnDialect = (engine: EditableEngine) => {
     consoleData: structuredClone(CONSOLE_ROUTE_DATA),
   };
 };
+/**
+ * A package offering the tree whose engine names its address name list: a dialect of its own and a language of its
+ * own stating the planted statement tokenizer and a completion table whose list over `collection` writes every segment
+ * between brackets with `]]` for a `]`, joined by `::`. Its id is generated at run time.
+ */
+const SPELLED = `acmeagentspelled${randomUUID().slice(0, 8)}`;
+const withSpelling = (engine: EditableEngine) => {
+  engine.editor.dialect = {
+    name: `${SPELLED}x`,
+    offersColumnProfiling: false,
+    offersCodeGeneration: false,
+    offersCountQuery: false,
+    offersSqlExport: false,
+    historyMask: null,
+    generators: null,
+  };
+  (engine as Record<string, unknown>).objects = { ...structuredClone(TREE_MODEL), addressNameList: "collections" };
+  const planted = statementCompletion();
+  const nameLists = [
+    {
+      name: "collections",
+      objectKinds: ["collection"],
+      segments: "all",
+      join: "::",
+      quote: { open: "[", close: "]", escapes: [{ of: "]", as: "]]" }] },
+      label: "inserted",
+      kind: "class",
+    },
+  ];
+  const positions = planted.positions
+    ?.slice(0, 1)
+    .map((position) => ({ ...position, offers: [{ names: "collections" }] }));
+  const completion = { ...planted, nameLists, positions };
+  Object.assign(engine.editor.language as Record<string, unknown>, {
+    queryLanguage: "json",
+    monacoId: "acme-agent-spelled",
+    tokenizerData: statementTokenizer(),
+    completionData: completion,
+  });
+};
 /** A row that opens the engine for a caller whose file access is denied, the run's actor being no administrator. */
 const ROW = { deniedFileAccessRefusal: null } as const;
 const providers = scratchDirectory("studio-agent-package-grounding-");
@@ -145,6 +189,7 @@ beforeAll(async () => {
       // States a model and offers no tree: its session answers no tree read.
       { name: "acme-agent-bare", engine: BARE, edit: withModel },
       { name: "acme-agent-own-dialect", engine: OWN, offered: ["objects.tree"], edit: withOwnDialect },
+      { name: "acme-agent-spelled", engine: SPELLED, offered: ["objects.tree"], edit: withSpelling },
       {
         name: "acme-agent-pair-tree",
         engine: PAIR,
@@ -160,6 +205,7 @@ beforeAll(async () => {
       [WORDS]: { ...ROW, ownWords: "scrubbed" },
       [BARE]: ROW,
       [OWN]: ROW,
+      [SPELLED]: ROW,
       [PAIR]: { ...ROW, ...PAIR_FORM.row },
     },
   );
@@ -367,6 +413,27 @@ describe("an agent run's grounding on a provider package's engine", () => {
       sql: "SELECT * FROM main.orders",
       dialect: TREE,
     });
+    expect(run.events.at(-1)).toMatchObject({ kind: "run-finished", status: "succeeded" });
+  });
+
+  test("a package engine's grounding writes its addresses by its stated spelling", async () => {
+    hooksFor(SPELLED);
+    const run = await planRun(connectionOf(SPELLED));
+
+    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
+      kind: "context-captured",
+      tableCount: 2,
+      snapshot: {
+        objects: [
+          { path: ["main", "orders"], name: "[main]::[orders]", label: "orders", kind: "collection" },
+          { path: ["main", "users"], name: "[main]::[users]", label: "users", kind: "collection" },
+        ],
+      },
+    });
+    // The model is told the spelled addresses, never the dotted ones.
+    const prompt = promptText(run.turns[0] as never);
+    expect(prompt).toContain("[main]::[orders]");
+    expect(prompt).not.toContain("main.orders");
     expect(run.events.at(-1)).toMatchObject({ kind: "run-finished", status: "succeeded" });
   });
 
