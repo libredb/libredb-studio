@@ -226,7 +226,8 @@
  * The legacy-or-package forks (#2671), `LEGACY_FORKS`: the lines of hand-written core source (the files the naming
  * gates count) that branch on whether a record is served by a legacy provider or by a package. Each counter is the
  * number of lines holding its pattern anywhere, comments and string contents included, matched case-sensitively:
- * `legacyForks.offersLegacyProvider` (`offers.legacyProvider`), `legacyForks.legacyProviderType` (`legacyProviderType(`),
+ * `legacyForks.offersLegacyProvider` (`offers.legacyProvider`, or a call of the record's type guard
+ * `offersLegacyProvider(`, which reads it, never the guard's definition), `legacyForks.legacyProviderType` (`legacyProviderType(`),
  * `legacyForks.legacyConnection` (`legacyConnection(`) and `legacyForks.providerForm` (`form === "provider"`,
  * `form !== "provider"`, `form === "session"` or `form !== "session"`, every spelling of one fork). A line counts once
  * toward a counter however often it holds the pattern, and once toward each counter whose pattern it holds. The four
@@ -309,7 +310,7 @@ type ReportCounter = (typeof REPORT_COUNTERS)[number];
 
 /** The legacy-or-package fork gate counters, each with its pattern, in the order of `GATE_COUNTERS`. */
 const LEGACY_FORKS = [
-  { name: "legacyForks.offersLegacyProvider", pattern: /offers\.legacyProvider/ },
+  { name: "legacyForks.offersLegacyProvider", pattern: /offers\.legacyProvider|(?<!function )offersLegacyProvider\(/ },
   { name: "legacyForks.legacyProviderType", pattern: /legacyProviderType\(/ },
   { name: "legacyForks.legacyConnection", pattern: /legacyConnection\(/ },
   { name: "legacyForks.providerForm", pattern: /form [!=]== "(?:provider|session)"/ },

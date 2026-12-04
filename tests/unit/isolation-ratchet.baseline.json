@@ -21,7 +21,7 @@
     "parity.openGaps": 0,
     "coreSource.filesWithEngineInPath": 54,
     "contract.singleConsumerMembers": 57,
-    "legacyForks.offersLegacyProvider": 17,
+    "legacyForks.offersLegacyProvider": 23,
     "legacyForks.legacyProviderType": 47,
     "legacyForks.legacyConnection": 15,
     "legacyForks.providerForm": 26
