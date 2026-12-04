@@ -14,13 +14,15 @@
  * A provider package's engine granted a tunnel is opened through it as a legacy engine is: core decides the tunnel,
  * dials it through the pool, hands the package the local end and the far end, keys the session by the tunnel's route,
  * releases a tunnel whose session did not open and closes it with the session. Its dial through the egress service at
- * the local forward meets DB_HTTP_BLOCK_PRIVATE_HOSTS exactly as a tunnelled legacy socket dialer's dial does, that
- * dialer planted on the stand-in engine's provider module (tests/helpers/fake-legacy-provider.ts), the local end
- * being a TCP listener on 127.0.0.1, the same step on every platform. The SSH tunnel module is stood in for
- * the whole file, recording each call the factory makes into the pool; the census above never reaches it, since
- * `createDatabaseProvider` opens no tunnel. The planted packages are written into a scratch providers directory and
- * admitted by Studio's boot admission (tests/helpers/package-session-fixture.ts); every order is set by a promise a
- * hook resolves, never a timer, and every secret is generated at run time. No platform behaviour is relied on.
+ * the local forward meets DB_HTTP_BLOCK_PRIVATE_HOSTS exactly as a tunnelled legacy socket dialer's dial does; a far
+ * end the egress policy refuses always is refused, for either, before the pool is asked to dial, with the sentence a
+ * direct dial's refusal uses. The legacy socket dialer is planted on the stand-in engine's provider module
+ * (tests/helpers/fake-legacy-provider.ts), the local end being a TCP listener on 127.0.0.1, the same step on every
+ * platform. The SSH tunnel module is stood in for the whole file, recording each call the factory makes into the pool;
+ * the census above never reaches it, since `createDatabaseProvider` opens no tunnel. The planted packages are written
+ * into a scratch providers directory and admitted by Studio's boot admission
+ * (tests/helpers/package-session-fixture.ts); every order is set by a promise a hook resolves, never a timer, and every
+ * secret is generated at run time. No platform behaviour is relied on.
  */
 // oxlint-disable no-await-in-loop -- each opener runs after the one before, so its dials are read after each.
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
@@ -31,7 +33,7 @@ import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { ConnectionError, DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
-import { BLOCKED_HOST, requireEgressDecision, socketEgress } from "@/lib/db/http/egress-policy";
+import { BLOCKED_HOST, LINK_LOCAL_HOST, requireEgressDecision, socketEgress } from "@/lib/db/http/egress-policy";
 import {
   clearProviderCache,
   createDatabaseProvider,
@@ -428,6 +430,52 @@ describe("a provider package engine's SSH tunnel (docs/providers/CONTRACT.md, cl
       expect(errorOutcome(refused)).toBe("not-sent");
     }
     expect([dials.length, events.length, opens]).toEqual([0, 0, 0]);
+    await clearProviderCache();
+  });
+
+  test("a tunnel whose far end the egress policy refuses is refused before it forwards", async () => {
+    await clearProviderCache();
+    const engine = engines.get(TUNNELLED) as EngineRecord;
+    const openers = [
+      getOrCreateEditorSession,
+      getOrCreateMetadataSession,
+      getOrCreateReadOnlyStatementSession,
+      getOrCreateReadOnlyMetadataSession,
+    ] as const;
+    const at = (connection: EngineConnection, host: string) => ({ ...connection, host }) as EngineConnection;
+
+    // Each cached opener refuses the far end with the direct dial's sentence, not-sent, before any dial or open, and
+    // caches nothing: the same connection with a far end the rule admits then dials once, to that far end.
+    for (const opener of openers) {
+      for (const farEnd of ["169.254.169.254", "fe80::1"]) {
+        reset();
+        const recorded = hooks();
+        const connection = tunnelledConnection(TUNNELLED);
+        const refused = await rejection(opener(at(connection, farEnd), engine, ADMIN));
+        expect(refused).toBeInstanceOf(DatabaseConfigError);
+        expect((refused as DatabaseConfigError).message).toBe(LINK_LOCAL_HOST);
+        expect((refused as DatabaseConfigError).provider).toBeUndefined();
+        expect(errorOutcome(refused)).toBe("not-sent");
+        expect([dials.length, events.length, recorded.contexts.length]).toEqual([0, 0, 0]);
+
+        await opener(at(connection, "10.0.0.5"), engine, ADMIN);
+        expect(dials.map(({ host, port }) => [host, port])).toEqual([["10.0.0.5", 5432]]);
+        expect(recorded.contexts.map(({ tunnelFarEnd }) => tunnelFarEnd)).toEqual([{ host: "10.0.0.5", port: 5432 }]);
+      }
+    }
+
+    // The planted legacy engine is refused the same way by the factory, naming its engine, before any dial; the same
+    // connection with a far end the rule admits dials once, to that far end.
+    reset();
+    const legacy = tunnelledConnection(LEGACY_STAND_IN.type) as unknown as DatabaseConnection;
+    const legacyRefusal = await rejection(getOrCreateProvider({ ...legacy, host: "169.254.169.254" }));
+    expect(legacyRefusal).toBeInstanceOf(DatabaseConfigError);
+    expect((legacyRefusal as DatabaseConfigError).message).toBe(LINK_LOCAL_HOST);
+    expect((legacyRefusal as DatabaseConfigError).provider).toBe(LEGACY_STAND_IN.type);
+    expect([dials.length, events.length]).toEqual([0, 0]);
+    nextLocalPort = listenerPort;
+    await getOrCreateProvider({ ...legacy, host: "10.0.0.5" });
+    expect(dials.map(({ host, port }) => [host, port])).toEqual([["10.0.0.5", 5432]]);
     await clearProviderCache();
   });
 

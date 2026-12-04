@@ -23,10 +23,12 @@
  * 6. an owner without a whole pool size (`assertOwnerPoolHonoured`);
  * 7. a denied file-access posture where `grants.deniedFileAccessRefusal` refuses one;
  * 8. the SSH tunnel: for a record whose `offers.sshTunnel` is true, core's decision with the record's `grants.sshTunnel`
- *    (`assertProviderTunnel` in ./tunnel-decision), a tunnel that is on required to have been opened to connect; for a
- *    record that offers none, a tunnel that is on is refused with the sentence its `grants.sshTunnel` holds (the
- *    declaration's refusal, its grant row's, or `UNGRANTED_SSH_TUNNEL_SENTENCE` in ./claim-grants), and one that is off
- *    must hold its `host` and `username` as text, which the cache key's route frames;
+ *    (`assertProviderTunnel` in ./tunnel-decision), a tunnel that is on required to have been opened to connect, and
+ *    its far end, before it is opened, held to the host form rule and to the egress policy's always-on link-local
+ *    refusal, on a legacy record as on a package's; for a record that offers none, a tunnel that is on is refused with
+ *    the sentence its `grants.sshTunnel` holds (the declaration's refusal, its grant row's, or
+ *    `UNGRANTED_SSH_TUNNEL_SENTENCE` in ./claim-grants), and one that is off must hold its `host` and `username` as
+ *    text, which the cache key's route frames;
  * 9. host files: for a record whose `offers.hostFiles` is false, a field `grants.hostPathFields` names, set; a record
  *    that offers host files, every legacy record and a package record whose register row names every host path field
  *    its grant holds, refuses nothing here, since its open admits each file by name after the check;
@@ -42,8 +44,8 @@
  *     a record whose host is an endpoint URL (`connection.hostEndpoint`), the host is read by `hostEndpointOf`
  *     (./host-endpoint) instead, which refuses a text that is no endpoint URL of a scheme it lists with the SDK's own
  *     sentence and holds the URL's host and port to the same two rules. With a tunnel on, step 8's tunnel decision
- *     reads such a host first, so a malformed one is refused there, before steps 12 and 13. A legacy record's provider
- *     checks its own.
+ *     holds the far end, the endpoint URL's host or the connection's `host`, to the host rule first, so a malformed one
+ *     is refused there, before steps 12 and 13. A legacy record's provider checks its own host where no tunnel is on.
  *
  * `purpose` is `"connect"` for an open that may connect, a package's open always, and `"declarations"` for a legacy
  * provider built only to read what it declares (`readProviderDeclarations` in ./factory), which skips 12 to 14 and
