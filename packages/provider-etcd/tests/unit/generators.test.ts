@@ -1,8 +1,8 @@
 /**
  * What a tree click on an etcd group runs and what Generate Command writes (#1089, sections 6.4 and 10): the dialect's
  * two request functions the manifest names, called through the entry's function table with the arguments Studio hands
- * (`dialectRequestArguments`), and the two writers they call, which take a group's readable pieces and the connection's
- * read-only mode as their own parameters. Every text is sent through the package's own parser, so "runs as is" and
+ * (`dialectRequestArguments`), which read a group's readable pieces and the connection's read-only mode from the scope
+ * Studio hands. Every text is sent through the package's own parser, so "runs as is" and
  * "parses once uncommented" are tests and not claims, and through the SDK's answer check at the slot, as Studio's host
  * holds a request function's answer.
  *
@@ -21,7 +21,7 @@ import {
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { type EtcdCommand, type EtcdParseLimits, parseEtcdCommand } from "../../src/commands";
 import { ETCD_READ_BOUNDS } from "../../src/execute";
-import { etcdCommandText, etcdReadText, etcdSelectQuery, etcdTableQuery } from "../../src/generators";
+import { etcdSelectQuery, etcdTableQuery } from "../../src/generators";
 import { assessCommand } from "../../src/guard";
 import record from "../../src/index";
 
@@ -74,13 +74,24 @@ const click = (path: readonly string[]): string =>
 const generate = (path: readonly string[], columns: readonly { name: string; type: string }[] = []): string =>
   held(SELECT_SLOT, slotFunction("select")(...dialectRequestArguments(path, columns)));
 
-/** The click's writer over a group's readable pieces, its answer held to the slot. */
-const readOf = (name: string, readRanges: readonly ObjectReadRange[] | undefined): string =>
-  held(TABLE_SLOT, etcdReadText(name, readRanges));
+/**
+ * The scope Studio hands for a click or Generate Command on the group `name`: the group's readable pieces as the tree
+ * listed them, none where `readRanges` is undefined, and the connection's read-only mode.
+ */
+const scoped = (name: string, readRanges: readonly ObjectReadRange[] | undefined, readOnly: boolean) =>
+  dialectRequestArguments([name], [], {
+    namesKey: false,
+    ...(readRanges === undefined ? {} : { readRanges }),
+    readOnly,
+  });
 
-/** Generate Command's writer over a group's readable pieces and the connection's read-only mode, held to the slot. */
+/** A tree click on the group `name` over its readable pieces, as Studio calls it, held to the slot. */
+const readOf = (name: string, readRanges: readonly ObjectReadRange[] | undefined): string =>
+  held(TABLE_SLOT, slotFunction("table")(...scoped(name, readRanges, false)));
+
+/** Generate Command on the group `name` over its readable pieces and the connection's read-only mode, held to the slot. */
 const commandOf = (name: string, readRanges: readonly ObjectReadRange[] | undefined, readOnly = false): string =>
-  held(SELECT_SLOT, etcdCommandText(name, readRanges, readOnly));
+  held(SELECT_SLOT, slotFunction("select")(...scoped(name, readRanges, readOnly)));
 
 describe("the dialect's request functions", () => {
   test("the manifest names the package's two request functions, and the dialect states no template", () => {
@@ -100,6 +111,50 @@ describe("the dialect's request functions", () => {
     );
     expect(named).toBe(click(["/app/config"]));
     expect(named).toBe("get /app/config --prefix --limit=50");
+  });
+});
+
+describe("the generator scope (#1089)", () => {
+  const scope = { namesKey: false, readRanges: [{ key: "k" }, { prefix: "p/" }], readOnly: true };
+
+  test("the scope Studio hands moves etcd's text: the click reads the pieces, and Generate Command writes no form that writes", () => {
+    const table = slotFunction("table");
+    const select = slotFunction("select");
+    expect(table(...dialectRequestArguments(["/config/*"], [], scope))).not.toBe(
+      table(...dialectRequestArguments(["/config/*"], [])),
+    );
+    expect(table(...dialectRequestArguments(["/config/*"], [], scope))).toBe(
+      "get k --limit=50\n\n# get p/ --prefix --limit=50",
+    );
+    expect(select(...dialectRequestArguments(["/config/*"], [], scope))).toBe(
+      "get k --limit=50\n\n# get p/ --prefix --limit=50",
+    );
+    // The read-only mode is the scope's alone: the same path and pieces on a connection that is not read-only write the
+    // other forms below the read.
+    expect(select(...dialectRequestArguments(["/config/*"], [], { ...scope, readOnly: false }))).toBe(
+      [
+        "get k --limit=50",
+        "",
+        "# get p/ --prefix --limit=50",
+        "",
+        "# put /config/example value",
+        "",
+        "# del /config/example",
+        "",
+        "# watch /config/ --prefix",
+        "",
+        "# txn",
+        '# create("/config/example") = "0"',
+        "#",
+        "# put /config/example value",
+        "#",
+        "# get /config/example",
+      ].join("\n"),
+    );
+    // A click writes no form that writes either way, so the read-only mode does not move it.
+    expect(table(...dialectRequestArguments(["/config/*"], [], { ...scope, readOnly: false }))).toBe(
+      table(...dialectRequestArguments(["/config/*"], [], scope)),
+    );
   });
 });
 

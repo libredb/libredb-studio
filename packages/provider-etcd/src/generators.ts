@@ -1,15 +1,15 @@
 /**
  * What a tree click on an etcd key-prefix group runs and what Generate Command writes (#1089, section 6.4): the
  * dialect's two request functions the manifest names (`editor.dialect.requestFunctions`), which Studio calls on its
- * server with the object's path and its columns, and the two writers they call, which take the group's readable pieces
- * and the connection's read-only mode as their own parameters.
+ * server with the object's path, its columns and the request's scope, and the two writers they call with the group's
+ * readable pieces and the connection's read-only mode, both read from that scope.
  *
  * Pure. It reads only the key encoding and the lexer's quoting. Every text it writes is a command the parser runs as is
  * or, uncommented, parses, or a comment, and holds no character the SDK refuses in a request's text (a control
  * character but a line feed, a format character, a line or paragraph separator): a key holding one is read through a
  * txn, whose Go quoting escapes it.
  */
-import type { ObjectReadRange } from "@libredb/provider-sdk/calls";
+import type { DialectRequestColumn, DialectRequestScope, ObjectReadRange } from "@libredb/provider-sdk/calls";
 import { encodeKey } from "./keys";
 import { quoteGoString, quoteTxnWord, quoteWord } from "./lexer";
 
@@ -142,7 +142,7 @@ function etcdBlocks(blocks: readonly string[]): string {
  * as a commented read below it. A group whose every readable piece starts or ends at a key that is not UTF-8 text lists
  * no piece (objects.ts `groupReadRanges`), and gets a note and no read.
  */
-export function etcdReadText(tableName: string, readRanges: readonly ObjectReadRange[] | undefined): string {
+function etcdReadText(tableName: string, readRanges: readonly ObjectReadRange[] | undefined): string {
   const [first, ...rest] = readRanges ?? [{ prefix: etcdGroupPrefix(tableName) }];
   if (first === undefined) {
     return `# No read is written for ${etcdCommentName(tableName)}: each part of it this connection may read starts or ends at a key that is not UTF-8 text.`;
@@ -188,7 +188,7 @@ function etcdOtherForms(prefix: string): readonly string[] {
  * whole buffer runs the read and a write needs an edit first. Where `readOnly` holds it is the read alone, with its
  * pieces, and no form that writes (E6).
  */
-export function etcdCommandText(
+function etcdCommandText(
   tableName: string,
   readRanges: readonly ObjectReadRange[] | undefined,
   readOnly: boolean,
@@ -199,20 +199,32 @@ export function etcdCommandText(
 }
 
 /**
- * The tree click (run), at `/editor/dialect/requestFunctions/table`: the read of the group the path names, its whole
- * prefix, bounded by the command's own `--limit`. A group's columns are the fixed shape of a get row, so none reaches
- * the text, and a key the key browser names (`namesKey`) is read as the tree's group of that name is, as the legacy
- * generator read it: the Keys panel opens an etcd key's Source tab, not a request.
+ * The tree click (run), at `/editor/dialect/requestFunctions/table`: the read of the group the path names, over the
+ * pieces of it the connection may read (`scope.readRanges`), its whole prefix where the tree listed none, bounded by the
+ * command's own `--limit`. A click writes no form that writes, so the read-only mode does not move it. A group's columns
+ * are the fixed shape of a get row, so none reaches the text, and a key the key browser names (`namesKey`) is read as
+ * the tree's group of that name is, as the legacy generator read it: the Keys panel opens an etcd key's Source tab, not
+ * a request.
  */
-export function etcdTableQuery(path: readonly string[]): string {
-  return etcdReadText(objectSegment(path), undefined);
+export function etcdTableQuery(
+  path: readonly string[],
+  _columns: readonly DialectRequestColumn[],
+  scope: DialectRequestScope,
+): string {
+  return etcdReadText(objectSegment(path), scope.readRanges);
 }
 
 /**
  * Generate Command (written, not run), at `/editor/dialect/requestFunctions/select`: the click's read on the first line
- * and the other forms as comments below it, for the group the path names. Its columns never reach the text, and
- * `namesKey` reads as the tree click's.
+ * and the other forms as comments below it, for the group the path names and the pieces of it the connection may read
+ * (`scope.readRanges`), and the read alone where the connection is read-only (`scope.readOnly`, which Studio reads from
+ * the connection it serves, never from the request). Its columns never reach the text, and `namesKey` reads as the tree
+ * click's.
  */
-export function etcdSelectQuery(path: readonly string[]): string {
-  return etcdCommandText(objectSegment(path), undefined, false);
+export function etcdSelectQuery(
+  path: readonly string[],
+  _columns: readonly DialectRequestColumn[],
+  scope: DialectRequestScope,
+): string {
+  return etcdCommandText(objectSegment(path), scope.readRanges, scope.readOnly);
 }
