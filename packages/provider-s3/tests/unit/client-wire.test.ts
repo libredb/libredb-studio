@@ -4,8 +4,9 @@
  * request line is exactly `objectPath` plus `s3Query`; the Host sent is the Host signed; the Authorization signature
  * verifies when recomputed from the received bytes, with the canonical query rebuilt by sorting the received query and
  * found equal to it; `x-amz-date` is read at send time, after a queue wait, so the signer is called once per request
- * when it is sent; an unsigned connection sends no signature at all; and an answer past its operation's cap is never
- * read to its end. Every socket dials through the call's egress service.
+ * when it is sent; an unsigned connection sends no signature at all; an answer past its operation's cap is never
+ * read to its end; and a 3xx is refused at its head, its body unread, with its status and its x-amz-bucket-region
+ * header carried to the error mapping. Every socket dials through the call's egress service.
  *
  * Each Node child runs under a 256 MB heap and a 60-second kill, so a child that hangs fails by name in seconds.
  */
@@ -18,6 +19,7 @@ import { createS3Client, openS3Transport, type S3Client } from "../../src/client
 import { buildS3ConnectionOptions } from "../../src/connection-options";
 import { objectPath, s3Query } from "../../src/encoding";
 import { toProviderError } from "../../src/errors";
+import { ConnectionError, DatabaseConfigError } from "../../src/kinds";
 import { canonicalQueryOf, signatureV4 } from "../../src/sigv4";
 import { TransportError } from "../../src/transport-failures";
 import { testKeys } from "../helpers/connection";
@@ -46,6 +48,11 @@ function answerFor(request: Received): string {
     `HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`;
   if (request.method === "HEAD") return 'HTTP/1.1 200 OK\r\nContent-Length: 3\r\nETag: "abc"\r\n\r\n';
   if (request.path === "/") return xml(bucketsXml(["sales"]));
+  // Two buckets answer with a 301 whose body is announced and never sent, so a transport that read it would hang.
+  if (request.path === objectPath("moved"))
+    return "HTTP/1.1 301 Moved Permanently\r\nx-amz-bucket-region: eu-west-1\r\nContent-Length: 1000000\r\n\r\n<Error>";
+  if (request.path === objectPath("redirected"))
+    return "HTTP/1.1 301 Moved Permanently\r\nLocation: http://console.example/\r\nContent-Length: 1000000\r\n\r\n<Error>";
   // One key under the prefix sent, so a level page stays inside its level.
   if (request.query.includes("list-type=2"))
     return xml(objectsXml({ keys: [`${new URLSearchParams(request.query).get("prefix") ?? ""}a.csv`] }));
@@ -298,6 +305,50 @@ test("an answer past its operation's cap is never read to its end, and is worded
   expect((toProviderError(thrown, "GetObjectTagging", context) as Error).message).toBe(
     'The server\'s answer to read the tags of object "oversized" passed 64 KiB, the most Studio reads for it, so it was dropped; narrow the prefix.',
   );
+});
+
+describe("a 3xx is refused unread, and its region header reaches the wording", () => {
+  const context = () => ({
+    region: "us-east-1",
+    signs: true,
+    clock: () => new Date(),
+    secretForms: [],
+    endpointText: `http://127.0.0.1:${port}`,
+  });
+
+  /** What GetBucketLocation on `bucket` throws; its deadline of 3 seconds fails a transport that reads the body. */
+  async function refusalOf(bucket: string): Promise<unknown> {
+    received.length = 0;
+    const client = clientWith(4);
+    let thrown: unknown;
+    try {
+      await client.getBucketLocation(bucket, { signal: AbortSignal.timeout(3_000), deadline: Date.now() + 3_000 });
+    } catch (error) {
+      thrown = error;
+    } finally {
+      client.close();
+    }
+    expect(received).toHaveLength(1);
+    expect(thrown).toBeInstanceOf(TransportError);
+    expect(thrown).toMatchObject({ kind: "redirect", redirect: { status: 301 } });
+    return thrown;
+  }
+
+  test("a 301 naming the bucket's region is worded as the Region to set", async () => {
+    const worded = toProviderError(await refusalOf("moved"), "GetBucketLocation", context());
+    expect(worded).toBeInstanceOf(DatabaseConfigError);
+    expect((worded as Error).message).toBe(
+      "This bucket is in region eu-west-1, and this connection signs for us-east-1: set Region to eu-west-1.",
+    );
+  });
+
+  test("a 301 naming no region is worded as a redirect Studio does not follow", async () => {
+    const worded = toProviderError(await refusalOf("redirected"), "GetBucketLocation", context());
+    expect(worded).toBeInstanceOf(ConnectionError);
+    expect((worded as Error).message).toStartWith(
+      'The endpoint answered read the location of bucket "redirected" with a redirect (HTTP 301), which Studio does not follow.',
+    );
+  });
 });
 
 // -- the same requests from a Node child ---------------------------------------------------------------------------
