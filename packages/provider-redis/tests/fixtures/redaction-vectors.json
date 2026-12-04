@@ -1,5 +1,5 @@
 {
-  "description": "Redis's redaction vectors for redactStatement() in src/lib/query-events/redact.ts, moved out of tests/fixtures/governance/redaction-vectors.json in the same shape. Each case pins a Redis command, the statement a query event stores under queryLog.statementCapture redacted, and its statement_fingerprint, the lowercase hex SHA-256 of the UTF-8 bytes of that statement. form names the construct a case exercises. Redis's switch removes this file with tests/unit/db/redis/.",
+  "description": "Redis's redaction vectors for redactStatement() in src/lib/query-events/redact.ts, moved out of tests/fixtures/governance/redaction-vectors.json in the same shape. Each case pins a Redis command, the statement a query event stores under queryLog.statementCapture redacted, and its statement_fingerprint, the lowercase hex SHA-256 of the UTF-8 bytes of that statement. form names the construct a case exercises.",
   "vectors": [
     {
       "name": "redis: the command stays and every argument becomes ?",

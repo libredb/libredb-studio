@@ -395,98 +395,29 @@ describe("mapToSeedConnection (spec section 9.4)", () => {
     expect(mapToSeedConnection(svc, matchOf(svc))).toEqual({ ok: false, reason: `${key} is missing or empty` });
   });
 
-  /** The redis one-click template: command ["sh", "-c", "redis-server --requirepass $REDIS_PASSWORD"]. */
-  it("maps Redis with the password of the env var its command names", () => {
-    const svc = service("redis:7", { REDIS_PASSWORD: "rpw" }, { requirepassEnv: "REDIS_PASSWORD" });
-    expect(mapToSeedConnection(svc, matchOf(svc))).toEqual({
-      ok: true,
-      connection: {
-        id: "caprover-app1",
-        name: "app1 (Redis)",
-        type: "redis",
-        host: "srv-captain--app1",
-        port: 6379,
-        password: "rpw",
-        database: "0",
-        ...forced,
-      },
-    });
-  });
-
-  it("maps Redis without a password when no command names one, whatever REDIS_PASSWORD holds", () => {
-    const svc = service("redis:7", { REDIS_PASSWORD: "ignored-by-the-image" });
-    const result = mapToSeedConnection(svc, matchOf(svc));
-    expect(result.ok).toBe(true);
-    expect(result.ok && "password" in result.connection).toBe(false);
-    expect(result.ok && "user" in result.connection).toBe(false);
-  });
-
-  it("maps Redis without a password when the named env var is absent", () => {
-    const svc = service("redis:7", {}, { requirepassEnv: "REDIS_PASSWORD" });
-    const result = mapToSeedConnection(svc, matchOf(svc));
-    expect(result.ok && "password" in result.connection).toBe(false);
-  });
-
-  it("never reads a requirepassEnv that is not a fingerprint key", () => {
-    const svc = service("redis:7", { OTHER_SECRET: "not-for-redis" }, { requirepassEnv: "OTHER_SECRET" });
-    const result = mapToSeedConnection(svc, matchOf(svc));
-    expect(result.ok && "password" in result.connection).toBe(false);
-  });
-
-  it("maps Valkey with the password from VALKEY_EXTRA_FLAGS as written, quotes included", () => {
-    const svc = service("valkey/valkey:8", { VALKEY_EXTRA_FLAGS: "--requirepass 'v-pw' --maxmemory 1gb" });
-    expect(mapToSeedConnection(svc, matchOf(svc))).toEqual({
-      ok: true,
-      connection: {
-        id: "caprover-app1",
-        name: "app1 (Valkey)",
-        type: "redis",
-        host: "srv-captain--app1",
-        port: 6379,
-        password: "'v-pw'",
-        database: "0",
-        ...forced,
-      },
-    });
-  });
-
-  it.each([
-    ["no VALKEY_EXTRA_FLAGS", {}],
-    ["empty VALKEY_EXTRA_FLAGS", { VALKEY_EXTRA_FLAGS: "" }],
-    ["flags without --requirepass", { VALKEY_EXTRA_FLAGS: "--maxmemory 1gb" }],
-  ])("maps Valkey without a password for %s", (_label, env) => {
-    const svc = service("valkey/valkey:8", env);
-    const result = mapToSeedConnection(svc, matchOf(svc));
-    expect(result.ok).toBe(true);
-    expect(result.ok && "password" in result.connection).toBe(false);
-  });
-
-  it.each(["eqalpha/keydb:latest", "img-captain-db1:3"])("maps KeyDB on %s with KEYDB_PASSWORD", (image) => {
-    const svc = service(image, { KEYDB_PASSWORD: "kpw" });
-    const result = mapToSeedConnection(svc, matchOf(svc));
-    expect(result.ok && result.connection.name).toBe("app1 (KeyDB)");
-    expect(result.ok && result.connection.password).toBe("kpw");
-    expect(result.ok && result.connection.database).toBe("0");
-  });
-
-  it("maps KeyDB without a password when KEYDB_PASSWORD is absent", () => {
-    const svc = service("eqalpha/keydb:latest", {});
-    const result = mapToSeedConnection(svc, matchOf(svc));
-    expect(result.ok && "password" in result.connection).toBe(false);
-  });
-
-  it("maps Dragonfly with DFLY_requirepass", () => {
-    const svc = service("docker.dragonflydb.io/dragonflydb/dragonfly:v1.23.0", { DFLY_requirepass: "dpw" });
-    const result = mapToSeedConnection(svc, matchOf(svc));
-    expect(result.ok && result.connection.name).toBe("app1 (Dragonfly)");
-    expect(result.ok && result.connection.password).toBe("dpw");
-    expect(result.ok && result.connection.port).toBe(6379);
-  });
-
-  it("maps Dragonfly without a password when only an uppercase DFLY_REQUIREPASS is set", () => {
-    const svc = service("docker.dragonflydb.io/dragonflydb/dragonfly:v1.23.0", { DFLY_REQUIREPASS: "dpw" });
-    const result = mapToSeedConnection(svc, matchOf(svc));
-    expect(result.ok && "password" in result.connection).toBe(false);
+  /**
+   * A provider package serves Redis, and the mapping parses a connection with the bundled engines' seed schema, so a
+   * Redis-family service is still detected, by its image or its env, and its mapping is refused at the type: the
+   * loader lists it as skipped with that reason. Mapping a package engine is CapRover discovery's capability, which
+   * its own item adds; until then each family member, with a password and without, answers the same refusal.
+   */
+  it("a Redis-family service is detected, and its mapping is refused at the type, since a provider package serves its engine", () => {
+    const services = [
+      service("redis:7", { REDIS_PASSWORD: "rpw" }, { requirepassEnv: "REDIS_PASSWORD" }),
+      service("redis:7", {}),
+      service("valkey/valkey:8", { VALKEY_EXTRA_FLAGS: "--requirepass 'v-pw' --maxmemory 1gb" }),
+      service("eqalpha/keydb:latest", { KEYDB_PASSWORD: "kpw" }),
+      service("img-captain-db1:3", { KEYDB_PASSWORD: "kpw" }),
+      service("docker.dragonflydb.io/dragonflydb/dragonfly:v1.23.0", { DFLY_requirepass: "dpw" }),
+    ];
+    for (const svc of services) {
+      const match = matchOf(svc);
+      expect([svc.image, match.type]).toEqual([svc.image, "redis"]);
+      expect([svc.image, mapToSeedConnection(svc, match)]).toEqual([
+        svc.image,
+        { ok: false, reason: "the connection is not valid: type (invalid_value)" },
+      ]);
+    }
   });
 
   it("builds the id from the app name and the display name from the engine label", () => {
@@ -599,8 +530,6 @@ describe("mapToSeedConnection: forced fields", () => {
       service("postgres:16", { POSTGRES_PASSWORD: "pw" }),
       service("mariadb:11", { MYSQL_ROOT_PASSWORD: "pw" }),
       service("mongo:7", { MONGO_INITDB_ROOT_USERNAME: "u", MONGO_INITDB_ROOT_PASSWORD: "pw" }),
-      service("redis:7", {}),
-      service("img-captain-db1:3", { KEYDB_PASSWORD: "pw" }),
     ];
     for (const svc of services) {
       const result = mapToSeedConnection(svc, matchOf(svc));

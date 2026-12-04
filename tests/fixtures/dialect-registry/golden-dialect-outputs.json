@@ -263,18 +263,6 @@
   "selectQuery": "# PromQL for the metric \"Order\\\"Items\". Only the last line runs: a line starting with # is a comment.\n# To try a form below, select it after its # and use Run Selected.\n#\n# Every raw sample from the last five minutes, one column per series:\n#   {__name__=\"Order\\\"Items\"}[5m]\n# For a counter: its per-second rate over the last hour, one row a minute:\n#   rate({__name__=\"Order\\\"Items\"}[5m])[1h:1m]\n#\n# Every series of the metric as of now, one row per series:\n{__name__=\"Order\\\"Items\"}",
   "countQuery": null
  },
- "redis": {
-  "queryLanguage": "json",
-  "queryDialect": "redis",
-  "tabType": "redis",
-  "monacoLanguage": "redis",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": true,
-  "offersCountQuery": false,
-  "tableQuery": "{\"command\":\"TYPE\",\"args\":[\"Order\\\"Items\"]}",
-  "selectQuery": "# Redis commands for \"Order\\\"Items\" — select a line and Run Selected.\n\n# Check the key's type\n{\"command\":\"TYPE\",\"args\":[\"Order\\\"Items\"]}\n\n# Time to live in seconds (-1 no expiry, -2 no such key)\n{\"command\":\"TTL\",\"args\":[\"Order\\\"Items\"]}\n\n# Delete the key (DEL takes a literal key name, never a pattern)\n{\"command\":\"DEL\",\"args\":[\"Order\\\"Items\"]}",
-  "countQuery": null
- },
  "s3": {
   "queryLanguage": "json",
   "queryDialect": "s3",

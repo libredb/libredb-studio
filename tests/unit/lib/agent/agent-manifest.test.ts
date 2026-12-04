@@ -178,7 +178,6 @@ describe("the plan-estimate operation of each language", () => {
       libredbkv: null,
       influxql: null,
       cypher: null,
-      rediscli: null,
       etcdctl: null,
       s3api: null,
       fsquery: null,

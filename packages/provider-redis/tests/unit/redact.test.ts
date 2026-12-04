@@ -3,12 +3,13 @@
  * `/sqlText/redaction/reader`: what the query event log keeps of a statement under `redacted`, the name of the one
  * command a run sends and a `?` for each of its arguments.
  *
- * tests/fixtures/redaction-vectors.json is a byte copy of Studio's tests/fixtures/redis/redaction-vectors.json at
- * ee6a8a52f, Redis's 13 vectors. The describe "redactStatement" holds the titles of Studio's
- * tests/unit/db/redis/redact.test.ts at that commit that read the reader. Studio's `redactRecordStatement` calls the
- * reader and then masks the userinfo of a URI in each word of what it kept, so the one vector of the `uri` form, a URI
- * pasted as the command, reads the reader's answer here, the URI upper-cased as the command's name, which Studio masks;
- * that file's describe "maskCredentials" is Studio's masking, which reads no reader.
+ * tests/fixtures/redaction-vectors.json is Studio's tests/fixtures/redis/redaction-vectors.json at ee6a8a52f, Redis's
+ * 13 vectors, but its description's last sentence, which named Studio's copy leaving at the switch. The describe
+ * "redactStatement" holds the titles of Studio's tests/unit/db/redis/redact.test.ts at that commit that read the
+ * reader. Studio's `redactRecordStatement` calls the reader and then masks the userinfo of a URI in each word of what
+ * it kept, so the one vector of the `uri` form, a URI pasted as the command, reads the reader's answer here, the URI
+ * upper-cased as the command's name, which Studio masks; that file's describe "maskCredentials" is Studio's masking,
+ * which reads no reader.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";

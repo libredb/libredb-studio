@@ -211,10 +211,10 @@ describe("GOVERNANCE_MAX_STALENESS_MS", () => {
 });
 
 describe("GOVERNANCE_ALLOWED_ENGINES", () => {
-  test("defaults to the six engines a governance install supports", () => {
-    expect(governanceAllowedEngines()).toEqual(["postgres", "mysql", "mssql", "oracle", "mongodb", "redis"]);
+  test("defaults to the five engines a governance install supports", () => {
+    expect(governanceAllowedEngines()).toEqual(["postgres", "mysql", "mssql", "oracle", "mongodb"]);
     process.env.GOVERNANCE_ALLOWED_ENGINES = "  ";
-    expect(governanceAllowedEngines()).toEqual(["postgres", "mysql", "mssql", "oracle", "mongodb", "redis"]);
+    expect(governanceAllowedEngines()).toEqual(["postgres", "mysql", "mssql", "oracle", "mongodb"]);
   });
 
   test("a comma list is trimmed, drops empty entries and keeps each engine once, in order", () => {

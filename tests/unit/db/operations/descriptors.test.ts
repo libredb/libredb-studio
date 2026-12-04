@@ -252,7 +252,6 @@ describe("the statement-read operations", () => {
       "libredbkv.query.read",
       "mongo.query.read",
       "promql.query.read",
-      "rediscli.query.read",
       "s3api.query.read",
       "sql.query.read",
     ]);

@@ -141,8 +141,8 @@ describe("the plan-draft reader stays reachable from a browser", () => {
     // The SQL grammar registry joined the closure when `grammar.ts` started reading each engine's row from it (engine
     // contract spec 5.3). Its own closure is walked here, re-exports included and type-only lines left out: every
     // module it reaches is the registry, the generated SQL text it composes each row from, the function table lookup,
-    // an engine's `sql-grammar` function module, or one of the two leaves an engine module may import, and those leaves
-    // import nothing at all (docs/providers/CONTRACT.md, clause M-78). The type-id check joined it with FND-1: the
+    // an engine's `sql-grammar` function module, or the one leaf an engine module may import, and that leaf
+    // imports nothing at all (docs/providers/CONTRACT.md, clause M-78). The type-id check joined it with FND-1: the
     // registry refuses a value outside the type-id union through `typeIdRow`, and the check reaches only its refusal
     // sentences and through them the one-line quote, which imports nothing, the compatibility table, the engine catalog it reads the shipped engines from, the
     // connection flags module it reads three records from, the error classes and the error codes, each named below
@@ -160,7 +160,7 @@ describe("the plan-draft reader stays reachable from a browser", () => {
         : path.posix.join(path.posix.dirname(from), specifier);
       return fs.existsSync(path.join(ROOT, `${base}.ts`)) ? `${base}.ts` : `${base}/index.ts`;
     };
-    const LEAVES = new Set(["src/lib/is-record.ts", "src/lib/languages/rediscli/command-text.ts"]);
+    const LEAVES = new Set(["src/lib/is-record.ts"]);
     const COMPOSITION = new Set(["src/lib/db/engine-catalog/sql-text.generated.ts", "src/lib/db/function-table.ts"]);
     const TYPE_ID_CHECK: Readonly<Record<string, readonly string[]>> = {
       "src/lib/db/type-id.ts": ["./compatibility", "./errors", "./type-id-sentences", "./type-id-sentences"],
@@ -220,7 +220,6 @@ describe("the plan-draft reader stays reachable from a browser", () => {
     }
     expect([...registry].filter((file) => file.startsWith("src/lib/db/providers/")).sort()).toEqual([
       "src/lib/db/providers/document/mongodb/sql-grammar.ts",
-      "src/lib/db/providers/keyvalue/redis-sql-grammar.ts",
       "src/lib/db/providers/sql/postgres-sql-grammar.ts",
     ]);
     for (const file of COMPOSITION) {
