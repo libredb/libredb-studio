@@ -1223,7 +1223,11 @@ describe("the committed declarations", () => {
     // The policy and MCP segments are claims an engine requests, authored with the safeguards, the evidence its write
     // reach request summarizes; every gate reads Studio's grant of each claim, never the request.
     expect(authored("postgres").safeguards).toEqual(declared("postgres").safeguards);
-    expect(authored("s3").mcp.agentCredentialRequired).toBe(true);
+    const credentialed = admittedManifest(PLANTED, (engine) => {
+      engine.connection = { ...engine.connection, agentCredential: { form: "pair", supersededBy: [] } };
+      engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
+    }).engines[0] as BundledDeclaration;
+    expect(authoredMembersOf(credentialed, `${PLANTED}.json`).mcp.agentCredentialRequired).toBe(true);
     // The connection claims are requests an engine states in its declaration: every connection gate reads Studio's
     // grant of each, never the request.
     expect(bigquery.connection.sshTunnel.offered).toBe(false);
@@ -1283,7 +1287,13 @@ describe("the committed declarations", () => {
       differing((type, declaration) => sameValue(authored(type).connection.refused, declaration.connection.refused)),
     ).toEqual([]);
     expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).connection.refused.length > 0)).toBe(true);
-    expect(authored("s3").connection.credentialWarnings).toEqual(declared("s3").connection.credentialWarnings);
+    // Every engine's credential warnings are authored as they are declared; vacuity: some engine declares one.
+    expect(
+      differing((type, declaration) =>
+        sameValue(authored(type).connection.credentialWarnings, declaration.connection.credentialWarnings),
+      ),
+    ).toEqual([]);
+    expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).connection.credentialWarnings.length > 0)).toBe(true);
     expect(authored("db2").connection.readsTrustMaterial).toBe(true);
     expect(authored("mongodb").connection.connectionString).toEqual({
       accepted: true,

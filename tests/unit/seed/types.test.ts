@@ -77,6 +77,7 @@ import {
 } from "../../helpers/planted-seed-checks";
 import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 import { takeReservedScratch } from "../../helpers/reserved-file-paths";
+import { SYNTHETIC_PAIR } from "../../helpers/synthetic-credential-warnings";
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 const exposable = legacyRegisterTable("exposable");
@@ -98,13 +99,6 @@ const KEEPS_THE_MODE: DatabaseType = (() => {
 const agentCredential = legacyAgentCredentialTable();
 
 const STAND_IN_MARKER = ["not", "a", "real", "marker"].join("-");
-
-/** Every published default pair the shared record declares with a password, with the engine that declares it. */
-const PUBLISHED_DEFAULT_PAIRS = Object.entries(CREDENTIAL_WARNINGS).flatMap(([type, entries]) =>
-  (entries ?? []).flatMap((entry) =>
-    entry.kind === "pair" && entry.password !== "" ? [{ type, user: entry.user, password: entry.password }] : [],
-  ),
-);
 
 /**
  * The fields a type's own load checks need beyond a generic entry (SF-038): a Snowflake entry is refused without a
@@ -583,48 +577,6 @@ describe("SeedConnectionSchema: the MCP opt-in where MCP is not offered (#1089)"
 
   it("refuses only the engine the record answers false for", () => {
     expect(refusingOnly(withheld).safeParse({ ...connection, type: "postgres", mcp: true }).success).toBe(true);
-  });
-});
-
-describe("SeedConnectionSchema: an S3 connection is offered to MCP under an agent read key of its own", () => {
-  const objects = {
-    id: "objects",
-    name: "Objects",
-    type: "s3",
-    host: "minio.internal",
-    port: 9000,
-    user: "AKIDCONNECTIONKEY",
-    password: "${S3_SECRET}",
-    roles: ["*"],
-    mcp: true,
-  };
-  const issues = (fields: Record<string, unknown>) =>
-    (SeedConnectionSchema.safeParse({ ...objects, ...fields }).error?.issues ?? []).map((issue) => [
-      issue.path.join("."),
-      issue.message,
-    ]);
-
-  it("fails a seed with mcp: true and no agent key, naming mcp and the type", () => {
-    expect(issues({})).toEqual([
-      [
-        "mcp",
-        'Seed connection "objects" sets mcp: true on s3 without a read credential of its own (agentUser and agentPassword): MCP reads this engine only under that credential, whose grants are what bound what it reads. Set agentUser and agentPassword to a read credential, or remove mcp from this connection.',
-      ],
-    ]);
-  });
-
-  it("admits one whose agent key is a key of its own, written as references or literals", () => {
-    expect(issues({ agentUser: "AKIDAGENTKEY", agentPassword: "${S3_AGENT_SECRET}" })).toEqual([]);
-    expect(issues({ agentUser: "${S3_AGENT_KEY}", agentPassword: "${S3_AGENT_SECRET}" })).toEqual([]);
-  });
-
-  it("refuses an agent key ID that names the connection's own key, at agentUser", () => {
-    expect(issues({ agentUser: " akidconnectionkey ", agentPassword: "${S3_AGENT_SECRET}" })).toEqual([
-      [
-        "agentUser",
-        'Seed connection "objects": agentUser is refused: it names the connection\'s own user, and the s3 provider takes only an agent user of its own. Name a dedicated agent user.',
-      ],
-    ]);
   });
 });
 
@@ -1716,6 +1668,24 @@ const tokenFormPostgres = (warnings: readonly CredentialWarning[] = []): ServerC
     connection: Object.freeze({ ...engine.connection, credentialWarnings: Object.freeze(warnings) }),
   }));
 
+/** Studio's catalog with a synthetic published default pair declared on postgres's record beside its own entries. */
+const pairedPostgres = (): ServerCatalog =>
+  withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+    ...engine,
+    connection: Object.freeze({
+      ...engine.connection,
+      credentialWarnings: Object.freeze([...engine.connection.credentialWarnings, SYNTHETIC_PAIR]),
+    }),
+  }));
+
+/** Every published default pair `catalog`'s records declare with a password, with the engine that declares it. */
+const publishedDefaultPairsOf = (catalog: ServerCatalog) =>
+  [...catalog.engines].flatMap(([type, record]) =>
+    record.connection.credentialWarnings.flatMap((entry) =>
+      entry.kind === "pair" && entry.password !== "" ? [{ type, entry }] : [],
+    ),
+  );
+
 /** Runs `read` with `catalog` installed, and forgets it whatever `read` does. */
 const installedWhile = <T>(catalog: ServerCatalog, read: () => T): T => {
   installServerCatalog(catalog);
@@ -1827,9 +1797,13 @@ describe("SeedConnectionSchema: an agent credential", () => {
   });
 
   it("refuses an agent credential that is a published default pair, at agentPassword and without quoting it", () => {
-    for (const [type, entries] of Object.entries(CREDENTIAL_WARNINGS)) {
-      for (const entry of entries ?? []) {
-        if (entry.kind !== "pair" || entry.password === "") continue;
+    const catalog = pairedPostgres();
+    // Vacuity: the synthetic pair on postgres is among the published default pairs the installed records declare.
+    const pairs = publishedDefaultPairsOf(catalog);
+    expect(pairs).toContainEqual({ type: "postgres", entry: SYNTHETIC_PAIR });
+    installedWhile(catalog, () => {
+      for (const { type, entry } of pairs) {
+        if (entry.kind !== "pair") continue;
         const found = issues(type, { user: "owner", agentUser: entry.user, agentPassword: entry.password });
         expect(found).toEqual([
           [
@@ -1838,16 +1812,16 @@ describe("SeedConnectionSchema: an agent credential", () => {
           ],
         ]);
       }
-    }
-    // The seed's own pair is the read-only refusal's to judge, never this one's; and a reference in either field is
-    // unknown at load. Vacuity: some engine declares a published default pair.
-    const pairs = PUBLISHED_DEFAULT_PAIRS;
-    expect(pairs.length).toBeGreaterThan(0);
-    for (const { type, user, password } of pairs) {
-      expect(issues(type, { user, password, agentUser: "reader", agentPassword: "${P}" }), type).toEqual([]);
-      expect(issues(type, { agentUser: user, agentPassword: "${AGENT_PASSWORD}" }), type).toEqual([]);
-      expect(issues(type, { agentUser: "${AGENT_USER}", agentPassword: password }), type).toEqual([]);
-    }
+      // The seed's own pair is the read-only refusal's to judge, never this one's; and a reference in either field is
+      // unknown at load.
+      for (const { type, entry } of pairs) {
+        if (entry.kind !== "pair") continue;
+        const { user, password } = entry;
+        expect(issues(type, { user, password, agentUser: "reader", agentPassword: "${P}" }), type).toEqual([]);
+        expect(issues(type, { agentUser: user, agentPassword: "${AGENT_PASSWORD}" }), type).toEqual([]);
+        expect(issues(type, { agentUser: "${AGENT_USER}", agentPassword: password }), type).toEqual([]);
+      }
+    });
   });
 
   it("refuses Databend's empty root password as half a pair, before the published-default check", () => {
@@ -1885,16 +1859,17 @@ describe("SeedConnectionSchema: an agent credential", () => {
   });
 
   it("never quotes a value in any refusal", () => {
-    const found = JSON.stringify([
-      issues("libredb", { agentPassword: STAND_IN_MARKER }),
-      issues("postgres", { agentPassword: STAND_IN_MARKER }),
-      issues(PUBLISHED_DEFAULT_PAIRS[0].type, {
-        agentUser: PUBLISHED_DEFAULT_PAIRS[0].user,
-        agentPassword: PUBLISHED_DEFAULT_PAIRS[0].password,
-      }),
-    ]);
+    const found = installedWhile(pairedPostgres(), () =>
+      JSON.stringify([
+        issues("libredb", { agentPassword: STAND_IN_MARKER }),
+        issues("postgres", { agentPassword: STAND_IN_MARKER }),
+        issues("postgres", { agentUser: SYNTHETIC_PAIR.user, agentPassword: SYNTHETIC_PAIR.password }),
+      ]),
+    );
     expect(found).toContain("Seed connection");
+    expect(found).toContain("a published default narrows nothing");
     expect(found).not.toContain("not-a-real-marker");
+    expect(found).not.toContain(SYNTHETIC_PAIR.password);
   });
 });
 
@@ -1965,8 +1940,8 @@ describe("refuseMcpWithoutAgentCredential", () => {
     expect(issues({ type: "mysql", mcp: true })).toEqual([]);
   });
 
-  it("names S3 alone in the shipped registry, so the shipped seed schema admits an MCP opt-in without one elsewhere", () => {
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => agentCredentialRequired[type])).toEqual(["s3"]);
+  it("the shipped seed schema admits an MCP opt-in without an agent credential on an engine its registry does not require one of", () => {
+    expect(agentCredentialRequired.postgres).not.toBe(true);
     expect(
       SeedConnectionSchema.safeParse({ id: "pg", name: "pg", type: "postgres", roles: ["admin"], mcp: true }).success,
     ).toBe(true);

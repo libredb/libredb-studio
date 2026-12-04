@@ -50,6 +50,18 @@ function selectCatalog(): ClientCatalog {
   return plantedClientCatalog([SELECT_ENGINE], [], { [SELECT_ENGINE]: withSignInSelect }).client;
 }
 
+/** A planted package engine that takes core's region field after its credential. */
+const REGION_ENGINE = "acmeimportregion";
+
+/** The bundled catalog beside {@link REGION_ENGINE}, as the browser reads it. */
+function regionCatalog(): ClientCatalog {
+  return plantedClientCatalog([REGION_ENGINE], [], {
+    [REGION_ENGINE]: (engine) => {
+      engine.connection.fields = ["host", "port", "user", "password", "region"];
+    },
+  }).client;
+}
+
 /** A planted package engine that opens a local file: its one field is the database, and it states no TLS mode. */
 const FILE_ENGINE = "acmeimportfile";
 
@@ -213,12 +225,19 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     ["elasticsearch", { apiKeyId: "id", apiKeySecret: "secret" }, "apiKeySecret", "secret"],
     ["databend", { warehouse: "wh" }, "warehouse", "wh"],
     ["trino", { schema: "public" }, "schema", "public"],
-    ["s3", { region: "eu-west-1" }, "region", "eu-west-1"],
   ] as const)("%s takes %p", (type, fields, read, value) => {
     const { result } = renderForm();
     act(() => result.current.setType(type as DatabaseType));
     act(() => result.current.applyImported(entry({ fields })));
     expect(result.current[read]).toBe(value);
+    expect(result.current.testResult?.tone).toBe("success");
+  });
+
+  test("an engine that takes core's region field takes {region}", () => {
+    const { result } = renderForm(null, regionCatalog());
+    act(() => result.current.setType(REGION_ENGINE as DatabaseType));
+    act(() => result.current.applyImported(entry({ fields: { region: "eu-west-1" } })));
+    expect(result.current.region).toBe("eu-west-1");
     expect(result.current.testResult?.tone).toBe("success");
   });
 

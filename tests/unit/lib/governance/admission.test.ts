@@ -662,20 +662,13 @@ describe("admitConnectionRows", () => {
     expect(itemsOf(picked)).toEqual([]);
     expect(picked.admitted[0].read.mcp).toBeUndefined();
 
-    // S3 is offered to MCP only under a seed agent read key, which a governed record never carries, so its flag is
-    // left off the same way and the row is still served.
-    const s3 = admit(
-      [
-        connectionRow({
-          engine: "s3",
-          definition: { host: "s3.example.internal", port: 9000 },
-          columns: { mcp_enabled: true },
-        }),
-      ],
-      { allowedEngines: ["s3"] },
+    // An engine offered to MCP only under a seed agent credential, which a governed record never carries, has its flag
+    // left off the same way and the row is still served: PostgreSQL's record, crafted to require it.
+    const credentialed = underCatalog({ postgres: { agentCredentialRequired: true } }, () =>
+      admit([connectionRow({ columns: { mcp_enabled: true } })]),
     );
-    expect(itemsOf(s3)).toEqual([]);
-    expect(s3.admitted[0].read.mcp).toBeUndefined();
+    expect(itemsOf(credentialed)).toEqual([]);
+    expect(credentialed.admitted[0].read.mcp).toBeUndefined();
 
     // An engine whose grant requires read roots is offered to MCP only beneath read roots a seed declares, which a
     // governed record never carries, so its flag is left off and the row is still served, with no roots: PostgreSQL's

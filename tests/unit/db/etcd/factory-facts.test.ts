@@ -3,7 +3,7 @@
  * tests/isolated/factory.test.ts, each with its title, describe path, inputs and assertions kept, and the file-local
  * `makeConnection` and `assertReadOnlyHonoured` they read copied (the password is generated at run time). The rules
  * over every engine stay in that file: the factory building an unconnected provider and a read-only connection on the
- * firestore, influxdb, influxdb3, neo4j and s3 titles, and a string readOnly refused before anything is built under its
+ * firestore, influxdb, influxdb3 and neo4j titles, and a string readOnly refused before anything is built under its
  * describe "assertReadOnlyHonoured". etcd's provider connects nothing when it is built, so this file mocks no driver
  * package. etcd's switch removes tests/unit/db/etcd/ whole and names each title here in its case table.
  */

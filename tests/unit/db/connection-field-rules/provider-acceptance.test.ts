@@ -81,18 +81,19 @@ describe("the shared field rules against their providers", () => {
 
   test("every connection the shared field rules refuse, its engine's provider refuses before it opens a socket", async () => {
     const accepted: string[] = [];
-    let refused = 0;
+    const refused = new Map<DatabaseType, number>();
     for (const entry of fieldRuleCorpus()) {
       if (!DIALLED.includes(entry.type)) continue;
       if (connectionFieldRefusal(CONNECTION_FORM[entry.type], entry.connection) === undefined) continue;
-      refused += 1;
+      refused.set(entry.type, (refused.get(entry.type) ?? 0) + 1);
       // oxlint-disable-next-line no-await-in-loop -- as above.
       const answer = await providerAnswer(entry.connection);
       if (answer !== REFUSED) accepted.push(`${entry.label}: ${answer}`);
     }
     expect(accepted).toEqual([]);
-    // The control that the corpus reaches the rules at all.
-    expect(refused).toBeGreaterThan(500);
+    // The control that the corpus reaches each dialled engine's rules at all: every one has a refused entry.
+    expect(DIALLED.length).toBeGreaterThan(0);
+    expect(DIALLED.filter((type) => (refused.get(type) ?? 0) === 0)).toEqual([]);
   });
 
   test("a whitespace-only Kubernetes Namespaces or Spark Namespace passes the shared rules and its provider reads it as none", () => {

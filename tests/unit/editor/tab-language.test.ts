@@ -30,10 +30,6 @@ describe("resolveTabType", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "libredb" }))).toBe("libredb");
   });
 
-  test("S3 gets an s3 tab, not the MongoDB one its queryLanguage json would give", () => {
-    expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "s3" }))).toBe("s3");
-  });
-
   test("Firestore gets a firestore tab, not the MongoDB one its queryLanguage json would give", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "firestore" }))).toBe("firestore");
   });
@@ -59,13 +55,6 @@ describe("editorLanguageForTabType", () => {
     expect(editorLanguageForTabType("libredb")).toBe("libredb");
     expect(editorLanguageForTabType("cypher")).toBe("graph-cypher");
     expect(editorLanguageForTabType("influxql")).toBe("influxql");
-  });
-
-  test("an s3 tab renders in the s3 language, restored with no capabilities", () => {
-    expect(editorLanguageForTabType("s3")).toBe("s3");
-    expect(editorLanguageForTabType(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "s3" })))).toBe(
-      "s3",
-    );
   });
 
   test("a firestore tab renders in the firestore language, restored with no capabilities", () => {

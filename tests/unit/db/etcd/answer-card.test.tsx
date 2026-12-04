@@ -20,9 +20,9 @@ import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../.
  * tests/components/agent/AnswerCard.test.tsx with their titles, describe path, inputs, assertions and comments kept, and
  * the ledger builders they read (`planTimeline`, `draftEvent` and the entries they fold, with the recorded language)
  * and `engineFor` copied. Their control rows name other languages, as written there. The rules over every language stay
- * in that file: the block is tinted in the accent of the language its tab renders in on the Cypher, InfluxQL, S3 and
+ * in that file: the block is tinted in the accent of the language its tab renders in on the Cypher, InfluxQL and
  * Firestore tint titles, and the language the server recorded tints a draft with no engine to hand on the
- * recorded lines of the Cypher and S3 titles. The describe title is the shared file's, its dash written as an escape.
+ * recorded lines of the Cypher and Firestore titles. The describe title is the shared file's, its dash written as an escape.
  * etcd's switch removes tests/unit/db/etcd/ whole and names each title here in its case table.
  */
 

@@ -9,7 +9,6 @@ import { TrinoProvider } from "@/lib/db/providers/sql/trino";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend";
 import { CouchbaseProvider } from "@/lib/db/providers/document/couchbase";
 import { InfluxDB3Provider, InfluxDBProvider } from "@/lib/db/providers/timeseries/influxdb/index";
-import { S3Provider } from "@/lib/db/providers/objectstore/s3/index";
 import type { DatabaseConnection, ProviderBuildContext } from "@/lib/db/types";
 import { BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { setEgressFlag } from "../../../helpers/egress-flag";
@@ -49,8 +48,8 @@ const providers = [
   ["InfluxDB 3", "influxdb3", InfluxDB3Provider],
 ] as const;
 
-/** A user only where the provider takes one with no password: the two InfluxDB types and S3 refuse that before any guard. */
-const USERLESS: ReadonlySet<string> = new Set(["influxdb", "influxdb3", "s3"]);
+/** A user only where the provider takes one with no password: the two InfluxDB types refuse that before any guard. */
+const USERLESS: ReadonlySet<string> = new Set(["influxdb", "influxdb3"]);
 
 /** A local HTTP server that counts the requests it receives; `close` stops it. */
 async function countingServer(): Promise<{ port: number; hits: () => number; close: () => Promise<void> }> {
@@ -144,31 +143,4 @@ for (const [name, type, Provider] of providers) {
       }
     });
   }
-}
-
-// S3 builds its origin (slice 2b-3a) and its byte transport (slice 2b-4) with the decision it was handed, so it is handed
-// a blocking one while the variable is unset, and the refusal at the name localhost is the byte transport's lookup.
-// No key pair (the user-less set): an unsigned connection, so the half-pair refusal does not fire first, and `localhost`
-// is loopback, so the plain-HTTP refusal does not either; the pinned bucket "test" makes the probe one ListObjectsV2.
-for (const secure of [false, true]) {
-  test(`S3-compatible object storage ${secure ? "TLS" : "plain HTTP"} keeps DNS policy refusals as configuration errors`, async () => {
-    setEgressFlag(undefined);
-    const server = await countingServer();
-    try {
-      const failure = await Promise.resolve()
-        .then(() =>
-          new S3Provider(
-            connectionTo("s3", "localhost", server.port, secure),
-            {},
-            { egress: BLOCKS_PRIVATE_HOSTS },
-          ).connect(),
-        )
-        .catch((error: unknown) => error);
-      expect(failure).toBeInstanceOf(DatabaseConfigError);
-      expect((failure as Error).message).toBe(BLOCKED_HOST);
-      expect(server.hits()).toBe(0);
-    } finally {
-      await server.close();
-    }
-  });
 }

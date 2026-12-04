@@ -18,7 +18,7 @@ import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../.
  * tests/components/agent/AnswerCard.test.tsx with its title, describe path, inputs, assertions and control kept, and
  * the ledger builders it reads (`planTimeline`, `draftEvent`, `checkedTimeline` and the entries they fold) and
  * `engineFor` copied, as tests/unit/db/etcd/answer-card.test.tsx copies them. The rule over every language stays in
- * that file: the block is tinted in the accent of the language its tab renders in on the Cypher, InfluxQL, S3 and
+ * that file: the block is tinted in the accent of the language its tab renders in on the Cypher, InfluxQL and
  * Firestore tint titles. The describe title is the shared file's, its dash written as an escape. Prometheus's switch
  * ports or removes tests/unit/db/prometheus/ and names each title here in its case table.
  */

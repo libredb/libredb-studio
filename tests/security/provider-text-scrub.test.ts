@@ -269,42 +269,24 @@ describe("on MCP", () => {
   );
 
   test.each(forms.map((form) => [form]))("notes holding %s are withheld", async (form) => {
-    // run_s3_read's facet answers the provider's warnings as notes; run_read_query's answers none.
-    const store = {
-      ...connection,
-      type: "s3",
-      host: "127.0.0.1",
-      port: 9000,
-      user: crypto.randomUUID(),
-      agentUser: crypto.randomUUID(),
-      agentPassword: password,
-    } as ManagedConnection;
-    const provider = {
-      getCapabilities: () => ({}),
-      queryReadOnly: async () => ({
-        rows: [{ bucket: "sales" }],
-        fields: ["bucket"],
-        rowCount: 1,
-        executionTime: 1,
-        warnings: [{ message: `signed with ${form}` }, { message: "a note of its own" }],
-      }),
-    };
-    const mcpContext = {
-      caller: { username: "alice", role: "admin" },
-      resolve: async () => store,
-      textScrub: fakeTextScrub,
-      acquire: async () => provider,
-    } as unknown as McpConnectionContext;
-    const arm = mcpStatementArm("run_s3_read");
-    const answer = await runStatement(
-      arm,
-      arm.inputSchema.parse({ connection_id: store.id, statement: "aws s3api list-buckets" }) as McpStatementInput,
-      { context: mcpContext, signal: new AbortController().signal },
-    );
+    // An arm whose facet answers the provider's warnings carries them as notes; run_read_query's answers none. The
+    // arm here is run_read_query's own, crafted to state that its facet answers them.
+    const warnings = [{ message: `signed with ${form}` }, { message: "a note of its own" }];
+    const own = mcpStatementArm("run_read_query");
+    const arm = { ...own, answersWarnings: true };
+    const call = (statementArm: typeof own) =>
+      runStatement(
+        statementArm,
+        statementArm.inputSchema.parse({ connection_id: connection.id, sql: "SELECT 1" }) as McpStatementInput,
+        { context: context(answering(undefined, warnings)), signal: new AbortController().signal },
+      );
+    const answer = await call(arm);
 
     expect(answer.structuredContent?.notes).toEqual([PROVIDER_TEXT_WITHHELD, "a note of its own"]);
     expectNoForm("an answer", JSON.stringify(answer));
     expectNoForm("a log line", written.join("\n"));
+    expect(own.answersWarnings).toBe(false);
+    expect((await call(own)).structuredContent?.notes).toBeUndefined();
   });
 });
 

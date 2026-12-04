@@ -3587,15 +3587,14 @@ describe("OperationsTab", () => {
   });
 
   test("a connection whose engine's entry offers no monitoring panel reads no monitoring data and says what it offers", async () => {
-    expect(Object.values(ENGINE_FACETS.s3.monitoring).every((state) => state === "not-offered")).toBe(true);
-    /** Draws a saved connection of engine `type` inside `catalog` (the bundled one when undefined) and checks it. */
-    const readsNothingFor = async (type: string, catalog?: ReturnType<typeof plantedCatalog>) => {
+    /** Draws a saved connection of engine `type` inside `catalog` and checks it. */
+    const readsNothingFor = async (type: string, catalog: ReturnType<typeof plantedCatalog>) => {
       savedConnectionOf(type);
       mockMetadata = { capabilities: { supportsMaintenance: false, maintenanceOperations: [] } };
       monitoredCalls.length = 0;
       let view: ReturnType<typeof render>;
       await act(async () => {
-        view = render(<OperationsTab />, catalog === undefined ? {} : { catalog });
+        view = render(<OperationsTab />, { catalog });
       });
       expect([type, view!.queryByText("Connection Unavailable") === null]).toEqual([type, true]);
       expect([type, monitoredCalls.length > 0]).toEqual([type, true]);
@@ -3609,7 +3608,6 @@ describe("OperationsTab", () => {
       ]);
       cleanup();
     };
-    await readsNothingFor("s3");
     await readsNothingFor(NONE_ID, plantedCatalog());
   });
 

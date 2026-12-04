@@ -328,6 +328,7 @@ import { CONNECTION_FIELD_DESCRIPTORS, CONNECTION_FIELDS } from "@/lib/db/connec
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../helpers/legacy-register";
+import { shippedEngines } from "../helpers/shipped-engines";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
 
@@ -354,7 +355,8 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   influxdb: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
   influxdb3: ["host", "port", "password", "database", "allowInsecureAuth"],
   databend: ["host", "port", "user", "password", "database", "warehouse", "allowInsecureAuth"],
-  s3: ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
+  // A planted engine that takes core's region field and the consent to plain HTTP.
+  acmeformregion: ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
   kubernetes: ["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"],
   rabbitmq: ["host", "port", "user", "password", "amqpPort", "apiPath", "allowInsecureAuth"],
   snowflake: [
@@ -585,28 +587,14 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "Ticked, the password crosses the network in cleartext to this host. Databend Cloud never needs this: it serves HTTPS on port 443.",
     },
   },
-  // Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one.
-  s3: {
-    fieldLabels: {
-      host: "Endpoint host",
-      user: "Access key ID",
-      password: "Secret access key",
-      database: "Bucket",
-      region: "Region",
-      allowInsecureAuth: "Connect without TLS",
-    },
-    fieldPlaceholders: { database: "all buckets", region: "us-east-1" },
+  // A planted engine that takes core's region field, with copy of its own for its region and its consent box.
+  acmeformregion: {
+    fieldLabels: { region: "Region", allowInsecureAuth: "Connect without TLS" },
+    fieldPlaceholders: { database: "every database", region: "us-east-1" },
     fieldHints: {
-      host: "A host name or address, or a pasted http:// or https:// endpoint such as http://localhost:9000, which is split into Host and Port. The endpoint only: a bucket goes under Bucket, never in the address. MinIO and RustFS serve on port 9000 unless configured otherwise, Garage on 3900. If Studio runs in a container, localhost is that container: use host.docker.internal.",
-      user: "The access key ID. It is stored and shown in the clear, like a user name. Leave both keys empty only for a bucket that allows anonymous reads: Studio then sends unsigned requests, never this server's own cloud credentials.",
-      password:
-        "The secret access key. Studio's server signs every request with it and never sends it to the S3 server. Fill in both keys, or neither.",
-      database:
-        "Optional. With a bucket here, Studio reads only that bucket and never lists the others, which a key limited to one bucket needs. Empty: every bucket this key can list.",
-      region:
-        "The region every request is signed for. Empty means us-east-1, which MinIO accepts unless it was started with a region of its own. Garage: its s3_region setting. AWS: the bucket's region.",
+      region: "The region every request is signed for. Empty means the server's own default region.",
       allowInsecureAuth:
-        "Ticked, Studio connects to this host over plain HTTP. The secret access key is never sent to this server, but bucket and object names, listings and previewed contents travel in the clear, readable by anyone on the path, and a captured request can be replayed for several minutes. Choose an SSL mode under SSL / TLS, or an SSH tunnel, wherever the server offers one.",
+        "Ticked, Studio connects to this host over plain HTTP, and every name and value it reads travels in the clear.",
     },
   },
   // Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one.
@@ -1041,15 +1029,15 @@ describe("ConnectionModal", () => {
     },
   );
 
-  test("the consent box under s3 reads Connect without TLS, its declared label, and every other type keeps its own word", () => {
-    mockFormOverrides = { type: "s3", sslMode: "disable" };
+  test("the consent box under an engine that declares its label reads that label, and every other type keeps its own word", () => {
+    mockFormOverrides = { type: "acmeformregion", sslMode: "disable" };
     const { getByLabelText, queryByLabelText, container, rerender } = render(
       React.createElement(ConnectionModal, createDefaultProps()),
     );
     const box = getByLabelText("Connect without TLS") as HTMLInputElement;
     expect(box.getAttribute("aria-describedby")).toBe("allowInsecureAuth-hint");
     expect(container.querySelector("#allowInsecureAuth-hint")?.textContent).toBe(
-      MOCK_FIELD_COPY.s3.fieldHints?.allowInsecureAuth,
+      MOCK_FIELD_COPY.acmeformregion.fieldHints?.allowInsecureAuth,
     );
     expect(queryByLabelText("Send the password without TLS")).toBeNull();
     fireEvent.click(box);
@@ -1062,7 +1050,7 @@ describe("ConnectionModal", () => {
     expect(queryByLabelText("Connect without TLS")).toBeNull();
 
     // Under a TLS mode there is nothing to consent to.
-    mockFormOverrides = { type: "s3", sslMode: "verify-full" };
+    mockFormOverrides = { type: "acmeformregion", sslMode: "verify-full" };
     rerender(React.createElement(ConnectionModal, createDefaultProps()));
     expect(queryByLabelText("Connect without TLS")).toBeNull();
   });
@@ -1945,7 +1933,7 @@ describe("ConnectionModal", () => {
      * file MOCKS that module: importing it here would return the mock, and the mock is a second
      * hand-written list with the same failure mode. connection-fields.ts is not mocked, so the real
      * rows, projected from each engine's declaration, are the authority, and the first case below
-     * holds the derivation to a count and to the names it must contain.
+     * holds the derivation to the committed declarations it is projected from and to names it must contain.
      */
     type FieldTable = Readonly<Record<string, readonly string[]>>;
     type DeclaredTable = Readonly<Record<string, readonly { readonly name: string }[]>>;
@@ -1968,12 +1956,30 @@ describe("ConnectionModal", () => {
 
     test("the derivation found the real table, so every case below walks a full list", () => {
       // If the table the list is read from went short or empty, every case that walks it would
-      // certify nothing. So the derivation is held to a count and to
+      // certify nothing. So the derivation is held to the committed legacy declarations, read independently, and to
       // three names it must contain, and the derivation to the fields it exists for, the ones an engine declares for
       // itself, so its declared descriptor draws them. No bundled engine declares one since NETCONF and OPC UA moved
       // into their provider packages, so that rule is held on a planted one: Elasticsearch's row with a field declared
       // for itself, as a declaration states one.
-      expect(EVERY_FIELD.length).toBeGreaterThanOrEqual(24);
+      // The legacy declarations, read from their committed files rather than through the projected table.
+      const legacy = shippedEngines()
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ id, declaration }) => ({ id, connection: declaration.connection }));
+      expect(legacy.length).toBeGreaterThan(0);
+      expect(Object.keys(CONNECTION_FIELDS).sort()).toEqual(legacy.map(({ id }) => id).sort());
+      expect([...EVERY_ENGINE_FIELD].sort()).toEqual(
+        [...new Set(legacy.flatMap(({ connection }) => connection.fields))].sort(),
+      );
+      expect([...EVERY_FIELD].sort()).toEqual(
+        [
+          ...new Set(
+            legacy.flatMap(({ connection }) => {
+              const declared = new Set(connection.declaredFields.map(({ name }) => name));
+              return connection.fields.filter((field) => !declared.has(field));
+            }),
+          ),
+        ].sort(),
+      );
       expect(EVERY_FIELD).toContain("host");
       expect(EVERY_FIELD).toContain("connectionString");
       expect(EVERY_FIELD).toContain("tlsServerName");
@@ -2153,21 +2159,6 @@ describe("ConnectionModal", () => {
       // The Warehouse box under its declared label; every declared hint, the consent box's among them, because the
       // default form's SSL Mode is disable (Databend design 6.1).
       ["databend", "databend", {}, { ...NETWORKED, warehouse: "Warehouse" }, MOCK_FIELD_COPY.databend.fieldHints ?? {}],
-      // The Region box under its declared label, and every declared hint, the consent box's among them, because the
-      // default form's SSL Mode is disable.
-      [
-        "s3",
-        "s3",
-        {},
-        {
-          host: "Endpoint host",
-          user: "Access key ID",
-          password: "Secret access key",
-          database: "Bucket",
-          region: "Region",
-        },
-        MOCK_FIELD_COPY.s3.fieldHints ?? {},
-      ],
       // No User box: basic authentication is refused. The three Kubernetes boxes under their declared labels.
       [
         "kubernetes",
@@ -2269,13 +2260,6 @@ describe("ConnectionModal", () => {
         ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"],
       ],
       ["etcd", "etcd", {}, labelsFor("host", "port", "user", "password"), ["host", "port", "user", "password"]],
-      [
-        "s3",
-        "s3",
-        {},
-        labelsFor("host", "port", "user", "password", "database", "region"),
-        ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
-      ],
       ["sqlite", "sqlite", {}, labelsFor("database"), ["database"]],
     ];
 
@@ -2384,12 +2368,12 @@ describe("ConnectionModal", () => {
       }
     });
 
-    test("draws the Region box for s3 only, from its field list, labelled, hinted and with its placeholder from its declaration", () => {
-      mockFormOverrides = { type: "s3", region: "eu-central-1" };
+    test("draws the Region box only for an engine whose field list takes it, labelled, hinted and with its placeholder from its declaration", () => {
+      mockFormOverrides = { type: "acmeformregion", region: "eu-central-1" };
       // A declared label and placeholder that differ from the dialog's own, so the second half proves the fallback.
       mockDeclaredCopy = {
-        fieldLabels: { ...MOCK_FIELD_COPY.s3.fieldLabels, region: "Signing region" },
-        fieldPlaceholders: { ...MOCK_FIELD_COPY.s3.fieldPlaceholders, region: "eu-west-3" },
+        fieldLabels: { ...MOCK_FIELD_COPY.acmeformregion.fieldLabels, region: "Signing region" },
+        fieldPlaceholders: { ...MOCK_FIELD_COPY.acmeformregion.fieldPlaceholders, region: "eu-west-3" },
       };
       const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
       const box = container.querySelector("#region") as HTMLInputElement;
@@ -2400,12 +2384,12 @@ describe("ConnectionModal", () => {
       expect(box.getAttribute("aria-describedby")).toBe("region-hint");
       expect(container.querySelector('label[for="region"]')?.textContent).toBe("Signing region");
       expect(container.querySelector('[data-testid="region-hint"]')?.textContent).toBe(
-        MOCK_FIELD_COPY.s3.fieldHints?.region,
+        MOCK_FIELD_COPY.acmeformregion.fieldHints?.region,
       );
-      // The Bucket box shows what an empty one means.
-      expect((container.querySelector("#database") as HTMLInputElement).placeholder).toBe("all buckets");
-      fireEvent.change(box, { target: { value: "garage" } });
-      expect(mockSetRegion).toHaveBeenCalledWith("garage");
+      // The Database box shows what an empty one means.
+      expect((container.querySelector("#database") as HTMLInputElement).placeholder).toBe("every database");
+      fireEvent.change(box, { target: { value: "local" } });
+      expect(mockSetRegion).toHaveBeenCalledWith("local");
 
       // With no declared label, hint or placeholder the dialog's own word and example apply.
       mockDeclaredCopy = { fieldLabels: {}, fieldHints: {}, fieldPlaceholders: {} };
@@ -2417,7 +2401,7 @@ describe("ConnectionModal", () => {
       // Every other engine, Databend with its warehouse included, draws no such box.
       mockDeclaredCopy = {};
       for (const type of Object.keys(MOCK_CONNECTION_FIELDS)
-        .filter((t) => t !== "s3")
+        .filter((t) => t !== "acmeformregion")
         .concat("postgres")) {
         mockFormOverrides = { type };
         rerender(React.createElement(ConnectionModal, createDefaultProps()));

@@ -7,7 +7,7 @@
  * the describe's `scope`. The parts of that file the cases read are copied as it writes them: `makeCaps`,
  * `sampleColumns`, `etcdCaps`, `ETCD_PARSE_LIMITS`, `etcdCommand` and `etcdBytes`. The rules over every engine stay in
  * the shared file: the scope's reach is held by describe "the generator scope moves no text but a dialect row's
- * (#1089)" over every shipped engine, and a dialect row's dispatch by the LibreDB, S3 and kubectl dialect titles. Until
+ * (#1089)" over every shipped engine, and a dialect row's dispatch by the LibreDB dialect titles. Until
  * etcd's switch, the scope's hand-off to a dialect row that reads it is held here alone, since only etcd's generator
  * reads it. etcd's switch removes tests/unit/db/etcd/ whole and names each title here in its case table.
  */
