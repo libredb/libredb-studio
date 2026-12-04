@@ -10,9 +10,16 @@
  * difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { checkProviderModule, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import { etcdConfirmation } from "../../src/confirmation";
+import record from "../../src/index";
+import { readEtcdAgentRequest } from "../../src/language";
+import { etcdSeedCheck } from "../../src/seed-check";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -46,8 +53,8 @@ describe("the manifest", () => {
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its editor tokenizer, its grants,
-    // its object model and its presentation, and the three write paths' gates, which name the package's own write
-    // policy module.
+    // its object model and its presentation, the three write paths' gates, which name the package's own write policy
+    // module, and etcdctl as data, which Studio's agent leg and the confirmation gate's vocabulary row stated in code.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/editor/language/tokenizerData (added)",
       "/grants (added)",
@@ -56,7 +63,9 @@ describe("the manifest", () => {
       "/safeguards/writePaths/editor/gate/module",
       "/safeguards/writePaths/maintenance/gate/module",
       "/safeguards/writePaths/objectEdit/gate/module",
+      "/statementLanguageData",
     ]);
+    expect(legacyDeclaration.statementLanguageData).toBeNull();
     // Each gate keeps the legacy symbol and names the package's module of the same name.
     const legacyPaths = legacyDeclaration.safeguards.writePaths;
     const paths = engine?.safeguards.writePaths as unknown as typeof legacyPaths;
@@ -68,22 +77,50 @@ describe("the manifest", () => {
       });
     }
     expect(paths.transaction).toEqual(legacyPaths.transaction);
-    // etcdctl is not yet stated as data, and the dialect names no generator of Studio's table.
-    expect(engine?.statementLanguageData).toBeNull();
+    // The dialect names no generator of Studio's table.
     expect(engine?.editor.dialect?.generators).toBeNull();
     // The legacy provider answers no caution at open and states no credential warning, so the manifest states none.
     expect(engine?.cautions).toBeUndefined();
     expect(engine?.connection.credentialWarnings).toEqual([]);
   });
 
-  test("the grants equal the legacy register row, reasons and all", () => {
+  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data and its reason", () => {
     const stated = engine?.grants;
-    if (stated === undefined) throw new Error("The manifest states no grants.");
-    expect(stated).toEqual({ grants: legacyRow.grants, reasons: legacyRow.reasons } as never);
+    if (stated === undefined || engine?.statementLanguageData == null)
+      throw new Error("The manifest states no grants or no language data.");
+    // The digest is the SHA-256 of the canonical text of the language data, as Studio's register census and its
+    // providers:key command hash an engine that states no console as data.
+    expect(engine.editor.language.consoleData).toBeUndefined();
+    const digest = createHash("sha256")
+      .update(canonicalJsonText(engine.statementLanguageData, "statement language"))
+      .digest("hex");
+    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    expect(legacyRow.grants.languageSha256).toBeNull();
+    // The reasons are the legacy row's; the digest's own reason names what its review covered.
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons);
+    expect(reviewed).toStartWith("etcd: the provider's gRPC client holds a closed allowlist of 20 RPCs, never Put");
     expect(stated.grants.writeReach).toBe("guarded");
-    expect(stated.grants.statementLanguage).toBe("etcdctl");
-    // The language data's digest stays unreviewed until etcdctl is stated as data.
-    expect(stated.grants.languageSha256).toBeNull();
+    expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
+  });
+
+  test("the function table holds the seed check, the confirmation reader and the request reader the manifest names, and nothing else", () => {
+    const { names, unread } = readFunctionSlots(engine as NonNullable<typeof engine>);
+    expect(unread).toEqual([]);
+    expect([...names].sort((a, b) => (a.slot < b.slot ? -1 : 1))).toEqual([
+      { slot: "/connection/connectionString/seedCheck", name: "seedCheck" },
+      { slot: "/statementLanguageData/agent/request/reader", name: "etcdAgentRequest" },
+      { slot: "/statementLanguageData/confirmation/function", name: "etcdConfirmation" },
+    ]);
+    expect(Object.keys(record.functions?.etcd ?? {}).sort()).toEqual([
+      "etcdAgentRequest",
+      "etcdConfirmation",
+      "seedCheck",
+    ]);
+    expect(record.functions?.etcd?.etcdAgentRequest).toBe(readEtcdAgentRequest);
+    expect(record.functions?.etcd?.etcdConfirmation).toBe(etcdConfirmation);
+    expect(record.functions?.etcd?.seedCheck).toBe(etcdSeedCheck);
+    expect(checkProviderModule(record)).toEqual([]);
   });
 
   test("the object model, its key scan included, is the legacy capabilities' model", () => {

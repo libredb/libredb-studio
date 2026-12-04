@@ -1003,8 +1003,10 @@ const SPEC_3_1_MODULES: readonly string[] = [
   "agent-statement.ts",
   "agent-read-only-proof.ts",
   "agent-metadata-read.ts",
-  // The confirmation gate's reader and the seed check, the package functions functions.ts binds.
+  // The confirmation gate's reader, the agent's request reader and the seed check, the package functions functions.ts
+  // binds.
   "confirmation.ts",
+  "language.ts",
   "seed-check.ts",
   "functions.ts",
   // The record and its entry: the provider the SDK serves, the door to the driver's side, and what the entry reads.
