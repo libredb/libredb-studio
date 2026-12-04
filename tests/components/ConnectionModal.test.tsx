@@ -524,7 +524,7 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "etcd receives the password, then a token on every call, so a password needs an SSL mode other than disable, with or without an SSH tunnel.",
     },
   },
-  // Mirrored from the real entry (Neo4j spec A7); tests/unit/lib/db-ui-config.test.ts pins the real one.
+  // Mirrored from the real entry (Neo4j spec A7), which packages/provider-neo4j/libredb-provider.json states.
   neo4j: {
     fieldHints: { database: "Leave empty to use the server's home database." },
   },

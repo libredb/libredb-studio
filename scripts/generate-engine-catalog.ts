@@ -83,7 +83,7 @@
  * as the repository's formatter lays them out: a value that fits within the line width stays on one line, one that
  * does not breaks one element or member per line, and a member whose string does not fit puts the string on the next
  * line. A string is written in the formatter's quotes, a backslash doubled and a printable character outside ASCII as
- * itself, a member's key bare where it is an identifier and in the formatter's quotes where it is not (`graph-cypher`),
+ * itself, a member's key bare where it is an identifier and in the formatter's quotes where it is not (`acme-series`),
  * and a number is an integer written as its decimal text. A line feed is written as its escape, `\n`, since the
  * schema's comment lines, an SQL writing note, end each line with one; any other control character, and another
  * number, is refused by name.
@@ -598,7 +598,7 @@ function quoted(text: string): string {
 
 /**
  * `key` as a record member: bare where it is an identifier, as every engine id and field name is, and otherwise in the
- * formatter's quotes, as the Monaco language `graph-cypher` is.
+ * formatter's quotes, as a hyphenated Monaco language id such as `acme-series` is.
  *
  * @throws {Error} For a key holding a character `UNQUOTED_CHARACTER` names, as `quoted` refuses it.
  */

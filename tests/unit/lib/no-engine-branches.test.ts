@@ -287,12 +287,6 @@ export const REGISTRIES: readonly Listed[] = [
     reason: "the parameter type of the per-engine table it is handed, which holds no row here",
   },
   {
-    path: "src/lib/db/graph-policy-profiles.ts",
-    declaration: "GRAPH_POLICY_PROFILES",
-    count: 1,
-    reason: "the graph policy profile of each graph engine, a partial registry",
-  },
-  {
     path: "src/components/admin/tabs/OverviewTab.tsx",
     declaration: "DB_TYPES_PREVIEW",
     count: 1,

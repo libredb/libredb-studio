@@ -15,7 +15,6 @@ import {
   TrinoIcon,
   CassandraIcon,
   Db2Icon,
-  Neo4jIcon,
   DatabendIcon,
   FirestoreIcon,
   SparkIcon,
@@ -37,7 +36,6 @@ describe("db-icons", () => {
     { name: "TrinoIcon", Component: TrinoIcon },
     { name: "CassandraIcon", Component: CassandraIcon },
     { name: "Db2Icon", Component: Db2Icon },
-    { name: "Neo4jIcon", Component: Neo4jIcon },
     // Databend's published icon rather than a drawn mark: fixed fills, no stroke (see its own test below).
     { name: "DatabendIcon", Component: DatabendIcon, brandAsset: true },
     { name: "FirestoreIcon", Component: FirestoreIcon },

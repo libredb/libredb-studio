@@ -76,7 +76,6 @@ import { REFUSED_CONNECTION_FIELDS } from "@/lib/db/connection-fields";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredKinds } from "@/lib/db/object-kinds";
 import type { DatabaseConnection } from "@/lib/db/types";
-import { CYPHER_LANGUAGE_ID } from "@/lib/db/providers/graph/neo4j/editor-syntax";
 import { FIRESTORE_LANGUAGE_ID } from "@/lib/db/providers/document/firestore/editor-syntax";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import type { DatabaseType } from "@/lib/types";
@@ -293,16 +292,6 @@ describe("the installed editor's language ids", () => {
     // The helper admits this one id beside a kind's declared language, so it has to be one the editor
     // renders: read from the core's own files, never from the constant it is checked against.
     expect(core.has(SOURCE_PART_FALLBACK_LANGUAGE)).toBe(true);
-  });
-
-  test("no id the installed editor registers is graph-cypher, so the Cypher language's tokens provider is the one in charge (Neo4j spec 6.5)", () => {
-    // `registerCypherLanguage` returns early when its id is already registered, as every registration this
-    // repository makes does. The control is why the id is not `cypher`: the basic contribution ships a `cypher` of its own,
-    // and registering under that id would leave Monaco's tokenizer in charge of every Cypher tab.
-    expect(basic.has(CYPHER_LANGUAGE_ID)).toBe(false);
-    expect(rich).not.toContain(CYPHER_LANGUAGE_ID);
-    expect(core.has(CYPHER_LANGUAGE_ID)).toBe(false);
-    expect(basic.has("cypher")).toBe(true);
   });
 
   test("no id the installed editor registers is a console language an engine's census states, nor named firestore, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {

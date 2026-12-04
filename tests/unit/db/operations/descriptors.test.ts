@@ -244,7 +244,6 @@ describe("the statement-read operations", () => {
     // profile exactly as of SQL's.
     const ids = createCanonicalOperationRegistry().registeredIds();
     expect(ids.filter(isStatementReadOperation).sort()).toEqual([
-      "cypher.query.read",
       "fsquery.query.read",
       "kubectl.query.read",
       "libredbkv.query.read",

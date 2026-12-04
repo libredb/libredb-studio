@@ -93,7 +93,7 @@ const exposable = legacyRegisterTable("exposable");
  * a datasource or a system table at all, and its lookups live behind a Coordinator REST API this
  * provider's transport does not reach; the embedded store has no view, routine, trigger or index
  * anywhere in its export surface. Both were measured rather than assumed, and both provider docs
- * say so. Neo4j's first version renders no definition text for any of its four kinds (spec 4.1).
+ * say so.
  *
  * `plsql`, `tsql` and `cql` are absent on purpose: they are not language ids the installed editor
  * registers, so Oracle, SQL Server and Cassandra render under `sql`. That fact is guarded, from

@@ -155,18 +155,6 @@
   "selectQuery": "SELECT\n  id,\n  name\nFROM c0.`Order\"Items`\nWHERE 1=1\nLIMIT 100;",
   "countQuery": "SELECT COUNT(*) AS row_count\nFROM c0.`Order\"Items`;"
  },
- "neo4j": {
-  "queryLanguage": "cypher",
-  "queryDialect": null,
-  "tabType": "cypher",
-  "monacoLanguage": "graph-cypher",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": false,
-  "tableQuery": "",
-  "selectQuery": "",
-  "countQuery": null
- },
  "opensearch": {
   "queryLanguage": "sql",
   "queryDialect": null,

@@ -23,7 +23,6 @@ import {
   SYNTHETIC_PAIR,
   SYNTHETIC_PASSWORD,
 } from "../../helpers/synthetic-credential-warnings";
-import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import type { DatabaseType } from "@/lib/types";
 
@@ -35,25 +34,17 @@ import type { DatabaseType } from "@/lib/types";
  */
 
 /**
- * The first shipped engine Studio grants no write path, whose connection fields take a host, a user and a password,
- * and which declares no credential warning of its own, read at run time.
+ * The first shipped engine Studio grants no write path and which declares no credential warning of its own, read at
+ * run time. The cases read only the seed's user and password, which the seed schema admits on this engine, so the
+ * fields its connection dialog draws are not what they read.
  */
 const READ_ONLY_TYPE: DatabaseType = (() => {
   const writeReach = legacyRegisterTable("writeReach");
-  const catalog = bundledClientCatalog();
-  const type = SHIPPED_DATABASE_TYPES.find((candidate) => {
-    const fields: readonly string[] =
-      catalog.engines.find((engine) => engine.id === candidate)?.client.connection.fields ?? [];
-    return (
-      writeReach[candidate] === "none" &&
-      ["host", "user", "password"].every((field) => fields.includes(field)) &&
-      CREDENTIAL_WARNINGS[candidate] === undefined
-    );
-  });
+  const type = SHIPPED_DATABASE_TYPES.find(
+    (candidate) => writeReach[candidate] === "none" && CREDENTIAL_WARNINGS[candidate] === undefined,
+  );
   if (type === undefined) {
-    throw new Error(
-      "no shipped engine has write reach none, takes a host, a user and a password, and declares no credential warning",
-    );
+    throw new Error("no shipped engine has write reach none and declares no credential warning");
   }
   return type;
 })();

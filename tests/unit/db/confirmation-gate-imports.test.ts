@@ -6,10 +6,9 @@
  * The gate's modules are the entries below; each is walked with tests/helpers/value-import-closure.ts, so a type-only
  * import is left out and a re-export is counted. The declared languages are read from the committed declarations and
  * from every provider package's manifest (tests/helpers/declared-language-census.ts), so a language a package states
- * is held the day the package lands. A language's modules are every file under `src/lib/languages/<name>/` and
- * `src/lib/db/graph/<name>/` (Cypher's family module), and the `destructive.ts` beside the engine's legacy provider or,
- * for a package's engine, every file under the package's directory. That package branch matches a closure member by
- * its path, so it sees a package module the gate reaches by a path; a gate module importing the package by its name is
+ * is held the day the package lands. A language's modules are every file under `src/lib/languages/<name>/`, and the
+ * `destructive.ts` beside the engine's legacy provider or, for a package's engine, every file under the package's
+ * directory. That package branch matches a closure member by its path, so it sees a package module the gate reaches by a path; a gate module importing the package by its name is
  * refused by tests/unit/package-imports.test.ts ("core imports no provider package, by name or by path"), and the two
  * tests hold the package case together. The check runs on every declaration, committed or a package's, that states its
  * language as data, a census the test pins; the controls below plant other engines' languages to show it names a gate
@@ -111,9 +110,7 @@ function repoRelative(file: string): string {
 function declaredLanguageModules(closure: readonly string[], declared: readonly DeclaredLanguage[]): string[] {
   return closure.filter((member) =>
     declared.some(({ engine, name, packageDirectory }) => {
-      if (member.startsWith(`src/lib/languages/${name}/`) || member.startsWith(`src/lib/db/graph/${name}/`)) {
-        return true;
-      }
+      if (member.startsWith(`src/lib/languages/${name}/`)) return true;
       if (packageDirectory !== undefined) return member.startsWith(`${packageDirectory}/`);
       const code = providerTriad(ROOT, engine as DatabaseType).code;
       if (!existsSync(code)) {
@@ -248,9 +245,6 @@ describe("the confirmation gate's imports", () => {
     const legacy = legacyProviderLanguage(closure);
     expect(declaredLanguageModules(closure, [{ engine: legacy.engine, name: legacy.name }])).toContain(
       legacy.destructive,
-    );
-    expect(declaredLanguageModules(closure, [{ engine: "neo4j", name: "cypher" }])).toContain(
-      "src/lib/db/graph/cypher/destructive.ts",
     );
     // A language the gate reaches no module of is not named.
     expect(existsSync(path.join(ROOT, "src", "lib", "languages", "nolanguage"))).toBe(false);

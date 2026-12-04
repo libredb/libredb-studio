@@ -258,47 +258,6 @@ describe("AnswerCard — a plan run's statement", () => {
     expect(libredb.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("libredb");
   });
 
-  test("tints a Cypher read in the graph-cypher language its tab renders in, in an accent of its own (Neo4j spec 6.5)", () => {
-    // No guard here reads Cypher (`validatePlanStatement` declines it), so the draft is shown beside the
-    // "not checked" chip, as a Firestore one is.
-    const cypherDraft = planTimeline({
-      sql: "MATCH (n:`Person`) RETURN n LIMIT 100",
-      readOnly: false,
-      guardApplicable: false,
-      identifiers: { kind: "not-applicable" },
-    });
-    const cypher = render(<AnswerCard timeline={cypherDraft} engine={engineFor("cypher")} />);
-    const block = cypher.getByTestId("agent-answer-statement");
-    expect(block.getAttribute("data-language")).toBe("graph-cypher");
-    expect(block.className).toContain("border-hue-purple/40");
-    cleanup();
-
-    // The ledger's recorded language reaches the same accent when the rail hands no engine.
-    const recorded = render(
-      <AnswerCard
-        timeline={planTimeline({
-          readOnly: false,
-          guardApplicable: false,
-          identifiers: { kind: "not-applicable" },
-          language: "graph-cypher",
-        })}
-      />,
-    );
-    expect(recorded.getByTestId("agent-answer-statement").className).toContain("border-hue-purple/40");
-    cleanup();
-
-    // The controls: every other language's accent is not it, so the class above is Cypher's own.
-    for (const [language, dialect] of [
-      ["sql", undefined],
-      ["json", undefined],
-      ["json", "libredb"],
-    ] as const) {
-      const other = render(<AnswerCard timeline={cypherDraft} engine={engineFor(language, dialect)} />);
-      expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-purple/40");
-      cleanup();
-    }
-  });
-
   test("a package engine stating a step's base accent is drawn in the base, never in its -alt step", () => {
     // A planted package engine whose entry states indigo's base step: its block is drawn in the base, and never in the
     // -alt step beside it.
@@ -325,7 +284,7 @@ describe("AnswerCard — a plan run's statement", () => {
   });
 
   test("tints a Firestore statement in the firestore language its tab renders in, in pink's -alt step", () => {
-    // No guard here reads a Firestore statement, so the draft is shown beside the "not checked" chip, as a Cypher one is.
+    // No guard here reads a Firestore statement, so the draft is shown beside the "not checked" chip.
     const draft = planTimeline({
       sql: 'db.collection("orders").where("total", ">", 100).limit(10)',
       readOnly: false,
@@ -356,7 +315,6 @@ describe("AnswerCard — a plan run's statement", () => {
     for (const [language, dialect] of [
       ["sql", undefined],
       ["json", undefined],
-      ["cypher", undefined],
     ] as const) {
       const other = render(<AnswerCard timeline={draft} engine={engineFor(language, dialect)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-pink-alt/40");

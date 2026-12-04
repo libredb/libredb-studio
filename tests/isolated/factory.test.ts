@@ -92,7 +92,6 @@ import { TrinoTransportError } from "@/lib/db/providers/sql/trino/transport";
 import { censusOf } from "../helpers/engine-census";
 import { legacyProviderBuild, legacyProviderRows } from "../helpers/legacy-provider-builds";
 import { legacyEngineIds } from "../helpers/shipped-engines";
-import { NEO4J_FIXTURES, recordedGraphClient } from "../helpers/neo4j-fixtures";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../helpers/outside-the-union";
 import { markersReachableFrom } from "../helpers/reachable-markers";
 import { setEgressFlag } from "../helpers/egress-flag";
@@ -868,40 +867,6 @@ describe("createDatabaseProvider", () => {
     expect(sent.at(-1)).toBe("SELECT 1");
   });
 
-  test("the execution context rides along to neo4j: queryReadOnly answers only under the agent profile", async () => {
-    const conn = makeConnection("neo4j", {
-      port: 17687,
-      user: "agent",
-      password: "not-a-real-password",
-      database: "neo4j",
-    });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const editor = await createDatabaseProvider(conn);
-    if (profiled.queryReadOnly === undefined || editor.queryReadOnly === undefined) throw new Error("no queryReadOnly");
-    // A session in place of a connect, whose client answers the agent principal's proof from its captures, so only the
-    // context tells the two apart.
-    const recorded = recordedGraphClient(join(NEO4J_FIXTURES, "agent-boundary", "agent"));
-    const read = "MATCH (n:Person) RETURN n.name AS name ORDER BY name";
-    const client = {
-      ...recorded,
-      run: (statement: string, options: Parameters<typeof recorded.run>[1]) =>
-        statement === `EXPLAIN ${read}`
-          ? Promise.resolve({ fields: ["name"], rows: [], truncated: false, queryType: "r" as const })
-          : recorded.run(statement, options),
-    };
-    for (const provider of [profiled, editor]) {
-      Object.assign(provider, { session: { client, database: "neo4j" }, ensureConnected: () => undefined });
-    }
-    await expect(editor.queryReadOnly(read, AGENT_BUDGET)).rejects.toThrow(
-      "Read-only execution requires a provider opened under the agent read-only profile",
-    );
-    expect(recorded.calls).toEqual([]);
-    await expect(profiled.queryReadOnly(read, AGENT_BUDGET)).resolves.toMatchObject({
-      rows: [{ name: "Ada" }, { name: "Bob" }],
-    });
-    expect(recorded.calls.at(-1)?.statement).toBe(read);
-  });
-
   test('creates provider for type "druid"', async () => {
     // No `database` field: Druid reports exactly one catalog, always named
     // `druid`, so the provider ignores the connection's database entirely.
@@ -959,26 +924,6 @@ describe("createDatabaseProvider", () => {
     const provider = await createDatabaseProvider(conn);
     expect(provider).toBeDefined();
     expect(provider.type).toBe("cassandra");
-  });
-
-  test('creates provider for type "neo4j"', async () => {
-    // No `database`: an empty one means the server's home database, resolved in connect(). The constructor
-    // validates nothing and opens nothing (Neo4j spec 6.1), so the provider is built, and declares its
-    // language and its read-only enforcement, with no server running.
-    const conn = makeConnection("neo4j", { port: 7687, database: undefined });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("neo4j");
-    expect(provider.getCapabilities().queryLanguage).toBe("cypher");
-    expect(summarizeWriteReach(provider.getCapabilities().writeReach)).toBe("none");
-    expect(provider.isConnected()).toBe(false);
-  });
-
-  test("a neo4j connection with readOnly: true is built, since its provider keeps the mode", async () => {
-    const conn = { ...makeConnection("neo4j", { port: 7687, database: undefined }), readOnly: true };
-    expect(() => assertReadOnlyHonoured(conn)).not.toThrow();
-    const provider = await createDatabaseProvider(conn);
-    expect(provider.type).toBe("neo4j");
   });
 
   test('creates provider for type "libredb"', async () => {

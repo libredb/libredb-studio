@@ -469,7 +469,7 @@ describe("StudioDesktopHeader", () => {
 
     test("renders for a connection to an engine Studio has no write path on, without the field", () => {
       const { getByText } = render(
-        <StudioDesktopHeader {...defaultProps} activeConnection={{ ...baseConnection, type: "neo4j" }} />,
+        <StudioDesktopHeader {...defaultProps} activeConnection={{ ...baseConnection, type: "firestore" }} />,
       );
 
       expect(getByText("Read-only").getAttribute("title")).toBe(

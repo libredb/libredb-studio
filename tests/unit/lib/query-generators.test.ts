@@ -14,16 +14,11 @@ import * as generators from "@/lib/query-generators";
 import { outermostFieldPaths } from "@/lib/db/providers/document/mongodb/generators";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
-import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
+import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredLevels } from "@/lib/db/object-kinds";
-import { checkCypherRead } from "@/lib/db/graph/cypher/read-policy";
-import { type GraphKindId, graphObjectSegment } from "@/lib/db/graph/objects";
-import { Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
-import { NEO4J_POLICY_PROFILE } from "@/lib/db/providers/graph/neo4j/profile";
 import { db2Capabilities } from "@/lib/db/providers/sql/db2/capabilities";
-import { LANGUAGE_GENERATORS } from "@/lib/db/query-generators";
 import { bundledGeneratorCatalog, generatorEngine, plantedSqlEngines } from "../../helpers/generator-engine";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
@@ -1427,14 +1422,6 @@ describe("the dialects that address one key or collection, not a qualified name"
     expect(() => generators.requestAddress(["public", "users"], makeCaps({ queryLanguage: "sql" }))).toThrow(
       "the sql language writes no request address",
     );
-    // A language row of Studio's that states no address, read at run time, so the case holds on whichever is left.
-    const addressless = (Object.keys(LANGUAGE_GENERATORS) as (keyof typeof LANGUAGE_GENERATORS)[]).find(
-      (language) => LANGUAGE_GENERATORS[language]?.address === undefined,
-    );
-    if (addressless === undefined) throw new Error("every language row of Studio's states a request address");
-    expect(() => generators.requestAddress(["users"], makeCaps({ queryLanguage: addressless }))).toThrow(
-      `the ${addressless} language writes no request address`,
-    );
   });
 
   test("LibreDB takes the bare key", () => {
@@ -1464,74 +1451,6 @@ describe("the generator scope moves no text but a dialect row's (#1089)", () => 
     const scopedSelect = generateSelectQuery(path, sampleColumns, engine, capabilities, scope);
     const plainSelect = generateSelectQuery(path, sampleColumns, engine, capabilities);
     expect([type, scopedSelect === plainSelect || statesDialect]).toEqual([type, true]);
-  });
-});
-
-// ============================================================================
-// Cypher (Neo4j spec 6.5, SR5): a tree click writes a bounded Cypher read
-// ============================================================================
-
-/** The real provider's declaration: its constructor validates and opens nothing. */
-const neo4jCaps = new Neo4jProvider(censusConnection("neo4j")).getCapabilities();
-const graphPath = (kind: GraphKindId, name: string): string[] => ["neo4j", graphObjectSegment(kind, name)];
-
-describe("Cypher tree click and Generate Query (Neo4j spec 6.5)", () => {
-  test("a node label's click reads a bounded sample of its nodes, and never writes SQL", () => {
-    const text = generateTableQuery(graphPath("label", "Person"), generatorEngine("neo4j"), neo4jCaps, sampleColumns);
-    expect(text).toBe("MATCH (n:`Person`) RETURN n LIMIT 100");
-    expect(text.startsWith("SELECT")).toBe(false);
-    // The control: the same path on an SQL declaration is the SELECT this arm keeps a graph tab from.
-    expect(
-      generateTableQuery(graphPath("label", "Person"), generatorEngine("postgres"), makeCaps()).startsWith("SELECT"),
-    ).toBe(true);
-  });
-
-  test("a relationship type's click reads its relationships with their ends", () => {
-    expect(generateTableQuery(graphPath("relationship_type", "ACTED_IN"), generatorEngine("neo4j"), neo4jCaps)).toBe(
-      "MATCH (a)-[r:`ACTED_IN`]->(b) RETURN a, r, b LIMIT 100",
-    );
-  });
-
-  test("a label and a relationship type of one name are read as what they are (SR5)", () => {
-    expect(generateTableQuery(graphPath("label", "KNOWS"), generatorEngine("neo4j"), neo4jCaps)).toBe(
-      "MATCH (n:`KNOWS`) RETURN n LIMIT 100",
-    );
-    expect(generateTableQuery(graphPath("relationship_type", "KNOWS"), generatorEngine("neo4j"), neo4jCaps)).toBe(
-      "MATCH (a)-[r:`KNOWS`]->(b) RETURN a, r, b LIMIT 100",
-    );
-  });
-
-  test("a name with a space, a backtick or non-ASCII letters generates a read the read policy allows (Review focus 2)", () => {
-    for (const name of ["Weird Label", "Back`tick", "Şehir", "set"]) {
-      for (const kind of ["label", "relationship_type"] as const) {
-        const text = generateTableQuery(graphPath(kind, name), generatorEngine("neo4j"), neo4jCaps);
-        expect({ name, kind, allowed: checkCypherRead(text, NEO4J_POLICY_PROFILE).allowed }).toEqual({
-          name,
-          kind,
-          allowed: true,
-        });
-      }
-    }
-  });
-
-  test("an index or a constraint has no generator in v1, so neither writes a statement (SR5)", () => {
-    expect(generateTableQuery(graphPath("index", "person_name"), generatorEngine("neo4j"), neo4jCaps)).toBe("");
-    expect(generateTableQuery(graphPath("constraint", "person_key"), generatorEngine("neo4j"), neo4jCaps)).toBe("");
-    expect(generateSelectQuery(graphPath("index", "person_name"), [], generatorEngine("neo4j"), neo4jCaps)).toBe("");
-  });
-
-  test("Generate Query writes the click's read, the columns not spelled, and Count writes nothing", () => {
-    for (const path of [graphPath("label", "Person"), graphPath("relationship_type", "ACTED_IN")]) {
-      expect(generateSelectQuery(path, sampleColumns, generatorEngine("neo4j"), neo4jCaps)).toBe(
-        generateTableQuery(path, generatorEngine("neo4j"), neo4jCaps),
-      );
-    }
-    expect(generators.generateCountQuery(graphPath("label", "Person"), generatorEngine("neo4j"), neo4jCaps)).toBeNull();
-  });
-
-  test("quoteIdentifier writes a Cypher name in backticks, a backtick doubled", () => {
-    expect(quoteIdentifier("Person", generatorEngine("neo4j"), neo4jCaps)).toBe("`Person`");
-    expect(quoteIdentifier("Back`tick", generatorEngine("neo4j"), neo4jCaps)).toBe("`Back``tick`");
   });
 });
 

@@ -285,25 +285,6 @@ describe("the drafted statement is read out of the closing prose", () => {
   });
 
   /*
-    Neo4j spec 6.4. `cypher` is a language tag, and it still names one engine while `neo4j` is the only
-    type-id that runs Cypher: the case of a language tag one type-id runs. Read as naming no engine, a
-    Cypher block on a PostgreSQL run was filed as that run's statement.
-  */
-  test("a Cypher block is the deliverable of a Neo4j run, and of no other engine's", () => {
-    const statement = "MATCH (n:Person) RETURN n";
-    const cypher = ["```cypher", statement, "```"].join("\n");
-
-    expect(readPlanStatement(cypher, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
-      kind: "absent",
-    });
-    expect(readPlanStatement(cypher, BUNDLED_FENCE_TAGS, bundledDraftConnection("neo4j"))).toEqual({
-      kind: "statement",
-      sql: statement,
-      tag: "cypher",
-    });
-  });
-
-  /*
     A run that refused and also pasted an illustrative block has not drafted a
     deliverable, and offering that block to the editor as the answer would be exactly
     the mislabelling this event exists to prevent.
