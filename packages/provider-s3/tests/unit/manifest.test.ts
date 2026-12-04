@@ -52,11 +52,13 @@ describe("the manifest", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model,
     // its presentation, the no-bucket notice its probe answered, the editor write path's proof, which names the
     // package's own command table, the s3api language, which Studio's language leg stated in code (language.test.ts
-    // and confirmation.test.ts hold it to that leg), and the dialect's request functions, which Studio's generator row
-    // held (generators-binding.test.ts).
+    // and confirmation.test.ts hold it to that leg), the dialect's request functions, which Studio's generator row
+    // held (generators-binding.test.ts), and the editor's tokenizer, which Studio's tokens provider drew through the
+    // lexer (grammar.test.ts).
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
       "/editor/dialect/requestFunctions (added)",
+      "/editor/language/tokenizerData (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",

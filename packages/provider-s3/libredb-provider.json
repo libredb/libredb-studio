@@ -420,7 +420,813 @@
           "queryLanguage": "json",
           "monacoId": "s3",
           "accent": "border-hue-indigo-alt/40",
-          "console": false
+          "console": false,
+          "tokenizerData": {
+            "ignoreCase": false,
+            "wordLists": [],
+            "states": [
+              {
+                "name": "before",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "#[\\s\\S]*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "[;&|<>()\\x60]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "\\\\$",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "[$%][ \\t]",
+                    "token": "comment",
+                    "switchTo": "afterPrompt"
+                  },
+                  {
+                    "pattern": "[$%]$",
+                    "token": "comment",
+                    "switchTo": "afterPrompt"
+                  },
+                  {
+                    "pattern": "aws[ \\t]",
+                    "token": "comment",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "aws$",
+                    "token": "comment",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "\\$",
+                    "token": "invalid",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "identifier",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "s3(?:api)?[ \\t]",
+                    "token": "keyword",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "s3(?:api)?$",
+                    "token": "keyword",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\$[ \\t]",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\$$",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "function",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "--(?:endpoint-url|output|query|profile|region|color|ca-bundle|cli-(?:(?:read|connect)-timeout|(?:binary|error)-format))[^ \\t'\\\"\\\\$\\x60;&|<>()]+",
+                    "token": "function",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "--(?:endpoint-url|output|query|profile|region|color|ca-bundle|cli-(?:(?:read|connect)-timeout|(?:binary|error)-format))",
+                    "token": "function",
+                    "switchTo": "serviceValue"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "function",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "'[^']*'",
+                    "token": "string",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "\\\"(?:[^\\\"\\\\$\\x60]|\\\\[\\s\\S]|\\$[ \\t\\\"])*\\$?\\\"",
+                    "token": "string",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "'",
+                    "token": "string",
+                    "switchTo": "squote"
+                  },
+                  {
+                    "pattern": "\\\"",
+                    "token": "string",
+                    "switchTo": "dquote"
+                  }
+                ]
+              },
+              {
+                "name": "afterPrompt",
+                "lineEnd": "after",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "#[\\s\\S]*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "[;&|<>()\\x60]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "\\\\$",
+                    "token": "plain",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "aws[ \\t]",
+                    "token": "comment",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "aws$",
+                    "token": "comment",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "\\$[ \\t]",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "\\$$",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "\\$",
+                    "token": "invalid",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "identifier",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "s3(?:api)?[ \\t]",
+                    "token": "keyword",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "s3(?:api)?$",
+                    "token": "keyword",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\$[ \\t]",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\$$",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "function",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "--(?:endpoint-url|output|query|profile|region|color|ca-bundle|cli-(?:(?:read|connect)-timeout|(?:binary|error)-format))[^ \\t'\\\"\\\\$\\x60;&|<>()]+",
+                    "token": "function",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "--(?:endpoint-url|output|query|profile|region|color|ca-bundle|cli-(?:(?:read|connect)-timeout|(?:binary|error)-format))",
+                    "token": "function",
+                    "switchTo": "serviceValue"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "function",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "'[^']*'",
+                    "token": "string",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "\\\"(?:[^\\\"\\\\$\\x60]|\\\\[\\s\\S]|\\$[ \\t\\\"])*\\$?\\\"",
+                    "token": "string",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "'",
+                    "token": "string",
+                    "switchTo": "squote"
+                  },
+                  {
+                    "pattern": "\\\"",
+                    "token": "string",
+                    "switchTo": "dquote"
+                  }
+                ]
+              },
+              {
+                "name": "preService",
+                "lineEnd": "after",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "#[\\s\\S]*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "[;&|<>()\\x60]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "\\\\$",
+                    "token": "plain",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "\\$[ \\t]",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "\\$$",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "\\$",
+                    "token": "invalid",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "identifier",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "s3(?:api)?[ \\t]",
+                    "token": "keyword",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "s3(?:api)?$",
+                    "token": "keyword",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\$[ \\t]",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\$$",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "function",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "--(?:endpoint-url|output|query|profile|region|color|ca-bundle|cli-(?:(?:read|connect)-timeout|(?:binary|error)-format))[^ \\t'\\\"\\\\$\\x60;&|<>()]+",
+                    "token": "function"
+                  },
+                  {
+                    "pattern": "--(?:endpoint-url|output|query|profile|region|color|ca-bundle|cli-(?:(?:read|connect)-timeout|(?:binary|error)-format))",
+                    "token": "function",
+                    "switchTo": "serviceValue"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "function"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "'[^']*'",
+                    "token": "string",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "\\\"(?:[^\\\"\\\\$\\x60]|\\\\[\\s\\S]|\\$[ \\t\\\"])*\\$?\\\"",
+                    "token": "string",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "'",
+                    "token": "string",
+                    "switchTo": "squote"
+                  },
+                  {
+                    "pattern": "\\\"",
+                    "token": "string",
+                    "switchTo": "dquote"
+                  }
+                ]
+              },
+              {
+                "name": "serviceValue",
+                "lineEnd": "after",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "#[\\s\\S]*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "[;&|<>()\\x60]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "\\\\$",
+                    "token": "plain",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "\\$[ \\t]",
+                    "token": "identifier",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "\\$$",
+                    "token": "identifier",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "\\$",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "identifier",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "s3://(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "string",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "s3://(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "string",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\$[ \\t]",
+                    "token": "identifier",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\$$",
+                    "token": "identifier",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "function",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "function",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "identifier",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "'[^']*'",
+                    "token": "string",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "\\\"(?:[^\\\"\\\\$\\x60]|\\\\[\\s\\S]|\\$[ \\t\\\"])*\\$?\\\"",
+                    "token": "string",
+                    "switchTo": "preService"
+                  },
+                  {
+                    "pattern": "'",
+                    "token": "string",
+                    "switchTo": "squote"
+                  },
+                  {
+                    "pattern": "\\\"",
+                    "token": "string",
+                    "switchTo": "dquote"
+                  }
+                ]
+              },
+              {
+                "name": "preOperation",
+                "lineEnd": "after",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "#[\\s\\S]*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "[;&|<>()\\x60]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "\\\\$",
+                    "token": "plain",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "\\$[ \\t]",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "\\$$",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "\\$",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "identifier",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\$[ \\t]",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\$$",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "function",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "--(?:endpoint-url|output|query|profile|region|color|ca-bundle|cli-(?:(?:read|connect)-timeout|(?:binary|error)-format))[^ \\t'\\\"\\\\$\\x60;&|<>()]+",
+                    "token": "function"
+                  },
+                  {
+                    "pattern": "--(?:endpoint-url|output|query|profile|region|color|ca-bundle|cli-(?:(?:read|connect)-timeout|(?:binary|error)-format))",
+                    "token": "function",
+                    "switchTo": "operationValue"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "function"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "keyword",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "'[^']*'",
+                    "token": "string",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "\\\"(?:[^\\\"\\\\$\\x60]|\\\\[\\s\\S]|\\$[ \\t\\\"])*\\$?\\\"",
+                    "token": "string",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "'",
+                    "token": "string",
+                    "switchTo": "squote"
+                  },
+                  {
+                    "pattern": "\\\"",
+                    "token": "string",
+                    "switchTo": "dquote"
+                  }
+                ]
+              },
+              {
+                "name": "operationValue",
+                "lineEnd": "after",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "#[\\s\\S]*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "[;&|<>()\\x60]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "\\\\$",
+                    "token": "plain",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "\\$[ \\t]",
+                    "token": "identifier",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "\\$$",
+                    "token": "identifier",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "\\$",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "identifier",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "s3://(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "string",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "s3://(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "string",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\$[ \\t]",
+                    "token": "identifier",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\$$",
+                    "token": "identifier",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "function",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "function",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "identifier",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "'[^']*'",
+                    "token": "string",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "\\\"(?:[^\\\"\\\\$\\x60]|\\\\[\\s\\S]|\\$[ \\t\\\"])*\\$?\\\"",
+                    "token": "string",
+                    "switchTo": "preOperation"
+                  },
+                  {
+                    "pattern": "'",
+                    "token": "string",
+                    "switchTo": "squote"
+                  },
+                  {
+                    "pattern": "\\\"",
+                    "token": "string",
+                    "switchTo": "dquote"
+                  }
+                ]
+              },
+              {
+                "name": "args",
+                "lineEnd": "after",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "#[\\s\\S]*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "[;&|<>()\\x60]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "\\\\$",
+                    "token": "plain",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "\\$[ \\t]",
+                    "token": "identifier"
+                  },
+                  {
+                    "pattern": "\\$$",
+                    "token": "identifier"
+                  },
+                  {
+                    "pattern": "\\$",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "s3://(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "string",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "s3://(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "function",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "-(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "function"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*\\\\$",
+                    "token": "identifier",
+                    "switchTo": "argsNext"
+                  },
+                  {
+                    "pattern": "(?:[^ \\t'\\\"\\\\$\\x60;&|<>()#-]|\\\\[\\s\\S])(?:[^ \\t'\\\"\\\\$\\x60;&|<>()]|\\\\[\\s\\S])*",
+                    "token": "identifier"
+                  },
+                  {
+                    "pattern": "'[^']*'",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\\"(?:[^\\\"\\\\$\\x60]|\\\\[\\s\\S]|\\$[ \\t\\\"])*\\$?\\\"",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "'",
+                    "token": "string",
+                    "switchTo": "squote"
+                  },
+                  {
+                    "pattern": "\\\"",
+                    "token": "string",
+                    "switchTo": "dquote"
+                  }
+                ]
+              },
+              {
+                "name": "argsNext",
+                "lineEnd": "args",
+                "rules": [
+                  {
+                    "pattern": "[\\s\\S]+",
+                    "token": "plain"
+                  }
+                ]
+              },
+              {
+                "name": "after",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "#[\\s\\S]*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "[\\s\\S]+",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "squote",
+                "rules": [
+                  {
+                    "pattern": "[^']*'",
+                    "token": "string",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "[^']+",
+                    "token": "string"
+                  }
+                ]
+              },
+              {
+                "name": "dquote",
+                "rules": [
+                  {
+                    "pattern": "[^\\\"\\\\$\\x60]+",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\\\[\\s\\S]",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\\\",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\$\\\"",
+                    "token": "string",
+                    "switchTo": "args"
+                  },
+                  {
+                    "pattern": "\\$[ \\t]",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\$$",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "[$\\x60]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "\\\"",
+                    "token": "string",
+                    "switchTo": "args"
+                  }
+                ]
+              }
+            ],
+            "lineComment": "#",
+            "autoClosingPairs": [
+              {
+                "open": "\"",
+                "close": "\""
+              },
+              {
+                "open": "'",
+                "close": "'"
+              }
+            ]
+          }
         }
       },
       "sqlText": {
