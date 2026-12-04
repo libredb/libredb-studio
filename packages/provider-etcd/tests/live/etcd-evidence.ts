@@ -36,7 +36,6 @@ import * as grpc from "@grpc/grpc-js";
 import { fromJSON, type MethodDefinition } from "@grpc/proto-loader";
 import protobuf from "protobufjs";
 import { loadEtcdDescriptor } from "../../scripts/generate-etcd-descriptor.mjs";
-import { howItFailed } from "../helpers/spawn-outcome";
 
 type Service = "etcd" | "etcd-cluster" | "etcd-auth" | "etcd-auth-password" | "transport";
 type Server = Exclude<Service, "transport">;
@@ -2384,7 +2383,13 @@ function writeFixture(directory: string, name: string, content: object): void {
   writeFileSync(file, serialised);
 }
 
-function runChild(names: readonly string[], contextFile: string): Map<string, Measured> {
+/**
+ * Runs `names` again in a Node child of this file. Only this Bun parent describes a failed child, so it alone imports
+ * the helper that does: the child loads this file under Node, whose ESM resolution reads no extensionless specifier such
+ * as "../helpers/spawn-outcome", and a static import of it ended every child before its first row.
+ */
+async function runChild(names: readonly string[], contextFile: string): Promise<Map<string, Measured>> {
+  const { howItFailed } = await import("../helpers/spawn-outcome");
   const child = spawnSync("node", [THIS_FILE, "--child", names.join(","), "--context", contextFile], {
     cwd: ROOT,
     encoding: "utf8",
@@ -2413,7 +2418,7 @@ async function runPhase(phase: Phase, directory: string, contextFile: string, lo
       console.error(`   ${capture.name}: ${bun.get(capture.name)?.outcome}`);
     }
     const twice = phase.captures.filter((capture) => capture.runtimes === "both").map((capture) => capture.name);
-    const node = twice.length > 0 ? runChild(twice, contextFile) : new Map<string, Measured>();
+    const node = twice.length > 0 ? await runChild(twice, contextFile) : new Map<string, Measured>();
     for (const capture of phase.captures) {
       const onBun = bun.get(capture.name) as Measured;
       const onNode = node.get(capture.name);

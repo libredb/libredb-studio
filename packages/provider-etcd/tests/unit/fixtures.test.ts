@@ -9,6 +9,7 @@
  * test file.
  */
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
@@ -179,6 +180,21 @@ describe("the etcd fixture directory", () => {
     // Under tests/live/, which the test run excludes by name, and no test file by its own name either.
     expect(path.basename(path.dirname(harness))).toBe("live");
     expect(path.basename(harness)).not.toMatch(/\.(test|spec)\.[cm]?[jt]sx?$/);
+  });
+
+  test("the evidence harness loads under Node, as the capture run's Node child loads it", () => {
+    // The child is spawned exactly as runChild spawns it, with a context file that does not exist: every import must
+    // resolve under Node before the child gets as far as reading it. Bounded, so a load that never ends fails here.
+    const harness = path.resolve(import.meta.dir, "../live/etcd-evidence.ts");
+    const absent = path.join(path.dirname(harness), "no-such-context.json");
+    const child = spawnSync("node", ["--max-old-space-size=256", harness, "--child", "none", "--context", absent], {
+      cwd: path.resolve(import.meta.dir, "../.."),
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    expect(child.stderr).not.toContain("ERR_MODULE_NOT_FOUND");
+    expect(child.stderr).toContain("ENOENT");
+    expect(child.status).toBe(1);
   });
 });
 
