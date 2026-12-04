@@ -28,7 +28,35 @@ import {
   parseEtcdCommand,
 } from "./commands";
 
-export type EtcdAgentRefusalCode = "request" | "metadata-only" | "arguments";
+/**
+ * The rule a refused request broke, one code per rule: `empty`, a request with no command; `metadata-only`, a command
+ * outside the table; `flags`, a flag the table does not take; `get-key`, a get whose key is empty or longer than the
+ * table takes; and the editor parser's own code for a request it cannot read, the shell's quoting and expansion rules,
+ * a txn's quoting and syntax, a bad argument and a second command among them. Studio states one sentence per code, and
+ * none of them quotes the request.
+ */
+export const ETCD_AGENT_REFUSAL_CODES = [
+  "empty",
+  "metadata-only",
+  "flags",
+  "get-key",
+  "unclosed-quote",
+  "trailing-backslash",
+  "shell-expansion",
+  "shell-operator",
+  "not-text",
+  "txn-quoting",
+  "txn-syntax",
+  "bad-argument",
+  "second-command",
+] as const satisfies readonly (
+  | "empty"
+  | "metadata-only"
+  | "flags"
+  | "get-key"
+  | Exclude<CommandRefusalCode, OutsideTheTable | FlagRefusal | "empty">
+)[];
+export type EtcdAgentRefusalCode = (typeof ETCD_AGENT_REFUSAL_CODES)[number];
 
 /** The metadata operations, each one row of the table and one projection of the answer. */
 export type EtcdAgentOperation =
@@ -87,28 +115,24 @@ function admit(plan: EtcdAgentPlan): EtcdAgentReading {
   return { ok: true, plan };
 }
 
-/** The parser's refusals that say the command is one Studio's etcdctl grammar does not read at all. */
-const NOT_A_COMMAND: ReadonlySet<CommandRefusalCode> = new Set(["empty"]);
-
 /**
  * The parser's refusals of a command the table does not hold. Their editor sentences list the editor's commands or
  * point to its admin panels, which agent mode has neither of, so the agent reads its own sentence instead.
  */
-const OUTSIDE_THE_TABLE: ReadonlySet<CommandRefusalCode> = new Set([
-  "unknown-command",
-  "maintenance-command",
-  "not-offered",
-  "blocking-command",
-]);
+const OUTSIDE_THE_TABLE = ["unknown-command", "maintenance-command", "not-offered", "blocking-command"] as const;
+type OutsideTheTable = (typeof OUTSIDE_THE_TABLE)[number];
 
 /** The parser's refusals of a flag. The editor's sentences list flags the agent's reads do not take. */
-const FLAG_REFUSALS: ReadonlySet<CommandRefusalCode> = new Set([
-  "unknown-flag",
-  "refused-flag",
-  "global-flag",
-  "conflicting-flags",
-  "limit-too-large",
-]);
+const FLAG_REFUSALS = ["unknown-flag", "refused-flag", "global-flag", "conflicting-flags", "limit-too-large"] as const;
+type FlagRefusal = (typeof FLAG_REFUSALS)[number];
+
+/** The parser's codes the reader passes on as the rule a request broke: every code but the three groups above. */
+type PassedOn = Exclude<CommandRefusalCode, OutsideTheTable | FlagRefusal | "empty">;
+
+const isOutsideTheTable = (code: CommandRefusalCode): code is OutsideTheTable =>
+  (OUTSIDE_THE_TABLE as readonly CommandRefusalCode[]).includes(code);
+const isFlagRefusal = (code: CommandRefusalCode): code is FlagRefusal =>
+  (FLAG_REFUSALS as readonly CommandRefusalCode[]).includes(code);
 
 /** The parsed commands the table holds, each read further by `readEtcdAgentStatement`. */
 const TABLE_KINDS: ReadonlySet<EtcdCommandKind> = new Set([
@@ -122,22 +146,22 @@ const TABLE_KINDS: ReadonlySet<EtcdCommandKind> = new Set([
 ]);
 
 /**
- * A refusal of the editor's parser, worded for the agent. A refusal of the arguments of a command outside the table
- * reads as outside the table: the editor's sentence would name a form of it, such as `lease keep-alive --once`, that
- * the table refuses all the same.
+ * A refusal of the editor's parser, worded for the agent, under the code of the rule it broke. A refusal of the
+ * arguments of a command outside the table reads as outside the table: the editor's sentence would name a form of it,
+ * such as `lease keep-alive --once`, that the table refuses all the same.
  */
 function parserRefusal({ code, message, kind }: CommandRefusal): EtcdAgentReading {
-  if (NOT_A_COMMAND.has(code)) return refuse("request", ETCD_AGENT_SENTENCES.empty);
-  if (OUTSIDE_THE_TABLE.has(code)) return refuse("metadata-only", ETCD_AGENT_SENTENCES.metadataOnly);
-  if (FLAG_REFUSALS.has(code)) return refuse("arguments", ETCD_AGENT_SENTENCES.flags);
+  if (code === "empty") return refuse("empty", ETCD_AGENT_SENTENCES.empty);
+  if (isOutsideTheTable(code)) return refuse("metadata-only", ETCD_AGENT_SENTENCES.metadataOnly);
+  if (isFlagRefusal(code)) return refuse("flags", ETCD_AGENT_SENTENCES.flags);
   if (kind !== undefined && !TABLE_KINDS.has(kind)) return refuse("metadata-only", ETCD_AGENT_SENTENCES.metadataOnly);
-  return refuse("request", ETCD_AGENT_SENTENCES.request(message));
+  return refuse(code satisfies PassedOn, ETCD_AGENT_SENTENCES.request(message));
 }
 
 /** The parsed get the table admits: one key, or the count of every key, and no other flag. */
 function readGet(command: Extract<EtcdCommand, { kind: "get" }>): EtcdAgentReading {
   if (command.limit !== undefined || command.revision !== undefined || command.consistency !== "l") {
-    return refuse("arguments", ETCD_AGENT_SENTENCES.flags);
+    return refuse("flags", ETCD_AGENT_SENTENCES.flags);
   }
   if (command.keysOnly) return refuse("metadata-only", ETCD_AGENT_SENTENCES.metadataOnly);
   if (command.countOnly) {
@@ -149,19 +173,19 @@ function readGet(command: Extract<EtcdCommand, { kind: "get" }>): EtcdAgentReadi
     return refuse("metadata-only", ETCD_AGENT_SENTENCES.metadataOnly);
   }
   if (command.key.length === 0 || command.key.length > ETCD_AGENT_MAX_KEY_BYTES) {
-    return refuse("arguments", ETCD_AGENT_SENTENCES.key);
+    return refuse("get-key", ETCD_AGENT_SENTENCES.key);
   }
   return admit({ op: "key metadata", key: command.key });
 }
 
 /** One agent command read to the request the provider sends, or to why it sends nothing. Never sends anything. */
 export function readEtcdAgentStatement(text: string): EtcdAgentReading {
-  if (text.trim() === "") return refuse("request", ETCD_AGENT_SENTENCES.empty);
+  if (text.trim() === "") return refuse("empty", ETCD_AGENT_SENTENCES.empty);
   const parsed = parseEtcdCommand(text, PARSE_LIMITS);
   if (!parsed.ok) {
     return parserRefusal(parsed.refusal);
   }
-  if (parsed.parsed.commandTimeoutMs !== undefined) return refuse("arguments", ETCD_AGENT_SENTENCES.flags);
+  if (parsed.parsed.commandTimeoutMs !== undefined) return refuse("flags", ETCD_AGENT_SENTENCES.flags);
   const { command } = parsed.parsed;
   switch (command.kind) {
     case "get":
@@ -169,9 +193,7 @@ export function readEtcdAgentStatement(text: string): EtcdAgentReading {
     case "endpoint-status":
       return admit({ op: "endpoint status" });
     case "member-list":
-      return command.consistency === "l"
-        ? admit({ op: "member list" })
-        : refuse("arguments", ETCD_AGENT_SENTENCES.flags);
+      return command.consistency === "l" ? admit({ op: "member list" }) : refuse("flags", ETCD_AGENT_SENTENCES.flags);
     case "alarm-list":
       return admit({ op: "alarm list" });
     case "auth-status":

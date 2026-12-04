@@ -6,10 +6,12 @@
 import { describe, expect, test } from "bun:test";
 import {
   ETCD_AGENT_MAX_KEY_BYTES,
+  ETCD_AGENT_REFUSAL_CODES,
   ETCD_AGENT_SENTENCES,
   type EtcdAgentReading,
   readEtcdAgentStatement,
 } from "../../src/agent-statement";
+import { type EtcdParseLimits, parseEtcdCommand } from "../../src/commands";
 
 const encode = (text: string) => new TextEncoder().encode(text);
 
@@ -40,7 +42,7 @@ describe("the closed table", () => {
     });
     expect(readEtcdAgentStatement(`get ${longest}k`)).toEqual({
       ok: false,
-      code: "arguments",
+      code: "get-key",
       message: ETCD_AGENT_SENTENCES.key,
     });
   });
@@ -88,22 +90,22 @@ describe("every request outside the table is refused before anything is sent", (
     "get /app/config --command-timeout=3s",
     'get "" --prefix --count-only --rev=2',
   ])("%s carries a flag the provider owns, and is refused", (text) => {
-    expect(readEtcdAgentStatement(text)).toEqual({ ok: false, code: "arguments", message: ETCD_AGENT_SENTENCES.flags });
+    expect(readEtcdAgentStatement(text)).toEqual({ ok: false, code: "flags", message: ETCD_AGENT_SENTENCES.flags });
   });
 
   test('get "" names no key and is refused, by the parser as etcd would refuse it', () => {
-    expect(readEtcdAgentStatement('get ""')).toMatchObject({ ok: false, code: "request" });
+    expect(readEtcdAgentStatement('get ""')).toMatchObject({ ok: false, code: "bad-argument" });
   });
 
   test.each(["", "   ", "\n\t", "# a comment only"])("an empty request (%j) holds no command", (text) => {
-    expect(readEtcdAgentStatement(text)).toEqual({ ok: false, code: "request", message: ETCD_AGENT_SENTENCES.empty });
+    expect(readEtcdAgentStatement(text)).toEqual({ ok: false, code: "empty", message: ETCD_AGENT_SENTENCES.empty });
   });
 
   test("a second command is refused with the parser's sentence, which quotes no value", () => {
     const second = readEtcdAgentStatement("get /app/config\nput /app/config secret-value");
     expect(second.ok).toBe(false);
     if (second.ok) return;
-    expect(second.code).toBe("request");
+    expect(second.code).toBe("second-command");
     expect(second.message).toContain("Line 2 holds a second command");
     expect(second.message).not.toContain("secret-value");
     expect(second.message.endsWith("Nothing was sent.")).toBe(true);
@@ -140,7 +142,7 @@ describe("every request outside the table is refused before anything is sent", (
     const reading = readEtcdAgentStatement("lease timetolive not-a-lease");
     expect(reading.ok).toBe(false);
     if (reading.ok) return;
-    expect(reading.code).toBe("request");
+    expect(reading.code).toBe("bad-argument");
     expect(reading.message).not.toBe(ETCD_AGENT_SENTENCES.metadataOnly);
   });
 
@@ -152,7 +154,7 @@ describe("every request outside the table is refused before anything is sent", (
     "get /app/config --limit=999999999999",
     "get /app/config --limit=1 --limit=2",
   ])("%s carries a flag the agent's reads do not take, refused with the agent's own sentence", (text) => {
-    expect(readEtcdAgentStatement(text)).toEqual({ ok: false, code: "arguments", message: ETCD_AGENT_SENTENCES.flags });
+    expect(readEtcdAgentStatement(text)).toEqual({ ok: false, code: "flags", message: ETCD_AGENT_SENTENCES.flags });
   });
 
   test("a refusal passed on from the parser ends with the reads the table holds", () => {
@@ -185,5 +187,59 @@ describe("every request outside the table is refused before anything is sent", (
     expect(ETCD_AGENT_SENTENCES.request("Refused.")).toMatch(
       /^Refused\. Agent mode on etcd reads metadata only: .* Nothing was sent\.$/,
     );
+  });
+});
+
+/**
+ * One command for each rule the reader refuses by, in the order of `ETCD_AGENT_REFUSAL_CODES`: the table's own rules,
+ * then the editor parser's rules it passes on. The legacy reader answered `request`, `metadata-only` or `arguments` for
+ * all of them; Studio declares one sentence per code, so each rule answers its own.
+ */
+/** The bounds the agent's reader parses under: none, as for a caller with no connection. */
+const NO_LIMITS: EtcdParseLimits = {
+  maxLimit: Number.POSITIVE_INFINITY,
+  txnRangeLimit: 1,
+  maxCommandTimeoutMs: Number.POSITIVE_INFINITY,
+  maxWatchWindowMs: Number.POSITIVE_INFINITY,
+};
+
+const RULE_EXAMPLES: readonly (readonly [string, string])[] = [
+  ["empty", "# a comment only"],
+  ["metadata-only", "get /app/ --prefix"],
+  ["flags", "get /app/config --rev=3"],
+  ["get-key", `get /${"k".repeat(ETCD_AGENT_MAX_KEY_BYTES)}`],
+  ["unclosed-quote", "get 'open"],
+  ["trailing-backslash", "get /a\\"],
+  ["shell-expansion", "get $HOME"],
+  ["shell-operator", "get /a | get /b"],
+  ["not-text", "get /a\ud800"],
+  ["txn-quoting", 'txn\n\nput k "abc\n\n'],
+  ["txn-syntax", "txn\nfoo\n\n"],
+  ["bad-argument", "get /a /b /c"],
+  ["second-command", "get /a\nget /b"],
+];
+
+describe("each rule answers its own code", () => {
+  test("each rule the reader refuses by answers its own code, and every code is one of them", () => {
+    for (const [code, text] of RULE_EXAMPLES) {
+      expect([code, readEtcdAgentStatement(text)]).toEqual([code, expect.objectContaining({ ok: false, code })]);
+    }
+    expect(RULE_EXAMPLES.map(([code]) => code)).toEqual([...ETCD_AGENT_REFUSAL_CODES]);
+  });
+
+  test("the table's own rules keep their sentences, and a rule passed on from the parser keeps the parser's, then the reads", () => {
+    expect(readEtcdAgentStatement("member list --consistency=s")).toEqual({
+      ok: false,
+      code: "flags",
+      message: ETCD_AGENT_SENTENCES.flags,
+    });
+    // The record refuses with the parser's own sentence, which names the place it refuses, and then the agent's reads.
+    const parsed = parseEtcdCommand("get /a /b /c", NO_LIMITS);
+    if (parsed.ok) throw new Error("the parser admits a get of three words");
+    expect(readEtcdAgentStatement("get /a /b /c")).toEqual({
+      ok: false,
+      code: "bad-argument",
+      message: ETCD_AGENT_SENTENCES.request(parsed.refusal.message),
+    });
   });
 });
