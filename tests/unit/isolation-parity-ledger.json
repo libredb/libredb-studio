@@ -4213,6 +4213,132 @@
       "legacy": "A planning run's plan-statement-drafted event named its language redis, the legacy declaration's editor language (planStatementLanguage in src/lib/agent/investigation.ts@7bb89f0f0 over src/lib/db/engine-declarations/redis.json@7bb89f0f0), measured on a fake-model planning run.",
       "now": "It names rediscli, the editor language id the package declares; the event's dialect stays redis and its statement is unchanged (measured): the agent rail's answer card, which renders the drafted statement in that language.",
       "why": "The language is the editor language of the served record, whose Monaco id the package states as rediscli (redis/editorLanguageId)."
+    },
+    {
+      "id": "prometheus/editorGrammarDelimiter",
+      "engine": "prometheus",
+      "surface": "editorGrammarDelimiter",
+      "openedBy": "#3077",
+      "legacy": "The editor drew PromQL's ( ) [ ] { } , and : in Monarch's delimiter class (src/lib/db/providers/timeseries/prometheus/editor-syntax.ts@329d18b58).",
+      "now": "They are drawn in the editor's foreground colour, which differs from the delimiter colour in the dark theme only (1,085 runs over the grammar corpus, measured): the editor.",
+      "why": "The tokenizer is stated as data, whose vocabulary has no delimiter class."
+    },
+    {
+      "id": "prometheus/compatibilityRelatives",
+      "engine": "prometheus",
+      "surface": "compatibilityRelatives",
+      "openedBy": "#3077",
+      "legacy": "VictoriaMetrics was a row of src/lib/db/compatibility.ts@329d18b58 with tier partial, the probed version \"VictoriaMetrics v1.152.0 (advertises Prometheus 2.24.0)\" and eight caveats.",
+      "now": "It comes from the manifest: its tested version and its notes with no tier and no advertised Prometheus version, its first caveat rewritten within 300 characters with the same facts: the connection dialog's hint and /api/engines.",
+      "why": "A package states its compatible engines as data."
+    },
+    {
+      "id": "prometheus/transportSentences",
+      "engine": "prometheus",
+      "surface": "transportSentences",
+      "openedBy": "#3077",
+      "legacy": "The legacy sender answered a body cut short, a TLS EPROTO, a compressed answer and a 101 in its own words (src/lib/db/providers/timeseries/prometheus/request.ts@329d18b58).",
+      "now": "A body cut short answers the SDK's \"The server ended the response before it was complete\", EPROTO over TLS is a TLS failure, an answer under a content-encoding other than identity is refused as a protocol failure before its body is read, and a 101 with no upgrade header is refused: every surface.",
+      "why": "The package sends over the SDK's text transport, whose failures carry its sentences."
+    },
+    {
+      "id": "prometheus/egressLiteral",
+      "engine": "prometheus",
+      "surface": "egressLiteral",
+      "openedBy": "#3077",
+      "legacy": "An address literal was refused by the legacy egress guard at connect, and plain HTTP went through the runtime's fetch (src/lib/db/providers/timeseries/prometheus/request.ts@329d18b58).",
+      "now": "An address literal is refused by the call's egress service at the dial, and no request goes through the runtime's fetch: every surface.",
+      "why": "Every socket dials through core's socket egress service, which the host hands each call."
+    },
+    {
+      "id": "prometheus/zeroDeadlineSentence",
+      "engine": "prometheus",
+      "surface": "zeroDeadlineSentence",
+      "openedBy": "#3077",
+      "legacy": "A request's deadline was the connection's query timeout in milliseconds, so a call was never refused for having less than a second left (src/lib/db/providers/timeseries/prometheus/http-transport.ts@329d18b58).",
+      "now": "Every deadline is whole seconds of the call's time left, the query's timeout field among them, and a call with under a second left sends nothing and answers the timeout sentence: every surface.",
+      "why": "The package reads its time from the call's deadline and Prometheus takes a time-out in whole seconds."
+    },
+    {
+      "id": "prometheus/hostTypedOptions",
+      "engine": "prometheus",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3077",
+      "legacy": "The legacy provider read readOnly, seedId and the query timeout itself, accepted an empty params array, and refused a host written with a scheme or a port at connect (src/lib/db/providers/timeseries/prometheus/index.ts@329d18b58).",
+      "now": "readOnly, seedId and the query timeout are checked by Studio in its words; bound values are refused by the host, an empty params array included; a host written as http://prom.example or prom.example:9090 is refused by core's open check with the same sentence, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, before any tunnel (measured): API callers, stored or seeded records.",
+      "why": "Core holds a package engine's connection fields and statement options to its own rules before the package is called."
+    },
+    {
+      "id": "prometheus/agentRefusalCode",
+      "engine": "prometheus",
+      "surface": "agentRefusalCode",
+      "openedBy": "#3077",
+      "legacy": "An agent refusal answered the code statement with a sentence naming the character and its position (src/lib/agent/languages/promql/adapter.ts@329d18b58 over src/lib/db/providers/timeseries/prometheus/agent-statement.ts@329d18b58), a blank request included.",
+      "now": "Each refusal answers its rule's code with a fixed sentence quoting nothing of the request, a character outside printable ASCII named by its code point, and a blank or whitespace-only request answers empty: agent mode and the repair ledger.",
+      "why": "The request rules are stated as data, each with its own code and sentence."
+    },
+    {
+      "id": "prometheus/agentRepairIdentity",
+      "engine": "prometheus",
+      "surface": "agentRepairIdentity",
+      "openedBy": "#3077",
+      "legacy": "A valid expression longer than 4,096 characters, refused on both sides, was identified in the repair ledger by the SHA-256 of promql: and the trimmed expression (src/lib/agent/languages/promql/adapter.ts@329d18b58).",
+      "now": "It is identified by the SHA-256 of promql-raw: and the text as written (measured): the repair ledger.",
+      "why": "Studio's declared fingerprint identifies every request the form refuses by its raw text."
+    },
+    {
+      "id": "prometheus/treeClickRequest",
+      "engine": "prometheus",
+      "surface": "treeClickRequest",
+      "openedBy": "#3077",
+      "legacy": "The tree click and Generate Query wrote a metric name holding a line or paragraph separator, a format character or a C1 control into the editor (the PromQL generators of src/lib/db/providers/timeseries/prometheus/generators.ts@329d18b58).",
+      "now": "The package's request functions write such a name as legacy wrote it and Studio's host refuses that answer, so the click and Generate Query on such a metric are refused: the editor.",
+      "why": "The SDK's request check refuses such a character written as itself in a function's answer."
+    },
+    {
+      "id": "prometheus/monitoringPanel",
+      "engine": "prometheus",
+      "surface": "monitoringPanel",
+      "openedBy": "#3077",
+      "legacy": "The performance, slow query, session and index readings answered empty on an editor handle and a withheld sentence on an agent handle (src/lib/db/providers/timeseries/prometheus/monitoring.ts@329d18b58).",
+      "now": "They are not offered panels and the host refuses a request for one: the monitoring dashboard and API callers.",
+      "why": "The manifest offers the overview, tables and storage panels only, the readings the server measures."
+    },
+    {
+      "id": "prometheus/logLines",
+      "engine": "prometheus",
+      "surface": "logLines",
+      "openedBy": "#3077",
+      "legacy": "A failed open was logged by the provider itself (src/lib/db/providers/timeseries/prometheus/index.ts@329d18b58).",
+      "now": "It is logged by Studio's host: operators reading Studio's log.",
+      "why": "A package reports its failure to the host, which logs it."
+    },
+    {
+      "id": "prometheus/agentSurfaceWording",
+      "engine": "prometheus",
+      "surface": "agentSurfaceWording",
+      "openedBy": "#3077",
+      "legacy": "The agent's withheld console and overview sentences said agent reads go through queryReadOnly, and four more sentences answered the performance, slow query, session and index readings (src/lib/db/providers/timeseries/prometheus/agent-surface.ts@329d18b58).",
+      "now": "They say the read-only execute, and the four sentences are gone with the readings: agent mode.",
+      "why": "No runtime sentence names a method that does not exist after the move, or answers a reading no request reaches."
+    },
+    {
+      "id": "prometheus/codeGeneration",
+      "engine": "prometheus",
+      "surface": "codeGeneration",
+      "openedBy": "#3077",
+      "legacy": "A host's own declaration stating queryLanguage promql with no dialect had its tree click, Generate Query and quoting written by Studio's PromQL generators (src/lib/db/query-generators/index.ts@329d18b58, LANGUAGE_GENERATORS).",
+      "now": "Studio holds no PromQL generators, so such a declaration takes the SQL arm (tests/fixtures/query-generators/generator-corpus.json, measured): library hosts passing their own declaration to StudioWorkspace; Prometheus's own record writes its text through its package's request functions unchanged.",
+      "why": "A language only package engines speak has no row of Studio's; its text comes from the engine's own dialect row."
+    },
+    {
+      "id": "prometheus/governance",
+      "engine": "prometheus",
+      "surface": "governance",
+      "openedBy": "#3077",
+      "legacy": "Prometheus was a legacy engine that governance mode could admit when GOVERNANCE_ALLOWED_ENGINES named it (src/lib/governance/config.ts@329d18b58).",
+      "now": "Governance mode admits no provider package engine: a governed prometheus row is skipped as PROVIDER_UNKNOWN, and governance's preflight names a GOVERNANCE_ALLOWED_ENGINES listing prometheus as a problem, No provider for the connection type \"prometheus\" is installed in this LibreDB Studio. (measured): governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123)."
     }
   ]
 }

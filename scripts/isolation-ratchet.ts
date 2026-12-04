@@ -728,12 +728,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
       "etcd's legacy editor language is a tokens provider over its lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts), and tests/fixtures/editor-grammars/etcd.json states the same tokenizer as data with a state's lineEnd, compared with the legacy language by tests/unit/editor/etcd-declared-grammar.test.ts",
   },
   {
-    member: "engines[].editor.language.tokenizerData.states[].rules[].switchTo",
-    engines: ["etcd"],
-    reason:
-      "etcd's legacy editor language is a tokens provider over its lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts), and tests/fixtures/editor-grammars/etcd.json states the same tokenizer as data with a rule's switchTo, compared with the legacy language by tests/unit/editor/etcd-declared-grammar.test.ts",
-  },
-  {
     member: "engines[].cautions[].sentenceOne",
     engines: ["kubernetes"],
     reason:
@@ -824,10 +818,34 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
       "each legacy provider plans and applies an object edit of its own, the plan, the current text and the apply this call answers: the buildObjectEdit of EtcdProvider (src/lib/db/providers/keyvalue/etcd/index.ts), PostgresProvider (src/lib/db/providers/sql/postgres.ts) and TrinoProvider (src/lib/db/providers/sql/trino/index.ts), held by tests/unit/db/etcd/edit.test.ts and the object edit cases of tests/integration/db/postgres-provider.test.ts and tests/integration/db/trino-provider.test.ts",
   },
   {
-    member: "engines[].editor.language.tokenizerData.states[].rules[].words",
-    engines: ["firestore", "libredb", "prometheus"],
+    member: "engines[].statementLanguageData.agent.text.dataAnalysis",
+    engines: ["influxdb", "kubernetes", "libredb", "mongodb", "neo4j"],
     reason:
-      "each legacy Monarch grammar draws a matched word by the keyword list that holds it, with a cases map, which a rule's words state as data: the grammars of src/lib/db/providers/document/firestore/editor-syntax.ts, src/lib/db/providers/embedded/libredb-editor-syntax.ts and src/lib/db/providers/timeseries/prometheus/editor-syntax.ts, held by tests/unit/editor/firestore-language.test.ts, tests/unit/editor/libredb-language.test.ts and tests/unit/editor/promql-language.test.ts",
+      'each legacy module language offers the data analysis workflow, the group this member states as data: the "data-analysis" variant of the client pack in src/lib/agent/languages/{cypher,influxql,kubectl,libredbkv,mongo}/client.ts, its tool rule in each server.ts\'s workflowToolRules and its tools in each definitions.ts, held by tests/unit/lib/agent/languages.test.ts and tests/unit/lib/agent/tool-offer-census.test.ts',
+  },
+  {
+    member: "engines[].statementLanguageData.agent.text.dataAnalysis.classifierDescription|agentTextString",
+    engines: ["influxdb", "kubernetes", "libredb", "mongodb", "neo4j"],
+    reason:
+      'each legacy module language\'s data analysis variant states its classifier description as one text: classifierDescription of the "data-analysis" variant in src/lib/agent/languages/{cypher,influxql,kubectl,libredbkv,mongo}/client.ts, held by tests/unit/lib/agent/languages.test.ts and tests/unit/lib/agent/tool-offer-census.test.ts',
+  },
+  {
+    member: "engines[].statementLanguageData.agent.text.dataAnalysis.objective|agentTextString",
+    engines: ["influxdb", "kubernetes", "libredb", "mongodb", "neo4j"],
+    reason:
+      'each legacy module language\'s data analysis variant states its objective as one text: objective of the "data-analysis" variant in src/lib/agent/languages/{cypher,influxql,kubectl,libredbkv,mongo}/client.ts, held by tests/unit/lib/agent/languages.test.ts and tests/unit/lib/agent/tool-offer-census.test.ts',
+  },
+  {
+    member: "engines[].statementLanguageData.agent.text.dataAnalysis.planStatement",
+    engines: ["influxdb", "kubernetes", "libredb", "mongodb", "neo4j"],
+    reason:
+      "each legacy module language's data analysis variant names the statement a plan delivers: planDeliverable's noun of the \"data-analysis\" variant in src/lib/agent/languages/{cypher,influxql,kubectl,libredbkv,mongo}/client.ts, held by tests/unit/lib/agent/languages.test.ts and tests/unit/lib/agent/tool-offer-census.test.ts",
+  },
+  {
+    member: "engines[].statementLanguageData.agent.text.dataAnalysis.toolRule|agentTextString",
+    engines: ["influxdb", "kubernetes", "libredb", "mongodb", "neo4j"],
+    reason:
+      'each legacy module language states its data analysis tool rule as one text: the "data-analysis" row of workflowToolRules in src/lib/agent/languages/{cypher,influxql,kubectl,libredbkv,mongo}/server.ts, held by tests/unit/lib/agent/languages.test.ts and tests/unit/lib/agent/tool-offer-census.test.ts',
   },
 ];
 
