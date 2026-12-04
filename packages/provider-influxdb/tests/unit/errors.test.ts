@@ -28,6 +28,7 @@ import { secretForms } from "../../src/server-text";
 import { INFLUX_FAILURES, type InfluxTransportFailure } from "../../src/transport-failures";
 import { throwingEgress } from "../helpers/egress";
 import { type InfluxCapture, type InfluxFixtureVersion, loadInfluxCapture } from "../helpers/fixtures";
+import { implOver, openContext, served } from "../helpers/served";
 import { recordingInfluxTransport } from "../helpers/transport";
 
 const fixed = (key: string): string => INFLUX_ERROR_SENTENCES[key] as string;
@@ -868,6 +869,20 @@ function wordedCapture(name: string): string {
 }
 
 describe("the InfluxDB 3 sentences over committed answers", () => {
+  test("an InfluxDB 2.9.1 server picked as InfluxDB 3 is refused with the no-SQL sentence", async () => {
+    // The mis-pick sentence as the record words it over the committed 2.9.1 /ping and /health answers.
+    const wire = recordingInfluxTransport([
+      loadInfluxCapture("2.9.1", "ping-auth"),
+      loadInfluxCapture("2.9.1", "health-auth"),
+    ]);
+    const record = served(implOver(wire.factory));
+    const refusal = await record.open(openContext({ engine: "influxdb3", connection: { port: 8181 } })).then(
+      () => undefined,
+      (error: Error) => error.message,
+    );
+    expect(refusal).toBe(template("noSqlOnVersion")("InfluxDB 2.9.1"));
+  });
+
   test("the committed 3.12.0 SQL error answers are worded with their templates", () => {
     expect(wordedCapture("sql-parse-error")).toBe(
       template("sqlParse")('SQL error: ParserError("Expected: an expression, found: EOF")'),

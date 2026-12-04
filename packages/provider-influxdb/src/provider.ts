@@ -2,8 +2,8 @@
  * InfluxDB's provider implementation (InfluxDB spec 5.1, 6.2, 7): one record for the package's two engines, read-only
  * on every line. The engine is chosen once, at the open (`ctx.engine`), from one table (`ENGINE_OPENS`), and every
  * later call reads the session's own kind, so a handle of one engine never reaches the other's code: `influxdb`
- * opens an InfluxQL session over the v1 `/query` routes, and `influxdb3`'s SQL session is not in this package yet, so
- * its open is refused by name before anything is built or sent.
+ * opens an InfluxQL session over the v1 `/query` routes, held in this module, and `influxdb3` an SQL session over
+ * `/api/v3/query_sql`, held in `sql-session.ts`. What the two sessions share is `session-common.ts`.
  *
  * COMPOSITION AND DELEGATION ONLY. The wire is `client.ts` and `routes.ts`, the connection rules
  * `connection-options.ts`, the version `versions.ts`, the read policy `policy.ts`, the run database `run-database.ts`,
@@ -17,10 +17,10 @@
  * sends, its own catalog texts included (E6), and what it refuses sends nothing (E2). The generation `/ping` reports
  * decides only whether `_internal` is browsed; it never changes a verdict of the policy (E7).
  *
- * A SESSION IS ONE OPEN: its options, its client over one transport, the version and the database listing the open
- * read, the run registry `console.cancel` reaches by run id, and its limiter over its engine's one table, which
- * `influxdbProviderImpl` builds once per engine with `INFLUX_LIMITER_OPTIONS`; Studio's host builds the implementation
- * once per process, so a table's bound is the process's. Every request takes one permit while it is in flight.
+ * A SESSION IS ONE OPEN: its options, its client over one transport, what the open read, the run registry
+ * `console.cancel` reaches by run id, and its limiter over its engine's one table, which `influxdbProviderImpl` builds
+ * once per engine with `INFLUX_LIMITER_OPTIONS`; Studio's host builds the implementation once per process, so a
+ * table's bound is the process's. Every request takes one permit while it is in flight.
  *
  * EVERY SOCKET GOES THROUGH THE CALL'S EGRESS SERVICE: the session's one transport resolves its host through the lookup
  * the open's service answered (`client.ts`, `egress.ts`), and an open without the service is refused by name before
@@ -50,23 +50,20 @@ import type {
   ReadOnlyExecute,
   TreeAnswer,
   TreeRequest,
-  Warning,
 } from "@libredb/provider-sdk/calls";
-import { CallRefusalError, rowsSource } from "@libredb/provider-sdk/calls";
+import { CallRefusalError } from "@libredb/provider-sdk/calls";
 import { readInfluxqlAgentStatement } from "./agent-statement";
 import {
   createInfluxClient,
   type InfluxAnswer,
   type InfluxClient,
-  type InfluxRequest,
+  type InfluxSend,
   type InfluxTransportFactory,
 } from "./client";
 import {
   buildInfluxConnectionOptions,
-  INFLUX_CELL_BUDGET,
   INFLUX_LIMITER_OPTIONS,
   INFLUX_LIST_CAP,
-  INFLUX_ROW_CUT,
   INFLUX_SURFACE_TIMEOUT_MS,
   type InfluxConnectionOptions,
   type InfluxType,
@@ -88,12 +85,11 @@ import {
 } from "./influxql-objects";
 import { InfluxqlQuoteError } from "./influxql-quote";
 import { shapeInfluxqlBody } from "./influxql-results";
-import { DatabaseConfigError, ExecutionProfileError, QueryError, RefusedBeforeSendError, toThrown } from "./kinds";
+import { ExecutionProfileError, QueryError, RefusedBeforeSendError, toThrown } from "./kinds";
 import { lexInfluxql } from "./lexer";
 import {
   createEngineTable,
   createRunRegistry,
-  type EngineTable,
   type ProviderLimiter,
   providerLimiter,
   type RunRegistry,
@@ -104,8 +100,9 @@ import { evaluateInfluxql, INFLUXQL_POLICY_SENTENCES } from "./policy";
 import type { InfluxAgentBudget } from "./read-only-budget";
 import { INFLUXQL_ROUTES, type InfluxqlRouteId } from "./routes";
 import { resolveRunDatabase } from "./run-database";
+import { answerOf, type Built, errorContext, permitted, REFUSAL_STATUSES, SHAPE_LIMITS } from "./session-common";
+import { executeSql, healthSql, openSql, panelSql, type SqlSession, treeSql } from "./sql-session";
 import { type CallBudget, callBudget } from "./time";
-import { InfluxTransportFailure } from "./transport-failures";
 import {
   GENERATION_TRAITS,
   type InfluxGeneration,
@@ -141,32 +138,15 @@ export interface InfluxqlSession {
   readonly proves: boolean;
 }
 
-/** A session of the record: one kind per engine; InfluxDB 3's SQL session joins this union when it is ported. */
-export type InfluxSessionHandle = InfluxqlSession;
-
-/** What the implementation's calls share: the seams it was built over and its one limiter table per engine. */
-interface Built {
-  readonly createTransport?: InfluxTransportFactory;
-  readonly now: () => number;
-  readonly tables: Readonly<Record<InfluxType, EngineTable>>;
-}
-
-/** A run's bounds (spec 5.5): the row cut and the cell budget, reported on the answer's `boundApplied`. */
-const SHAPE_LIMITS = { rowCut: INFLUX_ROW_CUT, cellBudget: INFLUX_CELL_BUDGET } as const;
+/** A session of the record: one kind per engine, InfluxQL's here and InfluxDB 3's SQL session (`sql-session.ts`). */
+export type InfluxSessionHandle = InfluxqlSession | SqlSession;
 
 /** What `describeMany` says when the listing it describes stopped at its cap. */
 const LISTING_CAP_REASON = "the measurement listing reads at most 2,000 measurements";
-/**
- * The statuses with which the server refuses a read (spec 7: "a read the server refuses yields its empty answer"),
- * as the error table reads them: a credential it does not accept, one without the grant, and a route it does not serve.
- */
-const REFUSAL_STATUSES: ReadonlySet<number> = new Set([401, 403, 404]);
-/** What a permit wait stopped says, in the shared transport's words for a stop. */
-const WAIT_STOPPED = "The request was stopped while it waited for a permit";
 const NOT_AGENT = "Read-only execution requires a provider opened under the agent read-only profile";
 const NO_ESTIMATE = "InfluxDB composes no estimating plan for the agent";
-/** The refusal of an `influxdb3` open until its SQL session is ported. */
-const SQL_NOT_SERVED = "This InfluxDB package does not serve InfluxDB 3 (SQL) yet, so nothing was sent.";
+/** The session kinds a handle may carry, one per engine. */
+const SESSION_KINDS: ReadonlySet<unknown> = new Set(["influxql", "sql"]);
 
 /**
  * The statements that read no database, as their leading keywords: `SHOW DATABASES` (spec 5.8) and the server-wide
@@ -203,33 +183,16 @@ function isRefusal(error: unknown): boolean {
   return error instanceof InfluxAnswerShapeError && error.fault === "statement-error";
 }
 
-/** The session `handle` is, read by its kind: a handle of another kind is a defect of the caller, never read. */
-function influxqlSession(handle: InfluxSessionHandle): InfluxqlSession {
+/**
+ * The session `handle` is, read by its kind, which each call dispatches on: a handle of a kind no engine opens is a
+ * defect of the caller, never read.
+ */
+function sessionOf(handle: InfluxSessionHandle): InfluxSessionHandle {
   const kind: unknown = (handle as { readonly kind?: unknown }).kind;
-  if (kind !== "influxql") throw new Error(`The InfluxQL record was handed a session of kind ${JSON.stringify(kind)}`);
+  if (!SESSION_KINDS.has(kind)) {
+    throw new Error(`The InfluxDB record was handed a session of kind ${JSON.stringify(kind)}`);
+  }
   return handle;
-}
-
-/** What errors.ts needs to word a failure of one call. */
-function errorContext(
-  options: InfluxConnectionOptions,
-  phase: InfluxErrorContext["phase"],
-  generation: InfluxGeneration,
-  budget: CallBudget,
-  database: string | undefined = options.database,
-): InfluxErrorContext {
-  return {
-    type: options.type,
-    phase,
-    endpoint: options.endpoint,
-    generation,
-    hasUser: options.hasUser,
-    database,
-    timeoutMs: budget.ms,
-    stoppedAtDeadline: () => budget.stoppedAtDeadline(),
-    responseCapBytes: options.responseCapBytes,
-    secretForms: options.secretForms,
-  };
 }
 
 /**
@@ -239,31 +202,6 @@ function errorContext(
 function failure(error: unknown, context: InfluxErrorContext): unknown {
   if (error instanceof InfluxqlQuoteError) return new QueryError(error.message);
   return toInfluxError(error, context);
-}
-
-/**
- * The words a stopped permit wait answers: the transport's stop, which the error table words as the timeout when the
- * stop came at the deadline and as a cancel when the caller went before it (`InfluxErrorContext.stoppedAtDeadline`),
- * the one rule a request stopped in flight is worded by too.
- */
-function waitStop(): Error {
-  return new InfluxTransportFailure("aborted", WAIT_STOPPED);
-}
-
-/** One request under its own limiter permit, released when it settles; `maxResponseBytes` lowers its response cap. */
-async function permitted(
-  limiter: ProviderLimiter,
-  client: InfluxClient<InfluxqlRouteId>,
-  request: InfluxRequest<InfluxqlRouteId>,
-  signal: AbortSignal,
-  maxResponseBytes?: number,
-): Promise<InfluxAnswer> {
-  const ticket = await limiter.acquire(signal, waitStop);
-  try {
-    return await client.send(request, signal, maxResponseBytes);
-  } finally {
-    ticket.release();
-  }
 }
 
 /** Lower-case hex, fresh for each proof, so the probe's measurement is one no one wrote. */
@@ -316,8 +254,7 @@ async function openInfluxql(built: Built, ctx: OpenContext): Promise<OpenAnswer<
     const opened = createInfluxClient(options, INFLUXQL_ROUTES, ctx.socketEgress, built.createTransport);
     client = opened;
     const limiter = providerLimiter(built.tables.influxdb);
-    const send = (request: InfluxRequest<InfluxqlRouteId>, signal: AbortSignal) =>
-      permitted(limiter, opened, request, signal);
+    const send: InfluxSend<InfluxqlRouteId> = (request, signal) => permitted(limiter, opened, request, signal);
     const ping = await send({ route: "ping", values: {} }, budget.signal);
     if (ping.status !== 200 && ping.status !== 204) throw new InfluxAnswerError(ping, INFLUXQL_ROUTES.ping.path);
     const health = pingNeedsHealth(ping) ? await send({ route: "health", values: {} }, budget.signal) : undefined;
@@ -349,15 +286,10 @@ async function openInfluxql(built: Built, ctx: OpenContext): Promise<OpenAnswer<
   }
 }
 
-/** The `influxdb3` open, refused by name until its SQL session is ported; nothing is built or sent. */
-async function refuseSqlOpen(): Promise<OpenAnswer<InfluxSessionHandle>> {
-  throw toThrown(new DatabaseConfigError(SQL_NOT_SERVED));
-}
-
 /** Each engine's open: the one place the engine is read. */
 const ENGINE_OPENS: Readonly<
   Record<InfluxType, (built: Built, ctx: OpenContext) => Promise<OpenAnswer<InfluxSessionHandle>>>
-> = Object.freeze({ influxdb: openInfluxql, influxdb3: refuseSqlOpen });
+> = Object.freeze({ influxdb: openInfluxql, influxdb3: openSql });
 
 /**
  * The open of the engine `ctx` names.
@@ -372,54 +304,18 @@ async function open(built: Built, ctx: OpenContext): Promise<OpenAnswer<InfluxSe
   return ENGINE_OPENS[ctx.engine as InfluxType](built, ctx);
 }
 
-/** One warning as the contract carries it: its message, and its code and severity where it states them. */
-function contractWarning({ message, code, severity }: Warning): Warning {
-  return { message, ...(code === undefined ? {} : { code }), ...(severity === undefined ? {} : { severity }) };
-}
-
-/**
- * One result as the contract carries it: one positional result of the shaped fields and rows, the server's notices
- * as its warnings, and its time. A result the row cut or the cell budget cut is `boundApplied`, as the legacy
- * provider answered its `pagination.wasLimited`; no page is applied, since the text carries its own bounds (I19).
- */
-function answerOf(
-  shaped: {
-    readonly fields: readonly string[];
-    readonly rows: readonly Record<string, unknown>[];
-    readonly warnings: readonly Warning[];
-  },
-  cut: boolean,
-  executionTimeMs: number,
-): ExecuteAnswer {
-  const { fields } = shaped;
-  return {
-    results: [
-      rowsSource(
-        fields.map((name) => ({ name })),
-        shaped.rows.map((row) => fields.map((field) => row[field])),
-        shaped.rows.length,
-      ),
-    ],
-    warnings: shaped.warnings.map(contractWarning),
-    executionTimeMs,
-    pageApplied: false,
-    ...(cut ? { boundApplied: true as const } : {}),
-  };
-}
-
 /**
  * One console statement: refused before anything is sent when it binds parameters (J1 2), is longer than the policy
  * reads, is not one read the policy allows, or names no database the run can take; otherwise sent under its run's
  * signal, which aborts at the call's deadline or at its cancel by run id. Studio's host refuses `params` before the
  * record is called, since the manifest does not honour them; the record refuses them too, as the legacy provider did.
  */
-async function execute(
+async function executeInfluxql(
   built: Built,
-  handle: InfluxSessionHandle,
+  session: InfluxqlSession,
   request: ExecuteRequest,
   ctx: CallContext,
 ): Promise<ExecuteAnswer> {
-  const session = influxqlSession(handle);
   if (request.readOnly !== undefined) return readOnlyExecute(built, session, request.statement, request.readOnly, ctx);
   try {
     const text = request.statement;
@@ -586,13 +482,12 @@ async function describeMany(
  * One tree request. Studio's host refuses a container path that is not `[database]` and a kind the model does not
  * state before the record is called (`checkTreeRequest`); a describe's object path is the record's own to check.
  */
-async function tree(
+async function treeInfluxql(
   built: Built,
-  handle: InfluxSessionHandle,
+  session: InfluxqlSession,
   request: TreeRequest,
   ctx: CallContext,
 ): Promise<TreeAnswer> {
-  const session = influxqlSession(handle);
   switch (request.action) {
     case "containers":
       // The databases the credential lists; the connection's database marks `isSessionDefault` and filters nothing.
@@ -633,8 +528,8 @@ async function tree(
 }
 
 /** `GET /ping`: reachability only, never evidence of what the credential may read; a non-refusal failure throws. */
-async function health(built: Built, handle: InfluxSessionHandle, ctx: CallContext): Promise<HealthInfo> {
-  const { client, options, version, limiter } = influxqlSession(handle);
+async function healthInfluxql(built: Built, session: InfluxqlSession, ctx: CallContext): Promise<HealthInfo> {
+  const { client, options, version, limiter } = session;
   const budget = callBudget(ctx, INFLUX_SURFACE_TIMEOUT_MS, built.now);
   try {
     const ping = await permitted(limiter, client, { route: "ping", values: {} }, budget.signal);
@@ -653,13 +548,12 @@ async function health(built: Built, handle: InfluxSessionHandle, ctx: CallContex
  * refuses (a 401, 403 or 404, or a statement error) counts none, never a throw (spec 7); any other failure, a 5xx or a
  * lexer disagreement (C5) among them, is thrown, worded.
  */
-async function panel(
+async function panelInfluxql(
   built: Built,
-  handle: InfluxSessionHandle,
+  session: InfluxqlSession,
   request: MonitoringPanelRequest,
   ctx: CallContext,
 ): Promise<MonitoringPanelAnswer> {
-  const session = influxqlSession(handle);
   if (request.panel !== "overview") {
     // Studio's host and the SDK's serve send only a panel the manifest offers (`checkMonitoringPanelRequest`), so
     // another one is a caller that skipped that check, refused as they refuse it.
@@ -699,15 +593,38 @@ export function influxdbProviderImpl(seams: InfluxSeams = {}): ProviderImpl<Infl
       influxdb3: createEngineTable(INFLUX_LIMITER_OPTIONS),
     }),
   };
+  // Each call reads the session's kind and hands it to that engine's call; the two kinds share no call.
   return {
     open: (ctx) => open(built, ctx),
-    close: async (handle) => influxqlSession(handle).client.close(),
-    health: (handle, ctx) => health(built, handle, ctx),
-    console: {
-      execute: (handle, request, ctx) => execute(built, handle, request, ctx),
-      cancel: async (handle, request) => ({ cancelled: influxqlSession(handle).runs.cancel(request.runId) }),
+    close: async (handle) => sessionOf(handle).client.close(),
+    health: async (handle, ctx) => {
+      const session = sessionOf(handle);
+      return session.kind === "sql" ? healthSql(built, session, ctx) : healthInfluxql(built, session, ctx);
     },
-    objects: { tree: (handle, request, ctx) => tree(built, handle, request, ctx) },
-    monitoring: { panel: (handle, request, ctx) => panel(built, handle, request, ctx) },
+    console: {
+      execute: async (handle, request, ctx) => {
+        const session = sessionOf(handle);
+        return session.kind === "sql"
+          ? executeSql(built, session, request, ctx)
+          : executeInfluxql(built, session, request, ctx);
+      },
+      cancel: async (handle, request) => ({ cancelled: sessionOf(handle).runs.cancel(request.runId) }),
+    },
+    objects: {
+      tree: async (handle, request, ctx) => {
+        const session = sessionOf(handle);
+        return session.kind === "sql"
+          ? treeSql(built, session, request, ctx)
+          : treeInfluxql(built, session, request, ctx);
+      },
+    },
+    monitoring: {
+      panel: async (handle, request, ctx) => {
+        const session = sessionOf(handle);
+        return session.kind === "sql"
+          ? panelSql(built, session, request, ctx)
+          : panelInfluxql(built, session, request, ctx);
+      },
+    },
   };
 }

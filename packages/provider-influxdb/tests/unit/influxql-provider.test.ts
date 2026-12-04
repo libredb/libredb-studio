@@ -1506,30 +1506,31 @@ describe("the agent's read-only session", () => {
 });
 
 describe("one record, two engines", () => {
-  test("an influxdb open builds the InfluxQL session; an influxdb3 open is refused by name, its SQL session not yet ported", async () => {
-    const wire = wired([...CONNECT.v1]);
-    const record = served(implOver(wire.factory));
-    const influxql = servedProvider({ connection: CONNECTION }, record);
-    await influxql.connect();
-    providers.push(influxql);
-    const sql = await rejection(
-      record.open(openContext({ engine: "influxdb3", connection: { host: "127.0.0.1", port: 8181 } })),
+  test("an influxdb open builds the InfluxQL session, and an influxdb3 open the SQL session", async () => {
+    const wire = wired([...CONNECT.v1, capture("3.12.0-core", "ping-auth"), capture("3.12.0-core", "sql-databases")]);
+    const impl = influxdbProviderImpl({ createTransport: wire.factory, now: CLOCK.now });
+    const influxql = await impl.open(openContext({ connection: CONNECTION }));
+    const sql = await impl.open(
+      openContext({ engine: "influxdb3", connection: { host: "127.0.0.1", port: 8181, database: "home" } }),
     );
-    expect(refusalOf(sql)).toEqual({
-      kind: "config",
-      message: "This InfluxDB package does not serve InfluxDB 3 (SQL) yet, so nothing was sent.",
-    });
-    expect(wire.builds()).toBe(1);
+    expect((influxql.handle as { readonly kind: string }).kind).toBe("influxql");
+    expect((sql.handle as { readonly kind: string }).kind).toBe("sql");
+    expect(wire.requests.map(path)).toEqual(["/ping", "/health", "/query", "/ping", "/api/v3/configure/database"]);
+    expect(wire.builds()).toBe(2);
+    const ctx = { ...callContext(), socketEgress: passThroughEgress() };
+    await impl.close(influxql.handle, ctx);
+    await impl.close(sql.handle, ctx);
+    expect(wire.closed()).toBe(2);
   });
 
   test("a handle of another engine's session is refused as a defect naming its kind, never read", async () => {
     const impl = influxdbProviderImpl({ createTransport: wired([]).factory, now: CLOCK.now });
-    const planted = { kind: "sql" } as unknown as InfluxSessionHandle;
+    const planted = { kind: "flux" } as unknown as InfluxSessionHandle;
     const error = await rejection(
       impl.console.execute(planted, { statement: "SELECT 1", page: { unlimited: true } }, callContext()),
     );
     expect(error).not.toBeInstanceOf(InfluxFailure);
-    expect(error.message).toBe('The InfluxQL record was handed a session of kind "sql"');
+    expect(error.message).toBe('The InfluxDB record was handed a session of kind "flux"');
   });
 
   test("the sessions of one implementation share the engine's one limiter table; another implementation has its own", async () => {
