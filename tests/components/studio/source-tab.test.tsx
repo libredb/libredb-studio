@@ -477,6 +477,8 @@ let releaseApply: (() => void) | undefined;
  * wrote, for the one case that answers a tree click's request after an apply began.
  */
 let releaseRequest: ((text: string) => void) | undefined;
+/** The bodies the shell posted to the object request route, in order. */
+let requestBodies: Record<string, unknown>[] = [];
 
 const realFetch = globalThis.fetch;
 
@@ -500,6 +502,7 @@ function installFetch(): void {
       });
     }
     if (text.includes("/api/db/objects/request")) {
+      requestBodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
       return new Promise<Response>((resolve) => {
         releaseRequest = (answer) => resolve(Response.json({ text: answer }));
       });
@@ -571,6 +574,7 @@ beforeEach(() => {
   applyHangs = false;
   releaseApply = undefined;
   releaseRequest = undefined;
+  requestBodies = [];
   mockToast.mockClear();
   connectionManagerAnswer.activeConnection = pgConn;
   connectionManagerAnswer.activeAwaitsUse = false;
@@ -1174,6 +1178,27 @@ function openKey(key: string): void {
     null,
   );
 }
+
+describe("a key activated in the key browser on an engine whose package writes its requests", () => {
+  test("asks the shell's route for the key's text and the tree's, the first saying the path names one key", async () => {
+    const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
+      .dialect;
+    const catalog = craftedCatalog(bundledClientCatalog(), (crafted) => {
+      engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
+    });
+    capabilitiesOverride = { objectKinds: KINDS, keyScan: ETCD_SCAN };
+    buildMetadata();
+    render(<Studio />, { catalog });
+
+    act(() => openKey("cache:*"));
+    await waitFor(() => expect(requestBodies).toHaveLength(2));
+    expect(requestBodies.map(({ form, path, namesKey }) => ({ form, path, namesKey }))).toEqual([
+      { form: "table", path: ["cache:*"], namesKey: true },
+      { form: "table", path: ["cache:*"], namesKey: undefined },
+    ]);
+    expect(Object.hasOwn(requestBodies[1] ?? {}, "namesKey")).toBe(false);
+  });
+});
 
 describe("a key activated in the key browser opens its Source tab", () => {
   beforeEach(() => {

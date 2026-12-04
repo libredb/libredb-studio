@@ -3064,6 +3064,9 @@ describe("a package engine whose requests its package writes on the server", () 
     });
   }
 
+  /** The scope of a tree click and Generate Query, whose path names no single key. */
+  const NO_KEY = { namesKey: false } as const;
+
   /** A writer double whose every call answers a promise the case resolves or rejects. */
   function pendingWriter() {
     const pending: PromiseWithResolvers<string>[] = [];
@@ -3092,7 +3095,7 @@ describe("a package engine whose requests its package writes on the server", () 
     );
 
     act(() => result.current.handleTableClick(["u1", "coil"], executeFn));
-    expect(writer.mock.calls).toEqual([["table", ["u1", "coil"], []]]);
+    expect(writer.mock.calls).toEqual([["table", ["u1", "coil"], [], NO_KEY]]);
     expect(result.current.tabs).toHaveLength(1);
     await act(async () => {
       pending[0]?.resolve(text);
@@ -3181,7 +3184,7 @@ describe("a package engine whose requests its package writes on the server", () 
     );
 
     act(() => result.current.handleGenerateSelect(["u1", "coil"]));
-    expect(writer.mock.calls).toEqual([["select", ["u1", "coil"], []]]);
+    expect(writer.mock.calls).toEqual([["select", ["u1", "coil"], [], NO_KEY]]);
     await act(async () => {
       pending[0]?.resolve(text);
       await pending[0]?.promise;
@@ -3222,7 +3225,7 @@ describe("a package engine whose requests its package writes on the server", () 
     );
 
     act(() => result.current.handleGenerateSelect(["u1", marker]));
-    expect(writer.mock.calls).toEqual([["select", ["u1", marker], entry.columns]]);
+    expect(writer.mock.calls).toEqual([["select", ["u1", marker], entry.columns, NO_KEY]]);
     await act(async () => {
       pending[0]?.resolve(`walk ${marker}`);
       await pending[0]?.promise;
@@ -3250,15 +3253,109 @@ describe("a package engine whose requests its package writes on the server", () 
     act(() => result.current.handleTableClick(["u1", marker], executeFn));
     act(() => result.current.handleTableClick(["u1", "unheld"], executeFn));
     act(() => result.current.handleTableClick(["u1", "key"], executeFn, override, 0, true));
+    // A key the key browser opens is asked for twice, as a key and as the tree's object, to read whether the mark
+    // changes the text.
     expect(writer.mock.calls).toEqual([
-      ["table", ["u1", marker], entry.columns],
-      ["table", ["u1", "unheld"], []],
-      ["table", ["u1", "key"], override],
+      ["table", ["u1", marker], entry.columns, NO_KEY],
+      ["table", ["u1", "unheld"], [], NO_KEY],
+      ["table", ["u1", "key"], override, { namesKey: true }],
+      ["table", ["u1", "key"], override, NO_KEY],
     ]);
     await act(async () => {
       for (const next of pending) next.reject(new Error("refused"));
       await Promise.all(pending.map((next) => next.promise.catch(() => undefined)));
     });
+  });
+
+  /**
+   * A writer double that answers at once: for a path ending in a key named like a prefix group (`*`), a read of the key
+   * where the scope names one and a scan of the group otherwise; for any other path, one text whatever the scope.
+   */
+  function scopedWriter() {
+    return mock<ServerRequestWriter>((_form, path, _columns, scope) => {
+      const name = path[path.length - 1] ?? "";
+      if (!name.endsWith("*")) return Promise.resolve(`read ${name}`);
+      return Promise.resolve(scope.namesKey ? `read ${name}` : `scan ${name}`);
+    });
+  }
+
+  test("a key the key browser opens on a server-written engine is marked only where the mark changes the text the server wrote", async () => {
+    const planted = requestEngine();
+    const writer = scopedWriter();
+    const executeFn = mock(() => {});
+    const plain = `plain${crypto.randomUUID()}`;
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    // The tree's tab of a plain key, then the key browser's activation of the same key: one text, so one tab, unmarked.
+    act(() => result.current.handleTableClick(["0", plain], executeFn));
+    await waitFor(() => expect(result.current.tabs).toHaveLength(2));
+    act(() => result.current.handleTableClick(["0", plain], executeFn, [], undefined, true));
+    await waitFor(() => expect(writer).toHaveBeenCalledTimes(3));
+    await settle();
+    expect(result.current.tabs).toHaveLength(2);
+    expect(result.current.tabs[1]?.origin?.namesKey).toBeUndefined();
+    expect(writer.mock.calls.map((call) => call[3])).toEqual([NO_KEY, { namesKey: true }, NO_KEY]);
+
+    // A key named like a group: the mark changes the text, so the key's tab is its own, marked, and runs the key's read.
+    act(() => result.current.handleTableClick(["0", "cache:*"], executeFn, [], undefined, true));
+    await waitFor(() => expect(result.current.tabs).toHaveLength(3));
+    const keyTab = result.current.tabs[2];
+    expect([keyTab?.query, keyTab?.origin?.namesKey, keyTab?.origin?.query]).toEqual([
+      "read cache:*",
+      true,
+      "read cache:*",
+    ]);
+    expect(result.current.activeTabId).toBe(keyTab?.id);
+    await waitFor(() =>
+      expect(executeFn).toHaveBeenCalledWith("read cache:*", keyTab?.id, false, { limit: PREVIEW_PAGE_SIZE }),
+    );
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("a marked key's tab is focused by a second activation and never captured by the group's", async () => {
+    const planted = requestEngine();
+    const writer = scopedWriter();
+    const executeFn = mock(() => {});
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(["0", "cache:*"], executeFn, [], undefined, true));
+    await waitFor(() => expect(result.current.tabs).toHaveLength(2));
+    const keyTab = result.current.tabs[1];
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
+
+    // The tree's group activation is a tab of its own, never the key's.
+    act(() => result.current.handleTableClick(["0", "cache:*"], executeFn));
+    await waitFor(() => expect(result.current.tabs).toHaveLength(3));
+    const groupTab = result.current.tabs[2];
+    expect([groupTab?.query, groupTab?.origin?.namesKey]).toEqual(["scan cache:*", undefined]);
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(2));
+
+    // A second key activation focuses the key's tab and runs nothing; a second group activation focuses the group's.
+    act(() => result.current.handleTableClick(["0", "cache:*"], executeFn, [], undefined, true));
+    await waitFor(() => expect(result.current.activeTabId).toBe(keyTab?.id));
+    act(() => result.current.handleTableClick(["0", "cache:*"], executeFn));
+    expect(result.current.activeTabId).toBe(groupTab?.id);
+    await settle();
+    expect(result.current.tabs).toHaveLength(3);
+    expect(executeFn).toHaveBeenCalledTimes(2);
   });
 
   test("a refused server request opens nothing and says why", async () => {

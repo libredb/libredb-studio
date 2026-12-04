@@ -1452,6 +1452,21 @@ describe("useConnectionAdapter and the object request seam", () => {
     expect(asked.receiver).toBe(host);
   });
 
+  test("an input whose path names one key reaches the host with namesKey true, and one that names none without it", async () => {
+    const host = new HostWritingRequests(async () => "read");
+    const { result } = adapterFor(host);
+    const writer = result.current.requestWriter;
+    if (writer === undefined) throw new Error("the host declared a request writer and the seam holds none");
+    const connection = result.current.connections[0];
+    await writer(connection, { form: "table", path: ["0", "cache:*"], columns: [], namesKey: true });
+    await writer(connection, { form: "table", path: ["0", "cache:*"], columns: [] });
+    expect(host.asked.map(({ input }) => input)).toEqual([
+      { form: "table", path: ["0", "cache:*"], columns: [], namesKey: true },
+      { form: "table", path: ["0", "cache:*"], columns: [] },
+    ]);
+    expect(Object.hasOwn(host.asked[1]?.input ?? {}, "namesKey")).toBe(false);
+  });
+
   test("a rejection with an Error keeps its sentence, and any other rejection is the seam's own sentence", async () => {
     const sentence = `refused ${crypto.randomUUID()}`;
     const withError = await outcome(new HostWritingRequests(() => Promise.reject(new Error(sentence))));

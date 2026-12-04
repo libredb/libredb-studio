@@ -3992,14 +3992,16 @@ export type ObjectRequestForm = "table" | "select";
 export type ObjectRequestColumn = DialectRequestColumn;
 
 /**
- * What a request is written from: its form, the object's path and its columns as the tree holds them (an empty list
- * where it holds none), each a record of a name and a type alone. A record rather than arguments, so a host that
- * forwards the record whole carries an input a later dialect needs without a change.
+ * What a request is written from: its form, the object's path, its columns as the tree holds them (an empty list
+ * where it holds none), each a record of a name and a type alone, and `namesKey`, true where the path names one key
+ * the key browser opened and left out otherwise. A record rather than arguments, so a host that forwards the record
+ * whole carries an input a later dialect needs without a change.
  */
 export interface ObjectRequestInput {
   readonly form: ObjectRequestForm;
   readonly path: readonly string[];
   readonly columns: readonly ObjectRequestColumn[];
+  readonly namesKey?: true;
 }
 
 export type ObjectPartEdit = { readonly offered: true } | { readonly offered: false; readonly reason: string };

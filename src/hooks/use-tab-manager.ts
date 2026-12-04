@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
-import type { DialectRequestColumn } from "@libredb/provider-sdk/calls";
+import type { DialectRequestColumn, DialectRequestScope } from "@libredb/provider-sdk/calls";
 import type { ColumnSchema, DatabaseConnection, QueryTab } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
 import type { DetailedObject } from "@/lib/db/detailed-object";
@@ -54,15 +54,23 @@ export const SERVER_REQUEST_UNAVAILABLE_SENTENCE =
 
 /**
  * Fetches the request an engine's provider package writes for the object at `path` on a server: the tree click's
- * (`table`) or Generate Query's (`select`), written from the path and `columns`, the object's columns as the tree holds
+ * (`table`) or Generate Query's (`select`), written from the path, `columns`, the object's columns as the tree holds
  * them (the key browser's own for a key, an empty list where the tree holds none), of which only each column's name and
- * type reach the package. Rejects with a sentence the user reads where it was refused.
+ * type reach the package, and `scope`, whether the path names one key the key browser opened. Rejects with a sentence
+ * the user reads where it was refused.
  */
 export type ServerRequestWriter = (
   form: "table" | "select",
   path: readonly string[],
   columns: readonly DialectRequestColumn[],
+  scope: DialectRequestScope,
 ) => Promise<string>;
+
+/** The scope of a tree click and Generate Query, whose path names the object the tree drew and no single key. */
+const NO_KEY: DialectRequestScope = Object.freeze({ namesKey: false });
+
+/** The scope of a key the key browser opened, whose path names that one key. */
+const ONE_KEY: DialectRequestScope = Object.freeze({ namesKey: true });
 
 /** A tab `closeTab` removed, where it sat, and the workspace it sat in, so its Undo can put it back (#747). */
 interface ClosedTab {
@@ -264,26 +272,28 @@ export function useTabManager({
   }, [activeConnection?.id]);
 
   /**
-   * Asks the shell's server for `form`'s request of the object at `path` and its `columns`, and hands `open` the text it
-   * answered, once and only while the connection that asked is still the active one. A refusal is toasted in the
-   * server's sentence and opens nothing; with no writer, the click is refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Answers the promise
-   * that settles once the answer is handled, or `undefined` where nothing was asked.
+   * Asks the shell's writer for `form`'s request of the object at `path` and its `columns`, once per scope of `scopes`,
+   * and hands `open` the texts in that order once every one arrived, only while the connection that asked is still the
+   * active one. A refusal of any one is toasted in the writer's sentence and opens nothing; with no writer, the click is
+   * refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Answers the promise that settles once the answers are handled,
+   * or `undefined` where nothing was asked.
    */
   const fetchServerRequest = useCallback(
     (
       form: "table" | "select",
       path: readonly string[],
       columns: readonly DialectRequestColumn[],
-      open: (text: string) => void,
+      scopes: readonly DialectRequestScope[],
+      open: (texts: readonly string[]) => void,
     ): Promise<void> | undefined => {
       if (writeServerRequest === undefined) {
         toast.error(SERVER_REQUEST_UNAVAILABLE_SENTENCE);
         return undefined;
       }
       const askedFor = activeConnection?.id;
-      return writeServerRequest(form, path, columns).then(
-        (text) => {
-          if (activeConnectionId.current === askedFor) open(text);
+      return Promise.all(scopes.map((scope) => writeServerRequest(form, path, columns, scope))).then(
+        (texts) => {
+          if (activeConnectionId.current === askedFor) open(texts);
         },
         (error: unknown) => {
           if (!(error instanceof Error)) throw error;
@@ -550,8 +560,9 @@ export function useTabManager({
       /**
        * The path names one key and never a prefix group, for the key browser, whose keys can be named
        * like the group the tree draws (`cache:*`). Where it changes the statement it reaches the generator
-       * as `GeneratorScope.namesKey` and the tab's origin, so the group's tab never captures the key's
-       * activation, or the reverse; elsewhere it is dropped, and the key shares the tree's tab.
+       * as `GeneratorScope.namesKey`, or a package's request function as `DialectRequestScope.namesKey`, and
+       * the tab's origin, so the group's tab never captures the key's activation, or the reverse; elsewhere
+       * it is dropped, and the key shares the tree's tab.
        */
       namesKey?: boolean,
     ) => {
@@ -573,10 +584,12 @@ export function useTabManager({
       /*
        * The mark counts only where it changes the statement, which is a key spelled like a prefix group
        * (`cache:*`). Every other key the key browser opens reads the same with or without it, so it shares
-       * the tree's tab, and a tab saved before the mark existed, instead of opening a second one.
+       * the tree's tab, and a tab saved before the mark existed, instead of opening a second one. An
+       * engine whose package writes its requests on the server answers both texts only once the server
+       * wrote them, so its key's mark is read then (`keyOnServer`, below).
        */
-      // An engine whose package writes its requests on the server is handed no `namesKey`, so its key is never marked.
       const onServer = requestWrittenOnServer(activeEngine ?? undefined);
+      const keyOnServer = namesKey === true && onServer;
       const marked =
         namesKey === true && !onServer ? generatedOrRefused(() => generate(true) !== generate(false)) : false;
       if (marked === undefined) return;
@@ -602,26 +615,29 @@ export function useTabManager({
        * between them. The id is not derived from the address the way a Source tab's is, because
        * an edited tab and a fresh one for the same object must be able to stand side by side.
        */
-      const open = tabs.find(
-        (tab) =>
-          tab.origin !== undefined &&
-          tab.origin.connectionId === activeConnection?.id &&
-          pathKey(tab.origin.path) === key &&
-          tab.origin.databaseOverride === databaseOverride &&
-          (tab.origin.namesKey === true) === marked &&
-          tab.origin.rowAction === undefined &&
-          tab.query === tab.origin.query,
-      );
-      if (open !== undefined) {
+      const focused = (marked: boolean): boolean => {
+        const open = tabs.find(
+          (tab) =>
+            tab.origin !== undefined &&
+            tab.origin.connectionId === activeConnection?.id &&
+            pathKey(tab.origin.path) === key &&
+            tab.origin.databaseOverride === databaseOverride &&
+            (tab.origin.namesKey === true) === marked &&
+            tab.origin.rowAction === undefined &&
+            tab.query === tab.origin.query,
+        );
+        if (open === undefined) return false;
         setActiveTabId(open.id);
         if (open.runError !== undefined) {
           // The same call, options and deferral as the fresh tab's run below.
           setTimeout(() => executeQueryFn(open.query, open.id, false, { limit: PREVIEW_PAGE_SIZE }), 100);
         }
-        return;
-      }
+        return true;
+      };
+      // A server-written key's mark is known only once the server answered, so its tab is looked for then.
+      if (!keyOnServer && focused(marked)) return;
 
-      const openTab = (newQuery: string) => {
+      const openTab = (newQuery: string, marked: boolean) => {
         const newId = newLocalId();
         const newTab: QueryTab = {
           id: newId,
@@ -650,11 +666,21 @@ export function useTabManager({
         setTimeout(() => executeQueryFn(newQuery, newId, false, { limit: PREVIEW_PAGE_SIZE }), 100);
       };
 
-      // The package's request, fetched from the server, runs through the same run path as any other tab's text.
+      /*
+       * The package's request, fetched from the server, runs through the same run path as any other tab's text. A key
+       * the key browser opened is asked for twice, as that key and as the object the tree drew, and is marked where the
+       * two texts differ, the rule above: the key's text opens or is focused under that mark, in the committed `tabs`
+       * this activation read.
+       */
       if (onServer) {
-        const inFlight = JSON.stringify([activeConnection?.id ?? null, key, databaseOverride ?? null]);
+        const inFlight = JSON.stringify([activeConnection?.id ?? null, key, databaseOverride ?? null, keyOnServer]);
         if (tableRequestsInFlight.current.has(inFlight)) return;
-        const asked = fetchServerRequest("table", path, columns, openTab);
+        const asked = keyOnServer
+          ? fetchServerRequest("table", path, columns, [ONE_KEY, NO_KEY], ([keyText, objectText]) => {
+              const keyMarked = keyText !== objectText;
+              if (!focused(keyMarked)) openTab(keyText as string, keyMarked);
+            })
+          : fetchServerRequest("table", path, columns, [NO_KEY], ([text]) => openTab(text as string, false));
         if (asked === undefined) return;
         tableRequestsInFlight.current.add(inFlight);
         void asked.finally(() => tableRequestsInFlight.current.delete(inFlight));
@@ -662,7 +688,7 @@ export function useTabManager({
       }
       const newQuery = generatedOrRefused(() => generate(marked));
       if (newQuery === undefined) return;
-      openTab(newQuery);
+      openTab(newQuery, marked);
     },
     [activeConnection, activeEngine, fetchServerRequest, metadata, schema, tabs],
   );
@@ -692,7 +718,7 @@ export function useTabManager({
         setActiveTabId(newId);
       };
       if (requestWrittenOnServer(activeEngine ?? undefined)) {
-        fetchServerRequest("select", path, columns, openTab);
+        fetchServerRequest("select", path, columns, [NO_KEY], ([text]) => openTab(text as string));
         return;
       }
 

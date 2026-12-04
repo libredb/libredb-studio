@@ -16,7 +16,11 @@ import { DIALECT_REQUEST_MAX_BYTES, type ProviderFunction } from "@libredb/provi
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
-import { PACKAGE_REQUEST_DECLINED_SENTENCE, REQUEST_COLUMNS_SENTENCE } from "@/lib/provider-host/dialect-requests";
+import {
+  NAMES_KEY_SENTENCE,
+  PACKAGE_REQUEST_DECLINED_SENTENCE,
+  REQUEST_COLUMNS_SENTENCE,
+} from "@/lib/provider-host/dialect-requests";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import { parseResponseJSON } from "../helpers/mock-next";
 import { withCatalog } from "../helpers/package-catalog";
@@ -168,7 +172,7 @@ describe("the object request route", () => {
       status: 200,
       body: { text: `${marker}\nv${marker} Vector(3)\nid text` },
     });
-    expect(handed).toEqual([[["u1", marker], columns]]);
+    expect(handed).toEqual([[["u1", marker], columns, { namesKey: false }]]);
 
     const refused = { status: 400, body: { error: REQUEST_COLUMNS_SENTENCE } };
     const malformed: [string, unknown][] = [
@@ -190,6 +194,33 @@ describe("the object request route", () => {
     expect((await post(catalog, { connection, form: "select", path: ["u1", marker], columns: atBound })).status).toBe(
       200,
     );
+    expect(handed).toHaveLength(2);
+  });
+
+  test("the route reads namesKey as the literal true and refuses any other value", async () => {
+    const marker = randomUUID();
+    const handed: unknown[] = [];
+    const catalog = catalogWriting((...args: never[]) => {
+      handed.push(args[2]);
+      const [path, , scope] = args as unknown as [readonly string[], unknown, { namesKey: boolean }];
+      return `${scope.namesKey ? "read" : "walk"} ${path[path.length - 1]}`;
+    });
+    const connection = connectionOf(PLANTED_EDITOR_ENGINE_ID);
+    const asked = { connection, form: "table", path: ["u1", marker], columns: [] };
+
+    expect(await post(catalog, { ...asked, namesKey: true })).toEqual({
+      status: 200,
+      body: { text: `read ${marker}` },
+    });
+    expect(await post(catalog, asked)).toEqual({ status: 200, body: { text: `walk ${marker}` } });
+    expect(handed).toEqual([{ namesKey: true }, { namesKey: false }]);
+
+    for (const namesKey of [false, "true", 1, null, {}]) {
+      expect([namesKey, await post(catalog, { ...asked, namesKey })]).toEqual([
+        namesKey,
+        { status: 400, body: { error: NAMES_KEY_SENTENCE } },
+      ]);
+    }
     expect(handed).toHaveLength(2);
   });
 

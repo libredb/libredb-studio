@@ -37,6 +37,7 @@ import type { ObjectRequestInput } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import type { ComposedPackage } from "@/lib/provider-host/composed-admission";
 import {
+  NAMES_KEY_SENTENCE,
   NOT_WRITTEN_ON_SERVER_SENTENCE,
   PACKAGE_REQUEST_DECLINED_SENTENCE,
 } from "@/lib/provider-host/dialect-requests";
@@ -413,7 +414,7 @@ describe("the library's object requests", () => {
     // Each function was handed the path, as a frozen copy, and the input's no columns.
     expect(handed).toHaveLength(2);
     for (const args of handed) {
-      expect(args).toEqual([path, []]);
+      expect(args).toEqual([path, [], { namesKey: false }]);
       expect(args[0]).not.toBe(path);
       expect(Object.isFrozen(args[0])).toBe(true);
     }
@@ -439,7 +440,7 @@ describe("the library's object requests", () => {
     expect(
       await library.writeObjectRequest(connection(engine), { form: "select", path: ["u1", marker], columns }),
     ).toBe(`${marker}\nv${marker} Vector(3)\nid text`);
-    expect(handed).toEqual([[["u1", marker], columns]]);
+    expect(handed).toEqual([[["u1", marker], columns, { namesKey: false }]]);
     const [, handedColumns] = handed[0] as [unknown, readonly object[]];
     expect(handedColumns).not.toBe(columns);
     expect([handedColumns, ...handedColumns].every((value) => Object.isFrozen(value))).toBe(true);
@@ -460,6 +461,34 @@ describe("the library's object requests", () => {
       expect((error as Error).message).toContain('"columns"');
     }
     expect(handed).toHaveLength(1);
+  });
+
+  test("the library's writer admits namesKey true in its closed record, hands the function the scope, and refuses any other value", async () => {
+    // The catalog the first case installed serves the request-writing package's engine.
+    const library = libraryAdmission(composedList([]).read);
+    const engine = "acmerequested";
+    const marker = randomUUID();
+    const handed: unknown[] = [];
+    const written = (...args: unknown[]) => {
+      handed.push(args[2]);
+      const [objectPath, , scope] = args as [readonly string[], unknown, { namesKey: boolean }];
+      return `${scope.namesKey ? "read" : "walk"} ${objectPath.at(-1)}`;
+    };
+    setHooks(engine, { [REQUEST_FUNCTIONS.table]: written, [REQUEST_FUNCTIONS.select]: written });
+    const asked = { form: "table", path: ["u1", `${marker}:*`], columns: [] } as const;
+
+    expect(await library.writeObjectRequest(connection(engine), { ...asked, namesKey: true })).toBe(`read ${marker}:*`);
+    expect(await library.writeObjectRequest(connection(engine), asked)).toBe(`walk ${marker}:*`);
+    expect(handed).toEqual([{ namesKey: true }, { namesKey: false }]);
+
+    for (const namesKey of [false, "true", 1, null, undefined]) {
+      const error = await rejection(() =>
+        library.writeObjectRequest(connection(engine), { ...asked, namesKey } as unknown as ObjectRequestInput),
+      );
+      expect({ namesKey, type: error instanceof TypeError }).toEqual({ namesKey, type: true });
+      expect((error as Error).message).toBe(`The object request input's ${NAMES_KEY_SENTENCE}.`);
+    }
+    expect(handed).toHaveLength(2);
   });
 
   test("a declined or refused request rejects in Studio's sentence, quoting nothing the function wrote", async () => {

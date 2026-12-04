@@ -790,9 +790,10 @@ export function createHandlers(
           throw refusal(500, "INTERNAL_ERROR", (error as Error).message);
         }
       };
+      // The object is one the extension's tree drew, never a key a key browser opened, so its path names no single key.
       const packageStatementOf = (engine: EngineRecord) => {
         try {
-          return { statement: writePackageRequest(engine, "table", object.path, []) };
+          return { statement: writePackageRequest(engine, "table", object.path, [], { namesKey: false }) };
         } catch (error) {
           if (error instanceof GeneratorRefusedError) throw refusal(422, "REQUEST_DECLINED", error.message);
           throw refusal(500, "INTERNAL_ERROR", (error as Error).message);

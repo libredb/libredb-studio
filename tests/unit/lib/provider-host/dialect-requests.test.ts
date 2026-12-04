@@ -1,8 +1,8 @@
 /**
  * A package engine's dialect requests (src/lib/provider-host/dialect-requests.ts): `writePackageRequest` calls the
  * function a package engine's dialect row names for a tree click or for Generate Query, through Studio's one entry into
- * the package's function table, with a frozen copy of the object's path and of its columns' names and types, and
- * nothing else, and answers its text as the request; a function that declines writes nothing and is refused in Studio's fixed sentence, and a refused answer or a
+ * the package's function table, with a frozen copy of the object's path, of its columns' names and types and of the
+ * scope saying whether the path names one key, and nothing else, and answers its text as the request; a function that declines writes nothing and is refused in Studio's fixed sentence, and a refused answer or a
  * throw is Studio's `PackageFunctionError`, quoting nothing the function wrote.
  *
  * Engines are planted (./planted-editor-engine, no engine id of Studio's), each with its own two functions; every
@@ -17,6 +17,9 @@ import { logger } from "@/lib/logger";
 import { PACKAGE_REQUEST_DECLINED_SENTENCE, writePackageRequest } from "@/lib/provider-host/dialect-requests";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import { plantedEditorEngine } from "../../../helpers/planted-editor-engine";
+
+/** The scope of a tree click and Generate Query, whose path names no single key. */
+const NO_KEY = { namesKey: false } as const;
 
 /** A planted engine whose tree click and Generate Query requests are written by `table` and `select`. */
 function engineWriting(table: ProviderFunction, select: ProviderFunction = table) {
@@ -51,16 +54,16 @@ describe("writePackageRequest", () => {
     const text = engineWriting((path: readonly string[]) => `walk ${path[path.length - 1]}`);
     const path = ["u1", marker];
 
-    expect(writePackageRequest(json, "table", path, [])).toBe(`{\n  "read": [\n    "${marker}"\n  ]\n}`);
-    expect(writePackageRequest(json, "select", path, [])).toBe(
+    expect(writePackageRequest(json, "table", path, [], NO_KEY)).toBe(`{\n  "read": [\n    "${marker}"\n  ]\n}`);
+    expect(writePackageRequest(json, "select", path, [], NO_KEY)).toBe(
       `{\n  "read": [\n    "${marker}"\n  ],\n  "count": 10\n}`,
     );
-    expect(writePackageRequest(text, "table", path, [])).toBe(`walk ${marker}`);
-    expect(writePackageRequest(text, "select", path, [])).toBe(`walk ${marker}`);
+    expect(writePackageRequest(text, "table", path, [], NO_KEY)).toBe(`walk ${marker}`);
+    expect(writePackageRequest(text, "select", path, [], NO_KEY)).toBe(`walk ${marker}`);
     // Each function was handed the path, as a frozen copy, never the caller's own list, and the caller's no columns.
     expect(handed).toHaveLength(2);
     for (const args of handed) {
-      expect(args).toEqual([path, []]);
+      expect(args).toEqual([path, [], NO_KEY]);
       expect(args[0]).not.toBe(path);
       expect(Object.isFrozen(args[0])).toBe(true);
     }
@@ -84,7 +87,9 @@ describe("writePackageRequest", () => {
       { name: "id", type: "text", nullable: false, isPrimary: true, defaultValue: "none" },
     ];
 
-    expect(writePackageRequest(engine, "select", path, columns)).toBe(`${marker}\nv${marker} Vector(3)\nid text`);
+    expect(writePackageRequest(engine, "select", path, columns, NO_KEY)).toBe(
+      `${marker}\nv${marker} Vector(3)\nid text`,
+    );
     expect(handed).toHaveLength(1);
     const [handedPath, handedColumns] = handed[0] as [readonly string[], readonly Record<string, unknown>[]];
     expect(handed[0]).toEqual([
@@ -93,6 +98,7 @@ describe("writePackageRequest", () => {
         { name: `v${marker}`, type: "Vector(3)" },
         { name: "id", type: "text" },
       ],
+      NO_KEY,
     ]);
     expect(handedColumns.map((column) => Object.keys(column))).toEqual([
       ["name", "type"],
@@ -115,12 +121,12 @@ describe("writePackageRequest", () => {
       );
       const sized = (n: number): ColumnSchema[] => [{ name: "n", type: String(n), nullable: false, isPrimary: false }];
 
-      const atBound = writePackageRequest(engine, "select", ["u1", "o"], sized(DIALECT_REQUEST_MAX_BYTES));
+      const atBound = writePackageRequest(engine, "select", ["u1", "o"], sized(DIALECT_REQUEST_MAX_BYTES), NO_KEY);
       expect(atBound.length).toBe(DIALECT_REQUEST_MAX_BYTES);
       expect(logged).not.toHaveBeenCalled();
 
       const { error } = outcomeOf(() =>
-        writePackageRequest(engine, "select", ["u1", "o"], sized(DIALECT_REQUEST_MAX_BYTES + 1)),
+        writePackageRequest(engine, "select", ["u1", "o"], sized(DIALECT_REQUEST_MAX_BYTES + 1), NO_KEY),
       );
       expect(error).toBeInstanceOf(PackageFunctionError);
       expect((error as PackageFunctionError).kind).toBe("over-bound");
@@ -138,7 +144,7 @@ describe("writePackageRequest", () => {
     const logged = spyOn(logger, "error").mockImplementation(() => undefined);
     try {
       const declining = engineWriting(() => null);
-      const declined = outcomeOf(() => writePackageRequest(declining, "table", ["u1", marker], []));
+      const declined = outcomeOf(() => writePackageRequest(declining, "table", ["u1", marker], [], NO_KEY));
       expect(declined.error).toBeInstanceOf(GeneratorRefusedError);
       expect((declined.error as Error).message).toBe(PACKAGE_REQUEST_DECLINED_SENTENCE);
       expect(logged).not.toHaveBeenCalled();
@@ -159,7 +165,7 @@ describe("writePackageRequest", () => {
       for (const [name, fn, kind] of cases) {
         logged.mockClear();
         const engine = engineWriting(fn);
-        const { error } = outcomeOf(() => writePackageRequest(engine, "select", ["u1", marker], []));
+        const { error } = outcomeOf(() => writePackageRequest(engine, "select", ["u1", marker], [], NO_KEY));
         expect({
           name,
           refused: error instanceof PackageFunctionError,
@@ -179,13 +185,29 @@ describe("writePackageRequest", () => {
     }
   });
 
+  test("a request function is handed a frozen scope saying whether the path names one key, as the caller says", () => {
+    const marker = randomUUID();
+    const handed: unknown[][] = [];
+    const engine = engineWriting((...args: never[]) => {
+      handed.push(args);
+      const [path, , scope] = args as unknown as [readonly string[], unknown, { namesKey: boolean }];
+      return `${scope.namesKey ? "read" : "walk"} ${path[path.length - 1]}`;
+    });
+    const path = ["u1", `${marker}:*`];
+
+    expect(writePackageRequest(engine, "table", path, [], { namesKey: true })).toBe(`read ${marker}:*`);
+    expect(writePackageRequest(engine, "table", path, [], { namesKey: false })).toBe(`walk ${marker}:*`);
+    expect(handed.map((args) => args[2])).toEqual([{ namesKey: true }, { namesKey: false }]);
+    expect(handed.every((args) => args.length === 3 && Object.isFrozen(args[2]))).toBe(true);
+  });
+
   test("a path of no segments is refused before the package is called", () => {
     let calls = 0;
     const engine = engineWriting(() => {
       calls += 1;
       return "walk";
     });
-    expect(() => writePackageRequest(engine, "table", [], [])).toThrow(
+    expect(() => writePackageRequest(engine, "table", [], [], NO_KEY)).toThrow(
       "Cannot generate a query: the object address has no segments.",
     );
     expect(calls).toBe(0);
