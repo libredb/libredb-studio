@@ -4,17 +4,22 @@
  *
  * The legacy layout: code under `src/lib/db/providers/<family>/`, as the file `<type-id>.ts`, the directory
  * `<type-id>/` holding `index.ts`, or a directory `tests/helpers/provider-directory-map.ts` maps to the type-id; the
- * doc `docs/providers/<type-id>.md`; the integration test `tests/integration/db/<type-id>-provider.test.ts`.
+ * integration test `tests/integration/db/<type-id>-provider.test.ts`.
  * The package layout: the workspace package `packages/provider-<type-id>/` (packages/README.md, "Provider
- * packages"), with its code under `src/`, its doc `docs/<type-id>.md`, its integration test
- * `tests/integration/<type-id>-provider.test.ts` and its provider manifest `libredb-provider.json`.
+ * packages"), with its code under `src/`, its integration test `tests/integration/<type-id>-provider.test.ts` and its
+ * provider manifest `libredb-provider.json`.
+ *
+ * The document leg is paused in both layouts until the documentation is written end to end in M18b (owner,
+ * 2026-12-04): the per-engine documents of docs/providers/ are parked outside the repository, a switch writes no
+ * per-engine document, and the package documents under `packages/provider-<type-id>/docs/` stay as written, neither
+ * required nor read here.
  *
  * Each refusal names the paths it is about, so a failing test says what to add, move or delete:
  * - a type-id lives in exactly one layout, so a package beside any remaining legacy leg is refused, because a move
- *   that left a doc or a test behind would leave two copies to drift apart;
+ *   that left code or a test behind would leave two copies to drift apart;
  * - legacy code found in more than one place is refused, because a test that took the first would read the wrong one;
- * - a package serves only the type-id its directory names until the provider manifest can declare several, so a doc
- *   or an integration test for a type-id in any other package is refused;
+ * - a package serves only the type-id its directory names until the provider manifest can declare several, so an
+ *   integration test for a type-id in any other package is refused;
  * - the agent leg (a non-null statement language in the engine's legacy register row) has a place only in the legacy
  *   layout so far, the one overlay module `src/lib/agent/languages/<language>/engines/<type-id>.ts`, so a type-id with
  *   such a row is refused in a package until the change that moves it gives the package a place for it;
@@ -44,7 +49,6 @@ export interface ProviderTriad {
   readonly layout: "legacy" | "package";
   /** A file for a flat legacy provider, otherwise a directory. */
   readonly code: string;
-  readonly doc: string;
   readonly integrationTest: string;
   /** The overlay module, or null when the type-id speaks no statement language. */
   readonly agent: { readonly overlay: string } | null;
@@ -100,18 +104,13 @@ function resolve(root: string, type: DatabaseType): Resolution {
   const own = ["packages", `provider-${type}`];
 
   for (const directory of packages.filter((candidate) => candidate !== relative(own))) {
-    for (const leg of [
-      ["docs", `${type}.md`],
-      ["tests", "integration", `${type}-provider.test.ts`],
-    ]) {
-      if (isFile(root, [...directory.split("/"), ...leg])) {
-        problems.push(`${type}: ${directory} holds ${relative(leg)}, but ${ONE_TYPE_PER_PACKAGE}.`);
-      }
+    const leg = ["tests", "integration", `${type}-provider.test.ts`];
+    if (isFile(root, [...directory.split("/"), ...leg])) {
+      problems.push(`${type}: ${directory} holds ${relative(leg)}, but ${ONE_TYPE_PER_PACKAGE}.`);
     }
   }
 
   const code = legacyCode(root, type);
-  const legacyDoc = ["docs", "providers", `${type}.md`];
   const legacyTest = ["tests", "integration", "db", `${type}-provider.test.ts`];
   const language = statementLanguage[type];
   const agentLegs = (name: string): Segments[] => [["src", "lib", "agent", "languages", name, "engines", `${type}.ts`]];
@@ -121,18 +120,17 @@ function resolve(root: string, type: DatabaseType): Resolution {
   };
 
   if (packages.includes(relative(own))) {
-    const legacyLeft = [...code, ...[legacyDoc, legacyTest].filter((leg) => isFile(root, leg))];
+    const legacyLeft = [...code, ...[legacyTest].filter((leg) => isFile(root, leg))];
     if (legacyLeft.length > 0) {
       problems.push(
-        `${type} is in both layouts: ${relative(own)} and the legacy ${legacyLeft.map(relative).join(", ")}. The change that moves a provider deletes its legacy code, doc and integration test.`,
+        `${type} is in both layouts: ${relative(own)} and the legacy ${legacyLeft.map(relative).join(", ")}. The change that moves a provider deletes its legacy code and integration test.`,
       );
     }
     const packageCode = [...own, "src"];
-    const doc = [...own, "docs", `${type}.md`];
     const test = [...own, "tests", "integration", `${type}-provider.test.ts`];
     const manifest = [...own, "libredb-provider.json"];
     if (!isDirectory(root, packageCode)) problems.push(`${type}: ${relative(packageCode)} is missing.`);
-    missing([doc, test, manifest]);
+    missing([test, manifest]);
     const declared = isFile(root, manifest) ? manifestLanguageData(root, manifest, type, problems) : undefined;
     if (declared) {
       for (const leg of agentLegs(declared).filter((leg) => existsSync(path.join(root, ...leg)))) {
@@ -149,7 +147,6 @@ function resolve(root: string, type: DatabaseType): Resolution {
       type,
       layout: "package",
       code: path.join(root, ...packageCode),
-      doc: path.join(root, ...doc),
       integrationTest: path.join(root, ...test),
       agent: null,
     });
@@ -161,7 +158,7 @@ function resolve(root: string, type: DatabaseType): Resolution {
     );
   }
   if (code.length > 1) problems.push(`${type} has code in more than one place: ${code.map(relative).join(", ")}.`);
-  missing([legacyDoc, legacyTest]);
+  missing([legacyTest]);
   let agent: ProviderTriad["agent"] = null;
   const declaration = ["src", "lib", "db", "engine-declarations", `${type}.json`];
   if (language !== null && !isFile(root, declaration)) missing([declaration]);
@@ -182,7 +179,6 @@ function resolve(root: string, type: DatabaseType): Resolution {
     type,
     layout: "legacy",
     code: path.join(root, ...(code[0] ?? [])),
-    doc: path.join(root, ...legacyDoc),
     integrationTest: path.join(root, ...legacyTest),
     agent,
   });
