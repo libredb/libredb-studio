@@ -1372,13 +1372,13 @@ describe("Sidebar", () => {
     );
   });
 
-  test("hands the panel the engine's own container level, as the walk's database", () => {
+  test("hands the panel the engine's own container level, as the walk's database, where the walk names a numbered database", () => {
     const props = createDefaultProps({
       activeConnection: mockPostgresConnection,
       metadata: {
         capabilities: {
           ...oneLevel,
-          keyScan: { defaultCount: 500, maxCount: 1000 },
+          keyScan: { defaultCount: 500, maxCount: 1000, database: "numbered" },
           containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
         },
       } as unknown as ProviderMetadata,
@@ -1390,6 +1390,26 @@ describe("Sidebar", () => {
     // The label is the ENGINE's word for the level, handed over rather than written here: the panel
     // labels its choice with it and never invents one.
     expect(queryByTestId("key-browser")?.getAttribute("data-level")).toBe("Database");
+  });
+
+  test("a container level beside a walk that names no database hands the panel no level, so it draws no picker", () => {
+    // A walk the engine states with no numbered database walks one key space whatever level the tree draws: a
+    // picker there would offer a choice the walk refuses.
+    const props = createDefaultProps({
+      activeConnection: mockPostgresConnection,
+      metadata: {
+        capabilities: {
+          ...oneLevel,
+          keyScan: { defaultCount: 500, maxCount: 1000 },
+          containerLevels: [{ id: "datastore", label: "Datastore", labelPlural: "Datastores" }],
+        },
+      } as unknown as ProviderMetadata,
+    });
+    const { getByRole, queryByTestId } = render(<Sidebar {...props} />);
+
+    fireEvent.click(getByRole("tab", { name: "Keys" }));
+
+    expect(queryByTestId("key-browser")?.getAttribute("data-level")).toBe("none");
   });
 
   test("hands the key browser the activation handler it was given", () => {

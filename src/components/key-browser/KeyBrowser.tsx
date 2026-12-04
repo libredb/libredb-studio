@@ -715,7 +715,7 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
           ? "out of every key this connection may read"
           : `out of the keys under ${sent} this connection may read`
         : nodeScoped
-          ? "out of every key this NODE holds (this server is clustered: SCAN and DBSIZE are per node)"
+          ? "out of every key this NODE holds (this server is clustered: the walk and its count are per node)"
           : "out of every key this database holds";
 
   /** Whether a level can still be asked for more: the scope's own walk, or a listed server folder's. */
@@ -954,7 +954,8 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
           nothing. */}
       {nodeScoped && (
         <p className="px-1 pb-2 text-[10px] leading-relaxed text-warning" data-testid="key-browser-clustered">
-          Clustered server: SCAN and DBSIZE answer for one node at a time, so these counts are this node&apos;s.
+          Clustered server: the walk and its key count answer for one node at a time, so these counts are this
+          node&apos;s.
         </p>
       )}
 
@@ -1140,7 +1141,7 @@ export function KeyBrowser({ connection, capability, databaseLevel, request, onO
                     data-testid="key-browser-database-total"
                     title={
                       nodeScoped
-                        ? "Keys in this database as THIS NODE counts them: the server is clustered, and SCAN and DBSIZE have no cluster-wide form"
+                        ? "Keys in this database as THIS NODE counts them: the server is clustered, and the walk and its count have no cluster-wide form"
                         : "Keys in this database, as the server counts them"
                     }
                     className="ml-auto shrink-0 pl-2 text-[10px] tabular-nums text-muted-foreground"

@@ -795,6 +795,13 @@ export interface KeyScanCapability {
    * provider's to meet.
    */
   readonly levels?: KeyScanLevels;
+  /**
+   * Present where the walk names a numbered database: the Keys panel then walks the database the reader picks at the
+   * engine's first container level, and draws that picker nowhere else, since a walk that names no database walks one
+   * key space whatever level the tree draws. Projected from a provider package's key scan shape
+   * (`capabilityKeyScan`); a legacy engine's walk states none.
+   */
+  readonly database?: "numbered";
 }
 
 /**
