@@ -6,7 +6,7 @@ name: Claude Plugin Mirror
 # repository only when it holds fewer than 10,000 files and folders, and this
 # one holds more (https://claude.com/docs/plugins/pre-submission-checklist,
 # "Repository too large to validate"), so a submission names the copy. The
-# plugin is changed here, with its tests and docs/MCP.md, "Plugin and skill";
+# plugin is changed here, with its tests;
 # nobody edits the copy, and the next sync replaces anything committed there
 # by hand, on top of it.
 #

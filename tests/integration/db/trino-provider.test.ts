@@ -3513,8 +3513,8 @@ describe("Trino object source", () => {
 
 /**
  * Every function COUNT this engine's provider sources and fixture state, checked against the
- * fixture that decides it (#789). The provider document is frozen (tests/unit/provider-doc-freeze.test.ts),
- * so it is not scanned.
+ * fixture that decides it (#789). The provider document is parked outside the repository until M18b, so it is not
+ * scanned.
  *
  * WHY THIS GUARD EXISTS. Three shipped files carried the sentence "`system.jdbc.procedures`
  * answers zero rows for a schema holding three functions". It was true when `memory.app`
