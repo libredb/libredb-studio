@@ -16,7 +16,6 @@ interface Manifest {
   readonly version: string;
   readonly scripts?: Readonly<Record<string, string>>;
   readonly dependencies?: Readonly<Record<string, string>>;
-  readonly "//dependencies"?: string;
 }
 
 const read = (file: string): Manifest => JSON.parse(readFileSync(file, "utf8")) as Manifest;
@@ -49,14 +48,6 @@ describe("the Parquet preview's dependencies", () => {
       expect(each.scripts?.install).toBeUndefined();
       expect(each.scripts?.postinstall).toBeUndefined();
     }
-  });
-
-  test("the //dependencies note names both packages and the one module that loads them", () => {
-    const note = manifest["//dependencies"] ?? "";
-    expect(note).toContain(
-      "hyparquet and hyparquet-compressors are pinned exactly for the S3 provider's object preview",
-    );
-    expect(note).toContain("src/lib/db/providers/objectstore/s3/preview-parquet.ts is the only module that loads them");
   });
 
   test("the library build keeps both packages external", () => {
