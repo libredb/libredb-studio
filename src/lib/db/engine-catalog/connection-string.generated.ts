@@ -71,12 +71,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     seedCheck: null,
   }),
   prometheus: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  redis: Object.freeze({
-    scheme: "redis",
-    urlTls: null,
-    paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["redis://"] as const) }),
-    seedCheck: null,
-  }),
   s3: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   snowflake: Object.freeze({
     scheme: null,

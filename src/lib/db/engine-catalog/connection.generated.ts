@@ -39,7 +39,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   oracle: Object.freeze(["host", "port", "user", "password", "database", "serviceName"] as const),
   postgres: Object.freeze(["host", "port", "user", "password", "database"] as const),
   prometheus: Object.freeze(["host", "port", "user", "password"] as const),
-  redis: Object.freeze(["host", "port", "user", "password", "database"] as const),
   s3: Object.freeze(["host", "port", "user", "password", "database", "region", "allowInsecureAuth"] as const),
   snowflake: Object.freeze([
     "host",
@@ -81,7 +80,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   oracle: Object.freeze([] as const),
   postgres: Object.freeze([] as const),
   prometheus: Object.freeze([] as const),
-  redis: Object.freeze([] as const),
   s3: Object.freeze([] as const),
   snowflake: Object.freeze([] as const),
   spark: Object.freeze([] as const),
@@ -119,7 +117,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   oracle: null,
   postgres: null,
   prometheus: null,
-  redis: null,
   s3: null,
   snowflake: null,
   spark: null,
@@ -157,7 +154,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   oracle: Object.freeze({}),
   postgres: Object.freeze({}),
   prometheus: Object.freeze({}),
-  redis: Object.freeze({}),
   s3: Object.freeze({}),
   snowflake: Object.freeze({}),
   spark: Object.freeze({

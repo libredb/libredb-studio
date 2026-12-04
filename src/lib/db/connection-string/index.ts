@@ -5,7 +5,6 @@ import { boundFunction, type FunctionTable, heldRowFunction } from "@/lib/db/fun
 import { COUCHBASE_PASTE_READER } from "@/lib/db/providers/document/couchbase/connection-string";
 import { MONGODB_PASTE_READER } from "@/lib/db/providers/document/mongodb/connection-string";
 import { ETCD_SEED_CHECK } from "@/lib/db/providers/keyvalue/etcd/connection-string";
-import { REDIS_PASTE_READER } from "@/lib/db/providers/keyvalue/redis-connection-string";
 import { DATABEND_PASTE_READER } from "@/lib/db/providers/sql/databend/connection-string";
 import { DB2_PASTE_READER, DB2_URL_TLS } from "@/lib/db/providers/sql/db2/connection-string";
 import { MSSQL_PASTE_READER, MSSQL_URL_TLS } from "@/lib/db/providers/sql/mssql-connection-string";
@@ -67,7 +66,6 @@ export const CONNECTION_STRING_FUNCTIONS: ConnectionStringFunctions = Object.fre
     mysql: Object.freeze({ pasteReader: MYSQL_PASTE_READER }),
     oracle: Object.freeze({ pasteReader: ORACLE_PASTE_READER }),
     postgres: Object.freeze({ pasteReader: POSTGRES_PASTE_READER }),
-    redis: Object.freeze({ pasteReader: REDIS_PASTE_READER }),
     snowflake: Object.freeze({ pasteReader: SNOWFLAKE_PASTE_READER }),
     spark: Object.freeze({ pasteReader: SPARK_PASTE_READER }),
   }),
@@ -173,7 +171,6 @@ export const CONNECTION_STRING_PASTE_ORDER: readonly BundledEngineId[] = Object.
   "mongodb",
   "postgres",
   "mysql",
-  "redis",
   "oracle",
   "mssql",
   "db2",

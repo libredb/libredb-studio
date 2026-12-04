@@ -27,6 +27,9 @@
     "packages/provider-oxia": {
       "entry": ["tests/live/oxia-agent-boundary.ts"]
     },
+    "packages/provider-redis": {
+      "entry": ["tests/live/agent-boundary-probe.ts"]
+    },
     "packages/provider-qdrant": {
       "entry": ["tests/fixtures/qdrant/*-probe.mjs"]
     },

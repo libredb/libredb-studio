@@ -1105,4 +1105,19 @@ describe("record capabilities", () => {
     // A walk of keys only has no levels member at all.
     expect(Object.hasOwn(capabilityKeyScan(shape), "levels")).toBe(false);
   });
+
+  test("a key scan shape that states a numbered database is projected with that member, and one that states none without it", () => {
+    const shape = {
+      defaultCount: 50,
+      maxCount: 500,
+      separator: ":",
+      cursor: "decimal",
+      pattern: "glob",
+      totalScope: "database",
+    } as const;
+
+    // The Keys panel draws its database picker from this member alone, so a walk that names no database is handed none.
+    expect(capabilityKeyScan({ ...shape, database: "numbered" })).toStrictEqual({ ...shape, database: "numbered" });
+    expect(Object.hasOwn(capabilityKeyScan(shape), "database")).toBe(false);
+  });
 });

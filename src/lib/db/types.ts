@@ -795,6 +795,13 @@ export interface KeyScanCapability {
    * provider's to meet.
    */
   readonly levels?: KeyScanLevels;
+  /**
+   * Present where the walk names a numbered database: the Keys panel then walks the database the reader picks at the
+   * engine's first container level, and draws that picker nowhere else, since a walk that names no database walks one
+   * key space whatever level the tree draws. Projected from a provider package's key scan shape
+   * (`capabilityKeyScan`); a legacy engine's walk states none.
+   */
+  readonly database?: "numbered";
 }
 
 /**
@@ -1047,15 +1054,15 @@ export interface ProviderCapabilities {
   /**
    * Optional client-side query dialect, declared only beside `queryLanguage: "json"`, where it
    * names the grammar the editor text really is: JSON of this product's own schema (Kafka) or a
-   * command line (Redis, LibreDB, etcd), for which `"json"` means only "not SQL". `queryLanguage`
+   * command line (LibreDB, etcd), for which `"json"` means only "not SQL". `queryLanguage`
    * says SQL, JSON, PromQL, Cypher or InfluxQL; for a `"json"` provider the query generators otherwise
    * assume MongoDB syntax.
    * A provider sets `queryDialect` to opt its tables into a custom client-side
    * generator (see `query-generators.ts`), and it is checked BEFORE
    * `queryLanguage` everywhere. Left undefined by SQL and MongoDB, so their
-   * generation is unchanged; Redis declares `"redis"` because it too says
-   * `queryLanguage: "json"` while speaking neither MongoDB JSON nor SQL, and
-   * silently got MongoDB commands its own driver rejected (#427).
+   * generation is unchanged; a command-line engine declares its own dialect because it
+   * too says `queryLanguage: "json"` while speaking neither MongoDB JSON nor SQL, and the
+   * first one silently got MongoDB commands its own driver rejected (#427).
    *
    * Kafka's member (#1088) was the first: its editor text is JSON, a read request of that
    * product's own schema, so it declares `"json"` with this dialect rather than a language of its
@@ -2303,7 +2310,7 @@ export function newQueryCallScope(): string {
  * A runtime shape check, the same one `POST /api/db/transaction` uses for the interactive
  * session: the method is optional on `DatabaseProvider` because only a provider that can
  * name the session its statements ran on can answer truthfully (`endOpenQueryTransaction`'s
- * declaration argues why). `postgres`, `duckdb`, `redis` and `spark` implement
+ * declaration argues why). `postgres`, `duckdb` and `spark` implement
  * it; on the rest a caller leaves the handle exactly as it found it, because inventing a
  * rollback there would be guessing at another engine's state. On `spark` it releases the
  * scope's Spark session and answers `"none"`, since Spark has no transaction across
@@ -2501,10 +2508,11 @@ export interface DatabaseProvider {
    *
    * OPTIONAL, for the reason `queryReadOnly` is: only a provider that can name the session
    * its own `query()` ran on can answer truthfully, and a provider that cannot must say
-   * nothing rather than guess. `postgres`, `duckdb`, `redis` and `spark` implement
+   * nothing rather than guess. `postgres`, `duckdb` and `spark` implement
    * it: the first two are engines D71 was measured on (its third, SQLite, ends its scope in
-   * its provider package since its move), and `redis` was added by D75,
-   * which walked every remaining type-id and wrote the absence down where it could not. On
+   * its provider package since its move), and D75 walked every remaining type-id, added the
+   * one engine it could, which ends its scope in its provider package since its move too,
+   * and wrote the absence down where it could not. On
    * `spark` it releases the scope's Spark session and answers `"none"`, since Spark has no
    * transaction across statements. A caller shape-checks for it; there is no default,
    * because a default that answered `"none"` would certify an absence nobody read. Every
@@ -2524,8 +2532,8 @@ export interface DatabaseProvider {
    * the same string it passed to every `query()` it made, and nothing this scope did not
    * run on can be ended here. A scope that left nothing open answers `"none"`.
    *
-   * An implementer that holds ONE session for the whole provider, as `duckdb` and `redis`
-   * do, has nothing to disambiguate and takes no argument at all, which is exactly
+   * An implementer that holds ONE session for the whole provider, as `duckdb`
+   * does, has nothing to disambiguate and takes no argument at all, which is exactly
    * assignable to this declaration. The parameter is required rather than optional because
    * an unnamed call on a POOLED implementer has no truthful answer, and answering `"none"`
    * there would certify an absence nobody read.

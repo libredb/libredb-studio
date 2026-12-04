@@ -119,8 +119,8 @@ updates:
       # request) and, more importantly, our unit tests mock these
       # drivers - so a major that changes wire behaviour passes CI green and
       # breaks only against a real server. ioredis 6 is the live example: it
-      # defaults to RESP3, and src/lib/db/providers/keyvalue/redis.ts parses
-      # INFO, SLOWLOG GET and CLIENT LIST by hand. A bot pull request for that
+      # defaults to RESP3, and packages/provider-redis (src/replies.ts,
+      # src/monitoring.ts) parses INFO, SLOWLOG GET and CLIENT LIST by hand. A bot pull request for that
       # would look safe and would not be. Patch and minor updates still flow.
       - dependency-name: "pg"
         update-types: ["version-update:semver-major"]

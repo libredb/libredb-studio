@@ -24,7 +24,6 @@ import { OPENSEARCH_ENGINE_FACETS } from "@/lib/db/providers/sql/search/opensear
 import { ORACLE_ENGINE_FACETS } from "@/lib/db/providers/sql/oracle-engine-facets";
 import { POSTGRES_ENGINE_FACETS } from "@/lib/db/providers/sql/postgres-engine-facets";
 import { PROMETHEUS_ENGINE_FACETS } from "@/lib/db/providers/timeseries/prometheus/engine-facets";
-import { REDIS_ENGINE_FACETS } from "@/lib/db/providers/keyvalue/redis-engine-facets";
 import { S3_ENGINE_FACETS } from "@/lib/db/providers/objectstore/s3/engine-facets";
 import { SNOWFLAKE_ENGINE_FACETS } from "@/lib/db/providers/sql/snowflake/engine-facets";
 import { SPARK_ENGINE_FACETS } from "@/lib/db/providers/sql/spark/engine-facets";
@@ -54,7 +53,6 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   oracle: ORACLE_ENGINE_FACETS,
   postgres: POSTGRES_ENGINE_FACETS,
   prometheus: PROMETHEUS_ENGINE_FACETS,
-  redis: REDIS_ENGINE_FACETS,
   s3: S3_ENGINE_FACETS,
   snowflake: SNOWFLAKE_ENGINE_FACETS,
   spark: SPARK_ENGINE_FACETS,

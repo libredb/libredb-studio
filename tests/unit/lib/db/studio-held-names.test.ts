@@ -1,8 +1,9 @@
 /**
  * The names Studio holds (src/lib/db/studio-held-names.ts), the tables admission and the declaration generator hold a
  * declared explain format, query language, Monaco language and formatter language to: each is read from the table of
- * Studio's that gives the name its meaning, and every name a committed legacy declaration states is held. A query
- * dialect is an engine's own name, held by none of them.
+ * Studio's that gives the name its meaning, and every name a committed legacy declaration states is held, and so is
+ * every name an engine of a bundled provider package states, since admission refuses a package naming one Studio does
+ * not hold and boot would then serve none of its engines. A query dialect is an engine's own name, held by none of them.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -18,7 +19,8 @@ import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { type NamingEngine, unheldNamePointers } from "@/lib/provider-host/held-names";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
-const DECLARATIONS = path.join(import.meta.dir, "../../../../src/lib/db/engine-declarations");
+const REPOSITORY_ROOT = path.join(import.meta.dir, "../../../..");
+const DECLARATIONS = path.join(REPOSITORY_ROOT, "src/lib/db/engine-declarations");
 
 const sorted = (names: Iterable<string>): string[] => [...names].sort();
 
@@ -63,6 +65,23 @@ describe("STUDIO_HELD_NAMES", () => {
     });
 
     expect(files.length).toBe(legacyEngineIds().length);
+    expect(unheld).toEqual([]);
+  });
+
+  test("every name an engine of a bundled provider package states is one Studio holds", () => {
+    const bundled: { readonly packages: readonly string[] } = JSON.parse(
+      readFileSync(path.join(REPOSITORY_ROOT, "distribution/bundled-providers.json"), "utf8"),
+    );
+    const unheld = bundled.packages.flatMap((directory) => {
+      const manifest: { readonly engines: readonly (NamingEngine & { readonly id: string })[] } = JSON.parse(
+        readFileSync(path.join(REPOSITORY_ROOT, directory, "libredb-provider.json"), "utf8"),
+      );
+      return manifest.engines.flatMap((engine) =>
+        unheldNamePointers(engine, STUDIO_HELD_NAMES).map((pointer) => `${directory} ${engine.id}${pointer}`),
+      );
+    });
+
+    expect(bundled.packages.length).toBeGreaterThan(0);
     expect(unheld).toEqual([]);
   });
 });

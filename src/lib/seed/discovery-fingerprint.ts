@@ -8,13 +8,16 @@
  *
  * Every connection is built here with its access fields forced in code: managed, the admin role, no
  * MCP opt-in, no read-only mode, no connection string, TLS off. Nothing in the file can change them.
- * The literal marker is not set here: SeedConnectionSchema would strip it, so it is added after
- * filterByRoles (src/lib/seed/index.ts).
+ * Each is parsed as the same entry written in a seed file read in literal mode is (`LiteralSeedEntrySchema`
+ * in ./types.ts): a bundled engine's by its seed schema, and an engine a provider package serves by that
+ * package's seed schema, which refuses a mapped member the package does not state. A service whose engine
+ * no admitted package serves is refused, naming that. The literal marker is not set here: the seed schema
+ * would strip it, so it is added after filterByRoles (src/lib/seed/index.ts).
  *
  * A refusal names a field or an env key, never a value: the values are database passwords.
  */
 import type { DiscoveredService } from "./discovery-export";
-import { SeedConnectionSchema, type SeedConnection } from "./types";
+import { isSeedConnection, LiteralSeedEntrySchema, type SeedConnection, type SeedFileConnection } from "./types";
 
 export const DISCOVERY_ID_PREFIX = "caprover-";
 export const DISCOVERY_GROUP = "CapRover";
@@ -195,7 +198,7 @@ function credentialsOf(service: DiscoveredService, match: EngineMatch): Credenti
   }
 }
 
-export type MappingResult = { ok: true; connection: SeedConnection } | { ok: false; reason: string };
+export type MappingResult = { ok: true; connection: SeedFileConnection } | { ok: false; reason: string };
 
 export function mapToSeedConnection(service: DiscoveredService, match: EngineMatch): MappingResult {
   if (!HOST_PATTERN.test(service.host)) {
@@ -204,7 +207,7 @@ export function mapToSeedConnection(service: DiscoveredService, match: EngineMat
   const credentials = credentialsOf(service, match);
   if (!credentials.ok) return credentials;
 
-  const result = SeedConnectionSchema.safeParse({
+  const result = LiteralSeedEntrySchema.safeParse({
     id: `${DISCOVERY_ID_PREFIX}${service.appName}`,
     name: `${service.appName} (${match.label})`,
     type: match.type,
@@ -218,6 +221,9 @@ export function mapToSeedConnection(service: DiscoveredService, match: EngineMat
   if (!result.success) {
     const fields = result.error.issues.map((issue) => `${issue.path.join(".")} (${issue.code})`).join(", ");
     return { ok: false, reason: `the connection is not valid: ${fields}` };
+  }
+  if (!isSeedConnection(result.data)) {
+    return { ok: false, reason: `no admitted provider package serves the ${match.type} engine` };
   }
   return { ok: true, connection: result.data };
 }

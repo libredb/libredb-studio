@@ -3871,6 +3871,357 @@
       "legacy": "Every untrusted-content header the agent's model read for OPC UA (tool results, refusals the provider wrote) named the OPC UA provider, bundled with Studio, through providerAuthor in src/lib/db/operations/provider-text.ts@eb3743d46 and src/lib/agent/untrusted-content.ts@eb3743d46.",
       "now": "Each names the OPC UA provider, from the provider package @libredb/provider-opcua 0.1.0. With the phrase masked, the model request bodies of the measured runs (investigation on the read-root, read-only and down seeds, and plan) are equal but for the server's values, the capture times and the refusal sentences row opcua/agentRefusalCode records.",
       "why": "The text comes from the package, and engineAuthor (src/lib/db/operations/provider-text.ts) names a package's author by its name and version. Its consumer is the agent's model input only."
+    },
+    {
+      "id": "redis/governance",
+      "engine": "redis",
+      "surface": "governance",
+      "openedBy": "#2938",
+      "legacy": "Governance mode admitted a Redis connection row: redis was one of the six engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@7bb89f0f0), and a governed Redis row opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine: a governed Redis row is skipped as PROVIDER_UNKNOWN, ALLOWED_ENGINES_DEFAULT names five engines, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names redis does not start: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule libSQL's, SQLite's, ClickHouse's and RabbitMQ's governance rows state; the owner chose the shorter default list (OQ-2)."
+    },
+    {
+      "id": "redis/consolePreSendRefusal",
+      "engine": "redis",
+      "surface": "consolePreSendRefusal",
+      "openedBy": "#2938",
+      "legacy": "A second command line or an unreadable Redis text (an unclosed quote) was refused in the browser by the legacy confirmation row's reader (REDIS_DESTRUCTIVE_VOCABULARY in src/lib/languages/rediscli/destructive.ts@7bb89f0f0, readRedisCommandText in src/lib/languages/rediscli/command-text.ts@7bb89f0f0) before any request; the server's run gate read the first line and ran or asked.",
+      "now": "The same texts are refused on the server by the package's confirmation reader before the mode and the explain exemption, answered 400 STATEMENT_REFUSED in the same sentence on every run route: the editor and query history. Every other verdict of the 104 texts of the legacy corpus, the gate rows and the redaction vectors is the legacy one in both modes, with and without a production connection (measured base against switch, 832 gate cells, 32 differing, all of these four texts).",
+      "why": "A package's confirmation reader runs on the server only (refusesOnServer), so its refusal is the gate's own step there, as Oxia's is."
+    },
+    {
+      "id": "redis/confirmationRefusalWord",
+      "engine": "redis",
+      "surface": "confirmationRefusalWord",
+      "openedBy": "#2938",
+      "legacy": "A refused second command was named by its first word in the refusal sentence, as written (readRedisCommandText in src/lib/languages/rediscli/command-text.ts@7bb89f0f0).",
+      "now": "A word that holds a control, format or separator character is named by its place instead of quoted: the editor.",
+      "why": "A sentence the package hands Studio must pass the SDK's text check, which refuses such a character in a quoted word."
+    },
+    {
+      "id": "redis/pasteFormats",
+      "engine": "redis",
+      "surface": "pasteFormats",
+      "openedBy": "#2938",
+      "legacy": "The Paste URL box listed redis:// alone, read by Redis's paste reader (REDIS_PASTE_READER in src/lib/db/providers/keyvalue/redis-connection-string.ts@7bb89f0f0) in the bundled paste order.",
+      "now": "It lists rediss:// beside redis://, read by the declared URL form of the manifest after every bundled reader: the connection dialog. The parsed connection of the measured texts is the legacy one.",
+      "why": "A package states its URL forms as data (connection.urlForm), and core walks a declared form after every bundled row that is no catch-all."
+    },
+    {
+      "id": "redis/hostTypedOptions",
+      "engine": "redis",
+      "surface": "hostTypedOptions",
+      "openedBy": "#2938",
+      "legacy": "A port of 0 was read as 6379 (port: this.config.port || 6379 in src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0), a field of the wrong type reached the driver, and a host written as a URL or as host:port reached ioredis as written.",
+      "now": "A port outside 1 to 65535, 0 included, or a field of the wrong type is refused by name before any socket, and a host written as redis://cache.example or cache.example:6379 is refused by core's open check, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, with or without an SSH tunnel (measured): API callers, stored or seeded records.",
+      "why": "Core holds a package engine's host and port to its own form rules (the open check's host and port step), and the package's options builder reads each field by its declared type."
+    },
+    {
+      "id": "redis/zeroDeadlineSentence",
+      "engine": "redis",
+      "surface": "zeroDeadlineSentence",
+      "openedBy": "#2938",
+      "legacy": "A call with no time left still dialled, and failed as the driver's connect timeout (src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0).",
+      "now": "It dials nothing and is refused as the timeout: every surface.",
+      "why": "The package reads the call's deadline before it dials (the SDK's CallContext)."
+    },
+    {
+      "id": "redis/callerStopCancelled",
+      "engine": "redis",
+      "surface": "callerStopCancelled",
+      "openedBy": "#2938",
+      "legacy": "A connect, the SELECT of a numbered database and each command waited for the driver's own timeouts, whatever the caller's deadline or signal (src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0).",
+      "now": "Every wait ends at the call's deadline or signal, each connection the package opens waiting its own call's time left: the console, the tree, the panels and agent reads.",
+      "why": "The package threads the SDK's CallContext through every wait."
+    },
+    {
+      "id": "redis/logLines",
+      "engine": "redis",
+      "surface": "logLines",
+      "openedBy": "#2938",
+      "legacy": "A client error after the connect was logged as a [Redis] <message> warning line (src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0, openClient).",
+      "now": "No such line is logged; the commands in flight still fail with the error: operators reading Studio's log.",
+      "why": "A package writes no line to Studio's log; what the line announced reaches the caller as the command's failure."
+    },
+    {
+      "id": "redis/sessionReopen",
+      "engine": "redis",
+      "surface": "sessionReopen",
+      "openedBy": "#2938",
+      "legacy": "An end of scope on a client the provider had closed threw the driver's error (src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0, endOpenQueryTransaction).",
+      "now": "It reopens the client within the call and answers none; a closed session refuses with The Redis session is closed, so nothing was sent.: the console.",
+      "why": "The package owns its session's client and answers the SDK's console.endScope."
+    },
+    {
+      "id": "redis/driverErrorWording",
+      "engine": "redis",
+      "surface": "driverErrorWording",
+      "openedBy": "#2938",
+      "legacy": "A SELECT the driver failed without a reply, and a command so failed, passed the driver's error object (src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0).",
+      "now": "They answer Failed to connect to Redis: Connection is closed. as a connection error, and Redis error: Connection is closed. as a query error: the console, agent reads.",
+      "why": "A package answers a typed error with its own sentence; it hands Studio no driver object."
+    },
+    {
+      "id": "redis/maintenanceRefusalOrder",
+      "engine": "redis",
+      "surface": "maintenanceRefusalOrder",
+      "openedBy": "#2938",
+      "legacy": "An unsupported maintenance operation was refused after the session was read, so a closed session answered closed (src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0, runMaintenance).",
+      "now": "It is refused before the session is read, so a closed session answers unsupported; nothing is sent either way: API callers.",
+      "why": "The package refuses an operation it does not offer first, as the SDK's maintenance call reads."
+    },
+    {
+      "id": "redis/agentEmptyRequest",
+      "engine": "redis",
+      "surface": "agentEmptyRequest",
+      "openedBy": "#2938",
+      "legacy": "A blank agent command holding a line break or a tab reached the command reader (src/lib/db/providers/keyvalue/redis-agent-statement.ts@7bb89f0f0).",
+      "now": "It is refused by the language data's blank step: agent mode.",
+      "why": "The agent's request form is stated as data and read by Studio's one interpreter."
+    },
+    {
+      "id": "redis/agentRefusalCode",
+      "engine": "redis",
+      "surface": "agentRefusalCode",
+      "openedBy": "#2938",
+      "legacy": "Each agent refusal answered the legacy statement reader's own code (src/lib/db/providers/keyvalue/redis-agent-statement.ts@7bb89f0f0).",
+      "now": "Each answers its rule's code (empty, control, quoting, metadata-only, <row>-arguments): agent mode, run_redis_read and the repair ledger.",
+      "why": "The rules are stated as data and each names its code."
+    },
+    {
+      "id": "redis/treeClickRequest",
+      "engine": "redis",
+      "surface": "treeClickRequest",
+      "openedBy": "#2938",
+      "legacy": "The tree click and Generate Command wrote a key holding a control, format or separator character inside a quoted argument (REDIS_GENERATORS in src/lib/db/providers/keyvalue/redis-generators.ts@7bb89f0f0).",
+      "now": "Such a key is written in the JSON form with \\u escapes, and the same key runs: the editor.",
+      "why": "The package's request functions answer text the SDK's request check admits, which refuses such a character written as itself."
+    },
+    {
+      "id": "redis/keyScanPage",
+      "engine": "redis",
+      "surface": "keyScanPage",
+      "openedBy": "#2938",
+      "legacy": "A page could answer a key twice where SCAN repeated it inside the page, and a key with an empty name was listed (src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0, scanKeysPage).",
+      "now": "A page answers a key once, and a key with an empty name is counted under skipped with the package's sentence: the Keys panel and /api/db/keys/scan callers.",
+      "why": "The SDK's key scan answer check refuses a repeated or empty key in a page."
+    },
+    {
+      "id": "redis/keyScanEmptyPattern",
+      "engine": "redis",
+      "surface": "keyScanEmptyPattern",
+      "openedBy": "#2938",
+      "legacy": "An empty pattern reached the provider, which walked every key (src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0, scanKeysPage).",
+      "now": "It is refused by Studio before the call (request-field-empty): /api/db/keys/scan callers.",
+      "why": "The SDK's key scan request check refuses an empty field."
+    },
+    {
+      "id": "redis/editRefusalEscape",
+      "engine": "redis",
+      "surface": "editRefusalEscape",
+      "openedBy": "#2938",
+      "legacy": "A server refusal sentence, its code, wrote and the identity refusal's names were written as the server or the key held them (src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0, buildObjectEdit and applyObjectEdit).",
+      "now": "A control, format, line or paragraph separator in them is written as a \\u escape: the edit dialog.",
+      "why": "The SDK's edit answer check refuses such a character written as itself."
+    },
+    {
+      "id": "redis/editReadOnlySession",
+      "engine": "redis",
+      "surface": "editReadOnlySession",
+      "openedBy": "#2938",
+      "legacy": "An edit on a session opened read-only was planned and sent (src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0, buildObjectEdit).",
+      "now": "It is refused before anything is sent: API callers, never reached through the routes.",
+      "why": "The SDK hands the package the session's read-only mode, and the package refuses a write on it."
+    },
+    {
+      "id": "redis/editCurrentBound",
+      "engine": "redis",
+      "surface": "editCurrentBound",
+      "openedBy": "#2938",
+      "legacy": "A conflict's current text and current were answered whole (src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0, applyObjectEdit).",
+      "now": "They are cut at the edit bound: the edit dialog.",
+      "why": "The SDK's edit answer check bounds every text it carries."
+    },
+    {
+      "id": "redis/editEmptyRefusal",
+      "engine": "redis",
+      "surface": "editEmptyRefusal",
+      "openedBy": "#2938",
+      "legacy": "A server refusal or a driver failure with no words answered an empty sentence (src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0, applyObjectEdit).",
+      "now": "It answers the package's fixed sentence, Redis refused the load and gave no reason. or The connection failed while the load was sent, and Redis gave no reason, so whether it was applied is unknown.: the edit dialog.",
+      "why": "The SDK's edit answer check refuses an empty sentence."
+    },
+    {
+      "id": "redis/compatibilityRelatives",
+      "engine": "redis",
+      "surface": "compatibilityRelatives",
+      "openedBy": "#2938",
+      "legacy": "The four relatives (Valkey, DragonflyDB, KeyDB, Garnet) were rows of src/lib/db/compatibility.ts@7bb89f0f0 with a probedVersion, caveats, Garnet's advertised level and the decision reference.",
+      "now": "They come from the manifest: versions and tested where legacy had probedVersion, the caveats as notes, Garnet's advertised level a note, the decision reference left out: the connection dialog's hint and /api/engines.",
+      "why": "A package states its compatible engines as data."
+    },
+    {
+      "id": "redis/keyBrowserClusteredWords",
+      "engine": "redis",
+      "surface": "keyBrowserClusteredWords",
+      "openedBy": "#2938",
+      "legacy": "The Keys panel's clustered note and two tooltips named SCAN and DBSIZE (src/components/key-browser/KeyBrowser.tsx@7bb89f0f0).",
+      "now": "They name the walk and its count: this server is clustered: the walk and its count are per node; Clustered server: the walk and its key count answer for one node at a time, so these counts are this node's.; and the walk and its count have no cluster-wide form: the Keys panel.",
+      "why": "The panel serves every engine's key scan, so its words name no engine's command."
+    },
+    {
+      "id": "netconf/keyBrowserDatabasePicker",
+      "engine": "netconf",
+      "surface": "keyBrowserDatabasePicker",
+      "openedBy": "#2938",
+      "legacy": "The Keys panel drew a database picker for NETCONF, listing its datastores, because Sidebar handed it the first container level (src/components/sidebar/Sidebar.tsx@7bb89f0f0); a datastore name is no number, so choosing one sent nothing and the walk read the session's own (measured: tests/components/key-browser/KeyBrowser.test.tsx@7bb89f0f0 \"leaves a container it cannot address to the engine\").",
+      "now": "No picker is drawn for NETCONF, whose walk names no numbered database; the walk and its answers are unchanged: the Keys panel.",
+      "why": "The panel draws the picker exactly where the record offers a numbered database (keyScan.database), which Redis's walk states and NETCONF's does not."
+    },
+    {
+      "id": "redis/grantReasonDocPath",
+      "engine": "redis",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#2938",
+      "legacy": "Two reasons of Redis's register row named a Studio document and a Studio function (packages/grant-register/src/register.json@7bb89f0f0): statementRead ended (docs/providers/redis.md section 16), and redaction named readRedisCommandText() as read for the provider.",
+      "now": "statementRead names the package's modules (src/agent-read.ts, src/read-only-proof.ts, src/metadata-read.ts) and redaction the package's reader (src/redaction.ts) over src/command-text.ts: the grant register reader.",
+      "why": "A package's grants and reasons are its manifest's, and name only the package."
+    },
+    {
+      "id": "redis/editorLanguageId",
+      "engine": "redis",
+      "surface": "editorLanguageId",
+      "openedBy": "#2938",
+      "legacy": "A Redis tab's Monaco language id was redis, drawn by the legacy Monarch grammar registered over Monaco's own redis language (registerRedisLanguage in src/lib/db/providers/keyvalue/redis-editor-syntax.ts@7bb89f0f0).",
+      "now": "It is rediscli, and the grammar drawn is the manifest's tokenizer data, token for token the legacy grammar's over the committed golden: the editor.",
+      "why": "Monaco registers redis itself, and admission refuses a tokenizer stated under a Monaco id Monaco or Studio holds."
+    },
+    {
+      "id": "redis/enginesCatalog",
+      "engine": "redis",
+      "surface": "enginesCatalog",
+      "openedBy": "#2938",
+      "legacy": "Redis's row of GET /api/engines from src/lib/db/engine-declarations/redis.json@7bb89f0f0, which declares no object model, no tokenizer data, no request functions and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, its editor's dialect named no requestFunctions and its language held no tokenizerData, its paste form named the legacy pasteReader and no URL form, its relatives were empty, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model with its key scan (cursor decimal, glob pattern, 500 and 1,000 keys, the count a hint, a numbered database and the database's total), the tokenizer data, the request functions (redisTableQuery, redisSelectQuery), the language confirmation row (rediscli, reader package-function redisConfirmation, maxTextBytes null, not deciding alone), the agent rail, the presentation, the declared URL paste form and the four relatives the package declares, and explainReading either, a package record's (measured on the pinned server's run).",
+      "why": "The package states each as manifest data. Its consumers are the browser's served catalog (the tree, the Keys panel and Generate Command read the object model and the request functions, the editor the tokenizer data, the connection dialog the paste form and the relatives' hint, the agent rail and presentation the rail and the engine's labels) and the package's live check, whose served engine item reads the object kinds and panels from this row; the editor language id, the paste formats and the relatives' words are redis/editorLanguageId, redis/pasteFormats and redis/compatibilityRelatives."
+    },
+    {
+      "id": "redis/engineListOrder",
+      "engine": "redis",
+      "surface": "engineListOrder",
+      "openedBy": "#2938",
+      "legacy": "Redis was listed in the bundled catalog's order, 23rd of 43, after Prometheus and before S3, in GET /api/engines, from src/lib/db/engine-declarations/redis.json@7bb89f0f0 among the bundled declarations, and run_redis_read held that place in list_connections' read_tool enum.",
+      "now": "Redis is listed among the provider package engines, 39th of 43 on this branch's base, after RabbitMQ and before SNMP, and run_redis_read moves with it in list_connections' read_tool enum; MCP's tools/list is otherwise unchanged (measured).",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order; its consumers are the connection dialog's engine list, GET /api/engines' readers and MCP clients reading the enum, which read the list by id."
+    },
+    {
+      "id": "redis/providerMetaCapabilities",
+      "engine": "redis",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2938",
+      "legacy": "RedisProvider.getCapabilities and getLabels in src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0: supportsInlineRowEdit, supportsTestDataGeneration and supportsResultPagination false, containerPathShapes exact, a keyScan naming none of its separator, cursor, pattern, total scope and database, metadataOnly with the agent's metadata reads and getLabels' statementLanguage, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the false members, containerPathShapes, metadataOnly and the statementLanguage label left out, supportsColumnProfiling false added, and keyScan carrying the shape's separator, cursor, pattern, totalScope and database; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls declared (measured on the pinned server's run).",
+      "why": "Every reader of the false members asks === true; the object model, the key scan's shape and the metadata-only columns are the record's object model and safeguards, which the browser reads from GET /api/engines, and the agent's statement sentence is the statement language data's."
+    },
+    {
+      "id": "redis/providerMetaDefaultPort",
+      "engine": "redis",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2938",
+      "legacy": "RedisProvider.getCapabilities defaultPort 6379 in src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 6379, not from provider-meta."
+    },
+    {
+      "id": "redis/readOnlySwitchSentence",
+      "engine": "redis",
+      "surface": "readOnlySwitchSentence",
+      "openedBy": "#2938",
+      "legacy": "assertReadOnlyHonoured in src/lib/db/open-check.ts@7bb89f0f0 named Redis's provider: readOnly: true is refused for redis: its provider does not enforce a read-only mode, so the connection would open able to write; the query, key scan, monitoring and maintenance routes answered it outcome unknown.",
+      "now": "readOnly: true is refused for redis: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, so the connection would open able to write; the rest of the sentence is unchanged, the query, key scan, monitoring and maintenance routes answer it outcome not-sent, and the seed loader's refusal of readOnly on a Redis seed is unchanged (measured): API callers and Test Connection.",
+      "why": "The open check names a provider package's engine in its own words, and refuses before anything is opened."
+    },
+    {
+      "id": "redis/mcpProvenance",
+      "engine": "redis",
+      "surface": "mcpProvenance",
+      "openedBy": "#2938",
+      "legacy": "MCP's untrusted-data notice named the Redis provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@7bb89f0f0 for the legacy provider.",
+      "now": "The notice names the Redis provider, from the provider package @libredb/provider-redis and its version, so each answer's byte_size grows by the longer notice (36 bytes at 0.1.0, measured on run_redis_read and inspect_schema against Redis 8.10.2 and the four relatives).",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "redis/serverGateRefusal",
+      "engine": "redis",
+      "surface": "serverGateRefusal",
+      "openedBy": "#2938",
+      "legacy": "A text the Redis command reader refuses (a second command line, an unclosed quote) that reached POST /api/db/query passed the server gate and was refused by RedisProvider.query with the sentence of readRedisCommandText (src/lib/languages/rediscli/command-text.ts@7bb89f0f0), 400 QUERY_ERROR, kind query, outcome unknown, with and without confirmation ask and on a production connection (measured).",
+      "now": "Studio's gate reads the text with the package's confirmation reader on the server and refuses it before the mode, the explain exemption and any token are read, 400 STATEMENT_REFUSED with the same sentence and no kind or outcome (measured on the four texts redis/consolePreSendRefusal names and on ECHO \"a\\\"b\", asked, unasked and on a production connection): the consumers are POST /api/db/query, POST /api/db/multi-query and POST /api/db/transaction's query action (gateRun in src/lib/api/run-confirmation.ts), the VS Code extension's query/run, which calls the same gate, and the editor, which reads STATEMENT_REFUSED as a refused statement (use-query-execution.ts) as redis/consolePreSendRefusal records.",
+      "why": "A confirmation reader that is its package's function runs on the server only, so the server gate refuses what it refuses rather than passing the text on (refusesOnServer in src/lib/db/statement-language-row.ts)."
+    },
+    {
+      "id": "redis/generateRequestRoute",
+      "engine": "redis",
+      "surface": "generateRequestRoute",
+      "openedBy": "#2938",
+      "legacy": "POST /api/db/objects/request refused Redis with 400 and NOT_WRITTEN_ON_SERVER_SENTENCE (src/app/api/db/objects/request/route.ts@7bb89f0f0), since its dialect row named no request functions; no Studio caller asked it, because the browser wrote the tree click's and Generate Command's text itself with REDIS_GENERATORS (src/lib/db/providers/keyvalue/redis-generators.ts@7bb89f0f0, through src/lib/db/query-generators/index.ts@7bb89f0f0).",
+      "now": "The route answers 200 with the text the package's redisTableQuery and redisSelectQuery write, the same text REDIS_GENERATORS wrote in the browser: 432 of 480 cases byte-equal (ten key names, twelve key types and none, both forms, with and without namesKey), the other 48 the key holding a format character, which redis/treeClickRequest records (measured on the pinned server's run).",
+      "why": "Its one consumer is httpServerRequestWriter in src/hooks/server-request.ts, which Studio.tsx hands useTabManager as writeServerRequest, and whose fetchServerRequest (src/hooks/use-tab-manager.ts) asks it only where requestWrittenOnServer (src/lib/db/query-generators/index.ts) holds, that is where the dialect row names request functions, which Redis's now does."
+    },
+    {
+      "id": "redis/editKindRefusalName",
+      "engine": "redis",
+      "surface": "editKindRefusalName",
+      "openedBy": "#2938",
+      "legacy": "POST /api/db/objects/edit-plan on a Redis kind that accepts no edit answered the sentence of requireEditableKind naming the type, redis does not apply an edited definition for the kind \"keyspace\" (src/lib/db/object-kinds.ts@7bb89f0f0, called with the provider's type as its display name by src/app/api/db/objects/edit-plan/route.ts@7bb89f0f0).",
+      "now": "It names the engine's display name, Redis does not apply an edited definition for the kind \"keyspace\"; the status, code and outcome are unchanged (measured): API callers and the edit dialog's error.",
+      "why": "The edit routes ask a provider package's kind of the opened session's object model and name its engine by the record's displayName."
+    },
+    {
+      "id": "redis/editPlanReadOnlyConnection",
+      "engine": "redis",
+      "surface": "editPlanReadOnlyConnection",
+      "openedBy": "#2938",
+      "legacy": "POST /api/db/objects/edit-plan with a connection carrying readOnly: true was refused by the open check, 400 CONFIG_ERROR, kind config, outcome unknown, readOnly: true is refused for redis: its provider does not enforce a read-only mode, so the connection would open able to write. ... (assertReadOnlyHonoured in src/lib/db/open-check.ts@7bb89f0f0).",
+      "now": "The route answers 200 with built false and Studio's refusal before any open, privilege, This connection is in read-only mode, so Studio refused this edit and sent nothing to the database.; nothing is sent either way and no plan token is minted, so no apply follows (measured): API callers, since every other route refuses such a connection at the open.",
+      "why": "The edit-plan route's package arm answers a read-only connection with READ_ONLY_EDIT_REFUSAL before it opens the package (packagePlan in src/app/api/db/objects/edit-plan/route.ts), ahead of the open check's own refusal."
+    },
+    {
+      "id": "redis/clientLibraryVersion",
+      "engine": "redis",
+      "surface": "clientLibraryVersion",
+      "openedBy": "#2938",
+      "legacy": "Each connection the legacy provider opened sent CLIENT SETINFO LIB-VER error-fetching-version, so CLIENT LIST and CLIENT INFO named lib-ver=error-fetching-version: ioredis's getPackageMeta read its package.json beside __dirname, which ioredis bundled into the server chunk could not reach (no serverExternalPackages entry in next.config.ts@7bb89f0f0) (measured with MONITOR and CLIENT INFO on Redis 8.10.2).",
+      "now": "Each connection sends CLIENT SETINFO LIB-VER 5.11.1, the version the package's build read, so CLIENT LIST and CLIENT INFO name lib-ver=5.11.1 (measured): the database's operators.",
+      "why": "The package's build rewrites the driver's package metadata read to the version it bundles and refuses any __dirname left in the bundle (packages/provider-redis/build-steps.mjs)."
+    },
+    {
+      "id": "redis/keyScanPageBytes",
+      "engine": "redis",
+      "surface": "keyScanPageBytes",
+      "openedBy": "#2938",
+      "legacy": "A page of the key walk was answered whole whatever its size: 1,000 keys of 40,000 bytes in one database, walked with count 1000, answered 200 with an 80,032,853-byte body (scanKeysPage in src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0, measured on Redis 8.10.2).",
+      "now": "A page whose key names come past the SDK's PAGE_MAX_BYTES, as its key scan check counts them, is refused 400 QUERY_ERROR, kind query, The keys of this page come to more than 32 MiB, the most one page of the walk carries: walk with a smaller count or a narrower pattern.; the same walk at count 100 and 300 answers as before (measured): the Keys panel and /api/db/keys/scan callers.",
+      "why": "The SDK bounds a page's text and the host refuses a package answer past it as the package's defect; the package refuses the page itself (redisKeyScanPage in packages/provider-redis/src/objects.ts) so the walk can go on from the same cursor with a smaller count."
+    },
+    {
+      "id": "redis/connectWaitBudget",
+      "engine": "redis",
+      "surface": "connectWaitBudget",
+      "openedBy": "#2938",
+      "legacy": "A connect that got no answer, a silent address or a TLS mode against a plaintext port, failed at ioredis's connectTimeout, the provider's queryTimeout (redisOptions in src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0): Test Connection answered 503 Failed to connect to Redis: connect ETIMEDOUT, outcome not-sent, after about 10 seconds (measured 10,035 ms to 10.255.255.1 and 10,036 ms with TLS require on a plaintext port).",
+      "now": "The connect waits the call's time left, so Test Connection answers at the end of its budget, 503 The connection test got no answer within 70 seconds: check the address, the port, the network path and that the server is running., outcome unknown (measured 70,008 ms and 70,064 ms), and Studio logs the package's open as failing after it stopped waiting: the connection dialog's Test Connection and API callers.",
+      "why": "Every connection the package opens takes its own call's time left as its connect timeout (redis/callerStopCancelled), and Test Connection's budget is core's, as for every provider package engine."
+    },
+    {
+      "id": "redis/planStatementLanguage",
+      "engine": "redis",
+      "surface": "planStatementLanguage",
+      "openedBy": "#2938",
+      "legacy": "A planning run's plan-statement-drafted event named its language redis, the legacy declaration's editor language (planStatementLanguage in src/lib/agent/investigation.ts@7bb89f0f0 over src/lib/db/engine-declarations/redis.json@7bb89f0f0), measured on a fake-model planning run.",
+      "now": "It names rediscli, the editor language id the package declares; the event's dialect stays redis and its statement is unchanged (measured): the agent rail's answer card, which renders the drafted statement in that language.",
+      "why": "The language is the editor language of the served record, whose Monaco id the package states as rediscli (redis/editorLanguageId)."
     }
   ]
 }

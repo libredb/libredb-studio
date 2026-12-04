@@ -313,12 +313,13 @@ export const Sidebar = React.memo(function Sidebar({
    */
   const keyShape = React.useMemo(() => (keyScan === undefined ? undefined : keyScanShape(keyScan)), [keyScan]);
   /**
-   * The container level the walk is pointed at, when the engine declares one.
+   * The container level the walk is pointed at, where the walk names a numbered database.
    *
-   * The FIRST declared level is the one a key space belongs to — on Redis that is its numbered
-   * database — and an engine with no level declares nothing here, so its keys are walked as a whole.
+   * The FIRST declared level is the one a key space belongs to, and only a walk that states a numbered
+   * database (`KeyScanCapability.database`) takes one: a walk that names no database walks one key
+   * space whatever levels the tree draws, so its panel is handed no level and draws no picker.
    */
-  const databaseLevel = metadata?.capabilities.containerLevels?.[0];
+  const databaseLevel = keyScan?.database === "numbered" ? metadata?.capabilities.containerLevels?.[0] : undefined;
 
   /**
    * A key pattern the reader asked to see, handed to the panel when it next renders.

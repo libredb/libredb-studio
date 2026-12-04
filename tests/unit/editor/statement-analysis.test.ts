@@ -1268,7 +1268,7 @@ describe("the browser's reading of an engine whose confirmation reader is its pa
     const planted = plantedGateCatalog();
     // Every bundled engine and every planted engine stating another reader, or no language at all.
     expect(planted.client.engines.map((engine) => engine.id)).toEqual(
-      expect.arrayContaining([...Object.values(PLANTED_GATE_IDS), "postgres", "redis"]),
+      expect.arrayContaining([...Object.values(PLANTED_GATE_IDS), "postgres", "mongodb"]),
     );
     for (const engine of planted.client.engines)
       expect([engine.id, confirmationReadByServer(engine)]).toEqual([engine.id, false]);

@@ -1,7 +1,7 @@
 /**
  * The build output check (scripts/check-build-output.ts): no file under a standalone build's `.next` or traced
  * `node_modules` equals a file of a provider package's source or of a driver it declares, or holds the package's name;
- * an empty file or an empty ES module is never compared;
+ * an empty file, an empty ES module or an empty CommonJS module is never compared;
  * a driver a core module still imports is excepted only by a closed list naming its importer.
  *
  * Every planted root and standalone lives under the system's temporary directory, never under the repository's
@@ -174,6 +174,29 @@ describe("the build output check", () => {
       extra: { "packages/provider-alpha/src/types.js": "export {};\nexport const typed = 1;\n" },
     });
     const copied = standalone({ ".next/server/typed.js": "export {};\nexport const typed = 1;\n" });
+    expect(run(typed, copied).problems).toEqual([
+      `${path.join(copied, ".next", "server", "typed.js")} equals ${PACKAGE_NAME}'s src/types.js`,
+    ]);
+  });
+
+  test("a file that is an empty CommonJS module, as tsc emits for a module of types only, identifies nothing and is not compared, like an empty ES module", () => {
+    const empty = '"use strict";\nObject.defineProperty(exports, "__esModule", { value: true });\n';
+    const root = repository({
+      extra: {
+        "packages/provider-alpha/src/types.js": empty,
+        "node_modules/alpha-driver/built/types.js": empty.replaceAll("\n", "\r\n"),
+      },
+    });
+    const payload = standalone({
+      "node_modules/other-package/lib/types.js": empty,
+      ".next/server/types.js": empty.trimEnd(),
+    });
+    expect(run(root, payload).problems).toEqual([]);
+
+    // A module that holds anything besides is compared.
+    const exported = `${empty}exports.typed = 1;\n`;
+    const typed = repository({ extra: { "packages/provider-alpha/src/types.js": exported } });
+    const copied = standalone({ ".next/server/typed.js": exported });
     expect(run(typed, copied).problems).toEqual([
       `${path.join(copied, ".next", "server", "typed.js")} equals ${PACKAGE_NAME}'s src/types.js`,
     ]);

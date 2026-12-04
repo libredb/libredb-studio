@@ -4,7 +4,6 @@ import { FIRESTORE_EDITOR_LANGUAGE } from "@/lib/db/providers/document/firestore
 import { LIBREDB_EDITOR_LANGUAGE } from "@/lib/db/providers/embedded/libredb-editor-language";
 import { CYPHER_EDITOR_LANGUAGE } from "@/lib/db/providers/graph/neo4j/editor-language";
 import { ETCD_EDITOR_LANGUAGE } from "@/lib/db/providers/keyvalue/etcd/editor-language";
-import { REDIS_EDITOR_LANGUAGE } from "@/lib/db/providers/keyvalue/redis-editor-language";
 import { S3_EDITOR_LANGUAGE } from "@/lib/db/providers/objectstore/s3/editor-language";
 import { KUBECTL_EDITOR_LANGUAGE } from "@/lib/db/providers/platform/kubernetes/editor-language";
 import { INFLUXQL_EDITOR_LANGUAGE } from "@/lib/db/providers/timeseries/influxdb/influxql-editor-language";
@@ -40,7 +39,6 @@ const EDITOR_LANGUAGE_CODE = Object.freeze({
   sql: SQL_EDITOR_LANGUAGE,
   json: Object.freeze<EditorLanguageCode>({ ...JSON_EDITOR_LANGUAGE, completions: MONGODB_JSON_COMPLETIONS }),
   libredb: LIBREDB_EDITOR_LANGUAGE,
-  redis: REDIS_EDITOR_LANGUAGE,
   promql: PROMQL_EDITOR_LANGUAGE,
   etcd: ETCD_EDITOR_LANGUAGE,
   s3: S3_EDITOR_LANGUAGE,

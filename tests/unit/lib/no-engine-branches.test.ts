@@ -304,11 +304,11 @@ export const REGISTRIES: readonly Listed[] = [
     count: 1,
     reason: "each engine's icon and identity colour, joined to the UI-free form data of src/lib/db/connection-form.ts",
   },
-  { path: "src/lib/seed/discovery-fingerprint.ts", declaration: "IMAGE_ENGINES", count: 3, reason: INBOUND },
+  { path: "src/lib/seed/discovery-fingerprint.ts", declaration: "IMAGE_ENGINES", count: 2, reason: INBOUND },
   {
     path: "src/lib/seed/discovery-fingerprint.ts",
     declaration: "credentialsOf",
-    count: 4,
+    count: 3,
     reason: "an inbound mapping of a container image's env names, owned by the discovery spec",
   },
   {

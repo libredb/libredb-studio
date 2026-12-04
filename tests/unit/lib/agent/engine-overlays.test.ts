@@ -274,7 +274,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("libredb")).toBe(agentLanguagePack("libredbkv"));
     expect(agentEnginePack("influxdb")).toBe(agentLanguagePack("influxql"));
     expect(agentEnginePack("neo4j")).toBe(agentLanguagePack("cypher"));
-    expect(agentEnginePack("redis")).toBe(agentLanguagePack("rediscli"));
     expect(agentEnginePack("etcd")).toBe(agentLanguagePack("etcdctl"));
     expect(agentEnginePack("s3")).toBe(agentLanguagePack("s3api"));
     expect(agentEnginePack("firestore")).toBe(agentLanguagePack("fsquery"));
@@ -390,7 +389,6 @@ describe("engineServerDialect", () => {
       "libredb",
       "influxdb",
       "neo4j",
-      "redis",
       "etcd",
       "s3",
       "firestore",
@@ -610,7 +608,6 @@ describe("the client dialect", () => {
       "libredb",
       "influxdb",
       "neo4j",
-      "redis",
       "etcd",
       "s3",
       "firestore",

@@ -1,13 +1,14 @@
 /**
  * A package engine's tokenizer stated as data (`editor.language.tokenizerData`) draws its tabs through the real
  * Monaco editor: served in its catalog entry, registered under its Monaco id by `declaredTokenizerLanguages` and
- * `registerEditorLanguages`, run by the SDK's tokenizer entry, and compared token by token with a legacy grammar over a
- * corpus (tests/helpers/monaco-oracle.ts).
+ * `registerEditorLanguages`, and drawn by Monaco exactly as the SDK's tokenizer entry (`tokenizeEditorLine`) reads the
+ * same data line by line, the oracle (tests/helpers/monaco-oracle.ts reads Monaco's tokens).
  *
- * Redis's grammar as data is tests/fixtures/redis/editor-grammar.json, written from `registerRedisLanguage`'s Monarch
- * grammar: the data Redis's switch states. The corpus is built here from the Redis generators, the statements of
- * tests/unit/editor/redis-language.test.ts, the command names of the committed Redis and Valkey captures and the
- * grammar's own word lists, so no token is written by hand.
+ * The tokenizer is planted: it states every member a tokenizer may state (word lists read by a rule's `words`, a nested
+ * state entered by `push` and left by `pop`, a main state entered by `switchTo` whose `lineEnd` names the state the next
+ * line starts in, a rule tried only at the start of a line, `ignoreCase`, the line comment and the closing pairs), over a
+ * planted corpus that reaches each of them. An engine's own grammar is held against its legacy grammar by its package's
+ * tests, never here.
  *
  * Monaco runs in this file's own process (tests/run-tests.ts); every line it tokenizes is short, and the matcher's step
  * budget bounds each line, so nothing here needs a bounded child.
@@ -15,8 +16,6 @@
 // oxlint-disable no-await-in-loop -- the theme case colorizes under one theme at a time, on purpose: the theme is global.
 import { beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import type * as Monaco from "monaco-editor";
 import type { EditorTokenizer } from "@libredb/provider-sdk/manifest";
 import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
@@ -26,24 +25,12 @@ import {
   type TokenizerLineState,
   tokenizeEditorLine,
 } from "@libredb/provider-sdk/tokenizer";
-import type { ColumnSchema } from "@/lib/db/types";
 import { declaredTokenizerLanguages, registerEditorLanguages } from "@/lib/db/editor-language";
-import { REDIS_GENERATORS } from "@/lib/db/providers/keyvalue/redis-generators";
-import { registerRedisLanguage } from "@/lib/db/providers/keyvalue/redis-editor-syntax";
 import { defineStudioThemes } from "@/lib/editor/monaco-theme";
-import { COLUMN_SETS, PATHS, SCOPES } from "../../fixtures/query-generators/generator-corpus";
 import { lineTokens, loadMonacoEditor, recordingMonaco, tokenDifferences } from "../../helpers/monaco-oracle";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
-const FIXTURES = path.join(import.meta.dir, "../../fixtures/redis");
-const GRAMMAR: EditorTokenizer = JSON.parse(readFileSync(path.join(FIXTURES, "editor-grammar.json"), "utf8"));
-const CAPTURES = ["8.10.2", "valkey-9.1.2"].map((capture) =>
-  path.join(FIXTURES, capture, "agent-boundary/command-info.json"),
-);
 const ACCENT = "border-hue-teal/40";
-
-/** The Redis language's Monaco id, which `registerRedisLanguage` registers. */
-const LEGACY_ID = "redis";
 
 /** A Monaco id of the monacoLanguageId form, generated at run time, so it is no id Monaco or Studio holds. */
 function generatedId(): string {
@@ -53,88 +40,90 @@ function generatedId(): string {
 /** Every line break `monaco.editor.tokenize` splits at. */
 const LINE_BREAK = /\r\n|\r|\n/;
 
-/** The key types the Redis generators read from a `type` column, each a column set of its own. */
-const KEY_TYPES = ["string", "hash", "list", "set", "zset", "stream", "ReJSON-RL"];
-
 /**
- * The statements of tests/unit/editor/redis-language.test.ts, copied as data (a test file is not importable): the
- * comment, number, key pattern, quote and continuation cases that file holds the legacy grammar to.
+ * A planted tokenizer stating every member: `root` reads a comment only at the start of a line, pushes `quoted` at a
+ * double quote, reads numbers, draws a word as `keyword` or `function` where one of its two lists holds it (case
+ * ignored) and as `identifier` otherwise, refuses `;` and `=` as `invalid`, and switches to `block` at `{`; `quoted` pops
+ * at its closing quote; `block` switches back at `}`, and a line that ends inside it starts the next line in `root`.
  */
-const LANGUAGE_TEST_STATEMENTS = [
-  "# Redis commands for key prefix",
-  "    # indented",
-  "#",
-  'SET note "line1 #tag"',
-  "GET user:1 # trailing",
-  "SET tag #value",
-  "0 50 -1 1.5",
-  "user:* session:abc:data cache.v2 a/b my-key",
-  "* :*",
-  '"line1 #tag" "esc \\" still inside" \'a #b\'',
-  '"it\'s"',
-  'SET note "line1\n#tag"\n# real comment',
-  'SET note "line1 #tag"\n# header',
-  "#\"'0 9 a Z _ * : { } [ ] ( ) \t . \\",
-];
+const PLANTED: EditorTokenizer = {
+  ignoreCase: true,
+  wordLists: [
+    { name: "verbs", words: ["fetch", "store", "drop"] },
+    { name: "flags", words: ["limit", "after"] },
+  ],
+  states: [
+    {
+      name: "root",
+      rules: [
+        { pattern: "^\\s*#.*$", token: "comment" },
+        { pattern: '"', token: "string", push: "quoted" },
+        { pattern: "-?\\b\\d+(\\.\\d+)?\\b", token: "number" },
+        {
+          pattern: "[a-zA-Z_][\\w:.*/-]*",
+          token: "identifier",
+          words: [
+            { list: "verbs", token: "keyword" },
+            { list: "flags", token: "function" },
+          ],
+        },
+        { pattern: "[;=]", token: "invalid" },
+        { pattern: "\\{", token: "operator", switchTo: "block" },
+      ],
+    },
+    {
+      name: "quoted",
+      rules: [
+        { pattern: '[^"\\\\]+', token: "string" },
+        { pattern: "\\\\.", token: "string" },
+        { pattern: '"', token: "string", pop: true },
+      ],
+    },
+    {
+      name: "block",
+      lineEnd: "root",
+      rules: [
+        { pattern: "\\}", token: "operator", switchTo: "root" },
+        { pattern: "[^}]+", token: "comment" },
+      ],
+    },
+  ],
+  lineComment: "#",
+  autoClosingPairs: [
+    { open: '"', close: '"' },
+    { open: "{", close: "}" },
+  ],
+};
 
-/** Lines no other source gives: a CR inside a key, separators and a tab, letters outside ASCII, numbers and patterns. */
-const EDGE_TEXTS = [
-  "GET a\rb",
-  "SET k\u2028v",
-  "SET\tkey\tvalue",
-  "SET cl\u00e9 \u00e9t\u00e9 \u00df",
-  "SET open 'quote\n# still inside'\n# a comment",
-  "1x -1 1.5 1.2.3 -x a-1",
-  ":* * *: user:* cache.v2 a/b my-key",
-  "{ [ ] } ( ) , ; =",
+/** The planted corpus: each member of {@link PLANTED} reached, alone and across lines. */
+const CORPUS = [
+  "FETCH user:1 LIMIT 10",
+  "fetch a after 1.5 Store",
+  'store k "v \\" w" -3',
+  "drop x; y = 2",
+  "# a comment",
+  "  # an indented comment",
+  "fetch # not a comment here",
+  "{ inside the block } fetch",
+  "{ a block the line ends in\nfetch after the block, read from root",
+  '"a quote left open\ncontinues" fetch',
+  "unknown words 1x 1.2.3 -x a-1",
+  "\tcl\u00e9 \u00e9t\u00e9 store",
   "",
 ];
 
-/** The corpus the Redis generators write: every path, column set and scope of the generator corpus, and each key type. */
-function generatorTexts(): string[] {
-  const columnSets: (readonly ColumnSchema[])[] = [
-    ...COLUMN_SETS,
-    ...KEY_TYPES.map((type) => [{ name: "type", type, nullable: true, isPrimary: false }]),
-  ];
-  const texts: string[] = [];
-  // The empty path addresses no key, and the generators refuse it by name, so it writes no text.
-  for (const segments of PATHS.filter((path) => path.length > 0)) {
-    for (const columns of columnSets) {
-      for (const scope of SCOPES) texts.push(REDIS_GENERATORS.table(segments, columns, scope));
-      texts.push(REDIS_GENERATORS.select(segments, columns, undefined));
-    }
-  }
-  return texts;
-}
-
-/** Each command name of the committed captures, upper and lower case, with arguments. */
-function captureTexts(): string[] {
-  return CAPTURES.flatMap((file) => {
-    const { commands } = JSON.parse(readFileSync(file, "utf8")) as { commands: Record<string, unknown> };
-    return Object.keys(commands).flatMap((name) => [
-      `${name.toUpperCase()} user:1 0 -1 "value"`,
-      `${name.toLowerCase()} key MATCH x:* COUNT 50`,
-    ]);
-  });
-}
-
-/** Each word of `grammar`'s lists in upper, lower and capitalised case. */
-function wordTexts(grammar: Monaco.languages.IMonarchLanguage): string[] {
-  const words = [...(grammar.keywords as string[]), ...(grammar.modifiers as string[])];
-  return words.map((word) =>
-    [word.toUpperCase(), word.toLowerCase(), `${word[0]}${word.slice(1).toLowerCase()}`].join(" "),
-  );
-}
-
-/** The lines of `texts` whose step budget the SDK's tokenizer runs out of, each text read from its first line on. */
-function exhaustedLines(tokenizer: EditorTokenizer, texts: readonly string[]): string[] {
+/** `text` read by the SDK's tokenizer: per line, one token name per UTF-16 code unit, each line from the last's state. */
+function sdkTokens(tokenizer: EditorTokenizer, text: string): string[][] {
   const compiled = compileTokenizer(tokenizer);
-  return texts.flatMap((text) => {
-    let state: TokenizerLineState = INITIAL_TOKENIZER_STATE;
-    return text.split(LINE_BREAK).flatMap((line) => {
-      const read = tokenizeEditorLine(compiled, line, state);
-      state = read.state;
-      return read.exhausted ? [line] : [];
+  let state: TokenizerLineState = INITIAL_TOKENIZER_STATE;
+  return text.split(LINE_BREAK).map((line) => {
+    const read = tokenizeEditorLine(compiled, line, state);
+    expect({ line, exhausted: read.exhausted }).toEqual({ line, exhausted: false });
+    state = read.state;
+    return [...line].flatMap((_, at) => {
+      const token = read.tokens.findLast(({ start }) => start <= at)?.token;
+      if (token === undefined) throw new Error(`no token at ${at} of ${JSON.stringify(line)}`);
+      return [token];
     });
   });
 }
@@ -145,70 +134,74 @@ beforeAll(async () => {
   monaco = await loadMonacoEditor();
 }, 60_000);
 
-describe("Redis's grammar stated as data", () => {
-  test("a package engine's declared tokenizer registers under its Monaco id and tokenizes Redis's corpus as the legacy grammar does", () => {
-    expect(monaco.languages.getLanguages().map(({ id }) => id)).not.toContain(LEGACY_ID);
-    const recorded = recordingMonaco(monaco);
-    registerRedisLanguage(recorded.monaco);
-    const [[legacyId, legacyGrammar]] = recorded.recording.monarch as [[string, Monaco.languages.IMonarchLanguage]];
-    expect(legacyId).toBe(LEGACY_ID);
-    // The fixture's word lists are the legacy grammar's, in its order.
-    expect(GRAMMAR.wordLists).toEqual([
-      { name: "keywords", words: legacyGrammar.keywords },
-      { name: "modifiers", words: legacyGrammar.modifiers },
-    ]);
-
+describe("a tokenizer stated as data", () => {
+  test("a package engine's declared tokenizer registers under its Monaco id and Monaco draws every line as the SDK's tokenizer reads it", () => {
     const monacoId = generatedId();
+    const recorded = recordingMonaco(monaco);
     const { catalog, engine } = plantedEditorEngine({
-      tokenizer: { monacoId, accent: ACCENT, tokenizerData: GRAMMAR },
+      tokenizer: { monacoId, accent: ACCENT, tokenizerData: PLANTED },
     });
-    expect(engine.client.editor.language.tokenizerData).toEqual(GRAMMAR);
+    expect(engine.client.editor.language.tokenizerData).toEqual(PLANTED);
     registerEditorLanguages(recorded.monaco, declaredTokenizerLanguages(catalog));
     expect(recorded.recording.tokensProviders).toEqual([monacoId]);
-    expect(recorded.recording.monarch.map(([id]) => id)).toEqual([LEGACY_ID]);
+    expect(recorded.recording.monarch).toEqual([]);
     const configurations = new Map(recorded.recording.configurations);
-    expect(configurations.get(monacoId)).toEqual(configurations.get(LEGACY_ID));
+    expect(configurations.get(monacoId)).toMatchObject({
+      comments: { lineComment: "#" },
+      autoClosingPairs: [
+        { open: '"', close: '"' },
+        { open: "{", close: "}" },
+      ],
+    });
 
-    const corpus = [
-      ...generatorTexts(),
-      ...LANGUAGE_TEST_STATEMENTS,
-      ...captureTexts(),
-      ...wordTexts(legacyGrammar),
-      ...EDGE_TEXTS,
-    ];
-    expect(corpus.length).toBeGreaterThan(100);
-    expect(tokenDifferences(monaco, corpus, LEGACY_ID, monacoId)).toEqual([]);
-    expect(exhaustedLines(GRAMMAR, corpus)).toEqual([]);
-    // Not vacuous: the corpus draws every token the grammar states.
-    const drawn = new Set(corpus.flatMap((text) => lineTokens(monaco, text, monacoId).flat()));
-    expect([...drawn].sort()).toEqual(["comment", "function", "identifier", "keyword", "number", "plain", "string"]);
+    for (const text of CORPUS) {
+      expect({ text, tokens: lineTokens(monaco, text, monacoId) }).toEqual({ text, tokens: sdkTokens(PLANTED, text) });
+    }
+    // Not vacuous: the corpus draws every token the planted tokenizer states.
+    const drawn = new Set(CORPUS.flatMap((text) => lineTokens(monaco, text, monacoId).flat()));
+    expect([...drawn].sort()).toEqual([
+      "comment",
+      "function",
+      "identifier",
+      "invalid",
+      "keyword",
+      "number",
+      "operator",
+      "plain",
+      "string",
+    ]);
   });
 
   test("the corpus comparison names every difference by line, offset and both tokens", () => {
-    // The grammar with one keyword moved to the other list: exactly the runs the legacy grammar draws as that keyword
-    // differ, each drawn as a function instead.
-    const [keywords, modifiers] = GRAMMAR.wordLists as [
+    // The tokenizer with one word moved to the other list, registered beside the planted one: exactly the runs the
+    // planted tokenizer draws as that word differ, each drawn as a function instead of a keyword.
+    const [verbs, flags] = PLANTED.wordLists as [
       EditorTokenizer["wordLists"][number],
       EditorTokenizer["wordLists"][number],
     ];
-    const moved = "SCAN";
+    const moved = "fetch";
     const control: EditorTokenizer = {
-      ...GRAMMAR,
+      ...PLANTED,
       wordLists: [
-        { name: keywords.name, words: keywords.words.filter((word) => word !== moved) },
-        { name: modifiers.name, words: [...modifiers.words, moved] },
+        { name: verbs.name, words: verbs.words.filter((word) => word !== moved) },
+        { name: flags.name, words: [...flags.words, moved] },
       ],
     };
-    const monacoId = generatedId();
-    const { catalog } = plantedEditorEngine({ tokenizer: { monacoId, accent: ACCENT, tokenizerData: control } });
-    registerEditorLanguages(monaco, declaredTokenizerLanguages(catalog));
-    registerRedisLanguage(monaco);
-    const texts = ["SCAN 0 MATCH user:* COUNT 50", "GET k\n  scan 0 scanner", "# SCAN in a comment", "TYPE k"];
+    const plantedId = generatedId();
+    const controlId = generatedId();
+    for (const [monacoId, tokenizerData] of [
+      [plantedId, PLANTED],
+      [controlId, control],
+    ] as const) {
+      const { catalog } = plantedEditorEngine({ tokenizer: { monacoId, accent: ACCENT, tokenizerData } });
+      registerEditorLanguages(monaco, declaredTokenizerLanguages(catalog));
+    }
+    const texts = ["FETCH user:1 LIMIT 10", "store k\n  fetch 0 fetcher", "# fetch in a comment", "drop k"];
 
     const expected = texts.flatMap((text, textIndex) =>
       text.split(LINE_BREAK).flatMap((line, lineIndex) =>
         [...line.matchAll(/[a-zA-Z_][\w:.*/-]*/g)]
-          .filter((match) => match[0].toUpperCase() === moved && !line.trimStart().startsWith("#"))
+          .filter((match) => match[0].toLowerCase() === moved && !line.trimStart().startsWith("#"))
           .map((match) => ({
             text: textIndex,
             line: lineIndex,
@@ -223,7 +216,7 @@ describe("Redis's grammar stated as data", () => {
       [0, 0, 0],
       [1, 1, 2],
     ]);
-    expect(tokenDifferences(monaco, texts, LEGACY_ID, monacoId)).toEqual(expected);
+    expect(tokenDifferences(monaco, texts, plantedId, controlId)).toEqual(expected);
   });
 });
 

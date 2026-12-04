@@ -150,7 +150,6 @@ const MODULE_LANGUAGE_IDS: Readonly<Record<AgentModuleLanguageId, true>> = {
   libredbkv: true,
   mongo: true,
   promql: true,
-  rediscli: true,
   s3api: true,
 };
 
@@ -540,7 +539,6 @@ describe("the client packs", () => {
       libredbkv: null,
       influxql: null,
       cypher: null,
-      rediscli: null,
       etcdctl: null,
       s3api: null,
       fsquery: null,

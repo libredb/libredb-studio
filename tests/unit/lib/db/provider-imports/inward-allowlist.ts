@@ -41,10 +41,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["timeseries/prometheus/agent-projection.ts"],
   },
   {
-    file: "src/lib/agent/languages/rediscli/adapter.ts",
-    modules: ["keyvalue/redis-agent-statement.ts"],
-  },
-  {
     file: "src/lib/agent/languages/s3api/adapter.ts",
     modules: ["objectstore/s3/agent-statement.ts"],
   },
@@ -62,7 +58,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/couchbase/connection-string.ts",
       "document/mongodb/connection-string.ts",
       "keyvalue/etcd/connection-string.ts",
-      "keyvalue/redis-connection-string.ts",
       "sql/databend/connection-string.ts",
       "sql/db2/connection-string.ts",
       "sql/mssql-connection-string.ts",
@@ -96,7 +91,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "embedded/libredb-editor-language.ts",
       "graph/neo4j/editor-language.ts",
       "keyvalue/etcd/editor-language.ts",
-      "keyvalue/redis-editor-language.ts",
       "objectstore/s3/editor-language.ts",
       "platform/kubernetes/editor-language.ts",
       "timeseries/influxdb/influxql-editor-language.ts",
@@ -112,7 +106,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "embedded/libredb-engine-facets.ts",
       "graph/neo4j/engine-facets.ts",
       "keyvalue/etcd/engine-facets.ts",
-      "keyvalue/redis-engine-facets.ts",
       "objectstore/s3/engine-facets.ts",
       "platform/kubernetes/engine-facets.ts",
       "sql/bigquery/engine-facets.ts",
@@ -160,7 +153,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "embedded/libredb.ts",
       "graph/neo4j/index.ts",
       "keyvalue/etcd/index.ts",
-      "keyvalue/redis.ts",
       "objectstore/s3/index.ts",
       "platform/kubernetes/index.ts",
       "sql/bigquery/index.ts",
@@ -214,10 +206,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["timeseries/prometheus/agent-statement.ts"],
   },
   {
-    file: "src/lib/db/operations/rediscli-admission.ts",
-    modules: ["keyvalue/redis-agent-statement.ts"],
-  },
-  {
     file: "src/lib/db/operations/s3api-admission.ts",
     modules: ["objectstore/s3/agent-statement.ts"],
   },
@@ -229,7 +217,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/generators.ts",
       "embedded/libredb-generators.ts",
       "keyvalue/etcd/generators.ts",
-      "keyvalue/redis-generators.ts",
       "objectstore/s3/console/generators.ts",
       "platform/kubernetes/generators.ts",
       "sql/druid/generators.ts",
@@ -242,7 +229,7 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/sql-grammar/index.ts",
-    modules: ["document/mongodb/sql-grammar.ts", "keyvalue/redis-sql-grammar.ts", "sql/postgres-sql-grammar.ts"],
+    modules: ["document/mongodb/sql-grammar.ts", "sql/postgres-sql-grammar.ts"],
   },
   {
     file: "src/lib/db/sql-writing/index.ts",

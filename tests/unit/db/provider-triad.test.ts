@@ -319,3 +319,24 @@ test("rabbitmq lives in the package layout with its language as data", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "rabbitread"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "rabbitread"))).toBe(false);
 });
+
+test("redis lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-redis", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["redis", "rediscli"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("redis");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["redis"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "redis")).toMatchObject({
+    type: "redis",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "rediscli"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "rediscli"))).toBe(false);
+});

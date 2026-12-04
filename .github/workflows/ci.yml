@@ -354,7 +354,7 @@ jobs:
           IMAGE_NODE: ${{ steps.image-node.outputs.version }}
         run: |
           test "$(node --version)" = "v$IMAGE_NODE"
-          NODE_TRANSPORT_NODES="$(command -v node)" bun tests/run-tests.ts tests/unit/db/http/node-transport-runtimes.test.ts packages/provider-sdk/tests/net/request-runtimes.test.ts tests/unit/db/s3/client-wire.test.ts packages/provider-rabbitmq/tests/unit/dial-runtimes.test.ts packages/provider-mqtt/tests/unit/dial-runtimes.test.ts tests/unit/db/snowflake/key-runtimes.test.ts tests/integration/db/redis-driver.test.ts tests/unit/lib/shutdown-drain-runtimes.test.ts tests/unit/lib/provider-host/node-builtins-runtimes.test.ts tests/unit/scripts/providers-lock.test.ts
+          NODE_TRANSPORT_NODES="$(command -v node)" bun tests/run-tests.ts tests/unit/db/http/node-transport-runtimes.test.ts packages/provider-sdk/tests/net/request-runtimes.test.ts tests/unit/db/s3/client-wire.test.ts packages/provider-rabbitmq/tests/unit/dial-runtimes.test.ts packages/provider-mqtt/tests/unit/dial-runtimes.test.ts tests/unit/db/snowflake/key-runtimes.test.ts packages/provider-redis/tests/integration/driver.test.ts tests/unit/lib/shutdown-drain-runtimes.test.ts tests/unit/lib/provider-host/node-builtins-runtimes.test.ts tests/unit/scripts/providers-lock.test.ts
 
       - name: Upload coverage artifact
         # always(): keep the lcov available for debugging when coverage:check
@@ -667,14 +667,20 @@ jobs:
 
       - name: Redis nested-reply live check
         # A reply from a real Redis nested deeper than the runtime's stack must fail its command with a named error,
-        # and the connection must answer the next one (patches/ioredis@5.11.1.patch). Under Bun and then under Node,
-        # bundled with `bun build --target=node`, because the two runtimes' stacks differ and production runs Node.
-        # The script starts and removes its own container.
+        # and the connection must answer the next one (patches/ioredis@5.11.1.patch), through the Redis package's
+        # record (packages/provider-redis/tests/live/nested-reply-live.ts). Under Bun and then under Node, bundled with
+        # `bun build --target=node`, because the two runtimes' stacks differ and production runs Node. Without the
+        # patch the case allocates without bound, so each run is bounded in time and the Node run in memory too.
+        # The script starts and removes its own container, but a run `timeout` ends never reaches its cleanup, so the
+        # step names the containers by a per-run prefix and removes every one left under it when the step exits.
         run: |
-          bun tests/live/redis-nested-reply-live.ts
+          prefix="libredb-live-nested-reply-redis-$(openssl rand -hex 4)"
+          export LIBREDB_LIVE_REDIS_CONTAINER_PREFIX="$prefix"
+          trap 'docker ps -aq --filter "name=$prefix" | xargs -r docker rm -f > /dev/null' EXIT
+          timeout 300 bun packages/provider-redis/tests/live/nested-reply-live.ts
           OUT="$(mktemp -d)"
-          bun build tests/live/redis-nested-reply-live.ts --target=node --outfile "$OUT/live.mjs"
-          node "$OUT/live.mjs"
+          bun build packages/provider-redis/tests/live/nested-reply-live.ts --target=node --outfile "$OUT/live.mjs"
+          timeout 300 node --max-old-space-size=256 "$OUT/live.mjs"
           rm -rf "$OUT"
 
       - name: Install Playwright browsers

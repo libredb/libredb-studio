@@ -27,7 +27,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
   oracle: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   postgres: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   prometheus: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  redis: Object.freeze({ commitKeyword: "EXEC", consentDeadline: null }),
   s3: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   snowflake: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   spark: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
@@ -53,6 +52,5 @@ export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = 
   psql: "postgres",
   plpgsql: "postgres",
   promql: "prometheus",
-  rediscli: "redis",
   s3api: "s3",
 });
