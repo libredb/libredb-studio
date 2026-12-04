@@ -10,8 +10,6 @@ Its tools read schemas and run bounded, read-only statements.
 - A LibreDB Studio with MCP turned on, and its MCP address, which ends in `/api/mcp`.
 - A token minted on that Studio's MCP settings screen.
 
-Studio's MCP guide explains both, in [Enabling it](https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md#enabling-it) and [Getting a token](https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md#getting-a-token), and its [Plugin and skill](https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md#plugin-and-skill) section explains how to install the plugin from a shell.
-
 ## Install
 
 In a Claude Code session:
@@ -51,7 +49,6 @@ The plugin runs no code of its own: no hook, no script and no server process.
 
 Ask questions and report defects in [GitHub issues](https://github.com/libredb/libredb-studio/issues).
 Report a security issue the way [SECURITY.md](https://github.com/libredb/libredb-studio/blob/main/SECURITY.md) says, not in a public issue.
-The [Troubleshooting](https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md#troubleshooting) section of Studio's MCP guide explains the statuses a client gets when the address, the token or the server's setup is wrong.
 
 ## License
 

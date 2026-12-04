@@ -3,11 +3,11 @@
   "displayName": "LibreDB Studio",
   "description": "Read schemas and run bounded, read-only statements through your LibreDB Studio, which keeps the credentials and runs no model for MCP.",
   "author": { "name": "LibreDB" },
-  "homepage": "https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md",
+  "homepage": "https://github.com/libredb/libredb-studio",
   "repository": "https://github.com/libredb/libredb-studio",
   "license": "MIT",
   "icon": "./.claude-plugin/icon.png",
-  "documentationUrl": "https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md#plugin-and-skill",
+  "documentationUrl": "https://github.com/libredb/libredb-studio/blob/main/plugins/libredb-studio/README.md",
   "supportUrl": "https://github.com/libredb/libredb-studio/issues",
   "privacyPolicyUrl": "https://github.com/libredb/libredb-studio/blob/main/plugins/libredb-studio/README.md#privacy",
   "userConfig": {
