@@ -3,7 +3,8 @@
  *
  * The object surface, the monitoring readers, the result shaper and the provider speak these
  * types and never the HTTP API. The envelope, the endpoint paths, the form parameters and the
- * wire's pairs of time and value text live in http-transport.ts alone. That is what lets every
+ * wire's pairs of time and value text live in http-transport.ts alone, and the seam guard fails
+ * when that vocabulary appears in any other module of the package's src/. That is what lets every
  * shaping rule be a pure function tested from hand-built values (3.5, dependency inversion), and
  * what would let a second wire arrive as a second transport rather than as branches in the
  * provider.

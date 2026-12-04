@@ -59,6 +59,8 @@ import { ALL_METRICS_SELECTOR, PROMQL_RESERVED_WORDS } from "../../src/promql";
 import { DEFAULT_QUERY_LIMIT, labelFieldNames, vectorFieldNames } from "../../src/results";
 import type { InboundResponse } from "../../src/send";
 import manifest from "../../libredb-provider.json" with { type: "json" };
+import { PATHS } from "../../src/http-transport";
+import * as httpTransport from "../../src/http-transport";
 import { capture, captureBody, captureVm, captureVmBody } from "../helpers/fixtures";
 import {
   callContext,
@@ -1838,5 +1840,63 @@ describe("the query deadline, end to end (section 5.2)", () => {
     expect(requestsTo("/api/v1/query")).toHaveLength(1);
     expect(requestsTo("/api/v1/query")[0]?.form?.get("timeout")).toBe("1");
     await provider.disconnect();
+  });
+});
+
+// ============================================================================
+// Write reach
+// ============================================================================
+
+describe("write reach: no surface of a read-only connection requests anything but a PATHS value", () => {
+  test("the provider declares no write path, with the closed endpoint table as the editor's proof", () => {
+    expect(manifest.engines[0].safeguards.writePaths.editor).toEqual({
+      reach: "absent",
+      proof: { module: "src/http-transport.ts", symbol: "PATHS" },
+    });
+    // The proof names a module of the package that exports the symbol: the table the transport reads.
+    expect(httpTransport.PATHS).toBe(PATHS);
+    expect(Object.isFrozen(PATHS)).toBe(true);
+  });
+
+  test("a read-only connection opens, and every surface it offers sends only reads of the table", async () => {
+    const provider = await connected({ readOnly: true });
+    const attempt = (call: () => Promise<unknown>): Promise<unknown> => call().catch((error: unknown) => error);
+
+    await attempt(() => provider.query(QUERY.vector));
+    await attempt(() => provider.listContainers());
+    await attempt(() => provider.countObjects([]));
+    for (const kind of manifest.engines[0].objects.objectKinds) {
+      const objects = await attempt(() => provider.listObjects([], kind.id));
+      await attempt(() => provider.describeObjects([], kind.id, 5));
+      const first = Array.isArray(objects) ? (objects[0] as { path?: readonly string[] } | undefined) : undefined;
+      if (first?.path !== undefined) {
+        await attempt(() => provider.describeObject(first.path as readonly string[], kind.id));
+        await attempt(() => provider.readObjectSource(first.path as readonly string[], kind.id));
+      }
+    }
+    await attempt(() => provider.getHealth());
+    for (const panel of Object.keys(manifest.engines[0].facets.monitoring)) {
+      await attempt(() => provider.panel({ panel } as never));
+    }
+    // The manifest offers no maintenance, so the served record has no maintenance run for Studio to call.
+    const maintenance = provider.record.maintenance?.run;
+    await provider.disconnect();
+
+    // The control: the surfaces did reach the server, over most of the table.
+    const paths = new Set(sent().map((request) => request.pathname));
+    expect(paths.size).toBeGreaterThan(8);
+    expect(maintenance).toBeUndefined();
+    const table: readonly string[] = Object.values(PATHS);
+    for (const request of sent()) {
+      expect({
+        path: request.pathname,
+        method: request.method,
+        inTable: table.includes(request.pathname),
+      }).toEqual({
+        path: request.pathname,
+        method: request.pathname === PATHS.QUERY ? "POST" : "GET",
+        inTable: true,
+      });
+    }
   });
 });

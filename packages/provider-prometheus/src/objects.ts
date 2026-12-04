@@ -14,7 +14,8 @@
  * and one `countObjects` call sends each listing at most once.
  *
  * Every read goes through `ObjectsTransport`, the read-only slice of the seam this module uses
- * (#1085 3.5, interface segregation), so no endpoint, parameter or envelope member is spelled here.
+ * (#1085 3.5, interface segregation), so no endpoint, parameter or envelope member is spelled here
+ * and the seam guard holds for this file.
  *
  * The kinds are the manifest's object model (`PROMETHEUS_OBJECT_MODEL`), which Studio holds every tree
  * and source request to before it calls the package; this module reads the same model, so a kind or a

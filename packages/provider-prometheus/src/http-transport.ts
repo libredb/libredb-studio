@@ -4,7 +4,8 @@
  * The only implementation of the {@link PrometheusTransport} seam, and the only file in the provider
  * allowed to know the wire: the endpoint paths and the exact parameters of every call (4.6 and 6.2), the
  * `Authorization` header and the rules its credentials must pass first (6.1, #1085 S3), the response envelope
- * and every payload member decoded out of it.
+ * and every payload member decoded out of it. `tests/unit/seam-guard.test.ts` fails the moment that
+ * vocabulary appears in any other module of the package's src/.
  *
  * It sends nothing itself. The request function arrives by injection (`HttpTransportDeps.send`, the session's
  * sender of `send.ts`) and so does the URL builder (`PrometheusEndpoint`), so this file never touches the
