@@ -78,4 +78,5 @@ export const census = {
   readsBeneathRoots: false,
   hostPathFields: [],
   legacyBuildArguments: { count: 3, contextAt: 2 },
+  withheldNameKinds: [],
 } satisfies EngineCensus;

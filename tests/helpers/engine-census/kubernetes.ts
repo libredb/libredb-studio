@@ -130,4 +130,5 @@ export const census = {
   hostPathFields: [],
   // Kubernetes's build passes an empty dependency object before the build context.
   legacyBuildArguments: { count: 4, contextAt: 3 },
+  withheldNameKinds: ["secrets"],
 } satisfies EngineCensus;
