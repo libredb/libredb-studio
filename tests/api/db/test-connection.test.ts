@@ -14,15 +14,19 @@ import type { QueryWarning } from "@/lib/types";
 // ─── Create mock objects ────────────────────────────────────────────────────
 const mockProvider = createMockProvider();
 /** The build the factory's one-shot open (`openEngineOnce`, stood in for below) makes of a legacy record's provider. */
-const mockCreateDatabaseProvider = mock(async (connection?: unknown, options?: unknown, execution?: unknown) => {
-  // The parameters are declared so `mock.calls` carries what the route built the provider from:
-  // the connection proves the SSH tunnel endpoint was used (#457), and the execution context
-  // proves which file-access posture the handle opens under (non-admin DuckDB file access).
-  void connection;
-  void options;
-  void execution;
-  return mockProvider;
-});
+const mockCreateDatabaseProvider = mock(
+  async (connection?: unknown, options?: unknown, execution?: unknown, statementTimeoutMs?: unknown) => {
+    // The parameters are declared so `mock.calls` carries what the route built the provider from:
+    // the connection proves the SSH tunnel endpoint was used (#457), the execution context
+    // proves which file-access posture the handle opens under (non-admin DuckDB file access), and the statement
+    // timeout is the one the open is handed beside the options.
+    void connection;
+    void options;
+    void execution;
+    void statementTimeoutMs;
+    return mockProvider;
+  },
+);
 
 /**
  * The writable provider already holding a single-writer file, when one is open
@@ -127,9 +131,10 @@ mock.module("@/lib/db/factory", () => ({
     execution: unknown,
     _within: unknown,
     options: unknown,
+    statementTimeoutMs?: unknown,
   ) => ({
     form: "provider",
-    provider: await mockCreateDatabaseProvider(connection, options, execution),
+    provider: await mockCreateDatabaseProvider(connection, options, execution, statementTimeoutMs),
   }),
 }));
 
@@ -929,8 +934,9 @@ describe("POST /api/db/test-connection", () => {
     expect(mockCreateDatabaseProvider).toHaveBeenCalledTimes(1);
     expect(mockCreateDatabaseProvider.mock.calls[0]).toEqual([
       expect.objectContaining({ type: "duckdb", database: "/data/held.duckdb" }),
-      { queryTimeout: 10000 },
+      {},
       { readOnly: true },
+      10000,
     ]);
     // Still this route's own handle, so it is still closed.
     expect(mockProvider.disconnect).toHaveBeenCalledTimes(1);

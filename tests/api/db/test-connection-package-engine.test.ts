@@ -44,6 +44,7 @@ import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { removeScratch } from "../../helpers/provider-artifacts";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider } from "@/lib/db/types";
@@ -131,6 +132,8 @@ mock.module("@/lib/db/factory", () => ({
 }));
 
 const { POST } = await import("@/app/api/db/test-connection/route");
+const { TEST_CONNECTION_STATEMENT_TIMEOUT_MS } = await import("@/lib/api/test-connection");
+const legacyOpen = await import("@/lib/provider-host/legacy-adapter/open");
 
 /** The hooks the packages' functions call, set per case. */
 let hooks: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
@@ -480,6 +483,63 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
     answer({ handle: { late: true } });
     await closing;
     expect(seen).toEqual(["open", "close"]);
+  });
+
+  test("a package engine's Test Connection that gets no answer is answered at the legacy bound", async () => {
+    const handed: OpenContext[] = [];
+    const abortedAtOpen: boolean[] = [];
+    // The open answers at once as a package whose connect waited the statement timeout it was handed and got nothing
+    // answers: a connection failure in its own words naming that bound. No timer runs.
+    hooks.open = (ctx) => {
+      const context = ctx as OpenContext;
+      handed.push(context);
+      abortedAtOpen.push(context.signal.aborted);
+      return Promise.reject(
+        providerError("connection", {
+          message: `No answer from db.local within ${String(context.statementTimeoutMs)} ms.`,
+        }),
+      );
+    };
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const started = Date.now();
+      const { status, body } = await routeAnswer({ type: "acmetestwords", host: "db.local" });
+
+      expect(handed[0]?.statementTimeoutMs).toBe(10_000);
+      // Studio still waits the engine's whole connect budget: it ends nothing at the statement timeout.
+      expect(handed[0]?.deadline).toBeGreaterThanOrEqual(started + 70_000 - 1_000);
+      expect(abortedAtOpen).toEqual([false]);
+      expect([status, body.code, body.outcome, body.error]).toEqual([
+        503,
+        "CONNECTION_ERROR",
+        "not-sent",
+        "No answer from db.local within 10000 ms.",
+      ]);
+      expect(String(body.error)).not.toContain("The connection test got no answer within 70 seconds");
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("Test Connection builds a legacy provider and opens a package engine with one statement timeout", async () => {
+    const openLegacyEngine = legacyOpen.openLegacyEngine;
+    const legacy = spyOn(legacyOpen, "openLegacyEngine").mockImplementation((...args) => openLegacyEngine(...args));
+    const handed: OpenContext[] = [];
+    hooks.open = (ctx) => {
+      handed.push(ctx as OpenContext);
+      return Promise.resolve({ handle: { session: randomUUID() } });
+    };
+    try {
+      for (const connection of [{ type: LEGACY_STAND_IN.type, host: "db.example.test", database: "app" }, VALID]) {
+        const { status } = await routeAnswer(connection);
+        expect(status).toBe(200);
+      }
+      expect(legacy.mock.calls.map((call) => call[3].queryTimeout)).toEqual([TEST_CONNECTION_STATEMENT_TIMEOUT_MS]);
+      expect(handed.map((ctx) => ctx.statementTimeoutMs)).toEqual([TEST_CONNECTION_STATEMENT_TIMEOUT_MS]);
+      expect(TEST_CONNECTION_STATEMENT_TIMEOUT_MS).toBe(10_000);
+    } finally {
+      legacy.mockRestore();
+    }
   });
 
   test("an open that fails answers Studio's sentence naming its code, not-sent, and a close that fails does not change the answer", async () => {

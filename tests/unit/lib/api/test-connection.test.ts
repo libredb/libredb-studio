@@ -16,7 +16,10 @@ import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } fro
 
 /** Every step the core takes, in the order it took them, across the tunnel, the factory and the provider. */
 let steps: string[] = [];
-/** The connection, options and execution context of each one-shot open (`openEngineOnce`), one entry per call. */
+/**
+ * The connection, options, execution context and statement timeout of each one-shot open (`openEngineOnce`), one entry
+ * per call.
+ */
 let created: unknown[][] = [];
 /** The provider each one-shot open answers, built and not connected, as a legacy record's open answers it. */
 let built: DatabaseProvider;
@@ -59,8 +62,9 @@ mock.module("@/lib/db/factory", () => ({
     execution: unknown,
     _within: unknown,
     options: unknown,
+    statementTimeoutMs?: unknown,
   ): Promise<{ form: "provider"; provider: DatabaseProvider }> => {
-    created.push([connection, options, execution]);
+    created.push([connection, options, execution, statementTimeoutMs]);
     steps.push("create");
     await building;
     return { form: "provider", provider: built };
@@ -158,7 +162,7 @@ describe("testConnection", () => {
       "disconnect",
       "tunnel close",
     ]);
-    expect(created).toEqual([[tunnelled, { queryTimeout: 10000 }, execution]]);
+    expect(created).toEqual([[tunnelled, {}, execution, 10000]]);
     expect(answer).toEqual({
       success: true,
       message: "Connection successful",
