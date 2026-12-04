@@ -251,18 +251,6 @@
   "selectQuery": "SELECT\n  id,\n  name\nFROM c0.\"Order\"\"Items\"\nWHERE 1=1\nLIMIT 100;",
   "countQuery": "SELECT COUNT(*) AS row_count\nFROM c0.\"Order\"\"Items\";"
  },
- "prometheus": {
-  "queryLanguage": "promql",
-  "queryDialect": null,
-  "tabType": "promql",
-  "monacoLanguage": "promql",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": false,
-  "tableQuery": "{__name__=\"Order\\\"Items\"}",
-  "selectQuery": "# PromQL for the metric \"Order\\\"Items\". Only the last line runs: a line starting with # is a comment.\n# To try a form below, select it after its # and use Run Selected.\n#\n# Every raw sample from the last five minutes, one column per series:\n#   {__name__=\"Order\\\"Items\"}[5m]\n# For a counter: its per-second rate over the last hour, one row a minute:\n#   rate({__name__=\"Order\\\"Items\"}[5m])[1h:1m]\n#\n# Every series of the metric as of now, one row per series:\n{__name__=\"Order\\\"Items\"}",
-  "countQuery": null
- },
  "s3": {
   "queryLanguage": "json",
   "queryDialect": "s3",

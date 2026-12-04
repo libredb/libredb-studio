@@ -277,7 +277,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("etcd")).toBe(agentLanguagePack("etcdctl"));
     expect(agentEnginePack("s3")).toBe(agentLanguagePack("s3api"));
     expect(agentEnginePack("firestore")).toBe(agentLanguagePack("fsquery"));
-    expect(agentEnginePack("prometheus")).toBe(agentLanguagePack("promql"));
   });
 
   test.each(SQL_ENGINES)("%s is the SQL pack member for member, with its own dialect on the server facet", (type) => {
@@ -392,7 +391,6 @@ describe("engineServerDialect", () => {
       "etcd",
       "s3",
       "firestore",
-      "prometheus",
     ] as DatabaseType[]) {
       expect(Object.keys(engineServerOverlay(type))).toEqual([]);
     }
@@ -602,17 +600,7 @@ describe("the client dialect", () => {
       ),
     );
     for (const type of SQL_ENGINES) expect(Object.isFrozen(clientDialect(type))).toBe(true);
-    for (const type of [
-      "mongodb",
-      "kubernetes",
-      "libredb",
-      "influxdb",
-      "neo4j",
-      "etcd",
-      "s3",
-      "firestore",
-      "prometheus",
-    ] as const) {
+    for (const type of ["mongodb", "kubernetes", "libredb", "influxdb", "neo4j", "etcd", "s3", "firestore"] as const) {
       expect(engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS).dialect).toBeUndefined();
     }
   });

@@ -251,7 +251,6 @@ describe("the statement-read operations", () => {
       "kubectl.query.read",
       "libredbkv.query.read",
       "mongo.query.read",
-      "promql.query.read",
       "s3api.query.read",
       "sql.query.read",
     ]);
