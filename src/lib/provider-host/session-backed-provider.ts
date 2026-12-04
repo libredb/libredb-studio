@@ -805,7 +805,7 @@ function providerOver(
         if (cursorRefusal !== undefined) throw notSent(new QueryError(cursorRefusal));
         const countRefusal = keyScanCountRefusal(options.count, shape.maxCount);
         if (countRefusal !== undefined) throw notSent(new QueryError(countRefusal));
-        const levelRefusal = keyScanLevelRefusal(engine.id, shape.levels === true, options.level);
+        const levelRefusal = keyScanLevelRefusal(engine.id, shape.levels !== undefined, options.level);
         if (levelRefusal !== undefined) throw notSent(new QueryError(levelRefusal));
         const request: KeyScanRequest = {
           cursor: options.cursor,

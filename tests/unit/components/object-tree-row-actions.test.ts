@@ -10,6 +10,14 @@ import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import { Wrench } from "lucide-react";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 import { TEST_CREATE_TABLE_SPEC } from "../../helpers/mock-provider";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
+import { servedPackage } from "@/lib/db/server-catalog";
+import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import {
+  PLANTED_CAPABILITY_ENGINES,
+  plantedCapabilitiesCatalog,
+  plantedRecord,
+} from "../../helpers/package-engine-capabilities";
 
 /**
  * What one object row may be offered, and why (U22, #789).
@@ -791,6 +799,69 @@ describe("Browse Keys is gated on the walk and on the rows being key patterns", 
 
   test("is offered once on a key pattern grouping row, as today", () => {
     expect(idsFor(walking).filter((id) => id === "browse-keys")).toHaveLength(1);
+  });
+
+  test("a package engine's root kind rows offer Browse Keys", () => {
+    /** A kind of the planted package model, every member at its plain value but `members`. */
+    const kindOf = (id: string, members: Partial<ObjectKind> = {}): ObjectKind => ({
+      id,
+      role: "config",
+      label: id,
+      labelPlural: `${id}s`,
+      hasColumns: false,
+      hasSource: false,
+      sourceLanguage: null,
+      acceptsSourceEdits: false,
+      childKinds: [],
+      attachedTo: null,
+      acceptsRowWrites: false,
+      enumeratedBy: null,
+      countIsListing: false,
+      machineNames: null,
+      group: null,
+      ...members,
+    });
+    /**
+     * The capabilities provider-meta answers a planted package engine whose model states no container level, a kind
+     * `shelf` the object tree lists, a kind `crate` only the key browser enumerates, and a prefix level walk under `/`
+     * whose levels are `levels`, composed from the planted record and read after the JSON round trip.
+     */
+    const packaged = (levels: NonNullable<ObjectModel["keyScan"]>["levels"]): ProviderCapabilities => {
+      const record = plantedRecord(plantedCapabilitiesCatalog(), PLANTED_CAPABILITY_ENGINES.plain);
+      const model: ObjectModel = {
+        containerLevels: [],
+        containerPathShapes: "exact",
+        containerNameSpelling: null,
+        objectKinds: [kindOf("shelf"), kindOf("crate", { enumeratedBy: "key-browser" })],
+        rowActions: [],
+        containersNameKinds: false,
+        tablesNeedContainer: false,
+        tablesAreDerivedGroupings: false,
+        agentWalkScope: null,
+        schemaDiffScope: null,
+        maskedNameKinds: [],
+        keyScan: {
+          defaultCount: 500,
+          maxCount: 1000,
+          separator: "/",
+          cursor: "opaque",
+          pattern: "prefix",
+          totalScope: "none",
+          levels,
+        },
+      };
+      const composed = recordCapabilities(record, model, servedPackage(record).session);
+      return JSON.parse(JSON.stringify(composed)) as ProviderCapabilities;
+    };
+    const name = randomUUID();
+    const shelf: DatabaseObject = { path: [name], name, kind: "shelf" };
+    const crate: DatabaseObject = { path: [name], name, kind: "crate" };
+
+    const rooted = packaged({ rootKind: "shelf" });
+    expect(idsFor(rooted, shelf, allHandlers(), objectRow("shelf"))).toEqual(["browse-keys"]);
+    expect(idsFor(rooted, crate, allHandlers(), objectRow("crate"))).toEqual([]);
+    // A walk that states levels as true names no root kind, so its rows are offered nothing, as today.
+    expect(idsFor(packaged(true), shelf, allHandlers(), objectRow("shelf"))).toEqual([]);
   });
 
   test("is offered once when a relation kind of a grouping engine is also named as the root kind", () => {
