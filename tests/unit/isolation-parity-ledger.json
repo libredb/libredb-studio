@@ -4339,6 +4339,78 @@
       "legacy": "Prometheus was a legacy engine that governance mode could admit when GOVERNANCE_ALLOWED_ENGINES named it (src/lib/governance/config.ts@329d18b58).",
       "now": "Governance mode admits no provider package engine: a governed prometheus row is skipped as PROVIDER_UNKNOWN, and governance's preflight names a GOVERNANCE_ALLOWED_ENGINES listing prometheus as a problem, No provider for the connection type \"prometheus\" is installed in this LibreDB Studio. (measured): governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123)."
+    },
+    {
+      "id": "prometheus/enginesCatalog",
+      "engine": "prometheus",
+      "surface": "enginesCatalog",
+      "openedBy": "#3077",
+      "legacy": "Prometheus's row of GET /api/engines from src/lib/db/engine-declarations/prometheus.json@329d18b58, which declares no object model, no tokenizer data, no dialect, no language confirmation row and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, its editor's dialect and queryDialect were null, its language held no tokenizerData, its relatives were empty, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model (metric, rule group, recording and alerting rule, scrape pool, target), the tokenizer data, the dialect promql with its request functions (promqlTableQuery, promqlSelectQuery) and its four menu offers, queryDialect promql, the language confirmation row (promql, reader names-no-operation, maxTextBytes null, deciding alone), the agent rail, the presentation and VictoriaMetrics as its relative, and explainReading either, a package record's (measured on the pinned server's run).",
+      "why": "The package states each as manifest data. Its consumers are the browser's served catalog (the tree reads the object model, the tree click and Generate Query the dialect's request functions, the editor the tokenizer data, the connection dialog the relative's hint, the agent rail and presentation the rail and the engine's labels) and GET /api/engines' readers; the relative's words, the grammar's delimiter class and the request functions' refusals are prometheus/compatibilityRelatives, prometheus/editorGrammarDelimiter and prometheus/treeClickRequest."
+    },
+    {
+      "id": "prometheus/engineListOrder",
+      "engine": "prometheus",
+      "surface": "engineListOrder",
+      "openedBy": "#3077",
+      "legacy": "Prometheus was listed in the bundled catalog's order, 22nd of 43, after PostgreSQL and before S3, in GET /api/engines, from src/lib/db/engine-declarations/prometheus.json@329d18b58 among the bundled declarations.",
+      "now": "Prometheus is listed among the provider package engines, 36th of 43 on this branch's base, after Oxia and before Qdrant; MCP's tools/list and list_connections are unchanged, since Prometheus has no statement tool on either side (read_tool null, measured).",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order; its consumers are the connection dialog's engine list and GET /api/engines' readers, which read the list by id."
+    },
+    {
+      "id": "prometheus/providerMetaCapabilities",
+      "engine": "prometheus",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3077",
+      "legacy": "PrometheusProvider.getCapabilities and getLabels in src/lib/db/providers/timeseries/prometheus/index.ts@329d18b58: writeReach naming PATHS of http-transport.ts, supportsInlineRowEdit, supportsTestDataGeneration and supportsResultPagination false, statementTerminator none, containerLevels empty and getLabels' statementLanguage PromQL, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: writeReach, the false members, statementTerminator, containerLevels and the statementLanguage label left out, queryDialect promql and supportsColumnProfiling false added; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls declared (measured on the pinned server's run, for Prometheus and VictoriaMetrics alike).",
+      "why": "Every reader of the false members asks === true; the write reach is the grant register row's, the object model and the container levels are the record's object model, which the browser reads from GET /api/engines, the run target reads the statement terminator from the record's grammar, and the agent's statement sentence is the statement language data's."
+    },
+    {
+      "id": "prometheus/providerMetaDefaultPort",
+      "engine": "prometheus",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#3077",
+      "legacy": "PrometheusProvider.getCapabilities defaultPort 9090 in src/lib/db/providers/timeseries/prometheus/index.ts@329d18b58, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 9090, not from provider-meta; the Prometheus e2e spec's prefilled 9090 passes on the switch."
+    },
+    {
+      "id": "prometheus/mcpProvenance",
+      "engine": "prometheus",
+      "surface": "mcpProvenance",
+      "openedBy": "#3077",
+      "legacy": "MCP's untrusted-data notice named the Prometheus provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@329d18b58 for the legacy provider.",
+      "now": "The notice names the Prometheus provider, from the provider package @libredb/provider-prometheus and its version, on inspect_schema's answers and its refusals (measured against Prometheus 3.13.3, its basic auth server and VictoriaMetrics v1.152.0): MCP clients.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "prometheus/networkFailureCode",
+      "engine": "prometheus",
+      "surface": "networkFailureCode",
+      "openedBy": "#3077",
+      "legacy": "A request that failed before an answer with no code on the error the runtime's fetch raised answered \"The request failed before a complete response arrived\" (failureFrom in src/lib/db/providers/timeseries/prometheus/request.ts@329d18b58): a closed port answered it without a code, and a far end that refused or closed the connection through an SSH tunnel answered it with undici's UND_ERR_SOCKET (measured).",
+      "now": "The same sentence carries the socket's own code: a closed port answers it with (ECONNREFUSED), and a far port closed, a far name the bastion cannot resolve or a far host written with a scheme through a tunnel answer it with (ECONNRESET); code CONNECTION_ERROR, kind connection and outcome not-sent are unchanged (measured): Test Connection, the console, MCP's inspect_schema and every other surface that opens the connection.",
+      "why": "The package dials through the SDK's text transport over core's socket egress service, which carries the socket's code where the runtime's fetch dropped it."
+    },
+    {
+      "id": "prometheus/emptyHostSentence",
+      "engine": "prometheus",
+      "surface": "emptyHostSentence",
+      "openedBy": "#3077",
+      "legacy": "A connection with an empty host was refused at connect by the provider, \"A Prometheus connection needs a host\" (src/lib/db/providers/timeseries/prometheus/index.ts@329d18b58), 400 CONFIG_ERROR, outcome not-sent.",
+      "now": "It is refused by core's open check, \"Invalid host: expected a hostname, an IPv4 address or an IPv6 address\", 400 CONFIG_ERROR, outcome not-sent, the sentence a host with a scheme or a port already answered on both sides (measured): Test Connection and API callers.",
+      "why": "Core holds a package engine's host to its own rule before the package is called, as prometheus/hostTypedOptions records for the other host forms."
+    },
+    {
+      "id": "prometheus/agentConsoleRefusal",
+      "engine": "prometheus",
+      "surface": "agentConsoleRefusal",
+      "openedBy": "#3077",
+      "legacy": "A console request on an agent-mode handle was refused by the provider with RefusedBeforeSendError and the sentence \"Agent mode on Prometheus reads PromQL through queryReadOnly ... agent reads go through queryReadOnly.\" (src/lib/db/providers/timeseries/prometheus/agent-surface.ts@329d18b58), measured by the agent-boundary kit.",
+      "now": "It is refused by the SDK's call policy before the package is called, CallRefusalError: \"The request carries no read-only execute at \\\"/readOnly\\\", and the session was opened under the read-only policy to be sent statements, which takes no other execute, so the call was not made.\" (measured by the package's agent-boundary kit against Prometheus 3.13.3 and VictoriaMetrics v1.152.0): in-process callers of the served record only; no Studio route sends a console request on the agent's read-only session, so agent mode and MCP answer as before.",
+      "why": "The agent's read-only session is opened under the SDK's read-only policy, which takes the read-only execute alone."
     }
   ]
 }
