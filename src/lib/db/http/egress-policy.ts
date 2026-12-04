@@ -197,15 +197,22 @@ function isLinkLocal(address: string, family: number): boolean {
 }
 
 /**
- * Refuses an IP literal inside LINK_LOCAL_NETWORKS (brackets stripped, IPv4-mapped forms included) and any IPv6
- * literal with a zone index; a name passes.
+ * Whether `host` is an IP literal inside LINK_LOCAL_NETWORKS (brackets stripped, IPv4-mapped forms included) or an
+ * IPv6 literal with a zone index; a name is not. Exported for the tunnel decision (`decideTunnel` in
+ * ../tunnel-decision), which holds a tunnel's far end to this rule and raises the refusal itself.
  */
-export function assertNotLinkLocalLiteral(host: string): void {
+export function isLinkLocalLiteral(host: string): boolean {
   const address = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
   const family = isIP(address);
-  if (family !== 0 && isLinkLocal(address, family)) {
-    throw new DatabaseConfigError(LINK_LOCAL_HOST);
-  }
+  return family !== 0 && isLinkLocal(address, family);
+}
+
+/**
+ * Refuses an IP literal inside LINK_LOCAL_NETWORKS (brackets stripped, IPv4-mapped forms included) and any IPv6
+ * literal with a zone index, as `isLinkLocalLiteral` judges it; a name passes.
+ */
+export function assertNotLinkLocalLiteral(host: string): void {
+  if (isLinkLocalLiteral(host)) throw new DatabaseConfigError(LINK_LOCAL_HOST);
 }
 
 /** Refuses an answer set holding any such address or a zoned IPv6 address, or holding no usable address. */

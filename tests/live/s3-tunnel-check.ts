@@ -2,9 +2,8 @@
  * Opt-in live check of row A63 for the s3 provider: through a real SSH tunnel to `silo`
  * (plain HTTP, no consent asked, because a tunnel is exempt), then to `silo-tls` with verify-full, the certificate
  * checked against the far end's name `silo-tls`, never the tunnel's local 127.0.0.1; then a far end 169.254.169.254,
- * refused with the link-local sentence after the SSH dial to the bastion and before any socket to the tunnel's local
- * forward. The factory opens the SSH session before the provider's connect() checks the far end. The bastion forwards
- * only when a socket reaches the local forward, so it is never asked to reach 169.254.169.254.
+ * refused with the link-local sentence by core's tunnel decision, before the SSH dial to the bastion and before any
+ * socket to the tunnel's local forward, so the bastion is never asked to reach 169.254.169.254.
  *
  * Apart from tests/live/s3-live-check.ts because it builds the provider through `getOrCreateProvider`, the only path
  * that opens a tunnel and sets TUNNEL_FAR_END, and the factory reaches every engine's provider through the legacy

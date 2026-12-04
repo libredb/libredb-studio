@@ -1,6 +1,8 @@
 import { TUNNEL_FAR_END, type SSHTunnelConfig, type WithTunnelFarEnd } from "@/lib/types";
 import { DatabaseConfigError } from "./errors";
 import { hostEndpointOf } from "./host-endpoint";
+import { isLinkLocalLiteral, LINK_LOCAL_HOST } from "./http/egress-policy";
+import { validateHost } from "./http/endpoint";
 import { assertTunnelRecordIsPlainData } from "./provider-connection";
 import { type EngineConnection, type EngineRecord, legacyProviderType } from "./server-catalog";
 
@@ -9,7 +11,7 @@ import { type EngineConnection, type EngineRecord, legacyProviderType } from "./
  * that is off, `open: true` when its tunnel is on and core must open it before any provider is built, with what the
  * dial takes: the tunnel, and the host and port it forwards to: the connection's `host` and `port`, or, for an engine
  * whose host is an endpoint URL (`connection.hostEndpoint` of its record), the URL's host, an IPv6 literal without its
- * brackets, and its port.
+ * brackets, and its port. The host is one the host form rule and the egress policy's always-on rule admit, as written.
  */
 export type TunnelDecision =
   | { readonly open: false }
@@ -30,6 +32,11 @@ const FAR_END_WITHOUT_TUNNEL =
   "A tunnel's far end was handed over for a connection whose SSH tunnel is not on, so no provider was built.";
 
 const HIGHEST_PORT = 65535;
+
+/** A refusal with a fixed `sentence`, naming the engine as every refusal here does. */
+function engineRefusal(engine: EngineRecord, sentence: string): DatabaseConfigError {
+  return new DatabaseConfigError(sentence, legacyProviderType(engine));
+}
 
 /** The refusal of one tunnel field, naming the field and what it must be, and never its value. */
 function fieldRefusal(engine: EngineRecord, field: string, expected: string): DatabaseConfigError {
@@ -71,6 +78,14 @@ function fieldRefusal(engine: EngineRecord, field: string, expected: string): Da
  *    far end is the URL's host and port, read by `hostEndpointOf` (./host-endpoint), which refuses a host that is no
  *    endpoint URL of a listed scheme, or whose URL's host or port breaks the host or port rule, with the SDK's own
  *    sentence and no provider, before any dial.
+ * 6. The far end's host, the one the decision would answer, meets the rules a direct dial applies always, for every
+ *    engine, before any forward is opened: the connection's `host` must pass the host form rule (`validateHost` of
+ *    ./http/endpoint, the SDK's sentence and no provider; an endpoint URL's host already passed it in its reader), and
+ *    a link-local or instance metadata literal, or a zoned IPv6 literal (`isLinkLocalLiteral` of ./http/egress-policy),
+ *    is refused with the egress policy's `LINK_LOCAL_HOST`, the sentence a direct dial's refusal uses. The local
+ *    forward a provider then dials is all the egress rules see, so this is where the far end meets them. A far end
+ *    given as a name is resolved by the SSH server, where Studio cannot check the answer; the configured private-host
+ *    guard (DB_HTTP_BLOCK_PRIVATE_HOSTS) is not applied to the far end, which a bastion normally reaches privately.
  *
  * A tunnel that is off is never refused for its engine or for a missing host and port, and its fields other than the
  * two the route frames are not read. Whether a tunnel was in fact opened is not decided here: the factory reads that
@@ -105,15 +120,23 @@ export function decideTunnel(connection: EngineConnection, engine: EngineRecord)
   }
 
   const refusal = engine.grants.sshTunnel;
-  if (refusal !== null) throw new DatabaseConfigError(refusal, legacyProviderType(engine));
+  if (refusal !== null) throw engineRefusal(engine, refusal);
   // An empty host is read by no reader: it has nothing to forward to, whatever form the engine's host takes.
   const endpoint = connection.host ? hostEndpointOf(engine, connection.host) : null;
   if (endpoint !== null) {
     const host = endpoint.host.startsWith("[") ? endpoint.host.slice(1, -1) : endpoint.host;
+    assertFarEndNotLinkLocal(host, engine);
     return { open: true, tunnel: tunnel as SSHTunnelConfig, host, port: endpoint.port };
   }
-  if (!connection.host || !connection.port) throw new DatabaseConfigError(UNOPENABLE, legacyProviderType(engine));
+  if (!connection.host || !connection.port) throw engineRefusal(engine, UNOPENABLE);
+  validateHost(connection.host);
+  assertFarEndNotLinkLocal(connection.host, engine);
   return { open: true, tunnel: tunnel as SSHTunnelConfig, host: connection.host, port: connection.port };
+}
+
+/** Step 6's always-on rule: a far end that is a link-local or metadata literal is refused, naming the engine. */
+function assertFarEndNotLinkLocal(host: string, engine: EngineRecord): void {
+  if (isLinkLocalLiteral(host)) throw engineRefusal(engine, LINK_LOCAL_HOST);
 }
 
 /**
@@ -132,8 +155,9 @@ export function decideTunnel(connection: EngineConnection, engine: EngineRecord)
  * - a far end on a connection whose tunnel is not on is refused on every build: core never hands one over, so a
  *   provider built from it would seal an address its record does not name.
  *
- * Every refusal of `decideTunnel` comes first, so a malformed tunnel, an engine that takes none and a tunnel with
- * nothing to forward to are refused here too, by the same sentences.
+ * Every refusal of `decideTunnel` comes first, so a malformed tunnel, an engine that takes none, a tunnel with
+ * nothing to forward to and a far end the host form rule or the always-on egress rule refuses are refused here too, by
+ * the same sentences.
  */
 export function assertProviderTunnel(
   connection: EngineConnection & WithTunnelFarEnd,

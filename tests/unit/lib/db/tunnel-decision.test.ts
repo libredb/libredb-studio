@@ -1,6 +1,8 @@
 /**
  * `decideTunnel`, the one decision core takes about a connection's SSH tunnel (FND-2 slice 5), and the engine record's
- * `grants.sshTunnel` it reads, which for a shipped engine is its legacy row of the grant register.
+ * `grants.sshTunnel` it reads, which for a shipped engine is its legacy row of the grant register, and the rules a
+ * tunnel's far end meets before it forwards: the host form rule and the egress policy's always-on link-local refusal,
+ * on every engine granted a tunnel, legacy or a planted package's.
  *
  * Every expected sentence and every refused engine below is written out by hand, never derived from the module under
  * test, so a change to what core refuses, or to the words it refuses with, fails here by name.
@@ -345,5 +347,138 @@ describe("decideTunnel for a package engine whose host is an endpoint URL", () =
     const before = JSON.stringify(connection);
     decide(Object.freeze(connection), ENDPOINT);
     expect(JSON.stringify(connection)).toBe(before);
+  });
+});
+
+describe("a tunnel's far end meets the egress policy's always-on rules before it forwards", () => {
+  const LINK_LOCAL_HOST =
+    "Invalid host: this connection never reaches a link-local address or AWS's IPv6 instance metadata address, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says";
+  const INVALID_HOST = "Invalid host: expected a hostname, an IPv4 address or an IPv6 address";
+  const barePkg = admittedFor("acme-far-end-tunnel", admittedManifest("acmefarend"));
+  const endpointPkg = admittedFor(
+    "acme-far-end-endpoint-tunnel",
+    admittedManifest("acmefarendpoint", withHostEndpoint()),
+  );
+  const catalog = composeServerCatalog(
+    [barePkg, endpointPkg],
+    [],
+    STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(barePkg, "acmefarend", { sshTunnel: null }),
+      packageRow(endpointPkg, "acmefarendpoint", { sshTunnel: null }),
+    ]),
+  );
+  const PACKAGE = catalog.engines.get("acmefarend") as EngineRecord;
+  const ENDPOINT = catalog.engines.get("acmefarendpoint") as EngineRecord;
+
+  /** Every legacy record granted a tunnel, read from the records, with the provider its refusals name. */
+  const GRANTED_LEGACY: readonly (readonly [EngineRecord, DatabaseType | undefined])[] = legacyEngineIds()
+    .map((id) => LEGACY_ENGINES.get(id) as EngineRecord)
+    .filter((record) => record.grants.sshTunnel === null)
+    .map((record) => [record, record.id as DatabaseType] as const);
+  /** Each record below granted a tunnel: every legacy one, and a planted package's, whose refusals name no provider. */
+  const GRANTED: readonly (readonly [EngineRecord, DatabaseType | undefined])[] = [
+    ...GRANTED_LEGACY,
+    [PACKAGE, undefined],
+  ];
+
+  /** A connection of `record`'s engine whose tunnel is on, forwarding to `host` at 5432. */
+  const toFarEnd = (record: EngineRecord, host: string, tunnel: Record<string, unknown> = {}): DatabaseConnection =>
+    ({ ...tunnelled("postgres", tunnel), type: record.id, host }) as unknown as DatabaseConnection;
+
+  const LINK_LOCAL_LITERALS = [
+    "169.254.169.254",
+    "169.254.0.1",
+    "fe80::1",
+    "[fe80::1]",
+    "FE80::1",
+    "fd00:ec2::254",
+    "::ffff:169.254.169.254",
+    "::ffff:a9fe:a9fe",
+    "64:ff9b::a9fe:a9fe",
+  ] as const;
+
+  test("refuses a far end that is a link-local or metadata literal on every engine granted a tunnel, in the direct dial's sentence", () => {
+    // Vacuity: legacy engines granted a tunnel exist, and the planted package is one more.
+    expect(GRANTED_LEGACY.length).toBeGreaterThan(0);
+    for (const [record, provider] of GRANTED) {
+      for (const host of LINK_LOCAL_LITERALS) {
+        const refused = refusalOf(toFarEnd(record, host), record);
+        expect({ engine: record.id, host, message: refused.message, provider: refused.provider }).toEqual({
+          engine: record.id,
+          host,
+          message: LINK_LOCAL_HOST,
+          provider,
+        });
+      }
+    }
+  });
+
+  test("refuses a far end outside the host form before any forward, in the host rule's sentence", () => {
+    for (const [record] of GRANTED) {
+      for (const host of [
+        "167772161",
+        "0x0a000001",
+        "10.1",
+        "010.0.0.1",
+        "fd12:3456::1%eth0",
+        "db internal",
+        "db.internal/x",
+        "-db.internal",
+      ]) {
+        const refused = refusalOf(toFarEnd(record, host), record);
+        expect({ engine: record.id, host, message: refused.message, provider: refused.provider }).toEqual({
+          engine: record.id,
+          host,
+          message: INVALID_HOST,
+          provider: undefined,
+        });
+      }
+    }
+  });
+
+  test("admits every far end the always-on rules admit, as written", () => {
+    for (const [record] of GRANTED) {
+      for (const host of [
+        "db.internal",
+        "db.internal.",
+        "orders_db",
+        "DB.Internal",
+        "10.0.0.5",
+        "127.0.0.1",
+        "::1",
+        "[fd12:3456::1]",
+      ]) {
+        const connection = toFarEnd(record, host);
+        expect(decide(connection, record)).toEqual({ open: true, tunnel: connection.sshTunnel!, host, port: 5432 });
+      }
+    }
+  });
+
+  test("reads an endpoint URL's host by the same rule", () => {
+    const at = (host: string) =>
+      ({ ...tunnelled("postgres"), type: ENDPOINT.id, host, port: undefined }) as unknown as DatabaseConnection;
+    for (const host of [
+      "acme.tcp://169.254.169.254:4841/milo",
+      "acme.tcp://[fe80::1]/milo",
+      "acme.tcp://[fd00:ec2::254]/milo",
+      "acme.tcp://[::ffff:169.254.169.254]/milo",
+    ]) {
+      const refused = refusalOf(at(host), ENDPOINT);
+      expect({ host, message: refused.message, provider: refused.provider }).toEqual({
+        host,
+        message: LINK_LOCAL_HOST,
+        provider: undefined,
+      });
+    }
+    expect(decide(at("acme.tcp://10.0.0.5:4841/milo"), ENDPOINT)).toMatchObject({ open: true, host: "10.0.0.5" });
+  });
+
+  test("a tunnel that is off is not held to it", () => {
+    for (const [record] of GRANTED) {
+      for (const host of ["169.254.169.254", "fe80::1", "167772161"]) {
+        expect(decideTunnel(toFarEnd(record, host, { enabled: false }), record)).toBe("none");
+        expect(decideTunnel({ ...toFarEnd(record, host), sshTunnel: undefined }, record)).toBe("none");
+      }
+    }
   });
 });

@@ -139,7 +139,8 @@ import * as path from "path";
  *   the engine does not declare stay in the record the caller passed; a connection that is not plain data is refused
  *   with a `DatabaseConfigError` and nothing is built. Core's decision about the
  *   tunnel (`decideTunnel` in ./tunnel-decision) is taken before anything is built: a malformed `sshTunnel`, a tunnel
- *   that is on for an engine that takes none or for a connection with no host and port, a tunnel that is on and was not
+ *   that is on for an engine that takes none or for a connection with no host and port, a far end outside the host form
+ *   or that is a link-local or metadata literal, a tunnel that is on and was not
  *   opened (no `TUNNEL_FAR_END`: build inside `withOneShotTunnel` or use `getOrCreateProvider`), and a far end on a
  *   connection whose tunnel is not on, are each refused with a `DatabaseConfigError` (`assertProviderTunnel`). The process's egress decision is taken first too, where the other entry points call assertEgressDecided: the
  *   first call of a process with no boot hook reads `DB_HTTP_BLOCK_PRIVATE_HOSTS` and keeps it, and an invalid value is
@@ -300,13 +301,13 @@ export interface ProviderDeclarations {
  * slice 5): the read Studio's routes take when they only need to know what a provider declares, such as
  * `POST /api/db/provider-meta`.
  *
- * It runs every check `createDatabaseProvider` runs, so a connection that one refuses for its type, its read-only
- * mode, its execution context or its tunnel (a malformed tunnel, an engine that takes none, a tunnel with nothing to
- * forward to) is refused here by the same sentence, except three: a tunnel that is on and was not opened, a field its
- * engine refuses by name, and a required secret its engine declares left blank (the open check's `"declarations"`
- * purpose, `assertOpenable` in ./open-check), since reading what a connection declares never signs in. It opens the
- * provider from such a connection through the one open function (`openEngine` in @/lib/provider-host/open-engine),
- * reads it and lets it go, so the provider, whose `host` and `port` are the
+ * It runs every check `createDatabaseProvider` runs, so a connection that one refuses for its type, its read-only mode,
+ * its execution context or its tunnel (a malformed tunnel, an engine that takes none, a tunnel with nothing to forward
+ * to, a far end the decision refuses) is refused here by the same sentence, except three: a tunnel that is on and was
+ * not opened, a field its engine refuses by name, and a required secret its engine declares left blank (the open
+ * check's `"declarations"` purpose, `assertOpenable` in ./open-check), since reading what a connection declares never
+ * signs in. It opens the provider from such a connection through the one open function (`openEngine` in
+ * @/lib/provider-host/open-engine), reads it and lets it go, so the provider, whose `host` and `port` are the
  * database's own, is never handed out and can never be connected past the tunnel. It is not exported from the package
  * (`src/exports/`); an embedder reads a tunnelled connection's declarations inside `withOneShotTunnel`.
  *
@@ -449,8 +450,9 @@ async function releaseTunnelOfUnopenedProvider(
  *
  * A connection with no tunnel, or with one that is off, passes straight through
  * untouched. A tunnel that is on is decided by core first (`decideTunnel`, the rule the
- * pooled paths apply): one that is malformed, on an engine that takes none, or on a
- * connection with no host and port to forward to (a connection-string connection) is
+ * pooled paths apply): one that is malformed, on an engine that takes none, on a
+ * connection with no host and port to forward to (a connection-string connection), or
+ * whose far end is outside the host form or a link-local or metadata literal is
  * refused before anything is dialled or run.
  *
  * This is the published entry point (`@libredb/studio/providers`), for any engine the server catalog serves, a legacy
@@ -492,7 +494,8 @@ export async function withEngineOneShotTunnel<C extends EngineConnection, T>(
   // build as plain data (assertConnectionIsPlainData in ./provider-connection).
   assertConnectionIsPlainData(connection);
   // Core's decision about the tunnel (./tunnel-decision), before the copy below and before anything is dialled: a
-  // malformed tunnel, an engine that takes none and a tunnel with nothing to forward to are refused here, by name.
+  // malformed tunnel, an engine that takes none, a tunnel with nothing to forward to and a far end the egress policy's
+  // always-on rule or the host form rule refuses are refused here.
   const tunnelDecision = decideTunnel(connection, engine);
   assertEgressDecided();
   if (!tunnelDecision.open) {
