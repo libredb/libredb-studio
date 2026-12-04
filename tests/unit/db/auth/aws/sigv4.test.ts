@@ -1,8 +1,9 @@
 /**
  * The shared SigV4 core: 24 of 24 AWS suite vectors, the smithy vector, the canonical header order, the empty-payload
  * hash, the two helpers, payloadSha256, the payload hash of a text body, and sigV4Headers, which builds the three
- * headers a signed request carries. The suite stays at tests/fixtures/s3/sigv4-suite.json, where the Secret Scan's
- * pinned entry names it; each vector's canonical query is built with the shared rfc3986Query and compareEncodedPairs.
+ * headers a signed request carries. The suite is the AWS suite this module is held to, kept at
+ * tests/fixtures/aws-sigv4/sigv4-suite.json with its provenance; each vector's canonical query is built with the shared
+ * rfc3986Query and compareEncodedPairs.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -32,7 +33,9 @@ interface SuiteVector {
   readonly authorization: string;
 }
 
-const suite = JSON.parse(readFileSync(join(import.meta.dir, "../../../../fixtures/s3/sigv4-suite.json"), "utf8")) as {
+const suite = JSON.parse(
+  readFileSync(join(import.meta.dir, "../../../../fixtures/aws-sigv4/sigv4-suite.json"), "utf8"),
+) as {
   readonly header: {
     readonly accessKeyId: string;
     readonly secretAccessKey: string;

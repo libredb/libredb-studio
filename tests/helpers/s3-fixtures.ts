@@ -3,8 +3,8 @@
  * tests/fixtures/s3/captures/README.md, the capture sets on disk, each capture and each set's manifest.
  *
  * tests/live/s3-evidence.ts is the only writer of that directory, and renders its README with renderCapturesReadme,
- * so the table the replay checks is the table the harness wrote. Nothing here reads sigv4-suite.json, xml/ or
- * preview/, the other parts' entries of tests/fixtures/s3/.
+ * so the table the replay checks is the table the harness wrote. Nothing here reads xml/ or preview/, the other parts'
+ * entries of tests/fixtures/s3/.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
