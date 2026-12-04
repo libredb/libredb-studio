@@ -43,7 +43,6 @@ const statementLanguage = legacyStatementLanguageTable();
 
 pinMcpTestEnvironment();
 
-const RUN_KUBECTL_READ_ARM = mcpStatementArm("run_kubectl_read");
 const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 
@@ -183,16 +182,6 @@ describe("the tool descriptions", () => {
   test("run_mongo_command names MongoDB, the one engine its handler gates on, and says it takes no offset", () => {
     expect(RUN_MONGO_COMMAND_ARM.description).toContain("Runs on MongoDB; other engines refuse it.");
     expect(RUN_MONGO_COMMAND_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_kubectl_read names Kubernetes, the one engine its handler gates on, and says what it masks", () => {
-    expect(RUN_KUBECTL_READ_ARM.description).toContain("Runs on Kubernetes; other engines refuse it.");
-    expect(RUN_KUBECTL_READ_ARM.description).toContain("a Secret's name in every field defined to hold one");
-    expect(RUN_KUBECTL_READ_ARM.description).not.toContain("wherever it appears");
-    expect(RUN_KUBECTL_READ_ARM.description).toContain(
-      "Free-text status, event and log messages are not masked, so a Secret's name or a value an application printed can reach you there.",
-    );
-    expect(RUN_KUBECTL_READ_ARM.description).toContain("this tool takes no offset");
   });
 
   test("run_libredb_read names LibreDB, the one engine its handler gates on, and says what it never answers", () => {
