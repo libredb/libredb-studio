@@ -202,6 +202,30 @@ describe("ClickHouse lifecycle", () => {
     ]);
   });
 
+  test("the open's probe waits the statement timeout it is handed, never past the deadline", async () => {
+    const server = scriptedServer(defaultReply);
+    const caller = new AbortController();
+    const context = openContext({ signal: caller.signal, statementTimeoutMs: 1 });
+
+    await openSession(server.openTransport, context);
+
+    // The probe's signal aborts at the statement timeout, a TimeoutError, while the open's own signal has not.
+    const probe = server.sent[0]?.options.signal as AbortSignal;
+    expect(probe).not.toBe(context.signal);
+    if (!probe.aborted) await new Promise((resolve) => probe.addEventListener("abort", resolve, { once: true }));
+    expect((probe.reason as Error).name).toBe("TimeoutError");
+    expect(context.signal.aborted).toBe(false);
+
+    // A statement timeout longer than the time left: the open's own signal still ends the probe.
+    const longer = scriptedServer(defaultReply);
+    const stopped = new AbortController();
+    await openSession(longer.openTransport, openContext({ signal: stopped.signal, statementTimeoutMs: 3_600_000 }));
+    const bounded = longer.sent[0]?.options.signal as AbortSignal;
+    const reason = new Error("the open's deadline passed");
+    stopped.abort(reason);
+    expect(bounded.reason).toBe(reason);
+  });
+
   test("connect reports a non-existent database immediately rather than at first query", async () => {
     // Measured: a bad `database` parameter is not rejected when the connection is made - it fails 404 / code 81 on the
     // first statement - so without the probe the user would see it much later and somewhere else.

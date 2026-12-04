@@ -168,6 +168,17 @@ function proofOptions(ctx: CallContext): ClickHouseQueryOptions {
 }
 
 /**
+ * The signal the open's connect probe is sent with: the open's own, and, where the open is handed a statement timeout
+ * (`ctx.statementTimeoutMs`), that timeout as well, whichever ends first, as the legacy provider bounded its probe by
+ * its query timeout. Handed none, the probe waits the open's time left alone.
+ */
+function connectProbeSignal(ctx: OpenContext): AbortSignal {
+  return ctx.statementTimeoutMs === undefined
+    ? ctx.signal
+    : AbortSignal.any([ctx.signal, AbortSignal.timeout(ctx.statementTimeoutMs)]);
+}
+
+/**
  * Opens one session over the transport `openTransport` builds: the connection resolved, the server proven with
  * `SELECT 1`, and, for a session that will be sent an agent's statements, the read-only profile's boundary proven
  * (`verifyAgentProfile`), every probe under the agent's request settings.
@@ -196,7 +207,7 @@ export async function openSession(
       (host) => egress.lookup(host),
     );
     try {
-      await transport.query(CONNECT_PROBE_SQL, { signal: ctx.signal });
+      await transport.query(CONNECT_PROBE_SQL, { signal: connectProbeSignal(ctx) });
       if (readOnlyProfile) {
         await verifyAgentProfile((sql) => transport.query(sql, proofOptions(ctx)), database);
       }
