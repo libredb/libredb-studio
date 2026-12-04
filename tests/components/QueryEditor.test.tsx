@@ -268,6 +268,7 @@ import { ProviderUnavailableError } from "@/lib/db/errors";
 import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
+import { PLANTED_COMPLETION_MODEL, statementCompletion, statementTokenizer } from "../helpers/planted-completions";
 import { formatConsole } from "@/lib/db/console/format";
 import { consoleDataOf, GET_POST_STAND_IN, GET_POST_STAND_IN_ROUTES } from "../helpers/console-stand-ins";
 import { CONSOLE_ROUTE_DATA } from "../helpers/console-route-engine";
@@ -2182,6 +2183,38 @@ describe("QueryEditor", () => {
     expect(capturedLanguageRegistrations.filter((id) => id === monacoId)).toEqual([monacoId]);
     expect(capturedLanguageRegistrations.at(-1)).toBe(monacoId);
     expect(queryByText("Format")).toBeNull();
+  });
+
+  test("a tab of a package language with completion data registers its completion source", () => {
+    const monacoId = `acme-${randomUUID().replaceAll("-", "").slice(0, 20)}`;
+    const { catalog } = plantedEditorEngine({
+      tokenizer: { monacoId, accent: "border-hue-teal/40", tokenizerData: statementTokenizer() },
+      completion: statementCompletion(),
+      model: PLANTED_COMPLETION_MODEL,
+    });
+    const registrations: Array<{ languageId: string; dispose: Mock<() => void> }> = [];
+    mockUseMonacoReturn = {
+      Range: class {},
+      languages: {
+        CompletionItemKind: { Keyword: 17, Property: 9, EnumMember: 16, Class: 5, Field: 3, Folder: 23 },
+        registerCompletionItemProvider: (languageId: string) => {
+          const dispose = mock(() => {});
+          registrations.push({ languageId, dispose });
+          return { dispose };
+        },
+      },
+    };
+    const schemaOf = (name: string) => JSON.stringify([{ name, kind: "shelf", path: [name], columns: [] }]);
+    const props = (schemaContext: string) =>
+      createDefaultProps({ language: monacoId as "sql", value: "PICK x FROM ", schemaContext });
+    const { rerender } = render(React.createElement(QueryEditor, props(schemaOf("first"))), { catalog });
+
+    expect(registrations.map(({ languageId }) => languageId)).toEqual([monacoId]);
+    // A change of schema context takes the source down and registers it again over the new context.
+    rerender(React.createElement(QueryEditor, props(schemaOf("second"))));
+    expect(registrations.map(({ languageId }) => languageId)).toEqual([monacoId, monacoId]);
+    expect(registrations[0]?.dispose).toHaveBeenCalledTimes(1);
+    expect(registrations[1]?.dispose).not.toHaveBeenCalled();
   });
 
   describe("the Cypher completion provider registers for a graph-cypher editor only", () => {

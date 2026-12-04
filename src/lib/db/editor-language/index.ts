@@ -10,11 +10,13 @@ import { INFLUXQL_EDITOR_LANGUAGE } from "@/lib/db/providers/timeseries/influxdb
 import { PROMQL_EDITOR_LANGUAGE } from "@/lib/db/providers/timeseries/prometheus/editor-language";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { EditorLanguageEntry } from "@/lib/db/engine-catalog/projection";
-import type { ConsoleData, EditorTokenizer } from "@libredb/provider-sdk/manifest";
+import { compileCompletions } from "@libredb/provider-sdk/completion";
+import type { ConsoleData, EditorCompletion, EditorTokenizer } from "@libredb/provider-sdk/manifest";
 import { compileTokenizer } from "@libredb/provider-sdk/tokenizer";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { formatConsole } from "@/lib/db/console/format";
 import { registerConsoleLanguage } from "@/lib/editor/console-language";
+import { registerDeclaredCompletions } from "@/lib/editor/declared-completions";
 import { registerTokenizerLanguage } from "@/lib/editor/tokenizer-language";
 import { declaredConsoleLanguage } from "./declared-console";
 import { JSON_EDITOR_LANGUAGE } from "./json";
@@ -32,8 +34,9 @@ import type { EditorCompletionContext, EditorLanguageCode, EditorLanguageContrib
  * one engine owns, are declared in this directory, and an engine's completion source joins the shared row here. The
  * order is the order the languages register in before an editor mounts, the custom languages first, then the console
  * dialects, which no registration depends on, and after them the consoles stated as data. A served package engine's
- * console or tokenizer stated as data has no row here either: the editor composes it from the page's catalog
- * (`declaredConsoleLanguages`, `declaredTokenizerLanguages`) and registers it after these.
+ * console or tokenizer stated as data, with the completion table stated beside a tokenizer, has no row here either:
+ * the editor composes it from the page's catalog (`declaredConsoleLanguages`, `declaredTokenizerLanguages`), registers
+ * it after these and completes it from that row (`registerEditorCompletions`).
  */
 const EDITOR_LANGUAGE_CODE = Object.freeze({
   sql: SQL_EDITOR_LANGUAGE,
@@ -247,15 +250,19 @@ export function declaredConsoleLanguages(catalog: ClientCatalog): Readonly<Recor
  * The tokenizers the served engines of `catalog` state as data, as rows `registerEditorLanguages` registers, keyed by
  * Monaco id in catalog order: each served engine whose entry states `editor.language.tokenizerData`, under its tab
  * editor's Monaco id. A row holds its accent and a `register` that registers the tokenizer, compiled once here, through
- * `registerTokenizerLanguage`; it has no formatter, so the tab has no Format button, no completion source and no
- * console. No bundled declaration states a tokenizer as data: `composeEditorLanguages` refuses one at load as a
- * language Studio holds no code for.
+ * `registerTokenizerLanguage`; where the entry states `editor.language.completionData` beside it, a `completions` that
+ * registers the table, compiled once here, through `registerDeclaredCompletions` over the editor's schema objects, and
+ * no completion source where it states none. It has no formatter, so the tab has no Format button, and no console. No
+ * bundled declaration states a tokenizer as data: `composeEditorLanguages` refuses one at load as a language Studio
+ * holds no code for.
  *
  * @throws {Error} Naming the id and both engines, where two served engines state one tokenizer id with different
  * facts; naming the id and the engine, where an engine states a tokenizer under an id `EDITOR_LANGUAGES` holds. The
  * server's catalog refuses both before it serves them (its `editor-language` set rule), so each is a host defect.
  * @throws {TokenizerDataError} Where a stated tokenizer is one the SDK's validator refuses, which admission refuses
  * before it is served, so a host defect too.
+ * @throws {CompletionDataError} Where a stated completion table is one the SDK's validator refuses beside its
+ * tokenizer, which admission refuses before it is served, so a host defect too.
  */
 export function declaredTokenizerLanguages(
   catalog: ClientCatalog,
@@ -285,36 +292,52 @@ export function declaredTokenizerLanguages(
     Object.fromEntries(
       [...stated].map(([monacoId, { language, data }]) => [
         monacoId,
-        declaredTokenizerContribution(monacoId, data, language.accent),
+        declaredTokenizerContribution(monacoId, data, language.completionData, language.accent),
       ]),
     ),
   );
 }
 
-/** The frozen row of a tokenizer stated as data under `monacoId`: its accent, and its registration. */
+/**
+ * The frozen row of a tokenizer stated as data under `monacoId`: its accent, its registration, and, where `completion`
+ * states a completion table beside it, its completion source over the editor's schema objects.
+ */
 function declaredTokenizerContribution(
   monacoId: string,
   data: EditorTokenizer,
+  completion: EditorCompletion | undefined,
   accent: string,
 ): Readonly<EditorLanguageContribution> {
   const tokenizer = compileTokenizer(data);
+  const compiled = completion === undefined ? undefined : compileCompletions(completion, data);
   return Object.freeze<EditorLanguageContribution>({
     monacoId,
     accent,
     register: (monaco) => registerTokenizerLanguage(monaco, monacoId, tokenizer, data),
+    ...(compiled === undefined
+      ? {}
+      : {
+          completions: (monaco, context) =>
+            registerDeclaredCompletions(monaco, monacoId, compiled, context.schemaObjects),
+        }),
   });
 }
 
 /**
  * Register the completion source of an editor in `language`, or answer undefined where the language has none or the
- * context gives it nothing to complete. The caller disposes the answer when the language or the context changes.
+ * context gives it nothing to complete. A language `EDITOR_LANGUAGES` holds answers from its row; any other answers
+ * from the row `declared` holds under its id, the tokenizers and completion tables the page's catalog states as data
+ * (`declaredTokenizerLanguages`). The caller disposes the answer when the language or the context changes.
  */
 export function registerEditorCompletions(
   monaco: typeof Monaco,
   language: EditorLanguage,
   context: EditorCompletionContext,
+  declared: Readonly<Record<string, EditorLanguageContribution>> = {},
 ): Monaco.IDisposable | undefined {
-  return contributionOf(language)?.completions?.(monaco, context);
+  const held = contributionOf(language);
+  if (held !== undefined) return held.completions?.(monaco, context);
+  return Object.hasOwn(declared, language) ? declared[language].completions?.(monaco, context) : undefined;
 }
 
 /**

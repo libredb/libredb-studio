@@ -39,6 +39,7 @@ import {
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
 import { craftedCatalog, engineIn, plantedEditorEngine, type Writable } from "../../helpers/planted-editor-engine";
+import { PLANTED_COMPLETION_MODEL, statementCompletion, statementTokenizer } from "../../helpers/planted-completions";
 
 /** True only where the two types are the same type, checked by the compiler in `bun run typecheck`. */
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -490,6 +491,41 @@ describe("a tokenizer stated as data", () => {
     registerEditorLanguages(recording.monaco, declaredTokenizerLanguages(catalog));
 
     expect(recording.configurations).toEqual([[monacoId, { autoClosingPairs: [...data.autoClosingPairs] }]]);
+  });
+
+  test("a tokenizer row whose language states completion data completes, one that states none does not", () => {
+    const completing = declaredTokenizerLanguages(
+      plantedEditorEngine({
+        tokenizer: { monacoId, accent, tokenizerData: statementTokenizer() },
+        completion: statementCompletion(),
+        model: PLANTED_COMPLETION_MODEL,
+      }).catalog,
+    );
+    expect(completing[monacoId]).toEqual({
+      monacoId,
+      accent,
+      register: expect.any(Function),
+      completions: expect.any(Function),
+    });
+    const { monaco, completions } = recordingMonaco();
+    expect(registerEditorCompletions(monaco, monacoId as EditorLanguage, EMPTY_CONTEXT, completing)).toBeDefined();
+    expect(completions).toEqual([monacoId]);
+
+    const silent = declaredTokenizerLanguages(
+      plantedEditorEngine({ tokenizer: { monacoId, accent, tokenizerData: data } }).catalog,
+    );
+    expect(Object.hasOwn(silent[monacoId] as object, "completions")).toBe(false);
+    const quiet = recordingMonaco();
+    expect(registerEditorCompletions(quiet.monaco, monacoId as EditorLanguage, EMPTY_CONTEXT, silent)).toBeUndefined();
+    expect(quiet.completions).toEqual([]);
+
+    // A language Studio's registry holds answers from its own row alone, never from a declared row under its id.
+    const held = recordingMonaco();
+    const heldId = "libredb" as const;
+    expect(
+      registerEditorCompletions(held.monaco, heldId, EMPTY_CONTEXT, { [heldId]: completing[monacoId] as never }),
+    ).toBeUndefined();
+    expect(held.completions).toEqual([]);
   });
 
   test("two served engines stating one tokenizer id with different data are refused by name", () => {
