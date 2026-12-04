@@ -98,6 +98,7 @@ import type {
 } from "./types";
 import { fenceUntrustedContent, quoteIdentifierForPrompt } from "./untrusted-content";
 import { DatabaseError, ExecutionProfileError, type ExecutionProfileDenyCode } from "@/lib/db/errors";
+import { spelledName } from "@libredb/provider-sdk/completion";
 import type { ErrorKind } from "@libredb/provider-sdk/errors";
 import { declaredKinds, isIndexesUnavailable } from "@/lib/db/object-kinds";
 import { type ProviderTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
@@ -817,12 +818,16 @@ function addressInventory(
 }
 
 /**
- * An object's segments as one qualified name: the dotted segments, except for an InfluxQL measurement of a legacy
- * engine, whose `[database, measurement]` path is written `"db".."m"` by its language's own address rule
- * (`languageGenerators(...).quotePath`): the dotted spelling reads as a retention policy, so a run that copied it wrote
- * a statement the server refuses. Any other path is no InfluxQL measurement address and keeps the dotted spelling every
- * engine shares, as does a provider package's engine, `type` undefined, whose own language is not read here yet.
+ * An object's segments as one qualified name: the dotted segments, except where the engine states how its addresses
+ * are spelled. An object of a kind the run's address spelling reads (`capabilities.addressSpelling`, the name list a
+ * package declaration names as its address name list) is written by that list as the editor's completion writes it
+ * (`spelledName`). An InfluxQL measurement of a legacy engine has its `[database, measurement]` path written
+ * `"db".."m"` by its language's own address rule (`languageGenerators(...).quotePath`): the dotted spelling reads as a
+ * retention policy, so a run that copied it wrote a statement the server refuses. Any other path keeps the dotted
+ * spelling every engine shares, as does a provider package's engine that states no address spelling.
  *
+ * @throws {Error} Where the stated address spelling has no spelling of the object's path, naming the list and the kind
+ * and never the name: a run is not grounded on an address its language would read otherwise.
  * @throws {Error} A host defect, where the InfluxQL generators hold no `quotePath`: the dotted spelling is never answered
  * for a measurement address in its place.
  */
@@ -831,6 +836,16 @@ function qualifiedName(
   declaration?: { readonly type: DatabaseType | undefined; readonly capabilities: AgentEngineCapabilities },
 ): string {
   if (object.path === undefined) return object.name;
+  const spelling = declaration?.capabilities.addressSpelling;
+  if (spelling !== undefined && object.kind !== undefined && spelling.objectKinds.includes(object.kind)) {
+    const address = spelledName(spelling, object.path);
+    if (address === undefined) {
+      throw new Error(
+        `The address name list "${spelling.name}" has no spelling of the path of a ${object.kind} object: a segment holds a control character no escape of the list names, the list's close character with no escape of it, or a lone surrogate, so the run is not grounded on an address its language would read otherwise.`,
+      );
+    }
+    return address;
+  }
   if (
     declaration?.type !== undefined &&
     declaration.capabilities.queryLanguage === "influxql" &&
@@ -854,8 +869,8 @@ function qualifiedName(
  * holding four schemas cannot write a statement against it. `name` alone is the fallback,
  * and on an entry that never reached the object surface it is already qualified: that is
  * what the flat readings produce. An entry `addressInventory` qualified keeps its own name in
- * `label` and the qualified one in `name`, which is the spelling its engine writes (InfluxQL's
- * `"db".."m"` included), so that one is shown as it was stored.
+ * `label` and the qualified one in `name`, which is the spelling its engine writes (a stated
+ * address spelling's and InfluxQL's `"db".."m"` included), so that one is shown as it was stored.
  */
 function displayName(object: AgentInventoryObject): string {
   return object.label === undefined ? qualifiedName(object) : object.name;

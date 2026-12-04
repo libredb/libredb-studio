@@ -2,12 +2,14 @@
  * An engine's editor completion table stated as data (editor.language.completionData): each rule the schema cannot
  * state, refused by its rule at its own pointer, by the manifest validator and by the completion entry's
  * `completionRefusals` alike, and the two rules only the validator can read (a table with no tokenizer beside it, and
- * an object kind the engine's model does not declare).
+ * an object kind the engine's model does not declare); and the object model's address name list, which names a name
+ * list of the table writing every segment.
  *
  * Each case starts from one of the two planted tables (tests/helpers/planted-completions.ts), which the validator
  * admits, changes one thing, and asserts the exact refusal list. Text only, so every platform reaches the same step.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
@@ -372,5 +374,57 @@ describe("an editor completion table stated as data", () => {
       expect(sentence).not.toContain("secretList");
       expect(sentence).not.toContain("peek");
     }
+  });
+});
+
+describe("an object model's address name list", () => {
+  const ADDRESS = "/engines/0/objects/addressNameList";
+
+  /** The statement table's draft whose model names `list` as its address name list, then `change`. */
+  const addressedBy = (list: string, change: (data: Json, draft: Json) => void = () => {}) =>
+    manifest(statementCompletion(), statementTokenizer(), (data, draft) => {
+      draft.engines[0].objects.addressNameList = list;
+      change(data, draft);
+    });
+
+  test("an object model naming a name list of its completion table as its address spelling is admitted", () => {
+    expect(refusalsFor(addressedBy("shelves"))).toEqual([]);
+    // A model naming none is admitted as before.
+    expect(refusalsFor(manifest(statementCompletion(), statementTokenizer(), () => {}))).toEqual([]);
+  });
+
+  test("an address name list naming no name list of the engine's completion table is refused at its pointer", () => {
+    const unknown = `list${randomUUID().slice(0, 8)}`;
+    const noList = addressedBy(unknown);
+    const noTable = addressedBy("shelves", (_data, draft) => {
+      delete draft.engines[0].editor.language.completionData;
+    });
+    const refusal: SchemaRefusal = {
+      code: "PROVIDER_SCHEMA_INVALID",
+      rule: "address-list-undeclared",
+      pointer: ADDRESS,
+    };
+    expect(refusalsFor(noList)).toEqual([refusal]);
+    expect(refusalsFor(noTable)).toEqual([refusal]);
+    const [refused] = refusalsFor(noList);
+    const sentence = refusalSentence(refused as SchemaRefusal);
+    expect(sentence).toContain(ADDRESS);
+    expect(sentence).not.toContain(unknown);
+  });
+
+  test("an address name list whose list writes one segment only is refused at its pointer", () => {
+    const cases = (["first", "last"] as const).map((segments) =>
+      refusalsFor(
+        addressedBy("shelves", (data) => {
+          data.nameLists[0].segments = segments;
+          delete data.nameLists[0].join;
+        }),
+      ),
+    );
+    const refusal: SchemaRefusal = { code: "PROVIDER_SCHEMA_INVALID", rule: "address-list-segments", pointer: ADDRESS };
+    expect(cases).toEqual([[refusal], [refusal]]);
+    const sentence = refusalSentence(cases[0]?.[0] as SchemaRefusal);
+    expect(sentence).toContain(ADDRESS);
+    expect(sentence).not.toContain("shelves");
   });
 });

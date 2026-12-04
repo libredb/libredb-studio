@@ -483,11 +483,14 @@ function readerAnswers(model: ObjectModelView) {
 /**
  * The members of the schema's object model the legacy projection does not write, each with its reason: a legacy walk's
  * shape is its provider's, which a shape limited to the values a package walk needs cannot state, and a legacy
- * record's walk stays on its provider; a legacy engine's foreign key claim is its provider's.
+ * record's walk stays on its provider; a legacy engine's foreign key claim is its provider's; and a legacy engine's
+ * addresses are written by its provider's own rule.
  */
 const LEFT_UNPROJECTED: Readonly<Record<string, string>> = Object.freeze({
   keyScan: "a legacy walk's shape is its provider's, and its walk stays on its provider",
   declaresForeignKeys: "a legacy engine's foreign key claim is its provider's, which provider-meta answers as it is",
+  addressNameList:
+    "a legacy engine's addresses are written by its provider's own rule, which no legacy declaration states",
 });
 
 /**

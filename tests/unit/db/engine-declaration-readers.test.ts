@@ -197,7 +197,7 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     path: "src/lib/agent/engine-view.ts",
     members: ["objects", "editor.language"],
     reason:
-      "the agent's view of a provider package's engine, read from its admitted declaration: the object model its grounding walks and whose foreign key claim it states, the query language its prose names, and its first relation kind's noun, its explain answer composed from the record as provider-meta composes it; none a claim, and each name held to Studio's tables",
+      "the agent's view of a provider package's engine, read from its admitted declaration: the object model its grounding walks and whose foreign key claim it states, the name list of its completion table its model names as its grounding's address spelling, the query language its prose names, and its first relation kind's noun, its explain answer composed from the record as provider-meta composes it; none a claim, and each name held to Studio's tables",
   },
   {
     path: "src/lib/agent/languages/engines/legacy-client-overlays.generated.ts",

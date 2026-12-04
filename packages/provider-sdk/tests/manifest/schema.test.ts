@@ -259,7 +259,7 @@ describe("the manifest schema", () => {
     expect(optional("editorTokenizerState")).toEqual(["lineEnd"]);
     expect(optional("editorTokenizerRule")).toEqual(["pop", "push", "switchTo", "words"]);
     expect(optional("consoleQueryKey")).toEqual(["words"]);
-    expect(optional("objectModel")).toEqual(["declaresForeignKeys", "keyScan"]);
+    expect(optional("objectModel")).toEqual(["addressNameList", "declaresForeignKeys", "keyScan"]);
     expect(optional("keyScanShape")).toEqual(["count", "database", "levels"]);
     expect(optional("iconCircle")).toEqual(["fill", "stroke"]);
     expect(optional("iconEllipse")).toEqual(["fill", "stroke"]);

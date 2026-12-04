@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "572fc99a09cbfa14ffb7be65d0bc169d9dac675ba08b1784abdfa3da98fe7c7a";
+export const MANIFEST_SCHEMA_SHA256 = "5063056f38fcdfb4388e4bfe5f3b415646f6aaa0da2793ac3ba4b57d76a56cb7";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2272,7 +2272,7 @@ export type InlineEditRefusal = {
   readonly reason: string;
 } | null;
 
-/** The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except the members added after M-8's amendment (docs/providers/CONTRACT.md): keyScan, whose absence reads as null, and declaresForeignKeys, whose absence claims neither. */
+/** The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except the members added after M-8's amendment (docs/providers/CONTRACT.md): keyScan, whose absence reads as null, declaresForeignKeys, whose absence claims neither, and addressNameList, the name list by whose spelling the agent's grounding writes an object's address, whose absence reads as the dotted segments. */
 export interface ObjectModel {
   /** The engine's container levels, outermost first, exactly one of four lists: none where every object is addressed by its bare name, a lone schema, a lone catalog, or a catalog then the schema inside it. */
   readonly containerLevels: readonly ContainerLevel[];
@@ -2298,6 +2298,8 @@ export interface ObjectModel {
   readonly keyScan?: KeyScanShape | null;
   /** Whether the engine declares foreign keys: false where it has none to declare, so a read that finds none says the engine declares none, and true where it declares them; left out where the engine claims neither. */
   readonly declaresForeignKeys?: boolean;
+  /** The name of a name list of the engine's completion table (editor.language.completionData.nameLists) by whose spelling the agent's grounding writes the address of an object of that list's kinds: every segment of its path, joined and quoted as the list writes them, so the list writes every segment. Absent where every object's address is its path segments joined by dots. */
+  readonly addressNameList?: EditorCompletionName;
 }
 
 /** The shape of an engine's key scan walk: the page sizes a request may ask for, the separator its key names nest by, how its cursor, its pattern and its total are spelled, and whether the walk also answers one level at a time, reads one numbered database, or takes its count as a hint. Each spelling is a value an engine needs so far, widened by the engine that needs another. */
