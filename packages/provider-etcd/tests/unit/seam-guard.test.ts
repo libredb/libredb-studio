@@ -999,6 +999,8 @@ const SPEC_3_1_MODULES: readonly string[] = [
   "maintenance.ts",
   "errors.ts",
   "labels.ts",
+  // The dialect's two request functions, the tree click's and Generate Command's, which functions.ts binds.
+  "generators.ts",
   // The agent's read path: its command reader and closed table, its read-only proof, and its metadata-only answers.
   "agent-statement.ts",
   "agent-read-only-proof.ts",

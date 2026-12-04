@@ -364,7 +364,11 @@
           "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null
+          "generators": null,
+          "requestFunctions": {
+            "table": "etcdTableQuery",
+            "select": "etcdSelectQuery"
+          }
         },
         "language": {
           "queryLanguage": "json",

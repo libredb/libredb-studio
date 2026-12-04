@@ -54,8 +54,10 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its editor tokenizer, its grants,
     // its object model and its presentation, the three write paths' gates, which name the package's own write policy
-    // module, and etcdctl as data, which Studio's agent leg and the confirmation gate's vocabulary row stated in code.
+    // module, etcdctl as data, which Studio's agent leg and the confirmation gate's vocabulary row stated in code, and
+    // the dialect's request functions, which Studio's generator table named.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/editor/dialect/requestFunctions (added)",
       "/editor/language/tokenizerData (added)",
       "/grants (added)",
       "/objects (added)",
@@ -104,17 +106,21 @@ describe("the manifest", () => {
     expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
   });
 
-  test("the function table holds the seed check, the confirmation reader and the request reader the manifest names, and nothing else", () => {
+  test("the function table holds the seed check, the confirmation reader, the request reader and the dialect's two request functions the manifest names, and nothing else", () => {
     const { names, unread } = readFunctionSlots(engine as NonNullable<typeof engine>);
     expect(unread).toEqual([]);
     expect([...names].sort((a, b) => (a.slot < b.slot ? -1 : 1))).toEqual([
       { slot: "/connection/connectionString/seedCheck", name: "seedCheck" },
+      { slot: "/editor/dialect/requestFunctions/select", name: "etcdSelectQuery" },
+      { slot: "/editor/dialect/requestFunctions/table", name: "etcdTableQuery" },
       { slot: "/statementLanguageData/agent/request/reader", name: "etcdAgentRequest" },
       { slot: "/statementLanguageData/confirmation/function", name: "etcdConfirmation" },
     ]);
     expect(Object.keys(record.functions?.etcd ?? {}).sort()).toEqual([
       "etcdAgentRequest",
       "etcdConfirmation",
+      "etcdSelectQuery",
+      "etcdTableQuery",
       "seedCheck",
     ]);
     expect(record.functions?.etcd?.etcdAgentRequest).toBe(readEtcdAgentRequest);
