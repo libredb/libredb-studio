@@ -79,6 +79,7 @@ describe("the generators read the engine's catalog entry", () => {
     expect(generatorRefusalFor(engine, capabilities)).toBeNull();
     // Its language's quoting answers before any SQL form.
     const language = LANGUAGE_GENERATORS[capabilities.queryLanguage as keyof typeof LANGUAGE_GENERATORS];
+    if (language === undefined) throw new Error(`no language row holds ${capabilities.queryLanguage}`);
     expect(quoteIdentifier("Or ders", engine, capabilities)).toBe(language.quote?.("Or ders") as string);
     expect(quoteObjectPath(["c0", "Or ders"], engine, capabilities)).toBe(
       language.quotePath?.(["c0", "Or ders"]) as string,
@@ -105,6 +106,7 @@ describe("the generators read the engine's catalog entry", () => {
     );
     if (plain === undefined) throw new Error("no bundled engine speaks json with no dialect");
     const language = LANGUAGE_GENERATORS.json;
+    if (language === undefined) throw new Error("no language row holds json");
     expect(generateTableQuery(["orders"], plain, named)).toBe(language.table(["orders"], undefined, named));
     expect(generateSelectQuery(["orders"], [ID], plain, named)).toBe(language.select(["orders"], [ID], named));
   });

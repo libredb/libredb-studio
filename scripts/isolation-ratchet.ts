@@ -487,7 +487,6 @@ export const NON_ENGINE_PACKAGES: readonly NonEnginePackage[] = [
 
 const STORAGE_VALUE = "a STORAGE_PROVIDER value naming the storage backend, not the engine";
 const GITHUB_OWNER = "the GitHub organisation name in a repository reference, not the engine";
-const EXAMPLE_TEXT = "an example string value in a PromQL compatibility note, not the engine";
 const MARKER = "the product's prefix of a marker line Studio writes into a statement, not the engine";
 const MCP_SERVER = "the name of Studio's MCP server in a client configuration snippet, not the engine";
 const SOCIAL_HANDLE = "the product's social media handle, not the engine";
@@ -582,12 +581,6 @@ export const EXCEPTIONS: readonly Exception[] = [
     ids: ["libredb"],
     line: 'return owner === "libredb" && repo === "libredb-studio" ? `#${number}` : `${owner}/${repo}#${number}`;',
     reason: GITHUB_OWNER,
-  },
-  {
-    file: "src/lib/db/compatibility.ts",
-    ids: ["libredb"],
-    line: "'A string expression such as \"libredb\" returns no rows: VictoriaMetrics answers it with an empty vector, where Prometheus answers a string.',",
-    reason: EXAMPLE_TEXT,
   },
   {
     file: "src/lib/explain/bigquery-dryrun.ts",
@@ -711,6 +704,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/db/types.ts", ids: ["opcua"], line: '| "opcua"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["redis"], line: '| "redis"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["redis"], line: '| "redis"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["prometheus"], line: '| "prometheus"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =

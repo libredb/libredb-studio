@@ -68,7 +68,6 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
   kubectl: Object.freeze({ monacoId: "kubectl" }),
   libredb: Object.freeze({ monacoId: "libredb" }),
   mongodb: Object.freeze({ monacoId: "json" }),
-  promql: Object.freeze({ monacoId: "promql" }),
   s3: Object.freeze({ monacoId: "s3" }),
   sql: Object.freeze({ monacoId: "sql" }),
 });
@@ -82,7 +81,6 @@ export const BUNDLED_EDITOR_LANGUAGES = Object.freeze({
   json: Object.freeze({ accent: "border-hue-cyan/40", console: false }),
   kubectl: Object.freeze({ accent: "border-hue-teal-alt/40", console: false }),
   libredb: Object.freeze({ accent: "border-hue-violet/40", console: false }),
-  promql: Object.freeze({ accent: "border-hue-indigo/40", console: false }),
   s3: Object.freeze({ accent: "border-hue-indigo-alt/40", console: false }),
   sql: Object.freeze({ accent: "border-hue-blue/40", console: false }),
 });

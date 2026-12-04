@@ -15,6 +15,5 @@ export const LEGACY_LANGUAGE_EXECUTIONS = Object.freeze({
   kubectl: KUBECTL_EXECUTION,
   libredbkv: NO_TOOL_EXECUTION,
   mongo: MONGO_EXECUTION,
-  promql: NO_TOOL_EXECUTION,
   s3api: NO_TOOL_EXECUTION,
 } satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageExecutionPack>>);

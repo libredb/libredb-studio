@@ -647,32 +647,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
     }),
     agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: false }),
   }),
-  prometheus: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "none",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: false,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({ offered: true }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze([] as const) }),
-    }),
-    facets: Object.freeze({ agentReadings: Object.freeze(["table-stats", "storage", "health"] as const) }),
-    agent: Object.freeze({ statementLanguage: "promql", catalogReadCommandShaped: false }),
-  }),
   s3: Object.freeze({
     policy: Object.freeze({
       writeReach: "none",

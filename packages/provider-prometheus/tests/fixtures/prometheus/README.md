@@ -32,10 +32,10 @@ curl -s -X POST --data-urlencode 'query=up' --data-urlencode 'limit=2' http://lo
 
 ## The services
 
-`prometheus` (host port 9090) runs `docker/prometheus/prometheus.yml` and the rule files in `docker/prometheus/rules/`, and each job and rule there says which edge of the provider's object model it exists for.
-`prometheus-auth` (host port 9091) is the same image and configuration behind basic auth from `docker/prometheus/web-auth.yml`, with the documented test user `studio` and password `studio-probe`.
+`prometheus` (host port 9090) runs `tests/fixtures/docker/prometheus/prometheus.yml` and the rule files in `tests/fixtures/docker/prometheus/rules/`, and each job and rule there says which edge of the provider's object model it exists for.
+`prometheus-auth` (host port 9091) is the same image and configuration behind basic auth from `tests/fixtures/docker/prometheus/web-auth.yml`, with the documented test user `studio` and password `studio-probe`.
 Its own scrape jobs read `/metrics` without a credential, so its self-scrape targets are `down` with a 401, and only its credential answers are kept here.
-`victoriametrics` (host port 8428) scrapes the same targets through the compose network, from `docker/victoriametrics/scrape.yml`, and evaluates no rules, so the recording-rule metrics exist on Prometheus only.
+`victoriametrics` (host port 8428) scrapes the same targets through the compose network, from `tests/fixtures/docker/victoriametrics/scrape.yml`, and evaluates no rules, so the recording-rule metrics exist on Prometheus only.
 
 ## Fixtures
 
@@ -43,7 +43,7 @@ Each file holds `request` (method, path, query string, form body, and which cred
 `body` stays text so a replay can hand over the server's exact bytes: the reader returns it verbatim as `text` and decoded as `body`.
 A replay passes the reader's `text`, `status` and `headers`, which already leave out `content-length` and `content-encoding`, because those describe the wire rather than the decoded text.
 `v3.13.3/` holds the `prometheus` answers and, under the `auth-` prefix, the `prometheus-auth` ones; `victoriametrics-v1.152.0/` holds the same requests asked of `victoriametrics`.
-Tests read every file here through `tests/helpers/prometheus-fixtures.ts` and never build a path or parse a record themselves.
+Tests read every file here through `tests/helpers/fixtures.ts` and never build a path or parse a record themselves.
 `capture(name)` and `captureVm(name)` return a capture's `status`, the headers that describe the decoded body, `body` decoded by its `content-type`, and `text`, the body exactly as it arrived; `captureBody(name)` and `captureVmBody(name)` return the decoded body alone.
 Three documents are derived rather than captured: they hold no `request`, are not in the table below, and are read whole with `fixtureDocument(name)`.
 `v3.13.3/lexer-words.json` is the `key` map of `promql/parser/lex.go` at v3.13.3 grouped by its section comments (37 words), with the 2 words `init()` keys as numbers.

@@ -147,7 +147,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
   // The agent path's statement check sends one SELECT (a WITH before it too) and refuses EXPLAIN before it is sent;
   // SQL++ has no bare VALUES or TABLE statement.
   couchbase: { statements: "a SELECT (a WITH is fine)", paging: LIMIT_OFFSET, pagesWithOffset: true },
-  prometheus: null,
   etcd: null,
   neo4j: null,
   influxdb: null,

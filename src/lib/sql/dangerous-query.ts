@@ -881,9 +881,9 @@ export function hasUnreadableRun(text: string, engine?: ClientEngine): boolean {
  * paths, while the same intent on every SQL engine asked (S8). Their vocabulary now
  * comes from `@/lib/db/destructive-commands`, one table per type read by one
  * function, and it names only what each provider can actually dispatch. PromQL's and
- * Kafka's rows in the same table name nothing and are the whole answer: neither has a
- * write path (#1085 and #1088, section 2), and read as SQL a metric named `update` or
- * `delete` was a write.
+ * Kafka's confirmations, each stated by its provider package's language data, name nothing
+ * and are the whole answer: neither has a write path (#1085 and #1088, section 2), and read
+ * as SQL a metric named `update` or `delete` was a write.
  *
  * `engine` is the served engine of the connection the statement is about to run on,
  * and both call sites hold one (#292). It decides the characters the engines read

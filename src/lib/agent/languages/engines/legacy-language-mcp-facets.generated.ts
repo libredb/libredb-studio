@@ -18,6 +18,5 @@ export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
   kubectl: KUBECTL_MCP_FACET,
   libredbkv: LIBREDBKV_MCP_FACET,
   mongo: MONGO_MCP_FACET,
-  promql: null,
   s3api: S3API_MCP_FACET,
 } satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageMcpFacet | null>>);

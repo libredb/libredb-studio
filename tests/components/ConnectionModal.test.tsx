@@ -1628,11 +1628,11 @@ describe("ConnectionModal", () => {
 
   // ── 34b-ter. Prometheus: one password box that also carries a token (#1085 6.1) ──
   //
-  // Prometheus declares its password label and hint on `DB_UI_CONFIG` (#1085 3.3) instead of
-  // joining the per-type chain libSQL's Auth Token belongs to. The dialog reads them here from the
-  // mock's mirror, `MOCK_FIELD_COPY`; the real entry's values are pinned in
-  // tests/unit/db/prometheus/db-ui-config.test.ts. Together they are the unit half of the registration gate
-  // of #1085 section 9, and the browser pass is its other half.
+  // Prometheus declares its password label and hint in its provider package's manifest (#1085 3.3) instead
+  // of joining the per-type chain libSQL's Auth Token belongs to. The dialog reads them here from the
+  // mock's mirror, `MOCK_FIELD_COPY`; the real entry's values are pinned by the package's manifest test
+  // "the manifest's engine equals the legacy declaration but the members the move states as data". Together
+  // they are the unit half of the registration gate of #1085 section 9, and the browser pass is its other half.
 
   test("Prometheus labels the password field Password or token and says a lone password is sent as a bearer token", () => {
     mockFormOverrides = { type: "prometheus" };

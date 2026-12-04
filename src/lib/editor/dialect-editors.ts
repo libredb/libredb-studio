@@ -7,7 +7,7 @@ import { BUNDLED_DIALECT_EDITORS } from "@/lib/db/engine-catalog/query-editor.ge
  *
  * Keyed by tab type rather than by dialect, because the tab type is the value a tab persists: a restored tab
  * resolves its language from this record without the connection's capabilities. It therefore holds the tab types
- * no dialect declares too (`sql`, `mongodb`, `promql`), beside the dialects' (`src/lib/db/query-dialects.ts`).
+ * no dialect declares too (`sql`, `mongodb`), beside the dialects' (`src/lib/db/query-dialects.ts`).
  */
 export interface DialectEditor {
   /** The Monaco language id a tab of this type renders in, a key of the editor language registry. */

@@ -103,11 +103,11 @@ export type DatabaseType =
   // yet: each is a different connection story than a local path, and #424 publishes
   // no name it has not connected to.
   | "duckdb"
-  // Prometheus (#1085). A metrics store queried in PromQL over its HTTP API, and the first
-  // provider whose `queryLanguage` is neither `sql` nor `json`. The connection is a host, a port
-  // and an optional credential: `user` and `password` are HTTP Basic, and a password with no
-  // user is sent as a bearer token. VictoriaMetrics speaks the same API and is recorded as a
-  // relative of this id, never as an id of its own.
+  // Prometheus (#1085). A metrics store queried in PromQL over its HTTP API, served from its provider
+  // package, which states PromQL as data: `queryLanguage: "promql"` with a `queryDialect` of its own. The
+  // connection is a host, a port and an optional credential: `user` and `password` are HTTP Basic, and a
+  // password with no user is sent as a bearer token. VictoriaMetrics speaks the same API and is a relative
+  // the package's manifest states, never an id of its own.
   | "prometheus"
   // Apache Kafka (#1088). A message log browsed read-only over the Kafka protocol, the first
   // member of the `stream/` family. Its editor text is a JSON read request, so it declares

@@ -31,6 +31,7 @@ COPY packages/provider-mtconnect/package.json ./packages/provider-mtconnect/
 COPY packages/provider-netconf/package.json ./packages/provider-netconf/
 COPY packages/provider-opcua/package.json ./packages/provider-opcua/
 COPY packages/provider-oxia/package.json ./packages/provider-oxia/
+COPY packages/provider-prometheus/package.json ./packages/provider-prometheus/
 COPY packages/provider-qdrant/package.json ./packages/provider-qdrant/
 COPY packages/provider-rabbitmq/package.json ./packages/provider-rabbitmq/
 COPY packages/provider-redis/package.json ./packages/provider-redis/

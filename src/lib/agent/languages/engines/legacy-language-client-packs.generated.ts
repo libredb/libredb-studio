@@ -9,7 +9,6 @@ import { INFLUXQL_CLIENT_PACK } from "@/lib/agent/languages/influxql/client";
 import { KUBECTL_CLIENT_PACK } from "@/lib/agent/languages/kubectl/client";
 import { LIBREDBKV_CLIENT_PACK } from "@/lib/agent/languages/libredbkv/client";
 import { MONGO_CLIENT_PACK } from "@/lib/agent/languages/mongo/client";
-import { PROMQL_CLIENT_PACK } from "@/lib/agent/languages/promql/client";
 import { S3API_CLIENT_PACK } from "@/lib/agent/languages/s3api/client";
 
 /** Each module language's client facet, imported from its own client module, read by `languages/client.ts`. */
@@ -21,6 +20,5 @@ export const LEGACY_LANGUAGE_CLIENT_PACKS = Object.freeze({
   kubectl: KUBECTL_CLIENT_PACK,
   libredbkv: LIBREDBKV_CLIENT_PACK,
   mongo: MONGO_CLIENT_PACK,
-  promql: PROMQL_CLIENT_PACK,
   s3api: S3API_CLIENT_PACK,
 } satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageClientPack>>);
