@@ -162,6 +162,14 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-influxdb": {
+      "name": "@libredb/provider-influxdb",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-kafka": {
       "name": "@libredb/provider-kafka",
       "version": "0.1.0",
@@ -713,6 +721,8 @@
     "@libredb/provider-clickhouse": ["@libredb/provider-clickhouse@workspace:packages/provider-clickhouse"],
 
     "@libredb/provider-etcd": ["@libredb/provider-etcd@workspace:packages/provider-etcd"],
+
+    "@libredb/provider-influxdb": ["@libredb/provider-influxdb@workspace:packages/provider-influxdb"],
 
     "@libredb/provider-kafka": ["@libredb/provider-kafka@workspace:packages/provider-kafka"],
 
