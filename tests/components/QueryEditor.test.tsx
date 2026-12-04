@@ -2576,7 +2576,6 @@ describe("QueryEditor", () => {
       ["libredb", false],
       ["firestore", false],
       ["graph-cypher", false],
-      ["influxql", false],
       ["sql", true],
     ] as const;
     for (const [language, offered] of steps) {

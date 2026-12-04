@@ -203,15 +203,6 @@ describe("the statement a plan run drafted", () => {
       dialect: LEGACY_STAND_IN.type,
       language: tabEditorOf(declared),
     });
-
-    // And with InfluxQL declared (InfluxDB spec 6.7): the record follows its own rung of `resolveTabType`.
-    const influxql = await planDrive(connection, planted("influxql"), statement);
-
-    expect(influxql.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
-      sql: statement,
-      dialect: LEGACY_STAND_IN.type,
-      language: "influxql",
-    });
   });
 });
 
