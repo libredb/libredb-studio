@@ -58,6 +58,10 @@ describe("generated statements", () => {
     expect(jsString(`\u0001\u007f${String.fromCharCode(0x2028, 0x2029)}`)).toBe('"\\u0001\\u007f\\u2028\\u2029"');
     expect(jsString("\ud800x")).toBe('"\\ud800x"');
     expect(jsString("\udc00")).toBe('"\\udc00"');
+    // A format character, which is drawn as nothing, is written as its escape too, a tag character as its two halves,
+    // and so is a C1 control character.
+    expect(jsString("a\u200bb\u202ec\u{e0001}")).toBe('"a\\u200bb\\u202ec\\udb40\\udc01"');
+    expect(jsString("c1\u0085\u009f")).toBe('"c1\\u0085\\u009f"');
     expect(jsString("é𠀀`${'")).toBe('"é𠀀`${\'"');
   });
 

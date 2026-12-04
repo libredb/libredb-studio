@@ -46,12 +46,14 @@ describe("the manifest", () => {
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model,
-    // its presentation, its statement language (language.test holds it to the legacy agent leg), and the editor write
-    // path's proof, which names the package's own request table. Two are
-    // offers the package does not serve: the Explain button, whose strategy is Studio's code reading the legacy
-    // parser, and Generate Count Query, which a package engine serves only through the generators Firestore lacks.
+    // its presentation, its statement language (language.test holds it to the legacy agent leg), the dialect's
+    // request functions (functions.test holds them to the legacy generator row), and the editor write path's proof,
+    // which names the package's own request table. Two are offers the package does not serve: the Explain button,
+    // whose strategy is Studio's code reading the legacy parser, and Generate Count Query, which a package engine
+    // serves only through the generators Firestore lacks.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/editor/dialect/offersCountQuery",
+      "/editor/dialect/requestFunctions (added)",
       "/editor/explainFormat",
       "/grants (added)",
       "/objects (added)",

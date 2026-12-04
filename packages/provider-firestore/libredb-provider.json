@@ -322,7 +322,11 @@
           "offersCountQuery": false,
           "offersSqlExport": false,
           "historyMask": null,
-          "generators": null
+          "generators": null,
+          "requestFunctions": {
+            "table": "firestoreTableQuery",
+            "select": "firestoreSelectQuery"
+          }
         },
         "language": {
           "queryLanguage": "json",
