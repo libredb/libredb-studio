@@ -20,8 +20,10 @@
  *   dependencies are not the package's declaration); a link in it is judged by the rule below, its tree being that
  *   directory without its nested `node_modules`;
  * - an empty file is left out of the compared files: it equals every other empty file and identifies nothing; so is an
- *   empty ES module, a file whose text is `export {};` followed by nothing but whitespace, which tsc emits for every
- *   module that declares only types, so it equals every other such file whatever package it is in;
+ *   empty module, which tsc emits for every module that declares only types, so it equals every other such file
+ *   whatever package it is in: an ES module whose text is `export {};`, or a CommonJS module whose text is
+ *   `"use strict";` and `Object.defineProperty(exports, "__esModule", { value: true });` on the next line, each
+ *   followed by nothing but whitespace;
  * - its name, as UTF-8 bytes, is searched in every payload file, across the boundaries of the chunks it is read in, and
  *   a file that holds it fails wherever it holds it. Studio's code names no provider package: a package's grants are
  *   its own manifest's or its operator's lock entry's, never in Studio's register.
@@ -84,7 +86,16 @@ const PREFIX = "check-build-output";
 const SCAN_CHUNK_BYTES = 1024 * 1024;
 
 /** What tsc emits for a module that declares only types, before any trailing whitespace. */
-const EMPTY_MODULE = Buffer.from("export {};", "utf8");
+/** The texts tsc emits for a module that declares only types: the ES module's and the CommonJS module's. */
+const EMPTY_MODULES: readonly Buffer[] = [
+  Buffer.from("export {};", "utf8"),
+  Buffer.from('"use strict";\nObject.defineProperty(exports, "__esModule", { value: true });', "utf8"),
+];
+
+/** The most bytes an empty module can take with CRLF line ends: a longer file is no empty module, and is not decoded. */
+const EMPTY_MODULE_MAX_BYTES = Math.max(
+  ...EMPTY_MODULES.map((empty) => empty.length + empty.filter((byte) => byte === 0x0a).length),
+);
 
 /** The bytes of ASCII whitespace: space, tab, line feed and carriage return. */
 const WHITESPACE_BYTES: ReadonlySet<number> = new Set([0x20, 0x09, 0x0a, 0x0d]);
@@ -269,11 +280,16 @@ function listedAsFile(file: string): boolean {
   return entries.find((entry) => entry.name === path.basename(file))?.isFile() === true;
 }
 
-/** Whether `bytes` are an empty ES module: `export {};` followed by nothing but whitespace. */
+/**
+ * Whether `bytes` are an empty module, one of `EMPTY_MODULES` followed by nothing but whitespace, its line ends LF or
+ * CRLF.
+ */
 function isEmptyModule(bytes: Buffer): boolean {
   let end = bytes.length;
   while (end > 0 && WHITESPACE_BYTES.has(bytes[end - 1] as number)) end -= 1;
-  return end === EMPTY_MODULE.length && bytes.subarray(0, end).equals(EMPTY_MODULE);
+  if (end > EMPTY_MODULE_MAX_BYTES) return false;
+  const text = Buffer.from(bytes.subarray(0, end).toString("latin1").replaceAll("\r\n", "\n"), "latin1");
+  return EMPTY_MODULES.some((empty) => text.equals(empty));
 }
 
 /** How often `pattern` occurs in `window` ending past its first `seen` bytes, which an earlier window counted. */
