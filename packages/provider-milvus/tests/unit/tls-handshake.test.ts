@@ -276,21 +276,31 @@ function cases(): HandshakeCase[] {
 
 type Runtime = "bun" | "node";
 
-/** What each case comes to: `nodeMajor` is the Node child's major, absent under Bun. */
+/**
+ * What each case comes to, chosen for the outcome `received` (the alert cases under Bun on Windows read its category):
+ * `nodeMajor` is the Node child's major, absent under Bun.
+ */
 function expected(
-  name: string,
+  received: HandshakeOutcome,
   runtime: Runtime,
   nodeMajor?: number,
 ): Partial<HandshakeOutcome> & { outcome: HandshakeOutcome["outcome"] } {
-  switch (name) {
+  switch (received.name) {
     case "a certificate for another IP":
       return { outcome: "failed", category: "tls", tlsFailure: "name", errorClass: "ConnectionError" };
     case "no CA, the runtime's roots":
     case "verify-full refuses a self-signed certificate":
       return { outcome: "failed", category: "tls", tlsFailure: "chain", errorClass: "ConnectionError" };
-    // Both runtimes report the server's alert: Node in OpenSSL's words, Bun from 1.4.4 in BoringSSL's (1.4.2 reported
-    // none, and the case read as not-connected there).
+    // Node reports the server's alert in OpenSSL's words, and Bun from 1.4.4 in BoringSSL's (1.4.2 reported none, and
+    // the case read as not-connected there). Bun on the windows-latest runner sometimes delivers neither the alert nor
+    // the server's close before the 3 s deadline, so grpc-js's pick is still queued when the deadline ends the call:
+    // the case reads as the pre-send deadline, not-connected with the sentence for a runtime that does not report why
+    // (main df8fb7536's push run and dispatch run 47344469494, 2026-12-04, while the Node child passed). Which one
+    // arrives is Bun's, not ours: etcd's handshake test admits the same two answers for "a server that requires a
+    // client certificate refuses a connection without one" and "... refuses one from another CA". Only that runtime
+    // on that platform may give the second answer, and only with the exact sentence (deadlineBeforeAlert).
     case "no client certificate where one is required":
+      if (deadlineBeforeAlert(received, runtime)) return DEADLINE;
       return {
         outcome: "failed",
         category: "tls",
@@ -298,6 +308,7 @@ function expected(
         errorClass: "ConnectionError",
       };
     case "a client certificate from another CA":
+      if (deadlineBeforeAlert(received, runtime)) return DEADLINE;
       return {
         outcome: "failed",
         category: "tls",
@@ -345,11 +356,51 @@ function windowsNode(runtime: Runtime): boolean {
   return process.platform === "win32" && runtime === "node";
 }
 
+/** The pre-send deadline a client-certificate alert case may read as: no TLS failure, and the message checked apart. */
+const DEADLINE = { outcome: "failed", category: "not-connected", errorClass: "ConnectionError" } as const;
+
+/**
+ * The unreported-cause sentence each client-certificate alert case is worded with when no alert arrives: the package's
+ * sentence for a connection with no client certificate, and for one with a client certificate.
+ */
+function unreportedSentence(name: string): string | undefined {
+  const unreported = `No TLS connection to Milvus at localhost:${ports.alerting} was established, and this runtime does not report why`;
+  switch (name) {
+    case "no client certificate where one is required":
+      return `${unreported}. No client certificate is configured: if this Milvus requires one (tlsMode 2), add it under SSL / TLS; otherwise check the host, the port, the SSL mode and the tunnel.`;
+    case "a client certificate from another CA":
+      return `${unreported}: check the host, the port, the SSL mode, the client certificate and the tunnel.`;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Bun on Windows, a client-certificate alert case, and the received category not-connected: the second answer is
+ * chosen by what was received, as etcd's expectationOf chooses by the received code, so a failure keeps the object diff.
+ */
+function deadlineBeforeAlert(received: HandshakeOutcome, runtime: Runtime): boolean {
+  return (
+    process.platform === "win32" &&
+    runtime === "bun" &&
+    unreportedSentence(received.name) !== undefined &&
+    received.outcome === "failed" &&
+    received.category === "not-connected"
+  );
+}
+
 function expectRun(outcomes: readonly HandshakeOutcome[], runtime: Runtime, nodeMajor?: number): void {
   const names = cases().map((item) => item.name);
   expect(outcomes.map((outcome) => outcome.name)).toEqual(names);
   for (const outcome of outcomes) {
-    expect(outcome).toMatchObject({ name: outcome.name, ...expected(outcome.name, runtime, nodeMajor) });
+    expect(outcome).toMatchObject({ name: outcome.name, ...expected(outcome, runtime, nodeMajor) });
+    if (deadlineBeforeAlert(outcome, runtime)) {
+      // No alert was reported, so no TLS failure is named; grpc-js's text is a deadline over a queued pick.
+      expect(outcome).not.toHaveProperty("tlsFailure");
+      const message = (outcome as { message?: string }).message;
+      expect(message).toStartWith(`${unreportedSentence(outcome.name)} (Deadline exceeded after `);
+      expect(message).toEndWith(",Waiting for LB pick)");
+    }
   }
   const tlsToPlaintext = outcomes.find((outcome) => outcome.name === "TLS to a plaintext port") as {
     category?: string;
