@@ -580,48 +580,6 @@ describe("SeedConnectionSchema: the MCP opt-in where MCP is not offered (#1089)"
   });
 });
 
-describe("SeedConnectionSchema: an S3 connection is offered to MCP under an agent read key of its own", () => {
-  const objects = {
-    id: "objects",
-    name: "Objects",
-    type: "s3",
-    host: "minio.internal",
-    port: 9000,
-    user: "AKIDCONNECTIONKEY",
-    password: "${S3_SECRET}",
-    roles: ["*"],
-    mcp: true,
-  };
-  const issues = (fields: Record<string, unknown>) =>
-    (SeedConnectionSchema.safeParse({ ...objects, ...fields }).error?.issues ?? []).map((issue) => [
-      issue.path.join("."),
-      issue.message,
-    ]);
-
-  it("fails a seed with mcp: true and no agent key, naming mcp and the type", () => {
-    expect(issues({})).toEqual([
-      [
-        "mcp",
-        'Seed connection "objects" sets mcp: true on s3 without a read credential of its own (agentUser and agentPassword): MCP reads this engine only under that credential, whose grants are what bound what it reads. Set agentUser and agentPassword to a read credential, or remove mcp from this connection.',
-      ],
-    ]);
-  });
-
-  it("admits one whose agent key is a key of its own, written as references or literals", () => {
-    expect(issues({ agentUser: "AKIDAGENTKEY", agentPassword: "${S3_AGENT_SECRET}" })).toEqual([]);
-    expect(issues({ agentUser: "${S3_AGENT_KEY}", agentPassword: "${S3_AGENT_SECRET}" })).toEqual([]);
-  });
-
-  it("refuses an agent key ID that names the connection's own key, at agentUser", () => {
-    expect(issues({ agentUser: " akidconnectionkey ", agentPassword: "${S3_AGENT_SECRET}" })).toEqual([
-      [
-        "agentUser",
-        'Seed connection "objects": agentUser is refused: it names the connection\'s own user, and the s3 provider takes only an agent user of its own. Name a dedicated agent user.',
-      ],
-    ]);
-  });
-});
-
 describe("SeedConnectionSchema: a Firestore connection (Firestore spec 3.3, 7)", () => {
   const firestore = { id: "orders", name: "Orders", type: "firestore", database: "acme-orders", roles: ["*"] };
 
@@ -1982,8 +1940,8 @@ describe("refuseMcpWithoutAgentCredential", () => {
     expect(issues({ type: "mysql", mcp: true })).toEqual([]);
   });
 
-  it("names S3 alone in the shipped registry, so the shipped seed schema admits an MCP opt-in without one elsewhere", () => {
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => agentCredentialRequired[type])).toEqual(["s3"]);
+  it("the shipped seed schema admits an MCP opt-in without an agent credential on an engine its registry does not require one of", () => {
+    expect(agentCredentialRequired.postgres).not.toBe(true);
     expect(
       SeedConnectionSchema.safeParse({ id: "pg", name: "pg", type: "postgres", roles: ["admin"], mcp: true }).success,
     ).toBe(true);

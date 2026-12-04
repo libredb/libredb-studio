@@ -2,8 +2,7 @@
  * The HTTP origins take the egress decision their provider was built with (FND-2 slices 2b-3a and 2b-3b,
  * docs/SECURITY.md row 0.6).
  *
- * S3-compatible object storage, Databend, InfluxDB, InfluxDB 3, Kubernetes and Firestore's emulator each
- * build their origin through `httpOrigin` in `src/lib/db/http/endpoint.ts`, which checks an address literal
+ * Databend, InfluxDB, InfluxDB 3, Kubernetes and Firestore's emulator each build their origin through `httpOrigin` in `src/lib/db/http/endpoint.ts`, which checks an address literal
  * against the decision it is handed and reads no setting. Each provider here is built directly, as a test or a live
  * script builds it outside Studio's factory, with a decision the test hands it, and connects to a local HTTP server on
  * 127.0.0.1 that counts the connections it accepts and the requests it receives.
@@ -23,7 +22,6 @@ import { DatabaseConfigError } from "@/lib/db/errors";
 import { BLOCKED_HOST, EGRESS_DECISION_MISSING } from "@/lib/db/http/egress-policy";
 import { createBigQueryTransport } from "@/lib/db/providers/sql/bigquery/transport";
 import { FirestoreProvider } from "@/lib/db/providers/document/firestore/index";
-import { S3Provider } from "@/lib/db/providers/objectstore/s3/index";
 import { KubernetesProvider } from "@/lib/db/providers/platform/kubernetes/index";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend/index";
 import { InfluxDB3Provider, InfluxDBProvider } from "@/lib/db/providers/timeseries/influxdb/index";
@@ -90,11 +88,6 @@ function connection(type: DatabaseConnection["type"], host: string, port: number
 }
 
 const BUILDS: readonly [string, Build][] = [
-  [
-    "S3-compatible object storage",
-    // A pinned bucket, so connect() makes one request; no key pair, so the half-pair refusal does not fire first.
-    (host, port, context) => new S3Provider({ ...connection("s3", host, port), database: "test" }, OPTIONS, context),
-  ],
   [
     "Databend",
     // A user and no password, so neither the missing-user refusal nor the plaintext-password refusal fires first.

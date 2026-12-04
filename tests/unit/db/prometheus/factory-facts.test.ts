@@ -3,7 +3,7 @@
  * \"prometheus\"", moved out of the shared test tests/isolated/factory.test.ts with its title, describe path, inputs,
  * assertions and comment kept, and the file-local `makeConnection` it reads copied (the password is generated at run
  * time). The rule over every engine, that the factory builds an unconnected provider that declares its language, stays
- * in that file on the cassandra, influxdb, neo4j and s3 titles. Prometheus's provider connects nothing when it is built,
+ * in that file on the cassandra, influxdb and neo4j titles. Prometheus's provider connects nothing when it is built,
  * so this file mocks no driver package. Prometheus's switch ports or removes tests/unit/db/prometheus/ and names each
  * title here in its case table.
  */

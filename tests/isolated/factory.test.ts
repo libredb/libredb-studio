@@ -1203,28 +1203,6 @@ describe("createDatabaseProvider", () => {
     lifetime.abort();
   });
 
-  test('creates provider for type "s3"', async () => {
-    // A blank key pair is an unsigned connection, and an empty Bucket pins nothing. The constructor validates nothing
-    // and opens nothing, so the provider is built, and declares its language, its dialect and its read-only
-    // enforcement, with no S3 server running.
-    const conn = makeConnection("s3", { port: 9000, user: undefined, password: undefined, database: undefined });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider.type).toBe("s3");
-    expect(provider.getCapabilities().queryLanguage).toBe("json");
-    expect(provider.getCapabilities().queryDialect).toBe("s3");
-    expect(summarizeWriteReach(provider.getCapabilities().writeReach)).toBe("none");
-    expect(provider.isConnected()).toBe(false);
-  });
-
-  test("an s3 connection with readOnly: true is built, since its provider keeps the mode", async () => {
-    const conn = {
-      ...makeConnection("s3", { port: 9000, user: undefined, password: undefined, database: undefined }),
-      readOnly: true,
-    };
-    expect(() => assertReadOnlyHonoured(conn)).not.toThrow();
-    expect((await createDatabaseProvider(conn)).type).toBe("s3");
-  });
-
   test('creates provider for type "libredb"', async () => {
     // A path the platform owns rather than a hardcoded "/tmp/...", which is not a directory
     // on Windows at all. Nothing opens this file: `createDatabaseProvider` constructs and
