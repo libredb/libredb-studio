@@ -76,6 +76,7 @@ import {
   type EtcdErrorContext,
   isAuthNotEnabled,
   isUserNameEmpty,
+  toEtcdError,
   toProviderError,
 } from "./errors";
 import { ETCD_READ_BOUNDS, executeCommand } from "./execute";
@@ -201,8 +202,21 @@ interface Kept {
    * root is refused at the open. With authentication off it answers both to every caller.
    */
   authStatus: EtcdAuthStatus;
-  /** One read of the grants that walks starting together share. */
-  pendingGrants?: Promise<EtcdGrants>;
+  /** One read of the grants that walks starting together share (`readGrantsAgain`). */
+  pendingGrants?: SharedGrantsRead;
+}
+
+/**
+ * One read of the grants, shared by the walks that start while it runs. It runs under the time of the call that
+ * started it and the session's lifetime, never under any call's own stop: each walk waits for it under its own signal
+ * (`walkGrants`), so a caller that leaves, or whose deadline passes, ends its own wait and no other.
+ */
+interface SharedGrantsRead {
+  readonly grants: Promise<EtcdGrants>;
+  /** The D timer of the call that started the read: the read's own deadline. */
+  readonly timer: AbortSignal;
+  /** Set when the read failed after that timer fired: it ran out of the starter's time, not of a joiner's. */
+  ranOut: boolean;
 }
 
 /** What one open holds. */
@@ -494,12 +508,16 @@ async function close(session: EtcdSessionHandle): Promise<void> {
  * AuthStatus, then the grants its answer calls for: the ones kept where it is the answer they were taken under and the
  * client reported no change since, every key with no read where authentication is off, and else UserGet and RoleGet
  * read again. The grants and the answer they were taken under replace the ones kept. Walks that start together share
- * the one read, which runs under the call that started it.
+ * the one read (`SharedGrantsRead`), which runs under the D of the call that started it and the session's lifetime,
+ * never under that call's own signal, so its cancel stops no other walk.
  */
-function readGrantsAgain(session: EtcdSessionHandle, user: string, budget: CallBudget): Promise<EtcdGrants> {
+function readGrantsAgain(session: EtcdSessionHandle, user: string, budget: CallBudget): SharedGrantsRead {
   const { kept, client, authStore } = session;
   const errors = { ...session.errors, timeoutMs: budget.ms };
-  const call = callOf(budget);
+  const call: EtcdCallOptions = {
+    signal: AbortSignal.any([budget.timer, session.lifetime.signal]),
+    deadline: budget.end,
+  };
   const replace = (): Promise<EtcdGrants> => {
     authStore.changed = false;
     return readGrants(client, user, undefined, errors, call).then(
@@ -535,11 +553,38 @@ function readGrantsAgain(session: EtcdSessionHandle, user: string, budget: CallB
         return grants;
       });
     })
+    .catch((error: unknown) => {
+      shared.ranOut = budget.timer.aborted;
+      throw error;
+    })
     .finally(() => {
       kept.pendingGrants = undefined;
     });
-  kept.pendingGrants = reading;
-  return reading;
+  const shared: SharedGrantsRead = { grants: reading, timer: budget.timer, ranOut: false };
+  kept.pendingGrants = shared;
+  return shared;
+}
+
+/**
+ * `read`'s grants, or the stop of `budget`'s own signal in the words of the read of `user`'s grants, as the client
+ * words a call whose signal stopped: a cancel, or the deadline of this call's own D.
+ */
+function untilStopped(
+  read: Promise<EtcdGrants>,
+  budget: CallBudget,
+  user: string,
+  errors: EtcdErrorConnection,
+): Promise<EtcdGrants> {
+  const { signal } = budget;
+  return new Promise((resolve, reject) => {
+    const stop = () =>
+      reject(
+        toProviderError(toEtcdError(signal.reason, signal), grantsContext(user, { ...errors, timeoutMs: budget.ms })),
+      );
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+    read.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
 }
 
 /**
@@ -549,12 +594,24 @@ function readGrantsAgain(session: EtcdSessionHandle, user: string, budget: CallB
  * auth change meets "revision of auth store is old" and reaches the client's hook, and AuthStatus is what tells the
  * walk: its `enabled` as well as its revision, since an auth enable moves no revision. The one session that reads
  * nothing before its walks is one that opened with authentication off, which has no user whose grants to read: if an
- * admin turns authentication on, etcd's own refusal answers its walks until it opens again.
+ * admin turns authentication on, etcd's own refusal answers its walks until it opens again. Walks that start together
+ * share one read, and each waits for it under its own signal, so a walk stops on its own cancel or deadline only.
  */
-function walkGrants(session: EtcdSessionHandle, budget: CallBudget): Promise<EtcdGrants> {
-  if (session.kept.pendingGrants !== undefined) return session.kept.pendingGrants;
-  if (session.user === undefined) return Promise.resolve(session.kept.grants);
-  return readGrantsAgain(session, session.user, budget);
+async function walkGrants(session: EtcdSessionHandle, budget: CallBudget): Promise<EtcdGrants> {
+  const { user, kept } = session;
+  if (user === undefined) return kept.grants;
+  for (;;) {
+    const shared = kept.pendingGrants ?? readGrantsAgain(session, user, budget);
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- a walk reads again only after the shared read it waited for ended.
+      return await untilStopped(shared.grants, budget, user, session.errors);
+    } catch (failure) {
+      // A shared read that ran out of its starter's time, while this walk still has time of its own, ended on a bound
+      // that was not this walk's: it reads the grants again under its own D, or joins the read another such walk
+      // started, rather than raising a timeout it never reached (as the client's renewal does).
+      if (!shared.ranOut || budget.signal.aborted) throw failure;
+    }
+  }
 }
 
 /**

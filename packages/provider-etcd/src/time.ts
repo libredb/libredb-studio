@@ -40,6 +40,8 @@ export interface CallBudget {
   readonly end: number;
   /** `ctx.signal` joined with a timer of D; already aborted where D is 0. */
   readonly signal: AbortSignal;
+  /** The timer of D alone, without `ctx.signal`: what a request shared with other calls runs under (provider.ts). */
+  readonly timer: AbortSignal;
   /** Whether the signal stopped at the deadline: the timer of D fired, or `ctx.signal` aborted at or past the deadline. */
   stoppedAtDeadline(): boolean;
 }
@@ -57,13 +59,14 @@ export function callBudget(ctx: CallTimeSource, capMs: number, now: () => number
   if (ms === 0) {
     const expired = new AbortController();
     expired.abort(new DOMException("The call has no time left", "TimeoutError"));
-    return { ms, end: start, signal: expired.signal, stoppedAtDeadline: () => true };
+    return { ms, end: start, signal: expired.signal, timer: expired.signal, stoppedAtDeadline: () => true };
   }
   const timer = AbortSignal.timeout(ms);
   return {
     ms,
     end: start + ms,
     signal: AbortSignal.any([ctx.signal, timer]),
+    timer,
     stoppedAtDeadline: () => timer.aborted || (ctx.signal.aborted && now() >= ctx.deadline),
   };
 }

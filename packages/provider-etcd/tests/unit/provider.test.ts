@@ -983,6 +983,67 @@ describe("the grants after an auth-store change (spec 4.7, R13 D10)", () => {
     });
   });
 
+  /**
+   * A client whose AuthStatus, once `hold()` is called, answers only on `release()`, and otherwise ends as the channel
+   * ends a call whose signal aborts: with that signal's stop.
+   */
+  function heldAuthStatusClient() {
+    let held = false;
+    let release: () => void = () => undefined;
+    const client = readerClient({
+      authStatus: (options) => {
+        const status = { enabled: true, authRevision: "5" };
+        if (!held) return Promise.resolve(status);
+        held = false;
+        return new Promise((resolve, reject) => {
+          release = () => resolve(status);
+          options.signal.addEventListener("abort", () => reject(toEtcdError(options.signal.reason, options.signal)), {
+            once: true,
+          });
+        });
+      },
+    });
+    return {
+      client,
+      hold: () => {
+        held = true;
+      },
+      release: () => release(),
+    };
+  }
+
+  test("a walk that joins a read of the grants another call started is not cancelled when that call is", async () => {
+    const { client, hold, release } = heldAuthStatusClient();
+    const { provider } = await connected(PASSWORD_CONNECTION, client);
+    hold();
+    const leaving = new AbortController();
+    const starter = provider.listObjects([], "prefix", { ...callContext(60_000), signal: leaving.signal });
+    const joiner = provider.listObjects([], "prefix", callContext(60_000));
+    leaving.abort();
+    expect(await rejection(starter)).toEqual(
+      new QueryCancelledError("The read of etcd user reader's grants was cancelled."),
+    );
+    release();
+    expect((await joiner).map((group) => group.name).sort()).toEqual(
+      visibleGroups(["/app/a/b", "/app/cfg", "/app/x/y", "/config/a"]),
+    );
+  });
+
+  test("a walk that joins a read of the grants under a shorter deadline than its own reads them again under its own", async () => {
+    const { client, hold } = heldAuthStatusClient();
+    const { provider } = await connected(PASSWORD_CONNECTION, client);
+    hold();
+    // D is whole seconds: one second for the call that starts the read, which etcd never answers.
+    const starter = provider.listObjects([], "prefix", callContext(1_500));
+    const joiner = provider.listObjects([], "prefix", callContext(60_000));
+    const timedOut = (await rejection(starter)) as Error;
+    expect(timedOut).toBeInstanceOf(TimeoutError);
+    expect(timedOut.message).toStartWith("The read of etcd user reader's grants reached its deadline of 1,000 ms.");
+    expect((await joiner).map((group) => group.name).sort()).toEqual(
+      visibleGroups(["/app/a/b", "/app/cfg", "/app/x/y", "/config/a"]),
+    );
+  });
+
   test("a read of the grants etcd refuses is kept, for the surfaces that read keys to name", async () => {
     let refuse = false;
     const client = readerClient({

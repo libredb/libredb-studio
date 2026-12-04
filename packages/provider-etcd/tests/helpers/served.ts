@@ -291,7 +291,8 @@ export interface ServedProvider {
   cancelQuery(queryId: string): Promise<boolean>;
   listContainers(): Promise<TreeAnswerOf<"containers">["containers"]>;
   countObjects(container: readonly string[]): Promise<Readonly<Record<string, KindCount>>>;
-  listObjects(container: readonly string[], kind: string): Promise<readonly DatabaseObject[]>;
+  /** The listing of `kind` in `container`, under `ctx` where a test hands its own call's signal and deadline. */
+  listObjects(container: readonly string[], kind: string, ctx?: CallContext): Promise<readonly DatabaseObject[]>;
   describeObject(path: readonly string[], kind: string): Promise<ObjectDetail>;
   describeObjects(container: readonly string[], kind: string, limit?: number): Promise<ObjectDetailBatch>;
   readObjectSource(path: readonly string[], kind: string): Promise<ObjectSourceDocument>;
@@ -315,7 +316,8 @@ export function servedProvider(opening: Opening, record: ReturnType<typeof serve
     if (answer === undefined) throw new Error("Provider is not connected");
     return answer.handle;
   };
-  const tree = async (request: TreeRequest) => own(record.objects?.tree?.(session(), request, ctx()));
+  const tree = async (request: TreeRequest, context: CallContext = ctx()) =>
+    own(record.objects?.tree?.(session(), request, context));
   const execute = (text: string, queryId?: string, context: CallContext = ctx()) =>
     own(
       record.console.execute(
@@ -368,8 +370,8 @@ export function servedProvider(opening: Opening, record: ReturnType<typeof serve
     },
     listContainers: async () => ((await tree({ action: "containers" })) as TreeAnswerOf<"containers">).containers,
     countObjects: async (container) => ((await tree({ action: "count", container })) as TreeAnswerOf<"count">).counts,
-    listObjects: async (container, kind) =>
-      ((await tree({ action: "list", container, kind })) as TreeAnswerOf<"list">).objects,
+    listObjects: async (container, kind, context) =>
+      ((await tree({ action: "list", container, kind }, context)) as TreeAnswerOf<"list">).objects,
     describeObject: async (path, kind) =>
       ((await tree({ action: "describe", path, kind })) as TreeAnswerOf<"describe">).detail,
     describeObjects: async (container, kind, limit) =>
