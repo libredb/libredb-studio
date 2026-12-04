@@ -12,6 +12,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { TlsSettings, TunnelFarEnd } from "@libredb/provider-sdk/calls";
 import { prometheusConnection } from "../../src/connection-options";
+import { toDatabaseError } from "../../src/errors";
+import { connectionHeaders, createHttpTransport, RESPONSE_BYTE_CAP } from "../../src/http-transport";
 import { createRequestSender, type RequestSender } from "../../src/send";
 import { RequestFailure } from "../../src/transport-failures";
 import { passThroughEgress } from "../helpers/egress";
@@ -168,6 +170,37 @@ async function sendTo(
   return { outcome, taken: listener.seen.length - before };
 }
 
+/**
+ * The sentence the user reads when a build information read to `listener` fails: the HTTP API reader's failure,
+ * mapped by the error table, as the legacy provider's open answered it.
+ */
+async function openFailureSentence(listener: Listener, tunnelFarEnd?: TunnelFarEnd): Promise<string> {
+  const options = prometheusConnection({
+    connection: { host: "127.0.0.1", port: listener.port },
+    tls: { mode: "verify-full", caCert: certificates.ca },
+    ...(tunnelFarEnd === undefined ? {} : { tunnelFarEnd }),
+  });
+  const sender = createRequestSender({
+    origin: options.origin,
+    tls: options.tls,
+    headers: connectionHeaders(options.credentials),
+    socketEgress: passThroughEgress(),
+    ...(options.tunnelFarEnd === undefined ? {} : { tunnelFarEnd: options.tunnelFarEnd }),
+  });
+  senders.push(sender);
+  const transport = createHttpTransport({
+    send: sender.send,
+    endpoint: options.endpoint,
+    requestTimeoutMs: 10_000,
+    maxResponseBytes: RESPONSE_BYTE_CAP,
+  });
+  const failure = await transport.buildInfo().then(
+    () => new Error("expected the read to fail"),
+    (error: unknown) => error,
+  );
+  return (toDatabaseError(failure) as Error).message;
+}
+
 const THROUGH_TUNNEL = { host: FAR_END_HOST, port: 9090 } as const;
 
 describe("Prometheus TLS identity, through an SSH tunnel", () => {
@@ -182,6 +215,11 @@ describe("Prometheus TLS identity, through an SSH tunnel", () => {
     );
     // The far end is named in the sentence, so the runtime's code is not carried a second time.
     expect((outcome as RequestFailure).detail).toEqual({});
+    // What the user reads, the legacy provider's sentence byte for byte.
+    expect(await openFailureSentence(local, THROUGH_TUNNEL)).toBe(
+      `The TLS connection to the server failed: the server's certificate does not name ${FAR_END_HOST}, the host the ` +
+        "SSH tunnel forwards to (ERR_TLS_CERT_ALTNAME_INVALID). The request was not retried over plain HTTP.",
+    );
   });
 
   test("prometheus: through an SSH tunnel, verify-full accepts a certificate that names the far end, dialled at the tunnel's local end", async () => {
@@ -203,6 +241,9 @@ describe("Prometheus TLS identity, directly", () => {
     expect(toFar.outcome).toBeInstanceOf(RequestFailure);
     expect((toFar.outcome as RequestFailure).message).toBe("The TLS connection failed (ERR_TLS_CERT_ALTNAME_INVALID)");
     expect((toFar.outcome as RequestFailure).detail).toEqual({ code: "ERR_TLS_CERT_ALTNAME_INVALID" });
+    expect(await openFailureSentence(far)).toBe(
+      "The TLS connection to the server failed (ERR_TLS_CERT_ALTNAME_INVALID). The request was not retried over plain HTTP.",
+    );
     const toLocal = await sendTo(local);
     expect(toLocal).toEqual({ outcome: "local", taken: 1 });
   });

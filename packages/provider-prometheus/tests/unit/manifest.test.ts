@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import * as httpTransport from "../../src/http-transport";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRelative from "../fixtures/legacy-relative.json" with { type: "json" };
@@ -176,13 +177,14 @@ describe("the manifest", () => {
 
   test("the editor's write path proof names the package's endpoint table", () => {
     // The editor's write path is absent, so its evidence is the proof form: `PATHS`, the closed table of the HTTP API
-    // endpoints a request may name, in the module the build requires every bundle to carry. That the module exports it
-    // is held where the module is ported.
+    // endpoints a request may name, in the module the build requires every bundle to carry, which exports it.
     expect(engine?.safeguards.writePaths.editor).toEqual({
       reach: "absent",
       proof: { module: "src/http-transport.ts", symbol: "PATHS" },
     });
     expect(legacyDeclaration.safeguards.writePaths.editor.proof?.symbol).toBe("PATHS");
+    expect(Object.isFrozen(httpTransport.PATHS)).toBe(true);
+    expect(httpTransport.PATHS.QUERY).toBe("/api/v1/query");
     for (const path of ["objectEdit", "maintenance", "transaction"] as const) {
       expect(engine?.safeguards.writePaths[path]).toEqual({ reach: "absent", proof: null });
     }

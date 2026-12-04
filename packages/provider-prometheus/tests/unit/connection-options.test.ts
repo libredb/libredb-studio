@@ -15,7 +15,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { httpOrigin } from "@libredb/provider-sdk/net";
 import { PROMETHEUS_NEEDS_A_HOST, prometheusConnection } from "../../src/connection-options";
+import { connectionHeaders, createHttpTransport, RESPONSE_BYTE_CAP } from "../../src/http-transport";
 import { DatabaseConfigError } from "../../src/kinds";
+import { createRequestSender } from "../../src/send";
+import { passThroughEgress } from "../helpers/egress";
 
 /** Where a string-concatenated URL would put each smuggled suffix: a path, a query, a fragment. */
 const SMUGGLED: Readonly<Record<string, string>> = {
@@ -34,11 +37,23 @@ let server: Server;
 let port: number;
 let hits: Hit[];
 
+/** The build information and an instant query's answer, as the server sends them; a 404 for any other path. */
+const ANSWERS: ReadonlyMap<string, string> = new Map([
+  ["GET /api/v1/status/buildinfo", '{"status":"success","data":{"version":"3.13.3","revision":"","branch":""}}'],
+  ["POST /api/v1/query", '{"status":"success","data":{"resultType":"vector","result":[]}}'],
+]);
+
 function record(request: IncomingMessage, response: ServerResponse): void {
   hits.push({ method: request.method ?? "", url: request.url ?? "", host: request.headers.host ?? "" });
   request.resume();
-  response.writeHead(404);
-  response.end();
+  const answer = ANSWERS.get(`${request.method} ${request.url}`);
+  if (answer === undefined) {
+    response.writeHead(404);
+    response.end();
+    return;
+  }
+  response.writeHead(200, { "content-type": "application/json" });
+  response.end(answer);
 }
 
 beforeEach(async () => {
@@ -88,6 +103,33 @@ async function expectConcatenationReachesThisServer(host: string, givenPort: str
 }
 
 describe("the default endpoint, against a real server", () => {
+  test("a valid host and port connect, and a query reaches that server's /api/v1/query", async () => {
+    const options = prometheusConnection({ connection: { host: "127.0.0.1", port } });
+    const sender = createRequestSender({
+      origin: options.origin,
+      tls: options.tls,
+      headers: connectionHeaders(options.credentials),
+      socketEgress: passThroughEgress(),
+    });
+    try {
+      const transport = createHttpTransport({
+        send: sender.send,
+        endpoint: options.endpoint,
+        requestTimeoutMs: 10_000,
+        maxResponseBytes: RESPONSE_BYTE_CAP,
+      });
+      await transport.buildInfo();
+      await transport.query("up", { timeoutMs: 10_000, seriesLimit: 500 });
+    } finally {
+      sender.close();
+    }
+
+    // The recorder's own control: it does see a connection that is let through.
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.every((hit) => hit.host === `127.0.0.1:${port}`)).toBe(true);
+    expect(hits.at(-1)).toEqual({ method: "POST", url: "/api/v1/query", host: `127.0.0.1:${port}` });
+  });
+
   test.each(Object.keys(SMUGGLED))(
     "refuses a host carrying %s before any request, and does not repeat it",
     async (carrying) => {
