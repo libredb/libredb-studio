@@ -178,6 +178,28 @@ describe("the manifest", () => {
     expect(engine?.editor.language.monacoId).toBe("etcd");
   });
 
+  test("every write path's gate names an export of the package's own module", async () => {
+    // The editor, the object edit and maintenance each reach etcd only past a gate of src/write-policy.ts, which the
+    // build requires in the bundle (build-steps.mjs `requireGateModules`).
+    const paths = engine?.safeguards.writePaths;
+    const gates = [paths?.editor, paths?.objectEdit, paths?.maintenance].map((path) =>
+      path?.reach === "gated" ? path.gate : undefined,
+    );
+    expect(gates).toEqual([
+      { module: "src/write-policy.ts", symbol: "refuseBeforeSend" },
+      { module: "src/write-policy.ts", symbol: "refuseReadOnly" },
+      { module: "src/write-policy.ts", symbol: "refuseReadOnly" },
+    ]);
+    const exported = await Promise.all(
+      gates.map(async (gate) => {
+        if (gate === undefined) throw new Error("The manifest states no gate for one of the three write paths.");
+        const exports = (await import(`../../${gate.module}`)) as Record<string, unknown>;
+        return typeof exports[gate.symbol];
+      }),
+    );
+    expect(exported).toEqual(["function", "function", "function"]);
+  });
+
   test("the compatibility entry names etcd 3.7.2 at the image digest its captures name", () => {
     // The captures' README records the image every service set was recorded on, by its digest.
     const readme = readFileSync(new URL("../fixtures/etcd/README.md", import.meta.url), "utf8");

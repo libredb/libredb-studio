@@ -17,6 +17,7 @@ import {
   readEtcdOperations,
 } from "../../src/guard";
 import { protectedHit } from "../../src/keys";
+import { describeRange } from "../../src/permissions";
 import { GRAMMAR_CORPUS } from "../fixtures/etcd/grammar-corpus";
 
 const LIMITS = { maxLimit: 500, txnRangeLimit: 50, maxCommandTimeoutMs: 60_000, maxWatchWindowMs: 55_000 };
@@ -240,6 +241,19 @@ describe("a txn (spec 5.1.3, 5.1.4, 5.5)", () => {
     ).toEqual({
       type: "connection-name",
       targets: ['"/a b/" (prefix)', '"/c d" to "/c e" (range)', '"/f g" (from key)'],
+    });
+  });
+
+  test("a target's listing reads as describeRange writes the same range, one vocabulary in both places", () => {
+    // `del /a /c`: `/a /b` would be the prefix range of /a, which describeRange, reading bytes, calls a prefix.
+    const listed = gateRow(txn("", "del /a /c", "del /c --from-key", "del /p/ --prefix")).typedConfirmation;
+    expect(listed).toEqual({
+      type: "connection-name",
+      targets: [
+        describeRange({ key: utf8("/a"), rangeEnd: utf8("/c") }),
+        describeRange({ key: utf8("/c"), rangeEnd: Uint8Array.of(0) }),
+        describeRange({ key: utf8("/p/"), rangeEnd: utf8("/p0") }),
+      ],
     });
   });
 });
