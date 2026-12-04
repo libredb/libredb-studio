@@ -7,13 +7,9 @@
  * `description` runs past 200 characters, and its CI runs that validator on every pull
  * request. Nothing here measured it, so the description grew to 293 characters while the
  * engine list was kept exhaustive for the catalog-copy gate, and the bump to 0.16.1 was the
- * pull request that would have failed.
- *
- * The two rules pull in opposite directions, which is why both are asserted below: the copy
- * gate in tests/unit/lib/catalog-copy-engine-count.test.ts requires the numeral to match the
- * published external engine count (tests/helpers/published-engines.ts) and an exhaustive list to
- * name every engine, and this limit is what
- * makes the abridged form ("and more") the only one that fits.
+ * pull request that would have failed. That gate, which held the numeral and an exhaustive list to the published
+ * engines, is parked with the documents until M18b (owner, 2026-12-04); this limit is what makes the abridged form
+ * ("and more") the only one that fits.
  *
  * Two describes run over every template, because the two sets of rules have different
  * owners. The first is what upstream's validator actually enforces, read from its source.
@@ -418,7 +414,7 @@ describe("what only the auto-connect variant carries", () => {
    *  because the block is wrapped by hand). It is the disclosure a reader sees before the
    *  install form, so a softer rewording is a change to what the operator agreed to. */
   const DISCLOSURE =
-    "This variant adds a second app, named after this one with -discovery appended, that reads the settings of the other apps on this server through the Docker socket so Studio can connect to your databases without you typing their passwords. Access to the Docker socket is equivalent to root access on this server. The discovery app has no port and is not exposed to the internet. It records the name and image of every app on this server and the database password settings of your database apps, in a file that only the Studio app and its admin login can read. Connected databases are listed for the Studio admin login only, and the standard login cannot read that file through a DuckDB connection. Still give the standard login only to someone you trust, because a connection that names a database file on this server is not limited to a directory (https://github.com/libredb/libredb-studio/blob/main/docs/providers/duckdb.md#143-the-file-path-is-a-trust-boundary-for-every-role-and-statement-reach-is-the-admins). Enable HTTPS for Studio before you sign in for the first time. If you do not want the Docker socket on this server, install the plain LibreDB Studio entry instead.";
+    "This variant adds a second app, named after this one with -discovery appended, that reads the settings of the other apps on this server through the Docker socket so Studio can connect to your databases without you typing their passwords. Access to the Docker socket is equivalent to root access on this server. The discovery app has no port and is not exposed to the internet. It records the name and image of every app on this server and the database password settings of your database apps, in a file that only the Studio app and its admin login can read. Connected databases are listed for the Studio admin login only, and the standard login cannot read that file through a DuckDB connection. Still give the standard login only to someone you trust, because a connection that names a database file on this server is not limited to a directory. Enable HTTPS for Studio before you sign in for the first time. If you do not want the Docker socket on this server, install the plain LibreDB Studio entry instead.";
 
   const flat = (text: string) => text.replace(/\s+/g, " ").trim();
   const paragraphs = (text: string) => text.split(/\n\s*\n/);
@@ -586,7 +582,6 @@ describe("what only the auto-connect variant carries", () => {
   });
 
   test("the description names the Docker socket, and the file publishes no engine count", () => {
-    // The copy gate in tests/unit/lib/catalog-copy-engine-count.test.ts reads this file too.
     // A count here would go stale with the next engine, and this entry connects a few
     // families, not the product's whole set.
     const description = template.caproverOneClickApp?.description ?? "";
@@ -636,7 +631,7 @@ describe("what only the auto-connect variant carries", () => {
     // The disclosure that opens instructions.start says it too, but this is the screen that hands out the
     // standard login's password.
     expect(flat(instructionsEnd)).toContain(
-      "On this variant the standard login cannot read the passwords of the databases Studio found: a non-admin DuckDB connection cannot read the discovery file. The admin login can, so treat it as holding every database's password. Still give the standard login only to someone you trust, because a connection that names a database file on this server is not limited to a directory: https://github.com/libredb/libredb-studio/blob/main/docs/providers/duckdb.md#143-the-file-path-is-a-trust-boundary-for-every-role-and-statement-reach-is-the-admins",
+      "On this variant the standard login cannot read the passwords of the databases Studio found: a non-admin DuckDB connection cannot read the discovery file. The admin login can, so treat it as holding every database's password. Still give the standard login only to someone you trust, because a connection that names a database file on this server is not limited to a directory.",
     );
   });
 

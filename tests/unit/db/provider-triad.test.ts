@@ -1,11 +1,12 @@
 /**
- * Every shipped type-id keeps its provider triad (CLAUDE.md, the provider triad under "Rules & patterns"): its code,
- * its doc and its integration test, in exactly one layout, the legacy one or a workspace package
- * `packages/provider-<type-id>/`, plus its agent leg when its granted statement language is non-null.
+ * Every shipped type-id keeps its provider triad (CLAUDE.md, the provider triad under "Rules & patterns"): its code
+ * and its integration test, in exactly one layout, the legacy one or a workspace package
+ * `packages/provider-<type-id>/`, plus its agent leg when its granted statement language is non-null. The document
+ * leg is paused in both layouts until M18b (tests/helpers/provider-layout.ts says why).
  *
  * `tests/helpers/provider-layout.ts` says where each leg is and why each refusal exists; this test runs it over the
  * whole type-id list, the shipped type-ids and every engine a provider package of the repository declares, so a
- * provider that lands without its doc or integration test, or a move that leaves a legacy leg behind, fails here by
+ * provider that lands without its integration test, or a move that leaves a legacy leg behind, fails here by
  * name.
  */
 import { expect, test } from "bun:test";
@@ -33,7 +34,7 @@ function packageEngineIds(): DatabaseType[] {
 
 const TYPE_IDS: readonly DatabaseType[] = [...SHIPPED_DATABASE_TYPES, ...packageEngineIds()];
 
-test("every shipped type-id has its code, doc and integration test in exactly one layout, and its agent leg when it speaks a statement language", () => {
+test("every shipped type-id has its code and integration test in exactly one layout, and its agent leg when it speaks a statement language", () => {
   expect(providerTriadViolations(REPOSITORY_ROOT, TYPE_IDS)).toEqual([]);
 });
 

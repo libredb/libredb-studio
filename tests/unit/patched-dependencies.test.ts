@@ -6,7 +6,7 @@
  * ("patches/<file> no longer applies (<name> is now <version>)"), installs the package unpatched and drops the entry
  * from bun.lock, with exit code 0, `--frozen-lockfile` included (measured 2026-11-21). So this file fails instead:
  * every entry's package must be installed at the key's version with the patch applied, every patch file must belong
- * to an entry, bun.lock must record the entries, every entry must have its row in the TOOLCHAIN table, and every image
+ * to an entry, bun.lock must record the entries, and every image
  * build that installs from a partial file set must copy the patches in first (Bun itself refuses an install whose
  * patch file is missing or does not apply).
  */
@@ -101,21 +101,6 @@ describe("patched dependencies", () => {
     const lock = read("bun.lock");
     const absent = entries.filter(([key, patchFile]) => !lock.includes(`"${key}": "${patchFile}",`));
     expect(absent.map(([key]) => key)).toEqual([]);
-  });
-
-  test("the TOOLCHAIN table has a row for every entry, and no row for anything else", () => {
-    const toolchain = read("docs/TOOLCHAIN.md");
-    const start = toolchain.indexOf("\n## Patched dependencies\n");
-    expect(start).toBeGreaterThan(0);
-    const end = toolchain.indexOf("\n## ", start + 1);
-    const section = toolchain.slice(start, end < 0 ? undefined : end);
-    const rows = section
-      .split("\n")
-      .filter((line) => line.startsWith("| `"))
-      .map((line) => line.split("|").map((cell) => cell.trim()));
-    const named = rows.map(([, pkg, patchFile]) => `${pkg} ${patchFile}`);
-    for (const [key, patchFile] of entries) expect(named).toContain(`\`${key}\` \`${patchFile}\``);
-    for (const [, pkg] of rows) expect(Object.keys(PATCHED)).toContain(pkg.replaceAll("`", ""));
   });
 
   test.each(["Dockerfile", "Dockerfile.alpine", "Dockerfile.alpine-slim"])(

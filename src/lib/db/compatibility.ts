@@ -56,11 +56,6 @@ export const SHIPPED_DATABASE_TYPES: readonly BundledEngineId[] = Object.freeze(
  * means the external set - README.md's "<N> drivers reach <M> named engines", the login hero's engine claim - so the
  * split needs a definition somewhere, and it belongs beside `SHIPPED_DATABASE_TYPES` rather than in the UI that prints
  * it. Filtering `libredb` out by name at each call site is how the two halves of a published count drift apart.
- *
- * Also the DENOMINATOR the outward-facing catalog copy is counted against:
- * `tests/unit/lib/catalog-copy-engine-count.test.ts` compares this length with every
- * numeral qualifying "engines" in each storefront file its `COPY_FILES` lists, which until
- * #D47 were only ever corrected by somebody noticing.
  */
 export const EXTERNAL_DATABASE_TYPES: readonly BundledEngineId[] = Object.freeze(
   SHIPPED_DATABASE_TYPES.filter((type) => BUNDLED_CATALOG[type].location === "external"),

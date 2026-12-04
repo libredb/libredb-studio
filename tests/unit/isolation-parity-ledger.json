@@ -229,7 +229,7 @@
       "closedBy": "#2782",
       "heldBy": {
         "file": "tests/unit/doc-links.test.ts",
-        "test": "every relative link in the tracked Markdown resolves to a tracked file, outside the frozen per-engine docs"
+        "test": "every relative link in the tracked Markdown resolves to a tracked file"
       }
     },
     {
@@ -416,7 +416,7 @@
       "closedBy": "#2782",
       "heldBy": {
         "file": "tests/unit/doc-links.test.ts",
-        "test": "every relative link in the tracked Markdown resolves to a tracked file, outside the frozen per-engine docs"
+        "test": "every relative link in the tracked Markdown resolves to a tracked file"
       }
     },
     {
@@ -637,7 +637,7 @@
       "closedBy": "#2782",
       "heldBy": {
         "file": "tests/unit/doc-links.test.ts",
-        "test": "every relative link in the tracked Markdown resolves to a tracked file, outside the frozen per-engine docs"
+        "test": "every relative link in the tracked Markdown resolves to a tracked file"
       }
     },
     {

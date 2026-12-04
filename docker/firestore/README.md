@@ -6,7 +6,7 @@ It speaks plain HTTP, keeps everything in memory and accepts any project id; rem
     docker compose -f database-compose.yml up -d firestore firestore-seed
 
 `firestore-seed` writes `seed.json` into the project `demo-libredb` with one `:commit` request and exits.
-Start Studio with `FIRESTORE_EMULATOR_HOST=127.0.0.1:8380` on the host, or `FIRESTORE_EMULATOR_HOST=firestore:8080` inside the compose network, and connect with the project id `demo-libredb` and an empty credential ([providers/firestore.md](../../docs/providers/firestore.md)).
+Start Studio with `FIRESTORE_EMULATOR_HOST=127.0.0.1:8380` on the host, or `FIRESTORE_EMULATOR_HOST=firestore:8080` inside the compose network, and connect with the project id `demo-libredb` and an empty credential.
 
 ## The data
 

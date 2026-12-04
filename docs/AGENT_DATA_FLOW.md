@@ -266,8 +266,7 @@ of it is the server's voice.
 
 **Switched off, nothing here leaves.** `LIBREDB_AGENT_THREAD_CONTEXT=false` and every run opens on
 its own; the run's own record says `declined: "disabled"` and the rail says so when a follow-up was
-not read as one. See [`docs/AGENT.md`](./AGENT.md) for the setting and
-[the conversation a run belongs to](./AGENT.md#the-conversation-a-run-belongs-to) for the model.
+not read as one.
 
 ### 3. The schema inventory — identifiers and types, fenced
 
@@ -300,13 +299,11 @@ forty-one and not one of the two: it speaks SQLite's dialect, but the read-only 
 a `catalogCapture` takes needs a database-native read-only profile, and `PRAGMA query_only` is refused
 by a libSQL server (see [`packages/provider-libsql/docs/libsql.md`](../packages/provider-libsql/docs/libsql.md)). Two things it does
 NOT count. The wire-compatible engines of
-[`docs/providers/README.md`](./providers/README.md) are not extra members — TiDB is grounded because it
+`docs/providers/README.md` are not extra members — TiDB is grounded because it
 arrives as `mysql`, and it is that type-id that is counted. And two of the forty-one, the embedded
 `libredb` and `duckdb`, reach this path through a handle they do not open: the file takes an exclusive
 lock, so the grounding acquisition borrows the connection's own open provider rather than opening a
-second one that the lock would refuse (`findOpenSingleWriterProvider`, `src/lib/db/factory.ts`; see
-[`docs/providers/libredb.md`](./providers/libredb.md) §4.2.1 and
-[`docs/providers/duckdb.md`](./providers/duckdb.md)). DuckDB is the sharper of the two: a second
+second one that the lock would refuse (`findOpenSingleWriterProvider`, `src/lib/db/factory.ts`). DuckDB is the sharper of the two: a second
 OPERATING-SYSTEM process is refused on that file even in read-only mode, measured, so the borrow is
 not an optimisation there but the only handle there is. A connection that configures an
 `agentUser` opts out of that borrow, and such a run is still honestly ungrounded. What
@@ -748,5 +745,5 @@ grep -rn "streamText(" src/lib/agent/
 grep -rn "https://" src/ bin/
 ```
 
-Related: [`docs/AGENT.md`](./AGENT.md) for behaviour, [`docs/AGENT_GUIDE.md`](./AGENT_GUIDE.md) for
+Related: [`docs/AGENT_GUIDE.md`](./AGENT_GUIDE.md) for
 the surface, [`docs/SECURITY.md`](./SECURITY.md) for controls 3.4 and 3.5.

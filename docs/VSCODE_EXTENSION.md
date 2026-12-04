@@ -4,7 +4,6 @@ This document explains how the LibreDB Studio VS Code extension in `vscode-exten
 It is written for the owner and for contributors who know the web app and want to find their way around the extension.
 Every claim names a file and a symbol; when the code and this page disagree, the code wins.
 
-Build, test and CI details live in [docs/TOOLCHAIN.md, "VS Code extension"](TOOLCHAIN.md#vs-code-extension-vscode-extension).
 The release runbook lives in [docs/DISTRIBUTION.md, "VS Code extension (Marketplace)"](DISTRIBUTION.md#vs-code-extension-marketplace).
 The user-facing description is [`vscode-extension/README.md`](../vscode-extension/README.md).
 
@@ -460,6 +459,5 @@ Select Rows asks the child for `objects/selectStatement`, which writes the state
 7. `src/host/connections/add-connection-flow.ts` and `connection-store.ts`: profiles, secrets and Add Connection.
 8. `scripts/bundle-checks.mjs`: the rules that keep each bundle inside its boundary.
 
-For builds, tests and CI, read [docs/TOOLCHAIN.md, "VS Code extension"](TOOLCHAIN.md#vs-code-extension-vscode-extension).
 For releases, read [docs/DISTRIBUTION.md, "VS Code extension (Marketplace)"](DISTRIBUTION.md#vs-code-extension-marketplace).
 For what the person sees, read [`vscode-extension/README.md`](../vscode-extension/README.md).

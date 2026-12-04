@@ -149,7 +149,7 @@ PostgreSQL · MySQL · Oracle · Db2 LUW · SQL Server · SQLite · libSQL · Du
 | **PostgreSQL** | `pg` | पूरा SQL IDE, EXPLAIN plans, transactions, query cancel (`pg_cancel_backend`) |
 | **MySQL** | `mysql2` | पूरा SQL IDE, EXPLAIN, transactions, query cancel (`KILL QUERY`) |
 | **Oracle** | `oracledb` (Thin mode) | पूरा SQL IDE, `FETCH FIRST N ROWS` pagination, `V$` monitoring views, `ANALYZE TABLE`, `ALTER INDEX REBUILD`, transactions |
-| **Db2 LUW** | `db2-node` (Rust में लिखा DRDA client, native N-API addon, IBM client की ज़रूरत नहीं) | Db2 for Linux, UNIX and Windows के लिए SQL IDE: tables, views, materialized query tables, aliases, sequences, modules, routines और triggers का schema browser, stored definitions, `FETCH FIRST` / `OFFSET` pagination, हर table पर RUNSTATS और REORG. TLS ज़रूरी है जब तक आप जानबूझकर उसे बंद न करें, क्योंकि उसके बिना driver password को cleartext में भेजता है. Driver कुछ types गलत पढ़ता है (non-ASCII text, 2^53 से बड़ा BIGINT, BOOLEAN, XML, LOBs), इसलिए inline editing, import, EXPLAIN, transactions और cancel बंद हैं; ज्ञात समस्याएँ [`docs/providers/db2.md`](docs/providers/db2.md) में हैं |
+| **Db2 LUW** | `db2-node` (Rust में लिखा DRDA client, native N-API addon, IBM client की ज़रूरत नहीं) | Db2 for Linux, UNIX and Windows के लिए SQL IDE: tables, views, materialized query tables, aliases, sequences, modules, routines और triggers का schema browser, stored definitions, `FETCH FIRST` / `OFFSET` pagination, हर table पर RUNSTATS और REORG. TLS ज़रूरी है जब तक आप जानबूझकर उसे बंद न करें, क्योंकि उसके बिना driver password को cleartext में भेजता है. Driver कुछ types गलत पढ़ता है (non-ASCII text, 2^53 से बड़ा BIGINT, BOOLEAN, XML, LOBs), इसलिए inline editing, import, EXPLAIN, transactions और cancel बंद हैं |
 | **SQL Server** | `mssql` (tedious) | पूरा SQL IDE, `TOP N` / `OFFSET FETCH` pagination, `sys.dm_*` DMVs, `UPDATE STATISTICS`, `DBCC CHECKDB`, transactions, Azure SQL की अपने-आप पहचान |
 | **SQLite** | `bun:sqlite` / `node:sqlite` (runtime पर चुना जाता है) | पूरा SQL IDE, file-based या in-memory डेटाबेस |
 | **libSQL** | कोई driver नहीं, सिर्फ़ HTTP (Hrana protocol, `POST /v2/pipeline`, port 8080) | पूरा SQL IDE। एक ही type-id self-hosted libSQL server (`sqld`) और Turso Cloud दोनों से जुड़ता है। यह network पर चलने वाली SQLite dialect है, और `dbstat` से tables और indexes का असली byte size पढ़ता है। Credential password नहीं, auth token है। Maintenance में सिर्फ़ Reindex और integrity check हैं: `VACUUM`, `ANALYZE` और `PRAGMA optimize` server मना कर देता है |
@@ -252,8 +252,7 @@ PostgreSQL · MySQL · Oracle · Db2 LUW · SQL Server · SQLite · libSQL · Du
 
 सिर्फ़ standalone deployment में: embedded `@libredb/studio` package में कोई Agent interface नहीं है।
 Guide: [`docs/AGENT_GUIDE.md`](docs/AGENT_GUIDE.md) ·
-डेटा बाहर जाने की जानकारी: [`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md) ·
-व्यवहार और सीमाएँ: [`docs/AGENT.md`](docs/AGENT.md)
+डेटा बाहर जाने की जानकारी: [`docs/AGENT_DATA_FLOW.md`](docs/AGENT_DATA_FLOW.md)
 
 ### दूसरी AI features (वैकल्पिक, अपने model के साथ)
 
@@ -358,7 +357,6 @@ bun run test:coverage  # coverage report
 
 विस्तृत docs अभी सिर्फ़ अंग्रेज़ी में हैं:
 
-- [Database providers](docs/DATABASE_PROVIDERS.md) · [हर engine का reference](docs/providers/README.md)
 - [OIDC setup](docs/OIDC.md) · [Storage layer](docs/STORAGE.md)
 - [Helm Chart](docs/HELM_CHART.md) · [Distribution channels](docs/CHANNELS.md)
 

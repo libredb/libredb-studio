@@ -19,9 +19,9 @@ A file such as this README is not a package, and a directory without a `package.
 ## Provider packages
 
 A database provider can live as a workspace package named for its type-id, `packages/provider-<type-id>/`.
-It holds the three legs of the provider triad: its code under `src/`, its doc as `docs/<type-id>.md`, and its integration test as `tests/integration/<type-id>-provider.test.ts`.
-A type-id lives in exactly one layout, so the change that moves a provider here deletes its legacy code under `src/lib/db/providers/`, its `docs/providers/<type-id>.md` and its `tests/integration/db/<type-id>-provider.test.ts`.
-A package serves only the type-id its directory names, until the provider manifest can declare several, so a doc or an integration test for another type-id in any package is refused.
+It holds the legs of the provider triad: its code under `src/` and its integration test as `tests/integration/<type-id>-provider.test.ts`; the document leg is paused until the documentation is rewritten, so a package's `docs/<type-id>.md` stays as written and is not required.
+A type-id lives in exactly one layout, so the change that moves a provider here deletes its legacy code under `src/lib/db/providers/` and its `tests/integration/db/<type-id>-provider.test.ts`.
+A package serves only the type-id its directory names, until the provider manifest can declare several, so an integration test for another type-id in any package is refused.
 The agent leg has no place in a package yet, so a type-id whose granted statement language is non-null stays in the legacy layout until the change that moves it gives its package one, unless its manifest states that language as data (`statementLanguageData`), whose overlay is the manifest's own and which keeps no agent leg file in core.
 `tests/unit/db/provider-triad.test.ts` holds these rules for every shipped type-id, and `tests/helpers/provider-layout.ts` is how a test finds a provider's files in either layout.
 A provider package's manifest is `packages/provider-<type-id>/libredb-provider.json`, the artifact's own name and place.

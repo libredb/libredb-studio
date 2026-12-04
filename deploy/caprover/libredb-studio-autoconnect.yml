@@ -133,8 +133,7 @@ caproverOneClickApp:
             listed for the Studio admin login only, and the standard login
             cannot read that file through a DuckDB connection. Still give the
             standard login only to someone you trust, because a connection that
-            names a database file on this server is not limited to a directory
-            (https://github.com/libredb/libredb-studio/blob/main/docs/providers/duckdb.md#143-the-file-path-is-a-trust-boundary-for-every-role-and-statement-reach-is-the-admins).
+            names a database file on this server is not limited to a directory.
             Enable HTTPS for Studio before you sign in for the first time. If
             you do not want the Docker socket on this server, install the plain
             LibreDB Studio entry instead.
@@ -212,8 +211,7 @@ caproverOneClickApp:
             the discovery file. The admin login can, so treat it as holding
             every database's password. Still give the standard login only to
             someone you trust, because a connection that names a database file
-            on this server is not limited to a directory:
-            https://github.com/libredb/libredb-studio/blob/main/docs/providers/duckdb.md#143-the-file-path-is-a-trust-boundary-for-every-role-and-statement-reach-is-the-admins
+            on this server is not limited to a directory.
 
             Save these credentials now. This screen does not show them again,
             but they stay readable as ADMIN_PASSWORD and USER_PASSWORD under the

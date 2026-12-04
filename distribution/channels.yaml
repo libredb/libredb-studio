@@ -890,9 +890,8 @@ channels:
         the copy at this repository's root is now the source and the local copy goes in the same
         upstream PR. There is no version to pin, by design, because the template names
         ghcr.io/libredb/libredb-studio:latest, which their guide allows for a tag we keep publishing,
-        so it needs no release-time bump. What can go stale instead is the copy, which is why
-        portainer-template.json is listed in COPY_FILES of
-        tests/unit/lib/catalog-copy-engine-count.test.ts, where the engine numerals are gated.
+        so it needs no release-time bump. What can go stale instead is the copy, whose engine
+        numerals no test gates while the documents are parked (until M18b, owner 2026-12-04).
 
   - id: operatorhub-community
     name: OperatorHub / OpenShift community operator catalogs

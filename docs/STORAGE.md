@@ -271,8 +271,7 @@ restarted the database — has no query to reject, so `pg` destroys it and emits
 Node treats an `error` event with no listener as an uncaught exception, so the provider attaches one
 that logs through the storage logger (`provider=postgres`) and lets the pool open a fresh client on
 the next request. A dropped idle connection therefore costs one log line, never the server process.
-The PostgreSQL *database* provider carries the same guard for the same reason (see
-[providers/postgres.md](./providers/postgres.md#42-connection-pooling)).
+The PostgreSQL *database* provider carries the same guard for the same reason.
 
 ### Required Privileges
 

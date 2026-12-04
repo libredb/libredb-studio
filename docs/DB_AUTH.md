@@ -135,7 +135,7 @@ A refusal reports `error_description`, then `error`, then `HTTP <status>`; a rea
 
 `aws/sigv4.ts` is the SigV4 core, with no AWS SDK: `signatureV4` computes the `Authorization` value of a canonical request for a key pair and a scope, `amzDateOf` writes the signing date, `canonicalQueryOf` sorts a query into its canonical order with `compareEncodedPairs`, and `EMPTY_PAYLOAD_SHA256` is the payload hash of an empty body.
 It is tested on the 24 AWS SigV4 suite vectors and the smithy vector.
-The core holds no signing policy: which headers are signed, the payload hash and the service name belong to the caller that builds the canonical request, such as S3's `s3Signer` ([providers/s3.md](providers/s3.md)).
+The core holds no signing policy: which headers are signed, the payload hash and the service name belong to the caller that builds the canonical request, such as S3's `s3Signer`.
 Only the keys a caller passes sign: the module reads no environment variable, no file and no instance metadata.
 It is the only file of the layer that imports `node:crypto`.
 `payloadSha256` is the payload hash of a text body, and `sigV4Headers` builds the headers a signed request carries: `authorization` and `x-amz-date`, plus `x-amz-security-token` when the credentials hold a session token, signing `host`, the caller's headers, `x-amz-date` and the token.
