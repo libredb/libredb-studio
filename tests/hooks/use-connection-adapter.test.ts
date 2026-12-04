@@ -1412,6 +1412,15 @@ describe("useConnectionAdapter and the object request seam", () => {
     return renderHook(() => useConnectionAdapter({ connections, onSchemaFetch: async () => [], onObjectsFetch }));
   }
 
+  /** `input` as a tree click's or Generate Query's input; a row action's is a defect of the case that reads it so. */
+  function requestInput(
+    input: ObjectRequestInput | undefined,
+  ): Extract<ObjectRequestInput, { form: "table" | "select" }> {
+    if (input === undefined || input.form === "rowAction")
+      throw new Error("the host was asked no request of a column form");
+    return input;
+  }
+
   /** What the seam answered for a `select` request of `["app", "orders"]`, or the error it rejected with. */
   async function outcome(host: WorkspaceObjectReader): Promise<{ text?: string; error?: unknown }> {
     const { result } = adapterFor(host);
@@ -1420,7 +1429,7 @@ describe("useConnectionAdapter and the object request seam", () => {
     try {
       // A row of the tree's own, holding more members than a request reads.
       const row: ColumnSchema = { name: "id", type: "text", nullable: false, isPrimary: true };
-      const columns: ObjectRequestInput["columns"] = [row];
+      const columns: Extract<ObjectRequestInput, { form: "table" | "select" }>["columns"] = [row];
       return {
         text: await writer(result.current.connections[0], { form: "select", path: ["app", "orders"], columns }),
       };
@@ -1445,10 +1454,11 @@ describe("useConnectionAdapter and the object request seam", () => {
     expect(asked.connectionId).toBe("host-conn-1");
     // Each column reaches the host as its name and type alone, whatever else the shell's row held.
     expect(asked.input).toEqual({ form: "select", path: ["app", "orders"], columns: [{ name: "id", type: "text" }] });
-    expect(Object.keys(asked.input.columns[0] ?? {})).toEqual(["name", "type"]);
+    const { columns } = requestInput(asked.input);
+    expect(Object.keys(columns[0] ?? {})).toEqual(["name", "type"]);
     expect(Object.isFrozen(asked.input)).toBe(true);
     expect(Object.isFrozen(asked.input.path)).toBe(true);
-    expect([asked.input.columns, ...asked.input.columns].every((value) => Object.isFrozen(value))).toBe(true);
+    expect([columns, ...columns].every((value) => Object.isFrozen(value))).toBe(true);
     expect(asked.receiver).toBe(host);
   });
 
@@ -1482,14 +1492,33 @@ describe("useConnectionAdapter and the object request seam", () => {
     await writer(connection, { form: "table", path: ["0", "app/"], columns: [], readRanges });
     await writer(connection, { form: "select", path: ["0", "app/"], columns: [], readRanges: [] });
     await writer(connection, { form: "table", path: ["0", "app/"], columns: [] });
-    expect(host.asked.map(({ input }) => input.readRanges)).toEqual([readRanges, [], undefined]);
-    const [stated] = host.asked;
-    expect(stated?.input.readRanges).not.toBe(readRanges);
-    expect(
-      [stated?.input.readRanges, ...(stated?.input.readRanges ?? [])].every((value) => Object.isFrozen(value)),
-    ).toBe(true);
-    expect(stated?.input.readRanges?.[0]).not.toBe(readRanges[0]);
+    expect(host.asked.map(({ input }) => requestInput(input).readRanges)).toEqual([readRanges, [], undefined]);
+    const stated = requestInput(host.asked[0]?.input);
+    expect(stated.readRanges).not.toBe(readRanges);
+    expect([stated.readRanges, ...(stated.readRanges ?? [])].every((value) => Object.isFrozen(value))).toBe(true);
+    expect(stated.readRanges?.[0]).not.toBe(readRanges[0]);
     expect(Object.hasOwn(host.asked[2]?.input ?? {}, "readRanges")).toBe(false);
+  });
+
+  test("a row action's input reaches the host as a frozen copy of its form, path, action and kind alone", async () => {
+    const text = `inspect ${crypto.randomUUID()}`;
+    const host = new HostWritingRequests(async () => text);
+    const { result } = adapterFor(host);
+    const writer = result.current.requestWriter;
+    if (writer === undefined) throw new Error("the host declared a request writer and the seam holds none");
+    const path = ["app", "gear"];
+    // An input carrying a member of the other form too, as a caller outside the type could: it is not handed on.
+    const input = { form: "rowAction", path, action: "inspect", kind: "widgets", columns: [] } as ObjectRequestInput;
+
+    expect(await writer(result.current.connections[0], input)).toBe(text);
+    expect(host.asked).toHaveLength(1);
+    const [asked] = host.asked;
+    expect(asked?.connectionId).toBe("host-conn-1");
+    expect(asked?.input).toEqual({ form: "rowAction", path, action: "inspect", kind: "widgets" });
+    expect(Object.keys(asked?.input ?? {})).toEqual(["form", "path", "action", "kind"]);
+    expect(asked?.input.path).not.toBe(path);
+    expect([asked?.input, asked?.input.path].every((value) => Object.isFrozen(value))).toBe(true);
+    expect(asked?.receiver).toBe(host);
   });
 
   test("a rejection with an Error keeps its sentence, and any other rejection is the seam's own sentence", async () => {

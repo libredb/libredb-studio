@@ -269,9 +269,10 @@ interface UseTabManagerParams {
   /**
    * What fetches the request of a row action on an engine whose dialect row names request functions, whose text its
    * provider package writes on a server: the standalone shell's fetch of `POST /api/db/objects/request`'s `rowAction`
-   * form for the active connection. Absent where the shell reaches no such server, and then such an engine's row
-   * action is refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Every other engine's row action is written in the
-   * browser and never asks it.
+   * form for the active connection, and the embedded workspace's ask of its host's `writeObjectRequest` with the
+   * `rowAction` input (src/workspace/types.ts). Absent where the shell reaches no such server, and then such an
+   * engine's row action is refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Every other engine's row action is
+   * written in the browser and never asks it.
    */
   writeServerRowAction?: ServerRowActionWriter;
 }

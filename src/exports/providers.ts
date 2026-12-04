@@ -15,7 +15,7 @@
 // legacy engine's cached provider. The packages are the ones the library's build composed into
 // it, so a host that bundles the library carries them with no providers directory beside it.
 // `writeObjectRequest` answers, on a host's server, the request a provider package engine's own
-// function writes for an object, which the embedded workspace asks its host for through
+// function writes for an object or a row action, which the embedded workspace asks its host for through
 // `WorkspaceObjectReader.writeObjectRequest` (../workspace/types), after the same admission.
 export {
   admitBundledProviders,

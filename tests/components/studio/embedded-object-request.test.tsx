@@ -1,10 +1,12 @@
 /**
  * The embedded workspace asks its host for the requests of an engine whose provider package writes its own
- * (src/workspace/StudioWorkspace.tsx, `writeServerRequest`): a tree click runs, and Generate Query writes, the text the
- * host's `writeObjectRequest` answered; a host that declares none is offered no Generate Query and told why; a refused
- * request is drawn in the shell's own line, since the embedded shell mounts no toaster; an answer that arrives while an
- * object apply is in flight opens nothing. The last case is the library channel end to end: the host's method is the one
- * line that calls the providers entry's `writeObjectRequest` over the planted package's server catalog.
+ * (src/workspace/StudioWorkspace.tsx, `writeServerRequest` and `writeServerRowAction`): a tree click runs, Generate
+ * Query writes, and a row action the host's capabilities declare runs, the text the host's `writeObjectRequest`
+ * answered; a host that declares none is offered no Generate Query and told why, and a tree click or a row action is
+ * refused in the same line; a refused request is drawn in the shell's own line, since the embedded shell mounts no
+ * toaster; an answer that arrives while an object apply is in flight opens nothing. The last cases are the library
+ * channel end to end: the host's method is the one line that calls the providers entry's `writeObjectRequest` over the
+ * planted package's server catalog.
  *
  * The engine is planted (tests/helpers/planted-editor-engine.ts), no engine id of Studio's; every text is generated at
  * run time. No timer is awaited before a promise a later timer settles: each host answer is a promise the case settles.
@@ -13,6 +15,7 @@ import "../../setup-dom";
 import "../../helpers/mock-navigation";
 
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { DialectRowActionScope } from "@libredb/provider-sdk/calls";
 import { randomUUID } from "node:crypto";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -76,26 +79,41 @@ import type {
 } from "@/exports/types";
 import type { WorkspaceConnection, WorkspaceObjectReader } from "@/exports/workspace";
 import { SERVER_REQUEST_UNAVAILABLE_SENTENCE } from "@/hooks/use-tab-manager";
-import { PACKAGE_REQUEST_DECLINED_SENTENCE } from "@/lib/provider-host/dialect-requests";
+import {
+  PACKAGE_REQUEST_DECLINED_SENTENCE,
+  UNDECLARED_ROW_ACTION_SENTENCE,
+} from "@/lib/provider-host/dialect-requests";
 import { withCatalog } from "../../helpers/package-catalog";
-import { PLANTED_EDITOR_ENGINE_ID, plantedEditorEngine } from "../../helpers/planted-editor-engine";
+import {
+  PLANTED_EDITOR_ENGINE_ID,
+  PLANTED_ROW_ACTION_MODEL,
+  plantedEditorEngine,
+} from "../../helpers/planted-editor-engine";
 
 /**
  * The functions the planted package's dialect row names, delegating to what a case sets, so the one planted engine the
  * library's catalog carries for the whole file writes what each case asks.
  */
-const requestFunctions: { table: (path: readonly string[]) => unknown; select: (path: readonly string[]) => unknown } =
-  {
-    table: () => null,
-    select: () => null,
-  };
+const requestFunctions: {
+  table: (path: readonly string[]) => unknown;
+  select: (path: readonly string[]) => unknown;
+  rowAction: (path: readonly string[], actionId: string, scope: DialectRowActionScope) => unknown;
+} = {
+  table: () => null,
+  select: () => null,
+  rowAction: () => null,
+};
 // The engine's statement language is granted and decides alone (`grantedLanguage`), so the shell's confirmation gate
-// runs a tree click's text rather than asking about it, as it asks about every statement of an ungranted language.
+// runs a tree click's text rather than asking about it, as it asks about every statement of an ungranted language. Its
+// object model declares the row actions `inspect` and `trace` on the kind `widgets`, which its package writes.
 const planted = plantedEditorEngine({
   grantedLanguage: true,
+  model: PLANTED_ROW_ACTION_MODEL,
   requests: {
     table: (path: readonly string[]) => requestFunctions.table(path),
     select: (path: readonly string[]) => requestFunctions.select(path),
+    rowAction: (path: readonly string[], actionId: string, scope: DialectRowActionScope) =>
+      requestFunctions.rowAction(path, actionId, scope),
   },
 });
 
@@ -113,6 +131,9 @@ function readRequest(collection: string, marker: string): string {
   return JSON.stringify({ database: "app", collection, operation: "find", filter: { marker } });
 }
 
+/** A tree click's or Generate Query's input, as a host is handed it. */
+type ColumnRequestInput = Extract<ObjectRequestInput, { form: "table" | "select" }>;
+
 /** A relation kind and a routine kind with source, declared by the host as its connection's capabilities. */
 const capabilities = {
   queryLanguage: "json",
@@ -123,18 +144,38 @@ const capabilities = {
   ],
 } as unknown as ProviderCapabilities;
 
+/**
+ * The capabilities above with the planted model's kind `widgets` and its two row actions, `inspect` from the row menu
+ * and `trace`, which a row's activation runs, as a host declares them for a connection of the planted engine.
+ */
+const rowActionCapabilities = {
+  ...capabilities,
+  objectKinds: [
+    ...(capabilities.objectKinds ?? []),
+    { id: "widgets", role: "config", label: "Widget", labelPlural: "Widgets" },
+  ],
+  rowActions: [
+    { id: "inspect", label: "Inspect", kinds: ["widgets"] },
+    { id: "trace", label: "Trace", kinds: ["widgets"], activates: true },
+  ],
+} as unknown as ProviderCapabilities;
+
 const TABLE = { path: ["app", "orders"], name: "orders", kind: "table" };
 const ROUTINE = { path: ["app", "order_total"], name: "order_total", kind: "function" };
+const WIDGET = { path: ["app", "gear"], name: "gear", kind: "widgets" };
 
 /**
  * One host connection, of the planted engine unless a case names another type; a type other than the planted engine's
- * is declared with the SQL query language, since the planted json language would write its requests as json.
+ * is declared with the SQL query language, since the planted json language would write its requests as json. A case
+ * that runs row actions declares `rowActionCapabilities`.
  */
-function hostConnection(id = "host-conn-1", type: string = PLANTED_EDITOR_ENGINE_ID): WorkspaceConnection {
+function hostConnection(
+  id = "host-conn-1",
+  type: string = PLANTED_EDITOR_ENGINE_ID,
+  stated: ProviderCapabilities = capabilities,
+): WorkspaceConnection {
   const declared =
-    type === PLANTED_EDITOR_ENGINE_ID
-      ? capabilities
-      : ({ ...capabilities, queryLanguage: "sql" } as ProviderCapabilities);
+    type === PLANTED_EDITOR_ENGINE_ID ? stated : ({ ...stated, queryLanguage: "sql" } as ProviderCapabilities);
   return { id, name: `Adopter ${id}`, type: type as never, capabilities: declared };
 }
 
@@ -147,13 +188,31 @@ function treeReader(): WorkspaceObjectReader {
   };
 }
 
-/** A host whose request writer is `write`, recording each request it was asked. */
+/** `reader` with one widget beside its table and routine, for a host that declares `rowActionCapabilities`. */
+function withWidget(reader: WorkspaceObjectReader): WorkspaceObjectReader {
+  return {
+    ...reader,
+    countObjects: async () => ({ table: { count: 1 }, function: { count: 1 }, widgets: { count: 1 } }),
+    listObjects: async (_id, _container, kind) =>
+      kind === "table" ? [TABLE] : kind === "widgets" ? [WIDGET] : [ROUTINE],
+  };
+}
+
+/**
+ * A host whose request writer is `write`, recording each request it was asked: a row action's input as its four
+ * members, and any other as its form, path and columns.
+ */
 function writingReader(write: (input: ObjectRequestInput) => Promise<string>) {
   const asked: [string, ObjectRequestInput][] = [];
   const reader: WorkspaceObjectReader = {
     ...treeReader(),
     writeObjectRequest: (connectionId, input) => {
-      asked.push([connectionId, { form: input.form, path: [...input.path], columns: [...input.columns] }]);
+      asked.push([
+        connectionId,
+        input.form === "rowAction"
+          ? { form: input.form, path: [...input.path], action: input.action, kind: input.kind }
+          : { form: input.form, path: [...input.path], columns: [...input.columns] },
+      ]);
       return write(input);
     },
   };
@@ -235,6 +294,19 @@ function requestRefusal(): string | null {
   return screen.queryByTestId("workspace-request-refusal")?.textContent ?? null;
 }
 
+/** Opens the Widgets folder of the session default container. */
+async function openWidgets(): Promise<void> {
+  await waitFor(() => expect(screen.getByText("Widgets")).toBeTruthy());
+  await userEvent.click(screen.getByText("Widgets"));
+  await waitFor(() => expect(screen.getByText("gear")).toBeTruthy());
+}
+
+/** The widget row's menu item `name`. */
+function rowActionItem(name: string): HTMLElement {
+  fireEvent.contextMenu(row(/gear/));
+  return within(screen.getByRole("menu")).getByRole("menuitem", { name });
+}
+
 describe("the embedded workspace asks its host for a package engine's requests", () => {
   test("a tree click on an engine whose package writes its requests opens and runs the text the host answered", async () => {
     const text = readRequest("orders", randomUUID());
@@ -270,8 +342,9 @@ describe("the embedded workspace asks its host for a package engine's requests",
 
   test("the workspace hands its host the columns the tree holds", async () => {
     const marker = randomUUID();
-    const inputs: ObjectRequestInput[] = [];
+    const inputs: ColumnRequestInput[] = [];
     const { reader } = writingReader(async (input) => {
+      if (input.form === "rowAction") throw new Error("the host was asked a row action");
       inputs.push(input);
       return `read ${marker}`;
     });
@@ -313,8 +386,9 @@ describe("the embedded workspace asks its host for a package engine's requests",
 
   test("the embedded shell forwards a tree object's readable pieces to the host's writer", async () => {
     const marker = randomUUID();
-    const inputs: ObjectRequestInput[] = [];
+    const inputs: ColumnRequestInput[] = [];
     const { reader } = writingReader(async (input) => {
+      if (input.form === "rowAction") throw new Error("the host was asked a row action");
       inputs.push(input);
       return `read ${marker}`;
     });
@@ -430,6 +504,84 @@ describe("the embedded workspace asks its host for a package engine's requests",
   });
 });
 
+describe("the embedded workspace asks its host for a package engine's row actions", () => {
+  const ROW_ACTION_CONNECTION = [hostConnection("host-conn-1", PLANTED_EDITOR_ENGINE_ID, rowActionCapabilities)];
+
+  test("a package engine's row action from the tree menu opens and runs the text its host wrote", async () => {
+    const text = readRequest("gear", randomUUID());
+    const { reader, asked } = writingReader(async () => text);
+    const ran: Ran = [];
+    render(workspace(withWidget(reader), ran, ROW_ACTION_CONNECTION));
+    await openWidgets();
+
+    await userEvent.click(rowActionItem("Inspect"));
+
+    await waitFor(() => expect(ran).toHaveLength(1), { timeout: 3000 });
+    expect(asked).toEqual([
+      ["host-conn-1", { form: "rowAction", path: ["app", "gear"], action: "inspect", kind: "widgets" }],
+    ]);
+    expect(ran[0]).toEqual(["host-conn-1", text, { limit: 50 }]);
+    expect(tabNames()).toContain("Inspect: gear");
+    expect(requestRefusal()).toBeNull();
+  });
+
+  test("a row activation asks its host for the row action its kind activates and opens the written request", async () => {
+    const text = readRequest("gear", randomUUID());
+    const { reader, asked } = writingReader(async () => text);
+    const ran: Ran = [];
+    render(workspace(withWidget(reader), ran, ROW_ACTION_CONNECTION));
+    await openWidgets();
+
+    fireEvent.click(screen.getByText("gear"));
+
+    await waitFor(() => expect(ran).toHaveLength(1), { timeout: 3000 });
+    expect(asked).toEqual([
+      ["host-conn-1", { form: "rowAction", path: ["app", "gear"], action: "trace", kind: "widgets" }],
+    ]);
+    expect(ran[0]).toEqual(["host-conn-1", text, { limit: 50 }]);
+    expect(tabNames()).toContain("Trace: gear");
+  });
+
+  test("a host that declares no request writer refuses a package engine's row action in the workspace's own line", async () => {
+    const ran: Ran = [];
+    render(workspace(withWidget(treeReader()), ran, ROW_ACTION_CONNECTION));
+    await openWidgets();
+
+    await userEvent.click(rowActionItem("Inspect"));
+    await waitFor(() => expect(requestRefusal()).toContain(SERVER_REQUEST_UNAVAILABLE_SENTENCE));
+    expect(tabNames()).toEqual(["Query 1"]);
+    await userEvent.click(
+      within(screen.getByTestId("workspace-request-refusal")).getByRole("button", { name: "Dismiss" }),
+    );
+    expect(requestRefusal()).toBeNull();
+
+    // The row's activation runs a row action too, and is refused in the same line.
+    fireEvent.click(screen.getByText("gear"));
+    await waitFor(() => expect(requestRefusal()).toContain(SERVER_REQUEST_UNAVAILABLE_SENTENCE));
+    expect(tabNames()).toEqual(["Query 1"]);
+    expect(ran).toEqual([]);
+  });
+
+  test("a row action its host refuses is drawn in its sentence and opens nothing", async () => {
+    const sentence = `refused ${randomUUID()}`;
+    const answer = deferred<string>();
+    const { reader, asked } = writingReader(() => answer.promise);
+    const ran: Ran = [];
+    render(workspace(withWidget(reader), ran, ROW_ACTION_CONNECTION));
+    await openWidgets();
+
+    await userEvent.click(rowActionItem("Inspect"));
+    expect(asked).toHaveLength(1);
+    await act(async () => {
+      answer.reject(new Error(sentence));
+      await answer.promise.catch(() => undefined);
+    });
+    await waitFor(() => expect(requestRefusal()).toContain(sentence));
+    expect(tabNames()).toEqual(["Query 1"]);
+    expect(ran).toEqual([]);
+  });
+});
+
 describe("the embedded workspace while an object apply is in flight", () => {
   const DEFINITION = "walk order_total";
   const DOCUMENT = {
@@ -522,6 +674,95 @@ describe("the embedded workspace while an object apply is in flight", () => {
   });
 });
 
+describe("the embedded workspace's row action while an object apply is in flight", () => {
+  test("a row action answered while an apply is in flight opens no tab", async () => {
+    const DEFINITION = "walk order_total";
+    const document = {
+      path: ROUTINE.path,
+      kind: "function",
+      parts: [
+        {
+          id: "definition",
+          label: "Function",
+          text: DEFINITION,
+          language: "json",
+          form: "complete",
+          origin: "stored",
+          edit: { offered: true },
+        },
+      ],
+    } as unknown as ObjectSourceDocument;
+    const plan = {
+      planVersion: 1,
+      planId: "host-plan-2",
+      issuedAt: "2026-12-04T00:00:00.000Z",
+      connectionFingerprint: "host-fingerprint",
+      type: PLANTED_EDITOR_ENGINE_ID,
+      path: [...ROUTINE.path],
+      kind: "function",
+      partId: "definition",
+      strategy: "guarded-atomic-batch",
+      unit: {
+        medium: "statement",
+        steps: [{ text: DEFINITION, language: "json", segments: [{ from: "user", start: 0, end: DEFINITION.length }] }],
+      },
+      session: [],
+      revision: { check: "compared", token: "t1", basis: "host", scope: "connection" },
+      consequences: [],
+    } as unknown as ObjectEditPlan;
+    const click = async (testId: string): Promise<void> => {
+      await act(async () => {
+        (screen.getByTestId(testId) as HTMLElement).click();
+        await Promise.resolve();
+      });
+    };
+    const request = deferred<string>();
+    const apply = deferred<ObjectEditOutcome>();
+    const { reader, asked } = writingReader(() => request.promise);
+    const host: WorkspaceObjectReader = {
+      ...withWidget(reader),
+      readObjectSource: async () => document,
+      objectEditor: {
+        build: async () => ({ built: true, plan, preimage: { text: DEFINITION, language: "json" } }) as ObjectEditBuild,
+        apply: () => apply.promise,
+      },
+    };
+    const ran: Ran = [];
+    render(workspace(host, ran, [hostConnection("host-conn-1", PLANTED_EDITOR_ENGINE_ID, rowActionCapabilities)]));
+    await openWidgets();
+
+    // The row action's request is pending when the apply begins.
+    await userEvent.click(rowActionItem("Inspect"));
+    expect(asked).toHaveLength(1);
+
+    await userEvent.click(screen.getByText("Functions"));
+    await waitFor(() => expect(screen.getByText("order_total")).toBeTruthy());
+    fireEvent.contextMenu(row(/order_total/));
+    await userEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "View Source" }));
+    await waitFor(() => expect(screen.getByTestId("object-source-edit")).toBeTruthy());
+    await click("object-source-edit");
+    await waitFor(() => expect(screen.getByTestId("object-source-preview")).toBeTruthy());
+    await click("object-source-preview");
+    await waitFor(() => expect(screen.getByTestId("object-source-apply-confirm")).toBeTruthy());
+    await click("object-source-apply-confirm");
+    await waitFor(() =>
+      expect(screen.getByTestId("object-source-apply-dialog").textContent).toContain("Applying this definition"),
+    );
+    const before = tabNames();
+    expect(before).toEqual(["Query 1", "Source: app.order_total"]);
+
+    await act(async () => {
+      request.resolve(readRequest("gear", randomUUID()));
+      await request.promise;
+    });
+
+    await waitFor(() => expect(screen.getByTestId("workspace-apply-refusal")).toBeTruthy());
+    expect(tabNames()).toEqual(before);
+    expect(screen.getByTestId("object-source-apply-dialog")).toBeTruthy();
+    expect(ran).toEqual([]);
+  });
+});
+
 describe("the embedded workspace and the providers entry together", () => {
   test("the embedded workspace and the providers entry write a planted package's requests end to end", async () => {
     await withCatalog(planted.server, async () => {
@@ -552,6 +793,40 @@ describe("the embedded workspace and the providers entry together", () => {
       const open = tabNames();
       await userEvent.click(generateQueryItem());
       await waitFor(() => expect(requestRefusal()).toContain(PACKAGE_REQUEST_DECLINED_SENTENCE));
+      expect(tabNames()).toEqual(open);
+      expect(ran).toHaveLength(1);
+    });
+  });
+
+  test("the embedded workspace and the providers entry write a planted package's row action end to end", async () => {
+    await withCatalog(planted.server, async () => {
+      const marker = randomUUID();
+      requestFunctions.rowAction = (path, actionId, scope) =>
+        readRequest(String(path.at(-1)), `${actionId} ${scope.kind} ${scope.readOnly} ${marker}`);
+      const connectionOf = (id: string): DatabaseConnection =>
+        ({ id, name: id, type: PLANTED_EDITOR_ENGINE_ID, createdAt: new Date(0) }) as unknown as DatabaseConnection;
+      // The host's whole part, unchanged from the tree click's: its browser forwards the input whole to its server.
+      const reader: WorkspaceObjectReader = withWidget({
+        ...treeReader(),
+        writeObjectRequest: (id, input) => writeObjectRequest(connectionOf(id), input),
+      });
+      // The host declares a third action the engine's model does not: the server refuses it before any call.
+      const declared = {
+        ...rowActionCapabilities,
+        rowActions: [...(rowActionCapabilities.rowActions ?? []), { id: "ghost", label: "Ghost", kinds: ["widgets"] }],
+      } as unknown as ProviderCapabilities;
+      const ran: Ran = [];
+      render(workspace(reader, ran, [hostConnection("host-conn-1", PLANTED_EDITOR_ENGINE_ID, declared)]));
+      await openWidgets();
+
+      await userEvent.click(rowActionItem("Inspect"));
+      await waitFor(() => expect(ran).toHaveLength(1), { timeout: 3000 });
+      expect(ran[0]?.[1]).toBe(readRequest("gear", `inspect widgets false ${marker}`));
+      expect(tabNames()).toContain("Inspect: gear");
+
+      const open = tabNames();
+      await userEvent.click(rowActionItem("Ghost"));
+      await waitFor(() => expect(requestRefusal()).toContain(UNDECLARED_ROW_ACTION_SENTENCE));
       expect(tabNames()).toEqual(open);
       expect(ran).toHaveLength(1);
     });

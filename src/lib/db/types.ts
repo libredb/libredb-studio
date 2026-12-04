@@ -3988,10 +3988,11 @@ export interface ObjectSourceDocument {
 
 /**
  * Which request is asked for, of an engine whose provider package writes its own requests: the one an object's
- * activation runs (`table`) or the one Generate Query writes into a tab (`select`). The words are the forms a package's
- * dialect row names its request functions under (`editor.dialect.requestFunctions`).
+ * activation runs (`table`), the one Generate Query writes into a tab (`select`), or the one a row action the engine's
+ * object model declares for the object's kind runs (`rowAction`). The words are the forms a package's dialect row names
+ * its request functions under (`editor.dialect.requestFunctions`).
  */
-export type ObjectRequestForm = "table" | "select";
+export type ObjectRequestForm = "table" | "select" | "rowAction";
 
 /**
  * One of the object's columns as a request is written from it: its name and the type its column reader answered, and
@@ -4000,20 +4001,32 @@ export type ObjectRequestForm = "table" | "select";
 export type ObjectRequestColumn = DialectRequestColumn;
 
 /**
- * What a request is written from: its form, the object's path, its columns as the tree holds them (an empty list
- * where it holds none), each a record of a name and a type alone, `namesKey`, true where the path names one key the
- * key browser opened and left out otherwise, and `readRanges`, the object's readable pieces as the tree listed them
- * (`DatabaseObject.readRanges`), left out where it listed none. It holds no read-only mode: Studio reads that from the
- * connection the host's server passes. A record rather than arguments, so a host that forwards the record whole carries
- * an input a later dialect needs without a change.
+ * What a request is written from, one record per form:
+ * - a tree click's (`table`) and Generate Query's (`select`): the object's path, its columns as the tree holds them (an
+ *   empty list where it holds none), each a record of a name and a type alone, `namesKey`, true where the path names
+ *   one key the key browser opened and left out otherwise, and `readRanges`, the object's readable pieces as the tree
+ *   listed them (`DatabaseObject.readRanges`), left out where it listed none;
+ * - a row action's (`rowAction`): the object's path, `action`, the id of the row action the row menu offered, and
+ *   `kind`, the object's kind, both as the engine's object model declares them, which Studio checks against that model
+ *   before the package is called.
+ *
+ * Neither holds a read-only mode: Studio reads that from the connection the host's server passes. A record rather than
+ * arguments, so a host that forwards the record whole carries an input a later dialect needs without a change.
  */
-export interface ObjectRequestInput {
-  readonly form: ObjectRequestForm;
-  readonly path: readonly string[];
-  readonly columns: readonly ObjectRequestColumn[];
-  readonly namesKey?: true;
-  readonly readRanges?: readonly ObjectReadRange[];
-}
+export type ObjectRequestInput =
+  | {
+      readonly form: "table" | "select";
+      readonly path: readonly string[];
+      readonly columns: readonly ObjectRequestColumn[];
+      readonly namesKey?: true;
+      readonly readRanges?: readonly ObjectReadRange[];
+    }
+  | {
+      readonly form: "rowAction";
+      readonly path: readonly string[];
+      readonly action: string;
+      readonly kind: string;
+    };
 
 export type ObjectPartEdit = { readonly offered: true } | { readonly offered: false; readonly reason: string };
 

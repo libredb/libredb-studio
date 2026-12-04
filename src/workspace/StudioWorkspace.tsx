@@ -14,12 +14,17 @@ import { QueryEditor, QueryEditorRef } from "@/components/QueryEditor";
 import { StudioTabBar, QueryToolbar, BottomPanel } from "@/components/studio/index";
 import { StudioModals } from "@/components/studio/StudioModals";
 import { DEFAULT_MASKING_CONFIG, type MaskingConfig } from "@/lib/data-masking";
-import type { DatabaseObject } from "@/lib/db/types";
+import type { DatabaseObject, ObjectRequestInput } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
 import { activationRowActionForKind, findKind, kindHasSource, relationKindIds } from "@/lib/db/object-kinds";
 import { objectPathLabel } from "@/lib/db/object-path";
 import { useToast } from "@/hooks/use-toast";
-import { SERVER_REQUEST_UNAVAILABLE_SENTENCE, type ServerRequestWriter, useTabManager } from "@/hooks/use-tab-manager";
+import {
+  SERVER_REQUEST_UNAVAILABLE_SENTENCE,
+  type ServerRequestWriter,
+  type ServerRowActionWriter,
+  useTabManager,
+} from "@/hooks/use-tab-manager";
 import { useTabSummaries } from "@/hooks/use-tab-summaries";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { useConnectionAdapter } from "@/workspace/hooks/use-connection-adapter";
@@ -252,33 +257,32 @@ function StudioWorkspaceView({
   if (requestRefusal !== null && requestRefusal.connectionId !== openConnectionId) setRequestRefusal(null);
 
   /**
-   * What the tab manager asks for the text of a tree click or of Generate Query on an engine whose
-   * provider package writes its requests (`requestWrittenOnServer`): the host's `writeObjectRequest`,
-   * through the adapter's `requestWriter`, for the open connection, with the scope's `namesKey` and
-   * readable pieces as the input states them and no read-only mode, which the host's server reads from
-   * the connection it passes. `undefined` where no connection
-   * is open or the host declares none; the shell then refuses those gestures itself, below.
+   * What the tab manager asks for the text of a request on an engine whose provider package writes
+   * its requests (`requestWrittenOnServer`): the host's `writeObjectRequest`, through the adapter's
+   * `requestWriter`, for the open connection, with no read-only mode, which the host's server reads
+   * from the connection it passes. `writeServerRequest` asks a tree click's or Generate Query's, with
+   * the scope's `namesKey` and readable pieces as the input states them; `writeServerRowAction` asks a
+   * row action's, with the `rowAction` form, the object's path, the action's id and the object's kind,
+   * which the host's server checks against the engine's object model before the package is called.
+   * Both are `undefined` where no connection is open or the host declares none; the shell then refuses
+   * those gestures itself, below. Built in one memo, around the one `ask` both share.
    *
    * A refusal is drawn as `requestRefusal`, keyed to the connection that asked, so it is drawn only
    * while that connection is the open one, and rethrown, so the tab manager opens nothing. An answer that arrives while an object apply is
    * in flight raises the apply refusal and rejects, so no tab is opened or activated under the
-   * dialog: the click was taken before the apply began, and only its answer is late (D82).
+   * dialog: the gesture was taken before the apply began, and only its answer is late (D82).
    */
   const { requestWriter } = conn;
   const requestingConnection = conn.activeConnection;
-  const writeServerRequest = useMemo<ServerRequestWriter | undefined>(() => {
-    if (requestingConnection === null || requestWriter === undefined) return undefined;
-    return async (form, path, columns, scope) => {
+  const { writeServerRequest, writeServerRowAction } = useMemo<{
+    readonly writeServerRequest?: ServerRequestWriter;
+    readonly writeServerRowAction?: ServerRowActionWriter;
+  }>(() => {
+    if (requestingConnection === null || requestWriter === undefined) return {};
+    const ask = async (input: ObjectRequestInput): Promise<string> => {
       setRequestRefusal(null);
       let text: string;
       try {
-        const input = {
-          form,
-          path,
-          columns,
-          ...(scope.namesKey ? { namesKey: true as const } : {}),
-          ...(scope.readRanges === undefined ? {} : { readRanges: scope.readRanges }),
-        };
         text = await requestWriter(requestingConnection, input);
       } catch (error) {
         // The seam rejects with an `Error` only; anything else is raised as it came.
@@ -292,6 +296,17 @@ function StudioWorkspaceView({
       }
       return text;
     };
+    return {
+      writeServerRequest: (form, path, columns, scope) =>
+        ask({
+          form,
+          path,
+          columns,
+          ...(scope.namesKey ? { namesKey: true as const } : {}),
+          ...(scope.readRanges === undefined ? {} : { readRanges: scope.readRanges }),
+        }),
+      writeServerRowAction: (path, action) => ask({ form: "rowAction", path, action: action.id, kind: action.kind }),
+    };
   }, [requestingConnection, requestWriter]);
 
   // 2. Tab Manager (pure UI state, reused as-is)
@@ -300,6 +315,7 @@ function StudioWorkspaceView({
     metadata: conn.metadata,
     schema: conn.schema,
     writeServerRequest,
+    writeServerRowAction,
   });
 
   // 3. Query Adapter (platform-delegated execution)
@@ -357,8 +373,8 @@ function StudioWorkspaceView({
   const tabType = tabTypeOf(activeEngine);
   /**
    * Whether the open engine's requests are written by its provider package and the host declares no
-   * request writer: B76's rule then offers no Generate Query and answers a tree click with the reason,
-   * rather than asking a method that is not there.
+   * request writer: B76's rule then offers no Generate Query and answers a tree click and a row action
+   * with the reason, rather than asking a method that is not there.
    */
   const requestUnavailable = requestWrittenOnServer(activeEngine ?? undefined) && requestWriter === undefined;
   useEffect(() => {
@@ -578,9 +594,9 @@ function StudioWorkspaceView({
   }, [applyInFlight]);
 
   /**
-   * The refusal of a tree click and of Generate Query on an engine whose requests the host cannot
-   * write (`requestUnavailable`): drawn in the request line, and `true` means the caller returns
-   * without doing anything, as `refuseWhileApplying` does.
+   * The refusal of a tree click, of Generate Query and of a row action on an engine whose requests
+   * the host cannot write (`requestUnavailable`): drawn in the request line, and `true` means the
+   * caller returns without doing anything, as `refuseWhileApplying` does.
    */
   const refuseUnwritableRequest = useCallback((): boolean => {
     if (!requestUnavailable || openConnectionId === undefined) return false;
@@ -634,11 +650,12 @@ function StudioWorkspaceView({
       }
       /*
        * A NON-RELATION row whose kind declares an ACTIVATING row action runs it, ahead of its source,
-       * as `src/components/Studio.tsx` does: a Kubernetes pod runs its Logs. Refused on the same rule
+       * as `src/components/Studio.tsx` does: a Kubernetes pod runs its Logs. Refused on the same rules
        * as the menu's row action, because it opens and activates a tab too.
        */
       const activation = activationRowActionForKind(capabilities, object.kind);
       if (activation !== undefined) {
+        if (refuseUnwritableRequest()) return;
         if (refuseWhileApplying()) return;
         tabMgr.activateRowAction(object, activation.id, queryExec.executeQuery);
         return;
@@ -664,7 +681,15 @@ function StudioWorkspaceView({
         tabMgr.openSourceTab(object);
       }
     },
-    [conn.metadata, conn.sourceReader, onTableClick, queryExec.executeQuery, refuseWhileApplying, tabMgr],
+    [
+      conn.metadata,
+      conn.sourceReader,
+      onTableClick,
+      queryExec.executeQuery,
+      refuseUnwritableRequest,
+      refuseWhileApplying,
+      tabMgr,
+    ],
   );
 
   /**
@@ -868,9 +893,9 @@ function StudioWorkspaceView({
    * has aria-hidden and covered, which is the one path that still reaches them.
    *
    * ONE OPEN IS DEFERRED PAST ITS GESTURE: on an engine whose provider package writes its requests,
-   * `handleTableClick` and `handleGenerateSelect` open their tab only when the host's request writer
-   * answers, which can be after an apply began. That answer is refused by the same rule, in
-   * `writeServerRequest` above, which raises this refusal and opens nothing;
+   * `handleTableClick`, `handleGenerateSelect` and the row actions open their tab only when the host's
+   * request writer answers, which can be after an apply began. That answer is refused by the same rule,
+   * in `writeServerRequest` and `writeServerRowAction` above, which raise this refusal and open nothing;
    * `tests/components/studio/embedded-object-request.test.tsx` drives it.
    *
    * THE TAB STRIP'S OWN TWO ARE DELIBERATELY NOT REFUSED, and this is a decision with a cost
@@ -992,9 +1017,11 @@ function StudioWorkspaceView({
     /*
      * A row action the provider declared on the row's kind (Describe, Logs) runs in a tab of its own
      * through the host's query callback, like a tree click. It moves the active tab, so it is refused
-     * while an apply is in flight, as the two gestures above are.
+     * while an apply is in flight, as the two gestures above are; and, as a tree click is, on an
+     * engine whose requests the host cannot write (`refuseUnwritableRequest`).
      */
     onRowAction: (object, actionId) => {
+      if (refuseUnwritableRequest()) return;
       if (refuseWhileApplying()) return;
       tabMgr.runRowAction(object, actionId, queryExec.executeQuery);
     },
