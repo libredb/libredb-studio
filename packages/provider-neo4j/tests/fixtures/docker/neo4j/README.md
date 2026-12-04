@@ -20,7 +20,7 @@ There is no data volume: removing the container resets the server.
 
 ```sh
 docker compose -f database-compose.yml up -d --wait neo4j
-docker exec -i libredb-neo4j cypher-shell -u neo4j -p password123 < docker/neo4j/seed.cypher
+docker exec -i libredb-neo4j cypher-shell -u neo4j -p password123 < packages/provider-neo4j/tests/fixtures/docker/neo4j/seed.cypher
 docker exec libredb-neo4j cypher-shell -u neo4j -p password123 'MATCH (n) RETURN count(n)'
 ```
 

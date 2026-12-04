@@ -8,7 +8,7 @@
  * (`tests/fixtures/neo4j/5.26.31/agent-boundary/ext_agent/`). Each list is exactly what `SHOW PROCEDURES YIELD name` and
  * `SHOW FUNCTIONS YIELD name` answered the administrator of a stock 5.26.31 Enterprise server
  * (`agent-boundary/admin/show-procedures-all.json` and `show-functions-all.json`), which
- * `tests/unit/db/neo4j/agent-boundary.test.ts` holds them to. A server version with no entry here has no set to compare
+ * `tests/unit/agent-boundary.test.ts` holds them to. A server version with no entry here has no set to compare
  * against, so the agent profile refuses it.
  */
 export const NEO4J_BUILT_IN_ROUTINES: Readonly<

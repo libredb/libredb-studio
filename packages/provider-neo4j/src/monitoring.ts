@@ -16,8 +16,7 @@ import type {
   IndexStats,
   SessionActivity,
   TableStats,
-} from "@/lib/db/types";
-import { formatDuration } from "@/lib/db/utils/pool-manager";
+} from "@libredb/provider-sdk/calls";
 
 /** The release series this provider is verified against; any other server connects and is marked untested. */
 const NEO4J_TESTED_SERIES = "5.26.";
@@ -149,6 +148,17 @@ function sessionState(status: string): string {
 function sessionActivity(status: string): SessionActivity {
   if (status === "Running") return "active";
   return status.startsWith("Blocked") ? "waiting" : "other";
+}
+
+/**
+ * A duration as Studio's monitoring panels write one: milliseconds below a second, then seconds, minutes and hours
+ * with two decimals. A copy of Studio's own formatter, which the package holds since it imports nothing from Studio.
+ */
+function formatDuration(ms: number): string {
+  if (ms < 1000) return `${ms}ms`;
+  if (ms < 60000) return `${(ms / 1000).toFixed(2)}s`;
+  if (ms < 3600000) return `${(ms / 60000).toFixed(2)}m`;
+  return `${(ms / 3600000).toFixed(2)}h`;
 }
 
 /** One session per transaction, its transaction id as the pid. */

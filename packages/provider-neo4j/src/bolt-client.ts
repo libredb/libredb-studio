@@ -36,7 +36,7 @@ import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import neo4j, { type AuthToken, type Config, type SessionMode } from "neo4j-driver-lite";
-import { uniqueFieldNames } from "@/lib/db/utils/result-fields";
+import { uniqueFieldNames } from "@libredb/provider-sdk/rows";
 import {
   type BoltClientConfig,
   type GraphClient,

@@ -3,10 +3,10 @@
  * captured on 5.26.31 where the server can produce it.
  */
 import { describe, expect, test } from "bun:test";
-import { AuthenticationError, ConnectionError, QueryCancelledError, QueryError, TimeoutError } from "@/lib/db/errors";
-import { GraphClientError } from "@/lib/db/graph/bolt/client";
-import { mapNeo4jError } from "@/lib/db/providers/graph/neo4j/errors";
-import { capturedErrorOf } from "../../../helpers/neo4j-fixtures";
+import { AuthenticationError, ConnectionError, QueryCancelledError, QueryError, TimeoutError } from "../../src/kinds";
+import { GraphClientError } from "../../src/client";
+import { mapNeo4jError } from "../../src/errors";
+import { capturedErrorOf } from "../helpers/fixtures";
 
 describe("mapNeo4jError", () => {
   test("auth: an AuthenticationError with the server's message", () => {
@@ -15,7 +15,7 @@ describe("mapNeo4jError", () => {
     const mapped = mapNeo4jError(source);
     expect(mapped).toBeInstanceOf(AuthenticationError);
     expect(mapped.message).toBe("Neo4j refused the sign-in: The client is unauthorized due to authentication failure.");
-    expect((mapped as AuthenticationError).provider).toBe("neo4j" as never);
+    expect(mapped.kind).toBe("authentication");
   });
 
   test("connection: a ConnectionError with the driver's message", () => {
@@ -64,9 +64,9 @@ describe("mapNeo4jError", () => {
     const mapped = mapNeo4jError(source) as QueryError;
     expect(mapped).toBeInstanceOf(QueryError);
     expect(mapped.message).toBe("The server refused a write: Neo4j connections are read-only in this version.");
-    expect(mapped.detail).toBe(
-      "Neo.ClientError.Statement.AccessMode: Writing in read access mode not allowed. Attempted write to neo4j",
-    );
+    // The package's error carries the server's status code as its engine code (the contract has no free-text
+    // detail), so the server's own sentence, which the legacy detail appended, is not carried: an answer change.
+    expect(mapped.engineCode).toBe("Neo.ClientError.Statement.AccessMode");
   });
 
   test("forbidden: a QueryError naming the user's privileges, never a write, with the server's words", () => {
@@ -78,7 +78,7 @@ describe("mapNeo4jError", () => {
     expect(mapped).toBeInstanceOf(QueryError);
     expect(mapped.message).toBe(`The server refused this statement for this user's privileges: ${source.message}`);
     expect(mapped.message).not.toContain("write");
-    expect(mapped.detail).toBe("Neo.ClientError.Security.Forbidden");
+    expect(mapped.engineCode).toBe("Neo.ClientError.Security.Forbidden");
   });
 
   test("syntax: a QueryError with the server's message and code", () => {
@@ -87,7 +87,7 @@ describe("mapNeo4jError", () => {
     const mapped = mapNeo4jError(source) as QueryError;
     expect(mapped).toBeInstanceOf(QueryError);
     expect(mapped.message).toBe(source.message);
-    expect(mapped.detail).toBe("Neo.ClientError.Statement.SyntaxError");
+    expect(mapped.engineCode).toBe("Neo.ClientError.Statement.SyntaxError");
   });
 
   test("query: a QueryError with the server's message and code", () => {
@@ -96,13 +96,13 @@ describe("mapNeo4jError", () => {
     const mapped = mapNeo4jError(source) as QueryError;
     expect(mapped).toBeInstanceOf(QueryError);
     expect(mapped.message).toBe("/ by zero");
-    expect(mapped.detail).toBe("Neo.ClientError.Statement.ArithmeticError");
+    expect(mapped.engineCode).toBe("Neo.ClientError.Statement.ArithmeticError");
   });
 
   test("a failure without a code keeps no detail", () => {
     const mapped = mapNeo4jError(new GraphClientError("query", "The result stream failed")) as QueryError;
     expect(mapped).toBeInstanceOf(QueryError);
-    expect(mapped.detail).toBeUndefined();
+    expect(mapped.engineCode).toBeUndefined();
   });
 });
 

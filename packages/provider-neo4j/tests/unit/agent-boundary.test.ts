@@ -5,20 +5,15 @@
  */
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { ExecutionProfileError } from "@/lib/db/errors";
-import {
-  type GraphClient,
-  GraphClientError,
-  type GraphRunOptions,
-  type GraphRunResult,
-} from "@/lib/db/graph/bolt/client";
+import { ExecutionProfileError } from "../../src/kinds";
+import { type GraphClient, GraphClientError, type GraphRunOptions, type GraphRunResult } from "../../src/client";
 import {
   NEO4J_AGENT_PROOF_ROW_BOUND,
   NEO4J_AGENT_PROOF_STATEMENTS,
   proveNeo4jAgentPrincipal,
-} from "@/lib/db/providers/graph/neo4j/agent-boundary";
-import { NEO4J_BUILT_IN_ROUTINES } from "@/lib/db/providers/graph/neo4j/agent-builtins";
-import { NEO4J_FIXTURES, neo4jCapture, recordedGraphClient } from "../../../helpers/neo4j-fixtures";
+} from "../../src/agent-boundary";
+import { NEO4J_BUILT_IN_ROUTINES } from "../../src/agent-builtins";
+import { NEO4J_FIXTURES, neo4jCapture, recordedGraphClient } from "../helpers/fixtures";
 
 const BOUNDARY = join(NEO4J_FIXTURES, "agent-boundary");
 const at = (principal: string) => join(BOUNDARY, principal);

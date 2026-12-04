@@ -15,7 +15,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writ
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import neo4j from "neo4j-driver-lite";
-import { GraphClientError, type GraphRunOptions } from "@/lib/db/graph/bolt/client";
+import { GraphClientError, type GraphRunOptions } from "../../src/client";
 import {
   type BoltDriverModule,
   type BoltRecord,
@@ -23,8 +23,8 @@ import {
   buildBoltClient,
   caDirectoryIsPrivate,
   createBoltClient,
-} from "@/lib/db/graph/bolt/bolt-client";
-import { MAX_CELL_JSON_BYTES } from "@/lib/db/graph/bolt/record-values";
+} from "../../src/bolt-client";
+import { MAX_CELL_JSON_BYTES } from "../../src/record-values";
 
 interface Script {
   readonly keys?: readonly string[];

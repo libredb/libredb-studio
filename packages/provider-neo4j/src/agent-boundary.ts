@@ -26,9 +26,9 @@
  * running driver took effect on its next transaction, measured on 5.26.31), so a privilege widened since the open is
  * caught on the next call.
  */
-import { ExecutionProfileError } from "@/lib/db/errors";
-import { type GraphClient, GraphClientError, type GraphRunResult } from "@/lib/db/graph/bolt/client";
 import { NEO4J_BUILT_IN_ROUTINES } from "./agent-builtins";
+import { type GraphClient, GraphClientError, type GraphRunResult } from "./client";
+import { ExecutionProfileError } from "./kinds";
 import { NEO4J_MONITORING_STATEMENTS } from "./monitoring-reads";
 
 /**

@@ -5,15 +5,10 @@
  * server should never send.
  */
 import { describe, expect, test } from "bun:test";
-import { ConnectionError, QueryError } from "@/lib/db/errors";
-import {
-  type GraphClient,
-  GraphClientError,
-  type GraphRunOptions,
-  type GraphRunResult,
-} from "@/lib/db/graph/bolt/client";
-import { checkCypherRead } from "@/lib/db/graph/cypher/read-policy";
-import { NEO4J_CATALOG_STATEMENTS } from "@/lib/db/providers/graph/neo4j/catalog";
+import { ConnectionError, QueryError } from "../../src/kinds";
+import { type GraphClient, GraphClientError, type GraphRunOptions, type GraphRunResult } from "../../src/client";
+import { checkCypherRead } from "../../src/read-policy";
+import { NEO4J_CATALOG_STATEMENTS } from "../../src/catalog";
 import {
   isRefusal,
   labelCountStatement,
@@ -25,10 +20,10 @@ import {
   readServerVersion,
   readTableStats,
   TABLE_STATS_LABEL_BOUND,
-} from "@/lib/db/providers/graph/neo4j/monitoring-reads";
-import { NEO4J_POLICY_PROFILE } from "@/lib/db/providers/graph/neo4j/profile";
-import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
-import { recordedGraphClient } from "../../../helpers/neo4j-fixtures";
+} from "../../src/monitoring-reads";
+import { NEO4J_POLICY_PROFILE } from "../../src/profile";
+import { DEFAULT_QUERY_LIMIT } from "../../src/query-limit";
+import { recordedGraphClient } from "../helpers/fixtures";
 
 const DATABASE = "neo4j";
 const SERVER = { version: "5.26.31", edition: "community" };

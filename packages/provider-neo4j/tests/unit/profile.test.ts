@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { checkCypherRead } from "../../src/read-policy";
 import { NEO4J_POLICY_PROFILE } from "../../src/profile";
 import { CYPHER_CORPUS } from "../fixtures/cypher-corpus";
-import { neo4jCapture } from "../../../../tests/helpers/neo4j-fixtures";
+import { neo4jCapture } from "../helpers/fixtures";
 
 const policy = NEO4J_POLICY_PROFILE.readPolicy;
 

@@ -14,12 +14,31 @@
  * one row per label; `db.schema.relTypeProperties()` writes the type as ``:`TYPE` ``, which the lexer reads
  * back, so a backtick inside the name is undoubled exactly as Cypher reads it.
  */
-import { QueryError } from "@/lib/db/errors";
-import type { GraphClient, GraphRunResult } from "@/lib/db/graph/bolt/client";
-import { CypherLexError, lexCypher } from "@/lib/db/graph/cypher/lexer";
-import type { GraphCatalog } from "@/lib/db/graph/graph-base-provider";
-import type { GraphCatalogEntry, GraphIndexRow, GraphKindId, GraphPropertyRow } from "@/lib/db/graph/objects";
-import { PROVIDER } from "./errors";
+import type { GraphClient, GraphRunResult } from "./client";
+import { QueryError } from "./kinds";
+import { CypherLexError, lexCypher } from "./lexer";
+import type { GraphCatalogEntry, GraphIndexRow, GraphKindId, GraphPropertyRow } from "./objects-model";
+
+/** The catalog's reads: each runs its own fixed statements through the client it is handed. */
+export interface GraphCatalog {
+  /** The user's home database, used when the connection names no database (SR4). */
+  homeDatabase(client: Pick<GraphClient, "run">): Promise<string>;
+  /** The names of one kind; `truncated` when the catalog's own row bound cut the answer (SR16). */
+  listKind(
+    client: Pick<GraphClient, "run">,
+    database: string,
+    kind: GraphKindId,
+  ): Promise<{ entries: readonly GraphCatalogEntry[]; truncated: boolean }>;
+  propertyRows(
+    client: Pick<GraphClient, "run">,
+    database: string,
+    kind: "label" | "relationship_type",
+  ): Promise<{ rows: readonly GraphPropertyRow[]; truncated: boolean }>;
+  indexRows(
+    client: Pick<GraphClient, "run">,
+    database: string,
+  ): Promise<{ rows: readonly GraphIndexRow[]; truncated: boolean }>;
+}
 
 /** The most rows one catalog read takes; a longer answer is returned with `truncated` set. */
 export const CATALOG_ROW_BOUND = 10_000;
@@ -49,8 +68,6 @@ class RowReader {
   private wrong(field: string, shape: string): QueryError {
     return new QueryError(
       `The catalog answer of ${JSON.stringify(this.statement)} holds a ${field} that is not ${shape}`,
-      PROVIDER,
-      this.statement,
     );
   }
 
@@ -202,7 +219,7 @@ async function homeDatabase(client: Runner): Promise<string> {
   const statement = NEO4J_CATALOG_STATEMENTS.homeDatabase;
   const { rows } = await read(client, statement, undefined);
   if (rows.length !== 1) {
-    throw new QueryError("Neo4j reported no home database for this user", PROVIDER, statement);
+    throw new QueryError("Neo4j reported no home database for this user");
   }
   return new RowReader(statement).string(rows[0], "name");
 }

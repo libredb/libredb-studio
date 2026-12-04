@@ -10,7 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import neo4j from "neo4j-driver-lite";
-import { boundedJsonCell, MAX_CELL_DEPTH, MAX_CELL_JSON_BYTES, toJsonValue } from "@/lib/db/graph/bolt/record-values";
+import { boundedJsonCell, MAX_CELL_DEPTH, MAX_CELL_JSON_BYTES, toJsonValue } from "../../src/record-values";
 import { type GraphPathJson, isGraphValueJson } from "@libredb/provider-sdk/values";
 
 const { Node, Relationship, Path, PathSegment, Point, Date: CypherDate, DateTime, Duration } = neo4j.types;

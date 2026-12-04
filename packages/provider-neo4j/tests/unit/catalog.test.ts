@@ -4,12 +4,12 @@
  * and rows a server should never send.
  */
 import { describe, expect, test } from "bun:test";
-import { QueryError } from "@/lib/db/errors";
-import type { GraphClient, GraphRunOptions, GraphRunResult } from "@/lib/db/graph/bolt/client";
-import { checkCypherRead } from "@/lib/db/graph/cypher/read-policy";
-import { CATALOG_ROW_BOUND, NEO4J_CATALOG_STATEMENTS, neo4jCatalog } from "@/lib/db/providers/graph/neo4j/catalog";
-import { NEO4J_POLICY_PROFILE } from "@/lib/db/providers/graph/neo4j/profile";
-import { recordedGraphClient } from "../../../helpers/neo4j-fixtures";
+import { QueryError } from "../../src/kinds";
+import type { GraphClient, GraphRunOptions, GraphRunResult } from "../../src/client";
+import { checkCypherRead } from "../../src/read-policy";
+import { CATALOG_ROW_BOUND, NEO4J_CATALOG_STATEMENTS, neo4jCatalog } from "../../src/catalog";
+import { NEO4J_POLICY_PROFILE } from "../../src/profile";
+import { recordedGraphClient } from "../helpers/fixtures";
 
 const DATABASE = "neo4j";
 

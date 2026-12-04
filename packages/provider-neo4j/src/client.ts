@@ -1,8 +1,9 @@
 /**
- * The graph layer's I/O seam (Neo4j provider spec 3.3).
+ * The package's I/O seam (Neo4j provider spec 3.3).
  *
- * `GraphBaseProvider` and every engine profile depend on `GraphClient`, never on the
- * driver: `bolt-client.ts` is the one implementation, and tests implement the
+ * The session (`session.ts`), the catalog, the statement gate, the monitoring reads and the
+ * agent's proof depend on `GraphClient`, never on the driver: `bolt-client.ts` is the one
+ * implementation, and tests implement the
  * interface with fakes or recorded results. The interface runs one literal statement
  * in a READ session and nothing else; there is no parameter, no explicit transaction
  * and no retrying transaction function, so a statement the read policy passed reaches
@@ -11,8 +12,6 @@
  * Rows are JSON-safe when they leave the client (`record-values.ts`), so nothing above
  * this seam meets a driver value class.
  */
-import type { DatabaseConnection } from "@/lib/db/types";
-
 /** `summary.queryType`: read only, read and write, write only, schema write. */
 export type GraphQueryType = "r" | "rw" | "w" | "s";
 
@@ -94,21 +93,3 @@ export interface BoltClientConfig {
 }
 
 export type GraphClientFactory = (config: BoltClientConfig) => GraphClient;
-
-/** Where a client dials, built from a connection's host, port and TLS panel. */
-export interface GraphEndpoint {
-  readonly uri: string;
-  /** PEM text of the CA the client trusts instead of the system store. */
-  readonly trustedCertificatePem?: string;
-}
-
-/**
- * The transport an engine's composition root hands `GraphBaseProvider` (spec 3.5): how a
- * connection is addressed and how the client is built. The base depends on this interface
- * only, so the engine, not the shared base, chooses the transport it runs on.
- */
-export interface GraphTransport {
-  /** Throws `DatabaseConfigError` for a panel it cannot address safely. */
-  readonly endpointOf: (connection: DatabaseConnection, defaultPort: number) => GraphEndpoint;
-  readonly createClient: GraphClientFactory;
-}

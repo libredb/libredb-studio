@@ -5,20 +5,15 @@
  * gate, the gate skipped for a SHOW form as `GraphBaseProvider` skips it.
  */
 import { describe, expect, test } from "bun:test";
-import {
-  GraphClientError,
-  type GraphRunOptions,
-  type GraphRunResult,
-  type GraphClient,
-} from "@/lib/db/graph/bolt/client";
-import { type CypherReadVerdict, checkCypherRead } from "@/lib/db/graph/cypher/read-policy";
-import type { GraphPolicyProfile } from "@/lib/db/graph/profile";
-import { NEO4J_POLICY_PROFILE } from "@/lib/db/providers/graph/neo4j/profile";
-import { neo4jStatementGate } from "@/lib/db/providers/graph/neo4j/statement-gate";
-import { neo4jCapture, recordedGraphClient } from "../../../helpers/neo4j-fixtures";
+import { GraphClientError, type GraphRunOptions, type GraphRunResult, type GraphClient } from "../../src/client";
+import { type CypherReadVerdict, checkCypherRead } from "../../src/read-policy";
+import type { GraphPolicyProfile } from "../../src/policy-profile";
+import { NEO4J_POLICY_PROFILE } from "../../src/profile";
+import { neo4jStatementGate } from "../../src/statement-gate";
+import { neo4jCapture, recordedGraphClient } from "../helpers/fixtures";
 import path from "node:path";
-import { Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
-import { NEO4J_MONITORING_STATEMENTS } from "@/lib/db/providers/graph/neo4j/monitoring-reads";
+import { Neo4jProvider } from "../../src/index";
+import { NEO4J_MONITORING_STATEMENTS } from "../../src/monitoring-reads";
 import { type DatabaseConnection } from "@/lib/types";
 import { readFileSync } from "node:fs";
 
@@ -191,8 +186,8 @@ describe("neo4jStatementGate", () => {
   });
 });
 
-const ROOT = path.resolve(import.meta.dir, "../../../..");
-const read = (relative: string): string => readFileSync(path.join(ROOT, relative), "utf8");
+const PACKAGE = path.resolve(import.meta.dir, "../..");
+const read = (relative: string): string => readFileSync(path.join(PACKAGE, relative), "utf8");
 /** A client whose every run answers `answer`. */
 function answering(answer: Partial<GraphRunResult>): Pick<GraphClient, "run"> {
   return {

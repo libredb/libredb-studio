@@ -1,6 +1,6 @@
 // Seed graph for the neo4j service in database-compose.yml, written for this repository.
-// Load it once the service is healthy (docker/neo4j/README.md):
-//   docker exec -i libredb-neo4j cypher-shell -u neo4j -p password123 < docker/neo4j/seed.cypher
+// Load it once the service is healthy (tests/fixtures/docker/neo4j/README.md):
+//   docker exec -i libredb-neo4j cypher-shell -u neo4j -p password123 < packages/provider-neo4j/tests/fixtures/docker/neo4j/seed.cypher
 // Every statement ends with a semicolon and runs in its own transaction. The first one empties
 // the graph, so a second load gives the same graph rather than a doubled one.
 

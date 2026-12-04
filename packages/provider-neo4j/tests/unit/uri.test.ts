@@ -2,15 +2,15 @@
  * Bolt endpoint from a saved connection (Neo4j provider spec 3.3, revisions SR12 and SR13)
  *
  * The host, port and TLS panel become one bolt-family URI and, for a custom CA, the
- * PEM text the transport trusts. The host and port go through the shared validators,
+ * PEM text the transport trusts. The host and port go through the SDK's validators,
  * the URI is parsed back and must name the same host and port, and the routing
  * `neo4j` schemes never appear (E7). Client certificates and a verifying TLS mode
  * through an SSH tunnel are refused with a configuration error.
  */
 import { describe, expect, test } from "bun:test";
-import { DatabaseConfigError } from "@/lib/db/errors";
-import { boltEndpointOf } from "@/lib/db/graph/bolt/uri";
-import { type SSLConfig, TUNNEL_FAR_END, type TunnelFarEnd } from "@/lib/types";
+import { DatabaseConfigError } from "../../src/kinds";
+import { boltEndpointOf } from "../../src/uri";
+import type { TlsSettings as SSLConfig, TunnelFarEnd } from "@libredb/provider-sdk/calls";
 
 const PEM = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
 
@@ -153,7 +153,7 @@ describe("SSH tunnel", () => {
   const farEnd: TunnelFarEnd = { host: "graph.internal", port: 7687 };
 
   function tunnelled(ssl: Partial<SSLConfig> | undefined) {
-    return boltEndpointOf({ host: "127.0.0.1", port: 40000, ssl: ssl as SSLConfig, [TUNNEL_FAR_END]: farEnd }, 7687);
+    return boltEndpointOf({ host: "127.0.0.1", port: 40000, ssl: ssl as SSLConfig, tunnelFarEnd: farEnd }, 7687);
   }
 
   test("a verifying TLS mode through a tunnel is refused, naming the alternatives", () => {
@@ -182,7 +182,7 @@ function endpointOf(ssl: Partial<SSLConfig> | undefined, tunnelled = false) {
       host: "graph.internal",
       port: 7687,
       ssl: ssl as SSLConfig | undefined,
-      ...(tunnelled ? { [TUNNEL_FAR_END]: { host: "graph.internal", port: 7687 } } : {}),
+      ...(tunnelled ? { tunnelFarEnd: { host: "graph.internal", port: 7687 } } : {}),
     },
     7687,
   );

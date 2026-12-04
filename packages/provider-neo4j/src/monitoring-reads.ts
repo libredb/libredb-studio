@@ -15,19 +15,10 @@
  * yields the panel's empty answer, never a throw; a server that cannot be reached, a timeout or a cancel is
  * thrown, since an empty panel would claim a measurement nobody made.
  */
-import { ConnectionError, QueryError } from "@/lib/db/errors";
-import {
-  type GraphClient,
-  GraphClientError,
-  type GraphClientErrorCategory,
-  type GraphRunResult,
-} from "@/lib/db/graph/bolt/client";
-import { CypherNameError, quoteCypherName } from "@/lib/db/graph/cypher/quote";
-import { checkCypherRead } from "@/lib/db/graph/cypher/read-policy";
-import type { ActiveSessionDetails, DatabaseOverview, IndexStats, TableStats } from "@/lib/db/types";
-import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
+import type { ActiveSessionDetails, DatabaseOverview, IndexStats, TableStats } from "@libredb/provider-sdk/calls";
 import { neo4jCatalog } from "./catalog";
-import { PROVIDER } from "./errors";
+import { type GraphClient, GraphClientError, type GraphClientErrorCategory, type GraphRunResult } from "./client";
+import { ConnectionError, QueryError } from "./kinds";
 import {
   isoDurationMs,
   type Neo4jCount,
@@ -39,6 +30,9 @@ import {
   toTableStats,
 } from "./monitoring";
 import { NEO4J_POLICY_PROFILE } from "./profile";
+import { DEFAULT_QUERY_LIMIT } from "./query-limit";
+import { CypherNameError, quoteCypherName } from "./quote";
+import { checkCypherRead } from "./read-policy";
 
 /** Every fixed statement the monitoring reads run; a label's count is `labelCountStatement`. */
 export const NEO4J_MONITORING_STATEMENTS = {
@@ -88,11 +82,7 @@ function run(
 }
 
 function wrong(statement: string, field: string, shape: string): QueryError {
-  return new QueryError(
-    `The monitoring answer of ${JSON.stringify(statement)} holds a ${field} that is not ${shape}`,
-    PROVIDER,
-    statement,
-  );
+  return new QueryError(`The monitoring answer of ${JSON.stringify(statement)} holds a ${field} that is not ${shape}`);
 }
 
 function stringOf(statement: string, row: Row | undefined, field: string): string {
@@ -143,7 +133,7 @@ export async function readServerVersion(client: Runner, database: string): Promi
   const statement = NEO4J_MONITORING_STATEMENTS.components;
   const { rows } = await run(client, statement, database);
   const kernel = rows.find((row) => row.name === "Neo4j Kernel");
-  if (kernel === undefined) throw new QueryError("Neo4j reported no kernel component", PROVIDER, statement);
+  if (kernel === undefined) throw new QueryError("Neo4j reported no kernel component");
   const [version] = stringsOf(statement, kernel, "versions");
   if (version === undefined) throw wrong(statement, "versions", "a list naming a version");
   return { version, edition: stringOf(statement, kernel, "edition") };
@@ -153,7 +143,7 @@ export async function readServerVersion(client: Runner, database: string): Promi
 export async function readPing(client: Runner, database: string): Promise<void> {
   const { rows } = await run(client, NEO4J_MONITORING_STATEMENTS.ping, database);
   if (rows.length !== 1 || rows[0]?.success !== true) {
-    throw new ConnectionError("Neo4j did not answer db.ping() with success", PROVIDER);
+    throw new ConnectionError("Neo4j did not answer db.ping() with success");
   }
 }
 

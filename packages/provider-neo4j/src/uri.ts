@@ -7,13 +7,14 @@
  * from the user as text. Only the direct `bolt` family is produced; the routing `neo4j`
  * schemes would dial whatever addresses the server's routing table names (E7).
  *
- * The host and port go through the shared validators of `src/lib/db/http/endpoint.ts`,
+ * The host and port go through the SDK's validators (`@libredb/provider-sdk/net`),
  * userinfo is refused before them with its own message, and the built URI is parsed back
  * and must name the same host and port, so no character of the host can rewrite the URI
  * around it.
  *
- * The TLS panel maps the way the Kafka provider's does (`rejectUnauthorized` decides
- * `require`), written again here because no provider may import another:
+ * The TLS panel (the open's `tls` settings) maps the way the Kafka provider's does
+ * (`rejectUnauthorized` decides `require`), written again here because no provider may
+ * import another:
  *
  * | panel                                         | scheme      | trust                          |
  * | --------------------------------------------- | ----------- | ------------------------------ |
@@ -29,10 +30,18 @@
  * an SSH tunnel is refused too, since the certificate would be checked against the
  * tunnel's loopback address rather than the server's name.
  */
-import { DatabaseConfigError } from "@/lib/db/errors";
-import { validateHost, validatePort } from "@/lib/db/http/endpoint";
-import type { DatabaseConnection, SSLConfig, SSLMode, WithTunnelFarEnd } from "@/lib/types";
-import { TUNNEL_FAR_END } from "@/lib/types";
+import type { TlsSettings, TunnelFarEnd } from "@libredb/provider-sdk/calls";
+import type { TlsMode } from "@libredb/provider-sdk/manifest";
+import { validateHost, validatePort } from "@libredb/provider-sdk/net";
+import { DatabaseConfigError } from "./kinds";
+
+/** What the endpoint is built from: the open's host and port, its TLS settings and the tunnel's far end. */
+export interface BoltEndpointInput {
+  readonly host: unknown;
+  readonly port?: unknown;
+  readonly ssl?: unknown;
+  readonly tunnelFarEnd?: TunnelFarEnd;
+}
 
 export interface BoltEndpoint {
   readonly uri: string;
@@ -44,8 +53,8 @@ type BoltScheme = "bolt" | "bolt+s" | "bolt+ssc";
 
 const UNADDRESSABLE = "Invalid host: the Bolt URI would not address the configured host and port";
 
-/** Every mode `SSLMode` names: a record, so a mode added there fails the typecheck here until it is mapped. */
-const TLS_MODES: Readonly<Record<SSLMode, true>> = Object.freeze({
+/** Every mode `TlsMode` names: a record, so a mode added there fails the typecheck here until it is mapped. */
+const TLS_MODES: Readonly<Record<TlsMode, true>> = Object.freeze({
   disable: true,
   require: true,
   "verify-system": true,
@@ -54,10 +63,7 @@ const TLS_MODES: Readonly<Record<SSLMode, true>> = Object.freeze({
 });
 
 /** host/port/ssl panel to a bolt-family URI; throws DatabaseConfigError for anything it cannot address safely. */
-export function boltEndpointOf(
-  connection: Pick<DatabaseConnection, "host" | "port" | "ssl"> & Partial<WithTunnelFarEnd>,
-  defaultPort: number,
-): BoltEndpoint {
+export function boltEndpointOf(connection: BoltEndpointInput, defaultPort: number): BoltEndpoint {
   if (typeof connection.host === "string" && connection.host.includes("@")) {
     throw new DatabaseConfigError(
       "Invalid host: a user name or password belongs in the connection's user and password fields, not in the host",
@@ -65,11 +71,11 @@ export function boltEndpointOf(
   }
   // validateHost brackets an IPv6 literal; a URL then writes it in its shortest form, and
   // reading that form back is what the URI is compared against.
-  const host = new URL(`http://${validateHost(connection.host)}`).hostname;
-  const port = validatePort(connection.port ?? defaultPort);
+  const host = new URL(`http://${validateHost(connection.host, configRefusal)}`).hostname;
+  const port = validatePort(connection.port ?? defaultPort, configRefusal);
   const { scheme, trustedCertificatePem } = tlsOf(connection.ssl);
 
-  if (connection[TUNNEL_FAR_END] !== undefined && scheme === "bolt+s") {
+  if (connection.tunnelFarEnd !== undefined && scheme === "bolt+s") {
     throw new DatabaseConfigError(
       "Certificate verification through an SSH tunnel is not supported for Neo4j in this version: the certificate would be checked against the tunnel's local address. Use TLS mode require with verification off, or connect without the tunnel",
     );
@@ -89,7 +95,7 @@ function tlsOf(ssl: unknown): { scheme: BoltScheme; trustedCertificatePem?: stri
   if (typeof ssl !== "object" || Array.isArray(ssl)) throw wrongType("ssl", "an object");
 
   // The whole panel is checked, whatever its mode, before any of it is read.
-  const panel = ssl as Partial<Record<keyof SSLConfig, unknown>>;
+  const panel = ssl as Partial<Record<keyof TlsSettings, unknown>>;
   const mode = panel.mode;
   if (mode !== undefined && mode !== null && !(typeof mode === "string" && Object.hasOwn(TLS_MODES, mode))) {
     throw wrongType("ssl.mode", "disable, require, verify-system, verify-ca or verify-full");
@@ -131,4 +137,9 @@ function optionalBoolean(value: unknown, field: string): boolean | undefined {
 /** Names the field and what it must be, never the value it holds, which can be a key. */
 function wrongType(field: string, expected: string): DatabaseConfigError {
   return new DatabaseConfigError(`The connection's ${field} must be ${expected}; nothing was sent`);
+}
+
+/** The SDK validators' refusal, as the configuration error the legacy validators threw. */
+function configRefusal(message: string): DatabaseConfigError {
+  return new DatabaseConfigError(message);
 }

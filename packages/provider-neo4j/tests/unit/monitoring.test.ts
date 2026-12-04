@@ -12,7 +12,7 @@ import {
   toOverview,
   toTableStats,
   versionText,
-} from "@/lib/db/providers/graph/neo4j/monitoring";
+} from "../../src/monitoring";
 
 describe("versionText", () => {
   test("a 5.26 server is its version and edition", () => {

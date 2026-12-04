@@ -1,7 +1,7 @@
 /**
  * The one reader of the Neo4j captures (Neo4j provider spec 10).
  *
- * `tests/fixtures/neo4j/5.26.31/` holds what the compose server answered to the graph layer's own Bolt
+ * `tests/fixtures/neo4j/5.26.31/` holds what the compose server answered to the package's own Bolt
  * client, one statement per file, written by `tests/live/neo4j-evidence.ts`; its README lists the encoding.
  * `recordedGraphClient` is a `GraphClient` over those files: a run is answered by the capture of the exact
  * database and statement text, so a catalog, a gate or a provider that sends any other text fails loudly
@@ -16,7 +16,7 @@ import {
   type GraphRunOptions,
   type GraphRunResult,
   type GraphServerInfo,
-} from "@/lib/db/graph/bolt/client";
+} from "../../src/client";
 
 /** The captures of the server the provider is verified against. */
 export const NEO4J_FIXTURES = join(import.meta.dir, "..", "fixtures", "neo4j", "5.26.31");

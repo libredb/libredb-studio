@@ -4,7 +4,7 @@
  * After the read policy allowed a statement, the server classifies it: `EXPLAIN` plans the statement
  * without running it and answers `summary.queryType`. Only `r` runs, and `s` runs only when the statement
  * calls an allowlisted procedure (`dbms.components` is `s` on 5.26.31), because the policy has already
- * refused every other procedure; on the editor path `GraphBaseProvider` skips the gate for an allowed SHOW
+ * refused every other procedure; on the editor path the session (`session.ts`) skips the gate for an allowed SHOW
  * form, whose database forms are `s` too, while agent handles classify the SHOW forms as well, so the database
  * forms are refused there. Any other type, and a plan with no type, refuses: the gate fails closed.
  *
@@ -16,9 +16,19 @@
  * the captures use, and `CYPHER [5] runtime=slotted EXPLAIN <rest>` when options follow, since 5.26.31 rejects
  * `CYPHER 5 EXPLAIN runtime=slotted ...` (measured 2026-10-03). A failed EXPLAIN is thrown to the caller, which refuses the statement without running it.
  */
-import type { GraphQueryType } from "@/lib/db/graph/bolt/client";
-import type { CypherToken } from "@/lib/db/graph/cypher/lexer";
-import type { GraphStatementGate } from "@/lib/db/graph/graph-base-provider";
+import type { GraphClient, GraphQueryType, GraphRunOptions } from "./client";
+import type { CypherToken } from "./lexer";
+import type { CypherReadVerdict, CypherRefusal } from "./read-policy";
+
+/**
+ * The server's own classification of a statement the policy allowed (SR10): undefined lets it run,
+ * a refusal stops it. It is handed the options of the run that follows, so a cancel reaches it too.
+ */
+export type GraphStatementGate = (
+  client: Pick<GraphClient, "run">,
+  verdict: Extract<CypherReadVerdict, { allowed: true }>,
+  options: GraphRunOptions,
+) => Promise<CypherRefusal | undefined>;
 
 const CLASSIFICATIONS: Readonly<Record<Exclude<GraphQueryType, "r">, string>> = {
   rw: "read and write",

@@ -1,7 +1,7 @@
 # Neo4j 5.26.31 captures
 
-What the compose `neo4j` service answered to the graph layer's Bolt client, one statement per file, written by `tests/live/neo4j-evidence.ts`.
-Tests replay them through `recordedGraphClient` in `tests/helpers/neo4j-fixtures.ts`, which answers a run by the exact database and statement text and fails on any other.
+What the compose `neo4j` service answered to the package's Bolt client, one statement per file, written by `tests/live/neo4j-evidence.ts`.
+Tests replay them through `recordedGraphClient` in `tests/helpers/fixtures.ts`, which answers a run by the exact database and statement text and fails on any other.
 No value in these files was typed by hand.
 
 ## Provenance
@@ -12,7 +12,7 @@ No value in these files was typed by hand.
 | Digest | `sha256:d9cfe82983d27f5a75b3aaae8f316d04f9a698a3b7f6103a508f7caf8362f255` |
 | Server | `Neo4j/5.26.31`, Bolt 5.5 |
 | Home database | `neo4j` |
-| Seed | `docker/neo4j/seed.cypher` |
+| Seed | `tests/fixtures/docker/neo4j/seed.cypher` |
 | Captured | 2026-10-03 |
 
 There are 77 statement captures, plus `verify.json` and three transport captures under `transport/`.
