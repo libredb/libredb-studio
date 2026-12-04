@@ -4,7 +4,8 @@
  * (`dialectRequestArguments`), which read a group's readable pieces and the connection's read-only mode from the scope
  * Studio hands. Every text is sent through the package's own parser, so "runs as is" and
  * "parses once uncommented" are tests and not claims, and through the SDK's answer check at the slot, as Studio's host
- * holds a request function's answer.
+ * holds a request function's answer. The refresh pattern the manifest states is held to the same parser over one corpus,
+ * which holds every one of those texts (#1089 6.2, section 10).
  *
  * The titles are etcd's cases of Studio's generator tests (tests/unit/db/etcd/query-generators.test.ts and
  * tests/unit/lib/etcd-generated-commands.test.ts at the parent of the move), their inputs and assertions kept; the
@@ -18,6 +19,7 @@ import {
   dialectRequestArguments,
   type ObjectReadRange,
 } from "@libredb/provider-sdk/calls";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { type EtcdCommand, type EtcdParseLimits, parseEtcdCommand } from "../../src/commands";
 import { ETCD_READ_BOUNDS } from "../../src/execute";
@@ -576,5 +578,83 @@ describe("the click reads each piece a user who is not root may read, as is or o
     expect(etcdCommand(text)).toEqual(etcdCommand(read));
     expect(forms).toHaveLength(others.length);
     forms.forEach((form, index) => expectReads(etcdCommand(uncomment(form)), others[index]));
+  });
+});
+
+/** The refresh pattern the manifest states (`editor.schemaRefresh`); a manifest that states none fails the case by name. */
+function declaredRefreshPattern(): { readonly source: string; readonly flags: string } {
+  const pattern = (manifest as unknown as ProviderManifest).engines[0]?.editor.schemaRefresh;
+  if (pattern === undefined) throw new Error("The manifest states no refresh pattern (editor.schemaRefresh).");
+  return pattern;
+}
+
+/** Whether Studio re-reads the tree after `text` ran: the pattern compiled from its source with its flag, as Studio does. */
+const shouldRefreshSchema = (text: string, pattern: { readonly source: string; readonly flags: string }): boolean =>
+  new RegExp(pattern.source, pattern.flags).test(text);
+
+// ============================================================================
+// The refresh corpus (#1089 6.2, section 10)
+// ============================================================================
+
+/** The command kinds whose run reloads the tree: a new or removed key can add or remove a prefix group or a lease. */
+const REFRESHING: ReadonlySet<EtcdCommand["kind"]> = new Set(["put", "del", "txn", "lease-grant", "lease-revoke"]);
+
+/**
+ * Section 10's hand-written corpus, each text written plainly: the lines and leading tokens the command word may
+ * follow (comment and blank lines, CRLF endings, a prompt, env, ETCDCTL_API=3, a path to etcdctl and
+ * --command-timeout), commands that reload the tree and commands that do not, and keys named like a verb. A word
+ * spelled in quotes, with an escape or across a line join is held to the parser by the refresh pattern's own
+ * agreement corpus, in tests/unit/lexer.test.ts.
+ */
+const WRITTEN: readonly (readonly [label: string, text: string])[] = [
+  ["a leading comment line", "# write it\nput /a b"],
+  ["a comment line with leading whitespace", "   # write it\nput /a b"],
+  ["blank lines and CRLF line endings before the command", "\r\n\r\n# note\r\n\r\ndel /a"],
+  ["a leading etcdctl", "etcdctl put /a b"],
+  ["a path-spelled etcdctl", "/usr/local/bin/etcdctl del /a"],
+  ["a prompt", "$ etcdctl put /a b"],
+  ["env and ETCDCTL_API=3", "env ETCDCTL_API=3 etcdctl put /a b"],
+  ["--command-timeout=5s before the command word", "etcdctl --command-timeout=5s put /a b"],
+  ["--command-timeout 5s before the command word", "--command-timeout 5s del /a"],
+  ["--command-timeout=5s between lease and revoke", "lease --command-timeout=5s revoke 694d8147df1dc4c8"],
+  ["--command-timeout 5s between lease and revoke", "lease --command-timeout 5s revoke 694d8147df1dc4c8"],
+  ["a lease grant, whose lease the Leases folder shows", "lease grant 60"],
+  ["a txn", 'txn\nmod("/a") > "0"\n\nput /a b\n\n'],
+  ["a key named like a verb", "get /app/del"],
+  ["a key named like Redis's verb", "get user:del"],
+  ["a key named like a txn", "get /txn/x"],
+  ["a key named like a lease grant", "get /lease/grant"],
+  ["a commented write above a read", "# put /a b\nget /a"],
+  ["a watch", "watch /app/ --prefix"],
+  ["a lease keep-alive, which changes no key", "lease keep-alive --once 694d8147df1dc4c8"],
+];
+
+/**
+ * Every Generate Command output of 6.4 as generated, and with each commented form uncommented as a whole,
+ * every physical line of a form that spans lines included, and the read line removed.
+ */
+const GENERATED: readonly (readonly [label: string, text: string])[] = PREFIXES.flatMap(([label, prefix]) => {
+  const text = generate([`${prefix}*`]);
+  const { forms } = partsOf(text);
+  const asGenerated: readonly [string, string] = [`Generate Command for a prefix holding ${label}, as generated`, text];
+  const uncommented = forms.map((_form, index): readonly [string, string] => [
+    `Generate Command for a prefix holding ${label}, its form ${index + 1} uncommented`,
+    forms.map((other, at) => (at === index ? uncomment(other) : other)).join("\n\n"),
+  ]);
+  return [asGenerated].concat(uncommented);
+});
+
+describe("the refresh pattern matches exactly the texts that parse to a put, del, txn, lease grant or lease revoke", () => {
+  test.each([...WRITTEN, ...GENERATED])("%s", (_label, text) => {
+    const command = etcdCommand(text);
+    expect(shouldRefreshSchema(text, declaredRefreshPattern())).toBe(REFRESHING.has(command.kind));
+  });
+
+  test("the corpus holds texts on both sides of the pattern, the generated writes among them", () => {
+    const pattern = declaredRefreshPattern();
+    const refreshing = [...WRITTEN, ...GENERATED].filter(([, text]) => shouldRefreshSchema(text, pattern));
+    expect(refreshing.length).toBeGreaterThan(0);
+    expect(refreshing.length).toBeLessThan(WRITTEN.length + GENERATED.length);
+    expect(GENERATED.filter(([, text]) => shouldRefreshSchema(text, pattern)).length).toBeGreaterThan(0);
   });
 });

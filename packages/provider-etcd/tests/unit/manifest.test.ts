@@ -19,6 +19,7 @@ import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { etcdConfirmation } from "../../src/confirmation";
 import record from "../../src/index";
 import { readEtcdAgentRequest } from "../../src/language";
+import { ETCD_SCHEMA_REFRESH_PATTERN } from "../../src/lexer";
 import { etcdSeedCheck } from "../../src/seed-check";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
@@ -59,6 +60,7 @@ describe("the manifest", () => {
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/editor/dialect/requestFunctions (added)",
       "/editor/language/tokenizerData (added)",
+      "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
@@ -127,6 +129,13 @@ describe("the manifest", () => {
     expect(record.functions?.etcd?.etcdConfirmation).toBe(etcdConfirmation);
     expect(record.functions?.etcd?.seedCheck).toBe(etcdSeedCheck);
     expect(checkProviderModule(record)).toEqual([]);
+  });
+
+  test("the refresh pattern is the legacy capabilities' pattern, built by the lexer, with the flag Studio compiles it with", () => {
+    // The legacy provider declared it in code (`schemaRefreshPattern`), so the legacy declaration states none.
+    expect(engine?.editor.schemaRefresh).toEqual({ source: ETCD_SCHEMA_REFRESH_PATTERN, flags: "i" });
+    expect(ETCD_SCHEMA_REFRESH_PATTERN).toBe(legacyCapabilities.capabilities.schemaRefreshPattern);
+    expect(ETCD_SCHEMA_REFRESH_PATTERN.length).toBeLessThanOrEqual(2_048);
   });
 
   test("the object model, its key scan included, is the legacy capabilities' model", () => {

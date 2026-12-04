@@ -35,9 +35,9 @@
  * open only what those read, so the editor keeps one small state per line; `splitWords` joins the
  * words' text itself, as it reads. Lines end at CRLF, CR or LF, as the editor's model ends them.
  *
- * `ETCD_SCHEMA_REFRESH_PATTERN`, the regular expression that reloads the tree after a write,
- * restates the command line's rules, so it is built at the end of this module, beside them
- * (spec 3.5, 6.2).
+ * `ETCD_SCHEMA_REFRESH_PATTERN`, the regular expression that reloads the tree after a write, which
+ * the manifest states as `editor.schemaRefresh`, restates the command line's rules, so it is built at
+ * the end of this module, beside them (spec 3.5, 6.2).
  */
 
 // ============================================================================
@@ -1490,10 +1490,10 @@ const LEASE_WRITE = [
 ].join("");
 
 /**
- * The pattern Studio's legacy etcd provider declared as its `schemaRefreshPattern`, which reloads the tree
- * after a put, del, txn, lease grant or lease revoke: a new or removed key can add or remove a prefix group, and a
- * lease grant or revoke changes the Leases folder (spec 6.2). It restates this module's command-line rules, so it
- * is built here, beside them.
+ * The pattern the manifest states as `editor.schemaRefresh` (its source, with the flag `i`), as Studio's legacy etcd
+ * provider declared it as its `schemaRefreshPattern`, which reloads the tree after a put, del, txn, lease grant or
+ * lease revoke: a new or removed key can add or remove a prefix group, and a lease grant or revoke changes the
+ * Leases folder (spec 6.2). It restates this module's command-line rules, so it is built here, beside them.
  *
  * Anchored to the command word the parser reads (spec 6.2): past the blank and comment lines before it, each
  * ending at a CRLF, a CR or an LF, the leading tokens of spec 5.1.2 and `--command-timeout`, so a key named

@@ -10,6 +10,10 @@
  * editor and the parser are held to the same word boundaries, sections and bytes (R11 ARCH-9).
  */
 import { describe, expect, test } from "bun:test";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import manifest from "../../libredb-provider.json" with { type: "json" };
+import { type EtcdParseLimits, parseEtcdCommand } from "../../src/commands";
+import { ETCD_READ_BOUNDS } from "../../src/execute";
 import {
   holdsUnprintedRune,
   INITIAL_LEX_STATE,
@@ -1508,4 +1512,205 @@ describe("quoteTxnWord and quoteGoString, the txn body's quoting (spec 4.5, 6.4)
     expect(value.text).toBe("\ufeffa");
     expect(hex(value.bytes)).toBe("efbbbf61");
   });
+});
+
+/** The refresh pattern the manifest states (`editor.schemaRefresh`); a manifest that states none fails the case by name. */
+function declaredRefreshPattern(): { readonly source: string; readonly flags: string } {
+  const pattern = (manifest as unknown as ProviderManifest).engines[0]?.editor.schemaRefresh;
+  if (pattern === undefined) throw new Error("The manifest states no refresh pattern (editor.schemaRefresh).");
+  return pattern;
+}
+
+/** Whether Studio re-reads the tree after `text` ran: the pattern compiled from its source with its flag, as Studio does. */
+const shouldRefreshSchema = (text: string, pattern: { readonly source: string; readonly flags: string }): boolean =>
+  new RegExp(pattern.source, pattern.flags).test(text);
+
+// ============================================================================
+// 6.2: the refresh pattern
+// ============================================================================
+
+/**
+ * The pattern the manifest declares as `editor.schemaRefresh`, built in the lexer from the word rules it restates
+ * (`ETCD_SCHEMA_REFRESH_PATTERN`, held equal to it by manifest.test), held to the parser: a text reloads the tree exactly when it parses to a put, del, txn, lease grant or lease
+ * revoke, but for the limits its docblock states (spec 5.1.1, 5.1.2, 6.2).
+ */
+describe("the refresh pattern, held to the parser (spec 5.1.1, 5.1.2, 6.2)", () => {
+  /** The bounds the record parses a command under (provider.ts), at a 5 s call and Studio's default row limit, 500. */
+  const LIMITS: EtcdParseLimits = {
+    maxLimit: 500,
+    txnRangeLimit: ETCD_READ_BOUNDS.firstPageSize,
+    maxCommandTimeoutMs: 5_000,
+    maxWatchWindowMs: 5_000 - ETCD_READ_BOUNDS.watchMarginMs,
+  };
+
+  test("the refresh pattern agrees with the parser on writes and reads whose words are quoted, escaped or joined across lines, or whose path to etcdctl holds blanks (spec 5.1.1, 5.1.2, 6.2)", () => {
+    const pattern = declaredRefreshPattern();
+    const refreshing: ReadonlySet<string> = new Set(["put", "del", "txn", "lease-grant", "lease-revoke"]);
+    const texts = [
+      // A line join among the blanks between two words, the documented multi-line forms among them.
+      "ETCDCTL_API=3 etcdctl \\\n  del /app/x",
+      "etcdctl \\\nput /newgroup/a v",
+      "etcdctl \\\r\nput /newgroup/a v",
+      "etcdctl\\\n  put /app/x v",
+      "etcdctl --command-timeout=5s \\\n  del /app/x",
+      "etcdctl \\\n  --command-timeout=5s \\\n  put /app/x v",
+      "--command-timeout \\\n5s put /a b",
+      "$ \\\nput /a b",
+      "  \\\n  put /a b",
+      "lease \\\ngrant 60",
+      "lease\\\n revoke 694d77aa9e38260f",
+      "lease --command-timeout 5s \\\ngrant 60",
+      // A line join before the blanks between two words and another after them.
+      "etcdctl\\\n \\\nput /a b",
+      "lease\\\r\n\t\\\r grant 60",
+      // A path to etcdctl that holds blanks, quoted or escaped, a quoted line break or a no-break space, its last
+      // slash bare, escaped or in quotes.
+      '"/opt/my tools/etcdctl" put /a b',
+      "/opt/my\\ tools/etcdctl del /a",
+      "'/Applications/etcd tools/etcdctl' lease revoke 694d77aa9e38260f",
+      "'/opt/my tools/'etcdctl put /a b",
+      "/usr/local/bin\\/etcdctl put /a b",
+      '"/usr/bin\\/etcdctl" put /a b',
+      '"/opt/my\ttools/etc"dctl lease grant 60',
+      "/opt/'my tools'/etcdctl \\\n  del /a",
+      "'/opt/my\ntools/etcdctl' put /a b",
+      "/opt/my\u00a0tools/etcdctl put /a b",
+      '$ env ETCDCTL_API=3 "/opt/my tools/etcdctl" --command-timeout=5s txn\nmod("/a") > "0"\n\nput /a b\n\n',
+      // Quote marks and escapes inside a word, which the lexer removes.
+      "'put' /app/x v",
+      '"del" /a',
+      "p'ut' /a b",
+      "pu\\t /a b",
+      "'lease' 'grant' 60",
+      '\'txn\'\nmod("/a") > "0"\n\nput /a b\n\n',
+      "ETCDCTL_API='3' etcdctl put /a b",
+      'ETCDCTL_API="3" put /a b',
+      "'env' ETCDCTL_API=3 put /a b",
+      '"./etcdctl" put /a b',
+      "/usr/local/bin/'etcdctl' del /a",
+      "'--command-timeout'=5s put /a b",
+      // Empty quote pairs, which quote nothing, before or after the prompt and inside the name of an assignment, so
+      // the word is still a prompt or an assignment; then two pairs side by side in each of those places, which a
+      // pattern that reads one pair there would misread.
+      "''$ put /a b",
+      "%'' put /a b",
+      "env ETCDCTL_A''PI=3 etcdctl del /a",
+      "env ''ETCDCTL_API=3 etcdctl lease revoke 694d77aa9e38260f",
+      'ETCDCTL_API""=3 del /a',
+      `''""$ put /a b`,
+      `%""'' put /a b`,
+      "ETCDCTL_A''''PI=3 del /a",
+      // A comment line that a lone CR ends, as the lexer ends a line at a CRLF, a CR or an LF.
+      "# a comment\rput /a b",
+      "# c\rdel /a",
+      "# c\rlease grant 60",
+      "\\\r# c\rput /a b",
+      // A comment line whose first word is a path to etcdctl followed by a write, above a read.
+      "#/usr/bin/etcdctl del /a\nget /a",
+      // A command word followed by a character other than a blank, which the lexer keeps in the word, here a path
+      // to etcdctl.
+      "put\u00a0/etcdctl get /a",
+      "del\f/etcdctl member list",
+      "put\u2028/etcdctl get /a",
+      // A text for each of these fragments of the pattern, which a pattern without it would misread: a double-quoted
+      // path holding a line break or an escaped quote, an escaped = after --command-timeout, a line join before a
+      // comment line, a line join right after the command word, a command word that a path to etcdctl goes on from,
+      // a command word followed by a CR, as a txn typed on Windows is (Monaco 0.57 ends a line there with a CRLF), by
+      // a tab or by the end of the text, the % prompt CoreDNS's etcd plugin README writes, a second ETCDCTL_API=3,
+      // and two quote marks side by side.
+      '"/opt/my\ntools/etcdctl" put /a b',
+      '"/opt/a\\"b/etcdctl" put /a b',
+      "--command-timeout\\=5s put /a b",
+      "\\\n# c\nput /a b",
+      "put\\\n /a b",
+      "put/etcdctl get /a",
+      'txn\r\nmod("/a") > "0"\r\n\r\nput /a b\r\n\r\n',
+      "put\t/a b",
+      "txn",
+      `% etcdctl put /skydns/arpa/in-addr/10/0/0/127 '{"host":"reverse.skydns.local."}'`,
+      "ETCDCTL_API=3 ETCDCTL_API=3 put /a b",
+      '""put /a b',
+      // The same spellings around a command that writes nothing, and a key named like a verb.
+      "etcdctl \\\nget /app/del",
+      "'get' /app/put",
+      "ETCDCTL_API='3' etcdctl get /put",
+      "get \\\n  put",
+      "lease \\\nkeep-alive --once 694d8147df1dc4c8",
+      "lease 'timetolive' 694d8147df1dc4c8",
+      "etcdctl \\\n  member list",
+      "etcdctl\\\n \\\nget /app/del",
+      '"/opt/my tools/etcdctl" get /put',
+      "/opt/my\\ tools/etcdctl member list",
+      "'/opt/my tools/'etcdctl lease list",
+    ];
+    const parsed = texts.map((text) => {
+      const result = parseEtcdCommand(text, LIMITS);
+      if (!result.ok) throw new Error(`${JSON.stringify(text)} is refused: ${result.refusal.message}`);
+      return { text, refreshes: refreshing.has(result.parsed.command.kind) };
+    });
+    expect(texts.map((text) => ({ text, refreshes: shouldRefreshSchema(text, pattern) }))).toEqual(parsed);
+    // The corpus holds texts on both sides of the pattern.
+    expect(parsed.filter((entry) => entry.refreshes).length).toBeGreaterThan(0);
+    expect(parsed.filter((entry) => !entry.refreshes).length).toBeGreaterThan(0);
+  });
+
+  test("the refresh pattern's stated limits: a line join inside a word, two side by side or after a second run of blanks, and a quoted path that holds a write command (spec 6.2)", () => {
+    const pattern = declaredRefreshPattern();
+    const reading = (text: string) => {
+      const parsed = parseEtcdCommand(text, LIMITS);
+      const kind = parsed.ok ? parsed.parsed.command.kind : parsed.refusal.message;
+      return { text, kind, refreshes: shouldRefreshSchema(text, pattern) };
+    };
+    // Writes the parser runs after which the tree is not reloaded.
+    const unread = [
+      "pu\\\nt /a b",
+      "/opt/my\\\ntools/etcdctl put /a b",
+      '"/opt/my\\\ntools/etcdctl" put /a b',
+      "etcdctl \\\n\\\nput /a b",
+      "etcdctl\\\n\\\n put /a b",
+      "etcdctl \\\n \\\nput /a b",
+      "etcdctl\\\n \\\n \\\nput /a b",
+    ];
+    expect(unread.map(reading)).toEqual(unread.map((text) => ({ text, kind: "put", refreshes: false })));
+    // A read the parser runs after which the tree is reloaded.
+    const read = "'/etcdctl put /x/etcdctl' get /a";
+    expect(reading(read)).toEqual({ text: read, kind: "get", refreshes: true });
+  });
+
+  test("the refresh pattern reads a path of 300,000 characters, which a pattern of one unit at a time stops matching in JavaScriptCore, the engine of Bun (spec 6.2)", () => {
+    const pattern = declaredRefreshPattern();
+    const text = `/opt/${"x".repeat(300_000)}/etcdctl put /a b`;
+    expect(parseEtcdCommand(text, LIMITS)).toMatchObject({ ok: true, parsed: { command: { kind: "put" } } });
+    expect(shouldRefreshSchema(text, pattern)).toBe(true);
+  });
+
+  /**
+   * A CRLF the pattern could read two ways, as the end of a comment line, or as a CR that ends the line with the LF
+   * left to the blank lines after it, gave n CRLF comment lines 2^n readings, all tried before a read is answered:
+   * in the browser, on its main thread, after every read the editor runs, whose text has CRLF line ends on Windows
+   * (Monaco 0.57's default end of line there). The bound sits far from both sides: such a pattern took the read 2.3 s
+   * here under Bun and 43 s in V8 on 26 CRLF comment lines, and this one decides it in under 1 ms (measured
+   * 2026-10-02).
+   */
+  test.each([
+    ["CRLF comment lines", "# note\r\n"],
+    ["CRLF comment lines each followed by a blank line", "# note\r\n\r\n"],
+  ])(
+    "the refresh pattern reads a CRLF one way, so 26 %s above a read or a write are decided at once, as the parser decides them (spec 5.1.1, 6.2)",
+    (label, line) => {
+      const BOUND_MS = 500;
+      const pattern = declaredRefreshPattern();
+      const refreshing: ReadonlySet<string> = new Set(["put", "del", "txn", "lease-grant", "lease-revoke"]);
+      for (const command of ["get /a", "put /a b"]) {
+        const text = `${line.repeat(26)}${command}`;
+        const parsed = parseEtcdCommand(text, LIMITS);
+        if (!parsed.ok) throw new Error(`${JSON.stringify(text)} is refused: ${parsed.refusal.message}`);
+        const started = performance.now();
+        const refreshes = shouldRefreshSchema(text, pattern);
+        const elapsed = performance.now() - started;
+        expect(refreshes, `26 ${label} above ${command}`).toBe(refreshing.has(parsed.parsed.command.kind));
+        expect(elapsed, `26 ${label} above ${command} took ${elapsed.toFixed(1)}ms`).toBeLessThan(BOUND_MS);
+      }
+    },
+  );
 });
