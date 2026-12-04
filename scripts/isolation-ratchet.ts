@@ -728,40 +728,16 @@ export const PATH_EXCEPTIONS: readonly PathException[] = [
 /** The reviewed claims that a single-consumer contract member gains its second consumer with a legacy engine's move. */
 export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
   {
-    member: "engines[].editor.language.tokenizerData",
-    engines: ["etcd"],
-    reason:
-      "etcd's legacy editor language is a tokens provider over its lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts), and tests/fixtures/editor-grammars/etcd.json states the same tokenizer as data, compared with the legacy language by tests/unit/editor/etcd-declared-grammar.test.ts",
-  },
-  {
     member: "engines[].editor.language.tokenizerData.states[].lineEnd",
     engines: ["etcd"],
     reason:
       "etcd's legacy editor language is a tokens provider over its lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts), and tests/fixtures/editor-grammars/etcd.json states the same tokenizer as data with a state's lineEnd, compared with the legacy language by tests/unit/editor/etcd-declared-grammar.test.ts",
   },
   {
-    member: "engines[].editor.language.tokenizerData.states[].rules[].pop",
-    engines: ["etcd"],
-    reason:
-      "etcd's legacy editor language is a tokens provider over its lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts), and tests/fixtures/editor-grammars/etcd.json states the same tokenizer as data with a rule's pop, compared with the legacy language by tests/unit/editor/etcd-declared-grammar.test.ts",
-  },
-  {
-    member: "engines[].editor.language.tokenizerData.states[].rules[].push",
-    engines: ["etcd"],
-    reason:
-      "etcd's legacy editor language is a tokens provider over its lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts), and tests/fixtures/editor-grammars/etcd.json states the same tokenizer as data with a rule's push, compared with the legacy language by tests/unit/editor/etcd-declared-grammar.test.ts",
-  },
-  {
     member: "engines[].editor.language.tokenizerData.states[].rules[].switchTo",
     engines: ["etcd"],
     reason:
       "etcd's legacy editor language is a tokens provider over its lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts), and tests/fixtures/editor-grammars/etcd.json states the same tokenizer as data with a rule's switchTo, compared with the legacy language by tests/unit/editor/etcd-declared-grammar.test.ts",
-  },
-  {
-    member: "engines[].statementLanguageData.confirmation.function",
-    engines: ["etcd", "redis"],
-    reason:
-      "each legacy confirmation row reads a statement with its engine's own parser (ETCD_DESTRUCTIVE_VOCABULARY in src/lib/db/providers/keyvalue/etcd/destructive.ts and REDIS_DESTRUCTIVE_VOCABULARY in src/lib/languages/rediscli/destructive.ts), which its move states as the package's confirmation reader, held to a planted package reader by tests/unit/db/etcd/package-confirmation-parity.test.ts and tests/unit/db/redis/package-confirmation-parity.test.ts",
   },
   {
     member: "engines[].cautions[].sentenceOne",
@@ -786,23 +762,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["db2", "mssql", "mysql", "oracle"],
     reason:
       "each legacy provider's labels point the vacuum action at another maintenance operation, vacuumActionOperation \"optimize\": Db2's db2Labels (capabilities.ts) and the getLabels() of MSSQLProvider, MySQLProvider and OracleProvider",
-  },
-  {
-    member: "engines[].presentation.labels.slowQueriesEmptyState",
-    engines: [
-      "couchbase",
-      "databend",
-      "mongodb",
-      "mssql",
-      "mysql",
-      "oracle",
-      "postgres",
-      "redis",
-      "snowflake",
-      "trino",
-    ],
-    reason:
-      "each legacy provider's labels state where its query statistics come from in the slow queries panel's empty state: the getLabels() of CouchbaseProvider, MongoDBProvider, RedisProvider, MSSQLProvider, MySQLProvider, OracleProvider, PostgresProvider and TrinoProvider, Databend's DATABEND_LABELS and Snowflake's SNOWFLAKE_LABELS",
   },
   {
     member: "engines[].sqlWriting.export.compositeLiterals",
@@ -863,6 +822,18 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["mongodb"],
     reason:
       "MongoDB's legacy command envelope takes on every read a name key of at least one character: readMongoCommand in src/lib/db/providers/document/mongodb/envelope.ts refuses a collection that is no string or empty by missing-collection",
+  },
+  {
+    member: "calls.objects.edit",
+    engines: ["etcd", "postgres", "trino"],
+    reason:
+      "each legacy provider plans and applies an object edit of its own, the plan, the current text and the apply this call answers: the buildObjectEdit of EtcdProvider (src/lib/db/providers/keyvalue/etcd/index.ts), PostgresProvider (src/lib/db/providers/sql/postgres.ts) and TrinoProvider (src/lib/db/providers/sql/trino/index.ts), held by tests/unit/db/etcd/edit.test.ts and the object edit cases of tests/integration/db/postgres-provider.test.ts and tests/integration/db/trino-provider.test.ts",
+  },
+  {
+    member: "engines[].editor.language.tokenizerData.states[].rules[].words",
+    engines: ["firestore", "libredb", "prometheus"],
+    reason:
+      "each legacy Monarch grammar draws a matched word by the keyword list that holds it, with a cases map, which a rule's words state as data: the grammars of src/lib/db/providers/document/firestore/editor-syntax.ts, src/lib/db/providers/embedded/libredb-editor-syntax.ts and src/lib/db/providers/timeseries/prometheus/editor-syntax.ts, held by tests/unit/editor/firestore-language.test.ts, tests/unit/editor/libredb-language.test.ts and tests/unit/editor/promql-language.test.ts",
   },
 ];
 
