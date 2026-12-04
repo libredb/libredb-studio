@@ -11,9 +11,9 @@ import React from "react";
  * `createDefaultProps` copied. The Monaco editor is mocked as etcd's own query editor test mocked it before etcd's
  * switch, cut to what a mount reads: it hands `beforeMount` a Monaco whose `getLanguages` answers none, so each
  * idempotent register call records its id, and `onMount` an editor whose every method a mount calls is a no-op; the
- * shared file's full editor mock stays there. The rule over the custom languages stays in that file on the Firestore,
- * Cypher and InfluxQL registration titles. Kubernetes' switch ports or removes tests/unit/db/kubernetes/ and names each
- * title here in its case table.
+ * shared file's full editor mock stays there. The rule over the custom languages stays in that file on the Firestore
+ * and Cypher registration titles. Kubernetes' switch ports or removes tests/unit/db/kubernetes/ and names each title
+ * here in its case table.
  */
 let capturedLanguageRegistrations: string[] = [];
 

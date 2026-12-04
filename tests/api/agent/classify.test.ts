@@ -271,20 +271,6 @@ describe("POST /api/agent/classify", () => {
     });
   });
 
-  test("an InfluxDB (InfluxQL) connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:metrics", name: "Metrics", type: "influxdb" });
-
-    const res = await POST(
-      classifyRequest({ objective: "which room ran hottest", connectionId: "seed:metrics", mode: "agent" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("which room ran hottest", {
-      statementLanguage: "influxql",
-      workflows: openWorkflows("agent", legacyAgentEngine("influxdb")),
-    });
-  });
-
   test("a Neo4j connection is classified in its own family's terms", async () => {
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:graph", name: "Graph", type: "neo4j" });
 

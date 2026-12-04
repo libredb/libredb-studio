@@ -114,14 +114,13 @@ async function exportMenuItems(
 }
 
 /**
- * The engines R46 C4 probed, but those whose rows live in their own tests, each by the language and dialect its provider declares, and InfluxDB
- * (InfluxQL), whose language is neither SQL nor JSON and declares no dialect (InfluxDB spec A.11).
+ * The engines R46 C4 probed, but those whose rows live in their own tests, each by the language and dialect its provider
+ * declares.
  */
 const PROBED: readonly (readonly [string, Partial<ProviderCapabilities>])[] = [
   ["postgres", { queryLanguage: "sql" }],
   ["mongodb", { queryLanguage: "json" }],
   ["libredb", { queryLanguage: "json", queryDialect: "libredb" }],
-  ["influxdb", { queryLanguage: "influxql" }],
 ];
 
 afterEach(() => cleanup());
