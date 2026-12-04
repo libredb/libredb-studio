@@ -2,8 +2,9 @@
  * The package's ioredis client: the options a connection is handed, the driver it is made by, the open of one
  * connection, and the wording of what the driver or the server failed.
  *
- * Only this module and wire.ts import ioredis, and only wire.ts value-imports it, so the driver loads with the driver
- * chunk on the first open and never with the package's entry (the build's checks, build-steps.mjs). The driver is a
+ * Only wire.ts value-imports ioredis; this module, objects.ts and agent-read.ts import its types alone, and the record
+ * reaches each of them through wire.ts, so the driver loads with the driver chunk on the first open and never with the
+ * package's entry (the build's checks, build-steps.mjs). The driver is a
  * parameter (`RedisDriver`), the ioredis constructor wire.ts hands, so a test hands a stand-in instead of replacing a
  * module.
  *
@@ -94,7 +95,7 @@ export function isServerErrorReply(error: unknown): error is Error {
  * permissions to run the '<command>' command`, which names the ACL user, so a `NOPERM` reaches an agent or an MCP
  * client as the command it names and the code, never the user; any other error line keeps the server's words.
  */
-function agentRefusalReason(error: Error): string {
+export function agentRefusalReason(error: Error): string {
   if (!error.message.startsWith("NOPERM")) return error.message;
   const command = /'([^']+)' command/.exec(error.message)?.[1];
   return command === undefined
@@ -123,7 +124,7 @@ const REDIS_AUTH_REPLIES: readonly string[] = Object.freeze(["WRONGPASS ", "NOAU
  * certificate in certificate chain") travels only on the event. Only its message is carried (the module's docblock).
  * None of the measured messages contains a credential; the host and port in a network one are the ones the user typed.
  */
-function connectFailure(cause: unknown): AuthenticationError | ConnectionError {
+export function connectFailure(cause: unknown): AuthenticationError | ConnectionError {
   const reason = cause instanceof Error ? cause.message : String(cause);
   const message = `Failed to connect to Redis: ${reason}`;
   if (isServerErrorReply(cause) && REDIS_AUTH_REPLIES.some((prefix) => reason.startsWith(prefix))) {

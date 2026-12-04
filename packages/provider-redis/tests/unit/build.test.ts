@@ -9,12 +9,13 @@
  * rewrites of driver text and the patch's lines are held on planted text and on the installed driver's own files. The
  * CLI's argument refusals run `node build.mjs` itself in a child, since they end its process.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  buildPackage,
   DRIVER_PACKAGES,
   exactRewrites,
   IOREDIS_VERSION,
@@ -507,5 +508,96 @@ describe("the build's command line", () => {
       expect(run.stdout.toString()).toBe("");
     },
     30_000,
+  );
+});
+
+/** The real build takes a few seconds; each test that waits on it carries an explicit bound. */
+const BUILD_BOUND_MS = 120_000;
+
+describe("the real build", () => {
+  let working = "";
+  let out = "";
+  let built: Planted = { inputs: {}, outputs: {} };
+
+  beforeAll(async () => {
+    working = mkdtempSync(path.join(tmpdir(), "redis-real-build-"));
+    out = path.join(working, "out");
+    await buildPackage({ outdir: out, metafile: path.join(working, "meta.json") });
+    built = JSON.parse(readFileSync(path.join(working, "meta.json"), "utf8")) as Planted;
+  }, BUILD_BOUND_MS);
+
+  afterAll(() => rmSync(working, { recursive: true, force: true }));
+
+  /** The outputs `starts` reach by edges of `kind`, `starts` among them. */
+  function reached(starts: readonly string[], kind: string): Set<string> {
+    const seen = new Set<string>();
+    const pending = [...starts];
+    while (pending.length > 0) {
+      const output = pending.pop() as string;
+      if (seen.has(output)) continue;
+      seen.add(output);
+      for (const edge of built.outputs[output]?.imports ?? []) {
+        if (edge.kind === kind && edge.external !== true) pending.push(edge.path);
+      }
+    }
+    return seen;
+  }
+
+  test(
+    "the entry's static closure holds the record and no driver, and the one lazy chunk holds ioredis 5.11.1 with the wire, the client and the session",
+    () => {
+      const entry = Object.keys(built.outputs).find((output) => built.outputs[output]?.entryPoint === "src/index.ts");
+      if (entry === undefined) throw new Error("the metafile names no output for src/index.ts");
+      const statics = reached([entry], "import-statement");
+      const entryInputs = [...statics].flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
+      expect(entryInputs).toContain("src/provider.ts");
+      expect(entryInputs.filter((input) => input.includes("node_modules/"))).toEqual([]);
+      expect(
+        entryInputs.filter((input) =>
+          /src\/(wire|client|connection-options|session|objects|monitoring|agent-read)\.ts$/.test(input),
+        ),
+      ).toEqual([]);
+      const dynamics = [...statics].flatMap((output) =>
+        (built.outputs[output]?.imports ?? [])
+          .filter((edge) => edge.kind === "dynamic-import")
+          .map((edge) => edge.path),
+      );
+      expect(new Set(dynamics).size).toBe(1);
+      const lazy = [...reached(dynamics, "import-statement")].filter((output) => !statics.has(output));
+      const lazyInputs = lazy.flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
+      for (const held of ["src/wire.ts", "src/client.ts", "src/session.ts", "src/agent-read.ts"]) {
+        expect(lazyInputs).toContain(held);
+      }
+      // The ioredis the chunk holds, read from the package.json of the directory its inputs name.
+      const driverInput = lazyInputs.find((input) => input.includes("node_modules/ioredis/"));
+      if (driverInput === undefined) throw new Error("the driver chunk holds no ioredis module");
+      const directory = driverInput.slice(
+        0,
+        driverInput.indexOf("node_modules/ioredis/") + "node_modules/ioredis".length,
+      );
+      const ioredis = JSON.parse(readFileSync(path.join(PACKAGE, directory, "package.json"), "utf8")) as {
+        version: string;
+      };
+      expect(ioredis.version).toBe(IOREDIS_VERSION);
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the build writes the entry, its chunks and the notices and nothing else",
+    () => {
+      const written = readdirSync(out, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => path.relative(out, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
+        .sort();
+      const chunks = written.filter((file) => /^dist\/chunks\/[^/]+\.mjs$/.test(file));
+      expect(chunks.length).toBeGreaterThan(0);
+      expect(written.filter((file) => !chunks.includes(file))).toEqual(["THIRD_PARTY_NOTICES.txt", "dist/index.mjs"]);
+      // The entry reaches the driver's chunk by one literal relative import(), and loads no module by a computed name.
+      const entryText = readFileSync(path.join(out, "dist", "index.mjs"), "utf8");
+      expect(new Set(entryText.match(/\bimport\(\s*"\.\/chunks\/[^"]+\.mjs"\s*\)/g)).size).toBe(1);
+      expect(entryText.match(/\bimport\(\s*[^"'`\s)]/g)).toBeNull();
+    },
+    BUILD_BOUND_MS,
   );
 });

@@ -18,6 +18,11 @@
  *
  * The Tables and Indexes panels are not offered by the manifest: a key pattern is a grouping of a bounded walk and
  * Redis has no index, so the legacy provider answered both empty.
+ *
+ * AGENT MODE. On a session opened read-only (`session.agentProfile`), a slow-log entry carries the command name and how
+ * many arguments it took, never an argument, since an argument is a key name or a stored value
+ * (`agentSlowLogCommand`); a session row carries the command and never the connection name a client set, on every
+ * session.
  */
 import {
   CallRefusalError,
@@ -91,6 +96,25 @@ function redisSessionActivity(flags: string): SessionActivity {
   return flags.includes("b") ? "waiting" : "idle";
 }
 
+/** `SLOWLOG_ENTRY_MAX_ARGC`: past it, Redis keeps 31 words and makes the 32nd `... (N more arguments)`. */
+const SLOW_LOG_MAX_WORDS = 32;
+const SLOW_LOG_CUT_MARKER = /^\.\.\. \((\d+) more arguments\)$/;
+const SLOW_LOG_ENTRY_WITHHELD = "(the entry's command words were not a list, so none is shown)";
+
+/**
+ * A slow-log entry's command words as an agent-mode session reports them: the command name and how many arguments it
+ * took, never an argument, since an argument is a key name or a stored value. The cut marker is read only on an entry
+ * of exactly 32 words, the one place Redis writes it, so an argument that merely reads like it is counted as the one
+ * argument it is.
+ */
+function agentSlowLogCommand(words: unknown): string {
+  if (!Array.isArray(words) || words.length === 0) return SLOW_LOG_ENTRY_WITHHELD;
+  const [command, ...args] = words.map(String);
+  const marker = words.length === SLOW_LOG_MAX_WORDS ? SLOW_LOG_CUT_MARKER.exec(args[args.length - 1]) : null;
+  const count = marker === null ? args.length : args.length - 1 + Number(marker[1]);
+  return `${command} (${count} ${count === 1 ? "argument" : "arguments"})`;
+}
+
 /** A failure's own words, for the reads that carry them. */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -156,7 +180,8 @@ async function readPerformance(session: RedisSession, call: CallTime): Promise<P
 
 /**
  * The newest `limit` `SLOWLOG` entries, each one call of its duration in milliseconds (the log writes microseconds),
- * its command words joined, or written as they are when the server answered them as something other than a list.
+ * its command words joined, or written as they are when the server answered them as something other than a list; on
+ * an agent-mode session, the command name and its argument count alone (`agentSlowLogCommand`).
  */
 async function readSlowQueries(session: RedisSession, limit: number, call: CallTime): Promise<SlowQueryStats[]> {
   const { client } = await liveClient(session, call);
@@ -170,7 +195,11 @@ async function readSlowQueries(session: RedisSession, limit: number, call: CallT
   if (!Array.isArray(slowlog)) return [];
   return slowlog.map((entry: unknown[]) => ({
     queryId: String(entry[0]),
-    query: Array.isArray(entry[3]) ? (entry[3] as string[]).join(" ") : String(entry[3]),
+    query: session.agentProfile
+      ? agentSlowLogCommand(entry[3])
+      : Array.isArray(entry[3])
+        ? (entry[3] as string[]).join(" ")
+        : String(entry[3]),
     calls: 1,
     totalTime: Number(entry[2]) / 1000,
     avgTime: Number(entry[2]) / 1000,

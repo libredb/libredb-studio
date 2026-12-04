@@ -765,6 +765,22 @@ describe("an object read on its own connection", () => {
     expect(error.message).toBe("The Redis session is closed, so nothing was sent.");
     expect(server.clients).toHaveLength(before);
   });
+
+  test("a function's detail and a function folder's bulk read refuse a closed session as every other read does", async () => {
+    await closeRedisSession(session);
+    const before = server.clients.length;
+    server.calls.length = 0;
+    const errors = [
+      await failure(() => describeObject(["0", "libredb_probe"], "function")),
+      await failure(() => describeObjects(["0"], "function")),
+    ];
+    for (const error of errors) {
+      expect(error).toBeInstanceOf(RefusedBeforeSendError);
+      expect(error.message).toBe("The Redis session is closed, so nothing was sent.");
+    }
+    expect(server.clients).toHaveLength(before);
+    expect(server.calls).toEqual([]);
+  });
 });
 
 describe("the reads on the session's client stop with the call", () => {

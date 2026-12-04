@@ -23,9 +23,10 @@
  *   the output, so the patched code is code the bundle carries.
  *
  * The boot budget rule (G10): the entry holds the record, the manifest and the function table, and the driver is
- * imported on the first open. So the record reaches src/wire.ts, the only module that value-imports src/client.ts
- * (with src/wire.ts the only importers of ioredis), by one literal relative `import("./wire")` when a session opens, and
- * esbuild writes that module and everything only it reaches into a chunk of its own.
+ * imported on the first open. So the record reaches src/wire.ts, the only value importer of ioredis and the one module
+ * through which the record reaches src/client.ts and every module that value-imports it, by one literal relative
+ * `import("./wire")` when a call needs a connection, and esbuild writes that module and everything only it reaches into
+ * a chunk of its own.
  *
  * THREE EXACT REWRITES of driver text (`exactRewrites`), each found exactly once in its file or the build throws naming
  * the file, so a driver upgrade that moves the text fails the build by name instead of shipping a bundle that reads

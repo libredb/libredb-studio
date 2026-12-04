@@ -50,6 +50,11 @@ class RedisFailure extends Error {
   }
 }
 
+/** Whether `error` is one of the package's own failures, which leave the package as they are. */
+export function isRedisFailure(error: unknown): boolean {
+  return error instanceof RedisFailure;
+}
+
 /** A connection the package cannot use as it is configured: the `config` kind. Nothing was sent. */
 export class DatabaseConfigError extends RedisFailure {
   constructor(message: string) {

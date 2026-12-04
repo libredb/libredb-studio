@@ -241,6 +241,8 @@ export class FakeRedisServer {
   readonly typeRefusals = new Set<string>();
   /** When set, `SCAN` rejects with a plain error of this message, whatever database it is in. */
   scanRefusal: string | null = null;
+  /** When set, `SCAN` is refused with this server error reply, as an ACL user without `+scan` is refused. */
+  scanReplyRefusal: string | null = null;
   /**
    * When true, `SCAN` answers a non-zero cursor and a page of the database's keys and 1,000 more under `bulk:`, a
    * keyspace larger than a 1,000-key walk can reach.
@@ -361,6 +363,7 @@ class FakeRedis {
     if (this.state.disconnected) throw new Error("Connection is closed.");
     this.server.scanCalls += 1;
     if (this.server.scanRefusal !== null) throw new Error(this.server.scanRefusal);
+    if (this.server.scanReplyRefusal !== null) throw replyError(this.server.scanReplyRefusal);
     if (this.server.scanPages !== null) return scanPage(this.server.scanPages, cursor, args);
     const keys = this.server.keysByDb[this.state.database] ?? [];
     if (this.server.scanOverflows) return ["42", [...keys, ...OVERFLOW_KEYS]];

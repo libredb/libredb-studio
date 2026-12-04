@@ -16,6 +16,13 @@
  * description of a key pattern opens a client in that database, reads and closes it. That connection is opened within
  * the read's own call, waiting what the call has left, and every wait ends when the call's signal aborts. The database
  * list and a library's source are server-wide and are read on the session's client, as the legacy provider read them.
+ *
+ * AGENT MODE. A session opened read-only (`session.agentProfile`: the agent read-only profile's, or the operations
+ * profile's, which plan mode grounds on) names no stored value: a key with no delimiter is counted under one grouping
+ * and never named (`agentKeyGrouping`), and a server refusal is worded without the ACL user it names. A session of the
+ * read-only profile that is sent the agent's statements (`session.options.readOnlyProfile`) reads its own database
+ * alone, counts nothing, lists no key or library name, and refuses a grouping's detail: key names count as stored
+ * values, and its reads are the agent's own (`agent-read.ts`).
  */
 import type Redis from "ioredis";
 import {
@@ -33,7 +40,8 @@ import {
 } from "@libredb/provider-sdk/calls";
 import { comparePaths } from "@libredb/provider-sdk/objects";
 import manifest from "../libredb-provider.json" with { type: "json" };
-import { isServerErrorReply, openRedisClient, redisError } from "./client";
+import { KEY_NAMES_WITHHELD, PROFILE_SURFACE_REFUSED } from "./agent-surface";
+import { agentRefusalReason, isServerErrorReply, openRedisClient, redisError } from "./client";
 import { ConnectionError, QueryError, RefusedBeforeSendError } from "./kinds";
 import { isStop, liveClient, type RedisSession, SESSION_CLOSED } from "./session";
 import { type CallTime, within } from "./time";
@@ -149,7 +157,11 @@ function containerDatabase(model: RedisObjectModel, container: readonly string[]
   return Number(segment);
 }
 
-/** The grouping one key belongs to: `user:123` and `user:456` are both `user:*`, and a key with no colon is its own. */
+/**
+ * The grouping one key belongs to on an editor session: `user:123` and `user:456` are both `user:*`, and a key with no
+ * colon is its own. An agent-mode session groups through `agentKeyGrouping`, which defers to this one for every
+ * delimited key, so the same keyspace is never grouped two different ways.
+ */
 function keyGrouping(key: string): string {
   const colonIdx = key.indexOf(":");
   if (colonIdx > 0) {
@@ -159,9 +171,32 @@ function keyGrouping(key: string): string {
 }
 
 /**
+ * The one grouping an agent-mode session counts every key with no delimiter under. Such a key is its own grouping in
+ * the editor, so naming it would hand the agent the whole key name. It cannot collide with a delimited grouping, which
+ * always ends in `:*`.
+ */
+const UNDELIMITED_KEY_GROUP = "(keys with no delimiter)";
+
+/** `keyGrouping` on an agent-mode session: a delimited key names its leading segment, any other key none. */
+function agentKeyGrouping(key: string): string {
+  return key.indexOf(":") > 0 ? keyGrouping(key) : UNDELIMITED_KEY_GROUP;
+}
+
+/** How `session` groups a key: `agentKeyGrouping` on an agent-mode session, `keyGrouping` on an editor one. */
+function groupingOf(session: RedisSession): (key: string) => string {
+  return session.agentProfile ? agentKeyGrouping : keyGrouping;
+}
+
+/** Refuses a read that sends nothing on a closed session, as every read that sends something refuses it. */
+function refuseClosed(session: RedisSession): void {
+  if (session.closed) throw new RefusedBeforeSendError(SESSION_CLOSED);
+}
+
+/**
  * The three columns every row of a key grouping has, derived rather than read from a catalog: Redis publishes no schema
  * for a key, so `key` is the real key name and the primary one, and `value` and `type` carry the value types sampled
- * from the first three keys of the grouping, which is why a grouping holding strings and hashes reads `string/hash`.
+ * from the grouping's keys until three distinct ones are held (`scanKeyGroups`), which is why a grouping holding strings
+ * and hashes reads `string/hash`.
  */
 function keyGroupColumns(sampledTypes: ReadonlySet<string>): ColumnSchema[] {
   const types = Array.from(sampledTypes);
@@ -257,10 +292,14 @@ interface KeyGroup {
  * a production keyspace is unbounded work on the server, and never `KEYS *`, which blocks the server for the walk.
  * A cursor back at "0" means the server walked everything it holds; anything else means the budget stopped the walk.
  *
- * The first three keys of each grouping have their `TYPE` read; a `TYPE` the server refuses leaves no type for that
- * key rather than a guessed one.
+ * Each key's `TYPE` is read while its grouping holds fewer than three distinct types, so a grouping whose keys all hold
+ * one type has every key it saw typed, one `TYPE` each (a grouping of 1,000 strings sends 1,000). A `TYPE` the server
+ * refuses leaves no type for that key rather than a guessed one.
  */
-async function scanKeyGroups(client: Redis): Promise<{ groups: Map<string, KeyGroup>; truncated: boolean }> {
+async function scanKeyGroups(
+  client: Redis,
+  groupKey: (key: string) => string,
+): Promise<{ groups: Map<string, KeyGroup>; truncated: boolean }> {
   const groups = new Map<string, KeyGroup>();
   let cursor = "0";
   let totalScanned = 0;
@@ -270,7 +309,7 @@ async function scanKeyGroups(client: Redis): Promise<{ groups: Map<string, KeyGr
     cursor = nextCursor;
     for (const key of keys) {
       totalScanned++;
-      const prefix = keyGrouping(key);
+      const prefix = groupKey(key);
       let group = groups.get(prefix);
       if (group === undefined) {
         group = { count: 0, types: new Set() };
@@ -294,8 +333,9 @@ async function scanKeyGroups(client: Redis): Promise<{ groups: Map<string, KeyGr
 async function keyspaceEntries(
   client: Redis,
   container: readonly string[],
+  groupKey: (key: string) => string,
 ): Promise<{ entries: { object: DatabaseObject; types: ReadonlySet<string> }[]; truncated: boolean }> {
-  const { groups, truncated } = await scanKeyGroups(client);
+  const { groups, truncated } = await scanKeyGroups(client, groupKey);
   const entries = [...groups.entries()]
     .map(([pattern, info]) => ({
       // The keys this walk saw under the prefix: a sample wherever the keyspace is larger than the bound.
@@ -321,9 +361,10 @@ async function listIn(
   client: Redis,
   container: readonly string[],
   kind: string,
+  groupKey: (key: string) => string,
 ): Promise<{ objects: DatabaseObject[]; sampledFrom?: string }> {
   if (kind === "keyspace") {
-    const { entries, truncated } = await keyspaceEntries(client, container);
+    const { entries, truncated } = await keyspaceEntries(client, container, groupKey);
     const objects = entries.map((entry) => entry.object);
     return truncated ? { objects, sampledFrom: KEY_SCAN_SAMPLE_SENTENCE } : { objects };
   }
@@ -341,8 +382,9 @@ async function listIn(
 /**
  * `read` on a client of its own in database `db`, opened within `call` and closed after the read, whatever it answered.
  * A closed session refuses before anything is opened. A failure the read raised itself and the call's stop leave as
- * they are; anything the driver or the server failed is the editor's "Redis error: ...", or the refusal of a
- * reconnect's `SELECT` of the database on this connection.
+ * they are; on an agent-mode session a server refusal is worded without the ACL user its words name; anything else
+ * the driver or the server failed is the editor's "Redis error: ...", or the refusal of a reconnect's `SELECT` of the
+ * database on this connection.
  */
 async function withDatabase<T>(
   session: RedisSession,
@@ -361,6 +403,9 @@ async function withDatabase<T>(
     return await within(call, "command", () => read(hold.client));
   } catch (error) {
     if (isStop(error) || error instanceof QueryError) throw error;
+    if (session.agentProfile && isServerErrorReply(error)) {
+      throw new QueryError(`Redis refused the read: ${agentRefusalReason(error)}`);
+    }
     throw redisError(hold, error);
   } finally {
     hold.client.disconnect();
@@ -371,23 +416,26 @@ async function withDatabase<T>(
  * The numbered databases this deployment has, from `CONFIG GET databases`: a stock server answers 16 and the same image
  * in cluster mode answers 1, so the reply carries the deployment's shape. Every database is listed, the empty ones
  * included, since all exist at all times. A server that refuses the command itself (renamed away, or an ACL user
- * without it) lists the session's database alone, the one database known to exist; any other failure raises.
+ * without it) lists the session's database alone, the one database known to exist; any other failure raises. A session
+ * of the agent read-only profile lists its own database alone and sends nothing: the agent reads that database alone,
+ * and `CONFIG GET` is an admin command its user is refused.
  */
 async function listContainers(
   session: RedisSession,
   parent: readonly string[] | undefined,
   call: CallTime,
 ): Promise<Container[]> {
+  refuseClosed(session);
   if (parent !== undefined && parent.length > 0) return [];
-  const hold = await liveClient(session, call);
   const own = session.options.database;
+  if (session.options.readOnlyProfile) return [sessionDatabaseAlone(own)];
+  const hold = await liveClient(session, call);
   let reply: unknown;
   try {
     reply = await within(call, "command", () => hold.client.call("CONFIG", "GET", "databases"));
   } catch (error) {
     if (isStop(error)) throw error;
-    if (isRefusedCommandReply(error))
-      return [{ path: [String(own)], name: String(own), level: 0, isSessionDefault: true }];
+    if (isRefusedCommandReply(error)) return [sessionDatabaseAlone(own)];
     throw redisError(hold, error);
   }
   const count = parseDatabaseCount(reply);
@@ -400,10 +448,17 @@ async function listContainers(
   }));
 }
 
+/** The container list's one entry when it holds only the database the session is in. */
+function sessionDatabaseAlone(database: number): Container {
+  return { path: [String(database)], name: String(database), level: 0, isSessionDefault: true };
+}
+
 /**
  * How many objects of each declared kind one database holds: each the length of its kind's listing, so a badge and
  * its folder cannot disagree, and per kind, so a relative with no `FUNCTION` command carries its refusal there while
  * its keyspace count stands. A count from a walk the key budget cut is a floor, marked with what it was counted from.
+ * A session of the agent read-only profile counts nothing: a keyspace count is a count of groupings of key names,
+ * which the agent is not given, so every kind answers why.
  */
 async function countObjects(
   session: RedisSession,
@@ -412,12 +467,17 @@ async function countObjects(
   model: RedisObjectModel,
 ): Promise<Record<string, KindCount>> {
   const db = containerDatabase(model, container);
+  if (session.options.readOnlyProfile) {
+    refuseClosed(session);
+    return Object.fromEntries(model.objectKinds.map((kind) => [kind.id, { unavailable: KEY_NAMES_WITHHELD }]));
+  }
+  const groupKey = groupingOf(session);
   return withDatabase(session, db, call, async (client) => {
     const counts: Record<string, KindCount> = {};
     for (const kind of model.objectKinds) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- the kinds are read one after another on the one connection.
-        const { objects, sampledFrom } = await listIn(client, container, kind.id);
+        const { objects, sampledFrom } = await listIn(client, container, kind.id, groupKey);
         counts[kind.id] =
           sampledFrom === undefined ? { count: objects.length } : { count: objects.length, sampledFrom };
       } catch (error) {
@@ -429,7 +489,10 @@ async function countObjects(
   });
 }
 
-/** One kind's objects in one database, the kind checked against the model before anything is opened. */
+/**
+ * One kind's objects in one database, the kind checked against the model before anything is opened. A session of the
+ * agent read-only profile lists none.
+ */
 async function listObjects(
   session: RedisSession,
   container: readonly string[],
@@ -439,13 +502,19 @@ async function listObjects(
 ): Promise<DatabaseObject[]> {
   if (findKind(model, kind) === undefined) throw new QueryError(`Redis declares no object kind "${kind}"`);
   const db = containerDatabase(model, container);
-  return withDatabase(session, db, call, async (client) => (await listIn(client, container, kind)).objects);
+  if (session.options.readOnlyProfile) {
+    refuseClosed(session);
+    return [];
+  }
+  const groupKey = groupingOf(session);
+  return withDatabase(session, db, call, async (client) => (await listIn(client, container, kind, groupKey)).objects);
 }
 
 /**
  * What one object of one kind is made of. A function library answers three empty lists with no round trip: it has no
  * columns, indexes or foreign keys, which is a fact of the kind. A key grouping the current walk no longer holds
- * raises, since a grouping derived from a walk ceases to exist with its last key.
+ * raises, since a grouping derived from a walk ceases to exist with its last key. A session of the agent read-only
+ * profile refuses the read, and a closed session refuses a library's as it refuses every read.
  */
 async function describeObject(
   session: RedisSession,
@@ -456,12 +525,17 @@ async function describeObject(
 ): Promise<ObjectDetail> {
   if (findKind(model, kind) === undefined) throw new QueryError(`Redis declares no object kind "${kind}"`);
   assertObjectPathShape(model, kind, path);
-  if (kind !== "keyspace") return { path: [...path], columns: [], indexes: [], foreignKeys: [] };
+  if (session.options.readOnlyProfile) throw new QueryError(PROFILE_SURFACE_REFUSED);
+  if (kind !== "keyspace") {
+    refuseClosed(session);
+    return { path: [...path], columns: [], indexes: [], foreignKeys: [] };
+  }
   const db = containerDatabase(model, path.slice(0, declaredLevels(model).length));
   // The last segment, never `path[1]`: at depth 2 the second segment is a container.
   const name = path[path.length - 1];
+  const groupKey = groupingOf(session);
   return withDatabase(session, db, call, async (client) => {
-    const info = (await scanKeyGroups(client)).groups.get(name);
+    const info = (await scanKeyGroups(client, groupKey)).groups.get(name);
     if (info === undefined) {
       throw new QueryError(
         `No key under ${JSON.stringify(name)} was found in the ${KEY_SCAN_LIMIT}-key SCAN of database ${db}`,
@@ -475,7 +549,8 @@ async function describeObject(
  * Every key grouping's detail in one database from ONE walk, at most `limit` of them in path order. Two bounds are
  * reported and named apart: the caller's limit, and the walk's own key budget, reported on an unbounded read too. The
  * guards run in order: the kind, the container, the limit, which is refused rather than clamped. A function library
- * folder answers an empty batch with no round trip.
+ * folder answers an empty batch with no round trip, and so does every folder on a session of the agent read-only
+ * profile; a closed session refuses either, as it refuses every read.
  */
 async function describeObjects(
   session: RedisSession,
@@ -490,10 +565,14 @@ async function describeObjects(
   if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
     throw new QueryError(`A Redis bulk column read limit must be a positive whole number, received ${limit}`);
   }
-  if (kind === "function") return { details: [] };
+  if (kind === "function" || session.options.readOnlyProfile) {
+    refuseClosed(session);
+    return { details: [] };
+  }
   if (kind !== "keyspace") throw new QueryError(`Redis declares the kind "${kind}" but has no command that lists it`);
+  const groupKey = groupingOf(session);
   return withDatabase(session, db, call, async (client) => {
-    const { entries, truncated: scanTruncated } = await keyspaceEntries(client, container);
+    const { entries, truncated: scanTruncated } = await keyspaceEntries(client, container, groupKey);
     const bounded = limit !== undefined && entries.length > limit;
     const details = (bounded ? entries.slice(0, limit) : entries).map((entry) =>
       keyspaceDetail(entry.object.path, entry.types),
