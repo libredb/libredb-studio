@@ -1,0 +1,195 @@
+/**
+ * The package's manifest, libredb-provider.json: etcd's declaration, its object model, its grants and the calls its
+ * record serves, read as the SDK's validator reads it and held to the legacy declaration, register row and capabilities
+ * it was composed from.
+ *
+ * The three legacy texts are copied under tests/fixtures from Studio's tree at b81f9b324, as Studio held them:
+ * `legacy-declaration.json` is src/lib/db/engine-declarations/etcd.json, `legacy-register-row.json` is etcd's row of
+ * packages/grant-register/src/register.json, and `legacy-capabilities.json` is what the legacy `EtcdProvider` answered
+ * from `getCapabilities()` and `getLabels()`. The package imports nothing of Studio's core, so the move's every
+ * difference is stated here against those copies.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
+import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
+import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
+
+const manifest = manifestJson as unknown as ProviderManifest;
+const [engine] = manifest.engines;
+
+/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
+function differences(a: unknown, b: unknown, at = ""): string[] {
+  const record = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+  if (record(a) && record(b)) {
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
+      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
+      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
+      return differences(a[key], b[key], `${at}/${key}`);
+    });
+  }
+  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
+}
+
+describe("the manifest", () => {
+  test("the manifest validates with the SDK's validator for the one engine etcd", () => {
+    const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
+    const verdict = compileManifestValidator(schema).validate(manifestJson);
+    expect(verdict).toMatchObject({ admitted: true });
+    expect(manifest.engines.map((declared) => declared.id)).toEqual(["etcd"]);
+    expect(manifest.contract).toBe("0.1");
+    expect(manifest.runtime.entry).toBe("dist/index.mjs");
+  });
+
+  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
+    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model and
+    // its presentation, and the three write paths' gates, which name the package's own write policy module.
+    expect(differences(legacyDeclaration, engine)).toEqual([
+      "/grants (added)",
+      "/objects (added)",
+      "/presentation (added)",
+      "/safeguards/writePaths/editor/gate/module",
+      "/safeguards/writePaths/maintenance/gate/module",
+      "/safeguards/writePaths/objectEdit/gate/module",
+    ]);
+    // Each gate keeps the legacy symbol and names the package's module of the same name.
+    const legacyPaths = legacyDeclaration.safeguards.writePaths;
+    const paths = engine?.safeguards.writePaths as unknown as typeof legacyPaths;
+    for (const name of ["editor", "objectEdit", "maintenance"] as const) {
+      expect(legacyPaths[name].gate.module).toBe("src/lib/db/providers/keyvalue/etcd/write-policy.ts");
+      expect(paths[name]).toEqual({
+        reach: "gated",
+        gate: { module: "src/write-policy.ts", symbol: legacyPaths[name].gate.symbol },
+      });
+    }
+    expect(paths.transaction).toEqual(legacyPaths.transaction);
+    // etcdctl is not yet stated as data, and the dialect names no generator of Studio's table.
+    expect(engine?.statementLanguageData).toBeNull();
+    expect(engine?.editor.dialect?.generators).toBeNull();
+    // The legacy provider answers no caution at open and states no credential warning, so the manifest states none.
+    expect(engine?.cautions).toBeUndefined();
+    expect(engine?.connection.credentialWarnings).toEqual([]);
+  });
+
+  test("the grants equal the legacy register row, reasons and all", () => {
+    const stated = engine?.grants;
+    if (stated === undefined) throw new Error("The manifest states no grants.");
+    expect(stated).toEqual({ grants: legacyRow.grants, reasons: legacyRow.reasons } as never);
+    expect(stated.grants.writeReach).toBe("guarded");
+    expect(stated.grants.statementLanguage).toBe("etcdctl");
+    // The language data's digest stays unreviewed until etcdctl is stated as data.
+    expect(stated.grants.languageSha256).toBeNull();
+  });
+
+  test("the object model, its key scan included, is the legacy capabilities' model", () => {
+    const objects = engine?.objects;
+    if (objects === undefined) throw new Error("The manifest states no object model.");
+    const legacy = legacyCapabilities.capabilities;
+    expect(objects.containerLevels).toEqual([]);
+    expect(objects.containerLevels).toEqual(legacy.containerLevels as never);
+    expect(objects.containerPathShapes).toBe("exact");
+    expect(objects.declaresForeignKeys).toBe(false);
+    expect(objects.declaresForeignKeys).toBe(legacy.declaresForeignKeys);
+    expect(objects.tablesAreDerivedGroupings).toBe(true);
+    expect(objects.tablesAreDerivedGroupings).toBe(legacy.tablesAreDerivedGroupings);
+    expect(objects.agentWalkScope).toBeNull();
+    // Each legacy kind's stated members, as the manifest states them; an absent legacy member reads as the manifest's
+    // null or false.
+    const stated = new Set([
+      "id",
+      "role",
+      "label",
+      "labelPlural",
+      "hasColumns",
+      "countIsListing",
+      "enumeratedBy",
+      "hasSource",
+      "sourceLanguage",
+      "acceptsSourceEdits",
+    ]);
+    for (const legacyKind of legacy.objectKinds) {
+      expect(Object.keys(legacyKind).every((member) => stated.has(member))).toBe(true);
+    }
+    expect(
+      objects.objectKinds.map((kind) => {
+        const legacyKind = legacy.objectKinds.find((candidate) => candidate.id === kind.id) as
+          | Record<string, unknown>
+          | undefined;
+        return Object.fromEntries(
+          [...stated]
+            .filter((member) => legacyKind !== undefined && Object.hasOwn(legacyKind, member))
+            .map((member) => [member, (kind as unknown as Record<string, unknown>)[member]]),
+        );
+      }),
+    ).toEqual(legacy.objectKinds as never);
+    for (const kind of objects.objectKinds) {
+      const legacyKind = legacy.objectKinds.find((candidate) => candidate.id === kind.id) as Record<string, unknown>;
+      expect(kind.hasColumns).toBe(legacyKind.hasColumns === true);
+      expect(kind.countIsListing).toBe(legacyKind.countIsListing === true);
+      expect(kind.hasSource).toBe(legacyKind.hasSource === true);
+      expect(kind.enumeratedBy).toBe((legacyKind.enumeratedBy as never) ?? null);
+      expect(kind.acceptsRowWrites).toBe(false);
+    }
+    // Only a key takes a source edit, the guarded value edit.
+    expect(objects.objectKinds.filter((kind) => kind.acceptsSourceEdits).map((kind) => kind.id)).toEqual(["key"]);
+    // The Keys panel pages with an opaque cursor and counts the walk it ran, as the legacy key scan states.
+    expect(objects.keyScan).toEqual(legacy.keyScan as never);
+    expect(objects.keyScan).toEqual({
+      defaultCount: 500,
+      maxCount: 1000,
+      separator: "/",
+      cursor: "opaque",
+      pattern: "prefix",
+      totalScope: "walk",
+    });
+  });
+
+  test("the calls offer the console with readOnly and cancel, the tree, Source, the key scan, the object edit, maintenance run and the monitoring panel, and nothing else", () => {
+    expect(manifest.calls).toEqual({
+      console: {
+        execute: { honours: ["readOnly"] },
+        cancel: "offered",
+        endScope: "not-offered",
+        transaction: "not-offered",
+      },
+      objects: { tree: "offered", source: "offered", keyScan: "offered", edit: "offered" },
+      maintenance: { run: "offered", preview: "not-offered" },
+      monitoring: { panel: "offered", poolStats: "not-offered" },
+    });
+    // The maintenance run serves the legacy operations, and the panel the legacy facets.
+    expect(engine?.facets.maintenance).toEqual(legacyCapabilities.capabilities.maintenanceOperations as never);
+    expect(engine?.facets.maintenance).toEqual(["compact", "defragment", "disarm"]);
+    const offered = Object.entries(engine?.facets.monitoring ?? {})
+      .filter(([, offer]) => offer === "offered")
+      .map(([facet]) => facet);
+    expect(offered).toEqual(["overview", "tables", "storage"]);
+  });
+
+  test("the compatibility entry names etcd 3.7.2 at the image digest its captures name", () => {
+    // The captures' README records the image every service set was recorded on, by its digest.
+    const readme = readFileSync(new URL("../fixtures/etcd/README.md", import.meta.url), "utf8");
+    for (const tested of manifest.compatibility[0]?.tested ?? []) {
+      if (tested.image === undefined) throw new Error(`The tested version ${tested.version} names no image.`);
+      expect(readme).toContain(`| \`${tested.image.repository}:v${tested.version}\` | \`${tested.image.digest}\` |`);
+    }
+    expect(manifest.compatibility).toEqual([
+      {
+        engine: "etcd",
+        product: "etcd",
+        versions: { kind: "list", list: ["3.7.2"] },
+        tested: [
+          {
+            version: "3.7.2",
+            image: {
+              repository: "gcr.io/etcd-development/etcd",
+              digest: "sha256:7c6c239825d00e3f6328a69caafd54be92063acf0c2ce78b8394699f52b75dc3",
+            },
+          },
+        ],
+      },
+    ]);
+  });
+});
