@@ -369,11 +369,16 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     const load = CONNECTION_FORM.kubernetes.connectionImport?.load;
     expect(load).toBeDefined();
     expect(await load?.()).toBe((await import("@/lib/kubernetes/kubeconfig-import")).importKubeconfig);
-    // A pattern is compiled once, so every read answers the same RegExp.
-    expect(CONNECTION_FORM.s3.fieldRules?.user?.format?.pattern).toBe(
-      CONNECTION_FORM.s3.fieldRules?.user?.format?.pattern,
-    );
-    expect(CONNECTION_FORM.s3.fieldRules?.user?.format?.pattern).toBeInstanceOf(RegExp);
+    // A pattern is compiled once, so every read answers the same RegExp: the first entry whose rules state one.
+    const patterned = EVERY_TYPE.flatMap((type) =>
+      Object.keys(CONNECTION_FORM[type].fieldRules ?? {}).flatMap((field) =>
+        CONNECTION_FORM[type].fieldRules?.[field]?.format === undefined ? [] : [{ type, field }],
+      ),
+    )[0];
+    if (patterned === undefined) throw new Error("no CONNECTION_FORM entry states a format pattern");
+    const patternOf = () => CONNECTION_FORM[patterned.type].fieldRules?.[patterned.field]?.format?.pattern;
+    expect(patternOf()).toBe(patternOf());
+    expect(patternOf()).toBeInstanceOf(RegExp);
     // The record, each entry and each of its records are frozen; the declaration's lists are not handed out.
     expect(Object.isFrozen(CONNECTION_FORM)).toBe(true);
     expect(EVERY_TYPE.every((type) => Object.isFrozen(CONNECTION_FORM[type]))).toBe(true);

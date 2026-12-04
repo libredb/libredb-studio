@@ -64,7 +64,6 @@ const DEFAULT_PORTS: Record<string, string> = {
   influxdb3: "8181",
   oxia: "6648",
   databend: "8000",
-  s3: "9000",
   snowflake: "",
 };
 
@@ -99,8 +98,8 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   // The warehouse and the consent to a cleartext password are fields of Databend's own (design 6.1).
   databend: ["host", "port", "user", "password", "database", "warehouse", "allowInsecureAuth"],
   bigquery: ["database", "schema", "password", "location"],
-  // The signing region and the consent to plain HTTP are fields of S3's own.
-  s3: ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
+  // The planted engine that takes core's region field.
+  acmeformregion: ["host", "port", "user", "password", "region"],
   // No User: basic authentication is refused; the token is the password, the default namespace the database, and the
   // namespace list, the API path and the TLS server name are fields of Kubernetes' own.
   kubernetes: ["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"],
@@ -135,14 +134,14 @@ const mockFields = (type: string): string[] =>
 
 // Databend's form checks (design 6.3), with sentences of this file's own: the real declaration and its sentences are
 // held to the provider's by tests/unit/lib/db-ui-config.test.ts, and this file tests that the dialog asks before it
-// sends. Every other type declares none but S3's Region format, as in the real table.
+// sends. Every other type declares none but the planted region engine's Region format.
 const MOCK_USER_REQUIRED = "User is required (mock).";
 const MOCK_WAREHOUSE_FORMAT = "Warehouse must be a warehouse name (mock).";
 const MOCK_REGION_FORMAT = "Region must be a region name (mock).";
 const MOCK_FORMAT_SENTENCES: Record<string, string> = { warehouse: MOCK_WAREHOUSE_FORMAT, region: MOCK_REGION_FORMAT };
 const MOCK_FIELD_RULES: Record<string, Record<string, { required?: string; format?: RegExp }>> = {
   databend: { user: { required: MOCK_USER_REQUIRED }, warehouse: { format: /^[A-Za-z0-9_-]{1,63}$/ } },
-  s3: { region: { format: /^[A-Za-z0-9_-]{1,64}$/ } },
+  acmeformregion: { region: { format: /^[A-Za-z0-9_-]{1,64}$/ } },
 };
 const mockFieldRefusal = (config: { label: string }, connection: Record<string, unknown>): string | undefined => {
   const rules = MOCK_FIELD_RULES[config.label.toLowerCase()] ?? {};
@@ -4524,6 +4523,13 @@ describe("the form checks before Test Connection and Save (Databend design 6.3)"
   });
 });
 
+/**
+ * Core's region field on a planted package engine whose field list takes it, rendered in a catalog that serves it: the
+ * mocked form answers its fields and its Region format by type, as for every other engine of this file.
+ */
+const REGION_ENGINE = "acmeformregion";
+const regionCatalog = plantedClientCatalog([REGION_ENGINE]).client;
+
 describe("the region field", () => {
   const props = {
     isOpen: true,
@@ -4544,21 +4550,21 @@ describe("the region field", () => {
     return props.onConnect.mock.calls[0][0];
   };
 
-  test("buildConnection carries the region for s3 whenever the box is not empty", async () => {
-    const { result } = renderHook(() => useConnectionForm(props));
-    act(() => result.current.setType("s3"));
+  test("buildConnection carries the region for an engine that takes it whenever the box is not empty", async () => {
+    const { result } = renderHook(() => useConnectionForm(props), { catalog: regionCatalog });
+    act(() => result.current.setType(REGION_ENGINE));
     act(() => result.current.setRegion("eu-central-1"));
     expect((await saved(result)).region).toBe("eu-central-1");
   });
 
   test("an empty box writes no key, and a type that does not take the field drops it", async () => {
-    const empty = renderHook(() => useConnectionForm(props));
-    act(() => empty.result.current.setType("s3"));
+    const empty = renderHook(() => useConnectionForm(props), { catalog: regionCatalog });
+    act(() => empty.result.current.setType(REGION_ENGINE));
     expect(await saved(empty.result)).not.toHaveProperty("region");
 
     props.onConnect.mockClear();
-    const switched = renderHook(() => useConnectionForm(props));
-    act(() => switched.result.current.setType("s3"));
+    const switched = renderHook(() => useConnectionForm(props), { catalog: regionCatalog });
+    act(() => switched.result.current.setType(REGION_ENGINE));
     act(() => switched.result.current.setRegion("eu-central-1"));
     act(() => switched.result.current.setType("postgres"));
     expect(await saved(switched.result)).not.toHaveProperty("region");
@@ -4568,21 +4574,22 @@ describe("the region field", () => {
     const named: DatabaseConnection = {
       id: "c1",
       name: "Objects",
-      type: "s3",
-      host: "garage.internal",
+      type: REGION_ENGINE as DatabaseConnection["type"],
+      host: "objects.internal",
       port: 3900,
-      region: "garage",
+      region: "local",
       createdAt: new Date(),
     };
     const unnamed: DatabaseConnection = { ...named, id: "c2", region: undefined };
     const { result, rerender } = renderHook((p) => useConnectionForm(p), {
       initialProps: { ...props, editConnection: named },
+      catalog: regionCatalog,
     });
-    expect(result.current.region).toBe("garage");
+    expect(result.current.region).toBe("local");
     rerender({ ...props, editConnection: unnamed });
     expect(result.current.region).toBe("");
     rerender({ ...props, editConnection: named });
-    expect(result.current.region).toBe("garage");
+    expect(result.current.region).toBe("local");
     act(() => result.current.setRegion(""));
     expect(await saved(result)).not.toHaveProperty("region");
   });
@@ -4590,8 +4597,9 @@ describe("the region field", () => {
   test("closing the dialog resets it", () => {
     const { result, rerender } = renderHook((p) => useConnectionForm(p), {
       initialProps: { ...props, isOpen: true },
+      catalog: regionCatalog,
     });
-    act(() => result.current.setType("s3"));
+    act(() => result.current.setType(REGION_ENGINE));
     act(() => result.current.setRegion("eu-central-1"));
     rerender({ ...props, isOpen: false });
     rerender({ ...props, isOpen: true, editConnection: null });
@@ -4614,8 +4622,8 @@ describe("the Region check before Test Connection and Save", () => {
   });
 
   const form = (region: string) => {
-    const { result } = renderHook(() => useConnectionForm(props));
-    act(() => result.current.setType("s3"));
+    const { result } = renderHook(() => useConnectionForm(props), { catalog: regionCatalog });
+    act(() => result.current.setType(REGION_ENGINE));
     act(() => result.current.setRegion(region));
     return result;
   };
@@ -4646,7 +4654,7 @@ describe("the Region check before Test Connection and Save", () => {
 
   test.each([
     ["a region name", "eu-central-1"],
-    ["Garage's region", "garage"],
+    ["a one-word region", "local"],
     ["an empty Region, which writes no key", ""],
   ])("%s passes to the probe and the save", async (_case, region) => {
     const result = form(region);

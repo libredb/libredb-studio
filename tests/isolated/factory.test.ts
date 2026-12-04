@@ -4277,7 +4277,7 @@ describe("acquireExecutionProfileProvider", () => {
   /**
    * The agent credential forms past the user-and-password pair and the token (PR 0.7): `"none"`, which libredb
    * declares, `"service-account-key"`, which BigQuery declares, the token form on a crafted record, and
-   * `"dedicated-user"`, which S3 declares. The factory reads each form from Studio's grant of
+   * `"dedicated-user"` on a crafted record. The factory reads each form from Studio's grant of
    * `policy.agentCredentialForm`, never from the provider it builds. Every refusal lands before the provider connects, which each test holds by
    * stubbing `connect` and asserting it never ran.
    */
@@ -4526,75 +4526,94 @@ describe("acquireExecutionProfileProvider", () => {
       }
     });
 
-    describe("dedicated-user on S3, the engine that declares it", () => {
-      const s3Conn = (overrides: Partial<DatabaseConnection>) =>
-        makeConnection("s3", { port: 9000, database: undefined, user: "AKIDCONNECTIONKEY", ...overrides });
+    /**
+     * The dedicated-user form on the file's PostgreSQL stand-in, granted by a crafted record: the factory reads the form
+     * from the record's grant alone, and compares the agent user with the connection's own case and space folded.
+     */
+    describe("dedicated-user on a crafted record", () => {
+      const DEDICATED_FORM = craftedCatalog({ postgres: { agentCredentialForm: "dedicated-user" } });
+      const OWNER = "studio_owner";
+      const dedicatedConn = (overrides: Partial<DatabaseConnection>) =>
+        makeConnection("postgres", { user: OWNER, ...overrides });
 
-      test("refuses an agent access key ID that names the connection's own key, before it connects", async () => {
-        const conn = s3Conn({ id: "s3-same-key", agentUser: "akidconnectionkey", agentPassword: "agent-secret" });
-        const connect = await connectStubbed(conn);
-        try {
-          const error = await refusal(conn);
-
-          expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
-          expect(error.message).toBe(
-            'Connection "s3-same-key" configures the connection\'s own user as the agent user, and this engine takes only an agent user of its own: name a dedicated agent user',
-          );
-          expect(connect).not.toHaveBeenCalled();
-        } finally {
-          connect.mockRestore();
-        }
-      });
-
-      test.each(["AKIDCONNECTIONKEY", " AkidConnectionKey "])(
-        "refuses the connection's own access key ID %p as the agent user before it connects",
-        async (agentUser) => {
-          const conn = s3Conn({ id: "s3-same-key-spelling", agentUser, agentPassword: crypto.randomUUID() });
+      test("refuses an agent user that names the connection's own user, before it connects", async () => {
+        await withCatalog(DEDICATED_FORM, async () => {
+          const conn = dedicatedConn({
+            id: "pg-same-user",
+            agentUser: OWNER.toUpperCase(),
+            agentPassword: crypto.randomUUID(),
+          });
           const connect = await connectStubbed(conn);
           try {
             const error = await refusal(conn);
 
             expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
             expect(error.message).toBe(
-              'Connection "s3-same-key-spelling" configures the connection\'s own user as the agent user, and this engine takes only an agent user of its own: name a dedicated agent user',
+              'Connection "pg-same-user" configures the connection\'s own user as the agent user, and this engine takes only an agent user of its own: name a dedicated agent user',
             );
             expect(connect).not.toHaveBeenCalled();
           } finally {
             connect.mockRestore();
           }
+        });
+      });
+
+      test.each([OWNER, " Studio_Owner "])(
+        "refuses the connection's own user %p as the agent user before it connects",
+        async (agentUser) => {
+          await withCatalog(DEDICATED_FORM, async () => {
+            const conn = dedicatedConn({ id: "pg-same-user-spelling", agentUser, agentPassword: crypto.randomUUID() });
+            const connect = await connectStubbed(conn);
+            try {
+              const error = await refusal(conn);
+
+              expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
+              expect(error.message).toBe(
+                'Connection "pg-same-user-spelling" configures the connection\'s own user as the agent user, and this engine takes only an agent user of its own: name a dedicated agent user',
+              );
+              expect(connect).not.toHaveBeenCalled();
+            } finally {
+              connect.mockRestore();
+            }
+          });
         },
       );
 
       test.each([
-        ["an agent secret alone", () => ({ agentPassword: crypto.randomUUID() })],
-        ["an agent user alone", () => ({ agentUser: "AKIDAGENTKEY" })],
+        ["an agent password alone", () => ({ agentPassword: crypto.randomUUID() })],
+        ["an agent user alone", () => ({ agentUser: "agent_ro" })],
       ] as const)("refuses %s as incomplete before it connects", async (_label, credential) => {
-        const conn = s3Conn({ id: "s3-dedicated-half", ...credential() });
-        const connect = await connectStubbed(conn);
-        try {
-          const error = await refusal(conn);
+        await withCatalog(DEDICATED_FORM, async () => {
+          const conn = dedicatedConn({ id: "pg-dedicated-half", ...credential() });
+          const connect = await connectStubbed(conn);
+          try {
+            const error = await refusal(conn);
 
-          expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
-          expect(error.message).toBe(
-            'Connection "s3-dedicated-half" configures an incomplete agent credential (user and password are both required)',
-          );
-          expect(connect).not.toHaveBeenCalled();
-        } finally {
-          connect.mockRestore();
-        }
+            expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
+            expect(error.message).toBe(
+              'Connection "pg-dedicated-half" configures an incomplete agent credential (user and password are both required)',
+            );
+            expect(connect).not.toHaveBeenCalled();
+          } finally {
+            connect.mockRestore();
+          }
+        });
       });
 
-      test("signs with an agent access key ID of its own and its secret", async () => {
-        const conn = s3Conn({ id: "s3-agent-key", agentUser: "AKIDAGENTKEY", agentPassword: "agent-secret" });
-        const connect = await connectStubbed(conn);
-        try {
-          const agent = await acquireExecutionProfileProvider(conn, "agent-operations");
+      test("takes an agent user of its own and its password", async () => {
+        await withCatalog(DEDICATED_FORM, async () => {
+          const agentPassword = crypto.randomUUID();
+          const conn = dedicatedConn({ id: "pg-dedicated-agent", agentUser: "agent_ro", agentPassword });
+          const connect = await connectStubbed(conn);
+          try {
+            const agent = await acquireExecutionProfileProvider(conn, "agent-operations");
 
-          expect(agent.config.user).toBe("AKIDAGENTKEY");
-          expect(agent.config.password).toBe("agent-secret");
-        } finally {
-          connect.mockRestore();
-        }
+            expect(agent.config.user).toBe("agent_ro");
+            expect(agent.config.password).toBe(agentPassword);
+          } finally {
+            connect.mockRestore();
+          }
+        });
       });
     });
 

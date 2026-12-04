@@ -11,6 +11,7 @@ import { join } from "node:path";
 import ts from "typescript";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BODY_CONNECTION_FIELDS, type BodyConnectionField } from "@/lib/db/connection-fields";
+import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const MODAL = "src/components/ConnectionModal.tsx";
@@ -115,7 +116,11 @@ describe("the connection dialog's isolation from engines", () => {
   test("the scans find what they look for where it is written", () => {
     // Held to known positives through the same functions, so a scan that stopped matching would not pass the cases
     // above in silence.
-    expect(literals('const a = "postgres"; const b = `s3`;', isTypeId)).toEqual(["1: postgres", "1: s3"]);
+    // The second type id sits in a template literal of the scanned text, its backticks escaped here.
+    expect(literals(`const a = "postgres"; const b = \`${STAND_IN_TYPE}\`;`, isTypeId)).toEqual([
+      "1: postgres",
+      `1: ${STAND_IN_TYPE}`,
+    ]);
     expect(literals('const c = "namespaces";', isBodyField)).toEqual(["1: namespaces"]);
     expect([...identifiers("const registerMap = setRegisterMap; const o = { region: a.namespaces };")]).toEqual([
       "registerMap",

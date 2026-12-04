@@ -618,11 +618,21 @@ describe("the health and overview reads", () => {
     expect(mockOf(provider.getHealth)).not.toHaveBeenCalled();
   });
 
+  /**
+   * A mock provider without `member`: a session whose provider cannot read a panel its engine's row offers does not
+   * offer that panel.
+   */
+  function withoutMember(member: "getOverview" | "getTableStats"): ReturnType<typeof createMockProvider> {
+    const provider = createMockProvider();
+    Reflect.deleteProperty(provider, member);
+    return provider;
+  }
+
   test("an overview read is one host core panel call where the engine offers the overview, answering its figures by reference, and reads nothing where it does not", async () => {
     const provider = providerOf(2_000);
     const overview = overviewOf();
     mockOf(provider.getOverview).mockImplementation(async () => overview);
-    const s3 = createMockProvider({ type: "s3" });
+    const none = withoutMember("getOverview");
     const panels: { request: MonitoringPanelRequest; ctx: CallContext }[] = [];
     const starts: number[] = [];
     const steppedClock = () => {
@@ -631,7 +641,7 @@ describe("the health and overview reads", () => {
       return at;
     };
     const caller = new AbortController();
-    const [answered, none] = await withCore(
+    const [answered, unread] = await withCore(
       (real) => ({
         ...real,
         panelCall: (session, request, ctx, ports) => {
@@ -641,17 +651,16 @@ describe("the health and overview reads", () => {
       }),
       async () => [
         await monitoringOf(provider, caller.signal, ROUTE, steppedClock).readOverview(),
-        await monitoringOf(s3, caller.signal, ROUTE, steppedClock).readOverview(),
+        await monitoringOf(none, caller.signal, ROUTE, steppedClock).readOverview(),
       ],
     );
 
     expect(answered).toBe(overview as never);
-    expect(none).toBeUndefined();
+    expect(unread).toBeUndefined();
     expect(panels.map(({ request }) => request)).toEqual([{ panel: "overview" }]);
     expect(panels[0]?.ctx.deadline).toBe((starts[0] as number) + 2_000 + EXECUTE_SLACK_MS);
     expect(starts).toHaveLength(1);
     expect(mockOf(provider.getOverview).mock.calls).toEqual([[]]);
-    expect(mockOf(s3.getOverview)).not.toHaveBeenCalled();
     caller.abort(new DOMException("The request went away.", "AbortError"));
     expect(panels[0]?.ctx.signal.aborted).toBe(true);
   });
@@ -660,7 +669,7 @@ describe("the health and overview reads", () => {
     const provider = providerOf(2_000);
     const tables: never[] = [];
     mockOf(provider.getTableStats).mockImplementation(async () => tables);
-    const s3 = createMockProvider({ type: "s3" });
+    const none = withoutMember("getTableStats");
     const caller = new AbortController();
     const panels: MonitoringPanelRequest[] = [];
     const [answered, refused] = await withCore(
@@ -673,14 +682,13 @@ describe("the health and overview reads", () => {
       }),
       async () => [
         await monitoringOf(provider, caller.signal, ROUTE).readPanel({ panel: "tables", schema: "public" }),
-        await failure(() => monitoringOf(s3, caller.signal, ROUTE).readPanel({ panel: "tables" })),
+        await failure(() => monitoringOf(none, caller.signal, ROUTE).readPanel({ panel: "tables" })),
       ],
     );
     expect(answered).toBe(tables as never);
     expect(mockOf(provider.getTableStats).mock.calls).toEqual([[{ schema: "public" }]]);
     expect(refused).toBeInstanceOf(FacetNotOfferedError);
     expect(errorOutcome(refused)).toBe("not-sent");
-    expect(mockOf(s3.getTableStats)).not.toHaveBeenCalled();
     expect(panels).toEqual([{ panel: "tables", schema: "public" }]);
   });
 

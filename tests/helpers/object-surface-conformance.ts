@@ -63,7 +63,7 @@
  * direction. Exactly three engines are the former (druid, mongodb, libredb). The third guard's
  * mirror is `noColumnKinds`: a provider with no column-bearing kind can never answer the column
  * set invariant 7's guard asks for, so its expectation says so, and the bulk read then holds every
- * listed kind to an empty answer instead; s3's provider is one.
+ * listed kind to an empty answer instead.
  *
  * Invariant 4 replaced an assertion that `name` equals the last path segment. That is no
  * longer true and must not be: `DatabaseObject.path` addresses, `DatabaseObject.name`
@@ -218,7 +218,7 @@ export interface ObjectSurfaceExpectation {
    * This provider declares `hasColumns` on NO kind, so invariant 7's vacuity guard, which wants a
    * listed kind answering a column set, can never be met. The mirror of `noAbstainingKinds`, stated
    * rather than silent for the same reason. A provider whose every listed kind answers `{ details: [] }`
-   * says so with this field; s3's, whose only listed kind, `bucket`, answers that, is one.
+   * says so with this field.
    * When set, the bulk read holds every listed kind to an empty answer with no truncation, unbounded
    * and with limit 1, and the field is refused by name when any kind the provider declares carries
    * `hasColumns`.

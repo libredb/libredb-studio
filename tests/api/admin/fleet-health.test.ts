@@ -107,6 +107,16 @@ const { POST } = await import("@/app/api/admin/fleet-health/route");
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
+/**
+ * A mock provider of `type` without the overview panel's member: a session whose provider cannot read a panel its
+ * engine's row offers does not offer that panel, so the overview is never asked of it.
+ */
+function withoutOverview(type: DatabaseProvider["type"]): ReturnType<typeof createMockProvider> {
+  const provider = createMockProvider({ type });
+  Reflect.deleteProperty(provider, "getOverview");
+  return provider;
+}
+
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 const connections = [
   {
@@ -229,28 +239,27 @@ describe("POST /api/admin/fleet-health", () => {
     expect(data.results[0].databaseSizeBytes).toBeUndefined();
   });
 
-  test("an engine that does not offer the overview panel is never asked for it, and its row carries no byte figure", async () => {
-    const s3Provider = createMockProvider({ type: "s3" });
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => s3Provider);
-    const s3 = {
-      id: "conn-s3",
-      name: "Objects",
-      type: "s3",
-      host: "objects.example.com",
-      port: 9000,
-      database: "",
-      createdAt: new Date(),
-    };
+  test("a session that does not offer the overview panel is never asked for it, and its row carries no byte figure", async () => {
+    const provider = withoutOverview("postgres");
+    mockGetOrCreateMetadataProvider.mockImplementation(async () => provider);
+    const panelCall = spyOn(hostCore(), "panelCall");
 
-    const req = createMockRequest("/api/admin/fleet-health", { method: "POST", body: { connections: [s3] } });
-    const res = await POST(req);
-    const data = await parseResponseJSON<{ results: { status: string; databaseSizeBytes?: number }[] }>(res);
+    try {
+      const req = createMockRequest("/api/admin/fleet-health", {
+        method: "POST",
+        body: { connections: [connections[0]] },
+      });
+      const res = await POST(req);
+      const data = await parseResponseJSON<{ results: { status: string; databaseSizeBytes?: number }[] }>(res);
 
-    expect(res.status).toBe(200);
-    expect(data.results[0].status).toBe("healthy");
-    expect(s3Provider.getHealth).toHaveBeenCalledTimes(1);
-    expect(s3Provider.getOverview).not.toHaveBeenCalled();
-    expect("databaseSizeBytes" in data.results[0]).toBe(false);
+      expect(res.status).toBe(200);
+      expect(data.results[0].status).toBe("healthy");
+      expect(provider.getHealth).toHaveBeenCalledTimes(1);
+      expect(panelCall).not.toHaveBeenCalled();
+      expect("databaseSizeBytes" in data.results[0]).toBe(false);
+    } finally {
+      panelCall.mockRestore();
+    }
   });
 
   test("returns 403 for non-admin user", async () => {
@@ -736,16 +745,6 @@ describe("fleet health on the host core", () => {
     mockGetOrCreateMetadataProvider.mockImplementation(async () => mockProvider);
   });
 
-  const s3Connection = {
-    id: "conn-s3",
-    name: "Objects",
-    type: "s3",
-    host: "objects.example.com",
-    port: 9000,
-    database: "",
-    createdAt: new Date(),
-  };
-
   /** Runs `body` with the core `make` builds from the real one installed, then puts the real one back. */
   async function withCore<T>(make: (real: HostCore) => HostCore, body: () => Promise<T>): Promise<T> {
     const real = hostCore();
@@ -759,14 +758,20 @@ describe("fleet health on the host core", () => {
     }
   }
 
-  /** The rows fleet health answers for `items`, each served by a mock provider of its own type, the request's signal `signal`. */
+  /**
+   * The rows fleet health answers for `items`, each served by a mock provider of its own type, the request's signal
+   * `signal`; a type in `overviewless` is served by a provider without the overview panel's member.
+   */
   async function rowsOf(
     items: readonly { readonly type: string }[],
     signal?: AbortSignal,
+    overviewless: ReadonlySet<string> = new Set(),
   ): Promise<{ rows: Record<string, unknown>[]; providers: Map<string, ReturnType<typeof createMockProvider>> }> {
     const providers = new Map<string, ReturnType<typeof createMockProvider>>();
     mockGetOrCreateMetadataProvider.mockImplementation((async (connection: { type: string }) => {
-      const provider = createMockProvider({ type: connection.type as never });
+      const provider = overviewless.has(connection.type)
+        ? withoutOverview(connection.type as never)
+        : createMockProvider({ type: connection.type as never });
       providers.set(connection.type, provider);
       return provider;
     }) as never);
@@ -798,7 +803,7 @@ describe("fleet health on the host core", () => {
           return real.panelCall(session, request, ctx, ports);
         },
       }),
-      () => rowsOf([connections[0] as { type: string }, s3Connection]),
+      () => rowsOf(connections, undefined, new Set(["mysql"])),
     );
 
     expect(health).toHaveLength(2);
@@ -807,11 +812,10 @@ describe("fleet health on the host core", () => {
     expect(rows[0]?.databaseSizeBytes).toBe(268435456);
     expect("databaseSizeBytes" in (rows[1] as object)).toBe(false);
     const postgres = providers.get("postgres");
-    const s3 = providers.get("s3");
-    if (postgres === undefined || s3 === undefined) throw new Error("A provider per row was expected.");
+    const overviewless = providers.get("mysql");
+    if (postgres === undefined || overviewless === undefined) throw new Error("A provider per row was expected.");
     expect((postgres.getOverview as Mocked).mock.calls).toEqual([[]]);
-    expect(s3.getOverview).not.toHaveBeenCalled();
-    expect((s3.getHealth as Mocked).mock.calls).toEqual([[]]);
+    expect((overviewless.getHealth as Mocked).mock.calls).toEqual([[]]);
   });
 
   test("a row whose health read the host stopped at its deadline answers error with the health read's sentence", async () => {

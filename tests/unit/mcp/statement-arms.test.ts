@@ -181,14 +181,24 @@ describe("the statement arms", () => {
     ).toBeGreaterThan(0);
   });
 
-  test("carries the provider's warnings as notes only where its facet says they are Studio's own sentences", () => {
+  test("carries the provider's warnings as notes only where its facet says they are Studio's own sentences", async () => {
     for (const arm of ARMS) {
       const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
       expect(arm.answersWarnings).toBe(facet.answersWarnings === true);
     }
-    // S3 says a pinned connection's bucket list holds its one bucket: an arm whose facet says so carries the notes.
-    expect(RUN_S3_READ_ARM.answersWarnings).toBe(true);
     expect(RUN_READ_QUERY_ARM.answersWarnings).toBe(false);
+    // An arm whose facet says so carries the notes: a planted package language stating it, composed into its arm.
+    const data = acmereadData("acmewarnarmql", "run_acmewarnarm_read");
+    const agent = data.agent as NonNullable<typeof data.agent>;
+    const answering = {
+      ...data,
+      agent: { ...agent, mcp: { ...(agent.mcp as NonNullable<typeof agent.mcp>), answersWarnings: true } },
+    };
+    await withCatalog(mcpPackageLanguageCatalog({ id: "acmewarnarm", data: answering }), () => {
+      const arm = mcpStatementSurface().arms[answering.name as AgentStatementLanguageId];
+      if (arm === null || arm === undefined) throw new Error("the installed catalog composes the language's arm");
+      expect(arm.answersWarnings).toBe(true);
+    });
   });
 
   test("leaves a connection's database setting out of list_connections where its facet says it is a stored value, or its engine is granted no statement language", () => {
@@ -1104,15 +1114,13 @@ describe("the libredbkv arm", () => {
  * to its provider's own declaration: no relation kind where the arm says none, at least one where it does not.
  */
 describe("the arms whose engines hold no table", () => {
-  test("kubectl and S3 declare it, SQL, MongoDB, libredbkv and Cypher do not", () => {
+  test("kubectl declares it, SQL, MongoDB, libredbkv and Cypher do not", () => {
     expect(RUN_KUBECTL_READ_ARM.holdsNoTables).toBe(true);
     expect(RUN_READ_QUERY_ARM.holdsNoTables).toBe(false);
     expect(RUN_MONGO_COMMAND_ARM.holdsNoTables).toBe(false);
     // A LibreDB table, collection and keyspace are relations, so inspect_schema lists them.
     expect(RUN_LIBREDB_READ_ARM.holdsNoTables).toBe(false);
     expect(RUN_CYPHER_READ_ARM.holdsNoTables).toBe(false);
-    // A bucket and an object are config kinds, not relations, so inspect_schema refuses an S3 connection by name.
-    expect(RUN_S3_READ_ARM.holdsNoTables).toBe(true);
   });
 
   test.each(ARMS.flatMap((arm) => arm.types.map((type) => [arm.tool, type, arm] as const)))(

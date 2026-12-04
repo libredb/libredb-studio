@@ -225,7 +225,7 @@ describe("credential-resolver vault scheme", () => {
     process.env.VAULT_ADDR = "http://127.0.0.1:8200";
     process.env.VAULT_TOKEN = "root";
 
-    const resolved = await resolveVaultCredentials({ ...baseConn, region: "${vault:secret/data/s3#region}" }, [], {
+    const resolved = await resolveVaultCredentials({ ...baseConn, region: "${vault:secret/data/objects#region}" }, [], {
       fetch: (async () =>
         new Response(JSON.stringify({ data: { data: { region: "eu-central-1" } } }), {
           status: 200,

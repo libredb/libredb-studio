@@ -263,7 +263,6 @@ describe("client engine facts", () => {
     const offered = clients.map(({ monitoring }) => Object.values(monitoring).filter((state) => state === "offered"));
     const panelCount = Object.keys(clients[0].monitoring).length;
     expect(offered.some((panels) => panels.length === panelCount)).toBe(true);
-    expect(offered.some((panels) => panels.length === 0)).toBe(true);
     expect(offered.some((panels) => panels.length > 0 && panels.length < panelCount)).toBe(true);
     expect(clients.some(({ sqlGenerators }) => sqlGenerators === null)).toBe(true);
     expect(clients.some(({ sqlGenerators }) => sqlGenerators !== null)).toBe(true);
@@ -383,6 +382,17 @@ describe("client engine facts", () => {
     const states = Object.values(recordOf(catalog, "acmeclientplain").client.monitoring);
     expect(states).toContain("offered");
     expect(states).toContain("not-offered");
+    // A package that offers no panel at all is served the panels its session reads, every one not offered.
+    const offersNone = admittedManifest("acmeclientnopanel", (engine) => {
+      const monitoring = (engine as Record<string, Record<string, Record<string, string>>>).facets.monitoring;
+      for (const panel of Object.keys(monitoring)) monitoring[panel] = "not-offered";
+    });
+    const none = recordOf(
+      composeServerCatalog([admittedFor("acme-client-nopanel", offersNone)], [], STUDIO_GRANT_REGISTER),
+      "acmeclientnopanel",
+    );
+    expect(none.client.monitoring).toEqual(servedPackage(none).session.panels);
+    expect(Object.values(none.client.monitoring).filter((state) => state === "offered")).toEqual([]);
   });
 
   test("the client facts hold no grammar, no claim request and no language part but the confirmation part", () => {

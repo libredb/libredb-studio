@@ -2972,7 +2972,7 @@ describe("a panel listed one level at a time", () => {
     });
     const before = route.seen.length;
 
-    view.rerender(<KeyBrowser connection={{ ...CONNECTION, id: "s3-2" }} capability={LEVEL_SCAN} />);
+    view.rerender(<KeyBrowser connection={{ ...CONNECTION, id: "level-2" }} capability={LEVEL_SCAN} />);
 
     await waitFor(() => {
       expect(rows()).toEqual(["a/@0", "z/@0", "top.txt@0"]);

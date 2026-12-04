@@ -77,9 +77,9 @@ const DECLINED = TYPES.filter((type) => declined(type) !== undefined);
 
 /**
  * The path a tree click hands `generateTableQuery`, per type-id where it differs from the
- * container-and-object pair every other engine takes (`resultPaginationCase.treeClickPath` in its census module). S3's
- * tree passes one segment, `<bucket>/<key>`, and its generators refuse any other length, so a two-segment path
- * would test a click the S3 tree never makes.
+ * container-and-object pair every other engine takes (`resultPaginationCase.treeClickPath` in its census module). A tree
+ * that passes one segment, its generators refusing any other length, states it there, since a two-segment path would
+ * test a click that tree never makes.
  */
 const DEFAULT_TREE_CLICK_PATH = ["app", "orders"];
 const treeClickPath = (type: BundledEngineId): readonly string[] =>
@@ -175,8 +175,6 @@ describe("supportsResultPagination (#816)", () => {
       // rewrite them, because a rewrite is what would silently replace their own bound.
       // A command-line engine joins them with the `get` its generator writes, `--limit` included,
       // which its own `prepareQuery` pins.
-      // S3 with the `preview s3://app/orders` its generator writes, which its own `prepareQuery`
-      // hands on untouched with `wasLimited: false`: the console bounds a preview itself.
       expect(pageOne.prepared.query).toBe(generated);
       return;
     }

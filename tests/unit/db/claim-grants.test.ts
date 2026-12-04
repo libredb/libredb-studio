@@ -366,16 +366,19 @@ describe("Studio's grant of each policy and MCP claim", () => {
   });
 
   test("an agent credential form request equal to the record, pair for its null row, is read as the record's, and any other, or one with no record, as none", () => {
-    const of = (engine: string, agentCredentialForm: PolicyClaims["agentCredentialForm"]) =>
-      grantOf(engine, request({ agentCredentialForm })).agentCredentialForm;
+    const of = (
+      engine: string,
+      agentCredentialForm: PolicyClaims["agentCredentialForm"],
+      against: RegisterRow | null = shippedRow(engine),
+    ) => grantOf(engine, request({ agentCredentialForm }), against).agentCredentialForm;
+    const dedicated = rowWith(UNRECORDED, { agentCredentialForm: "dedicated-user" });
 
     expect(legacyRegisterTable("agentCredentialForm").postgres).toBeNull();
-    expect(legacyRegisterTable("agentCredentialForm").s3).toBe("dedicated-user");
     expect(of("postgres", "pair")).toBeNull();
-    expect(of("s3", "dedicated-user")).toBe("dedicated-user");
+    expect(of(UNRECORDED, "dedicated-user", dedicated)).toBe("dedicated-user");
     expect(of("libredb", "none")).toBe("none");
     expect(of("postgres", "token")).toBe("none");
-    expect(of("s3", "pair")).toBe("none");
+    expect(of(UNRECORDED, "pair", dedicated)).toBe("none");
     expect(of("bigquery", "token")).toBe("none");
     expect(of(UNRECORDED, "pair")).toBe("none");
     expect(of(UNRECORDED, "token")).toBe("none");
@@ -402,13 +405,6 @@ describe("Studio's grant of each policy and MCP claim", () => {
   test("an engine read as requiring an agent credential its seeds take none of is closed to MCP", () => {
     const open = request({}, { exposable: true, agentCredentialRequired: true });
 
-    // s3 requires an agent credential and its seeds take one, so it stays exposed.
-    const s3 = BUNDLED_CLAIM_REQUESTS.s3;
-    expect(legacyAgentCredentialTable().s3).not.toBeNull();
-    expect(grantOf("s3", { ...s3, mcp: { ...s3.mcp, exposable: true, agentCredentialRequired: true } })).toMatchObject({
-      exposable: true,
-      agentCredentialRequired: true,
-    });
     // postgres's seeds take one too; read as required, it stays exposed.
     expect(grantOf("postgres", open, rowWith("postgres", { agentCredentialRequired: true }))).toMatchObject({
       exposable: true,

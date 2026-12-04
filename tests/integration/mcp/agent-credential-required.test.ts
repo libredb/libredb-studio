@@ -1,8 +1,8 @@
 /**
  * An engine MCP reads only under a seed's own agent credential, refused without one at load and at open.
  *
- * Studio's grant of the claim names S3 alone, whose reads run-s3-read.test.ts drives, so this file grants it to Postgres,
- * with the shipped rows unchanged. The seed schema at load and the MCP context at open both read the grant from the
+ * Studio's grant of the claim names no engine this file can rely on, so this file grants it to Postgres, with the
+ * shipped rows unchanged. The seed schema at load and the MCP context at open both read the grant from the
  * engine record the connection's type names (`servedEngineRecord` in src/lib/db/server-catalog.ts), so each case that
  * must read it installs Studio's own catalog with Postgres's record granting the claim around the step that reads it,
  * and forgets it in `finally`. So a refusal either one stopped making is a failure here.

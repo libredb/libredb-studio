@@ -569,9 +569,9 @@ describe("buildResultExport — a binary value in a statement", () => {
     // No statement is ever built for these to read: MongoDB and the embedded store
     // declare `queryLanguage: "json"`, so the export can claim only the portable form, as
     // `values.ts` does for their literals. Neo4j writes
-    // Cypher, which has no INSERT and no byte literal, so the same holds for it, for InfluxQL, which has no INSERT and no
-    // byte literal either, and for S3, whose console words name buckets and keys and never a value.
-    for (const dialect of ["mongodb", "libredb", "neo4j", "influxdb", "s3"] as const) {
+    // Cypher, which has no INSERT and no byte literal, so the same holds for it, and for InfluxQL, which has no INSERT and no
+    // byte literal either.
+    for (const dialect of ["mongodb", "libredb", "neo4j", "influxdb"] as const) {
       const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect }));
 
       expect(file.content).toContain("VALUES (X'0102deadbeef');");
@@ -1007,7 +1007,7 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
     expect(ddl({ c: "year" }, undefined)).toContain('"c" BIGINT');
   });
 
-  // The ten dialects no row could be measured for: Druid takes no INSERT without the
+  // The nine dialects no row could be measured for: Druid takes no INSERT without the
   // MSQ extension, the two search endpoints and Couchbase parse no CREATE TABLE (a SQL++ collection
   // takes no columns), InfluxDB 3 parses SQL but its 3.12 planner refuses DDL and DML, and MongoDB
   // and the embedded store declare `queryLanguage: "json"`, `neo4j` declares `"cypher"` and
@@ -1027,7 +1027,6 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
       "neo4j",
       "influxdb",
       "influxdb3",
-      "s3",
     ] as const) {
       expect(ddl({ c: "VARCHAR2" }, dialect)).toContain(" TEXT\n");
       expect(ddl({ c: "BINARY_DOUBLE" }, dialect)).toContain(" DOUBLE PRECISION\n");

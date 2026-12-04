@@ -481,9 +481,8 @@ describe("vocabularySendsToModel", () => {
  * each legacy engine's census states it (`consoleRefusal`); every other rule here is driven by the stand-in row, so it
  * is pinned apart from any shipped vocabulary row, and the readers tested here hand the text to the row as written, so
  * no grammar reads it.
- * An engine's own row is pinned in its describe block below or in its own unit tests, S3's text bound in
- * tests/unit/db/s3/console-constants.test.ts, and an engine's own refusal alone beside its reader in its own unit
- * tests.
+ * An engine's own row is pinned in its describe block below or in its own unit tests, an engine's text bound in its own
+ * unit tests, and an engine's own refusal alone beside its reader in its own unit tests.
  */
 describe("statementRefusal and the console text bound", () => {
   const REFUSAL = "The stand-in dialect refuses FORBIDDEN.";
@@ -686,9 +685,10 @@ describe("the kubernetes row", () => {
 });
 
 /**
- * Firestore's row (Firestore spec 3.2): the S3 and Kubernetes model. The console's own guard reads the text with the
- * parser the provider runs, so what is refused and what runs are one parse; a statement only reads, so nothing asks,
- * and no statement is posted for an AI analysis because a statement names collections, ids and values.
+ * Firestore's row (Firestore spec 3.2), on the model of a console that guards its own text. The console's own guard
+ * reads the text with the parser the provider runs, so what is refused and what runs are one parse; a statement only
+ * reads, so nothing asks, and no statement is posted for an AI analysis because a statement names collections, ids and
+ * values.
  */
 describe("the firestore row", () => {
   const READ = 'db.collection("users").where("age", ">=", 18).limit(10)';

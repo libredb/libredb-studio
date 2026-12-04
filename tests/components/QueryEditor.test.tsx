@@ -2647,7 +2647,6 @@ describe("QueryEditor", () => {
     const steps = [
       ["json", false],
       ["libredb", false],
-      ["s3", false],
       ["kubectl", false],
       ["firestore", false],
       ["graph-cypher", false],

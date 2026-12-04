@@ -869,17 +869,6 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
     expect(view.queryByTestId("monitoring-not-offered")).toBeNull();
   });
 
-  test("an S3 connection draws that its engine offers no monitoring panel and requests no monitoring data", async () => {
-    const view = await openOn([ofType("s1", "s3")], "s1");
-
-    expect(view.queryByText("No Monitoring Panels")).not.toBeNull();
-    expect(view.queryByText("This engine offers no monitoring panel in LibreDB Studio.")).not.toBeNull();
-    expect(view.container.querySelectorAll('[role="tab"]')).toHaveLength(0);
-    const handed = mockUseMonitoringData.mock.calls.map((call) => (call as unknown[])[0]);
-    expect(handed.length).toBeGreaterThan(0);
-    expect(handed.filter((connection) => connection !== null)).toEqual([]);
-  });
-
   test("a connection whose engine does not offer the open tab opens on the first tab it offers", async () => {
     const user = userEvent.setup();
     // The planted engine is the SDK's minimal declaration: overview offered, every other panel, Sessions with them, not.

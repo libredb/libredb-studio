@@ -1289,7 +1289,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       };
       withGuardedWriteReach(engine);
     });
-    const set = [claims, ...["s3", "elasticsearch", "postgres", "bigquery"].map(admitted)];
+    // A planted engine offered to MCP only under an agent credential its seeds take.
+    const keyed = planted("acmeclaimkey", (engine) => {
+      engine.connection = { ...engine.connection, agentCredential: { form: "pair", supersededBy: [] } };
+      engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
+    });
+    const set = [claims, keyed, ...["elasticsearch", "postgres", "bigquery"].map(admitted)];
     const requests = projectClaimRequests(set);
     const expected = (declaration: BundledDeclaration) => ({
       policy: declaration.policy,
@@ -1308,7 +1313,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       },
     });
 
-    expect(Object.keys(requests)).toEqual(["acmeclaims", "bigquery", "elasticsearch", "postgres", "s3"]);
+    expect(Object.keys(requests)).toEqual(["acmeclaimkey", "acmeclaims", "bigquery", "elasticsearch", "postgres"]);
     for (const declaration of set) {
       expect(requests[declaration.id]).toEqual(expected(declaration));
       // Each member in the declaration's order, every key its own property.
@@ -1340,7 +1345,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(requests.acmeclaims?.policy.writeReach).toBe("guarded");
     expect(requests.acmeclaims?.policy.deniedFileAccessRefusal).toBe(refusals.file);
     expect(requests.acmeclaims?.policy.maskingExemptColumns).toEqual(exemption);
-    expect(requests.s3?.mcp.agentCredentialRequired).toBe(true);
+    expect(requests.acmeclaimkey?.mcp.agentCredentialRequired).toBe(true);
+    expect(requests.postgres?.mcp.agentCredentialRequired).toBe(false);
     // The same answer for the set reversed, and for every committed declaration in any order.
     expect(JSON.stringify(projectClaimRequests([...set].reverse()))).toBe(JSON.stringify(requests));
     expect(JSON.stringify(projectClaimRequests([...ADMITTED].reverse()))).toBe(
@@ -2080,10 +2086,16 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(() => renderConnectionForms(withPort(Number.NaN))).toThrow(
       `The generated module ${ENGINE_CONNECTION_FORM_MODULE} cannot write NaN`,
     );
-    // What the committed declarations hold: six patterns with a backslash, an ellipsis and every port.
+    // What the committed declarations hold: patterns with a backslash, an ellipsis and every port.
     const rendered = renderConnectionForms(forms);
     expect(rendered).toContain('source: "^[A-Za-z0-9_-]{1,63}$"');
-    expect(rendered).toContain(String.raw`source: "^[\\x21-\\x2b\\x2d\\x2e\\x30-\\x3c\\x3e-\\x7e]+$"`);
+    const backslashed = Object.values(forms).flatMap((entry) =>
+      (entry?.fieldRules ?? []).flatMap(({ format }) =>
+        format !== null && format.pattern.source.includes("\\") ? [format.pattern.source] : [],
+      ),
+    );
+    expect(backslashed.length).toBeGreaterThan(0);
+    for (const source of backslashed) expect(rendered).toContain(JSON.stringify(source));
     expect(rendered).toContain("\u2026");
     expect(rendered).toContain("defaults: Object.freeze({ port: 5432 }),");
   });

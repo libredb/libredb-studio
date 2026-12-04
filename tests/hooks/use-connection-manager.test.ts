@@ -23,8 +23,6 @@ import { storage } from "@/lib/storage";
 import type { DatabaseConnection } from "@/lib/types";
 import { ABSENT_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
 import { rowWritableObjects } from "@/lib/db/detailed-object";
-import { S3_OBJECT_KINDS } from "@/lib/db/providers/objectstore/s3/objects";
-import { s3CompletionBucketsOf } from "@/lib/db/providers/objectstore/s3/editor-completions";
 import type { ObjectReadRange, ProviderCapabilities } from "@/lib/db/types";
 import { SAMPLED_MARKER } from "../fixtures/sampled-schema";
 import { PLANTED_SAMPLE_NAME, PLANTED_SAMPLE_SEED_ID } from "../helpers/planted-declared-sample";
@@ -3013,11 +3011,16 @@ describe("the object inventory the explorer reads", () => {
     expect(requestPaths(fetchMock)).toEqual(["/api/db/provider-meta"]);
   });
 
-  test("an S3 connection declares no relation kind, so its schema holds no bucket for the editor's completion", async () => {
+  test("a connection whose engine declares no relation kind is not asked for an inventory, and its schema is empty", async () => {
+    // Planted object kinds of no relation role: a container listed by itself and an entry listed elsewhere.
+    const objectKinds = [
+      { id: "acmecontainer", role: "config", label: "Container", labelPlural: "Containers", countIsListing: true },
+      { id: "acmeentry", role: "config", label: "Entry", labelPlural: "Entries", enumeratedBy: "key-browser" },
+    ];
     const fetchMock = mockGlobalFetch({
       "/api/db/provider-meta": {
         ok: true,
-        json: { capabilities: { queryLanguage: "json", queryDialect: "s3", objectKinds: S3_OBJECT_KINDS }, labels: {} },
+        json: { capabilities: { queryLanguage: "json", objectKinds }, labels: {} },
       },
       "/api/db/objects/inventory": inventoryRoute(OBJECTS),
     });
@@ -3025,13 +3028,12 @@ describe("the object inventory the explorer reads", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await act(async () => {
-      await result.current.fetchSchema(makeConnection({ type: "s3", port: 9000, database: "" }));
+      await result.current.fetchSchema(makeConnection());
     });
 
     expect(requestPaths(fetchMock)).toEqual(["/api/db/provider-meta"]);
     expect(result.current.schema).toEqual([]);
     expect(result.current.schemaContext).toBe("[]");
-    expect(s3CompletionBucketsOf(JSON.parse(result.current.schemaContext))).toEqual([]);
   });
 
   test("the inventory is addressed the way the object routes require, never as a bare body", async () => {

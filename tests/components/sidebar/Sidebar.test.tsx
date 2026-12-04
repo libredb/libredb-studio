@@ -1040,7 +1040,7 @@ describe("Sidebar", () => {
   /*
    * A DEFAULT MUST NOT OUTLIVE THE CONNECTION IT WAS DERIVED FOR, which is what storing it did: the
    * first version of the test above passed while one OPC UA or MQTT connection left `keys` in the
-   * sidebar's state for good, so the next Redis, prefix walk, Oxia or S3 connection opened on a key walk
+   * sidebar's state for good, so the next Redis, prefix walk, Oxia or object store connection opened on a key walk
    * nobody asked for - on Redis an unrequested `SCAN` against whatever server that is - with the
    * object tree absent until the reader found the tab. Two connections in ONE sidebar is the only
    * shape that can see it; a test that renders one never will.
@@ -1242,7 +1242,7 @@ describe("Sidebar", () => {
     const props = createDefaultProps({
       activeConnection: mockPostgresConnection,
       // A level walk under `/` with no container level: what an object store declares, its buckets being
-      // the key space's first segment. `objectKinds` is declared because S3 declares one (`object`
+      // the key space's first segment. `objectKinds` is declared because an object store declares one (`object`
       // is key-browser enumerated, and the bucket kind is what the tree draws): an engine that
       // enumerates NOTHING now opens on the Keys tab, and this test is about the handover from the
       // object tree.
@@ -1319,32 +1319,27 @@ describe("Sidebar", () => {
     expect(getByTestId("object-tree").getAttribute("data-actions")).toBe("onBrowseKeys");
   });
 
-  test("offers no Keys tab to a shell that owns the reads when the declaration is S3's level walk", () => {
-    // The embedded workspace's host answers the tree's reads itself and ships no /api/db/keys/scan, so S3's level walk
-    // (a `levels` declaration with the bucket as its root) is withheld exactly as a flat walk is.
+  test("offers no Keys tab to a shell that owns the reads when the declaration is a level walk with a root kind", () => {
+    // The embedded workspace's host answers the tree's reads itself and ships no /api/db/keys/scan, so a level walk
+    // (a `levels` declaration with a planted root kind) is withheld exactly as a flat walk is.
     const props = createDefaultProps({
-      activeConnection: {
-        ...mockPostgresConnection,
-        id: "s3-1",
-        type: "s3",
-        port: 9000,
-      },
+      activeConnection: mockPostgresConnection,
       metadata: {
         capabilities: {
           queryLanguage: "json",
           containerLevels: [],
           objectKinds: [
             {
-              id: "bucket",
+              id: "acmeroot",
               role: "config",
-              label: "Bucket",
-              labelPlural: "Buckets",
+              label: "Root",
+              labelPlural: "Roots",
             },
           ],
           keyScan: {
             defaultCount: 500,
             maxCount: 1000,
-            levels: { rootKind: "bucket" },
+            levels: { rootKind: "acmeroot" },
           },
         },
       } as unknown as ProviderMetadata,

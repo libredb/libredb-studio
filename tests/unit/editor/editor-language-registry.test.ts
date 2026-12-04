@@ -804,7 +804,7 @@ describe("registerEditorCompletions", () => {
   const KAFKA: ProviderCapabilities = { queryLanguage: "json", queryDialect: "kafka" } as ProviderCapabilities;
 
   test("registers each completing language's source for that language alone", () => {
-    for (const language of ["sql", "graph-cypher", "influxql", "s3", "firestore"] as const) {
+    for (const language of ["sql", "graph-cypher", "influxql", "firestore"] as const) {
       const { monaco, completions } = recordingMonaco();
       const disposable = registerEditorCompletions(monaco, language, {
         ...EMPTY_CONTEXT,

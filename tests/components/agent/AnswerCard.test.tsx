@@ -385,8 +385,33 @@ describe("AnswerCard — a plan run's statement", () => {
     expect(base.className).not.toContain("border-hue-indigo-alt/40");
   });
 
+  test("a package engine stating a step's base accent is drawn in the base, never in its -alt step", () => {
+    // A planted package engine whose entry states indigo's base step: its block is drawn in the base, and never in the
+    // -alt step beside it.
+    const draft = planTimeline({
+      sql: '{"from": "latest", "limit": 5}',
+      readOnly: false,
+      guardApplicable: false,
+      identifiers: { kind: "not-applicable" },
+    });
+    const planted = plantedEditorEngine();
+    const { monacoId } = planted.engine.client.editor.tabEditor;
+    const indigoBase = "border-hue-indigo/40";
+    const crafted = craftedCatalog(planted.catalog, (copy) => {
+      for (const engine of copy.engines) {
+        if (engine.client.editor.tabEditor.monacoId === monacoId) engine.client.editor.language.accent = indigoBase;
+      }
+    });
+    const stating = crafted.engines.find((engine) => engine.id === planted.engine.id);
+    const base = render(<AnswerCard timeline={draft} engine={stating} />, { catalog: crafted }).getByTestId(
+      "agent-answer-statement",
+    );
+    expect(base.className).toContain(indigoBase);
+    expect(base.className).not.toContain("border-hue-indigo-alt/40");
+  });
+
   test("tints a Firestore statement in the firestore language its tab renders in, in pink's -alt step", () => {
-    // No guard here reads a Firestore statement, so the draft is shown beside the "not checked" chip, as an S3 one is.
+    // No guard here reads a Firestore statement, so the draft is shown beside the "not checked" chip, as a Cypher one is.
     const draft = planTimeline({
       sql: 'db.collection("orders").where("total", ">", 100).limit(10)',
       readOnly: false,
@@ -418,7 +443,6 @@ describe("AnswerCard — a plan run's statement", () => {
       ["sql", undefined],
       ["json", undefined],
       ["cypher", undefined],
-      ["json", "s3"],
       ["json", "kubectl"],
       ["influxql", undefined],
     ] as const) {
