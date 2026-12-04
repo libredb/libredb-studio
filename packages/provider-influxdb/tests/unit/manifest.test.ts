@@ -89,6 +89,7 @@ describe("the manifest", () => {
     // src/lib/sql/read-query-forms.ts held.
     expect(differences(LEGACY.influxdb.declaration, engineOf("influxdb"))).toEqual([
       "/editor/dialect",
+      "/editor/language/completionData (added)",
       "/editor/language/tokenizerData (added)",
       "/grants (added)",
       "/objects (added)",
@@ -104,9 +105,9 @@ describe("the manifest", () => {
       "/sqlText/paging (added)",
       "/sqlText/readQueryForms (added)",
     ]);
-    // InfluxQL's language data, its dialect row and its tokenizer are stated (language.test, confirmation.test,
-    // influxql-generators.test, grammar.test and editor-language.test hold them to the legacy leg); its completions
-    // arrive with their own data.
+    // InfluxQL's language data, its dialect row, its tokenizer and its completions are stated (language.test,
+    // confirmation.test, influxql-generators.test, grammar.test, editor-language.test and completions.test hold them to
+    // the legacy leg).
     expect(LEGACY.influxdb.declaration.statementLanguageData).toBeNull();
     expect(engineOf("influxdb").statementLanguageData?.name).toBe("influxql");
     expect(engineOf("influxdb3").statementLanguageData).toBeNull();

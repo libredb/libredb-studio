@@ -1110,6 +1110,218 @@
                 "close": "\""
               }
             ]
+          },
+          "completionData": {
+            "triggerCharacters": [
+              ".",
+              "\""
+            ],
+            "wordLists": [
+              {
+                "name": "keywords",
+                "kind": "keyword",
+                "detail": "Keyword",
+                "words": [
+                  "ALL",
+                  "ALTER",
+                  "ANALYZE",
+                  "AND",
+                  "ANY",
+                  "AS",
+                  "ASC",
+                  "BEGIN",
+                  "BY",
+                  "CARDINALITY",
+                  "CONTINUOUS",
+                  "CREATE",
+                  "DATABASE",
+                  "DATABASES",
+                  "DEFAULT",
+                  "DELETE",
+                  "DESC",
+                  "DESTINATIONS",
+                  "DIAGNOSTICS",
+                  "DISTINCT",
+                  "DROP",
+                  "DURATION",
+                  "END",
+                  "EVERY",
+                  "EXACT",
+                  "EXPLAIN",
+                  "FALSE",
+                  "FIELD",
+                  "FOR",
+                  "FROM",
+                  "FUTURE",
+                  "GRANT",
+                  "GRANTS",
+                  "GROUP",
+                  "GROUPS",
+                  "IN",
+                  "INF",
+                  "INSERT",
+                  "INTO",
+                  "KEY",
+                  "KEYS",
+                  "KILL",
+                  "LIMIT",
+                  "MEASUREMENT",
+                  "MEASUREMENTS",
+                  "NAME",
+                  "OFFSET",
+                  "ON",
+                  "OR",
+                  "ORDER",
+                  "PASSWORD",
+                  "PAST",
+                  "POLICIES",
+                  "POLICY",
+                  "PRIVILEGES",
+                  "QUERIES",
+                  "QUERY",
+                  "READ",
+                  "REPLICATION",
+                  "RESAMPLE",
+                  "RETENTION",
+                  "REVOKE",
+                  "SELECT",
+                  "SERIES",
+                  "SET",
+                  "SHARD",
+                  "SHARDS",
+                  "SHOW",
+                  "SLIMIT",
+                  "SOFFSET",
+                  "STATS",
+                  "SUBSCRIPTION",
+                  "SUBSCRIPTIONS",
+                  "TAG",
+                  "TO",
+                  "TRUE",
+                  "USER",
+                  "USERS",
+                  "VALUES",
+                  "VERBOSE",
+                  "WHERE",
+                  "WITH",
+                  "WRITE"
+                ]
+              }
+            ],
+            "nameLists": [
+              {
+                "name": "measurements",
+                "objectKinds": [
+                  "measurement"
+                ],
+                "segments": "all",
+                "join": "..",
+                "quote": {
+                  "open": "\"",
+                  "close": "\"",
+                  "escapes": [
+                    {
+                      "of": "\\",
+                      "as": "\\\\"
+                    },
+                    {
+                      "of": "\"",
+                      "as": "\\\""
+                    },
+                    {
+                      "of": "\n",
+                      "as": "\\n"
+                    }
+                  ]
+                },
+                "label": "inserted",
+                "kind": "class",
+                "detail": "Measurement"
+              }
+            ],
+            "positions": [
+              {
+                "states": [
+                  "source"
+                ],
+                "typed": {
+                  "tokens": [
+                    "identifier",
+                    "keyword"
+                  ],
+                  "texts": [
+                    "."
+                  ],
+                  "run": true,
+                  "open": [
+                    "quoteOpen"
+                  ]
+                },
+                "offers": [
+                  {
+                    "names": "measurements"
+                  }
+                ]
+              },
+              {
+                "states": [
+                  "start",
+                  "other",
+                  "sourceName",
+                  "sourceDot"
+                ],
+                "typed": {
+                  "tokens": [
+                    "identifier",
+                    "keyword"
+                  ],
+                  "run": false,
+                  "open": [
+                    "quoteOpen"
+                  ]
+                },
+                "offers": [
+                  {
+                    "columns": {
+                      "of": "measurements",
+                      "quote": {
+                        "open": "\"",
+                        "close": "\"",
+                        "escapes": [
+                          {
+                            "of": "\\",
+                            "as": "\\\\"
+                          },
+                          {
+                            "of": "\"",
+                            "as": "\\\""
+                          },
+                          {
+                            "of": "\n",
+                            "as": "\\n"
+                          }
+                        ]
+                      },
+                      "label": "plain",
+                      "kind": "field",
+                      "detail": "Field key",
+                      "typeDetails": [
+                        {
+                          "type": "tag",
+                          "detail": "Tag key"
+                        }
+                      ],
+                      "omitTypes": [
+                        "time"
+                      ]
+                    }
+                  },
+                  {
+                    "words": "keywords"
+                  }
+                ]
+              }
+            ]
           }
         }
       },
