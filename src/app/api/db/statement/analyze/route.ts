@@ -18,7 +18,7 @@ import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import { analyzeStatement, type StatementAnalysis } from "@/lib/editor/statement-analysis";
-import { editorLanguageOf } from "@/lib/editor/tab-language";
+import { servedEditorLanguageOf } from "@/lib/catalog/served-editor-language";
 import type { ConnectionEnvironment } from "@/lib/types";
 import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import { type RunTargetRange, RunTargetRangeError } from "@/lib/sql/run-target";
@@ -111,11 +111,13 @@ function assertAnalysable(engine: EngineRecord): void {
  * engine, composed from its record (`recordCapabilities`) after core's open check to its declarations step refuses by
  * name, not-sent, a connection it could never open, so no session opens. The statement is read under the record's own
  * grammar and the gate's verdict under its grants (`readingOfRecord`), whatever its register row reviewed, as the run
- * routes read it, and the editor language is read from the capabilities here (`editorLanguageOf`), so the shared
- * analysis loads no capability ladder. No socket, file or pool opens; resolving the connection may still read Vault for a
- * `${vault:...}` seed and ask the Kubernetes API under the access review, as on every connection route. It records no
- * query event and asks no admission gate, because nothing runs. It logs no part of the text, of the statement or of
- * the refusal, which may quote a word of the text.
+ * routes read it, and the editor language is read here from the capabilities and the served catalog
+ * (`servedEditorLanguageOf`): the tab type the capabilities resolve, rendered in the Monaco id the served records state
+ * for it, as the web editor's tab reads it, so a package engine's tab type is read in its package's language, and the
+ * shared analysis loads no capability ladder. No socket, file or pool opens; resolving the connection may still read
+ * Vault for a `${vault:...}` seed and ask the Kubernetes API under the access review, as on every connection route.
+ * It records no query event and asks no admission gate, because nothing runs. It logs no part of the text, of the
+ * statement or of the refusal, which may quote a word of the text.
  *
  * IT IS ADVISORY, like the web editor's confirmation dialog: it is no authorization check, and `POST /api/db/query`
  * does not require it.
@@ -191,7 +193,7 @@ export async function POST(req: NextRequest) {
         // The reading of the engine's record, never of the connection's type.
         reading: readingOfRecord(engine),
         capabilities,
-        editorLanguage: editorLanguageOf(capabilities),
+        editorLanguage: servedEditorLanguageOf(capabilities),
         connectionName,
         connectionEnvironment,
       });
