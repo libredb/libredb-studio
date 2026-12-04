@@ -1725,6 +1725,8 @@ describe("statement languages", () => {
     expect(NON_ENGINE_GENERATED).toEqual([
       "src/lib/distribution/channels.generated.ts",
       "src/lib/editor/monaco-languages.generated.ts",
+      "src/lib/yaml/yaml-entry.generated.mjs",
+      "src/lib/yaml/yaml-entry.generated.d.mts",
     ]);
     const empty = measureFiles({}).baseline.counters;
     for (const listed of NON_ENGINE_GENERATED) {
