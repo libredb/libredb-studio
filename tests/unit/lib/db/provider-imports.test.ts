@@ -11,18 +11,17 @@
  * names, compared the same way: a unit is one provider's code, as the scanner's docblock defines it, so one engine's
  * code never reaches into another engine's directory, and each engine can move into its package alone.
  *
- * The decision record `docs/PROVIDER_IMPORTS.md` is held to the same source by two of its tables: the inward table
- * names exactly the allowlisted files, each with its module count and the change that removes it, and the outward
- * table names exactly the core modules provider code imports, each with a destination.
+ * The core modules bound for the SDK's `/sql` subpath reach no provider module through their value imports. The
+ * decision record that held the inward and outward tables, `docs/PROVIDER_IMPORTS.md`, is parked outside the
+ * repository until M18b (owner, 2026-12-04), so its tables are held to the source no longer, and the modules it sent
+ * to SDK /sql are listed here, in `SDK_SQL_READERS`.
  */
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { CROSS_UNIT_IMPORTS } from "./provider-imports/cross-unit-allowlist";
 import { INWARD_IMPORTS } from "./provider-imports/inward-allowlist";
-import { directoryImports, homeRecordFindings, RECORD_FILE, tableRows } from "./provider-imports/legacy-homes";
 import {
   type AllowlistEntry,
   compareToAllowlist,
@@ -43,9 +42,6 @@ import {
   valueImportPaths,
   valueSpecifiers,
 } from "./provider-imports/scan";
-import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
-
-const statementLanguage = legacyStatementLanguageTable();
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const ALLOWLIST_FILE = "tests/unit/lib/db/provider-imports/inward-allowlist.ts";
@@ -333,15 +329,11 @@ describe("the real tree", () => {
       const { added, stale } = compareToAllowlist(inwardImports(tree.files, tree.listed), INWARD_IMPORTS);
       expect(
         added.map(
-          ({ file, module }) =>
-            `new import ${file} -> ${module}: a core file may not import a provider module (${RECORD_FILE}, "The rule")`,
+          ({ file, module }) => `new import ${file} -> ${module}: a core file may not import a provider module`,
         ),
       ).toEqual([]);
       expect(
-        stale.map(
-          ({ file, module }) =>
-            `${file} no longer imports ${module}: delete it from ${ALLOWLIST_FILE} and, with its file's last module, from ${RECORD_FILE}`,
-        ),
+        stale.map(({ file, module }) => `${file} no longer imports ${module}: delete it from ${ALLOWLIST_FILE}`),
       ).toEqual([]);
     },
     REAL_TREE_TIMEOUT,
@@ -358,8 +350,7 @@ describe("the real tree", () => {
       const { added, stale } = compareToAllowlist(found, allowlist);
       expect(
         added.map(
-          ({ file, module }) =>
-            `new import ${file} -> ${module}: a provider unit may not import another unit's module (${RECORD_FILE}, "The rule")`,
+          ({ file, module }) => `new import ${file} -> ${module}: a provider unit may not import another unit's module`,
         ),
       ).toEqual([]);
       expect(
@@ -370,287 +361,21 @@ describe("the real tree", () => {
   );
 });
 
-const INWARD_HEADER = "| Core file | Imports | Removed by | Destination |";
-const OUTWARD_HEADER = "| Module | Destination | Reason |";
-
-const STATEMENT_LANGUAGES: ReadonlySet<string> = new Set(
-  Object.values(statementLanguage).filter((language) => language !== null),
-);
-const SHIPPED_TYPE_IDS: ReadonlySet<string> = new Set(SHIPPED_DATABASE_TYPES);
-const NAMED_REMOVERS: ReadonlySet<string> = new Set(["PR 8b", "PR 11 policy", "PR 11 agent", "PR 12"]);
-
-/** Whether `remover` names a change of the program: a named slice, a language slice of PR 8, or a native port. */
-function isRemover(remover: string): boolean {
-  if (NAMED_REMOVERS.has(remover) || /^PR 10[a-g]$/.test(remover)) return true;
-  const language = /^PR 8 (\S+)$/.exec(remover);
-  if (language) return STATEMENT_LANGUAGES.has(language[1]);
-  const native = /^(\S+) native PR$/.exec(remover);
-  return native !== null && SHIPPED_TYPE_IDS.has(native[1]);
-}
-
-/** What the inward table gets wrong against the allowlist, one sentence each. */
-function inwardRecordFindings(rows: readonly string[][], allowlist: readonly AllowlistEntry[]): string[] {
-  const findings: string[] = [];
-  const recorded = new Map(rows.map((row) => [row[0], row]));
-  for (const { file, modules } of allowlist) {
-    const row = recorded.get(file);
-    if (!row) {
-      findings.push(`${file} is allowlisted but has no row in the inward table`);
-      continue;
-    }
-    if (!row[1].startsWith(`${modules.length} `)) {
-      findings.push(`${file}: the Imports cell must start with its module count ${modules.length}, not "${row[1]}"`);
-    }
-    for (const remover of row[2].split(", ").filter((name) => !isRemover(name))) {
-      findings.push(`${file}: "${remover}" names no change of the program`);
-    }
-    if (row[3] === "") findings.push(`${file}: the Destination cell is empty`);
-  }
-  const allowlisted = new Set(allowlist.map(({ file }) => file));
-  for (const [file] of recorded) {
-    if (!allowlisted.has(file)) findings.push(`${file} has a row in the inward table but is not allowlisted`);
-  }
-  const order = rows.map((row) => row[0]);
-  if (order.join("\n") !== [...order].sort().join("\n")) findings.push("the inward table is not in path order");
-  return findings;
-}
-
-const DESTINATION = /^(SDK \/[a-z][a-z-]*|host service: \S.*|core only|provider package: \S+)$/;
-
-/** What the outward table gets wrong against the core modules provider files import, one sentence each. */
-function outwardRecordFindings(rows: readonly string[][], outward: ReadonlyMap<string, readonly string[]>): string[] {
-  const findings: string[] = [];
-  const recorded = new Map(rows.map((row) => [row[0], row]));
-  for (const [module, importers] of outward) {
-    if (!recorded.has(module)) {
-      findings.push(`${module} is imported by ${importers.join(", ")} but has no row in the outward table`);
-    }
-  }
-  for (const [module, row] of recorded) {
-    if (!outward.has(module)) findings.push(`${module} has a row in the outward table but no provider imports it`);
-    if (!DESTINATION.test(row[1])) findings.push(`${module}: "${row[1]}" is not a destination`);
-    const providerPackage = /^provider package: (\S+)$/.exec(row[1]);
-    if (providerPackage && !SHIPPED_TYPE_IDS.has(providerPackage[1])) {
-      findings.push(`${module}: "${row[1]}" names no shipped engine`);
-    }
-    if (row[2] === "") findings.push(`${module}: the Reason cell is empty`);
-  }
-  const order = rows.map((row) => row[0]);
-  if (order.join("\n") !== [...order].sort().join("\n")) findings.push("the outward table is not in path order");
-  return findings;
-}
-
-describe("the decision record", () => {
-  test("a planted inward table fails on a missing row, an extra row, a wrong count and an unknown remover", () => {
-    const allowlist: AllowlistEntry[] = [
-      { file: "src/lib/a.ts", modules: ["sql/mysql.ts", "sql/postgres.ts"] },
-      { file: "src/lib/b.ts", modules: ["vector/acmevec/index.ts"] },
-    ];
-    const rows = [
-      ["src/lib/a.ts", "3 sql rows", "PR 8 sql, PR 9", "the SQL family"],
-      ["src/lib/c.ts", "1 row", "PR 8 cobol", ""],
-    ];
-    expect(inwardRecordFindings(rows, allowlist)).toEqual([
-      'src/lib/a.ts: the Imports cell must start with its module count 2, not "3 sql rows"',
-      'src/lib/a.ts: "PR 9" names no change of the program',
-      "src/lib/b.ts is allowlisted but has no row in the inward table",
-      "src/lib/c.ts has a row in the inward table but is not allowlisted",
-    ]);
-    expect(
-      inwardRecordFindings(
-        [
-          [
-            "src/lib/b.ts",
-            "1 acmevec reader",
-            `PR 8b, PR 10c, PR 12, ${SHIPPED_DATABASE_TYPES[0]} native PR, PR 11 agent`,
-            "core",
-          ],
-        ],
-        [{ file: "src/lib/b.ts", modules: ["vector/acmevec/index.ts"] }],
-      ),
-    ).toEqual([]);
-    expect(inwardRecordFindings([["src/lib/b.ts", "1 x", "cobol native PR", ""]], allowlist.slice(1))).toEqual([
-      'src/lib/b.ts: "cobol native PR" names no change of the program',
-      "src/lib/b.ts: the Destination cell is empty",
-    ]);
-  });
-
-  test("a planted outward table fails on a missing row, a stale row, a malformed destination and an empty reason", () => {
-    const outward = new Map([
-      ["src/lib/db/errors.ts", [POSTGRES]],
-      ["src/lib/languages/cobol/lexer.ts", [POSTGRES]],
-      ["src/lib/logger.ts", [POSTGRES]],
-    ]);
-    const rows = [
-      ["src/lib/db/errors.ts", "SDK errors", ""],
-      ["src/lib/db/types.ts", "core only", "a reason"],
-      ["src/lib/languages/cobol/lexer.ts", "provider package: cobol", "one engine's lexer"],
-    ];
-    expect(outwardRecordFindings(rows, outward)).toEqual([
-      `src/lib/logger.ts is imported by ${POSTGRES} but has no row in the outward table`,
-      'src/lib/db/errors.ts: "SDK errors" is not a destination',
-      "src/lib/db/errors.ts: the Reason cell is empty",
-      "src/lib/db/types.ts has a row in the outward table but no provider imports it",
-      'src/lib/languages/cobol/lexer.ts: "provider package: cobol" names no shipped engine',
-    ]);
-    expect(
-      outwardRecordFindings(
-        [
-          ["src/lib/db/errors.ts", "SDK /errors", "the error classes"],
-          ["src/lib/languages/cobol/lexer.ts", "provider package: postgres", "one engine's lexer"],
-          ["src/lib/logger.ts", "host service: logging", "the process logger"],
-        ],
-        outward,
-      ),
-    ).toEqual([]);
-  });
-
-  test(
-    "its inward table lists exactly the allowlisted files, each removed by a named PR",
-    () => {
-      const rows = tableRows(readFileSync(join(ROOT, RECORD_FILE), "utf8"), INWARD_HEADER);
-      expect(inwardRecordFindings(rows, INWARD_IMPORTS)).toEqual([]);
-    },
-    REAL_TREE_TIMEOUT,
-  );
-
-  test(
-    "its outward table lists exactly the core modules provider code imports, each with a destination",
-    () => {
-      const tree = readRealTree();
-      const rows = tableRows(readFileSync(join(ROOT, RECORD_FILE), "utf8"), OUTWARD_HEADER);
-      expect(outwardRecordFindings(rows, outwardImports(tree.files, tree.listed))).toEqual([]);
-    },
-    REAL_TREE_TIMEOUT,
-  );
-
-  test("a record without a table fails by naming the header it looked for", () => {
-    expect(() => tableRows("# Provider import census\n", INWARD_HEADER)).toThrow(
-      `${RECORD_FILE} has no table with the header ${INWARD_HEADER}`,
-    );
-  });
-});
-
-const ACME = "src/lib/db/providers/stream/acme/";
-const LEAVES = "leaves with the legacy class";
-
-/** A planted provider directory importing in every declaration form the record reads. */
-function plantAcme(): { files: SourceText[]; listed: ReadonlySet<string> } {
-  return plant({
-    [`${ACME}index.ts`]: [
-      'import { BaseThing } from "@/lib/db/base";',
-      'import type { Row, Shape as Form } from "@/lib/db/types";',
-      'import * as everything from "../../../utils/all";',
-      'import fallback from "@/lib/db/default-thing";',
-      'import { applyBound } from "@libredb/provider-sdk/calls";',
-      'import { encodeValue } from "@libredb/provider-sdk";',
-      'import { local } from "./local";',
-      'import { other } from "../other/index";',
-      'import pg from "pg";',
-      'import "@/lib/db/side";',
-      'export { reexported } from "@/lib/db/reexport";',
-      'export * from "@/lib/db/star";',
-      'export * as named from "@/lib/db/named-star";',
-      "export const n = { BaseThing, everything, fallback, applyBound, encodeValue, local, other, pg };",
-      "export type T = Row | Form;",
-      "export { n as again };",
-    ].join("\n"),
-    [`${ACME}local.ts`]: 'import { BaseThing } from "@/lib/db/base";\nexport const local = BaseThing;',
-    "src/lib/db/providers/stream/other/index.ts": 'import { x } from "@/lib/db/elsewhere";\nexport const other = x;',
-    "src/lib/db/base.ts": "export class BaseThing {}",
-    "src/lib/db/types.ts": "export type Row = 1; export type Shape = 2;",
-    "src/lib/db/utils/all.ts": "export const all = 1;",
-    "src/lib/db/default-thing.ts": "export default 1;",
-    "src/lib/db/side.ts": "export {};",
-    "src/lib/db/reexport.ts": "export const reexported = 1;",
-    "src/lib/db/star.ts": "export const star = 1;",
-    "src/lib/db/named-star.ts": "export const named = 1;",
-    "src/lib/db/elsewhere.ts": "export const x = 1;",
-  });
-}
-
-describe("a provider directory's record of its core imports", () => {
-  test("directoryImports reads every import and export-from binding of a provider directory, split into core and SDK pairs", () => {
-    const tree = plantAcme();
-    expect(directoryImports(tree.files, ACME, tree.listed)).toEqual({
-      directory: ACME,
-      core: [
-        { module: "src/lib/db/base.ts", symbol: "BaseThing" },
-        { module: "src/lib/db/default-thing.ts", symbol: "default" },
-        { module: "src/lib/db/named-star.ts", symbol: "*" },
-        { module: "src/lib/db/reexport.ts", symbol: "reexported" },
-        { module: "src/lib/db/side.ts", symbol: "*" },
-        { module: "src/lib/db/star.ts", symbol: "*" },
-        { module: "src/lib/db/types.ts", symbol: "Row" },
-        { module: "src/lib/db/types.ts", symbol: "Shape" },
-        { module: "src/lib/db/utils/all.ts", symbol: "*" },
-      ],
-      sdk: [
-        { module: "@libredb/provider-sdk", symbol: "encodeValue" },
-        { module: "@libredb/provider-sdk/calls", symbol: "applyBound" },
-      ],
-    });
-  });
-
-  test("directoryImports throws on a specifier that resolves to no listed file, naming it", () => {
-    const tree = plant({ [`${ACME}index.ts`]: 'import { gone } from "@/lib/db/gone";' });
-    expect(() => directoryImports(tree.files, ACME, tree.listed)).toThrow(
-      `${ACME}index.ts: "@/lib/db/gone" resolves to no listed file`,
-    );
-  });
-
-  test("a provider directory's record of its core imports fails on an unrecorded core import, an unrecorded SDK import, a stale row, an SDK row the directory does not import from that subpath, a duplicate row and an unknown source", () => {
-    const imports = {
-      directory: ACME,
-      core: [
-        { module: "src/lib/db/base.ts", symbol: "BaseThing" },
-        { module: "src/lib/db/types.ts", symbol: "Row" },
-        { module: "src/lib/db/types.ts", symbol: "Shape" },
-      ],
-      sdk: [
-        { module: "@libredb/provider-sdk", symbol: "encodeValue" },
-        { module: "@libredb/provider-sdk/calls", symbol: "applyBound" },
-        { module: "@libredb/provider-sdk/values", symbol: "measure" },
-      ],
-    };
-    const rows = [
-      ["src/lib/db/base.ts", "BaseThing", "the record defineProvider makes", LEAVES],
-      ["src/lib/db/base.ts", "BaseThing", "the record defineProvider makes", LEAVES],
-      ["src/lib/db/gone.ts", "gone", "none", LEAVES],
-      ["src/lib/db/kinds.ts", "applyBound", "SDK /calls", "@libredb/provider-sdk/calls"],
-      ["src/lib/db/kinds.ts", "measure", "SDK /calls", "@libredb/provider-sdk/calls"],
-      ["src/lib/db/types.ts", "Shape", "SDK /calls", "@libredb/provider-sdk/calls"],
-      ["src/lib/db/aaa.ts", "first", "none", "somewhere else"],
-    ];
-    expect(homeRecordFindings(rows, imports)).toEqual([
-      `@libredb/provider-sdk encodeValue: ${ACME} imports it from the SDK, and the record has no row for it`,
-      `@libredb/provider-sdk/values measure: ${ACME} imports it from the SDK, and the record has no row for it`,
-      'src/lib/db/aaa.ts first: "somewhere else" is neither "leaves with the legacy class" nor an @libredb/provider-sdk subpath',
-      "src/lib/db/base.ts BaseThing: the record has two rows for it",
-      `src/lib/db/gone.ts gone: the record says it leaves with the legacy class, and ${ACME} no longer imports it from core`,
-      `src/lib/db/kinds.ts measure: the record says @libredb/provider-sdk/calls, and ${ACME} does not import it from there`,
-      `src/lib/db/types.ts Row: ${ACME} imports it from core, and the record has no row for it`,
-      `src/lib/db/types.ts Shape: the record says @libredb/provider-sdk/calls, and ${ACME} does not import it from there`,
-      `src/lib/db/types.ts Shape: the record says @libredb/provider-sdk/calls, and ${ACME} imports it from core`,
-      "the record is not in module and symbol order",
-    ]);
-    expect(
-      homeRecordFindings(
-        [
-          ["src/lib/db/base.ts", "BaseThing", "the record defineProvider makes", LEAVES],
-          ["src/lib/db/kinds.ts", "applyBound", "SDK /calls", "@libredb/provider-sdk/calls"],
-          ["src/lib/db/types.ts", "Row", "a call type", LEAVES],
-          ["src/lib/db/types.ts", "Shape", "a call type", LEAVES],
-          ["src/lib/db/values.ts", "encodeValue", "the SDK's root", "@libredb/provider-sdk"],
-          ["src/lib/db/values.ts", "measure", "SDK /values", "@libredb/provider-sdk/values"],
-        ],
-        imports,
-      ),
-    ).toEqual([]);
-  });
-});
-
-const SDK_SQL = "SDK /sql";
+/**
+ * The core modules bound for the SDK's `/sql` subpath, sorted: the rows of the parked decision record's outward table
+ * (`docs/PROVIDER_IMPORTS.md`, "| Module | Destination | Reason |") whose destination was SDK /sql, as the record stood
+ * when it was parked; the list returns to the record when M18b restores it.
+ */
+const SDK_SQL_READERS: readonly string[] = [
+  "src/lib/db/sql-writing/shared.ts",
+  "src/lib/sql/leading-keyword.ts",
+  "src/lib/sql/operative-keyword.ts",
+  "src/lib/sql/result-order.ts",
+  "src/lib/sql/spans.ts",
+  "src/lib/sql/statement-end.ts",
+  "src/lib/sql/statement-splitter.ts",
+  "src/lib/sql/words.ts",
+];
 
 /** One sentence per reader that reaches a provider module: how many, and the path to the first. */
 function reachFindings(
@@ -736,15 +461,12 @@ describe("the SDK /sql readers", () => {
   });
 
   test(
-    "every core module the outward table sends to SDK /sql reaches no provider module",
+    "every core module bound for SDK /sql reaches no provider module",
     () => {
       const tree = readRealTree();
-      const readers = tableRows(readFileSync(join(ROOT, RECORD_FILE), "utf8"), OUTWARD_HEADER)
-        .filter((row) => row[1] === SDK_SQL)
-        .map((row) => row[0]);
 
-      expect(readers.length).toBeGreaterThan(0);
-      expect(reachFindings(readers, tree)).toEqual([]);
+      expect(SDK_SQL_READERS.filter((reader) => !tree.listed.has(reader))).toEqual([]);
+      expect(reachFindings(SDK_SQL_READERS, tree)).toEqual([]);
     },
     REAL_TREE_TIMEOUT,
   );

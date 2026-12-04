@@ -1,13 +1,14 @@
 /**
  * Every relative link in the tracked Markdown resolves to a tracked file or directory, so a change that moves or
- * deletes a file, an engine's provider doc moved into its package among them, retargets the links to it in the same
- * pull request.
+ * deletes a file retargets the links to it in the same pull request.
  *
- * What is read: every tracked file whose path ends in `.md`, as `git ls-files` lists it, except the exempt set.
- * The exempt set is the frozen per-engine provider docs and nothing else: the `.doc` of `providerTriad` for each type
- * of `SHIPPED_DATABASE_TYPES`, each required to be in the legacy layout. Those docs stay as they are until their
- * engine moves into its package (tests/unit/provider-doc-freeze.test.ts), so this check names their paths and never
- * reads their text; a moved engine's doc, rewritten in its package, is checked from its move on.
+ * What is read: every tracked file whose path ends in `.md`, as `git ls-files` lists it.
+ *
+ * One exception, named in `POSTURE_LINKS_TO_PARKED_DOCUMENTS`: the links docs/SECURITY.md holds into the documents
+ * parked outside the repository until M18b (owner, 2026-12-04; CLAUDE.md, "Layout"). The security posture is changed
+ * only by #3058, which makes it provider-neutral, so until then a dead link of docs/SECURITY.md whose resolved path is
+ * listed there is not reported; an entry no dead link of docs/SECURITY.md resolves to is refused as stale, so the list
+ * only shrinks, and #3058 deletes it.
  *
  * The reading rules, per line (lines split on `\r?\n`, so a CRLF checkout reads the same links):
  * - a link is an inline link or image `[text](target ...)` or `![alt](target ...)`, an angle-bracket target
@@ -32,8 +33,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { providerTriad } from "../helpers/provider-layout";
 import { trackedFiles } from "../helpers/repo-text-scope";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -101,6 +100,14 @@ function relativePath(file: string, link: Link): string | null {
   }
 }
 
+/** The repository path the relative `target` in `file` names, normalized; it starts with `..` when it leaves the root. */
+function resolvedPath(file: string, target: string): string {
+  const resolved = target.startsWith("/")
+    ? path.posix.normalize(target.replace(/^\/+/, "") || ".")
+    : path.posix.normalize(path.posix.join(path.posix.dirname(file), target));
+  return resolved.replace(/\/$/, "") || ".";
+}
+
 /** Whether `target` in `file` names a tracked file, or a directory holding one, of `tracked`. */
 function resolvesIn(tracked: readonly string[]): (file: string, target: string) => boolean {
   const files = new Set(tracked);
@@ -110,57 +117,70 @@ function resolvesIn(tracked: readonly string[]): (file: string, target: string) 
     for (let end = 1; end < parts.length; end++) directories.add(parts.slice(0, end).join("/"));
   }
   return (file, target) => {
-    const resolved = target.startsWith("/")
-      ? path.posix.normalize(target.replace(/^\/+/, "") || ".")
-      : path.posix.normalize(path.posix.join(path.posix.dirname(file), target));
-    const inside = resolved.replace(/\/$/, "") || ".";
+    const inside = resolvedPath(file, target);
     if (inside === ".." || inside.startsWith("../")) return false;
     return files.has(inside) || directories.has(inside);
   };
 }
 
-/** Each dead relative link of `files` as `<file>: line <n> <target>`. */
-function deadLinks(files: readonly string[], tracked: readonly string[], read: (file: string) => string): string[] {
+interface DeadLink {
+  readonly file: string;
+  readonly line: number;
+  readonly target: string;
+  /** The repository path the target names. */
+  readonly resolved: string;
+}
+
+/** Each dead relative link of `files`. */
+function deadLinksIn(files: readonly string[], tracked: readonly string[], read: (file: string) => string): DeadLink[] {
   const resolves = resolvesIn(tracked);
   return files.flatMap((file) =>
     readLinks(file, read(file)).flatMap((link) => {
       const target = relativePath(file, link);
-      return target === null || resolves(file, target) ? [] : [`${file}: line ${link.line} ${link.target}`];
+      return target === null || resolves(file, target)
+        ? []
+        : [{ file, line: link.line, target: link.target, resolved: resolvedPath(file, target) }];
     }),
   );
 }
 
-/** The frozen per-engine provider docs, repository-relative: each legacy engine's doc path, never read. */
-function frozenProviderDocs(): Set<string> {
-  return new Set(
-    SHIPPED_DATABASE_TYPES.map((type) => {
-      const { layout } = providerTriad(ROOT, type);
-      if (layout !== "legacy")
-        throw new Error(`${type} is a shipped type-id in the ${layout} layout; its doc is not frozen`);
-      // Built as `providerTriad(...).doc`, the form tests/unit/provider-doc-freeze.test.ts reads, so its reviewed list
-      // names this file.
-      return path.relative(ROOT, providerTriad(ROOT, type).doc).replaceAll("\\", "/");
-    }),
-  );
+/** Each dead relative link of `files` as `<file>: line <n> <target>`. */
+function deadLinks(files: readonly string[], tracked: readonly string[], read: (file: string) => string): string[] {
+  return deadLinksIn(files, tracked, read).map((link) => `${link.file}: line ${link.line} ${link.target}`);
 }
+
+/** The security posture, whose links into the parked documents wait for #3058 (the module docblock). */
+const POSTURE = "docs/SECURITY.md";
+
+/** The parked documents docs/SECURITY.md links to until #3058 drops those links, by repository path. */
+const POSTURE_LINKS_TO_PARKED_DOCUMENTS: ReadonlySet<string> = new Set([
+  "docs/DATABASE_PROVIDERS.md",
+  "docs/providers/duckdb.md",
+  "docs/providers/etcd.md",
+  "docs/providers/mongodb.md",
+  "docs/providers/neo4j.md",
+  "docs/providers/postgres.md",
+  "docs/providers/s3.md",
+]);
 
 describe("relative links in the tracked Markdown", () => {
-  test("every relative link in the tracked Markdown resolves to a tracked file, outside the frozen per-engine docs", () => {
+  test("every relative link in the tracked Markdown resolves to a tracked file", () => {
     const tracked = trackedFiles(ROOT);
-    const trackedSet = new Set(tracked);
-    const frozen = frozenProviderDocs();
-    expect(frozen.size).toBeGreaterThan(0);
-    for (const doc of frozen) {
-      expect(trackedSet.has(doc), `${doc} is not tracked`).toBe(true);
-      expect(doc.startsWith("docs/providers/"), `${doc} is not under docs/providers/`).toBe(true);
-    }
-    const markdown = tracked.filter((file) => file.endsWith(".md") && !frozen.has(file));
+    const markdown = tracked.filter((file) => file.endsWith(".md"));
     const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
-    expect(readLinks("CLAUDE.md", read("CLAUDE.md")).map((link) => link.target)).toContain("docs/TOOLCHAIN.md");
+    expect(readLinks("CLAUDE.md", read("CLAUDE.md")).map((link) => link.target)).toContain("docs/DISTRIBUTION.md");
 
+    const dead = deadLinksIn(markdown, tracked, read);
+    const waiting = (link: DeadLink) => link.file === POSTURE && POSTURE_LINKS_TO_PARKED_DOCUMENTS.has(link.resolved);
     expect(
-      deadLinks(markdown, tracked, read),
-      "dead relative links: point a link to a moved engine's doc at packages/provider-<id>/docs/<id>.md, or fix or remove the link",
+      [...POSTURE_LINKS_TO_PARKED_DOCUMENTS].filter(
+        (parked) => !dead.some((link) => waiting(link) && link.resolved === parked),
+      ),
+      `stale entries of POSTURE_LINKS_TO_PARKED_DOCUMENTS: ${POSTURE} no longer links them, so remove them`,
+    ).toEqual([]);
+    expect(
+      dead.filter((link) => !waiting(link)).map((link) => `${link.file}: line ${link.line} ${link.target}`),
+      "dead relative links: fix or remove each link",
     ).toEqual([]);
   });
 });

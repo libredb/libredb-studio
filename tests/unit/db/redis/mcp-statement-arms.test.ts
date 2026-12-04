@@ -7,8 +7,6 @@
  * Redis's switch removes tests/unit/db/redis/ whole and names each title here in its case table.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { languageServer } from "@/lib/agent/languages/server";
 import { RowBudgetRefusal } from "@/lib/db/errors";
 import { classifyReadQueryFailure } from "@/lib/mcp/tools/read-query-limits";
@@ -26,9 +24,6 @@ describe("the Redis arm", () => {
     expect(description).toContain("notify-keyspace-events");
     expect(description).toContain("publishes a keymiss event");
     expect(description.length).toBeLessThanOrEqual(2_048);
-    // docs/MCP.md's run_redis_read bullet says the same thing.
-    const guide = readFileSync(join(import.meta.dir, "..", "..", "..", "..", "docs", "MCP.md"), "utf8");
-    expect(guide).toContain("a read of a key whose time to live has passed deletes it");
   });
 
   test("takes one command line, no offset and no database, and sends it as written", () => {

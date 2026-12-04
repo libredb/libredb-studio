@@ -1,5 +1,4 @@
 import { describe, test, expect } from "bun:test";
-import { readFileSync } from "node:fs";
 import {
   analyzeQuery,
   appendedBoundNote,
@@ -2182,11 +2181,6 @@ describe("an error that points into the bound Studio added says so (SF-022)", ()
       'syntax error at or near "LIMIT"',
     );
     expect(noteAppendedBound("LIMIT 501", written, sent)).toBe("LIMIT 501");
-  });
-
-  test("docs/editor/query-optimization.md quotes the note word for word", () => {
-    const doc = readFileSync("docs/editor/query-optimization.md", "utf8").replace(/\s*\n\s*/g, " ");
-    expect(doc).toContain(`\`${appendedBoundNote("LIMIT 501")}\``);
   });
 
   test("the note is added once, however often the error passes", () => {

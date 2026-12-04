@@ -12,7 +12,7 @@
     "agentLanguages.filesInLanguageDirs": 97,
     "languages.files": 16,
     "engineDeclarations.files": 27,
-    "providerDocsInCore": 27,
+    "providerDocsInCore": 0,
     "providerIntegrationTestsInCore": 27,
     "inwardImportPairs": 147,
     "engineKeyedTypePositions": 9,

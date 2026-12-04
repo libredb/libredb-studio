@@ -437,13 +437,6 @@ describe("the chart no longer states the pre-T5 default", () => {
     expect(section).toMatch(/derive/i);
     expect(section).toContain("agent.enabled=false");
   });
-
-  test("docs/AGENT.md no longer sends the reader after a correction that has landed", () => {
-    // #353's blockquote said "this PR deliberately did not change it" and promised a
-    // follow-up. This is that follow-up: a reader who finds the promise still there
-    // goes looking for a chart that no longer says the old thing.
-    expect(read("docs/AGENT.md")).not.toMatch(/it still states the pre-T5\s+default/);
-  });
 });
 
 /**
