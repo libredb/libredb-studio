@@ -10,8 +10,10 @@
  * is mocked. Every marker is generated at run time, and nothing awaits a timer.
  */
 // oxlint-disable no-await-in-loop -- each post runs after the one before, on one rate limiter cleared per post.
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 import { DIALECT_REQUEST_MAX_BYTES, type ProviderFunction } from "@libredb/provider-sdk/calls";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
@@ -20,11 +22,14 @@ import {
   NAMES_KEY_SENTENCE,
   PACKAGE_REQUEST_DECLINED_SENTENCE,
   REQUEST_COLUMNS_SENTENCE,
+  REQUEST_READ_RANGES_SENTENCE,
 } from "@/lib/provider-host/dialect-requests";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
+import { resetCache } from "@/lib/seed";
 import { parseResponseJSON } from "../helpers/mock-next";
 import { withCatalog } from "../helpers/package-catalog";
 import { PLANTED_EDITOR_ENGINE_ID, plantedEditorEngine } from "../helpers/planted-editor-engine";
+import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 
 const realAuth = await import("@/lib/auth");
 mock.module("@/lib/auth", () => ({
@@ -172,7 +177,7 @@ describe("the object request route", () => {
       status: 200,
       body: { text: `${marker}\nv${marker} Vector(3)\nid text` },
     });
-    expect(handed).toEqual([[["u1", marker], columns, { namesKey: false }]]);
+    expect(handed).toEqual([[["u1", marker], columns, { namesKey: false, readOnly: false }]]);
 
     const refused = { status: 400, body: { error: REQUEST_COLUMNS_SENTENCE } };
     const malformed: [string, unknown][] = [
@@ -213,7 +218,10 @@ describe("the object request route", () => {
       body: { text: `read ${marker}` },
     });
     expect(await post(catalog, asked)).toEqual({ status: 200, body: { text: `walk ${marker}` } });
-    expect(handed).toEqual([{ namesKey: true }, { namesKey: false }]);
+    expect(handed).toEqual([
+      { namesKey: true, readOnly: false },
+      { namesKey: false, readOnly: false },
+    ]);
 
     for (const namesKey of [false, "true", 1, null, {}]) {
       expect([namesKey, await post(catalog, { ...asked, namesKey })]).toEqual([
@@ -222,6 +230,60 @@ describe("the object request route", () => {
       ]);
     }
     expect(handed).toHaveLength(2);
+  });
+
+  test("the request route hands a package's request function the readable pieces its body carries, and refuses a piece of another form", async () => {
+    const marker = randomUUID();
+    const handed: unknown[] = [];
+    const scoped = (...args: never[]) => {
+      handed.push(args[2]);
+      return `walk ${marker}`;
+    };
+    const catalog = catalogWriting(scoped, scoped);
+    const connection = connectionOf(PLANTED_EDITOR_ENGINE_ID);
+    const asked = { connection, path: ["u1", marker], columns: [] };
+    const readRanges = [
+      { key: `${marker}/a` },
+      { prefix: `${marker}/b/` },
+      { start: `${marker}/c`, end: `${marker}/d` },
+    ];
+
+    for (const form of ["table", "select"]) {
+      expect((await post(catalog, { ...asked, form, readRanges })).status).toBe(200);
+    }
+    expect((await post(catalog, { ...asked, form: "table", readRanges: [] })).status).toBe(200);
+    expect((await post(catalog, { ...asked, form: "table" })).status).toBe(200);
+    expect(handed).toEqual([
+      { namesKey: false, readRanges, readOnly: false },
+      { namesKey: false, readRanges, readOnly: false },
+      { namesKey: false, readRanges: [], readOnly: false },
+      { namesKey: false, readOnly: false },
+    ]);
+    // A body that states no pieces hands no member at all: the function reads every piece as readable.
+    expect(Object.hasOwn(handed[3] as object, "readRanges")).toBe(false);
+
+    const refused = { status: 400, body: { error: REQUEST_READ_RANGES_SENTENCE } };
+    const malformed: [string, unknown][] = [
+      ["not a list", { key: marker }],
+      ["null", null],
+      ["a piece holding another member", [{ key: marker, note: "x" }]],
+      ["a key that is a number", [{ key: 1 }]],
+      ["a start with no end", [{ start: marker }]],
+      ["a key and a prefix", [{ key: marker, prefix: marker }]],
+      ["a piece that is a text", [marker]],
+      ["one piece past the bound", Array.from({ length: 65_537 }, () => ({ key: "k" }))],
+    ];
+    for (const [name, value] of malformed) {
+      expect({ name, answer: await post(catalog, { ...asked, form: "table", readRanges: value }) }).toEqual({
+        name,
+        answer: refused,
+      });
+    }
+    expect(handed).toHaveLength(4);
+    // The bound itself is read.
+    const atBound = Array.from({ length: 65_536 }, () => ({ key: "k" }));
+    expect((await post(catalog, { ...asked, form: "table", readRanges: atBound })).status).toBe(200);
+    expect(handed).toHaveLength(5);
   });
 
   test("a request past the bound is refused with Studio's sentence, and one at the bound is answered", async () => {
@@ -260,5 +322,90 @@ describe("the object request route", () => {
     } finally {
       logged.mockRestore();
     }
+  });
+});
+
+describe("the object request route reads the read-only mode from the connection it serves", () => {
+  /** The seed id of the operator's read-only entry of the planted engine, and of one that states no mode. */
+  const READ_ONLY = "requestreadonly";
+  const WRITABLE = "requestwritable";
+  const seeds = scratchDirectory("studio-object-request-seed-");
+  const saved = process.env.SEED_CONFIG_PATH;
+  /** The operator's entry `id` as its seed file states it, each secret generated here. */
+  const entryOf = (id: string, mode: Record<string, unknown>) => ({
+    id,
+    name: id,
+    type: PLANTED_EDITOR_ENGINE_ID,
+    host: "request.local",
+    user: "reader",
+    password: randomUUID(),
+    roles: ["admin"],
+    ...mode,
+  });
+
+  /**
+   * `catalog` with the planted engine's write reach granted `guarded`: a seed may be read-only only on an engine whose
+   * writes Studio's gates hold, and the planted engine's own grant leaves them open.
+   */
+  const guarded = (catalog: ServerCatalog): ServerCatalog => ({
+    engines: new Map(
+      [...catalog.engines].map(([id, record]) => [
+        id,
+        id === PLANTED_EDITOR_ENGINE_ID ? { ...record, grants: { ...record.grants, writeReach: "guarded" } } : record,
+      ]),
+    ),
+    unavailable: catalog.unavailable,
+  });
+
+  beforeAll(() => {
+    const file = path.join(seeds, "seed-connections.json");
+    const connections = [entryOf(READ_ONLY, { readOnly: true }), entryOf(WRITABLE, {})];
+    writeFileSync(file, JSON.stringify({ version: "1", connections }));
+    process.env.SEED_CONFIG_PATH = file;
+    resetCache();
+  });
+  afterAll(() => {
+    if (saved === undefined) delete process.env.SEED_CONFIG_PATH;
+    else process.env.SEED_CONFIG_PATH = saved;
+    resetCache();
+    removeScratch(seeds);
+  });
+
+  test("the request route hands the served connection's read-only mode, whatever the body says of it", async () => {
+    const marker = randomUUID();
+    const handed: unknown[] = [];
+    const scoped = (...args: never[]) => {
+      handed.push(args[2]);
+      return `walk ${marker}`;
+    };
+    const catalog = guarded(catalogWriting(scoped, scoped));
+    const asked = { form: "table", path: ["u1", marker], columns: [] };
+    const own = connectionOf(PLANTED_EDITOR_ENGINE_ID);
+
+    // (a) A caller's own connection in read-only mode, the body claiming otherwise beside it.
+    const a = await post(catalog, { ...asked, connection: { ...own, readOnly: true }, readOnly: false });
+    // (b) A caller's own connection that states no mode, the body claiming read-only beside it.
+    const b = await post(catalog, { ...asked, connection: own, readOnly: true });
+    // (c) The operator's read-only entry, named beside an inline copy and a body that both claim it is writable.
+    const c = await post(catalog, {
+      ...asked,
+      connectionId: `seed:${READ_ONLY}`,
+      connection: { ...own, id: `seed:${READ_ONLY}`, readOnly: false },
+      readOnly: false,
+    });
+    // (d) The operator's entry that states no mode, named beside an inline copy and a body that both claim read-only.
+    const d = await post(catalog, {
+      ...asked,
+      connectionId: `seed:${WRITABLE}`,
+      connection: { ...own, id: `seed:${WRITABLE}`, readOnly: true },
+      readOnly: true,
+    });
+    expect([a, b, c, d].map(({ status }) => status)).toEqual([200, 200, 200, 200]);
+    expect(handed).toEqual([
+      { namesKey: false, readOnly: true },
+      { namesKey: false, readOnly: false },
+      { namesKey: false, readOnly: true },
+      { namesKey: false, readOnly: false },
+    ]);
   });
 });

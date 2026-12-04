@@ -71,7 +71,7 @@ import { noGrammarDefect } from "@/lib/editor/statement-analysis";
 import { editorLanguageOf } from "@/lib/editor/tab-language";
 import { HostDefectError } from "@/lib/provider-host/access";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
-import { writePackageRequest } from "@/lib/provider-host/dialect-requests";
+import { isRequestReadRangeList, writePackageRequest } from "@/lib/provider-host/dialect-requests";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { GeneratorRefusedError, requestWrittenOnServer } from "@/lib/db/query-generators";
 import { generateTableQuery } from "@/lib/query-generators";
@@ -775,10 +775,11 @@ export function createHandlers(
     // What the web's tree click writes (handleTableClick), with the columns read only where the engine declares a
     // projection for a kind that has them (part 3, "Backend additions" 1), through the host core's tree call under the
     // request's cancellation. A package engine whose dialect row names request functions is written by its package's
-    // function in this process (writePackageRequest), as the web's server writes it, from the object's path and an
-    // empty list of columns: the backend holds no columns for the object, and the read above that would describe them
-    // runs only under a previewProjection, which no provider manifest states. The function's decline is answered as
-    // POST /api/db/objects/request answers it: 422 with Studio's fixed sentence.
+    // function in this process (writePackageRequest), as the web's server writes it, from the object's path, an empty
+    // list of columns, the object's readable pieces as sent and the open connection's read-only mode: the backend holds
+    // no columns for the object, and the read above that would describe them runs only under a previewProjection, which
+    // no provider manifest states. The function's decline is answered as POST /api/db/objects/request answers it: 422
+    // with Studio's fixed sentence.
     async selectStatement(params, token) {
       const connectionId = connectionIdOf(params);
       const object = databaseObjectOf(fieldOf(params, "object"));
@@ -791,9 +792,22 @@ export function createHandlers(
         }
       };
       // The object is one the extension's tree drew, never a key a key browser opened, so its path names no single key.
+      // Its readable pieces are held to the form the web's request route holds them to, since the object is passed as
+      // sent; the read-only mode is the open connection's, never a member of the request.
       const packageStatementOf = (engine: EngineRecord) => {
+        const { readRanges } = object;
+        if (readRanges !== undefined && !isRequestReadRangeList(readRanges)) {
+          throw invalidParams(
+            "object.readRanges must be a list of pieces, each one key, one prefix, or a start and an end, all texts",
+          );
+        }
+        const scope = {
+          namesKey: false,
+          ...(readRanges === undefined ? {} : { readRanges }),
+          readOnly: record.connection.readOnly === true,
+        };
         try {
-          return { statement: writePackageRequest(engine, "table", object.path, [], { namesKey: false }) };
+          return { statement: writePackageRequest(engine, "table", object.path, [], scope) };
         } catch (error) {
           if (error instanceof GeneratorRefusedError) throw refusal(422, "REQUEST_DECLINED", error.message);
           throw refusal(500, "INTERNAL_ERROR", (error as Error).message);

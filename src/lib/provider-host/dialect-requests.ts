@@ -6,9 +6,10 @@
  *
  * The function is called on Studio's server only, through Studio's one entry into the package's function table
  * (`callPackageFunction`, ./package-functions), synchronously, with a frozen copy of the object's path and of its
- * columns' names and types as the caller holds them, and a frozen scope saying whether the path names one key (the
- * SDK's `dialectRequestArguments`), and nothing else: no connection is handed, so the request is the package's
- * composition from the path, the columns and the scope. Its answer
+ * columns' names and types as the caller holds them, and a frozen scope saying whether the path names one key, the
+ * object's readable pieces as the caller holds them, and whether the connection is in read-only mode (the SDK's
+ * `dialectRequestArguments`), and nothing else: no connection is handed, and of the connection the function is told its
+ * read-only mode alone, so the request is the package's composition from the path, the columns and the scope. Its answer
  * is held to the request form by the SDK's `checkFunctionAnswer`: a text of 1 to `DIALECT_REQUEST_MAX_BYTES` UTF-8 bytes
  * holding no control character but a line feed, no format character and no line or paragraph separator, or null where
  * the function writes no request for that object.
@@ -24,6 +25,7 @@ import {
   type DialectRequestColumn,
   type DialectRequestScope,
   dialectRequestArguments,
+  type ObjectReadRange,
 } from "@libredb/provider-sdk/calls";
 import { GeneratorRefusedError } from "@/lib/db/query-generators";
 import { objectSegment } from "@/lib/db/query-generators/shared";
@@ -65,6 +67,13 @@ export const NOT_WRITTEN_ON_SERVER_SENTENCE =
 export const REQUEST_COLUMNS_SENTENCE = `"columns" must be a list of at most ${ANSWER_LIST_MAX.columns} columns, each a record of a name and a type, both texts`;
 
 /**
+ * The sentence a request's `readRanges` are refused with where they are not a list of at most
+ * `ANSWER_LIST_MAX.readRanges` pieces, each a record of one key, one prefix, or a start and an end, all texts, and
+ * nothing else. The route and the library's writer both refuse with it, each as its own error.
+ */
+export const REQUEST_READ_RANGES_SENTENCE = `"readRanges" must be a list of at most ${ANSWER_LIST_MAX.readRanges} pieces, each one key, one prefix, or a start and an end, all texts`;
+
+/**
  * The sentence a request's `namesKey` is refused with where it is anything but the literal true: a caller states it
  * only where the path names one key, and leaves it out otherwise. The route and the library's writer both refuse with
  * it, each as its own error.
@@ -90,11 +99,45 @@ export function isRequestColumnList(value: unknown): value is readonly DialectRe
   });
 }
 
+/** The own members of each form of a readable piece, as `ObjectReadRange` states them. */
+const READ_RANGE_ARMS: readonly (readonly string[])[] = Object.freeze([["key"], ["prefix"], ["end", "start"]]);
+
+/**
+ * Whether `value` is the readable pieces a request is written from, as a caller outside Studio's process sends them: a
+ * list of at most `ANSWER_LIST_MAX.readRanges` (the bound a tree answer's pieces are read to) plain records whose own
+ * members are exactly `key`, or exactly `prefix`, or exactly `start` and `end`, every value a text. A record holding any
+ * other member is not one: it is refused, never trimmed. An empty list is one: the tree listed no readable piece.
+ */
+export function isRequestReadRangeList(value: unknown): value is readonly ObjectReadRange[] {
+  if (!Array.isArray(value) || value.length > ANSWER_LIST_MAX.readRanges) return false;
+  // Every index is read, a hole included: a list with a hole is refused, never handed on with an undefined piece.
+  for (let index = 0; index < value.length; index++) {
+    if (!Object.hasOwn(value, index) || !isRequestReadRange(value[index])) return false;
+  }
+  return true;
+}
+
+/** Whether `piece` is one readable piece of `isRequestReadRangeList`: a plain record of exactly one form's text members. */
+function isRequestReadRange(piece: unknown): boolean {
+  if (typeof piece !== "object" || piece === null) return false;
+  const prototype: unknown = Object.getPrototypeOf(piece);
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  const keys = Reflect.ownKeys(piece);
+  if (keys.some((key) => typeof key !== "string")) return false;
+  const names = (keys as string[]).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  if (!READ_RANGE_ARMS.some((arm) => arm.length === names.length && arm.every((name, i) => name === names[i]))) {
+    return false;
+  }
+  return names.every((name) => typeof (piece as Record<string, unknown>)[name] === "string");
+}
+
 /**
  * The request the package serving `engine` writes for the object at `path`, in `form`: the text the function its
  * dialect row names for that form answered, called with a frozen copy of `path` and of `columns`' names and types
  * alone, the columns the caller holds for the object (an empty list where it holds none), and a frozen copy of
- * `scope`, whether the path names one key the key browser opened.
+ * `scope`: whether the path names one key the key browser opened, the object's readable pieces where the caller holds
+ * some, and the read-only mode of the connection the caller serves, which each caller reads from that connection and
+ * never from a request.
  *
  * @throws {Error} `objectSegment`'s sentence, for a path of no segments, before the package is called.
  * @throws {GeneratorRefusedError} With `PACKAGE_REQUEST_DECLINED_SENTENCE`, where the function answered null.

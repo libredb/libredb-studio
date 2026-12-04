@@ -1467,6 +1467,31 @@ describe("useConnectionAdapter and the object request seam", () => {
     expect(Object.hasOwn(host.asked[1]?.input ?? {}, "namesKey")).toBe(false);
   });
 
+  test("an input's readable pieces reach the host as a frozen copy, and an input that states none carries no such member", async () => {
+    const host = new HostWritingRequests(async () => "read");
+    const { result } = adapterFor(host);
+    const writer = result.current.requestWriter;
+    if (writer === undefined) throw new Error("the host declared a request writer and the seam holds none");
+    const connection = result.current.connections[0];
+    const marker = crypto.randomUUID();
+    const readRanges = [
+      { key: `${marker}/a` },
+      { prefix: `${marker}/b/` },
+      { start: `${marker}/c`, end: `${marker}/d` },
+    ];
+    await writer(connection, { form: "table", path: ["0", "app/"], columns: [], readRanges });
+    await writer(connection, { form: "select", path: ["0", "app/"], columns: [], readRanges: [] });
+    await writer(connection, { form: "table", path: ["0", "app/"], columns: [] });
+    expect(host.asked.map(({ input }) => input.readRanges)).toEqual([readRanges, [], undefined]);
+    const [stated] = host.asked;
+    expect(stated?.input.readRanges).not.toBe(readRanges);
+    expect(
+      [stated?.input.readRanges, ...(stated?.input.readRanges ?? [])].every((value) => Object.isFrozen(value)),
+    ).toBe(true);
+    expect(stated?.input.readRanges?.[0]).not.toBe(readRanges[0]);
+    expect(Object.hasOwn(host.asked[2]?.input ?? {}, "readRanges")).toBe(false);
+  });
+
   test("a rejection with an Error keeps its sentence, and any other rejection is the seam's own sentence", async () => {
     const sentence = `refused ${crypto.randomUUID()}`;
     const withError = await outcome(new HostWritingRequests(() => Promise.reject(new Error(sentence))));

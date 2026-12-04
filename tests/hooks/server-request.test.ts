@@ -1,7 +1,8 @@
 /**
  * The standalone shell's server request writer (src/hooks/server-request.ts): it posts the active connection's payload,
  * the request form, the object's path and its columns' names and types to `POST /api/db/objects/request`, with
- * `namesKey: true` only where the path names one key, answers the text the route wrote, and
+ * `namesKey: true` only where the path names one key and the object's readable pieces only where the scope states them,
+ * never a read-only mode, answers the text the route wrote, and
  * rejects with the route's sentence where it refused. `fetch` is replaced per case; nothing awaits a timer.
  */
 import { afterEach, describe, expect, test } from "bun:test";
@@ -44,6 +45,24 @@ describe("httpServerRequestWriter", () => {
 
     expect(await httpServerRequestWriter(connection)("table", ["0", "cache:*"], [], NO_KEY)).toBe(text);
     expect(Object.hasOwn(seen.body as object, "namesKey")).toBe(false);
+  });
+
+  test("posts readRanges only where the scope states them, an empty list included, and never readOnly", async () => {
+    const text = `read ${randomUUID()}`;
+    const seen = answering(200, { text });
+    const readRanges = [{ key: randomUUID() }, { prefix: `${randomUUID()}/` }, { start: "a", end: "b" }];
+    const readOnlyConnection = { ...connection, readOnly: true };
+
+    await httpServerRequestWriter(readOnlyConnection)("table", ["0", "app/"], [], { namesKey: false, readRanges });
+    expect(seen.body).toMatchObject({ form: "table", path: ["0", "app/"], readRanges });
+    expect(Object.hasOwn(seen.body as object, "readOnly")).toBe(false);
+
+    await httpServerRequestWriter(readOnlyConnection)("select", ["0", "app/"], [], { namesKey: false, readRanges: [] });
+    expect((seen.body as { readRanges?: unknown }).readRanges).toEqual([]);
+    expect(Object.hasOwn(seen.body as object, "readOnly")).toBe(false);
+
+    await httpServerRequestWriter(readOnlyConnection)("table", ["0", "app/"], [], NO_KEY);
+    expect(Object.keys(seen.body as object).filter((key) => key === "readRanges" || key === "readOnly")).toEqual([]);
   });
 
   test("posts the connection payload, the form, the path and the columns' names and types, and answers the text the route wrote", async () => {

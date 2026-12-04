@@ -3267,6 +3267,84 @@ describe("a package engine whose requests its package writes on the server", () 
     });
   });
 
+  test("a tree click and Generate Query on a server-written engine state the object's readable pieces, and never the connection's mode", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const marker = crypto.randomUUID();
+    const readRanges = [{ prefix: `${marker}/a/` }, { start: `${marker}/b`, end: `${marker}/c` }];
+    const pieced: DetailedObject = { ...entryOf(`p${marker}`), readRanges };
+    const none: DetailedObject = { ...entryOf(`n${marker}`), readRanges: [] };
+    const whole = entryOf(`w${marker}`);
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          // A read-only connection: its mode is the server's to read, so no scope the browser states carries it.
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"], readOnly: true }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [pieced, none, whole],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    for (const entry of [pieced, none, whole]) {
+      act(() => result.current.handleTableClick(entry.path, executeFn));
+      act(() => result.current.handleGenerateSelect(entry.path));
+    }
+    const scopes = writer.mock.calls.map((call) => [call[0], call[1].at(-1), call[3]]);
+    expect(scopes).toEqual([
+      ["table", `p${marker}`, { namesKey: false, readRanges }],
+      ["select", `p${marker}`, { namesKey: false, readRanges }],
+      ["table", `n${marker}`, { namesKey: false, readRanges: [] }],
+      ["select", `n${marker}`, { namesKey: false, readRanges: [] }],
+      ["table", `w${marker}`, NO_KEY],
+      ["select", `w${marker}`, NO_KEY],
+    ]);
+    // An entry the tree listed no pieces for states no such member, and no scope states the mode.
+    expect(writer.mock.calls.map((call) => Object.keys(call[3]))).toEqual([
+      ["namesKey", "readRanges"],
+      ["namesKey", "readRanges"],
+      ["namesKey", "readRanges"],
+      ["namesKey", "readRanges"],
+      ["namesKey"],
+      ["namesKey"],
+    ]);
+    await act(async () => {
+      for (const next of pending) next.reject(new Error("refused"));
+      await Promise.all(pending.map((next) => next.promise.catch(() => undefined)));
+    });
+  });
+
+  test("a key opened on a server-written engine states the same pieces on both asks", async () => {
+    const planted = requestEngine();
+    const { writer, pending } = pendingWriter();
+    const executeFn = mock(() => {});
+    const marker = crypto.randomUUID();
+    const readRanges = [{ key: `${marker}:*` }];
+    const entry: DetailedObject = { ...entryOf(`${marker}:*`), path: ["0", `${marker}:*`], readRanges };
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [entry],
+          writeServerRequest: writer,
+        }),
+      { catalog: planted.catalog },
+    );
+
+    act(() => result.current.handleTableClick(entry.path, executeFn, [], undefined, true));
+    expect(writer.mock.calls.map((call) => call[3])).toEqual([
+      { namesKey: true, readRanges },
+      { namesKey: false, readRanges },
+    ]);
+    await act(async () => {
+      for (const next of pending) next.reject(new Error("refused"));
+      await Promise.all(pending.map((next) => next.promise.catch(() => undefined)));
+    });
+  });
+
   /**
    * A writer double that answers at once: for a path ending in a key named like a prefix group (`*`), a read of the key
    * where the scope names one and a scan of the group otherwise; for any other path, one text whatever the scope.

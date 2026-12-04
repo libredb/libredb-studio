@@ -311,6 +311,35 @@ describe("the embedded workspace asks its host for a package engine's requests",
     expect(ran).toEqual([]);
   });
 
+  test("the embedded shell forwards a tree object's readable pieces to the host's writer", async () => {
+    const marker = randomUUID();
+    const inputs: ObjectRequestInput[] = [];
+    const { reader } = writingReader(async (input) => {
+      inputs.push(input);
+      return `read ${marker}`;
+    });
+    // The host's schema lists the table's readable pieces.
+    const readRanges = [{ prefix: `${marker}/a/` }, { start: `${marker}/b`, end: `${marker}/c` }];
+    const orders: DetailedObject = {
+      name: "orders",
+      kind: "table",
+      path: ["app", "orders"],
+      columns: [],
+      indexes: [],
+      readRanges,
+    };
+    const ran: Ran = [];
+    render(workspace(reader, ran, [hostConnection()], [orders]));
+    await openTables();
+
+    await userEvent.click(generateQueryItem());
+    await waitFor(() => expect(tabNames()).toContain("Query: orders"));
+    expect(inputs).toEqual([{ form: "select", path: ["app", "orders"], columns: [], readRanges }]);
+    const [input] = inputs;
+    expect([input?.readRanges, ...(input?.readRanges ?? [])].every((value) => Object.isFrozen(value))).toBe(true);
+    expect(Object.hasOwn(input ?? {}, "readOnly")).toBe(false);
+  });
+
   test("a host that declares no request writer is offered no Generate Query, and a tree click says why", async () => {
     const ran: Ran = [];
     render(workspace(treeReader(), ran));
