@@ -773,7 +773,7 @@ export function projectQueryEditorFacts(declarations: readonly AuthoredDeclarati
       languages,
       { key: language.monacoId, value: facts, id },
       "editor language",
-      "with a different accent, console or tokenizer",
+      "with a different accent, console, tokenizer or completion table",
     );
   }
   return Object.freeze({

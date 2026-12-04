@@ -1014,12 +1014,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       language: { ...editor.language, accent: "border-hue-orange/40" },
     }));
     expect(() => projectQueryEditorFacts([bigquery, orange])).toThrow(
-      'The editor language "sql" is stated with a different accent, console or tokenizer by acmefoo and bigquery.',
+      'The editor language "sql" is stated with a different accent, console, tokenizer or completion table by acmefoo and bigquery.',
     );
     const mongodb = admitted("mongodb");
     const jsonConsole = restated(mongodb, (editor) => ({ language: { ...editor.language, console: true } }));
     expect(() => projectQueryEditorFacts([mongodb, jsonConsole])).toThrow(
-      'The editor language "json" is stated with a different accent, console or tokenizer by acmefoo and mongodb.',
+      'The editor language "json" is stated with a different accent, console, tokenizer or completion table by acmefoo and mongodb.',
     );
     // A second declaration stating the planted dialect's exact row is admitted, with one entry.
     const same = restated(acmedial, () => ({}));
@@ -2891,7 +2891,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const refused = copy.generate();
       expect(refused.exitCode).toBe(1);
       expect(refused.stderr).toContain(
-        'The editor language "sql" is stated with a different accent, console or tokenizer by bigquery and mysql.',
+        'The editor language "sql" is stated with a different accent, console, tokenizer or completion table by bigquery and mysql.',
       );
       // Refused before any module or declaration is written.
       expect(readFileSync(queryEditorModule, "utf8")).toBe(before);
