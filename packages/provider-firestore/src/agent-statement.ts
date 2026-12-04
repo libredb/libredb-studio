@@ -20,8 +20,8 @@
  * through `FirestoreAgentClient` (`agent-client.ts`), which holds these four requests alone over the closed request
  * table of `requests.ts`. This is what lets the model read why it was refused, before anything is sent.
  */
-import { QueryError } from "@/lib/db/errors";
 import { type AggregationSpec, parseStatement, type QueryOps, type Statement } from "./console/parser";
+import { QueryError } from "./kinds";
 import { verbParentHasColon } from "./names";
 
 export type FirestoreAgentRefusalCode = "request" | "metadata-only" | "oracle";

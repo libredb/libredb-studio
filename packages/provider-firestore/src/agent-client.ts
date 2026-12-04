@@ -4,19 +4,19 @@
  * here and no other, so no agent-mode surface can send a query, a document get that returns fields, a document
  * listing, an explain or anything outside the table, whatever it is handed.
  *
- * Every request is charged to the run's read allowance BEFORE it is sent, with what it may cost at most, and only after
- * the closed table has admitted it, so a request the table refuses costs nothing and a request past the allowance is
- * never sent. One collection id page is one billed read, a count one per 1,000 index entries it may read, up to its
+ * Every request is charged to the run's read allowance (the call's `readAllowance`, the host's service over the run's
+ * ledger) BEFORE it is sent, with what it may cost at most, and only after the closed table has admitted it, so a
+ * request the table refuses costs nothing and a request past the allowance is never sent. The service's refusal names
+ * the charge in Studio's own words and is passed on as the very object. One collection id page is one billed read, a count one per 1,000 index entries it may read, up to its
  * `upTo`, and a document read one.
  *
  * Answers are read for the facts the agent answers and nothing else: the ids of a page and its next token, a count,
  * and a document's existence and two times. A found document's fields are never read, and the document read asks for
  * none: its mask names no field.
  */
-import { QueryError, RefusedBeforeSendError } from "@/lib/db/errors";
-import type { RunReadAllowance } from "@/lib/db/read-allowance";
+import type { ReadAllowance } from "@libredb/provider-sdk/calls";
 import type { FirestoreCountSource } from "./agent-statement";
-import { FIRESTORE_TYPE } from "./constants";
+import { QueryError, RefusedBeforeSendError } from "./kinds";
 import { fullDocumentName } from "./names";
 import { type CallBase, callContext, isRecord } from "./objects";
 import { buildRequest, type FirestoreRequest } from "./requests";
@@ -26,7 +26,7 @@ import type { FirestoreClient } from "./transport";
 export interface FirestoreAgentCall {
   readonly signal: AbortSignal;
   readonly base: CallBase;
-  readonly allowance: RunReadAllowance;
+  readonly allowance: ReadAllowance;
 }
 
 /** One page of collection ids directly under a parent, and the server's token for the next page, if any. */
@@ -70,10 +70,6 @@ const COUNT_ALIAS = "count";
 
 export const FIRESTORE_AGENT_CLIENT_SENTENCES = Object.freeze({
   unreadable: "Firestore's answer to the read could not be read as the metadata asked for.",
-  /** The labels a charge names the request with: Studio's words, never a path or an id. */
-  listingLabel: "a collection id listing request",
-  countLabel: (upTo: number): string => `a document count of up to ${upTo.toLocaleString("en-US")} documents`,
-  documentLabel: "a document read",
 });
 
 const C = FIRESTORE_AGENT_CLIENT_SENTENCES;
@@ -83,7 +79,7 @@ const STUDIO_WORDED = new WeakSet<Error>();
 
 /** A refusal in Studio's own words, raised on the agent path and passed on unchanged. */
 export function studioWorded(sentence: string): QueryError {
-  const error = new QueryError(sentence, FIRESTORE_TYPE);
+  const error = new QueryError(sentence);
   STUDIO_WORDED.add(error);
   return error;
 }
@@ -177,14 +173,14 @@ function readTimes(answer: unknown, name: string): FirestoreDocumentTimes {
  * admitted by the closed table, then charged, then sent; a refusal of either sends nothing.
  */
 export function createFirestoreAgentClient(client: FirestoreClient): FirestoreAgentClient {
-  async function send(request: FirestoreRequest, units: number, label: string, call: FirestoreAgentCall) {
+  async function send(request: FirestoreRequest, units: number, call: FirestoreAgentCall) {
     // The closed table first: a request it refuses costs no billed read, and is refused as nothing sent.
     try {
       buildRequest(client.target, request);
     } catch (error) {
-      throw error instanceof QueryError ? new RefusedBeforeSendError(error.message, FIRESTORE_TYPE) : error;
+      throw error instanceof QueryError ? new RefusedBeforeSendError(error.message) : error;
     }
-    call.allowance.charge(units, label);
+    call.allowance.charge(units);
     return client.send(request, { signal: call.signal, context: callContext(client, call.base, "statement") });
   }
   return Object.freeze({
@@ -198,21 +194,15 @@ export function createFirestoreAgentClient(client: FirestoreClient): FirestoreAg
             ...(request.pageToken === undefined ? {} : { pageToken: request.pageToken }),
           },
           1,
-          C.listingLabel,
           call,
         ),
       ),
     countDocuments: async (source: FirestoreCountSource, upTo: number, call: FirestoreAgentCall) =>
-      readCount(await send(countRequest(source, upTo), countCharge(upTo), C.countLabel(upTo), call)),
+      readCount(await send(countRequest(source, upTo), countCharge(upTo), call)),
     documentTimes: async (path: readonly string[], call: FirestoreAgentCall) => {
       const name = fullDocumentName(client.target, path);
       return readTimes(
-        await send(
-          { kind: "batchGet", body: { documents: [name], mask: { fieldPaths: [] } } },
-          1,
-          C.documentLabel,
-          call,
-        ),
+        await send({ kind: "batchGet", body: { documents: [name], mask: { fieldPaths: [] } } }, 1, call),
         name,
       );
     },

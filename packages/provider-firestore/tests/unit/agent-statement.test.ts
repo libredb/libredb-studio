@@ -7,7 +7,7 @@ import {
   FIRESTORE_AGENT_SENTENCES,
   type FirestoreAgentReading,
   readFirestoreAgentStatement,
-} from "@/lib/db/providers/document/firestore/agent-statement";
+} from "../../src/agent-statement";
 
 function admitted(text: string) {
   const reading = readFirestoreAgentStatement(text);

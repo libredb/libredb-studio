@@ -16,9 +16,21 @@
  * returned, so nothing of one read reaches the next.
  */
 import {
+  declareMetadataOnly,
+  type MetadataOnlyDeclaration,
+  type MetadataProjection,
+  MetadataProjectionError,
+  projectMetadata,
+  type Warning as QueryWarning,
+} from "@libredb/provider-sdk/calls";
+import { type FirestoreAgentCall, type FirestoreAgentClient, isStudioWorded, studioWorded } from "./agent-client";
+import type { FirestoreAgentOperation, FirestoreAgentPlan } from "./agent-statement";
+import { LIMITS } from "./constants";
+import { googleErrorOf } from "./errors";
+import {
   AuthenticationError,
   ByteBudgetRefusal,
-  DatabaseError,
+  FirestoreFailure,
   isBudgetRefusal,
   QueryCancelledError,
   QueryError,
@@ -26,28 +38,18 @@ import {
   RowBudgetRefusal,
   TimeBudgetRefusal,
   TimeoutError,
-} from "@/lib/db/errors";
+} from "./kinds";
+import { compareUtf8, idRefusal } from "./names";
 import {
   byteBudgetSentence,
+  type FirestoreAgentBudget,
   measureResultBytes,
   ROW_BUDGET_PREFIX,
   rowBudgetSentence,
   TIME_BUDGET_PREFIX,
-} from "@/lib/db/read-only-budget";
-import {
-  declareMetadataOnly,
-  type MetadataOnlyDeclaration,
-  type MetadataProjection,
-  MetadataProjectionError,
-  projectMetadata,
-} from "@libredb/provider-sdk/calls";
-import type { QueryResult, QueryWarning, ReadOnlyStatementBudget } from "@/lib/db/types";
-import { type FirestoreAgentCall, type FirestoreAgentClient, isStudioWorded, studioWorded } from "./agent-client";
-import type { FirestoreAgentOperation, FirestoreAgentPlan } from "./agent-statement";
-import { FIRESTORE_TYPE, LIMITS } from "./constants";
-import { googleErrorOf } from "./errors";
-import { compareUtf8, idRefusal } from "./names";
+} from "./read-only-budget";
 import { FIRESTORE_TRANSPORT_SENTENCES } from "./transport";
+import { FirestoreTransportFailure } from "./transport-failures";
 
 /** One answer of the table's reads, as the provider hands it to its projection. */
 export type FirestoreAgentAnswer =
@@ -95,7 +97,7 @@ const PROJECTIONS = Object.freeze({
   document: DOCUMENT,
 } satisfies Record<FirestoreAgentOperation, MetadataProjection<never>>);
 
-/** What `ProviderCapabilities.metadataOnly` states for Firestore: every operation's columns and their kinds. */
+/** What the manifest's `safeguards.metadataOnly` states for Firestore: every operation's columns and their kinds. */
 export const FIRESTORE_METADATA_ONLY: MetadataOnlyDeclaration = declareMetadataOnly(PROJECTIONS);
 
 const NOT_PASSED_ON =
@@ -125,7 +127,7 @@ const F = FIRESTORE_AGENT_FAILURE_SENTENCES;
 
 /** What a read runs under: the request's budget and the call (the deadline, the session's end, the allowance). */
 export interface FirestoreAgentReadContext {
-  readonly budget: ReadOnlyStatementBudget;
+  readonly budget: FirestoreAgentBudget;
   readonly call: FirestoreAgentCall;
 }
 
@@ -147,7 +149,7 @@ async function listCollections(
       context.call,
     );
     for (const id of page.ids) listed.add(id);
-    if (listed.size > allowed) throw new RowBudgetRefusal(rowBudgetSentence(listed.size, allowed), FIRESTORE_TYPE);
+    if (listed.size > allowed) throw new RowBudgetRefusal(rowBudgetSentence(listed.size, allowed));
     if (page.next === undefined) {
       const ids = [...listed].filter((id) => idRefusal(id, "collection") === null).sort(compareUtf8);
       return { op: "list-collections", ids, skipped: listed.size - ids.length };
@@ -172,7 +174,7 @@ export async function runFirestoreAgentRead(
       const allowed = context.budget.maxResultRows;
       // One past the budget: a count that reaches it is refused, and Firestore reads no index entry beyond it.
       const documents = await client.countDocuments(plan.source, allowed + 1, context.call);
-      if (documents > allowed) throw new RowBudgetRefusal(F.countOverRows(allowed), FIRESTORE_TYPE);
+      if (documents > allowed) throw new RowBudgetRefusal(F.countOverRows(allowed));
       const collection = plan.source.kind === "collectionGroup" ? plan.source.collectionId : plan.source.path.at(-1);
       return { op: "count", collection: collection as string, documents };
     }
@@ -201,16 +203,26 @@ function project(answer: FirestoreAgentAnswer): {
   }
 }
 
+/** One read's answer as the record hands it on: the projected fields and rows, their count, the time, the notes. */
+export interface FirestoreAgentResult {
+  readonly fields: string[];
+  readonly rows: Record<string, unknown>[];
+  readonly rowCount: number;
+  /** Milliseconds from the start of the read to its projected answer. */
+  readonly executionTime: number;
+  readonly warnings?: QueryWarning[];
+}
+
 /** The answer of one read: its projected rows, refused past the byte budget rather than cut. */
 export function firestoreAgentResult(
   answer: FirestoreAgentAnswer,
-  budget: ReadOnlyStatementBudget,
+  budget: FirestoreAgentBudget,
   executionTime: number,
-): QueryResult {
+): FirestoreAgentResult {
   const { projected, warnings } = project(answer);
   const bytes = measureResultBytes(projected.rows);
   if (bytes > budget.maxResultBytes) {
-    throw new ByteBudgetRefusal(byteBudgetSentence(bytes, budget.maxResultBytes), FIRESTORE_TYPE);
+    throw new ByteBudgetRefusal(byteBudgetSentence(bytes, budget.maxResultBytes));
   }
   return {
     fields: projected.fields,
@@ -237,33 +249,28 @@ function statusSentence(status: number, grpcStatus: string | undefined): string 
   }
 }
 
-/** The shared transport's error, recognised by shape, as `errors.ts` recognises it. */
+/** The transport's failure, by its class, as `errors.ts` recognises it. */
 function isTransportFailure(error: unknown): boolean {
-  return error instanceof Error && error.name === "TransportError";
+  return error instanceof FirestoreTransportFailure;
 }
 
 /**
- * The agent's wording of a failure, or undefined for one the provider passes on as it is: Studio's own refusal before
- * anything was sent (the allowance, the closed table), a budget refusal (`isBudgetRefusal`), which keeps its class and
- * kind, or a defect. `deadlineFired` says the read's own time budget
+ * The agent's wording of a failure, or undefined for one the provider passes on as it is: a refusal before anything
+ * was sent (the host's allowance refusal, which is not the package's, and the closed table's), a budget refusal
+ * (`isBudgetRefusal`), which keeps its class and kind, or a defect. `deadlineFired` says the read's own time budget
  * ended it. A Google failure is worded by its status alone, never by its message, since a Firestore error can echo a
  * document path the request did not hold, and a token, transport or unknown failure by its category alone.
  */
 export function firestoreAgentFailure(
   error: unknown,
-  budget: Pick<ReadOnlyStatementBudget, "statementTimeoutMs">,
-  statement: string | undefined,
+  budget: Pick<FirestoreAgentBudget, "statementTimeoutMs">,
   deadlineFired: boolean,
 ): QueryError | undefined {
-  const worded = (sentence: string) => new QueryError(sentence, FIRESTORE_TYPE, statement);
+  const worded = (sentence: string) => new QueryError(sentence);
   if (error instanceof RefusedBeforeSendError || isStudioWorded(error) || isBudgetRefusal(error)) return undefined;
   if (error instanceof MetadataProjectionError) return worded(error.message);
   if (deadlineFired || error instanceof TimeoutError)
-    return new TimeBudgetRefusal(
-      `${TIME_BUDGET_PREFIX}: no answer within ${budget.statementTimeoutMs}ms`,
-      FIRESTORE_TYPE,
-      statement,
-    );
+    return new TimeBudgetRefusal(`${TIME_BUDGET_PREFIX}: no answer within ${budget.statementTimeoutMs}ms`);
   const google = googleErrorOf(error);
   if (google !== undefined) {
     // A stream that failed after it began answers 2xx with the failure's own code in its error element.
@@ -279,6 +286,6 @@ export function firestoreAgentFailure(
   // Studio's own sentences about an answer it could not read quote nothing the server wrote.
   if (error instanceof QueryError && error.message === FIRESTORE_TRANSPORT_SENTENCES.notJson)
     return worded(F.unreadableAnswer);
-  if (error instanceof DatabaseError) return worded(F.failed);
+  if (error instanceof FirestoreFailure) return worded(F.failed);
   return undefined;
 }

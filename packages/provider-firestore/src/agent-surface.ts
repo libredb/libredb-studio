@@ -9,16 +9,14 @@
  * values, so a collection's sampled fields, the Keys panel, a document's Source tab, the console and every reading
  * Firestore does not report are answered by their reason, never by an empty answer or a zero, so the model is told what
  * it was not shown rather than reading an absence as the server's own answer. A read that carries no allowance sends
- * nothing: every Firestore read is billed, and only the run's allowance may pay for it. Nothing read here is kept for
+ * nothing: every Firestore read is billed, and only the run's allowance (the call's `readAllowance`) may pay for it. Nothing read here is kept for
  * a later call. The editor's handles keep every surface.
  */
-import { callerBoundTruncationReason } from "@/lib/db/object-kinds";
-import type { RunReadAllowance } from "@/lib/db/read-allowance";
-import type { DatabaseObject, KindCount, ObjectDetailBatch } from "@/lib/db/types";
+import type { DatabaseObject, KindCount, ObjectDetailBatch, ReadAllowance } from "@libredb/provider-sdk/calls";
 import { type FirestoreAgentCall, type FirestoreAgentClient, studioWorded } from "./agent-client";
 import { LIMITS } from "./constants";
 import { compareUtf8, idRefusal } from "./names";
-import { type CallBase, FIRESTORE_OBJECT_KINDS, FIRESTORE_OBJECT_SENTENCES } from "./objects";
+import { type CallBase, callerBoundTruncationReason, FIRESTORE_KIND_IDS, FIRESTORE_OBJECT_SENTENCES } from "./objects";
 import { nameColumn } from "./sampling";
 
 const AGENT_READS =
@@ -52,7 +50,7 @@ const refusal = (sentence: string) => studioWorded(sentence);
 export interface FirestoreAgentSurfaceCall {
   readonly signal: AbortSignal;
   readonly base: CallBase;
-  readonly allowance: RunReadAllowance | undefined;
+  readonly allowance: ReadAllowance | undefined;
 }
 
 function chargedCall(call: FirestoreAgentSurfaceCall): FirestoreAgentCall {
@@ -65,7 +63,7 @@ function requireRoot(container: readonly string[]): void {
 }
 
 function requireKind(kind: string): void {
-  if (!FIRESTORE_OBJECT_KINDS.some((spec) => spec.id === kind)) throw refusal(FIRESTORE_OBJECT_SENTENCES.kind(kind));
+  if (!FIRESTORE_KIND_IDS.includes(kind)) throw refusal(FIRESTORE_OBJECT_SENTENCES.kind(kind));
 }
 
 /**

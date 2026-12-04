@@ -4,7 +4,6 @@
  * charged to the run's read allowance, then sent, and each answer read for its facts alone.
  */
 import { describe, expect, test } from "bun:test";
-import { QueryError, ReadAllowanceExceededError } from "@/lib/db/errors";
 import {
   COUNT_ENTRIES_PER_READ,
   countCharge,
@@ -12,14 +11,15 @@ import {
   FIRESTORE_AGENT_CLIENT_MEMBERS,
   FIRESTORE_AGENT_CLIENT_SENTENCES as C,
   type FirestoreAgentCall,
-} from "@/lib/db/providers/document/firestore/agent-client";
-import { READ_ALLOWANCE_PREFIX, RunReadAllowance } from "@/lib/db/read-allowance";
-import { docName, FAKE_BASE, type FakeHandler, fakeFirestore } from "../../../helpers/firestore-fake-client";
+} from "../../src/agent-client";
+import { QueryError, RefusedBeforeSendError } from "../../src/kinds";
+import { docName, FAKE_BASE, type FakeHandler, fakeFirestore } from "../helpers/firestore-fake-client";
+import { AllowanceRefusal, TestReadAllowance } from "../helpers/read-allowance";
 
 const BASE = "/v1/projects/demo-studio/databases/%28default%29/documents";
 
-function call(limit = 100): FirestoreAgentCall {
-  return { signal: new AbortController().signal, base: FAKE_BASE, allowance: new RunReadAllowance(limit) };
+function call(limit = 100): FirestoreAgentCall & { readonly allowance: TestReadAllowance } {
+  return { signal: new AbortController().signal, base: FAKE_BASE, allowance: new TestReadAllowance(limit) };
 }
 
 function agent(handler: FakeHandler) {
@@ -231,12 +231,10 @@ describe("the allowance and the closed table", () => {
   test("a request past what is left is refused before it is sent, and spends nothing", async () => {
     const { client, fake } = agent(() => ({ collectionIds: [] }));
     const spend = call(2);
-    spend.allowance.charge(2, "earlier reads");
+    spend.allowance.charge(2);
     const error = await failure(client.listCollectionIds({ parent: [], pageSize: 5 }, spend));
-    expect(error).toBeInstanceOf(ReadAllowanceExceededError);
-    expect((error as Error).message).toBe(
-      `${READ_ALLOWANCE_PREFIX}: ${C.listingLabel} needs 1 billed reads, and 0 of the 2 this run may spend is left`,
-    );
+    // The host's refusal, passed on as it was thrown: its sentence is Studio's, never the package's.
+    expect(error).toBeInstanceOf(AllowanceRefusal);
     expect(fake.sent).toEqual([]);
     expect(spend.allowance.spent()).toBe(2);
   });
@@ -245,7 +243,8 @@ describe("the allowance and the closed table", () => {
     const { client, fake } = agent(() => []);
     const spend = call(2);
     const error = await failure(client.countDocuments({ kind: "collection", path: ["users"] }, 2_001, spend));
-    expect((error as Error).message).toContain(C.countLabel(2_001));
+    expect(error).toBeInstanceOf(AllowanceRefusal);
+    expect(spend.allowance.charges).toEqual([]);
     expect(fake.sent).toEqual([]);
     expect(spend.allowance.spent()).toBe(0);
   });
@@ -255,7 +254,7 @@ describe("the allowance and the closed table", () => {
     const spend = call();
     // Firestore reads a colon in a verb parent's last id as the start of the verb.
     const error = await failure(client.listCollectionIds({ parent: ["users", "a:b"], pageSize: 5 }, spend));
-    expect(error).toBeInstanceOf(QueryError);
+    expect(error).toBeInstanceOf(RefusedBeforeSendError);
     expect(fake.sent).toEqual([]);
     expect(spend.allowance.spent()).toBe(0);
   });
@@ -267,13 +266,5 @@ describe("the allowance and the closed table", () => {
       return { collectionIds: [] };
     });
     await client.listCollectionIds({ parent: [], pageSize: 5 }, spend);
-  });
-
-  test("the labels a charge names carry no path and no id", () => {
-    expect([C.listingLabel, C.countLabel(201), C.documentLabel]).toEqual([
-      "a collection id listing request",
-      "a document count of up to 201 documents",
-      "a document read",
-    ]);
   });
 });

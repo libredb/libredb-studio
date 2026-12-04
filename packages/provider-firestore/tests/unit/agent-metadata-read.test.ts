@@ -4,28 +4,13 @@
  * worded by their category, never by Google's words.
  */
 import { describe, expect, test } from "bun:test";
-import { errorKind } from "@/lib/db/error-record";
-import {
-  AuthenticationError,
-  ByteBudgetRefusal,
-  CutValueRefusal,
-  DatabaseConfigError,
-  QueryCancelledError,
-  QueryError,
-  ReadAllowanceExceededError,
-  RefusedBeforeSendError,
-  RowBudgetRefusal,
-  SerialisedResultRefusal,
-  TimeBudgetRefusal,
-  TimeoutError,
-} from "@/lib/db/errors";
-import { TransportError } from "@/lib/db/http/node-transport";
+import manifest from "../../libredb-provider.json" with { type: "json" };
 import {
   createFirestoreAgentClient,
   FIRESTORE_AGENT_CLIENT_SENTENCES,
   type FirestoreAgentCall,
   studioWorded,
-} from "@/lib/db/providers/document/firestore/agent-client";
+} from "../../src/agent-client";
 import {
   FIRESTORE_AGENT_FAILURE_SENTENCES as F,
   FIRESTORE_METADATA_ONLY,
@@ -33,29 +18,38 @@ import {
   firestoreAgentFailure,
   firestoreAgentResult,
   runFirestoreAgentRead,
-} from "@/lib/db/providers/document/firestore/agent-metadata-read";
-import type { FirestoreAgentPlan } from "@/lib/db/providers/document/firestore/agent-statement";
-import { LIMITS } from "@/lib/db/providers/document/firestore/constants";
-import { FIRESTORE_TRANSPORT_SENTENCES } from "@/lib/db/providers/document/firestore/transport";
-import { ROW_BUDGET_PREFIX, TIME_BUDGET_PREFIX } from "@/lib/db/read-only-budget";
-import { RunReadAllowance } from "@/lib/db/read-allowance";
-import { MetadataProjectionError } from "@libredb/provider-sdk/calls";
-import type { ReadOnlyStatementBudget } from "@/lib/db/types";
+} from "../../src/agent-metadata-read";
+import type { FirestoreAgentPlan } from "../../src/agent-statement";
+import { LIMITS } from "../../src/constants";
 import {
-  docName,
-  FAKE_BASE,
-  type FakeHandler,
-  fakeFirestore,
-  googleFailure,
-} from "../../../helpers/firestore-fake-client";
+  AuthenticationError,
+  ByteBudgetRefusal,
+  DatabaseConfigError,
+  type FirestoreFailure,
+  QueryCancelledError,
+  QueryError,
+  RefusedBeforeSendError,
+  RowBudgetRefusal,
+  TimeBudgetRefusal,
+  TimeoutError,
+} from "../../src/kinds";
+import { type FirestoreAgentBudget, ROW_BUDGET_PREFIX, TIME_BUDGET_PREFIX } from "../../src/read-only-budget";
+import { FIRESTORE_TRANSPORT_SENTENCES } from "../../src/transport";
+import { FirestoreTransportFailure } from "../../src/transport-failures";
+import { MetadataProjectionError } from "@libredb/provider-sdk/calls";
+import { docName, FAKE_BASE, type FakeHandler, fakeFirestore, googleFailure } from "../helpers/firestore-fake-client";
+import { AllowanceRefusal, TestReadAllowance } from "../helpers/read-allowance";
 
-const BUDGET: ReadOnlyStatementBudget = { statementTimeoutMs: 5_000, maxResultRows: 3, maxResultBytes: 10_000 };
+/** The contract kind a package failure carries, which Studio answers it as. */
+const errorKind = (error: unknown) => (error as FirestoreFailure | undefined)?.kind;
+
+const BUDGET: FirestoreAgentBudget = { statementTimeoutMs: 5_000, maxResultRows: 3, maxResultBytes: 10_000 };
 
 function context(limit = 100) {
   const call: FirestoreAgentCall = {
     signal: new AbortController().signal,
     base: FAKE_BASE,
-    allowance: new RunReadAllowance(limit),
+    allowance: new TestReadAllowance(limit),
   };
   return { budget: BUDGET, call };
 }
@@ -90,6 +84,14 @@ describe("the capability", () => {
         { column: "updated", kind: "name" },
       ],
     });
+  });
+
+  test("the manifest's metadataOnly states every operation's columns as the projections declare them", () => {
+    const stated = manifest.engines[0].safeguards.metadataOnly;
+    const byOperation: Record<string, unknown> = Object.fromEntries(
+      stated.map((entry) => [entry.operation, entry.columns]),
+    );
+    expect(byOperation).toEqual(FIRESTORE_METADATA_ONLY);
   });
 });
 
@@ -266,7 +268,7 @@ describe("the result", () => {
     })();
     expect(error.message).toMatch(/^Read-only execution exceeded the byte budget: \d+ bytes > 5 allowed$/);
     expect(errorKind(error)).toBe("byte-budget-refusal");
-    expect(firestoreAgentFailure(error, BUDGET, "s", false)).toBeUndefined();
+    expect(firestoreAgentFailure(error, BUDGET, false)).toBeUndefined();
   });
 
   test("an id that is not a name refuses the whole answer, naming the column and never the value", () => {
@@ -281,7 +283,6 @@ describe("the wording of a failure", () => {
     firestoreAgentFailure(
       googleFailure(status, grpc, "Document projects/p/databases/(default)/documents/users/alice"),
       BUDGET,
-      "s",
       false,
     );
 
@@ -303,7 +304,7 @@ describe("the wording of a failure", () => {
 
   test("a stream that failed after it began is worded by its element's own code", () => {
     const error = googleFailure(200, "RESOURCE_EXHAUSTED", "quota for users/alice");
-    expect(firestoreAgentFailure(error, BUDGET, "s", false)?.message).toBe(F.quota);
+    expect(firestoreAgentFailure(error, BUDGET, false)?.message).toBe(F.quota);
   });
 
   test.each([
@@ -313,7 +314,7 @@ describe("the wording of a failure", () => {
     "a stream answered 200 whose element carries %i is worded by that code, never as HTTP 200",
     (code, grpc, sentence) => {
       const error = googleFailure(200, grpc, "Document users/alice", undefined, code);
-      const message = firestoreAgentFailure(error, BUDGET, "s", false)?.message;
+      const message = firestoreAgentFailure(error, BUDGET, false)?.message;
       expect(message).toBe(sentence);
       expect(message).not.toContain("200");
     },
@@ -322,50 +323,49 @@ describe("the wording of a failure", () => {
   test("the read's own deadline and a transport timeout are the time budget's refusal", () => {
     const sentence = `${TIME_BUDGET_PREFIX}: no answer within 5000ms`;
     for (const refusal of [
-      firestoreAgentFailure(new QueryCancelledError("x"), BUDGET, "s", true),
-      firestoreAgentFailure(new TimeoutError("x", "firestore"), BUDGET, "s", false),
+      firestoreAgentFailure(new QueryCancelledError("x"), BUDGET, true),
+      firestoreAgentFailure(new TimeoutError("x"), BUDGET, false),
     ]) {
       expect(refusal?.message).toBe(sentence);
       expect(errorKind(refusal)).toBe("time-budget-refusal");
-      expect(refusal?.query).toBe("s");
     }
   });
 
-  test.each(
-    [RowBudgetRefusal, ByteBudgetRefusal, TimeBudgetRefusal, CutValueRefusal, SerialisedResultRefusal].map(
-      (Class) => [Class.name, Class] as const,
-    ),
-  )("a budget refusal passes through as it is, even with the deadline fired: %s", (_name, Class) => {
-    const refusal = new Class(`refused ${crypto.randomUUID()}`, "firestore");
-    expect(firestoreAgentFailure(refusal, BUDGET, "s", true)).toBeUndefined();
-    expect(firestoreAgentFailure(refusal, BUDGET, "s", false)).toBeUndefined();
-  });
+  test.each([RowBudgetRefusal, ByteBudgetRefusal, TimeBudgetRefusal].map((Class) => [Class.name, Class] as const))(
+    "a budget refusal passes through as it is, even with the deadline fired: %s",
+    (_name, Class) => {
+      const refusal = new Class(`refused ${crypto.randomUUID()}`);
+      expect(firestoreAgentFailure(refusal, BUDGET, true)).toBeUndefined();
+      expect(firestoreAgentFailure(refusal, BUDGET, false)).toBeUndefined();
+    },
+  );
 
   test("a cancel, a refused token, a transport failure and any other failure are worded by category", () => {
-    expect(firestoreAgentFailure(new QueryCancelledError("x"), BUDGET, "s", false)?.message).toBe(F.closed);
-    expect(firestoreAgentFailure(new AuthenticationError("Google said users/alice"), BUDGET, "s", false)?.message).toBe(
+    expect(firestoreAgentFailure(new QueryCancelledError("x"), BUDGET, false)?.message).toBe(F.closed);
+    expect(firestoreAgentFailure(new AuthenticationError("Google said users/alice"), BUDGET, false)?.message).toBe(
       F.credential,
     );
-    expect(firestoreAgentFailure(new TransportError("network", "host 10.0.0.1"), BUDGET, "s", false)?.message).toBe(
-      F.unreachable,
-    );
-    expect(firestoreAgentFailure(new DatabaseConfigError("users/alice"), BUDGET, "s", false)?.message).toBe(F.failed);
     expect(
-      firestoreAgentFailure(new QueryError(FIRESTORE_TRANSPORT_SENTENCES.notJson), BUDGET, "s", false)?.message,
-    ).toBe(F.unreadableAnswer);
+      firestoreAgentFailure(new FirestoreTransportFailure("network", "host 10.0.0.1"), BUDGET, false)?.message,
+    ).toBe(F.unreachable);
+    expect(firestoreAgentFailure(new DatabaseConfigError("users/alice"), BUDGET, false)?.message).toBe(F.failed);
+    expect(firestoreAgentFailure(new QueryError(FIRESTORE_TRANSPORT_SENTENCES.notJson), BUDGET, false)?.message).toBe(
+      F.unreadableAnswer,
+    );
   });
 
   test("Studio's own refusals pass as they are, and a defect is not worded at all", () => {
-    expect(firestoreAgentFailure(new ReadAllowanceExceededError("spent"), BUDGET, "s", false)).toBeUndefined();
-    expect(firestoreAgentFailure(new RefusedBeforeSendError("table"), BUDGET, "s", false)).toBeUndefined();
+    // The host's allowance refusal is no class of the package: it passes on as the very object.
+    expect(firestoreAgentFailure(new AllowanceRefusal("spent"), BUDGET, false)).toBeUndefined();
+    expect(firestoreAgentFailure(new RefusedBeforeSendError("table"), BUDGET, false)).toBeUndefined();
     expect(
-      firestoreAgentFailure(studioWorded(FIRESTORE_AGENT_CLIENT_SENTENCES.unreadable), BUDGET, "s", false),
+      firestoreAgentFailure(studioWorded(FIRESTORE_AGENT_CLIENT_SENTENCES.unreadable), BUDGET, false),
     ).toBeUndefined();
-    expect(firestoreAgentFailure(new TypeError("defect"), BUDGET, "s", false)).toBeUndefined();
+    expect(firestoreAgentFailure(new TypeError("defect"), BUDGET, false)).toBeUndefined();
   });
 
   test("a projection refusal is worded by its own sentence", () => {
-    const worded = firestoreAgentFailure(new MetadataProjectionError("collection", "name"), BUDGET, "s", false);
+    const worded = firestoreAgentFailure(new MetadataProjectionError("collection", "name"), BUDGET, false);
     expect(worded?.message).toBe(new MetadataProjectionError("collection", "name").message);
   });
 

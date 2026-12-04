@@ -4,25 +4,21 @@
  * rather than hidden, ids the id rules refuse left out, and nothing sent for a read that carries no allowance.
  */
 import { describe, expect, test } from "bun:test";
-import { callerBoundTruncationReason } from "@/lib/db/object-kinds";
-import { createFirestoreAgentClient } from "@/lib/db/providers/document/firestore/agent-client";
+import manifest from "../../libredb-provider.json" with { type: "json" };
+import { createFirestoreAgentClient } from "../../src/agent-client";
 import {
   agentCountObjects,
   agentDescribeObjects,
   agentListObjects,
   FIRESTORE_AGENT_WITHHELD as W,
-} from "@/lib/db/providers/document/firestore/agent-surface";
-import { LIMITS } from "@/lib/db/providers/document/firestore/constants";
-import { FIRESTORE_OBJECT_SENTENCES as O } from "@/lib/db/providers/document/firestore/objects";
-import { RunReadAllowance } from "@/lib/db/read-allowance";
-import { FAKE_BASE, type FakeHandler, fakeFirestore } from "../../../helpers/firestore-fake-client";
-import { legacyEngineGrants } from "@/lib/db/claim-grants";
-import { legacyRegisterTable } from "../../../helpers/legacy-register";
-
-const exposable = legacyRegisterTable("exposable");
+} from "../../src/agent-surface";
+import { LIMITS } from "../../src/constants";
+import { callerBoundTruncationReason, FIRESTORE_OBJECT_SENTENCES as O } from "../../src/objects";
+import { FAKE_BASE, type FakeHandler, fakeFirestore } from "../helpers/firestore-fake-client";
+import { TestReadAllowance } from "../helpers/read-allowance";
 
 /** A null allowance stands for a read that carries none. */
-function surface(handler: FakeHandler, allowance: RunReadAllowance | null = new RunReadAllowance(100)) {
+function surface(handler: FakeHandler, allowance: TestReadAllowance | null = new TestReadAllowance(100)) {
   const fake = fakeFirestore(handler);
   return {
     fake,
@@ -97,7 +93,9 @@ describe("the agent-mode object surface", () => {
 
 describe("the read-only and MCP records", () => {
   test("Firestore is enforced read-only and is not exposed over MCP", () => {
-    expect(legacyEngineGrants("firestore").readOnlyEnforced).toBe(true);
-    expect(exposable.firestore).toBe(false);
+    // Studio enforces read-only exactly where the granted write reach is not open.
+    const { grants } = manifest.engines[0].grants;
+    expect(grants.writeReach).not.toBe("open");
+    expect(grants.exposable).toBe(false);
   });
 });

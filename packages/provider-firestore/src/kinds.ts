@@ -6,7 +6,8 @@
  * `DatabaseConfigError`, a statement the console refused, or an answer the package could not read as a result,
  * `QueryError`, a credential Google refused, or a key the package cannot sign with, `AuthenticationError`, a request
  * that did not complete `ConnectionError` (the transport's failure extends it), a deadline `TimeoutError` and a cancel
- * `QueryCancelledError`. None of them is Studio's class: the package imports nothing of Studio's core, and Studio reads only the
+ * `QueryCancelledError`; the agent's read raises `RefusedBeforeSendError` for a request the closed table refused and
+ * the three budget refusals, as the legacy agent read did. None of them is Studio's class: the package imports nothing of Studio's core, and Studio reads only the
  * kind each one carries. Unlike Studio's classes, none carries the type-id: the package serves one engine, and the
  * engine is the call's, never the error's.
  */
@@ -15,7 +16,16 @@ import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
 /** The contract kinds the package raises. */
 export type FirestoreErrorKind = Extract<
   ProviderErrorKind,
-  "config" | "connection" | "query" | "authentication" | "timeout" | "cancelled"
+  | "config"
+  | "connection"
+  | "query"
+  | "authentication"
+  | "timeout"
+  | "cancelled"
+  | "refused-before-send"
+  | "row-budget-refusal"
+  | "byte-budget-refusal"
+  | "time-budget-refusal"
 >;
 
 /** A failure of this package, carrying the contract kind Studio answers it as. */
@@ -40,16 +50,56 @@ export class DatabaseConfigError extends FirestoreFailure {
 /**
  * A statement the console refused, or an answer the package could not read as a result: the contract's `query` kind.
  * A refusal the console's lexer, parser or compiler raised carries the UTF-16 offset in the statement it names, as
- * the legacy class did.
+ * the legacy class did. The budget refusals below are each a kind of their own and extend it, as Studio's classes of
+ * those kinds extend Studio's query error, so a branch that asks whether a failure is a query error reads them as the
+ * legacy branch did.
  */
 export class QueryError extends FirestoreFailure {
   constructor(
     message: string,
     readonly position?: number,
+    kind: "query" | "row-budget-refusal" | "byte-budget-refusal" | "time-budget-refusal" = "query",
   ) {
-    super(message, "query");
+    super(message, kind);
     this.name = "QueryError";
   }
+}
+
+/** A request the agent's client refused before anything was sent: the contract's `refused-before-send` kind. */
+export class RefusedBeforeSendError extends FirestoreFailure {
+  constructor(message: string) {
+    super(message, "refused-before-send");
+    this.name = "RefusedBeforeSendError";
+  }
+}
+
+/** An agent read's answer past its row budget, refused rather than cut. */
+export class RowBudgetRefusal extends QueryError {
+  constructor(message: string) {
+    super(message, undefined, "row-budget-refusal");
+    this.name = "RowBudgetRefusal";
+  }
+}
+
+/** An agent read's answer past its byte budget, refused rather than cut. */
+export class ByteBudgetRefusal extends QueryError {
+  constructor(message: string) {
+    super(message, undefined, "byte-budget-refusal");
+    this.name = "ByteBudgetRefusal";
+  }
+}
+
+/** An agent read that did not finish within its time budget. */
+export class TimeBudgetRefusal extends QueryError {
+  constructor(message: string) {
+    super(message, undefined, "time-budget-refusal");
+    this.name = "TimeBudgetRefusal";
+  }
+}
+
+/** Whether `error` is one of the three budget refusals, which keep their class and kind on every path. */
+export function isBudgetRefusal(error: unknown): error is RowBudgetRefusal | ByteBudgetRefusal | TimeBudgetRefusal {
+  return error instanceof RowBudgetRefusal || error instanceof ByteBudgetRefusal || error instanceof TimeBudgetRefusal;
 }
 
 /**
