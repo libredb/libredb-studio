@@ -20,6 +20,7 @@ import { readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import { influxqlSelectQuery, influxqlTableQuery } from "../../src/influxql-generators";
 import record from "../../src/index";
 import { influxqlConfirmation, readInfluxqlAgentRequest } from "../../src/language";
 import legacyCapabilitiesInfluxdb from "../fixtures/legacy-capabilities-influxdb.json" with { type: "json" };
@@ -87,6 +88,7 @@ describe("the manifest", () => {
     // also states the paging Studio writes and the statements run_read_query names, which the legacy row of
     // src/lib/sql/read-query-forms.ts held.
     expect(differences(LEGACY.influxdb.declaration, engineOf("influxdb"))).toEqual([
+      "/editor/dialect",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
@@ -101,12 +103,15 @@ describe("the manifest", () => {
       "/sqlText/paging (added)",
       "/sqlText/readQueryForms (added)",
     ]);
-    // InfluxQL's language data is stated (language.test and confirmation.test hold it to the legacy leg); its dialect
-    // row, its tokenizer and its completions arrive with their own data.
+    // InfluxQL's language data and its dialect row are stated (language.test, confirmation.test and
+    // influxql-generators.test hold them to the legacy leg); its tokenizer and its completions arrive with their own
+    // data.
     expect(LEGACY.influxdb.declaration.statementLanguageData).toBeNull();
     expect(engineOf("influxdb").statementLanguageData?.name).toBe("influxql");
     expect(engineOf("influxdb3").statementLanguageData).toBeNull();
-    expect(engineOf("influxdb").editor.dialect).toBeNull();
+    expect(LEGACY.influxdb.declaration.editor.dialect).toBeNull();
+    expect(engineOf("influxdb").editor.dialect?.name).toBe("influxql");
+    expect(engineOf("influxdb3").editor.dialect).toBeNull();
     for (const id of IDS) expect(engineOf(id).cautions).toBeUndefined();
   });
 
@@ -154,17 +159,23 @@ describe("the manifest", () => {
     });
   });
 
-  test("the function table holds InfluxQL's two readers and InfluxDB 3's four catalog composers, and nothing else", () => {
+  test("the function table holds InfluxQL's two readers and two request functions and InfluxDB 3's four catalog composers, and nothing else", () => {
     const influxdb = readFunctionSlots(engineOf("influxdb"));
     expect(influxdb.unread).toEqual([]);
     expect(influxdb.names).toEqual([
       { slot: "/statementLanguageData/agent/request/reader", name: "influxqlAgentRequest" },
+      { slot: "/editor/dialect/requestFunctions/table", name: "influxqlTableQuery" },
+      { slot: "/editor/dialect/requestFunctions/select", name: "influxqlSelectQuery" },
       { slot: "/statementLanguageData/confirmation/function", name: "influxqlConfirmation" },
     ]);
     expect(Object.keys(record.functions?.influxdb ?? {}).sort()).toEqual([
       "influxqlAgentRequest",
       "influxqlConfirmation",
+      "influxqlSelectQuery",
+      "influxqlTableQuery",
     ]);
+    expect(record.functions?.influxdb?.influxqlTableQuery).toBe(influxqlTableQuery);
+    expect(record.functions?.influxdb?.influxqlSelectQuery).toBe(influxqlSelectQuery);
     expect(record.functions?.influxdb?.influxqlAgentRequest).toBe(readInfluxqlAgentRequest);
     expect(record.functions?.influxdb?.influxqlConfirmation).toBe(influxqlConfirmation);
     expect(Object.keys(record.functions?.influxdb3 ?? {}).sort()).toEqual([

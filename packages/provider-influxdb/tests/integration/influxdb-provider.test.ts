@@ -17,19 +17,30 @@
  * is BUILT rather than captured: the tag and field key listings of the measurements other than `home` (an empty result,
  * as a measurement with no key of that kind answers), and the `/query` cut, which no pinned line produced (R39):
  * `preview-home` with `cut` set, named `synthetic` below. The catalog captures were taken without the record's
- * `LIMIT 2001` (each line lists six measurements, under the limit).
+ * `LIMIT 2001` (each line lists six measurements, under the limit), and the hostile-names capture reads the hostile
+ * measurement with the generated source text rather than the windowed preview, whose hour holds none of its 2022
+ * points; the windowed preview's answer is built empty. The generated previews are the tree click's requests, written
+ * by the request function the dialect row names, as Studio's host writes them.
  *
  * Where Studio's host now holds a rule the legacy provider held (a read-only execute on a session not opened for the
  * agent's statements), the served record answers the host's refusal and sends nothing, and the record's own rule is
  * held by calling the implementation directly. The credentials are made at run time.
  */
 import { describe, expect, test } from "bun:test";
-import { CallRefusalError, type OpenPolicy } from "@libredb/provider-sdk/calls";
+import {
+  CallRefusalError,
+  type DialectRequestFunction,
+  dialectRequestArguments,
+  type OpenPolicy,
+} from "@libredb/provider-sdk/calls";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { INFLUX_ERROR_SENTENCES } from "../../src/errors";
 import { INFLUXQL_AGENT_QUERY_TEXT_SENTENCE } from "../../src/influxql-agent-read";
 import { influxqlSource } from "../../src/influxql-quote";
 import { ExecutionProfileError, InfluxFailure, QueryError, RefusedBeforeSendError } from "../../src/kinds";
 import { evaluateInfluxql } from "../../src/policy";
+import record from "../../src/index";
 import { influxdbProviderImpl } from "../../src/provider";
 import { passThroughEgress } from "../helpers/egress";
 import {
@@ -55,6 +66,7 @@ import {
 import { type RecordedInfluxRequest, recordingInfluxTransport, type ScriptedAnswer } from "../helpers/transport";
 
 const S = INFLUX_ERROR_SENTENCES as unknown as Record<string, string & ((...parts: string[]) => string)>;
+const manifest = manifestJson as unknown as ProviderManifest;
 
 /** Stand-ins made at run time: a credential in a test is never a literal. */
 const secret = crypto.randomUUID();
@@ -103,6 +115,19 @@ function recordedServer(version: InfluxFixtureVersion, extra: Readonly<Record<st
   return { provider: servedProvider({ connection }, served(implOver(wire.factory))), wire, capture };
 }
 
+/**
+ * The tree click's request for `path`, as Studio's host writes it: the request function the influxdb engine's dialect
+ * row names at the table slot, from the entry's function table, handed what the host hands it.
+ */
+function influxqlTableQuery(path: readonly string[]): string {
+  const name = manifest.engines.find((engine) => engine.id === "influxdb")?.editor.dialect?.requestFunctions?.table;
+  const write = record.functions?.influxdb?.[name as string] as DialectRequestFunction | undefined;
+  if (write === undefined) throw new Error("The influxdb engine's dialect names no tree click request function.");
+  const text = write(...dialectRequestArguments(path, []));
+  if (text === null) throw new Error("The tree click request function wrote no request.");
+  return text;
+}
+
 async function rejection(promise: Promise<unknown>): Promise<Error> {
   try {
     await promise;
@@ -140,6 +165,26 @@ describe.each([...INFLUX_FIXTURE_VERSIONS])("InfluxDB %s, replayed", (version) =
     await provider.disconnect();
   });
 
+  test("the preview of home has rows, and the preview of edge, whose points are from 2022, has none", async () => {
+    const home = loadInfluxCapture(version, "preview-home");
+    const edge = loadInfluxCapture(version, "preview-edge-empty");
+    const { provider, wire } = recordedServer(version, {
+      [influxqlTableQuery(["home", "home"])]: home,
+      [influxqlTableQuery(["home", "edge"])]: edge,
+    });
+    await provider.connect();
+    // The generated text is the text the capture was taken with.
+    expect(influxqlTableQuery(["home", "home"])).toBe(home.request.form?.q as string);
+    expect(influxqlTableQuery(["home", "edge"])).toBe(edge.request.form?.q as string);
+    const rows = await provider.query(influxqlTableQuery(["home", "home"]));
+    expect(rows.rows.length).toBeGreaterThan(0);
+    expect(rows.fields).toEqual(["time", "co", "hum", "room", "temp"]);
+    const empty = await provider.query(influxqlTableQuery(["home", "edge"]));
+    expect(empty.rows).toEqual([]);
+    expect(wire.requests.slice(-2).map((request) => request.form?.db)).toEqual(["home", "home"]);
+    await provider.disconnect();
+  });
+
   test("edge-values: integers beyond 2^53 are exact strings, times keep their nanoseconds", async () => {
     const edge = loadInfluxCapture(version, "edge-values");
     const q = edge.request.form?.q as string;
@@ -164,6 +209,21 @@ describe.each([...INFLUX_FIXTURE_VERSIONS])("InfluxDB %s, replayed", (version) =
     const result = await provider.query(q);
     expect(wire.requests.at(-1)?.form?.db).toBe("home");
     expect(result.rows.map((row) => row.measurement)).toEqual(["edge cases,m", 'we"ird name;x']);
+    await provider.disconnect();
+  });
+
+  test("hostile-names: T14's generated preview of the hostile measurement is allowed and sent with db=home", async () => {
+    const preview = influxqlTableQuery(["home", 'we"ird name;x']);
+    // The same source text the hostile-names capture read, so the server parsed this name as one measurement.
+    expect(preview).toContain(influxqlSource("home", 'we"ird name;x'));
+    expect(evaluateInfluxql(preview).allowed).toBe(true);
+    // Built, not captured: the windowed hour holds none of the measurement's 2022 points, as preview-edge-empty shows.
+    const empty: InfluxCapture = { ...loadInfluxCapture(version, "preview-edge-empty"), name: "built" };
+    const { provider, wire } = recordedServer(version, { [preview]: empty });
+    await provider.connect();
+    const result = await provider.query(preview);
+    expect(wire.requests.at(-1)?.form).toMatchObject({ q: preview, db: "home" });
+    expect(result.rows).toEqual([]);
     await provider.disconnect();
   });
 

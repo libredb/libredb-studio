@@ -305,7 +305,19 @@
           "influxql"
         ],
         "explainFormat": null,
-        "dialect": null,
+        "dialect": {
+          "name": "influxql",
+          "offersColumnProfiling": false,
+          "offersCodeGeneration": false,
+          "offersCountQuery": false,
+          "offersSqlExport": true,
+          "historyMask": null,
+          "generators": null,
+          "requestFunctions": {
+            "table": "influxqlTableQuery",
+            "select": "influxqlSelectQuery"
+          }
+        },
         "language": {
           "queryLanguage": "influxql",
           "monacoId": "influxql",
