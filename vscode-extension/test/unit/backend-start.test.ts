@@ -378,6 +378,7 @@ describe("the child entry", () => {
 
     const core = hostCore();
     assert.deepEqual(Object.keys(core).sort(), [
+      "agentReadingCall",
       "cancelCall",
       "editCall",
       "endScopeCall",

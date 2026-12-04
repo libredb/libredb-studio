@@ -20,6 +20,7 @@ import {
 import type { Calls } from "@libredb/provider-sdk/manifest";
 import { hostPorts } from "@/lib/api/editor-query";
 import {
+  entryAgentReadingTarget,
   entryConsoleTarget,
   entryMonitoringTarget,
   markedCall,
@@ -179,6 +180,45 @@ describe("the session targets of a legacy provider", () => {
     }
     expect(caught).toBe(thrown);
     expect(marks).toEqual(["started", "ended undefined"]);
+  });
+});
+
+describe("the agent reading target of a cache entry", () => {
+  test("entryAgentReadingTarget answers a package session's target with its engine and scrub, and refuses a legacy provider's entry as a host defect", async () => {
+    const session = { marker: randomUUID() };
+    const env = { marker: randomUUID() };
+    const socketEgress = { marker: randomUUID() };
+    const engine = { id: "acmereading", marker: randomUUID() } as unknown as EngineRecord;
+    const entry = {
+      opened: { form: "session", session, env, socketEgress },
+      engine,
+      running: 0,
+      lastUsed: 0,
+    } as unknown as CachedSession;
+    const connection = { id: "r", name: "r", type: "acmereading", queryTimeout: 4321 } as unknown as EngineConnection;
+    const scrub = providerTextScrub(
+      { id: "r", name: "r", type: "postgres", host: "db.internal", password: randomUUID() } as DatabaseConnection,
+      "any",
+    );
+
+    const target = entryAgentReadingTarget(entry, connection, scrub);
+    expect(target.session as unknown).toBe(session);
+    expect(target.env as unknown).toBe(env);
+    expect(target.socketEgress as unknown).toBe(socketEgress);
+    expect(target.engine).toBe(engine);
+    expect(target.scrub).toBe(scrub);
+    expect(target.timeout()).toBe(4321);
+    await markedCall(target, async () => {
+      expect(entry.running).toBe(1);
+      return { kind: "answered" as const };
+    });
+    expect([entry.running, entry.lastUsed > 0]).toEqual([0, true]);
+
+    // A legacy engine has no agent reading call: only an opener of a package's session reaches this builder.
+    const legacy = { opened: { form: "provider", provider: providerOf() }, running: 0 } as unknown as CachedSession;
+    expect(() => entryAgentReadingTarget(legacy, connection, scrub)).toThrow(
+      "A legacy provider's cache entry reached the agent reading target of a provider package's session: a host defect.",
+    );
   });
 });
 

@@ -119,6 +119,7 @@ const REFUSAL_AUTHOR: Readonly<Record<CallRefusalRule, "studio" | "package">> = 
   "request-input-key-not-stated": "studio",
   "request-input-value-refused": "studio",
   "request-input-character-refused": "studio",
+  "request-reading-session-not-read-only": "studio",
   "facet-not-offered": "studio",
   "call-deadline-passed": "studio",
   "call-signal-aborted": "studio",

@@ -39,6 +39,8 @@ const BRIDGE = join("src", "lib", "provider-host", "legacy-bridge.ts");
 const BRIDGE_SESSION = "bridgedReadOnlyStatements";
 /** The published library's session-backed provider, whose read-only statements run through the same facade. */
 const SESSION_BACKED_PROVIDER = join("src", "lib", "provider-host", "session-backed-provider.ts");
+/** The agent reading facade, which reads the review record before it reads the host core or calls a package. */
+const READING_FACADE = join("src", "lib", "api", "agent-reading.ts");
 /** The read-only execute facade, which reads the review record before it opens that session. */
 const EXECUTE_FACADE = join("src", "lib", "api", "read-only-execute.ts");
 const AGENT_AND_MCP_SOURCES = [
@@ -954,6 +956,15 @@ describe("the review record gates the protected read path", () => {
       hostCore: "gated",
       [BRIDGE_SESSION]: "gated",
       [SESSION_ARM]: "gated",
+    });
+  });
+
+  test("runAgentReading reads the review record before it reads the budget, the host core or the package", () => {
+    const body = declaredFunction(READING_FACADE, "runAgentReading");
+    expect(gatedBefore(body, REVIEW_GATE, ["assertReadOnlyBudget", "hostCore", "markedCall"])).toEqual({
+      assertReadOnlyBudget: "gated",
+      hostCore: "gated",
+      markedCall: "gated",
     });
   });
 

@@ -21,7 +21,8 @@
  * A provider package's entry's maintenance opening is built here too (`packageMaintenanceOpening`); a legacy
  * provider's reads the factory's declarations. So is the read-only execute's target (`ReadOnlyStatementTarget`): a
  * legacy provider's (`providerReadOnlyTarget`) or a provider package's read-only statement session's
- * (`entryReadOnlyTarget`), whose page is read into a result here (`readOnlyPageResult`).
+ * (`entryReadOnlyTarget`), whose page is read into a result here (`readOnlyPageResult`), and the agent reading
+ * target of the same session (`entryAgentReadingTarget`), a provider package's only.
  *
  * A target's marks count a call on its cache entry while the call runs, so the factory's idle sweep keeps the entry: a
  * provider package's session is marked from `started` until the call answered, or until the call a stop answered has
@@ -93,6 +94,7 @@ import {
   type ProviderCapabilities,
   type QueryPrepareOptions,
 } from "@/lib/db/types";
+import type { AgentSession } from "@/lib/provider-host/core/curated-reading";
 import type { ConsoleSession, PageRecord, StoppedRecord } from "@/lib/provider-host/core/console";
 import type { MaintenanceSession } from "@/lib/provider-host/core/maintenance";
 import type { HealthSession, MonitoringSession } from "@/lib/provider-host/core/monitoring";
@@ -836,14 +838,66 @@ export function entryReadOnlyTarget(
   connection: EngineConnection,
   scrub: ProviderTextScrub,
 ): ReadOnlyStatementTarget {
+  const opened = readOnlyStatementOpening(entry, "read-only statement target");
+  return {
+    form: "session",
+    engine: entry.engine,
+    scrub,
+    ...packageTarget(entry, opened.session, opened.env, opened.socketEgress, connection),
+  };
+}
+
+/**
+ * What `entry`, a provider package's read-only statement session's cache entry, holds open: the package's session, its
+ * declared environment and its open's socket egress service, read by `target`, the builder's own words for what it
+ * builds, so the read-only execute's target and the agent reading target of one entry read it alike.
+ *
+ * @throws {Error} A host defect naming `target`, for an entry that holds a legacy provider: only an opener of a
+ *   provider package's read-only statement session answers an entry these builders read.
+ */
+function readOnlyStatementOpening(
+  entry: TargetEntry,
+  target: string,
+): Extract<TargetEntry["opened"], { readonly form: "session" }> {
   const { opened } = entry;
   if (opened.form === "provider") {
     throw new Error(
-      "A legacy provider's cache entry reached the read-only statement target of a provider package's session: a host defect.",
+      `A legacy provider's cache entry reached the ${target} of a provider package's session: a host defect.`,
     );
   }
+  return opened;
+}
+
+/**
+ * What the agent reading facade (`runAgentReading` in src/lib/api/agent-reading.ts) reads a provider package's curated
+ * reading on: the read-only statement session of a package engine, the one the read-only execute's session target
+ * holds (`entryReadOnlyTarget`), as the host core's agent reading call takes it, with its declared environment, its
+ * open's socket egress service, the connection's statement timeout and the marks of each call on its cache entry, its
+ * engine's record and core's scrub of its connection, by which the facade answers its failures.
+ */
+export interface AgentReadingTarget extends SessionTarget<AgentSession> {
+  readonly engine: EngineRecord;
+  readonly scrub: ProviderTextScrub;
+}
+
+/**
+ * The agent reading target of `entry`, a provider package's read-only statement session opened for `connection` by the
+ * provider factory (`getOrCreateReadOnlyStatementSession`): the session with its declared environment, the connection's
+ * own statement timeout or Studio's default, the marks of each call on the entry, the entry's engine record, and
+ * `scrub`, core's scrub of the connection. Its one caller is `readOnlyStatementSession` in
+ * src/lib/api/editor-provider.ts, beside the read-only execute's target of the same entry.
+ *
+ * @throws {Error} A host defect, for an entry that holds a legacy provider (`readOnlyStatementOpening`): a legacy
+ *   engine has no agent reading call, and only an opener of a provider package's read-only statement session answers
+ *   an entry this reads.
+ */
+export function entryAgentReadingTarget(
+  entry: TargetEntry,
+  connection: EngineConnection,
+  scrub: ProviderTextScrub,
+): AgentReadingTarget {
+  const opened = readOnlyStatementOpening(entry, "agent reading target");
   return {
-    form: "session",
     engine: entry.engine,
     scrub,
     ...packageTarget(entry, opened.session, opened.env, opened.socketEgress, connection),

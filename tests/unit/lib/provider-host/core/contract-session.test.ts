@@ -13,6 +13,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  type AgentReadingRequest,
   type CallContext,
   CallRefusalError,
   CLEANUP_DEADLINE_MS,
@@ -40,6 +41,7 @@ import {
   teardownContractSession,
 } from "@/lib/provider-host/core/contract-session";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { acmereadReading, acmereadReadingData } from "../../../../helpers/declared-agent-language";
 
 const NOT = "not-offered" as const;
 const OFFERED = "offered" as const;
@@ -668,6 +670,134 @@ describe("a session opened on a provider package", () => {
       called: false,
       refusals: [{ rule: "facet-not-offered", pointer: "/testConnection/check", name: "testConnection.check" }],
     });
+  });
+
+  test("a session binds the agent reading exactly where its calls offer it, with the readings its engine is granted", async () => {
+    const handle = { session: randomUUID() };
+    const log: Recorded[] = [];
+    const answer = { kind: "refused", code: "SAMPLER_OFFLINE" };
+    const agent = {
+      reading(this: unknown, ...args: unknown[]) {
+        log.push({ name: "reading", self: this === agent, args });
+        return Promise.resolve(answer);
+      },
+    };
+    const impl = { ...implOf(async () => ({ handle }), log), agent } as ProviderImpl<unknown>;
+    const offering = { ...callsOf(), agent: { reading: OFFERED } };
+    const readings = [acmereadReading()];
+    const openAs = async (calls: Calls, granted: typeof readings | undefined, sendsStatements = true) => {
+      const ctx = contextOf();
+      const record = await openContractSession(
+        impl,
+        { ...ctx, policy: { ...ctx.policy, readOnly: true, sendsStatements } },
+        { ...declared(calls), ...(granted === undefined ? {} : { readings: granted }) },
+        onLate,
+      );
+      if (record.kind !== "opened") throw new Error(`the open answered ${record.kind}`);
+      return record.session;
+    };
+    const request: AgentReadingRequest = { reading: "sample", input: { space: "a" }, maxRows: 50, maxBytes: 1024 };
+    const core = createHostCore();
+    const refusedAs = async (session: ContractSession) => {
+      const record = await core.agentReadingCall(session, { ...request }, callContext(), { late: onLate });
+      return record.kind === "refused" ? record.refusals.map(({ rule }) => rule) : record.kind;
+    };
+
+    // Offered, on the read-only statement session, under the readings its engine is granted, by reference.
+    const granted = await openAs(offering, readings);
+    expect(typeof granted.agentReading).toBe("function");
+    expect(granted.readings).toBe(readings);
+    expect(granted.readOnlyStatements).toBe(true);
+    const ctx = callContext();
+    expect(await granted.agentReading?.(request, ctx)).toBe(answer as never);
+    expect(log.at(-1)).toEqual({ name: "reading", self: true, args: [handle, request, ctx] });
+    expect(await core.agentReadingCall(granted, { ...request }, callContext(), { late: onLate })).toEqual({
+      kind: "answered",
+      answer,
+    } as never);
+
+    // Offered with no reading granted: bound, its readings none, every request refused as not stated.
+    const ungranted = await openAs(offering, undefined);
+    expect(typeof ungranted.agentReading).toBe("function");
+    expect(ungranted.readings).toEqual([]);
+    expect(Object.isFrozen(ungranted.readings)).toBe(true);
+    expect(await refusedAs(ungranted)).toEqual(["request-reading-not-stated"]);
+
+    // Not offered: no function, and the call refused for its facet.
+    const notOffered = await openAs({ ...callsOf(), agent: { reading: NOT } }, readings);
+    const leftOut = await openAs(callsOf(), readings);
+    expect(Object.hasOwn(notOffered, "agentReading")).toBe(false);
+    expect(Object.hasOwn(leftOut, "agentReading")).toBe(false);
+    expect(await refusedAs(leftOut)).toEqual(["facet-not-offered"]);
+
+    // A session opened under the read-only metadata policy sends no statement, so it takes no reading.
+    const metadata = await openAs(offering, readings, false);
+    expect(metadata.readOnlyStatements).toBe(false);
+    expect(await refusedAs(metadata)).toEqual(["request-reading-session-not-read-only"]);
+    expect(log.filter(({ name }) => name === "reading")).toHaveLength(2);
+  });
+
+  test("an agent reading refused for its session answers the same first refusal through serve and through the host core", async () => {
+    const manifest = JSON.parse(
+      readFileSync(
+        path.join(import.meta.dir, "../../../../../packages/provider-sdk/tests/fixtures/minimal-manifest.json"),
+        "utf8",
+      ),
+    );
+    const engine = manifest.engines[0];
+    engine.agent = { statementLanguage: "acmeread", overlay: { dialect: null, grounding: null } };
+    engine.statementLanguageData = acmereadReadingData();
+    manifest.calls.agent = { reading: OFFERED };
+    let called = 0;
+    const impl = {
+      open: async () => ({ handle: 1 }),
+      close: async () => undefined,
+      health: async () => HEALTH,
+      console: { execute: async () => ({ results: [], warnings: [], executionTimeMs: 0, pageApplied: false }) },
+      monitoring: { panel: async () => OVERVIEW },
+      agent: {
+        reading: async () => {
+          called += 1;
+          return { kind: "over-ceiling" };
+        },
+      },
+    } as unknown as ProviderImpl<unknown>;
+    // The read-only metadata policy, and a reading the engine does not state: the session is refused first.
+    const ctx = contextOf();
+    const metadataCtx = (): OpenContext => ({
+      ...contextOf(),
+      engine: engine.id,
+      policy: { ...ctx.policy, readOnly: true },
+    });
+    const request = (): AgentReadingRequest => ({ reading: "gauge", input: {}, maxRows: 0, maxBytes: 0 });
+
+    const opened = await openContractSession(
+      impl,
+      metadataCtx(),
+      {
+        calls: manifest.calls,
+        maintenance: { maintenance: engine.facets.maintenance, maintenanceSpecs: engine.facets.maintenanceSpecs },
+        panels: engine.facets.monitoring,
+        readings: engine.statementLanguageData.agent.readings,
+      },
+      onLate,
+    );
+    if (opened.kind !== "opened") throw new Error(`the host core answered ${opened.kind}`);
+    const core = await createHostCore().agentReadingCall(opened.session, request(), callContext(), { late: onLate });
+    if (core.kind !== "refused") throw new Error(`the host core answered ${core.kind}`);
+
+    const served = serve(defineProvider(manifest, impl));
+    const handle = (await served.open(metadataCtx())).handle;
+    let refused: unknown;
+    try {
+      await served.agent?.reading?.(handle, request(), callContext());
+    } catch (error) {
+      refused = error;
+    }
+    expect(refused).toBeInstanceOf(CallRefusalError);
+    expect(core.refusals).toEqual([{ rule: "request-reading-session-not-read-only", pointer: "" }]);
+    expect((refused as CallRefusalError).refusals).toEqual(core.refusals);
+    expect(called).toBe(0);
   });
 
   test("a refinement narrows the calls and the maintenance; a widening one is refused and the handle is closed under a cleanup context", async () => {

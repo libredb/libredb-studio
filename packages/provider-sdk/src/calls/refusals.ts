@@ -94,6 +94,11 @@ export const CALL_REFUSAL_RULES = Object.freeze([
    * pointer is into the request.
    */
   "request-input-character-refused",
+  /**
+   * An agent reading asked on a session not opened under the read-only policy to be sent statements, the one session
+   * a reading runs on, since its input is the model's and reaches the engine; the pointer is into the request.
+   */
+  "request-reading-session-not-read-only",
   /** A facet the session's calls do not offer; the pointer is into the calls, `name` the facet's call name. */
   "facet-not-offered",
   /** A key a refinement cannot have; the pointer is into the refinement, `name` the key. */
@@ -356,6 +361,8 @@ export function callRefusalSentence(refusal: CallRefusal): string {
       return `The request's input at ${at} is missing where the reading requires it, an accessor, or not a value of the kind and the bound the reading states for it, so the call was not made.`;
     case "request-input-character-refused":
       return `The request's input at ${at} holds a control character, a line or paragraph separator or a bidi format character, which a reading's text field takes none of, so the call was not made.`;
+    case "request-reading-session-not-read-only":
+      return `The request at ${at} asks for an agent reading on a session not opened under the read-only policy to be sent statements, so the call was not made.`;
     case "facet-not-offered":
       return `The session does not offer the facet ${name} at ${at}, so the call was not made.`;
     case "refinement-key-unknown":

@@ -13,6 +13,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  type AgentReadingAnswer,
+  type AgentReadingRequest,
   awaitWithin,
   type BatchLimit,
   type CallContext,
@@ -78,6 +80,7 @@ import {
   serve,
 } from "@libredb/provider-sdk/testing";
 import { ValueCodecError } from "@libredb/provider-sdk/values";
+import { plantedReadingManifest } from "../helpers/planted-reading";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a draft each case bends into a shape the transport refuses.
 type Json = Record<string, any>;
@@ -186,6 +189,11 @@ function fixture(
     readonly statesModel?: boolean;
     /** Whether the package offers its Test Connection check; false by default, the segment left out. */
     readonly check?: boolean;
+    /**
+     * Whether the package offers its agent reading, its engine stating the SDK's planted curated reading
+     * (tests/helpers/planted-reading.ts); false by default, the segment left out.
+     */
+    readonly reading?: boolean;
   } = {},
 ): Fixture {
   const manifest = JSON.parse(readFileSync(path.join(import.meta.dir, "../fixtures/minimal-manifest.json"), "utf8"));
@@ -211,6 +219,12 @@ function fixture(
     if (options.statesModel !== false) manifest.engines[0].objects.objectKinds[2].acceptsSourceEdits = true;
   }
   if (options.check === true) manifest.calls.testConnection = { check: "offered" };
+  if (options.reading === true) {
+    const planted = plantedReadingManifest();
+    manifest.calls.agent = planted.calls.agent;
+    manifest.engines[0].agent = planted.engines[0].agent;
+    manifest.engines[0].statementLanguageData = planted.engines[0].statementLanguageData;
+  }
   if (options.listsMaintenance === true) {
     const placed: [string, boolean, boolean, boolean][] = [
       ["vacuum", true, true, false],
@@ -269,6 +283,7 @@ function fixture(
     panel: () => ({ storage: [] }),
     poolStats: () => ({ total: 1, idle: 1, active: 0, waiting: 0 }),
     check: () => ({ cautions: [{ text: marker() }] }),
+    reading: () => ({ kind: "rows", columns: [{ name: "widget" }], rows: [[marker()]] }),
   };
   const impl: Json = {
     open: async (ctx: OpenContext) => {
@@ -372,6 +387,14 @@ function fixture(
       },
     };
   }
+  if (options.reading === true) {
+    impl.agent = {
+      reading: async (h: unknown, request: unknown, ctx: CallContext) => {
+        seen.push({ call: "agent.reading", handle: h, request, ctx });
+        return answers.reading();
+      },
+    };
+  }
   return { module: defineProvider(manifest, impl as ProviderImpl<unknown>), seen, handle, answers };
 }
 
@@ -395,6 +418,12 @@ function openContext(controller = new AbortController()): OpenContext {
       literalSeedFile: false,
     },
   };
+}
+
+/** An open context whose policy opens a read-only statement session, `readOnly` and `sendsStatements` both true. */
+function readOnlyStatementsContext(): OpenContext {
+  const ctx = openContext();
+  return { ...ctx, policy: { ...ctx.policy, readOnly: true, sendsStatements: true } };
 }
 
 function callContext(controller = new AbortController()): CallContext {
@@ -2163,6 +2192,90 @@ describe("serve", () => {
     expect(frames.length).toBe(afterClose);
     // A module that offers no check is served with no check.
     expect(serve(fixture().module).testConnection).toBeUndefined();
+  });
+
+  test("serve carries an agent reading as frames and refuses what the host core refuses", async () => {
+    const fx = fixture({ reading: true });
+    const { impl, frames } = served(fx);
+    const opened = await impl.open(readOnlyStatementsContext());
+    const before = frames.length;
+    const value = marker();
+    const sent: AgentReadingRequest = { reading: "sample", input: { space: "a" }, maxRows: 50, maxBytes: 65_536 };
+    const rows = { kind: "rows", columns: [{ name: "widget", type: "text" }], rows: [[value], [null]] };
+    fx.answers.reading = () => rows;
+    const ctx = callContext();
+
+    const got = await impl.agent?.reading?.(opened.handle, sent, ctx);
+    const seen = fx.seen.at(-1) as Seen;
+    // The host receives the frozen decoded copy the SDK's check read, and the provider a frozen decoded request.
+    expect(got).toEqual(rows as AgentReadingAnswer);
+    expect(got).not.toBe(rows);
+    expect(deepFrozen(got)).toBe(true);
+    expect(frames.slice(before).map((frame) => `${frame.direction} ${frame.call}`)).toEqual([
+      "to-provider agent.reading",
+      "to-host agent.reading",
+    ]);
+    expect(JSON.parse((frames[before] as ServedFrame).text)).toEqual({
+      call: "agent.reading",
+      session: opened.handle.session,
+      context: dataOf(ctx),
+      request: sent,
+    });
+    expect([seen.call, seen.handle, seen.request]).toEqual(["agent.reading", fx.handle, sent]);
+    expect(seen.request).not.toBe(sent);
+    expect(deepFrozen(seen.request)).toBe(true);
+    expect(seen.ctx?.signal).toBe(ctx.signal);
+
+    // A declared refusal crosses; rows past the request's maxRows are Studio's over-ceiling, none of them read.
+    fx.answers.reading = () => ({ kind: "refused", code: "SAMPLER_OFFLINE" });
+    expect(await impl.agent?.reading?.(opened.handle, sent, callContext())).toEqual({
+      kind: "refused",
+      code: "SAMPLER_OFFLINE",
+    });
+    fx.answers.reading = () => ({ kind: "rows", columns: [{ name: "widget" }], rows: [[1], [2]] });
+    expect(await impl.agent?.reading?.(opened.handle, { ...sent, maxRows: 1 }, callContext())).toEqual({
+      kind: "over-ceiling",
+    });
+
+    // An answer outside the reading's forms is refused on the host side as the SDK's check refuses it.
+    const undeclared = { kind: "refused", code: value };
+    fx.answers.reading = () => undeclared;
+    const malformed = await failure(async () => impl.agent?.reading?.(opened.handle, sent, callContext()));
+    expect(malformed).toBeInstanceOf(CallRefusalError);
+    expect((malformed as CallRefusalError).refusals).toEqual([
+      { rule: "agent-reading-answer-unreadable", pointer: "/code" },
+    ]);
+    expect((malformed as Error).message).not.toContain(value);
+
+    // Refused before any frame, the provider never called: a passed deadline, a session not opened read-only to be
+    // sent statements, an unstated reading and an input outside its field.
+    const metadata = await impl.open(openContext());
+    const calls = fx.seen.filter((item) => item.call === "agent.reading").length;
+    const quiet = frames.length;
+    const refusalsOf = async (handle: ServedHandle, request: AgentReadingRequest, at = callContext()) =>
+      ((await failure(async () => impl.agent?.reading?.(handle, request, at))) as CallRefusalError).refusals;
+    expect(await refusalsOf(opened.handle, sent, past(callContext()))).toEqual([
+      { rule: "call-deadline-passed", pointer: "/deadline" },
+    ]);
+    expect(await refusalsOf(metadata.handle, sent)).toEqual([
+      { rule: "request-reading-session-not-read-only", pointer: "" },
+    ]);
+    expect(await refusalsOf(opened.handle, { ...sent, reading: "gauge" })).toEqual([
+      { rule: "request-reading-not-stated", pointer: "/reading" },
+    ]);
+    expect(await refusalsOf(opened.handle, { ...sent, input: { space: "Not_A_Label" } })).toEqual([
+      { rule: "request-input-value-refused", pointer: "/input/space" },
+    ]);
+    expect(frames.length).toBe(quiet);
+    expect(fx.seen.filter((item) => item.call === "agent.reading")).toHaveLength(calls);
+
+    // A handle not open is refused before any frame; a module that offers no reading is served with none.
+    await impl.close(opened.handle, callContext());
+    const closed = await failure(async () => impl.agent?.reading?.(opened.handle, sent, callContext()));
+    expect((closed as FrameRefusalError).refusals).toEqual([
+      { rule: "session-not-open", call: "agent.reading", part: "handle", pointer: "" },
+    ]);
+    expect(serve(fixture().module).agent).toBeUndefined();
   });
 
   test("a served open whose maintenance narrowing names an operation its engine does not list is refused, and the session it opened is closed", async () => {

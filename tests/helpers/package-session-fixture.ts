@@ -49,8 +49,9 @@ export interface SessionPackage {
   readonly engine: string;
   /**
    * The calls it offers beyond execute, by contract name (`console.cancel`); none when left out. The Test Connection
-   * check, `testConnection.check`, is written into its manifest and its entry only where it is offered, so every other
-   * package's manifest leaves that segment out, as a package written before it does.
+   * check, `testConnection.check`, and the agent reading, `agent.reading`, are each written into its manifest and its
+   * entry only where it is offered, so every other package's manifest leaves that segment out, as a package written
+   * before it does; the reading calls the hook `reading`.
    */
   readonly offered?: readonly string[];
   /** The execute request fields it honours; none when left out. */
@@ -95,6 +96,7 @@ function manifestOf(pkg: SessionPackage): Record<string, unknown> {
     }
   }
   if (offered.has("testConnection.check")) calls.testConnection = { check: "offered" };
+  if (offered.has("agent.reading")) calls.agent = { reading: "offered" };
   manifest.calls = calls;
   // An engine declares a monitoring panel only where the package offers `monitoring.panel`.
   if (!offered.has("monitoring.panel")) {
@@ -150,6 +152,7 @@ function entryOf(pkg: SessionPackage, manifest: Record<string, unknown>): string
     `  maintenance: ${segment("maintenance")},`,
     `  monitoring: ${segment("monitoring")},`,
     ...(offered.has("testConnection.check") ? [`  testConnection: { check: ${hook("check")} },`] : []),
+    ...(offered.has("agent.reading") ? [`  agent: { reading: ${hook("reading")} },`] : []),
     "};",
     ...functionTableOf(pkg, manifest),
     "",

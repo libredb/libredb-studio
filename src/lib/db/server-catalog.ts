@@ -326,7 +326,10 @@ export interface ServingPackage {
 
 /** The admitted package that serves an engine, with what a session of that engine is declared to answer. */
 export interface ServedPackage extends ServingPackage {
-  /** What a session of the engine is declared to answer: the package's calls, its maintenance and monitoring panels. */
+  /**
+   * What a session of the engine is declared to answer: the package's calls, its maintenance and monitoring panels,
+   * and the curated readings its grant names (`DeclaredSession` in src/lib/provider-host/core/contract-session.ts).
+   */
   readonly session: DeclaredSession;
 }
 

@@ -7,10 +7,12 @@
  * Every string of its text carries a marker generated at run time, so an assertion that finds a text in a composed
  * member finds the declared text and nothing else by accident; each text Studio fills a value into names its fills as
  * parts. Its text states no data analysis group; `acmereadDataAnalysis` answers one, and `acmeanalysisData` a
- * language whose text states it.
+ * language whose text states it. `acmereadReading` is a curated reading of it, which `acmereadReadingData` states, for
+ * the tests of the host's agent reading call.
  */
 import { randomUUID } from "node:crypto";
 import type {
+  AgentCuratedReading,
   AgentLanguageText,
   AgentMcpTool,
   AgentRequestObjectForm,
@@ -219,4 +221,67 @@ export function acmetextData(name: string, tool: string): NonNullable<StatementL
     readerRefusals: { failed: refusal("reader-failed"), answered: [refusal("not-a-get")] },
   };
   return { ...data, agent: { ...agent, request: form } };
+}
+
+/**
+ * A curated reading of the planted language `language`, `acmeread` unless named, as an engine's statement language data
+ * states one (`statementLanguageData.agent.readings`): `sample`, with a required label field, `space`, and an optional
+ * text field of at most 256 code units, `filter`; a ceiling of 50 rows; one refusal, `SAMPLER_OFFLINE`, which writes an
+ * event; the database assessment workflow under the held bar, its verifier named by its workflow and `language`.
+ * `acmereadReadingData` states it in `acmeread`'s data.
+ */
+export function acmereadReading(language = "acmeread"): AgentCuratedReading {
+  return {
+    id: "sample",
+    cost: "heavy",
+    rowCeiling: 50,
+    input: [
+      { name: "space", kind: "dnsLabel", required: true },
+      { name: "filter", kind: "text", required: false, maxLength: 256 },
+    ],
+    tool: { name: "sample_widgets", description: "Sample the widgets of one space, narrowed by a filter." },
+    text: {
+      label: ["widget sample of ", { fill: "space" }],
+      overCeiling: ["That sample holds more than ", { fill: "ceiling" }, " rows, so none of it was kept."],
+      overBudget: ["That sample holds more than the ", { fill: "allowed" }, " bytes this run may carry."],
+    },
+    refusals: [
+      {
+        code: "SAMPLER_OFFLINE",
+        text: "This server runs no sampler, so nothing could be sampled.",
+        headline: "This server runs no sampler",
+        event: {
+          kind: "sampler-offline",
+          timeline: { headline: "No sampler", detail: ["No sampler answers in ", { fill: "space" }, "."] },
+          priorProgress: ["No sampler answers in space ", { fill: "space" }, "."],
+        },
+      },
+    ],
+    evidence: {
+      event: "widgets-sampled",
+      timeline: { headline: ["Sampled the widgets of ", { fill: "space" }], detail: [{ fill: "rows" }, " widget(s)."] },
+      priorProgress: ["The widgets of ", { fill: "space" }, " were already sampled, artifact ", { fill: "artifact" }],
+    },
+    workflow: {
+      type: "database-assessment",
+      classifierDescription: "the health of a space's widgets",
+      objective: "Your objective is the health of this server's widgets in one space.",
+      toolRule: "Call sample_widgets on the space before you report.",
+    },
+    goal: {
+      verifier: `agent-database-assessment-${language}.1`,
+      bar: "held",
+      shortfalls: {
+        none: { id: "no-widget-sample", sentence: "No widgets were sampled.", notice: "Call sample_widgets." },
+        unavailable: { id: "no-widget-sampler", sentence: "This server runs no sampler." },
+      },
+    },
+  };
+}
+
+/** The statement language data `name` states, `acmeread`'s (`acmereadData`) with its one curated reading. */
+export function acmereadReadingData(name = "acmeread", tool = "run_acme_read"): NonNullable<StatementLanguageData> {
+  const data = acmereadData(name, tool);
+  const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
+  return { ...data, agent: { ...agent, readings: [acmereadReading(name)] } };
 }

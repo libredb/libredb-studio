@@ -19,8 +19,10 @@ import {
 } from "@/lib/db/server-catalog";
 import type { DatabaseProvider } from "@/lib/db/types";
 import {
+  type AgentReadingTarget,
   type ComposedStatementsTarget,
   type ConsoleTarget,
+  entryAgentReadingTarget,
   entryComposedStatementsTarget,
   entryConsoleTarget,
   entryMonitoringTarget,
@@ -170,28 +172,32 @@ export async function metadataTreeTarget(
  * for. It answers the read-only execute's target of that session (`entryReadOnlyTarget` in ./session-target), with
  * core's scrub of every secret of the connection, the connection's own password beside the agent's, a superset of what
  * the session receives: the seed's agent credential where the seed states one and the connection's own otherwise
- * (`agentSessionConnection` in src/lib/db/factory.ts), and the tree target of the same entry (`entryTreeTarget`), so a run grounds and sends its statements
- * on the one session. `wait` is a caller's own wait for the open, handed to the factory as it is.
+ * (`agentSessionConnection` in src/lib/db/factory.ts), the tree target of the same entry (`entryTreeTarget`), and its
+ * agent reading target (`entryAgentReadingTarget`, under the same scrub), so a run grounds, sends its statements and
+ * takes a package's curated readings on the one session. `wait` is a caller's own wait for the open, handed to the
+ * factory as it is.
  */
 export async function readOnlyStatementSession(
   session: { role: string; idpSubject?: string },
   connection: EngineConnection,
   engine: EngineRecord,
   wait?: OpenWait,
-): Promise<{ readonly statements: ReadOnlyStatementTarget; readonly tree: TreeTarget }> {
+): Promise<{
+  readonly statements: ReadOnlyStatementTarget;
+  readonly tree: TreeTarget;
+  readonly agent: AgentReadingTarget;
+}> {
   const entry = await getOrCreateReadOnlyStatementSession(
     connection,
     engine,
     editorExecutionContext(session, connection),
     wait,
   );
+  const scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
   return {
-    statements: entryReadOnlyTarget(
-      entry,
-      connection,
-      connectionTextScrub(connection, legacyProviderType(engine), "any"),
-    ),
+    statements: entryReadOnlyTarget(entry, connection, scrub),
     tree: entryTreeTarget(entry, connection),
+    agent: entryAgentReadingTarget(entry, connection, scrub),
   };
 }
 

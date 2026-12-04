@@ -140,7 +140,7 @@ import {
   withStatementLanguageData,
   withUrlForm,
 } from "../../../helpers/package-catalog";
-import { acmereadData } from "../../../helpers/declared-agent-language";
+import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
 import { heldDialect } from "../../../helpers/package-engine-capabilities";
 import { AGENT_LANGUAGE_COPY, agentRailOfRecords } from "../../../helpers/bundled-agent-registry";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
@@ -1265,6 +1265,67 @@ describe("one engine record for every engine", () => {
     expect(() => servedPackage(servedRecord(legacyId))).toThrow(
       `The engine ${JSON.stringify(legacyId)} is served by LibreDB Studio's legacy adapter, which serves no provider package: a caller that reads a package of it is a host defect.`,
     );
+  });
+
+  test("a package engine's declared session carries its curated readings only where its grant names its statement language data", () => {
+    /** Package `name` serving `engine`, stating `data` and offering the agent reading where `data` states readings. */
+    const stating = (name: string, engine: string, data: NonNullable<StatementLanguageData>) => {
+      const manifest = admittedManifest(
+        engine,
+        (declared) => {
+          declared.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+          withStatementLanguageData(declared, data);
+        },
+        [],
+        (raw) => {
+          if (data.agent?.readings !== undefined) (raw.calls as Record<string, unknown>).agent = { reading: "offered" };
+        },
+      );
+      return { pkg: admittedFor(name, manifest), manifest };
+    };
+    const granted = stating(
+      "acme-readings-granted",
+      "acmereadingsgranted",
+      acmereadReadingData("acmereadingsa", "run_acmereadingsa_read"),
+    );
+    const ungranted = stating(
+      "acme-readings-ungranted",
+      "acmereadingsungranted",
+      acmereadReadingData("acmereadingsb", "run_acmereadingsb_read"),
+    );
+    const unstated = stating(
+      "acme-readings-unstated",
+      "acmereadingsunstated",
+      acmereadData("acmereadingsc", "run_acmereadingsc_read"),
+    );
+    const grant = ({ pkg, manifest }: ReturnType<typeof stating>, engine: string) =>
+      packageRow(pkg, engine, {
+        statementLanguage: manifest.engines[0]?.statementLanguageData?.name ?? null,
+        languageSha256: declaredLanguageSha256(manifest),
+      });
+    const register = parseGrantRegister(
+      [
+        grant(granted, "acmereadingsgranted"),
+        // Its row reviews other data, so it grants no statement language.
+        packageRow(ungranted.pkg, "acmereadingsungranted", {
+          statementLanguage: "acmereadingsb",
+          languageSha256: declaredLanguageSha256(unstated.manifest),
+        }),
+        grant(unstated, "acmereadingsunstated"),
+      ],
+      LEGACY_ENGINE_IDS,
+    );
+    installServerCatalog(composeServerCatalog([granted.pkg, ungranted.pkg, unstated.pkg], [], register));
+    const sessionOf = (id: string) => servedPackage(servedRecord(id)).session;
+
+    expect(servedRecord("acmereadingsgranted").grants.statementLanguage).toBe("acmereadingsa");
+    expect(sessionOf("acmereadingsgranted").readings).toBe(
+      granted.manifest.engines[0]?.statementLanguageData?.agent?.readings as never,
+    );
+    expect(servedRecord("acmereadingsungranted").grants.statementLanguage).toBeNull();
+    expect(Object.hasOwn(sessionOf("acmereadingsungranted"), "readings")).toBe(false);
+    expect(servedRecord("acmereadingsunstated").grants.statementLanguage).toBe("acmereadingsc");
+    expect(Object.hasOwn(sessionOf("acmereadingsunstated"), "readings")).toBe(false);
   });
 
   test("a record states whether a provider built without connecting answers its per-connection facts: true for a legacy engine, false for a package's, and every legacy record offers a column profile", () => {

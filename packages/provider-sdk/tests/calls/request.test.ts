@@ -28,6 +28,7 @@ import {
   callRefusalSentence,
   checkAgentFacet,
   checkAgentReadingRequest,
+  checkAgentReadingSession,
   checkConsoleFacet,
   checkEditRequest,
   checkExecuteRequest,
@@ -1169,6 +1170,17 @@ describe("checkAgentFacet and checkAgentReadingRequest", () => {
     ).toEqual([]);
     expect(() => sessionCalls(reading, { calls: { agent: { reading: "not-offered" } } } as never)).toThrow(
       CallRefusalError,
+    );
+  });
+
+  test("an agent reading asked on a session not opened read-only to be sent statements is refused by its own rule, and one opened so is not", () => {
+    // The model's input reaches the engine, so the reading runs only on the read-only statement session.
+    const refused: CallRefusal = { rule: "request-reading-session-not-read-only", pointer: "" };
+    expect(checkAgentReadingSession(false)).toEqual([refused]);
+    expect(checkAgentReadingSession(true)).toEqual([]);
+    expect(CALL_REFUSAL_RULES).toContain("request-reading-session-not-read-only");
+    expect(callRefusalSentence(refused)).toBe(
+      "The request at the top level asks for an agent reading on a session not opened under the read-only policy to be sent statements, so the call was not made.",
     );
   });
 
