@@ -8,8 +8,10 @@
  * read into, the console grammar and the shell word reader (`@libredb/provider-sdk/console`), the vector family's
  * pure layer (`@libredb/provider-sdk/vector`), the order of object paths (`@libredb/provider-sdk/objects`), the HTTP request a
  * provider dials with (`@libredb/provider-sdk/net`), what an SQL dialect composes agent statements with (`@libredb/provider-sdk/agent`),
- * the bounded XML reader (`@libredb/provider-sdk/xml`) and the tokenizer an engine states as data for its editor
- * language with its interpreter (`@libredb/provider-sdk/tokenizer`), each also published under its own name.
+ * the bounded XML reader (`@libredb/provider-sdk/xml`), the tokenizer an engine states as data for its editor
+ * language with its interpreter (`@libredb/provider-sdk/tokenizer`) and the completions an engine states as data for
+ * its editor language with their interpreter (`@libredb/provider-sdk/completion`), each also published under its own
+ * name.
  * `ValueTag` reaches this entry through the manifest and the values entries, as the one binding the manifest types
  * declare.
  * Studio's core imports a subpath, never this entry, since this entry also carries the manifest validator.
@@ -30,3 +32,4 @@ export * from "./net";
 export * from "./agent";
 export * from "./xml";
 export * from "./tokenizer";
+export * from "./completion";
