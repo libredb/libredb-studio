@@ -5125,7 +5125,7 @@ describe("PostgresProvider", () => {
     /**
      * A data-modifying CTE, the only shape that can carry a write under a `WITH`.
      *
-     * A whole-text pattern, which `lib/sql/operative-keyword.ts` documents as the
+     * A whole-text pattern, which the SDK's `operative-keyword.ts` documents as the
      * wrong reading for PRODUCTION code — deliberately kept here, where being
      * stricter than the server only ever makes a hostile fixture easier to
      * refuse. A read-only CTE that merely quotes a write keyword would be modeled

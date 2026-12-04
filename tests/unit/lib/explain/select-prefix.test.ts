@@ -24,7 +24,7 @@ describe("classifySelectPrefix", () => {
   // when the query limiter needed the same comment tolerance (#275) and a leading `#`
   // run became trivia in the shared reader for MySQL's and MariaDB's sake - which it
   // still is on every dialect, because none can open a statement with one, and that
-  // is the one reading in `lib/sql/leading-keyword.ts` the dialect does not
+  // is the one reading in the SDK's `leading-keyword.ts` the dialect does not
   // decide (#300). It answered `null` here
   // before, so all six strategies used to hide the Explain button for a `#`-annotated
   // statement and now build one.

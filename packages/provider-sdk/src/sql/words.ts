@@ -2,7 +2,8 @@
  * Where a SQL statement's own code WORDS are.
  *
  * Studio's SQL readers in its src/lib/sql/ read words through this module, which lived there until it moved into the
- * SDK whole beside `spans.ts`; a reader this prose names by file name alone is one of those.
+ * SDK whole beside `spans.ts`; a reader this prose names by file name alone is one of those, or one that moved from
+ * there into this directory beside this module.
  *
  * `spans.ts` answers where a statement's non-code runs are - trivia and literals -
  * and this is the complement every reader above it needs: a word is only the

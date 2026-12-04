@@ -1,7 +1,8 @@
 /**
  * The sql entry, `@libredb/provider-sdk/sql`, carries the declared column types collector, `declaredColumnTypes`, and its
  * answer type, `DeclaredColumnTypes`, the collector re-exported by the package root; and Studio's SQL span and word
- * readers with the grammar compiler, `grammarFromFacts`, and the canonical JSON text it compares facts by.
+ * readers with the grammar compiler, `grammarFromFacts`, and the canonical JSON text it compares facts by; and Studio's
+ * statement splitter with its leading and operative keyword readers and the parenthesised run reader.
  * No name the entry exports holds an engine id, as the isolation ratchet defines one: a reader of one engine's driver
  * answer stays in that engine's code, never in the SDK.
  * The entry's names are read from its source text with the TypeScript parser, so its type names count beside its
@@ -93,6 +94,44 @@ describe("the sql entry", () => {
       ["readSqlWord", "function"],
       ["spanGrammarOf", "function"],
     ]);
+
+    const { names, everyDeclarationNamed } = entryExports();
+    expect(everyDeclarationNamed).toBe(true);
+    for (const name of [...readers, ...types])
+      expect({ name, listed: names.includes(name) }).toEqual({ name, listed: true });
+    expect(Object.keys(sql).filter((name) => !names.includes(name))).toEqual([]);
+    expect(namesHoldingAnId(names, engineIds())).toEqual([]);
+  });
+
+  test("the /sql entry splits a statement list and reads its leading keyword", () => {
+    const readers = [
+      "ParenthesisedRuns",
+      "countCodeStatements",
+      "cteListRuns",
+      "isMultiStatement",
+      "readCteBodyWrite",
+      "readLeadingKeyword",
+      "readOperativeKeyword",
+      "readOperativeKeywordAt",
+      "splitCursorTargets",
+      "splitExecutionUnits",
+      "splitStatements",
+      "unitIsModuleBody",
+    ];
+    const types = ["CteListRuns", "ExecutionUnit", "LeadingKeyword", "RunWalk", "SplitStatement"];
+    expect(readers.map((name) => [name, typeof (sql as Record<string, unknown>)[name]])).toEqual(
+      readers.map((name) => [name, "function"]),
+    );
+
+    expect(sql.splitStatements("SELECT 1; SELECT 2").map((statement) => statement.sql)).toEqual([
+      "SELECT 1",
+      "SELECT 2",
+    ]);
+    expect(sql.readLeadingKeyword("/* note */ select 1")?.keyword).toBe("SELECT");
+    expect({
+      splitStatements: packageRoot.splitStatements === sql.splitStatements,
+      readLeadingKeyword: packageRoot.readLeadingKeyword === sql.readLeadingKeyword,
+    }).toEqual({ splitStatements: true, readLeadingKeyword: true });
 
     const { names, everyDeclarationNamed } = entryExports();
     expect(everyDeclarationNamed).toBe(true);

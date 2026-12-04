@@ -3,7 +3,7 @@
  *
  * Studio's SQL readers in its src/lib/sql/ read every statement through this module, which lived there until it
  * moved into the SDK whole, so a provider package reads a statement with the same code; a reader this prose names by
- * file name alone is one of those.
+ * file name alone is one of those, or one that moved from there into this directory beside this module.
  *
  * Every one of those readers that has to answer a question about a statement's
  * STRUCTURE - where its CTE list ends, where its text ends, where it splits -

@@ -42,6 +42,10 @@ const SDK_SQL_SOURCE = "packages/provider-sdk/src/sql/";
 const specifiers = (source: string): readonly string[] =>
   [...source.matchAll(/^import\s[^;]*?from\s+"([^"]+)"/gm)].map((match) => match[1]);
 
+/** Every module specifier the file imports or re-exports from, type-only lines included. */
+const reachedSpecifiers = (source: string): readonly string[] =>
+  [...source.matchAll(/^(?:import|export)\s[^;]*?from\s+"([^"]+)"/gm)].map((match) => match[1]);
+
 /**
  * What the reader is allowed to reach.
  *
@@ -58,8 +62,10 @@ const ALLOWED: ReadonlySet<string> = new Set([
     them where the SQL ends, which needs a scanner that knows about strings, comments and
     dollar-quoting.
 
-    Admitted on the ONE ground this file accepts: it imports nothing at all, which the test below
-    asserts rather than this comment claiming. That matters more here than "it is pure today",
+    Admitted on the ONE ground this file accepts: it imported nothing at all, which the test below
+    asserted rather than this comment claiming. It is now core's re-export of the SDK's statement
+    splitter, so its one specifier is `@libredb/provider-sdk/sql`, every file of whose entry the test
+    below holds to value imports of its own directory. That matters more here than "it is pure today",
     because the lesson recorded above is precisely that direct imports were inspected and the
     transitive cost is what the policy measures — and a specifier list for THIS file cannot see a
     dependency the splitter gains later.
@@ -110,6 +116,10 @@ describe("the plan-draft reader stays reachable from a browser", () => {
       each parenthesised run closes, and that memory reaches only `./spans` and `./words`.
       `./grammar` left it when the grammar facts' type and default moved to `@libredb/provider-sdk/sql`: the
       readers now take both from the SDK, so the splitter reaches neither the registry nor `@/lib/types`.
+      The splitter and the four readers it reached left core for the SDK's sql entry, and core's
+      `statement-splitter.ts` re-exports the splitter from it, so the walk reads re-export lines as well
+      as imports and finds the entry alone; the entry's files are walked with the registry below, which
+      holds each of them to value imports of its own directory.
     */
     const read = (specifier: string) =>
       fs.readFileSync(path.join(ROOT, "src/lib/sql", `${specifier.replace("./", "")}.ts`), "utf8");
@@ -118,22 +128,15 @@ describe("the plan-draft reader stays reachable from a browser", () => {
     const pending = ["./statement-splitter"];
     while (pending.length > 0) {
       const current = pending.pop() as string;
-      for (const specifier of specifiers(read(current))) {
+      for (const specifier of reachedSpecifiers(read(current))) {
         if (closure.has(specifier)) continue;
         closure.add(specifier);
         if (specifier.startsWith("./")) pending.push(specifier);
       }
     }
 
-    expect([...closure].sort()).toEqual([
-      "./leading-keyword",
-      "./operative-keyword",
-      "./parenthesised",
-      "./spans",
-      "./words",
-      "@libredb/provider-sdk/sql",
-    ]);
-    // The one non-relative member is the SDK's SQL grammar facts, walked with the registry below. The shared grammar
+    expect([...closure].sort()).toEqual(["@libredb/provider-sdk/sql"]);
+    // The one member is the SDK's sql entry, walked with the registry below. The shared grammar
     // building blocks import nothing.
     const shared = fs.readFileSync(path.join(ROOT, "src/lib/db/sql-grammar/shared.ts"), "utf8");
     expect(specifiers(shared)).toEqual([]);
@@ -196,17 +199,22 @@ describe("the plan-draft reader stays reachable from a browser", () => {
     expect(outside).toEqual([]);
     const sdkFiles = [...registry].filter((file) => file.startsWith(SDK_SQL_SOURCE));
     // The entry re-exports the shared SQL writing vocabulary and the functions it names, the shared migration DDL
-    // vocabulary, the declared column types collector, the span and word readers, the grammar compiler and its
-    // canonical JSON text, beside the grammar facts, each a module that imports only modules of its own directory.
+    // vocabulary, the declared column types collector, the span and word readers, the statement splitter with the
+    // leading and operative keyword readers and the parenthesised run reader, the grammar compiler and its canonical
+    // JSON text, beside the grammar facts, each a module that imports only modules of its own directory.
     expect(sdkFiles.sort()).toEqual([
       `${SDK_SQL_SOURCE}canonical-json.ts`,
       `${SDK_SQL_SOURCE}column-types.ts`,
       `${SDK_SQL_SOURCE}grammar-facts.ts`,
       `${SDK_SQL_SOURCE}grammar.ts`,
       `${SDK_SQL_SOURCE}index.ts`,
+      `${SDK_SQL_SOURCE}leading-keyword.ts`,
       `${SDK_SQL_SOURCE}migration-ddl.ts`,
+      `${SDK_SQL_SOURCE}operative-keyword.ts`,
+      `${SDK_SQL_SOURCE}parenthesised.ts`,
       `${SDK_SQL_SOURCE}spans.ts`,
       `${SDK_SQL_SOURCE}sql-writing.ts`,
+      `${SDK_SQL_SOURCE}statement-splitter.ts`,
       `${SDK_SQL_SOURCE}words.ts`,
     ]);
     for (const file of sdkFiles) {
