@@ -242,6 +242,14 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-prometheus": {
+      "name": "@libredb/provider-prometheus",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-qdrant": {
       "name": "@libredb/provider-qdrant",
       "version": "0.1.0",
@@ -712,6 +720,8 @@
     "@libredb/provider-opcua": ["@libredb/provider-opcua@workspace:packages/provider-opcua"],
 
     "@libredb/provider-oxia": ["@libredb/provider-oxia@workspace:packages/provider-oxia"],
+
+    "@libredb/provider-prometheus": ["@libredb/provider-prometheus@workspace:packages/provider-prometheus"],
 
     "@libredb/provider-qdrant": ["@libredb/provider-qdrant@workspace:packages/provider-qdrant"],
 

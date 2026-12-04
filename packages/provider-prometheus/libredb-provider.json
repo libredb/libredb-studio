@@ -1,0 +1,643 @@
+{
+  "contract": "0.1",
+  "runtime": {
+    "entry": "dist/index.mjs"
+  },
+  "calls": {
+    "console": {
+      "execute": {
+        "honours": [
+          "readOnly"
+        ]
+      },
+      "cancel": "offered",
+      "endScope": "not-offered",
+      "transaction": "not-offered"
+    },
+    "objects": {
+      "tree": "offered",
+      "source": "offered",
+      "keyScan": "not-offered"
+    },
+    "maintenance": {
+      "run": "not-offered",
+      "preview": "not-offered"
+    },
+    "monitoring": {
+      "panel": "offered",
+      "poolStats": "not-offered"
+    }
+  },
+  "engines": [
+    {
+      "id": "prometheus",
+      "displayName": "Prometheus",
+      "location": "external",
+      "connection": {
+        "fields": [
+          "host",
+          "port",
+          "user",
+          "password"
+        ],
+        "declaredFields": [],
+        "defaults": {
+          "port": 9090
+        },
+        "seedOnly": null,
+        "refused": [],
+        "connectionString": {
+          "accepted": false,
+          "dialogOffersUri": false,
+          "scheme": null,
+          "urlTls": null,
+          "paste": null,
+          "seedCheck": null
+        },
+        "tls": {
+          "modes": [
+            "disable",
+            "require",
+            "verify-system",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "readsTrustMaterial": false,
+        "sshTunnel": {
+          "offered": true
+        },
+        "hostPathFields": [],
+        "opensLocalFile": false,
+        "serverLevelWithoutDatabase": false,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "dialog": {
+          "order": null,
+          "labels": [
+            {
+              "field": "user",
+              "text": "User"
+            },
+            {
+              "field": "password",
+              "text": "Password or token"
+            }
+          ],
+          "hints": [
+            {
+              "field": "password",
+              "text": "Leave User empty to send this as a bearer token."
+            }
+          ],
+          "placeholders": [],
+          "placement": [],
+          "options": [],
+          "shownWhen": [],
+          "absentValues": []
+        },
+        "hostUriSchemes": [],
+        "credentialWarnings": [],
+        "fieldRules": [],
+        "hostHint": null,
+        "hostIdentity": null,
+        "import": null,
+        "connectBudgetMs": null
+      },
+      "facets": {
+        "monitoring": {
+          "overview": "offered",
+          "performance": "not-offered",
+          "slowQueries": "not-offered",
+          "activeSessions": "not-offered",
+          "tables": "offered",
+          "indexes": "not-offered",
+          "storage": "offered"
+        },
+        "maintenance": [],
+        "maintenanceSpecs": [],
+        "agentReadings": [
+          "table-stats",
+          "storage",
+          "health"
+        ]
+      },
+      "agent": {
+        "statementLanguage": "promql",
+        "overlay": {
+          "dialect": null,
+          "grounding": null
+        }
+      },
+      "statementLanguageData": null,
+      "editor": {
+        "commitKeyword": "COMMIT",
+        "consentDeadline": null,
+        "fenceAliases": [
+          "promql"
+        ],
+        "explainFormat": null,
+        "dialect": null,
+        "language": {
+          "queryLanguage": "promql",
+          "monacoId": "promql",
+          "accent": "border-hue-indigo/40",
+          "console": false
+        }
+      },
+      "sqlText": {
+        "readsSqlText": false,
+        "grammar": {
+          "hash": "comment-unless-operator",
+          "bracket": "quoted-identifier",
+          "blockComment": "flat",
+          "alternateQuoting": false,
+          "doubleSlashComment": false,
+          "backslashAlwaysEscapes": false,
+          "tripleQuotedStrings": false,
+          "backtickBackslashEscapes": false,
+          "dollarTags": true,
+          "doubleQuoteBackslashEscapes": null,
+          "singleQuoteBackslashEscapes": null,
+          "rawStrings": false,
+          "hintsAreCode": false,
+          "lineCommentBackslashContinues": false,
+          "lineCommentEndsAtCarriageReturn": false,
+          "script": {
+            "blocks": "none",
+            "separatorLine": null,
+            "unit": "statement",
+            "terminatedStatements": []
+          },
+          "trailingLimitClauses": [],
+          "nonNumericRowBounds": [],
+          "confirmForms": [],
+          "confirmCodeForms": [],
+          "confirmFormsWhen": [],
+          "confirmExemptForms": [],
+          "formatterLanguage": "postgresql",
+          "completionWords": {
+            "keywords": [],
+            "functions": []
+          },
+          "confirmConfigKeys": null,
+          "explainExecutesWithAnalyze": false
+        },
+        "redaction": {
+          "kind": "none"
+        },
+        "updateTarget": {
+          "dashCommentNeedsSeparator": false,
+          "extraQueryOpeners": [],
+          "extraSetOperators": []
+        },
+        "completion": {
+          "formatSegment": null,
+          "readQuotedQualifier": null
+        }
+      },
+      "sqlWriting": {
+        "escapeLiteral": "literalStandard",
+        "unescapeLiteral": "unquoteStandard",
+        "quoteIdentifier": "identifierDoubleQuoted",
+        "placeholder": null,
+        "temporalLiteral": null,
+        "inlineEdit": {
+          "instantTypeNames": [
+            "date",
+            "date32",
+            "datetime",
+            "datetime2",
+            "datetime64",
+            "datetimeoffset",
+            "smalldatetime",
+            "timestamp",
+            "timestamptz"
+          ],
+          "exactDecimalTypeNames": [
+            "number",
+            "numeric",
+            "decimal",
+            "dec",
+            "money",
+            "smallmoney"
+          ],
+          "float64TypeNames": [
+            "double",
+            "float8",
+            "float64",
+            "binary_double"
+          ],
+          "boundEdit": null
+        },
+        "export": {
+          "ddlTypes": {
+            "text": "TEXT",
+            "integer": "BIGINT",
+            "numeric": "DOUBLE PRECISION",
+            "boolean": "BOOLEAN",
+            "timestamp": "TIMESTAMP",
+            "binary": "BLOB"
+          },
+          "standsAlone": [],
+          "bareSpelling": [],
+          "typeVocabulary": {
+            "bareTypeFamily": {
+              "text": [
+                "character varying",
+                "varchar",
+                "varchar2",
+                "nvarchar",
+                "nvarchar2",
+                "character",
+                "char",
+                "nchar",
+                "text",
+                "ntext",
+                "tinytext",
+                "mediumtext",
+                "longtext",
+                "clob",
+                "nclob",
+                "enum",
+                "set",
+                "uniqueidentifier",
+                "rowid"
+              ],
+              "integer": [
+                "year"
+              ],
+              "numeric": [
+                "numeric",
+                "decimal",
+                "number",
+                "binary_double",
+                "binary_float",
+                "money"
+              ],
+              "boolean": [],
+              "timestamp": [
+                "timestamp",
+                "timestamp without time zone",
+                "timestamp with time zone",
+                "datetime",
+                "datetime2",
+                "smalldatetime",
+                "datetimeoffset"
+              ],
+              "binary": [
+                "binary",
+                "varbinary",
+                "raw",
+                "blob",
+                "tinyblob",
+                "mediumblob",
+                "longblob",
+                "bytea",
+                "image"
+              ]
+            },
+            "floatType": {
+              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
+              "flags": "i"
+            },
+            "exactNumericType": {
+              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
+              "flags": "i"
+            },
+            "numericWrapper": {
+              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
+              "flags": ""
+            }
+          },
+          "binaryLiteral": "binaryStandardHex",
+          "nonFinite": {
+            "NaN": "NULL",
+            "Infinity": "NULL",
+            "-Infinity": "NULL"
+          },
+          "insertForm": "values",
+          "rewriteDeclared": null,
+          "declareFromSample": null,
+          "typedLiteral": null,
+          "columnWriters": null,
+          "createTableKey": null
+        },
+        "insertDocuments": null
+      },
+      "migrationDdl": {
+        "tableDdl": "refused",
+        "refusal": "-- Prometheus: Cannot generate table DDL. A metric is written by scrapes and recording rules, not declared with columns, so there is no column definition to change.",
+        "transactionWrapper": null,
+        "reasons": [
+          "A metric is written by scrapes and recording rules, not declared with columns, so there is no column definition to change."
+        ]
+      },
+      "sqlGenerators": null,
+      "policy": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "pair",
+        "maskingExemptColumns": null
+      },
+      "mcp": {
+        "exposable": true,
+        "statementRead": false,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false
+      },
+      "safeguards": {
+        "writePaths": {
+          "editor": {
+            "reach": "absent",
+            "proof": {
+              "module": "src/http-transport.ts",
+              "symbol": "PATHS"
+            }
+          },
+          "objectEdit": {
+            "reach": "absent",
+            "proof": null
+          },
+          "maintenance": {
+            "reach": "absent",
+            "proof": null
+          },
+          "transaction": {
+            "reach": "absent",
+            "proof": null
+          }
+        },
+        "metadataOnly": null,
+        "inlineEditRefusedColumns": null
+      },
+      "objects": {
+        "containerLevels": [],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "metric",
+            "role": "relation",
+            "label": "Metric",
+            "labelPlural": "Metrics",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "rule_group",
+            "role": "group",
+            "label": "Rule group",
+            "labelPlural": "Rule groups",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [
+              "recording_rule",
+              "alerting_rule"
+            ],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "recording_rule",
+            "role": "config",
+            "label": "Recording rule",
+            "labelPlural": "Recording rules",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": "rule_group",
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "alerting_rule",
+            "role": "config",
+            "label": "Alerting rule",
+            "labelPlural": "Alerting rules",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": "rule_group",
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "scrape_pool",
+            "role": "group",
+            "label": "Scrape pool",
+            "labelPlural": "Scrape pools",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [
+              "target"
+            ],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": true,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "target",
+            "role": "config",
+            "label": "Target",
+            "labelPlural": "Targets",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": "scrape_pool",
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          }
+        ],
+        "rowActions": [],
+        "containersNameKinds": false,
+        "tablesNeedContainer": false,
+        "tablesAreDerivedGroupings": false,
+        "agentWalkScope": null,
+        "schemaDiffScope": null,
+        "maskedNameKinds": [],
+        "declaresForeignKeys": false
+      },
+      "grants": {
+        "grants": {
+          "writeReach": "none",
+          "readsFileAccessPosture": false,
+          "deniedFileAccessRefusal": null,
+          "singleWriterFile": false,
+          "readRootsRequired": false,
+          "agentCredentialForm": null,
+          "maskingExemptColumns": null,
+          "exposable": true,
+          "statementRead": false,
+          "metadataReadChangesState": false,
+          "agentCredentialRequired": false,
+          "opensLocalFile": false,
+          "hostPathFields": [],
+          "serverLevelWithoutDatabase": false,
+          "sshTunnel": null,
+          "agentCredential": {
+            "form": "pair",
+            "supersededBy": []
+          },
+          "statementLanguage": "promql",
+          "agentReadings": [
+            "table-stats",
+            "storage",
+            "health"
+          ],
+          "catalogReadCommandShaped": false,
+          "servesOneSession": null,
+          "agentExecution": true,
+          "ownWords": "scrubbed",
+          "redaction": {
+            "kind": "none"
+          },
+          "readsSqlText": false,
+          "confirmExemptForms": [],
+          "decidesAlone": true,
+          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
+          "languageSha256": null,
+          "connectionFieldClasses": []
+        },
+        "reasons": {
+          "writeReach": "Read-only whatever the flag says: the transport requests only the closed endpoint table `PATHS`, every one a read, and a live run left the TSDB's series count unchanged after every provider surface.",
+          "statementRead": "Closed: Prometheus has no principal that narrows a read, so the connection's credential reaches every series the TSDB stores, and no layer independent of reading the expression narrows it; agent mode reads under that reach with the flags and every URL's userinfo and query string withheld (backlog B161).",
+          "readsSqlText": "A PromQL expression escapes with a backslash, and it only reaches a query endpoint that cannot write (#1085).",
+          "decidesAlone": "A PromQL expression only ever reaches a query endpoint that cannot write, and a metric may be named like any SQL keyword (#1085, section 2)."
+        }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Metric",
+          "entityNamePlural": "Metrics",
+          "rowName": "series",
+          "rowNamePlural": "series",
+          "selectAction": "Run Instant Query",
+          "generateAction": "Generate Query",
+          "analyzeAction": "TSDB Statistics",
+          "vacuumAction": "Compact Blocks",
+          "searchPlaceholder": "Search metrics or labels...",
+          "analyzeGlobalLabel": "TSDB Statistics",
+          "analyzeGlobalTitle": "Statistics Are the Server's Own",
+          "analyzeGlobalDesc": "Prometheus maintains its TSDB statistics itself as samples are ingested, and its HTTP API offers no call that recomputes them. Nothing runs from here.",
+          "vacuumGlobalLabel": "Compact Blocks",
+          "vacuumGlobalTitle": "Compaction Is the Server's Own",
+          "vacuumGlobalDesc": "Prometheus compacts its TSDB blocks on its own schedule. Deleting series and cleaning tombstones are admin API calls this product never makes, so nothing runs from here.",
+          "tableStatsCaption": "The metrics with the most head series, at most 50"
+        },
+        "icon": {
+          "shapes": [
+            {
+              "circle": {
+                "cx": 12,
+                "cy": 12,
+                "r": 9
+              }
+            },
+            {
+              "path": {
+                "d": "M12 6.5c1.9 2.1 3.5 3.9 3.5 6.1a3.5 3.5 0 0 1-7 0c0-1.5.9-2.8 1.9-3.7.1 1 .5 1.7 1.1 2.1-.1-1.6.1-3.1.5-4.5Z"
+              }
+            },
+            {
+              "path": {
+                "d": "M9 18.5h6"
+              }
+            }
+          ]
+        },
+        "color": "hue-fuchsia"
+      }
+    }
+  ],
+  "compatibility": [
+    {
+      "engine": "prometheus",
+      "product": "Prometheus",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "3.13.3"
+        ]
+      },
+      "tested": [
+        {
+          "version": "3.13.3",
+          "image": {
+            "repository": "prom/prometheus",
+            "digest": "sha256:6976aa8a60fec930796ce5772b8d12da7a318a5daa8d40d69c5c7819a05eeed7"
+          }
+        }
+      ]
+    },
+    {
+      "engine": "prometheus",
+      "product": "VictoriaMetrics",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "1.152.0"
+        ]
+      },
+      "tested": [
+        {
+          "version": "1.152.0",
+          "image": {
+            "repository": "victoriametrics/victoria-metrics",
+            "digest": "sha256:86ca5fdb6d87d56ba047b044039019ba2bd9042b36e35f6ea34e437b6c825cef"
+          }
+        }
+      ],
+      "notes": [
+        "The monitoring Overview and Storage tabs and the Scrape pools folder (count unavailable) fail: VictoriaMetrics answers /api/v1/status/runtimeinfo, /api/v1/status/flags and /api/v1/scrape_pools with HTTP 400 'unsupported path requested', shown as a path not served, not a server out of reach.",
+        "A metric's Source tab shows its type and help and no unit: VictoriaMetrics' /api/v1/metadata entries carry no unit, and the provider leaves it out rather than inventing an empty one.",
+        "A target's Source tab has no scrapeInterval or scrapeTimeout: VictoriaMetrics' /api/v1/targets entries carry neither, and keep them as __scrape_interval__ and __scrape_timeout__ among the discovered labels, which the tab shows.",
+        "A target VictoriaMetrics has not scraped yet reads as down: VictoriaMetrics reports it with health down, no error and a last scrape of 1970-01-01T00:00:00Z, where Prometheus reports health unknown.",
+        "The Rule groups, Recording rules and Alerting rules folders are empty: a single-node server evaluates no rules, so its /api/v1/rules answered no group, and it answers that path from vmalert only when it is started with -vmalert.proxyURL.",
+        "A string expression such as \"libredb\" returns no rows: VictoriaMetrics answers it with an empty vector, where Prometheus answers a string.",
+        "A subquery's points are counted back from its evaluation time, both ends of its window kept: avg_over_time(up[5m])[30m:1m] answered 31 points ending at that time, where Prometheus 3.13.3 answers 30 on whole minutes.",
+        "PromQL infos and warnings do not appear beside a result: VictoriaMetrics answered rate(up[5m]) with no notice where Prometheus 3.13.3 attaches 'PromQL info: metric might not be a counter', and it sent none with any other answer measured."
+      ]
+    }
+  ]
+}
