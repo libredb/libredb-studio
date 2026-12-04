@@ -24,7 +24,7 @@
  *    is what keeps the cost of schema loading in hand.
  */
 
-import type { ColumnSchema } from "@/lib/types";
+import type { ColumnSchema } from "@libredb/provider-sdk/calls";
 import { keyspacePath } from "./keyspace";
 import type { CouchbaseRow, CouchbaseTransport, Keyspace } from "./transport";
 

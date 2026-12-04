@@ -2,9 +2,9 @@
  * The Couchbase object surface (issue #789)
  *
  * The statements, the row shapes and the pure derivations behind `listContainers`,
- * `countObjects`, `listObjects` and `describeObject`. The four methods themselves live on
- * the provider in `index.ts`; nothing here holds a transport, so every function below is a
- * pure function of a declaration and a path.
+ * `countObjects`, `listObjects` and `describeObject`. The four calls themselves live on
+ * the provider's record; nothing here holds a transport, so every function below is a
+ * pure function of the manifest's object model and a path.
  *
  * Couchbase is the THIRD two-level engine in #789, after SQL Server and DuckDB, and its
  * two levels are the engine's own: a BUCKET holds SCOPES which hold collections, and a
@@ -106,113 +106,50 @@
  * test that names it rather than being a silence.
  */
 
-import { QueryError } from "@/lib/db/errors";
-import {
-  assertContainerPathShape,
-  assertObjectPathShape,
-  containerDepth,
-  type ContainerPathShapeEngine,
-  type ObjectPathShapeEngine,
-} from "@/lib/db/object-kinds";
-import type {
-  ColumnSchema,
-  ContainerLevelSpec,
-  ContainerLevels,
-  DatabaseObject,
-  IndexSchema,
-  ObjectDetail,
-  ObjectKindSpec,
-  ProviderCapabilities,
-} from "@/lib/db/types";
+import type { ColumnSchema, DatabaseObject, IndexSchema, ObjectDetail } from "@libredb/provider-sdk/calls";
+import type { ContainerLevel, ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import manifest from "../libredb-provider.json" with { type: "json" };
+import { CouchbaseQueryError } from "./errors";
 import { DOCUMENT_KEY_EXPRESSION, unquoteIndexKey } from "./introspect";
 import { COUCHBASE_DEFAULT_SCOPE } from "./keyspace";
 import type { CouchbaseRow, Keyspace } from "./transport";
-
-/**
- * Couchbase's identity for the shared container-path renderer.
- *
- * Which paths this engine accepts is not a field here: it is `containerPathShapes` in
- * `getCapabilities()` (`./index.ts`), which the object routes read too (#1147).
- */
-const COUCHBASE_CONTAINER_PATH_ENGINE: ContainerPathShapeEngine = {
-  code: "couchbase",
-  label: "A Couchbase",
-  shapeNames: "label",
-};
 
 // ============================================================================
 // The declaration
 // ============================================================================
 
 /**
- * Bucket then scope, the engine's own two levels and its own two words.
+ * The object model the manifest declares (`engines[0].objects`): bucket then scope, the
+ * engine's own two levels and its own two words, and the collection, function and index
+ * kinds.
  *
- * The structural ids are `catalog` and `schema` because that is what
- * `ContainerLevelSpec` calls the two levels on every engine; the LABELS are Couchbase's.
- * Nothing in this file reads a level by position, so the ids are what every derivation
- * addresses and the labels only ever reach a person.
+ * The structural ids are `catalog` and `schema` because that is what a container level is
+ * called on every engine; the LABELS are Couchbase's. Nothing in this file reads a level by
+ * position, so the ids are what every derivation addresses and the labels only ever reach
+ * a person.
+ *
+ * The collection is the ONE kind with columns: a collection's columns are INFERRED from a
+ * document sample rather than read from a schema, so an empty collection (error 7014) and an
+ * INFER the caller has no SELECT grant for both answer no column and no error
+ * (`inferColumns` in `introspect.ts`). It takes a document write too (`acceptsRowWrites`),
+ * the per-KIND half, which is deliberately not conjoined with the engine-wide refusal of the
+ * results grid's inline row edit: that edit's `UPDATE ... SET` cannot address a Couchbase
+ * document through the `__id` projection, while an import into a collection is an ordinary
+ * `UPSERT`.
+ *
+ * The function is the ONE kind with a definition text (#789 Phase 2): `system:functions`
+ * carries a SQL++ user-defined function's body in `definition.text`. Its source language is
+ * `sql`, the closest id the editor registers, since there is no `n1ql` and no `sqlpp` there.
+ * The index has no definition text, because `system:indexes` has NO field carrying the
+ * CREATE INDEX text; its KEYS are in the collection's detail. Its NAME alone does not
+ * address one (measurement 5 above), so it declares `attachedTo` the collection and its path
+ * carries the collection segment.
  */
-export const COUCHBASE_CONTAINER_LEVELS: ContainerLevels = Object.freeze([
-  { id: "catalog", label: "Bucket", labelPlural: "Buckets" },
-  { id: "schema", label: "Scope", labelPlural: "Scopes" },
-] as const);
+export const COUCHBASE_OBJECT_MODEL: ObjectModel = manifest.engines[0].objects as ObjectModel;
 
-const COUCHBASE_KIND_COLLECTION = "collection";
+export const COUCHBASE_KIND_COLLECTION = "collection";
 export const COUCHBASE_KIND_FUNCTION = "function";
 export const COUCHBASE_KIND_INDEX = "index";
-
-export const COUCHBASE_OBJECT_KINDS: readonly ObjectKindSpec[] = Object.freeze([
-  {
-    id: COUCHBASE_KIND_COLLECTION,
-    role: "relation",
-    label: "Collection",
-    labelPlural: "Collections",
-    // A collection takes a document write, which is the per-KIND half and is deliberately
-    // not conjoined with the engine-wide `supportsInlineRowEdit: false` this provider also
-    // declares. That flag is about the results grid's `UPDATE ... SET`, which cannot
-    // address a Couchbase document through the `__id` projection; an import into a
-    // collection is an ordinary `UPSERT`. See `kindAcceptsRowWrites()` in object-kinds.ts.
-    acceptsRowWrites: true,
-    // The ONE kind here with columns, and it is the same fact `describeObject` gates on:
-    // `CouchbaseProvider.describeObject` (`couchbase/index.ts`) answers three empty arrays
-    // for anything whose role is not `relation`. A collection's columns are INFERRED from a
-    // document sample rather than read from a schema, so an empty collection (error 7014)
-    // and an INFER the caller has no SELECT grant for both answer no column and no error
-    // (`inferColumns` in `couchbase/introspect.ts`); the tree reports that open row as
-    // having none rather than treating it as a failure.
-    hasColumns: true,
-  },
-  {
-    id: COUCHBASE_KIND_FUNCTION,
-    role: "routine",
-    label: "Function",
-    labelPlural: "Functions",
-    // The ONE kind here with a definition text (#789 Phase 2). `system:functions` carries a
-    // SQL++ user-defined function's body in `definition.text`, so there is something the
-    // engine published to show. The other two declare nothing, each for its own reason: a
-    // collection is schemaless and there is nothing to read, and `system:indexes` has NO
-    // field carrying the CREATE INDEX text, so a Source tab there could only show a
-    // statement this product composed from the keys. The index KEYS are in
-    // `describeObject`, which is where a fact the catalog does publish belongs.
-    hasSource: true,
-    // SQL++, and `sql` is the closest id the installed monaco-editor 0.57.0 registers.
-    // There is no `n1ql` and no `sqlpp` in its 89 ids, and an unregistered id degrades to
-    // plain text with no throw and nothing observable.
-    sourceLanguage: "sql",
-  },
-  {
-    id: COUCHBASE_KIND_INDEX,
-    role: "config",
-    label: "Index",
-    labelPlural: "Indexes",
-    // Standing ruling 4 names couchbase as one of the three engines whose catalog models
-    // an index as a first-class named object, and `system:indexes` does: a row per index,
-    // with its own name, its keys and its `using`. But the NAME alone does not address one
-    // - measurement 5 above - so the path carries the collection and standing ruling 2 is
-    // satisfied by `attachedTo` rather than by hoping names do not collide.
-    attachedTo: COUCHBASE_KIND_COLLECTION,
-  },
-] as const);
 
 /**
  * The one part id and label a Couchbase source document carries (#789).
@@ -365,14 +302,13 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * The container levels this engine declares, cut to the depth `containerDepth()` answers.
+ * The container levels the model declares: at most two, which the manifest's schema holds,
+ * so the list is the depth.
  *
- * Every derivation below starts here rather than from a length or an index. Absent and
- * empty are the same fact and only `containerDepth()` decides it, so the tree and the API
- * route cannot read the same declaration by two different rules.
+ * Every derivation below starts here rather than from a length or an index.
  */
-function declaredLevels(capabilities: ProviderCapabilities): readonly ContainerLevelSpec[] {
-  return (capabilities.containerLevels ?? []).slice(0, containerDepth(capabilities));
+function declaredLevels(model: ObjectModel): readonly ContainerLevel[] {
+  return model.containerLevels;
 }
 
 /**
@@ -381,14 +317,11 @@ function declaredLevels(capabilities: ProviderCapabilities): readonly ContainerL
  * This is what replaces `container[0]` and `path[1]`: a caller asks for `catalog` or
  * `schema` BY NAME, so a level added, removed or reordered moves every read with it.
  */
-function containerSegments(
-  capabilities: ProviderCapabilities,
-  path: readonly string[],
-): Partial<Record<ContainerLevelSpec["id"], string>> {
-  const levels = declaredLevels(capabilities);
+function containerSegments(model: ObjectModel, path: readonly string[]): Partial<Record<ContainerLevel["id"], string>> {
+  const levels = declaredLevels(model);
   return Object.fromEntries(
     path.slice(0, levels.length).map((segment, index) => [levels[index].id, segment]),
-  ) as Partial<Record<ContainerLevelSpec["id"], string>>;
+  ) as Partial<Record<ContainerLevel["id"], string>>;
 }
 
 /**
@@ -399,13 +332,10 @@ function containerSegments(
  * bucket holding nothing. The case is reachable without a bug in this file, through a
  * declaration carrying only one of the two levels.
  */
-function requiredSegment(
-  segments: Partial<Record<ContainerLevelSpec["id"], string>>,
-  level: ContainerLevelSpec["id"],
-): string {
+function requiredSegment(segments: Partial<Record<ContainerLevel["id"], string>>, level: ContainerLevel["id"]): string {
   const segment = segments[level];
   if (segment === undefined) {
-    throw new QueryError(`A Couchbase path needs a "${level}" container level and a segment for it`, "couchbase");
+    throw new CouchbaseQueryError(`A Couchbase path needs a "${level}" container level and a segment for it`);
   }
   return segment;
 }
@@ -418,8 +348,8 @@ function requiredSegment(
  * ADDRESSES, so running `assertContainerPathShape` here would refuse a valid `[bucket]` the
  * moment the declaration said `exact`, while the route had already accepted it.
  */
-export function parentCatalog(capabilities: ProviderCapabilities, parent: readonly string[]): string {
-  return requiredSegment(containerSegments(capabilities, parent), "catalog");
+export function parentCatalog(model: ObjectModel, parent: readonly string[]): string {
+  return requiredSegment(containerSegments(model, parent), "catalog");
 }
 
 /**
@@ -434,24 +364,43 @@ export interface ContainerRead {
   readonly scope: string | undefined;
 }
 
-export function containerRead(capabilities: ProviderCapabilities, container: readonly string[]): ContainerRead {
-  assertContainerPathShape(capabilities, container, COUCHBASE_CONTAINER_PATH_ENGINE);
-  const segments = containerSegments(capabilities, container);
-  return { bucket: requiredSegment(segments, "catalog"), scope: segments.schema };
+/**
+ * The container paths the model accepts, each the levels it names: every level under
+ * `exact`, and each prefix of one level or more under `prefixes`, which is what Couchbase
+ * declares, since a bucket named alone is a real address.
+ */
+function acceptedContainerShapes(model: ObjectModel): readonly (readonly ContainerLevel[])[] {
+  const levels = declaredLevels(model);
+  if (model.containerPathShapes === "exact") return [levels];
+  return levels.map((_, index) => levels.slice(0, index + 1));
 }
 
 /**
- * Couchbase's identity for the shared path-shape renderer.
+ * Refuses a container path that is not one of the shapes the model describes, in the words
+ * Studio's shared check wrote for the legacy provider: the shapes spelled by their levels'
+ * labels, in lower case.
  *
- * `attachedSegment: "required"` because the `index` kind declares
- * `attachedTo: "collection"`, so an index path carries its collection segment and the bare
- * container-plus-name shape is refused.
+ * It raises rather than reading a segment and carrying on: `undefined` bound to a parameter
+ * answers an empty folder that looks exactly like a container holding nothing, and a path
+ * one segment too long would bind the object's own name as the missing level.
  */
-const COUCHBASE_PATH_SHAPE_ENGINE: ObjectPathShapeEngine = {
-  attachedSegment: "required",
-  code: "couchbase",
-  label: "A Couchbase",
-};
+function assertContainerPathShape(model: ObjectModel, container: readonly string[]): void {
+  const shapes = acceptedContainerShapes(model);
+  if (shapes.some((shape) => shape.length === container.length)) return;
+  const rendered =
+    shapes.length === 0
+      ? "nothing: this declaration carries no container level"
+      : shapes.every((shape) => shape.length === 0)
+        ? "empty"
+        : shapes.map((shape) => `[${shape.map((level) => level.label.toLowerCase()).join(", ")}]`).join(" or ");
+  throw new CouchbaseQueryError(`A Couchbase container path is ${rendered}, received ${JSON.stringify(container)}`);
+}
+
+export function containerRead(model: ObjectModel, container: readonly string[]): ContainerRead {
+  assertContainerPathShape(model, container);
+  const segments = containerSegments(model, container);
+  return { bucket: requiredSegment(segments, "catalog"), scope: segments.schema };
+}
 
 /**
  * One object path checked against the shape its KIND is addressed by, or a refusal.
@@ -461,17 +410,22 @@ const COUCHBASE_PATH_SHAPE_ENGINE: ObjectPathShapeEngine = {
  * index path would mean inventing one - an index's last segment is the index's name, not a
  * collection - and a value nothing reads is a value nothing can keep honest.
  *
- * `kind` is passed through as well as the spec because the shared renderer takes the id
- * the message prints separately from the spec it reads `attachedTo` off. Callers resolve
- * the spec through `findKind`, so the two carry the same id and the sentence is unchanged.
+ * A kind that declares `attachedTo` REQUIRES the attached segment: the `index` kind
+ * declares `attachedTo: "collection"`, so an index path carries its collection segment and
+ * the bare container-plus-name shape is refused. The words are those Studio's shared check
+ * wrote for the legacy provider.
+ *
+ * `kind` is passed through as well as the spec because the message prints the id the caller
+ * asked for, separately from the spec it reads `attachedTo` off. Callers resolve the spec by
+ * that id, so the two carry the same id and the sentence is unchanged.
  */
-export function checkObjectPath(
-  capabilities: ProviderCapabilities,
-  spec: ObjectKindSpec,
-  kind: string,
-  path: readonly string[],
-): void {
-  assertObjectPathShape(capabilities, spec, kind, path, COUCHBASE_PATH_SHAPE_ENGINE);
+export function checkObjectPath(model: ObjectModel, spec: ObjectKind, kind: string, path: readonly string[]): void {
+  const levels = declaredLevels(model).map((level) => level.label.toLowerCase());
+  const shape = spec.attachedTo === null ? [...levels, "name"] : [...levels, spec.attachedTo, "name"];
+  if (shape.length === path.length) return;
+  throw new CouchbaseQueryError(
+    `A Couchbase "${kind}" path is [${shape.join(", ")}], received ${JSON.stringify(path)}`,
+  );
 }
 
 /**
@@ -480,7 +434,7 @@ export function checkObjectPath(
  * The collection is `path[path.length - 1]` and NEVER `path[2]`. The two are
  * behaviour-identical while a relation sits at exactly three segments, which is every
  * relation this engine has, so the suite varies the DECLARATION instead: a `collection`
- * kind handed an `attachedTo` through `getCapabilities` is addressed at four segments, and
+ * kind handed an `attachedTo` through the object model is addressed at four segments, and
  * `path[2]` then names the base object while the last segment names the relation itself.
  * That is standing ruling 5g's instruction taken literally - a derivation you declared
  * unmutatable is usually a fixture you did not vary.
@@ -489,8 +443,8 @@ export function checkObjectPath(
  * `path[1]`, which is the third spelling of the same ruling and the one that keeps
  * surviving, because it is depth-identical on every one-level engine and wrong here.
  */
-export function relationKeyspace(capabilities: ProviderCapabilities, path: readonly string[]): Keyspace {
-  const segments = containerSegments(capabilities, path);
+export function relationKeyspace(model: ObjectModel, path: readonly string[]): Keyspace {
+  const segments = containerSegments(model, path);
   return {
     bucket: requiredSegment(segments, "catalog"),
     scope: requiredSegment(segments, "schema"),
@@ -563,8 +517,8 @@ export interface FunctionIdentity {
  * reordered the two levels moves both with it, and the name is `path[path.length - 1]`, so a
  * kind addressed at a fourth segment still names the function rather than its base object.
  */
-export function functionAddress(capabilities: ProviderCapabilities, path: readonly string[]): FunctionIdentity {
-  const segments = containerSegments(capabilities, path);
+export function functionAddress(model: ObjectModel, path: readonly string[]): FunctionIdentity {
+  const segments = containerSegments(model, path);
   return {
     bucket: requiredSegment(segments, "catalog"),
     scope: requiredSegment(segments, "schema"),
@@ -630,12 +584,12 @@ export function resolveFunctionIdentity(row: CouchbaseFunctionRow): FunctionIden
  * said scope then bucket would hand the conformance helper a path its own `describeObject`
  * resolves backwards.
  */
-export function objectPath(capabilities: ProviderCapabilities, keyspace: Keyspace, tail: readonly string[]): string[] {
-  const segments: Record<ContainerLevelSpec["id"], string> = {
+export function objectPath(model: ObjectModel, keyspace: Keyspace, tail: readonly string[]): string[] {
+  const segments: Record<ContainerLevel["id"], string> = {
     catalog: keyspace.bucket,
     schema: keyspace.scope,
   };
-  return [...declaredLevels(capabilities).map((level) => segments[level.id]), ...tail];
+  return [...declaredLevels(model).map((level) => segments[level.id]), ...tail];
 }
 
 /**

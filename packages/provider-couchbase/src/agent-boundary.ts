@@ -40,10 +40,24 @@
  * SELECT, since `WITH ... INSERT`, `DELETE`, `UPSERT`, `MERGE`, `UPDATE` and `EXECUTE FUNCTION` are syntax errors
  * (captures 02 and 05).
  */
-import { ExecutionProfileError } from "../../../errors";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import { hasLoneCarriageReturnInLineComment, readSqlSpan } from "@/lib/sql/spans";
+import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
+import {
+  grammarFromFacts,
+  hasLoneCarriageReturnInLineComment,
+  readSqlSpan,
+  type SqlGrammar,
+} from "@libredb/provider-sdk/sql";
+import manifest from "../libredb-provider.json" with { type: "json" };
+import { CouchbaseProfileError } from "./errors";
 import { CouchbaseError, type CouchbaseQueryResult } from "./transport";
+
+/**
+ * The grammar the package declares, its manifest's grammar facts compiled by the SDK's `grammarFromFacts`: the grammar
+ * Studio's own SQL readers read SQL++ statements with, so the fence reads a statement as they do.
+ */
+export const COUCHBASE_SQL_GRAMMAR: SqlGrammar = grammarFromFacts(
+  manifest.engines[0].sqlText.grammar as unknown as GrammarFacts,
+);
 
 /** The two requests the check sends as the agent user, each on its own request. */
 export interface CouchbaseAgentReader {
@@ -106,7 +120,7 @@ function readRoles(answer: unknown, user: string): readonly WhoamiRole[] {
   const roles = record === null ? null : (record as Record<string, unknown>).roles;
   const id = record === null ? null : (record as Record<string, unknown>).id;
   if (!Array.isArray(roles) || id !== user || !roles.every(isRoleEntry)) {
-    throw new ExecutionProfileError(
+    throw new CouchbaseProfileError(
       `The agent read-only execution profile could not read the roles of the Couchbase user ${user} from GET /whoami in the shape the server answers them, so its reach is unproven and the connection is refused.`,
       "PROFILE_PRIVILEGES_TOO_BROAD",
     );
@@ -128,13 +142,13 @@ function isAdmitted(entry: WhoamiRole, bucket: string): boolean {
 function assertSelectOnly(roles: readonly WhoamiRole[], target: CouchbaseAgentTarget): void {
   const findings = roles.filter((entry) => !isAdmitted(entry, target.bucket)).map(spelled);
   if (findings.length > 0) {
-    throw new ExecutionProfileError(
+    throw new CouchbaseProfileError(
       `The agent read-only execution profile needs a Couchbase user whose only roles are query_select on named scopes of the bucket ${target.bucket}; the user ${target.user} also holds ${findings.join(", ")}, which reach past them, so the connection is refused. A role on every scope of the bucket reaches its _system scope too, which holds Sync Gateway's and the query optimizer's own documents. Give the agent a user whose only roles are query_select[${target.bucket}:<scope>], one for each scope it reads.`,
       "PROFILE_PRIVILEGES_TOO_BROAD",
     );
   }
   if (roles.length === 0) {
-    throw new ExecutionProfileError(
+    throw new CouchbaseProfileError(
       `The agent read-only execution profile needs a Couchbase user holding query_select on a named scope of the bucket ${target.bucket}, and the user ${target.user} holds none, so it cannot read it. Give it the role query_select[${target.bucket}:<scope>] for each scope it reads.`,
       "PROFILE_PRIVILEGES_TOO_NARROW",
     );
@@ -150,12 +164,12 @@ async function probeServerEnforcesRoles(reader: CouchbaseAgentReader, target: Co
     // A failure to reach the server is not its answer: it leaves as it came.
     if (!(error instanceof CouchbaseError) || (error.retriable && error.code === 0)) throw error;
     if (error.code === MISSING_ROLE_CODE) return;
-    throw new ExecutionProfileError(
+    throw new CouchbaseProfileError(
       `${enforcement} answered a DELETE in the bucket ${target.bucket} for the user ${target.user} with "${error.message}" (code ${error.code}) rather than refusing it for a missing role, so its enforcement is unproven and the connection is refused. The check deletes one freshly named key in the bucket's _default collection, which must exist.`,
       "PROFILE_SERVER_UNENFORCED",
     );
   }
-  throw new ExecutionProfileError(
+  throw new CouchbaseProfileError(
     `${enforcement} ran a DELETE in the bucket ${target.bucket} for the user ${target.user}, whose only roles are query_select, so its enforcement is unproven and the connection is refused.`,
     "PROFILE_SERVER_UNENFORCED",
   );
@@ -187,7 +201,7 @@ const FIRST_KEYWORD = /^(?:select|with)(?![\w$])/i;
  * STATISTICS, BEGIN WORK, PREPARE and the EXECUTE of another user's prepared statement (captures 02 and 04), so the
  * role check alone cannot keep the agent from them; only a SELECT is sent.
  *
- * The text is walked with the shared span reader under SQL++'s own grammar (its declaration's `sqlText.grammar`), so
+ * The text is walked with the shared span reader under SQL++'s own grammar (`COUCHBASE_SQL_GRAMMAR`, the manifest's `sqlText.grammar`), so
  * `--` and block comments and whitespace are skipped, and string literals and backtick-quoted names are opaque. The
  * first code character must open SELECT or WITH; a code semicolon ends the statement, and only comments and whitespace
  * may follow it, since the server runs `SELECT 1 AS a;;` (capture 05). A subscript's brackets are read as code, a
@@ -200,7 +214,7 @@ const FIRST_KEYWORD = /^(?:select|with)(?![\w$])/i;
  * refused whichever reading is the walk's. U+2028, U+0085 and a form feed end no comment there.
  */
 export function couchbaseAgentStatementRefusal(sql: string): string | null {
-  const grammar = resolveSqlGrammar("couchbase");
+  const grammar = COUCHBASE_SQL_GRAMMAR;
   if (hasLoneCarriageReturnInLineComment(sql, grammar)) {
     return `${FENCE}; this text holds a carriage return inside a -- comment with more text after it, and the server ends the comment at that carriage return, so a reader that does not could read another statement, and it was not sent. End a comment with a line feed.`;
   }

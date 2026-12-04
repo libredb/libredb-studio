@@ -4,14 +4,14 @@
  * them. The probe statement is pinned by its full text, and each refusal by its code and its words.
  */
 import { describe, expect, test } from "bun:test";
-import { ExecutionProfileError } from "@/lib/db/errors";
+import { CouchbaseProfileError } from "../../src/errors";
 import {
   couchbaseAgentProbeStatement,
   couchbaseAgentStatementRefusal,
   verifyCouchbaseAgentProfile,
   type CouchbaseAgentReader,
-} from "@/lib/db/providers/document/couchbase/agent-boundary";
-import { CouchbaseError, type CouchbaseQueryResult } from "@/lib/db/providers/document/couchbase/transport";
+} from "../../src/agent-boundary";
+import { CouchbaseError, type CouchbaseQueryResult } from "../../src/transport";
 
 const NONCE = "0123456789abcdef01234567";
 const TARGET = { user: "agent_ro", bucket: "probe", nonce: NONCE };
@@ -71,11 +71,11 @@ function reader(identity: unknown | Error, probe: CouchbaseQueryResult | Error =
   };
 }
 
-async function refusal(recorded: Recorded): Promise<ExecutionProfileError> {
+async function refusal(recorded: Recorded): Promise<CouchbaseProfileError> {
   try {
     await verifyCouchbaseAgentProfile(recorded.reader, TARGET);
   } catch (error) {
-    if (error instanceof ExecutionProfileError) return error;
+    if (error instanceof CouchbaseProfileError) return error;
     throw error;
   }
   throw new Error("the check admitted the user");

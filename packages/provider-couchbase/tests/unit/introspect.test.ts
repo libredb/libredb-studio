@@ -13,7 +13,7 @@ import {
   INFER_CONCURRENCY,
   INFER_TIMEOUT_MS,
   inferColumns,
-} from "@/lib/db/providers/document/couchbase/introspect";
+} from "../../src/introspect";
 import {
   CouchbaseError,
   type CouchbaseQueryResult,
@@ -21,7 +21,7 @@ import {
   type CouchbaseTransport,
   type Keyspace,
   type QueryOpts,
-} from "@/lib/db/providers/document/couchbase/transport";
+} from "../../src/transport";
 
 // ============================================================================
 // Fake transport

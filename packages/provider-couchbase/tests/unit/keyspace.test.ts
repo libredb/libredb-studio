@@ -16,7 +16,7 @@ import {
   keyspaceFromDisplayName,
   keyspacePath,
   quoteIdentifier,
-} from "@/lib/db/providers/document/couchbase/keyspace";
+} from "../../src/keyspace";
 
 /**
  * Number of backticks that are NOT part of an escaped (doubled) pair.
