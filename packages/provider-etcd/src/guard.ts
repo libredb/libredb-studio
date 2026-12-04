@@ -10,6 +10,7 @@
  */
 import type { EtcdByteRange, EtcdBytes } from "./client";
 import {
+  type CommandRefusal,
   ETCD_COMMAND_TABLE,
   type EtcdCommand,
   type EtcdCommandKind,
@@ -240,6 +241,21 @@ const GATE_LIMITS: EtcdParseLimits = {
   maxCommandTimeoutMs: Number.POSITIVE_INFINITY,
   maxWatchWindowMs: Number.POSITIVE_INFINITY,
 };
+
+/**
+ * One parse of `text` as the confirmation gate reads it, with no cap it cannot know: the parser's refusal, or the
+ * command's assessment. confirmation.ts reads it once per text, so the reader's cost is one parse.
+ */
+export function assessEtcdText(
+  text: string,
+):
+  | { readonly ok: true; readonly assessment: CommandAssessment }
+  | { readonly ok: false; readonly refusal: CommandRefusal } {
+  const parsed = parseEtcdCommand(text, GATE_LIMITS);
+  return parsed.ok
+    ? { ok: true, assessment: assessCommand(parsed.parsed.command) }
+    : { ok: false, refusal: parsed.refusal };
+}
 
 /**
  * The vocabulary's reader (spec 5.5): the operations the text names. Text the parser refuses

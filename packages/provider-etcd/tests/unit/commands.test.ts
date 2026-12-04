@@ -11,6 +11,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
+  type CommandRefusal,
   ETCD_COMMAND_TABLE,
   ETCD_GLOBAL_FLAG,
   ETCD_REFUSED_COMMANDS,
@@ -41,10 +42,12 @@ function parsed(text: string, limits: EtcdParseLimits = LIMITS): ParsedCommand {
 
 const command = (text: string): EtcdCommand => parsed(text).command;
 
-function refusal(text: string, limits: EtcdParseLimits = LIMITS) {
+function refusal(text: string, limits: EtcdParseLimits = LIMITS): CommandRefusal {
   const result = parseEtcdCommand(text, limits);
   if (result.ok) throw new Error(`expected ${JSON.stringify(text)} to be refused`);
-  return result.refusal;
+  // The echo a refusal carries for the confirmation reader is held by confirmation.test; these titles hold the
+  // refusal the console shows, and toEqual reads a member set to undefined as absent.
+  return { ...result.refusal, echo: undefined };
 }
 
 const GET = { prefix: false, fromKey: false, keysOnly: false, countOnly: false, consistency: "l" } as const;

@@ -152,6 +152,16 @@ export interface CommandRefusal {
   readonly column?: number;
   /** The command the refusal is of, once its words named one of the table's: set on a refusal of its arguments. */
   readonly kind?: EtcdCommandKind;
+  /**
+   * Set where `message` quotes a word the user typed: `word` is the text it quotes, and `placed` the sentence of the same
+   * meaning that names the word by its line and column instead, for a reader that must not repeat what the word holds.
+   */
+  readonly echo?: CommandRefusalEcho;
+}
+
+export interface CommandRefusalEcho {
+  readonly word: string;
+  readonly placed: string;
 }
 
 export type ParseResult =
@@ -195,6 +205,32 @@ const at = (word: { readonly line: number; readonly column: number }) => ({ line
 
 function refusal(code: CommandRefusalCode, message: string, place?: { line: number; column: number }): CommandRefusal {
   return place === undefined ? { code, message } : { code, message, ...place };
+}
+
+/**
+ * A refusal whose sentence, `sentence(shown)`, quotes `shown`, the text the user typed at `word`'s place, with its echo:
+ * the sentence naming that word by its line and its column, counted from 1, in the shown word's stead. `placedSentence`
+ * writes that sentence from the place ("line 1, column 8") where `sentence` would not read with a place in the word's
+ * stead; without it the place is named "the word at line 1, column 8" in `sentence`, with a capital where that name
+ * begins the sentence.
+ */
+function echoing(
+  code: CommandRefusalCode,
+  sentence: (word: string) => string,
+  shown: string,
+  word: { readonly line: number; readonly column: number },
+  placedSentence?: (place: string) => string,
+): CommandRefusal {
+  const place = `line ${word.line}, column ${word.column + 1}`;
+  const inPlace = `the word at ${place}`;
+  const inStead = sentence(inPlace);
+  const placed =
+    placedSentence !== undefined
+      ? placedSentence(place)
+      : inStead.startsWith(inPlace)
+        ? `The ${inStead.slice(4)}`
+        : inStead;
+  return { ...refusal(code, sentence(shown), at(word)), echo: { word: shown, placed } };
 }
 
 const isRefusal = (value: object): value is CommandRefusal => "code" in value && "message" in value;
@@ -1090,17 +1126,23 @@ function shorthandName(letter: string, place: FlagPlace): string | undefined {
  */
 function unknownFlag(shown: string, place: FlagPlace, word: Word): CommandRefusal {
   if (place.where === "lead")
-    return refusal(
+    return echoing(
       "unknown-flag",
-      `${shown} comes before the command word, and Studio takes a command's own flags only after the command and its subcommand: write it after them.`,
-      at(word),
+      (flag) =>
+        `${flag} comes before the command word, and Studio takes a command's own flags only after the command and its subcommand: write it after them.`,
+      shown,
+      word,
     );
-  if (place.where === "subcommand")
-    return refusal(
+  if (place.where === "subcommand") {
+    const { group } = place;
+    return echoing(
       "unknown-flag",
-      `${shown} comes between ${place.group} and its subcommand, and Studio takes a command's own flags only after both: write it after ${place.group} and its subcommand.`,
-      at(word),
+      (flag) =>
+        `${flag} comes between ${group} and its subcommand, and Studio takes a command's own flags only after both: write it after ${group} and its subcommand.`,
+      shown,
+      word,
     );
+  }
   const label = labelOf(place.spec);
   const displays = place.spec.flags.map((spec) => spec.display);
   const takes =
@@ -1113,7 +1155,13 @@ function unknownFlag(shown: string, place: FlagPlace, word: Word): CommandRefusa
     place.spec.dashExample === undefined
       ? ""
       : ` A word that begins with - and is not a flag is written after --, as in ${place.spec.dashExample}.`;
-  return refusal("unknown-flag", `${label} has no flag ${shown}: ${takes}.${advice}`, at(word));
+  return echoing(
+    "unknown-flag",
+    (flag) => `${label} has no flag ${flag}: ${takes}.${advice}`,
+    shown,
+    word,
+    (place) => `The word at ${place} is not a flag of ${label}: ${takes}.${advice}`,
+  );
 }
 
 /**
@@ -1239,11 +1287,15 @@ const GROUPS: ReadonlySet<string> = new Set(
     .map((words) => words[0]),
 );
 
-const unknownCommand = (shown: string, word: Word): CommandRefusal =>
-  refusal(
+/** `before` is the group the unknown word follows, with its blank, or nothing; `shown` is the word as it is echoed. */
+const unknownCommand = (before: string, shown: string, word: Word): CommandRefusal =>
+  echoing(
     "unknown-command",
-    `${shown} is not an etcdctl command Studio runs. The commands are ${COMMAND_LIST}.`,
-    at(word),
+    (command) => `${before}${command} is not an etcdctl command Studio runs. The commands are ${COMMAND_LIST}.`,
+    shown,
+    word,
+    (place) =>
+      `${before === "" ? "The word" : `${before}followed by the word`} at ${place} is not an etcdctl command Studio runs. The commands are ${COMMAND_LIST}.`,
   );
 
 /** The command a text names, from its command word and, for a group, its subcommand (spec 5.1.3). */
@@ -1262,7 +1314,7 @@ function resolveCommand(
     return refused === undefined ? undefined : refusal(refused.code, refused.message, at(word));
   };
   if (!GROUPS.has(first.text))
-    return lookUp([first.text], first, index + 1) ?? unknownCommand(named(first.text), first);
+    return lookUp([first.text], first, index + 1) ?? unknownCommand("", named(first.text), first);
 
   // A group: the subcommand is the next word that is not a flag, and only --command-timeout may come between.
   const group = first.text;
@@ -1283,15 +1335,17 @@ function resolveCommand(
   const subWord = words[sub];
   const match = lookUp([group, subWord.text], first, sub + 1);
   if (match !== undefined) return match;
-  if (runs.length === 0) return unknownCommand(`${group} ${named(subWord.text)}`, subWord);
+  if (runs.length === 0) return unknownCommand(`${group} `, named(subWord.text), subWord);
   const listed =
     runs.length === 1
       ? `the ${group} subcommand is ${runs[0]}`
       : `the ${group} subcommands are ${joinWith(runs, "and")}`;
-  return refusal(
+  return echoing(
     "unknown-command",
-    `${group} has no subcommand ${named(subWord.text)} that Studio runs: ${listed}.`,
-    at(subWord),
+    (subcommand) => `${group} has no subcommand ${subcommand} that Studio runs: ${listed}.`,
+    named(subWord.text),
+    subWord,
+    (place) => `The word at ${place} is not a subcommand of ${group} that Studio runs: ${listed}.`,
   );
 }
 
@@ -1320,18 +1374,21 @@ function readCompareLine(line: SplitLine): TxnCompareSpec | CommandRefusal {
   const where = `Line ${line.line} of the txn`;
   const target = TARGETS.get(parts.target.text);
   if (target === undefined)
-    return refusal(
+    return echoing(
       "txn-syntax",
-      `${where} compares ${bounded(parts.target.text)}, which is no target: the targets are create (c), mod (m), version (ver), value (val) and lease.`,
-      at(parts.target),
+      (target) =>
+        `${where} compares ${target}, which is no target: the targets are create (c), mod (m), version (ver), value (val) and lease.`,
+      bounded(parts.target.text),
+      parts.target,
     );
   if (parts.key.bytes.length === 0)
     return refusal("txn-syntax", `${where} compares an empty key: etcd answers "key is not provided".`, at(parts.key));
   if (!OPERATORS.has(parts.operator.text))
-    return refusal(
+    return echoing(
       "txn-syntax",
-      `${where} compares with ${bounded(parts.operator.text)}, which is no operator: the operators are =, !=, < and >.`,
-      at(parts.operator),
+      (operator) => `${where} compares with ${operator}, which is no operator: the operators are =, !=, < and >.`,
+      bounded(parts.operator.text),
+      parts.operator,
     );
   const operator = parts.operator.text as TxnCompareOperator;
   let spec: TxnCompareSpec;
@@ -1376,10 +1433,12 @@ function readRequestLine(line: SplitLine, limits: EtcdParseLimits): TxnRequestSp
   const first = words[0];
   const spec = REQUESTS.get(first.text);
   if (spec === undefined)
-    return refusal(
+    return echoing(
       "txn-syntax",
-      `Line ${line.line} of the txn requests ${named(first.text)}, which a txn does not take: a request is get, put or del.`,
-      at(first),
+      (request) =>
+        `Line ${line.line} of the txn requests ${request}, which a txn does not take: a request is get, put or del.`,
+      named(first.text),
+      first,
     );
   const found: Found = { flags: new Map() };
   const positionals = readArguments(words, 1, { where: "request", spec }, found);
@@ -1490,10 +1549,14 @@ export function parseEtcdCommand(text: string, limits: EtcdParseLimits): ParseRe
     const word = words[index];
     if (role === "assignment" && word.text !== "ETCDCTL_API=3")
       return fail(
-        refusal(
+        echoing(
           "global-flag",
-          `The environment variable ${named(word.text)} is refused: before a command Studio accepts only ETCDCTL_API=3, because ${WHERE}.`,
-          at(word),
+          (variable) =>
+            `The environment variable ${variable} is refused: before a command Studio accepts only ETCDCTL_API=3, because ${WHERE}.`,
+          named(word.text),
+          word,
+          (place) =>
+            `The environment variable at ${place} is refused: before a command Studio accepts only ETCDCTL_API=3, because ${WHERE}.`,
         ),
       );
     if (role === "flag") {
@@ -1507,9 +1570,11 @@ export function parseEtcdCommand(text: string, limits: EtcdParseLimits): ParseRe
     const below = lines.find((line) => line.role === "content");
     if (below === undefined) return fail(refusal("empty", EMPTY));
     return fail(
-      refusal(
+      echoing(
         "second-command",
-        `Line ${below.line} holds a command, which begins with ${firstWordOf(below)}, but the command is read from line ${words[0].line}, which holds no command word: Studio runs one command per run. Select line ${below.line} to run it, and the editor sends the selection.`,
+        (first) =>
+          `Line ${below.line} holds a command, which begins with ${first}, but the command is read from line ${words[0].line}, which holds no command word: Studio runs one command per run. Select line ${below.line} to run it, and the editor sends the selection.`,
+        firstWordOf(below),
         { line: below.line, column: below.start },
       ),
     );
