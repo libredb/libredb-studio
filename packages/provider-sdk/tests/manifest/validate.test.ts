@@ -8726,7 +8726,8 @@ describe("the object model", () => {
     expect(refusedShape("pattern", "regex")).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusedShape("totalScope", "server")).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusedShape("levels", { delimiter: "/" })).toEqual([refusal("no-variant", SHAPE)]);
-    // A walk that also answers one level at a time states levels as the literal true, and nothing else.
+    // A walk that also answers one level at a time states levels as the literal true, or as an object naming its
+    // root kind ("a level walk may name its root kind"), and nothing else.
     expect(refusalsFor(walked((m) => (objectsOf(m).keyScan.levels = true)))).toEqual([]);
     expect(refusedShape("levels", false)).toEqual([refusal("no-variant", SHAPE)]);
     expect(refusedShape("levels", {})).toEqual([refusal("no-variant", SHAPE)]);
@@ -8763,6 +8764,78 @@ describe("the object model", () => {
     );
     expect(refusalSentence(refusal("key-scan-levels-separator", `${SHAPE}/separator`))).toBe(
       `The key scan's separator at ${SHAPE}/separator is longer than one UTF-16 code unit, and a walk that states levels nests by one, so a pattern cannot end inside it and cut a folder in two.`,
+    );
+  });
+
+  test("a level walk may name its root kind", () => {
+    /**
+     * The fixture's package offering objects.keyScan, its one engine's model stating no container level, the
+     * fixture's kinds `item` (which the object tree lists) and `part`, a kind `entry` only the key browser enumerates,
+     * and a prefix level walk under `/` whose root kind is `item`, then `change`.
+     */
+    const rooted = (change: (m: Json) => void = () => {}) =>
+      manifest((m) => {
+        m.calls.objects.keyScan = "offered";
+        m.engines[0].objects = {
+          ...objectModel(),
+          containerLevels: [],
+          keyScan: {
+            defaultCount: 1_000,
+            maxCount: 10_000,
+            separator: "/",
+            cursor: "opaque",
+            pattern: "prefix",
+            totalScope: "none",
+            levels: { rootKind: "item" },
+          },
+        };
+        objectsOf(m).objectKinds.push(objectKind("entry", { enumeratedBy: "key-browser" }));
+        change(m);
+      });
+    const SHAPE = `${OBJECTS}/keyScan`;
+    const ROOT_KIND = `${SHAPE}/levels/rootKind`;
+    const rootedAs = (levels: unknown) => refusalsFor(rooted((m) => (objectsOf(m).keyScan.levels = levels)));
+
+    // The object form is admitted, read alone too, and the literal true stays admitted beside it.
+    expect(refusalsFor(rooted())).toEqual([]);
+    expect(validator.validateEngine(rooted().engines[0]).admitted).toBe(true);
+    expect(rootedAs(true)).toEqual([]);
+    // The object states exactly one member, a kind id.
+    expect(rootedAs({})).toEqual([refusal("no-variant", SHAPE)]);
+    expect(rootedAs({ rootKind: 1 })).toEqual([refusal("no-variant", SHAPE)]);
+    expect(rootedAs({ rootKind: "" })).toEqual([refusal("no-variant", SHAPE)]);
+    expect(rootedAs({ rootKind: "item", extra: 1 })).toEqual([refusal("no-variant", SHAPE)]);
+    expect(rootedAs(false)).toEqual([refusal("no-variant", SHAPE)]);
+    expect(rootedAs(null)).toEqual([refusal("no-variant", SHAPE)]);
+    // The root kind is a kind the model states.
+    expect(rootedAs({ rootKind: "shelf" })).toEqual([refusal("object-kind-unstated", ROOT_KIND)]);
+    expect(
+      validator.validateEngine(rooted((m) => (objectsOf(m).keyScan.levels = { rootKind: "shelf" })).engines[0]),
+    ).toEqual({
+      admitted: false,
+      refusals: [refusal("object-kind-unstated", "/objects/keyScan/levels/rootKind")],
+    });
+    // It names the first segment of the one key space of an engine with no container level.
+    const contained = rooted(
+      (m) => (objectsOf(m).containerLevels = [{ id: "schema", label: "Schema", labelPlural: "Schemas" }]),
+    );
+    expect(refusalsFor(contained)).toEqual([refusal("key-scan-root-kind-container", ROOT_KIND)]);
+    // Its rows are drawn by the object tree, which offers Browse Keys on them.
+    expect(rootedAs({ rootKind: "entry" })).toEqual([refusal("key-scan-root-kind-unlisted", ROOT_KIND)]);
+    expect(rootedAs({ rootKind: "part" })).toEqual([]);
+    // The two level rules read the object form as they read true.
+    expect(refusalsFor(rooted((m) => (objectsOf(m).keyScan.separator = "::")))).toEqual([
+      refusal("key-scan-levels-separator", `${SHAPE}/separator`),
+    ]);
+    const spelling = [refusal("key-scan-levels-spelling", `${SHAPE}/levels`)];
+    expect(refusalsFor(rooted((m) => (objectsOf(m).keyScan.pattern = "glob")))).toEqual(spelling);
+    expect(refusalsFor(rooted((m) => (objectsOf(m).keyScan.totalScope = "walk")))).toEqual(spelling);
+    expect(refusalsFor(rooted((m) => (objectsOf(m).keyScan.count = "hint")))).toEqual(spelling);
+    expect(refusalSentence(refusal("key-scan-root-kind-container", ROOT_KIND))).toBe(
+      `The key scan's root kind at ${ROOT_KIND} is stated on an engine whose object model has a container level, and a root kind names the first segment of the one key space an engine without container levels walks.`,
+    );
+    expect(refusalSentence(refusal("key-scan-root-kind-unlisted", ROOT_KIND))).toBe(
+      `The key scan's root kind at ${ROOT_KIND} names a kind only the key browser enumerates, which draws no row in the object tree to offer Browse Keys on.`,
     );
   });
 

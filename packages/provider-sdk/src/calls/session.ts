@@ -295,7 +295,7 @@ export function checkEditRequest(model: ObjectModel, request: EditRequest): read
 function levelAdmitted(shape: KeyScanShape, request: unknown): boolean {
   try {
     const level = readOwn(request, "level");
-    return level.kind === "absent" || (level.kind === "data" && level.value === true && shape.levels === true);
+    return level.kind === "absent" || (level.kind === "data" && level.value === true && shape.levels !== undefined);
   } catch {
     return false;
   }
