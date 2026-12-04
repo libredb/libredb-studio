@@ -4701,7 +4701,9 @@ const ARTIFACT_EVENTS: ReadonlySet<string> = new Set([
  */
 function producedArtifact(events: readonly AgentRunEvent[], correlationId: string): AgentArtifactReference | null {
   for (const event of events) {
-    const artifact = ARTIFACT_EVENTS.has(event.kind) && "artifact" in event ? event.artifact : null;
+    // `?? null`: a kind this set holds always carries its artifact; only a provider package's declared evidence, which
+    // the set does not hold, has a member that may be absent.
+    const artifact = ARTIFACT_EVENTS.has(event.kind) && "artifact" in event ? (event.artifact ?? null) : null;
     if (artifact !== null && artifact.correlationId === correlationId) return artifact;
   }
   return null;
@@ -4743,7 +4745,7 @@ function citableEvidence(events: readonly AgentRunEvent[]): string | undefined {
   const seen = new Set<string>();
   const ids: string[] = [];
   for (const event of events) {
-    if (!ARTIFACT_EVENTS.has(event.kind) || !("artifact" in event)) continue;
+    if (!ARTIFACT_EVENTS.has(event.kind) || !("artifact" in event) || event.artifact === undefined) continue;
     const { correlationId } = event.artifact;
     if (seen.has(correlationId)) continue;
     seen.add(correlationId);

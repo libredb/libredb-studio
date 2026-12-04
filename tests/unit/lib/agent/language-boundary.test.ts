@@ -1455,7 +1455,10 @@ describe("planted violations yield exactly their findings", () => {
     // The manifest loads the client packs, and the verifiers load the manifest, so the verifier closure fails too.
     // `tools.ts` reads the engine server dialects, whose run resolver reads `statementFamilyOf`: a cycle closes there.
     // `tools.ts` reads the server registry, which composes its client facets with the module languages' through
-    // `declared-registry.ts`: a cycle closes there too, and through the manifest the server registry reads.
+    // `declared-registry.ts`: a cycle closes there too, and through the manifest the server registry reads. It is the
+    // entry of a curated reading's resume sentence (`declared-readings.ts`), which reads that registry: one more closes.
+    // The verdict reads the module languages' client facets to tell a declared language's rule form, so its closure
+    // reaches them directly.
     // `tools.ts` reads `statementFamilyOf` itself too, so the shortest cycle through the client packs closes on it.
     // The SQL statement card reads the manifest's plan operations, so a cycle closes there from both of its importers.
     const toCard = `${manifest} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts`;
@@ -1470,9 +1473,10 @@ describe("planted violations yield exactly their findings", () => {
       `R3 cycle: ${manifest} -> ${engines} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${manifest}`,
       `R3 cycle: ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${clients}`,
       `R3 cycle: ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/engines/server.ts -> ${clients}`,
+      `R3 cycle: ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-readings.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
       `R3 cycle: ${clients} -> ${packs} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
       `R3 verifier: ${claims} reaches ${TOOLS} through ${claims} -> ${toTools}`,
-      `R3 verifier: ${GOAL_VERIFIER} reaches ${TOOLS} through ${GOAL_VERIFIER} -> ${toTools}`,
+      `R3 verifier: ${GOAL_VERIFIER} reaches ${TOOLS} through ${GOAL_VERIFIER} -> ${clients} -> ${packs} -> ${client} -> ${TOOLS}`,
       `R3 verifier: ${LANGUAGES}/kubectl/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/kubectl/verifiers.ts -> ${claims} -> ${toTools}`,
       `R3 verifier: ${LANGUAGES}/mongo/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/mongo/verifiers.ts -> ${claims} -> ${toTools}`,
       `R3 verifier: ${LANGUAGES}/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/verifiers.ts -> ${LANGUAGES}/kubectl/verifiers.ts -> ${claims} -> ${toTools}`,

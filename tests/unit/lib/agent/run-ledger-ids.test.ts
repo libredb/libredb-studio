@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { type AgentModuleLanguageId, persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
-import { type AgentGoalVerifierId, hasGoalRule, RETIRED_GOAL_VERIFIERS } from "@/lib/agent/goal-verifier";
+import {
+  type AgentGoalVerifierId,
+  hasGoalRule,
+  RETIRED_GOAL_VERIFIERS,
+  withheldGoalRule,
+} from "@/lib/agent/goal-verifier";
 import { RETIRED_STATEMENT_LANGUAGES } from "@/lib/agent/languages/client";
 import {
   type AgentRunHeaderRefusal,
@@ -15,7 +20,8 @@ import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { serverCatalogInstalled } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { acmereadData } from "../../../helpers/declared-agent-language";
+import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
+import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { publishedPackageAgentLanguages } from "../../../helpers/published-engines";
 import {
   admittedFor,
@@ -645,5 +651,98 @@ describe("the engine a run header names, read against the installed catalog", ()
       expect(runHeaderRefusal({ mode: "agent", ...header })).toEqual(unknownLanguage);
     });
     expect(serverCatalogInstalled()).toBe(false);
+  });
+});
+
+describe("the goal rule a run header names, stated by a provider package's curated reading", () => {
+  const LANGUAGE = "acmeread";
+  const ENGINE = "acmejudged";
+  const HELD = `agent-database-assessment-${LANGUAGE}.1`;
+  const header = {
+    mode: "agent",
+    statementLanguage: LANGUAGE,
+    workflowType: "database-assessment",
+    verifier: HELD,
+    engine: ENGINE,
+  } as const;
+  /**
+   * This build's vocabulary with every agent-mode workflow given a variant on every language: the variant a reading's
+   * workflow offers is composed with the reading's tool, which this build does not compose yet, and the cases here are
+   * about the verifier alone.
+   */
+  const VARIANTS: AgentRunHeaderVocabulary = { ...RUN_HEADER_VOCABULARY, hasVariant: () => true };
+  const stating = (reading: boolean) =>
+    mcpPackageLanguageCatalog({
+      id: ENGINE,
+      data: reading
+        ? acmereadReadingData(LANGUAGE, "run_acmejudged_read")
+        : acmereadData(LANGUAGE, "run_acmejudged_read"),
+    });
+  const unknownVerifier = (id: string): AgentRunHeaderRefusal => ({
+    field: "verifier",
+    reason: "unknown",
+    id,
+    named: `the goal rule "${id}"`,
+    sentence: `This run is judged by the goal rule "${id}", which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+  });
+
+  test("a header naming a declared verifier resolves while its language is served and is refused by name when it is not", async () => {
+    await withCatalog(stating(true), () => {
+      expect(RUN_HEADER_VOCABULARY.isVerifier(HELD)).toBe(true);
+      expect(runHeaderRefusal(header, VARIANTS)).toBeNull();
+    });
+    // Nothing installed: no served record grants the language, so the header is refused by its language, first.
+    expect(runHeaderRefusal(header, VARIANTS)).toEqual({
+      field: "statementLanguage",
+      reason: "unknown",
+      id: LANGUAGE,
+      named: `the statement language "${LANGUAGE}"`,
+      sentence: `This run was recorded in the statement language "${LANGUAGE}", which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+    });
+  });
+
+  test("a stored run whose provider package no longer states its declared verifier is read, its goal verdict withheld", async () => {
+    // The package's language is still served and states no reading, so no rule resolves the verifier its run stored.
+    await withCatalog(stating(false), () => {
+      expect(RUN_HEADER_VOCABULARY.isVerifier(HELD)).toBe(false);
+      expect(runHeaderRefusal(header, VARIANTS)).toBeNull();
+      const run = { ...header, statementLanguage: LANGUAGE as never, verifier: HELD as AgentGoalVerifierId };
+      expect(withheldGoalRule(run)).toBe(HELD as AgentGoalVerifierId);
+      // Plan mode judges a run by the planning rule whatever its header names, so nothing is withheld there.
+      expect(withheldGoalRule({ ...run, mode: "planning" })).toBeNull();
+    });
+    await withCatalog(stating(true), () => {
+      expect(withheldGoalRule({ ...header, statementLanguage: LANGUAGE as never, verifier: HELD as never })).toBeNull();
+    });
+  });
+
+  test("a header naming an unknown verifier in any other form is refused by name as before", async () => {
+    await withCatalog(stating(false), () => {
+      for (const verifier of [
+        "agent-investigation.9",
+        "agent-database-assessment-acmeother.1",
+        `agent-query-optimization-${LANGUAGE}.1`,
+        `agent-database-assessment-${LANGUAGE}.0`,
+        `agent-database-assessment-${LANGUAGE}.1.1`,
+        `agent-database-assessment-${LANGUAGE}`,
+      ]) {
+        expect(runHeaderRefusal({ ...header, verifier }, VARIANTS), verifier).toEqual(unknownVerifier(verifier));
+      }
+      // A workflow no curated reading may state is no reading's form, though the verifier names it and the language.
+      const investigation = `agent-investigation-${LANGUAGE}.1`;
+      expect(runHeaderRefusal({ ...header, workflowType: "investigation", verifier: investigation }, VARIANTS)).toEqual(
+        unknownVerifier(investigation),
+      );
+      // A module language states no rule as data, so an unknown verifier in its form is unknown too.
+      const kubectl = "agent-database-assessment-kubectl.2";
+      expect(
+        runHeaderRefusal({
+          mode: "agent",
+          statementLanguage: "kubectl",
+          workflowType: "database-assessment",
+          verifier: kubectl,
+        }),
+      ).toEqual(unknownVerifier(kubectl));
+    });
   });
 });

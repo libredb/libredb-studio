@@ -11177,6 +11177,17 @@ describe("curated readings", () => {
     expect(refusalsFor(five)).toEqual([refusal("too-many", `${READING}/refusals`)]);
   });
 
+  test("a reading's event kind is never Studio's tag declared-evidence", () => {
+    // Studio stores a reading's event under its own kind `declared-evidence`, the package's spelling beside it, so a
+    // reading that spelled its event as that tag would read back as Studio's own kind.
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].evidence.event = "declared-evidence")))).toEqual([
+      refusal("agent-reading-event-studio", `${READING}/evidence/event`),
+    ]);
+    expect(
+      refusalsFor(readingManifest((agent) => (agent.readings[0].refusals[0].event.kind = "declared-evidence"))),
+    ).toEqual([refusal("agent-reading-event-studio", `${READING}/refusals/0/event/kind`)]);
+  });
+
   test("a goal names its verifier by its workflow and language and states exactly the shortfalls its bar reads", () => {
     const cases: [string, (reading: Json) => void, SchemaRefusal[]][] = [
       [

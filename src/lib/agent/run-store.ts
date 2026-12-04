@@ -104,7 +104,9 @@ import {
 export const AGENT_LEDGER_STREAM_PREFIX = "agent-ledger-";
 
 /**
- * Which event kinds a ledger line may carry: the core's own, and every kind a language pack declares.
+ * Which event kinds a ledger line may carry: the core's own, and every kind a language pack declares. A provider
+ * package's curated reading writes under the core's own `declared-evidence`, its spelling a member of the line, so a
+ * line is admitted whatever the installed catalog states, and a spelling its language no longer states stays readable.
  *
  * Derived from a total record rather than written as an array, because the failure
  * mode of the array was demonstrated: adding `closing-statement` to `AgentRunEvent`
@@ -137,6 +139,7 @@ const EVENT_KINDS: ReadonlySet<string> = new Set([
     "closing-statement": true,
     "plan-statement-drafted": true,
     "answer-composed": true,
+    "declared-evidence": true,
     "run-finished": true,
   } satisfies Record<Exclude<AgentRunEvent["kind"], AgentPackEvidenceEvent["kind"]>, true>),
   // A pack's kinds are total in `AGENT_EVIDENCE_EVENTS` for the same reason this record is total over the core's.

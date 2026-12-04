@@ -61,6 +61,27 @@ import type { PlanStatementIdentifiers } from "./plan-statement";
 import type { AgentPlanSummary } from "./plan-summary";
 import type { AgentTableProfile } from "./table-profile";
 
+declare const declaredReadingDenyCode: unique symbol;
+
+/**
+ * A code a provider package's curated reading is refused with (`refusals[].code` of the reading), stored bare in a
+ * `reading-refused` refusal's `reasonCode`: the package's spelling, byte-equal, branded so a bare string is not one.
+ * A ledger line holding one is read by the run's language whatever the installed catalog states, so a reader indexes
+ * no record of Studio's with it, and resolves it with `Object.hasOwn` first (the timeline's `describeRefusal`).
+ */
+export type AgentDeclaredReadingDenyCode = string & { readonly [declaredReadingDenyCode]: true };
+
+declare const declaredEvidenceKind: unique symbol;
+
+/**
+ * The kind a provider package's curated reading states for an event it writes (`evidence.event`, or a refusal's
+ * `event.kind`), stored byte-equal as the `event` of Studio's `declared-evidence` event, branded so a bare string is
+ * not one. Only `composeDeclaredReadings` in `languages/declared-readings.ts` brands a spelling it reads from the
+ * installed catalog; a stored spelling the run's language no longer states is still read, and said in Studio's
+ * sentence.
+ */
+export type AgentDeclaredEvidenceKind = string & { readonly [declaredEvidenceKind]: true };
+
 /**
  * Where the settings that drove a run came from — for THIS model, not for the server.
  *
@@ -827,9 +848,14 @@ export interface AgentContextSnapshot extends AgentInventory {
  * it never reaches a settlement either.
  *
  * A code only one language's readings raise is that pack's own (`AgentPackReadingDenyCode`), declared beside the words
- * it is said in; the ledger persists it like the core's.
+ * it is said in; the ledger persists it like the core's. A code a provider package's curated reading states is the
+ * package's own (`AgentDeclaredReadingDenyCode`), stored bare and read by the run's language.
  */
-export type AgentReadingDenyCode = "KIND_UNSUPPORTED_BY_PROVIDER" | "READING_OVER_BUDGET" | AgentPackReadingDenyCode;
+export type AgentReadingDenyCode =
+  | "KIND_UNSUPPORTED_BY_PROVIDER"
+  | "READING_OVER_BUDGET"
+  | AgentPackReadingDenyCode
+  | AgentDeclaredReadingDenyCode;
 
 /**
  * Why a tool call produced no result. The four variants are distinct in TYPE,
@@ -843,8 +869,9 @@ export type AgentReadingDenyCode = "KIND_UNSUPPORTED_BY_PROVIDER" | "READING_OVE
  *
  * `reading-refused` carries no message at all: nothing an engine wrote is in it. It
  * is the server's own decision about a curated reading it will not deliver, and its
- * reason code is a closed union rather than prose for the same reason the policy
- * variant's is.
+ * reason code is a code rather than prose for the same reason the policy variant's
+ * is: one of Studio's or a language pack's closed union, or a code a provider
+ * package's curated reading states (`AgentDeclaredReadingDenyCode`), its own spelling.
  *
  * `elapsedMs` is on exactly the two variants that COST the run database time, and the
  * split is the accounting's and not a style choice (#512). Both are decided inside the
@@ -1634,6 +1661,26 @@ export type AgentRunEvent =
   | (AgentRunEventBase & AgentPackEvidenceEvent)
   | (AgentRunEventBase & {
       /**
+       * An event a provider package's curated reading wrote, under Studio's own tag: the reading's evidence, written
+       * with the artifact a report cites, or the event a refusal of the reading states, written with none. One kind of
+       * Studio's rather than the package's spelling as the kind, so the union stays narrowed by `kind` and a line
+       * reads with no catalog at hand; the SDK refuses a reading that spells its event as this tag
+       * (`AGENT_STUDIO_EVENT_KINDS`).
+       *
+       * Read by the run's language (`languages/declared-readings.ts` on the server): what a resumed run is told and
+       * what the declared goal rule counts. A spelling the language no longer states is still a readable line, which
+       * the timeline and a resumed run state in Studio's own sentence naming it.
+       */
+      readonly kind: "declared-evidence";
+      /** The package's spelling of the event, byte-equal. */
+      readonly event: AgentDeclaredEvidenceKind;
+      /** The reading's result, present exactly on a reading's evidence. */
+      readonly artifact?: AgentArtifactReference;
+      /** The input fields the model wrote for the reading, by field name, as written. */
+      readonly values: Readonly<Record<string, string>>;
+    })
+  | (AgentRunEventBase & {
+      /**
        * This artifact IS the answer, and this is how it should be shown.
        *
        * The READ is already on the ledger — `tool-invoked` before it, `tool-completed`
@@ -1727,6 +1774,12 @@ export type AgentRunEvent =
         readonly verifier: AgentGoalVerifierId;
         readonly unmet?: readonly AgentGoalShortfall[];
       };
+      /**
+       * The goal rule this run's header names, where it is a rule a provider package's curated reading stated and the
+       * run's language no longer states (`withheldGoalRule` in `goal-verifier.ts`): the run is judged by no rule, so
+       * no `goalVerdict` is written, and the timeline says why in Studio's sentence. Absent on every other ending.
+       */
+      readonly goalRuleWithdrawn?: AgentGoalVerifierId;
       /**
        * How the loop itself ended, when the loop is what ended it. Absent on a run
        * the drive failed out of — those carry `reason` instead, and the two are

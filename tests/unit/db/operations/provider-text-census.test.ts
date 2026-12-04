@@ -694,6 +694,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${agent("context-snapshot.ts")}: inventoryNotes: kind.unavailable`]: SNAPSHOT_SENTENCE,
   [`${agent("context-snapshot.ts")}: inventoryNotes: kind.sampledFrom`]: SNAPSHOT_SENTENCE,
   [`${agent("context-snapshot.ts")}: renderOperationsTable: table.indexes.unavailable`]: SNAPSHOT_SENTENCE,
+  [`${agent("languages", "declared-verifiers.ts")}: declaredGoalRule: shortfalls.unavailable`]:
+    "a curated reading's declared shortfall id, its language data's under the register's review, never an engine's word",
   [`${agent("model-adapter.ts")}: createAgentModel: error.message`]: "an LLM provider configuration error",
   [`${agent("provider-registry.ts")}: openAIResponsesRequestWarnings: prepared.warnings`]: "the model SDK's warnings",
   [`${agent("run-service.ts")}: releaseDrive: logger.error(error)`]: "the run ledger's own failure",
