@@ -14,8 +14,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
   duckdb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   elasticsearch: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   firestore: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  influxdb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  influxdb3: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   kubernetes: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   libredb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   mongodb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
@@ -35,7 +33,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
 export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = Object.freeze({
   n1ql: "couchbase",
   fsquery: "firestore",
-  influxql: "influxdb",
   kubectl: "kubernetes",
   libredbkv: "libredb",
   mongo: "mongodb",

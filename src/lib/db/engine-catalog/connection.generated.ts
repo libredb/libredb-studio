@@ -18,8 +18,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   duckdb: Object.freeze(["database"] as const),
   elasticsearch: Object.freeze(["host", "port", "user", "password", "apiKeyId", "apiKeySecret"] as const),
   firestore: Object.freeze(["database", "schema", "password"] as const),
-  influxdb: Object.freeze(["host", "port", "user", "password", "database", "allowInsecureAuth"] as const),
-  influxdb3: Object.freeze(["host", "port", "password", "database", "allowInsecureAuth"] as const),
   kubernetes: Object.freeze([
     "host",
     "port",
@@ -65,8 +63,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   duckdb: Object.freeze([] as const),
   elasticsearch: Object.freeze([] as const),
   firestore: Object.freeze([] as const),
-  influxdb: Object.freeze([] as const),
-  influxdb3: Object.freeze([] as const),
   kubernetes: Object.freeze([] as const),
   libredb: Object.freeze([] as const),
   mongodb: Object.freeze([] as const),
@@ -100,8 +96,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
       'Seed connection "{id}" of type "{type}" carries an Elasticsearch API key pair. The pair is Elasticsearch-only; OpenSearch\'s security plugin has not been measured to accept Authorization: ApiKey, so the seed is refused rather than projected as a connection that silently falls back to user/password.',
   }),
   firestore: null,
-  influxdb: null,
-  influxdb3: null,
   kubernetes: null,
   libredb: null,
   mongodb: null,
@@ -128,8 +122,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   duckdb: Object.freeze({}),
   elasticsearch: Object.freeze({}),
   firestore: Object.freeze({}),
-  influxdb: Object.freeze({}),
-  influxdb3: Object.freeze({ user: "InfluxDB 3 has no user name: clear User and put the token in Token." }),
   kubernetes: Object.freeze({
     user: "Kubernetes connections take no user name: basic authentication is refused. Clear User, and put a bearer token under Token or a client certificate under SSL / TLS. Nothing was sent.",
   }),
@@ -163,20 +155,6 @@ export const BUNDLED_CREDENTIAL_WARNINGS = Object.freeze({
       password: "",
       message:
         "Signing in as root with no password works only when the server's root user has no password, and such a user accepts any password or none, so anyone who can reach the server signs in as its administrator. Set a password for root on the server, or connect as a user of your own.",
-    }),
-  ] as const),
-  influxdb: Object.freeze([
-    Object.freeze({
-      kind: "no-secret",
-      message:
-        "An InfluxDB 1.x server with authentication off, its default, and an InfluxDB 3 server started with --without-auth accept any credential or none, so a read-only seed without a password or token promises a boundary the server does not keep.",
-    }),
-  ] as const),
-  influxdb3: Object.freeze([
-    Object.freeze({
-      kind: "no-secret",
-      message:
-        "An InfluxDB 3 server started with --without-auth accepts any token or none, so a read-only seed without a token promises a boundary the server does not keep.",
     }),
   ] as const),
   s3: Object.freeze([

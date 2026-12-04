@@ -121,7 +121,7 @@ describe("the manifest", () => {
     for (const id of IDS) expect(engineOf(id).cautions).toBeUndefined();
   });
 
-  test("each engine's grants equal its legacy register row, reasons and all, but the digest of InfluxQL's language data", () => {
+  test("each engine's grants equal its legacy register row but the reasons that named Studio's modules, restated over the package's, and the digest of InfluxQL's language data", () => {
     const influxdb = engineOf("influxdb");
     const stated = influxdb.grants;
     if (influxdb.statementLanguageData == null || stated === undefined) {
@@ -134,14 +134,40 @@ describe("the manifest", () => {
       .digest("hex");
     expect(LEGACY.influxdb.row.grants.languageSha256).toBeNull();
     expect(stated.grants).toEqual({ ...LEGACY.influxdb.row.grants, languageSha256: digest } as never);
-    // The reasons are the legacy row's; the digest's own reason names what its review covered.
+    // The reasons are the legacy row's but those that named a module of Studio's the switch deleted, a legacy provider
+    // method, the browser or a parked document: each now names where the package holds the claim. The digest's own
+    // reason names what its review covered.
     const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
-    expect(reasons).toEqual(LEGACY.influxdb.row.reasons as never);
+    const restated = ["writeReach", "exposable", "readsSqlText", "decidesAlone"];
+    const legacyReasons = LEGACY.influxdb.row.reasons as unknown as Record<string, string>;
+    expect(Object.keys(reasons).sort()).toEqual(Object.keys(legacyReasons).sort());
+    for (const [key, reason] of Object.entries(reasons)) {
+      expect([key, reason === legacyReasons[key]]).toEqual([key, !restated.includes(key)]);
+    }
+    expect(reasons.writeReach).toContain("the package's InfluxQL read policy (`src/policy.ts`)");
+    expect(reasons.exposable).toContain("Both engines' records implement the read-only execute for agent mode");
+    expect(reasons.readsSqlText).toContain("the package's lexer (src/lexer.ts)");
+    expect(reasons.decidesAlone).toStartWith(
+      "The package's InfluxQL read policy (src/policy.ts), which the confirmation reader answers by on the server (src/language.ts)",
+    );
+    const influxdb3Reasons = engineOf("influxdb3").grants?.reasons as Record<string, string>;
+    const legacyInfluxdb3Reasons = LEGACY.influxdb3.row.reasons as unknown as Record<string, string>;
+    expect({ ...influxdb3Reasons, statementRead: null }).toEqual({ ...legacyInfluxdb3Reasons, statementRead: null });
+    expect(influxdb3Reasons.statementRead).toContain("(src/sql-policy.ts)");
+    expect(influxdb3Reasons.statementRead).toContain("(src/sql-agent-read.ts)");
+    // No reason of either engine names a module of Studio's, a legacy provider method, the browser or a document.
+    for (const reason of [
+      ...Object.values(stated.reasons as Record<string, string>),
+      ...Object.values(influxdb3Reasons),
+    ]) {
+      for (const stale of ["src/lib/", "queryReadOnly", "browser", "docs/"])
+        expect([stale, reason.includes(stale)]).toEqual([stale, false]);
+    }
     expect(reviewed).toStartWith("InfluxDB 1.x and 2.x: the package's read policy (src/policy.ts)");
     expect(stated.grants.statementLanguage).toBe(influxdb.statementLanguageData.name);
     const { row } = LEGACY.influxdb3;
     expect(row.engine).toBe("influxdb3");
-    expect(engineOf("influxdb3").grants).toEqual({ grants: row.grants, reasons: row.reasons } as never);
+    expect(engineOf("influxdb3").grants?.grants).toEqual(row.grants as never);
     expect(row.grants.languageSha256).toBeNull();
     expect(engineOf("influxdb").grants?.grants).toMatchObject({
       writeReach: "none",

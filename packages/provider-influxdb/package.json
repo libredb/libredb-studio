@@ -10,10 +10,14 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "live:agent-boundary": "bun tests/live/influxdb3-agent-boundary.ts",
+    "live:evidence": "bun tests/live/influxdb-evidence.ts",
+    "live:write-refusals": "bun tests/live/influxdb3-write-refusals.ts"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "yaml": "^2.9.0"
   }
 }

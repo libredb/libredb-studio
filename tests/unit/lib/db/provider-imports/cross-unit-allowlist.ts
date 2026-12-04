@@ -42,7 +42,6 @@ export const CROSS_UNIT_IMPORTS: readonly CrossUnitAllowlistEntry[] = [
       "sql/snowflake",
       "sql/spark",
       "sql/trino",
-      "timeseries/influxdb",
     ],
   },
 ];

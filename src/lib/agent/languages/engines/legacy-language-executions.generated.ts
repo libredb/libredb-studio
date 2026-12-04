@@ -10,7 +10,6 @@ import { MONGO_EXECUTION } from "@/lib/agent/languages/mongo/execution";
 export const LEGACY_LANGUAGE_EXECUTIONS = Object.freeze({
   cypher: NO_TOOL_EXECUTION,
   fsquery: NO_TOOL_EXECUTION,
-  influxql: NO_TOOL_EXECUTION,
   kubectl: KUBECTL_EXECUTION,
   libredbkv: NO_TOOL_EXECUTION,
   mongo: MONGO_EXECUTION,

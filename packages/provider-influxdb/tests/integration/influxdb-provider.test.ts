@@ -7,8 +7,9 @@
  * which the implementation is built over, so every request goes through the client's route table and the SDK
  * transport's seam and is answered from what the seeded server answered. `mock.module()` is not used.
  *
- * The answers were captured on 2026-10-04 (`tests/fixtures/influxdb/manifest.json`) by Studio's
- * tests/live/influxdb-evidence.ts from the services of its `database-compose.yml` seeded by docker/influxdb/seed.sh:
+ * The answers were captured on 2026-10-04 (`tests/fixtures/influxdb/manifest.json`) by tests/live/influxdb-evidence.ts,
+ * Studio's then and the package's since the switch, from the services of Studio's `database-compose.yml` seeded by
+ * tests/fixtures/docker/influxdb/seed.sh:
  * - influxdb:1.13.1@sha256:3e3913d3b7512d1749922c8183bbf2a76973dd9f98e1a1e3249c652ec1576fc0
  * - influxdb:2.9.1@sha256:db0bdab1e5ad5ee899c127b8c13d9c986a3ced78cd9200dd80a1064bf1533b6e
  * - influxdb:3.12.0-core@sha256:624d69bca6bf6fb174aca5a974e1d96e5c5486994e6ae35bc9b4fe02b9520076

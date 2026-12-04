@@ -52,7 +52,7 @@ function column(name: string, type: string): DialectRequestColumn {
 }
 
 /**
- * The columns of the seeded `home` measurement (docker/influxdb/home.lp) in the server's field-key order,
+ * The columns of the seeded `home` measurement (tests/fixtures/docker/influxdb/home.lp) in the server's field-key order,
  * which is by name, so the first numeric field is the integer `co`, not the `temp` of the SPEC 6.6 example.
  */
 const HOME_COLUMNS: readonly DialectRequestColumn[] = [

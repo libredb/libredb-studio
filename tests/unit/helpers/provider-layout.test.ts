@@ -135,12 +135,6 @@ describe("the legacy layout", () => {
     });
   });
 
-  test("influxdb reaches one directory by both the map and the rule", () => {
-    expect(providerTriad(REPOSITORY_ROOT, "influxdb").code).toBe(
-      path.join(REPOSITORY_ROOT, ...PROVIDERS, "timeseries", "influxdb"),
-    );
-  });
-
   test("the integration test and the agent leg", () => {
     const engines = path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines");
     expect(providerTriad(REPOSITORY_ROOT, "postgres")).toEqual({

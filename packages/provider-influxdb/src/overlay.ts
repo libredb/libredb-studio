@@ -4,7 +4,7 @@
  * calls from its own copy of the table to compose agent mode's catalog reads. The estimating plan's prefix
  * (`EXPLAIN`) is data in the manifest; the profile composition, the statistics reading and the grounding capture have
  * no composition measured on this engine, and the manifest states each as null. Ported from Studio's legacy overlay
- * (src/lib/agent/languages/sql/engines/influxdb3.ts) with its statements unchanged.
+ * (Studio's src/lib/agent/languages/sql/engines/influxdb3.ts at 177f9e83a) with its statements unchanged.
  *
  * The statements are DataFusion's, as InfluxDB 3.12.0 Core runs them on `/api/v3/query_sql`, and each was run there
  * with the read policy and the agent path's `system` schema fence in front: the catalog reads off

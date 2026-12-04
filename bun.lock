@@ -168,6 +168,7 @@
       "devDependencies": {
         "esbuild": "0.28.2",
         "typescript": "^6.0.3",
+        "yaml": "^2.9.0",
       },
     },
     "packages/provider-kafka": {

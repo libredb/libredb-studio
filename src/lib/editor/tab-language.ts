@@ -34,10 +34,10 @@ export type { EditorLanguage };
  * `graph-cypher` language Neo4j's editor contribution registers over the graph layer's own lexer; the id is not
  * `cypher`, which Monaco's own bundle registers.
  *
- * `"influxql"` (InfluxDB spec 6.7) has a rung of its own for the same reason: InfluxQL declares no dialect
- * and is not JSON, so without the rung an InfluxDB (InfluxQL) tab would be typed `sql`, and its `/.../`
- * regexes and backslash escapes highlighted and completed as SQL. It renders in the `influxql` language
- * InfluxDB's editor contribution registers over the provider's own lexer.
+ * `"influxql"` (InfluxDB spec 6.7) has a rung of its own for the reason `"promql"` has: InfluxDB's provider
+ * package states a dialect of its own, which has no record in `QUERY_DIALECTS`, and InfluxQL is not JSON, so
+ * without the rung an InfluxDB (InfluxQL) tab would be typed `sql`, and its `/.../` regexes and backslash escapes
+ * highlighted and completed as SQL. It renders in the `influxql` language the package states as data.
  */
 export function resolveTabType(
   capabilities?: Pick<ProviderCapabilities, "queryDialect" | "queryLanguage"> | null,

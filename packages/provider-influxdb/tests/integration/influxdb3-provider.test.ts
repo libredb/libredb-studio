@@ -7,9 +7,10 @@
  * which the implementation is built over, so every request goes through the client's route table and the SDK
  * transport's seam and is answered from what the seeded server answered. `mock.module()` is not used.
  *
- * The answers were captured on 2026-10-04 (`tests/fixtures/influxdb/manifest.json`) by Studio's
- * tests/live/influxdb-evidence.ts from the `influxdb3` service of its `database-compose.yml` seeded by
- * docker/influxdb/seed.sh: influxdb:3.12.0-core@sha256:624d69bca6bf6fb174aca5a974e1d96e5c5486994e6ae35bc9b4fe02b9520076.
+ * The answers were captured on 2026-10-04 (`tests/fixtures/influxdb/manifest.json`) by tests/live/influxdb-evidence.ts,
+ * Studio's then and the package's since the switch, from the `influxdb3` service of Studio's `database-compose.yml`
+ * seeded by tests/fixtures/docker/influxdb/seed.sh:
+ * influxdb:3.12.0-core@sha256:624d69bca6bf6fb174aca5a974e1d96e5c5486994e6ae35bc9b4fe02b9520076.
  *
  * A request is answered by what it asks, not by its position, because the surface check decides its own reads. What
  * is BUILT rather than captured: the table listing, which `sql-tables` read with no `WHERE` (its six `iox` rows, the
@@ -249,7 +250,7 @@ describe("InfluxDB 3.12.0 Core, replayed", () => {
 
 /**
  * The agent read-only profile's boundary, replayed: what 3.12.0 Core answered each write, DDL, COPY, SET, PREPARE and
- * transaction statement sent raw to `query_sql` (Studio's tests/live/influxdb3-write-refusals.ts, 2026-10-29). The
+ * transaction statement sent raw to `query_sql` (tests/live/influxdb3-write-refusals.ts, 2026-10-29). The
  * read policy refuses every one of these texts before sending, so the boundary claim rests on the server's answers:
  * each request is the one the package's client builds for that text, each answer is a planner refusal, and each one
  * reaches an agent read as a statement refusal, never as rows.

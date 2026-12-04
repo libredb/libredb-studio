@@ -27,7 +27,7 @@ Principal: the admin token as `Authorization: Bearer`; Core has no other.
 
 ## Write refusals (`write-refusal/`)
 
-Image: the same `influxdb:3.12.0-core@sha256:624d69bca6bf6fb174aca5a974e1d96e5c5486994e6ae35bc9b4fe02b9520076`, the `influxdb3` service, seeded by `docker/influxdb/seed.sh`.
+Image: the same `influxdb:3.12.0-core@sha256:624d69bca6bf6fb174aca5a974e1d96e5c5486994e6ae35bc9b4fe02b9520076`, the `influxdb3` service, seeded by `tests/fixtures/docker/influxdb/seed.sh`.
 Captured 2026-10-29 by `tests/live/influxdb3-write-refusals.ts`: 43 statements and two token requests, 45 captures.
 Request: each statement sent raw as `POST /api/v3/query_sql` with the JSON body `{"db":"home","q":<statement>,"format":"jsonl"}` and the admin token as `Authorization: Bearer`, with no read policy in front of it.
 

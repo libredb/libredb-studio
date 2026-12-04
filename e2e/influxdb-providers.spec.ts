@@ -1,7 +1,10 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { INFLUX_CONNECTION_SENTENCES } from "../src/lib/db/providers/timeseries/influxdb/connection-options";
 import { READ_ONLY_FIXED_HINT } from "../src/lib/db-ui-config";
 import { openConnectionDialog } from "./helpers/connection-dialog";
+
+/** The plaintext refusal as the user reads it, the provider package's `PLAINTEXT_REFUSAL` (its src/plaintext.ts). */
+const PLAINTEXT_REFUSAL =
+  "This connection would send its password or token to InfluxDB without TLS, to a host that is not this machine, where anyone on the path can read it. Choose an SSL mode under SSL / TLS (docs/providers/influxdb.md has a TLS recipe for each version), connect through an SSH tunnel, or tick Send the password without TLS to accept that risk for this connection. Inside a container, localhost is the container itself, not the host. Nothing was sent.";
 
 /**
  * Gate 5 for the two InfluxDB connection types (InfluxDB spec, SPEC-delivery D), one spec for the pair as
@@ -169,7 +172,7 @@ test.describe("InfluxDB (InfluxQL) and InfluxDB 3 (SQL) in the connection dialog
       await dialog.getByRole("button", { name: "Test Connection", exact: true }).click();
 
       const result = dialog.getByTestId("connection-test-result");
-      await expect(result).toContainText(INFLUX_CONNECTION_SENTENCES.plaintext, { timeout: 15000 });
+      await expect(result).toContainText(PLAINTEXT_REFUSAL, { timeout: 15000 });
       // The sentence names the three ways out and never repeats the host or the secret.
       await expect(result).not.toContainText(TEST_HOST);
       await expect(result).not.toContainText(TEST_SECRET);

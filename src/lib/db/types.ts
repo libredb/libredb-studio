@@ -1040,9 +1040,9 @@ export interface ProviderCapabilities {
    * same reason: Cypher is neither JSON nor SQL. Its tabs render in the `graph-cypher` language, a
    * tree click writes a bounded Cypher read, and the count, profiling and code-generation gates
    * below refuse it by naming the languages they serve.
-   * `"influxql"` is the InfluxDB provider's (InfluxDB spec I12), declared with no `queryDialect`
-   * because InfluxQL is neither JSON nor SQL. Its tabs render in the `influxql` language over the
-   * provider's own lexer, a tree click writes a time-windowed newest-first read, and the count,
+   * `"influxql"` is the InfluxDB provider's (InfluxDB spec I12), served from its provider package,
+   * which states a `queryDialect` of its own beside it. Its tabs render in the `influxql` language
+   * the package states as data, a tree click writes a time-windowed newest-first read, and the count,
    * profiling and code-generation gates refuse it by naming the languages they serve.
    *
    * Published through `src/exports/types.ts`, so widening it breaks a consumer's exhaustive

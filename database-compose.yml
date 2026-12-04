@@ -2965,7 +2965,7 @@ services:
       influxdb3:
         condition: service_healthy
     volumes:
-      - ./docker/influxdb:/seed:ro
+      - ./packages/provider-influxdb/tests/fixtures/docker/influxdb:/seed:ro
       - influxdb2-read-token:/tokens
     environment:
       INFLUXDB1_URL: http://influxdb1:8086

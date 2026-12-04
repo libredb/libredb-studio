@@ -1,7 +1,7 @@
 /**
  * The InfluxQL read policy held against what the servers actually ran (InfluxDB spec 3.6 E4, review focus 1 and 2):
  * the differential corpus of the package's tests/fixtures/influxdb/<version>/differential/, each text a fixed part, a
- * separator and the hidden statement `SHOW DATABASES`, sent by Studio's tests/live/influxdb-evidence.ts to 1.13.1 and
+ * separator and the hidden statement `SHOW DATABASES`, sent by tests/live/influxdb-evidence.ts to 1.13.1 and
  * 2.9.1 as the read
  * principal and to 3.12.0 Core (whose `/query` runs a separate Rust parser) as admin, all against a database that
  * does not exist.

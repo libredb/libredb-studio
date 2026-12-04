@@ -145,13 +145,14 @@ export type DatabaseType =
   | "weaviate"
   // InfluxDB (InfluxDB spec I2). A time-series store read over the v1 `/query` endpoint, as a form POST (R14), in
   // InfluxQL: the TSM generation (1.x, and 2.x through its virtual DBRP mappings) and InfluxDB 3 through its
-  // v1-compatible handler. It declares `queryLanguage: "influxql"`. The connection is a host, a port, an optional
-  // user, a password or token, and an optional database; it is read-only whatever `readOnly` says.
+  // v1-compatible handler. Served from its provider package, which states InfluxQL as data: `queryLanguage:
+  // "influxql"` with a `queryDialect` of its own. The connection is a host, a port, an optional user, a password or
+  // token, and an optional database; it is read-only whatever `readOnly` says.
   | "influxdb"
   // InfluxDB 3 (InfluxDB spec I2). InfluxDB 3 Core and Enterprise read over `POST /api/v3/query_sql` in Apache
-  // DataFusion SQL, extending `SQLBaseProvider`. The connection is a host, a port, a token in `password` and an
-  // optional database, the one session database whose tables are top-level objects (R1, R16); there is no user.
-  // Served from the same directory as `influxdb` (I2, I23), and read-only whatever `readOnly` says.
+  // DataFusion SQL, served from the same provider package as `influxdb`. The connection is a host, a port, a token in
+  // `password` and an optional database, the one session database whose tables are top-level objects (R1, R16);
+  // there is no user. Read-only whatever `readOnly` says.
   | "influxdb3"
   // Oxia (CNCF Sandbox), a sharded key-value store read over its gRPC client API, served from its provider package by
   // the package's own client. Its editor text is one `oxia client` read command, which the package states as data.

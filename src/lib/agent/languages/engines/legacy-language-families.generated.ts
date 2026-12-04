@@ -11,7 +11,6 @@ import type { ModuleLanguageFamily } from "@/lib/agent/languages/pack";
 export interface LegacyLanguageFamilies {
   readonly cypher: ModuleLanguageFamily<"cypher">;
   readonly fsquery: ModuleLanguageFamily<"fsquery">;
-  readonly influxql: ModuleLanguageFamily<"influxql">;
   readonly kubectl: KubectlFamily;
   readonly libredbkv: ModuleLanguageFamily<"libredbkv">;
   readonly mongo: MongoFamily;

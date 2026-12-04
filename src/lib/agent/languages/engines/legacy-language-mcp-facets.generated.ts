@@ -12,7 +12,6 @@ import { S3API_MCP_FACET } from "@/lib/agent/languages/s3api/mcp";
 export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
   cypher: CYPHER_MCP_FACET,
   fsquery: null,
-  influxql: null,
   kubectl: KUBECTL_MCP_FACET,
   libredbkv: LIBREDBKV_MCP_FACET,
   mongo: MONGO_MCP_FACET,

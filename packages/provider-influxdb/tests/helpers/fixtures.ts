@@ -1,8 +1,8 @@
 /**
  * The one reader of the package's tests/fixtures/influxdb/ (InfluxDB spec 8, contract section 19): what InfluxDB
  * 1.13.1, 2.9.1 and 3.12.0 Core answered over `node:http` before any provider code ran, one request per file, captured
- * by Studio's tests/live/influxdb-evidence.ts from the statement plan of its tests/live/influxdb-evidence-plan.ts and
- * copied here byte for byte. A missing or
+ * by tests/live/influxdb-evidence.ts from the statement plan of tests/live/influxdb-evidence-plan.ts, both Studio's
+ * then and the package's since its switch, and copied here byte for byte. A missing or
  * mislabelled file fails the suite that reads it; nothing here falls back.
  */
 import { readdirSync, readFileSync } from "node:fs";
