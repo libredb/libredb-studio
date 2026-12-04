@@ -201,7 +201,14 @@ describe("the legacy adapter's open", () => {
       expect(args.slice(0, 2)).toEqual(["connection", "options"]);
       if (contextAt !== null) expect([row.id, args[contextAt]]).toEqual([row.id, "context"]);
       else expect([row.id, args.includes("context")]).toEqual([row.id, false]);
-      if (row.id === "kubernetes") expect(args[2]).toBe("{}");
+      // Every argument after the options that is not the execution context is an empty object literal.
+      expect([row.id, args.slice(2).filter((arg) => arg !== "context")]).toEqual([
+        row.id,
+        args
+          .slice(2)
+          .filter((arg) => arg !== "context")
+          .map(() => "{}"),
+      ]);
     }
     const classes = [...builds.values()].map(({ className }) => className);
     expect(new Set(classes).size).toBe(legacyEngineIds().length);

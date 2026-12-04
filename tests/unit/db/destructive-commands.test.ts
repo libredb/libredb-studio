@@ -16,8 +16,6 @@ import { legacyEngineGrants } from "@/lib/db/claim-grants";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { consoleTextOverLimit, rowDecidesAlone, rowNamesAsked } from "@/lib/db/statement-language-row";
 import { INFLUXQL_MAX_TEXT_BYTES, INFLUXQL_POLICY_SENTENCES, influxqlRefusal } from "@/lib/languages/influxql/policy";
-import { KUBECTL_MAX_TEXT_BYTES } from "@/lib/languages/kubectl/commands";
-import { kubectlRefusal } from "@/lib/languages/kubectl/guard";
 import { firestoreRefusal } from "@/lib/db/providers/document/firestore/console/guard";
 import { LIMITS as FIRESTORE_LIMITS } from "@/lib/db/providers/document/firestore/constants";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
@@ -644,43 +642,6 @@ describe("the influxdb row", () => {
     expect(NON_SQL_DESTRUCTIVE_VOCABULARY.influxdb3).toBeUndefined();
     expect(readsSqlText("influxdb3")).toBe(true);
     expect(statementRefusal("DROP TABLE home", "influxdb3")).toBeUndefined();
-  });
-});
-
-/**
- * Kubernetes's row: the console's own parser reads the text, so what the editor refuses and what the provider
- * refuses are one parse; v1 only reads, so nothing asks; no statement is posted for an AI analysis.
- */
-describe("the kubernetes row", () => {
-  const READ = "kubectl get pods -n shop";
-  const WRITE = "kubectl delete pod web -n shop";
-
-  test("decides alone, names no destructive operation and asks about no read", () => {
-    const row = NON_SQL_DESTRUCTIVE_VOCABULARY.kubernetes;
-    expect(row?.decidesAlone).toBe(true);
-    expect(row?.operations.size).toBe(0);
-    expect(row?.read(READ)).toEqual([]);
-    expect(rowAsks(WRITE, "kubernetes")).toBe(false);
-    expect(isDangerousQuery("kubectl get configmap drop-table -n delete", "kubernetes")).toBe(false);
-    expect(vocabularySendsToModel("kubernetes")).toBe(false);
-  });
-
-  test("refuses with the console parser's sentence, by reference, and declares the dialect's byte bound", () => {
-    expect(NON_SQL_DESTRUCTIVE_VOCABULARY.kubernetes?.refuse).toBe(kubectlRefusal);
-    expect(consoleTextByteLimit("kubernetes")).toBe(KUBECTL_MAX_TEXT_BYTES);
-    expect(statementRefusal(WRITE, "kubernetes")).toBe(kubectlRefusal(WRITE));
-    expect(statementRefusal(WRITE, "kubernetes")).toContain("it is not read-only");
-    expect(statementRefusal("kubectl get pods --token=abc", "kubernetes")).toBe(
-      "The flag --token is refused: the connection decides this. Nothing was sent.",
-    );
-    expect(statementRefusal(READ, "kubernetes")).toBeUndefined();
-  });
-
-  test("refuses a text one byte past the bound before the parser reads it", () => {
-    const over = `${READ} # ${"x".repeat(KUBECTL_MAX_TEXT_BYTES)}`.slice(0, KUBECTL_MAX_TEXT_BYTES + 1);
-    expect(statementRefusal(over, "kubernetes")).toBe(
-      "The statement is 65537 bytes in UTF-8, over the 65536-byte limit for this connection type. Shorten it to run it.",
-    );
   });
 });
 

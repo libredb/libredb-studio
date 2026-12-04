@@ -100,11 +100,11 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   bigquery: ["database", "schema", "password", "location"],
   // The planted engine that takes core's region field.
   acmeformregion: ["host", "port", "user", "password", "region"],
-  // No User: basic authentication is refused; the token is the password, the default namespace the database, and the
-  // namespace list, the API path and the TLS server name are fields of Kubernetes' own.
-  kubernetes: ["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"],
+  // The planted engine that takes no user, its token being the password, and core's namespace list, API path and TLS
+  // server name.
+  acmeformcluster: ["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"],
   // The broker address, an optional credential, the discovery filter in the Database field, and the consent to
-  // send that credential without TLS. No namespaces, no API path, no TLS server name: those are Kubernetes'
+  // send that credential without TLS. No namespaces, no API path, no TLS server name: those are another engine's
   // fields, and this row was a copy of its neighbour until an audit read it.
   mqtt: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
   // The project, the database and one credential; no host, port, user or connection string (Firestore spec 4.1).
@@ -4360,7 +4360,15 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
   });
 });
 
-describe("Kubernetes' namespace list, API path and TLS server name", () => {
+/**
+ * Core's namespace list, API path and TLS server name on a planted package engine whose field list takes them and no
+ * user, rendered in a catalog that serves it: the mocked form answers its fields by type, as for every other engine of
+ * this file.
+ */
+const CLUSTER_ENGINE = "acmeformcluster";
+const clusterCatalog = plantedClientCatalog([CLUSTER_ENGINE]).client;
+
+describe("an engine's namespace list, API path and TLS server name", () => {
   const props = {
     isOpen: true,
     onClose: mock(() => {}),
@@ -4381,30 +4389,30 @@ describe("Kubernetes' namespace list, API path and TLS server name", () => {
   };
 
   test("buildConnection carries the three fields, as typed, for a type that takes them", async () => {
-    const { result } = renderHook(() => useConnectionForm(props));
-    act(() => result.current.setType("kubernetes"));
+    const { result } = renderHook(() => useConnectionForm(props), { catalog: clusterCatalog });
+    act(() => result.current.setType(CLUSTER_ENGINE));
     act(() => result.current.setNamespaces("shop, web"));
-    act(() => result.current.setApiPath("/k8s/clusters/c-1"));
+    act(() => result.current.setApiPath("/prefix/c-1"));
     act(() => result.current.setTlsServerName("api.internal"));
     const connection = await saved(result);
     expect([connection.namespaces, connection.apiPath, connection.tlsServerName]).toEqual([
       "shop, web",
-      "/k8s/clusters/c-1",
+      "/prefix/c-1",
       "api.internal",
     ]);
     expect(connection).not.toHaveProperty("user");
   });
 
   test("empty boxes write no key, and a type that does not take the fields drops them", async () => {
-    const empty = renderHook(() => useConnectionForm(props));
-    act(() => empty.result.current.setType("kubernetes"));
+    const empty = renderHook(() => useConnectionForm(props), { catalog: clusterCatalog });
+    act(() => empty.result.current.setType(CLUSTER_ENGINE));
     const blank = await saved(empty.result);
     for (const field of ["namespaces", "apiPath", "tlsServerName"]) expect(blank).not.toHaveProperty(field);
 
     props.onConnect.mockClear();
-    const switched = renderHook(() => useConnectionForm(props));
-    act(() => switched.result.current.setType("kubernetes"));
-    act(() => switched.result.current.setApiPath("/k8s/clusters/c-1"));
+    const switched = renderHook(() => useConnectionForm(props), { catalog: clusterCatalog });
+    act(() => switched.result.current.setType(CLUSTER_ENGINE));
+    act(() => switched.result.current.setApiPath("/prefix/c-1"));
     act(() => switched.result.current.setType("postgres"));
     expect(await saved(switched.result)).not.toHaveProperty("apiPath");
   });
@@ -4413,11 +4421,11 @@ describe("Kubernetes' namespace list, API path and TLS server name", () => {
     const stored: DatabaseConnection = {
       id: "k1",
       name: "Cluster",
-      type: "kubernetes",
-      host: "rancher.example",
+      type: CLUSTER_ENGINE as DatabaseConnection["type"],
+      host: "gateway.internal",
       port: 443,
       namespaces: "shop",
-      apiPath: "/k8s/clusters/c-1",
+      apiPath: "/prefix/c-1",
       tlsServerName: "api.internal",
       createdAt: new Date(),
     };
@@ -4430,10 +4438,11 @@ describe("Kubernetes' namespace list, API path and TLS server name", () => {
     };
     const { result, rerender } = renderHook((p) => useConnectionForm(p), {
       initialProps: { ...props, editConnection: stored as DatabaseConnection | null },
+      catalog: clusterCatalog,
     });
     expect([result.current.namespaces, result.current.apiPath, result.current.tlsServerName]).toEqual([
       "shop",
-      "/k8s/clusters/c-1",
+      "/prefix/c-1",
       "api.internal",
     ]);
     rerender({ ...props, editConnection: bare });
@@ -4464,7 +4473,7 @@ describe("the form checks before Test Connection and Save (Databend design 6.3)"
   });
 
   const form = (type: DatabaseType, user: string, warehouse: string) => {
-    const { result } = renderHook(() => useConnectionForm(props));
+    const { result } = renderHook(() => useConnectionForm(props), { catalog: clusterCatalog });
     act(() => result.current.setType(type));
     act(() => result.current.setUser(user));
     act(() => result.current.setWarehouse(warehouse));
@@ -5094,14 +5103,16 @@ describe("the form's values and setters by field, for the dialog's one field ren
   test("a save writes each drawn field the engine takes by its descriptor's rule, and no other", async () => {
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
     const onTestConnection = async () => ({ success: true });
-    const { result } = renderHook(() => useConnectionForm({ ...props, onConnect, onTestConnection }));
-    // Kubernetes: its token is saved as typed, a blank API path is left out, and a user it does not take is never
-    // written.
+    const { result } = renderHook(() => useConnectionForm({ ...props, onConnect, onTestConnection }), {
+      catalog: clusterCatalog,
+    });
+    // An engine that takes no user: its token is saved as typed, a blank API path is left out, and a user it does not
+    // take is never written.
     const token = ` ${crypto.randomUUID()} `;
-    act(() => result.current.setType("kubernetes"));
+    act(() => result.current.setType(CLUSTER_ENGINE));
     act(() => result.current.setFieldValue("password", token));
     act(() => result.current.setFieldValue("apiPath", "   "));
-    act(() => result.current.setFieldValue("user", "not taken by kubernetes"));
+    act(() => result.current.setFieldValue("user", "not taken by this engine"));
     await act(async () => {
       await result.current.handleConnect();
     });

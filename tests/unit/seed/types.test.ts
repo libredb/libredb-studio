@@ -1720,13 +1720,21 @@ describe("SeedConnectionSchema: an agent credential", () => {
 
   it.each([
     ["postgres", { user: "owner", agentUser: "agent_reader", agentPassword: "${AGENT_PASSWORD}" }],
-    ["kubernetes", { agentPassword: "${KUBERNETES_AGENT_TOKEN}" }],
     ["bigquery", { agentPassword: "${BIGQUERY_AGENT_KEY}" }],
   ])("keeps the agent credential on a %s seed through validation", (type, fields) => {
     const result = SeedConnectionSchema.safeParse(base(type, fields));
     expect(result.error?.issues ?? []).toEqual([]);
     expect(result.data?.agentUser).toBe((fields as { agentUser?: string }).agentUser);
     expect(result.data?.agentPassword).toBe(fields.agentPassword);
+  });
+
+  it("keeps the agent credential on a token seed through validation", () => {
+    installedWhile(tokenFormPostgres(), () => {
+      const result = SeedConnectionSchema.safeParse(base("postgres", { agentPassword: "${AGENT_TOKEN}" }));
+      expect(result.error?.issues ?? []).toEqual([]);
+      expect(result.data?.agentUser).toBeUndefined();
+      expect(result.data?.agentPassword).toBe("${AGENT_TOKEN}");
+    });
   });
 
   it("leaves both fields absent when the seed sets neither", () => {

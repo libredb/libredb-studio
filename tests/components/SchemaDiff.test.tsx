@@ -4483,8 +4483,8 @@ describe("SchemaDiff on a session-scoped engine", () => {
   });
 
   // R4-1: the agent walk's scope alone does not narrow a diff. RabbitMQ marks `/` as its walk's default only because
-  // the broker holds it, and its form names no virtual host; Kubernetes walks its namespace plus Cluster. Both diffs
-  // read every container, exactly as before SF-004, with no container listing and no refusal.
+  // the broker holds it, and its form names no virtual host; a namespaced engine walks its namespace plus a fixed
+  // extra container. Both diffs read every container, exactly as before SF-004, with no container listing and no refusal.
   test("an engine whose walk is scoped but whose diff is not reads every container, as before", async () => {
     const vhosts = {
       ok: true,
@@ -4510,14 +4510,14 @@ describe("SchemaDiff on a session-scoped engine", () => {
     for (const body of rooted.inventoryBodies) expect(body.containers).toBeUndefined();
     cleanup();
 
-    const kubernetes = {
+    const namespaced = {
       containerLevels: [{ id: "schema", label: "Namespace", labelPlural: "Namespaces" }],
       containersNameKinds: true,
       agentWalkScope: { mode: "session-default", alsoWalk: [["Cluster"]] },
     };
     const cluster = await snapshot(
       { "[]": { ok: true, body: [{ path: ["default"], name: "default", level: 0, isSessionDefault: true }] } },
-      kubernetes,
+      namespaced,
     );
     expect(cluster.listedParents).toEqual([]);
     for (const body of cluster.inventoryBodies) expect(body.containers).toBeUndefined();

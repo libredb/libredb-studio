@@ -357,7 +357,8 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   databend: ["host", "port", "user", "password", "database", "warehouse", "allowInsecureAuth"],
   // A planted engine that takes core's region field and the consent to plain HTTP.
   acmeformregion: ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
-  kubernetes: ["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"],
+  // A planted engine that takes core's namespace list, API path and TLS server name, and no user.
+  acmeformcluster: ["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"],
   rabbitmq: ["host", "port", "user", "password", "amqpPort", "apiPath", "allowInsecureAuth"],
   snowflake: [
     "host",
@@ -597,10 +598,10 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "Ticked, Studio connects to this host over plain HTTP, and every name and value it reads travels in the clear.",
     },
   },
-  // Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one.
-  kubernetes: {
+  // A planted engine that takes core's namespace list, API path and TLS server name, with copy of its own for each.
+  acmeformcluster: {
     fieldLabels: {
-      host: "API server",
+      host: "Server",
       password: "Token",
       database: "Default namespace",
       namespaces: "Namespaces",
@@ -609,18 +610,9 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
     },
     fieldPlaceholders: { database: "default" },
     fieldHints: {
-      host: "The API server: a host name or address, or a pasted https:// address such as https://api.example:6443, which is split into Host and Port. A path, such as Rancher's /k8s/clusters/<id>, goes under API path. If Studio runs in a container, localhost is that container: use the cluster's Docker network or host.docker.internal. A typed address also needs SSL Mode under SSL / TLS: verify-full with the cluster's CA, or verify-system; the default, disable, is refused for any host but this machine.",
-      port: "kubeadm, k3s and kind serve on 6443; managed clusters (EKS, GKE, AKS, Rancher) usually on 443.",
-      password:
-        "A bearer token, without the word Bearer. A ServiceAccount token bound to view or studio-reader is the safest choice; kubectl create token lasts one hour unless --duration says otherwise. Leave empty when a client certificate under SSL / TLS signs in, or for kubectl proxy.",
-      database:
-        "Empty means default, as kubectl reads it: the namespace the tree opens on and the console reads when a statement names none.",
-      namespaces:
-        "Optional: the namespaces the tree lists, separated by commas or spaces. Set it when this identity may not list namespaces; Studio then reads no namespace list.",
-      apiPath:
-        "Optional: a path every request goes under, such as /k8s/clusters/c-m-abc12 for a cluster behind Rancher.",
-      tlsServerName:
-        "Optional: the name the API server's certificate is checked against, when it differs from Host (kubeconfig tls-server-name).",
+      namespaces: "Optional: the namespaces the tree lists, separated by commas or spaces.",
+      apiPath: "Optional: a path every request goes under.",
+      tlsServerName: "Optional: the name the server's certificate is checked against, when it differs from Host.",
     },
   },
   // Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one. The AMQP port is a field
@@ -1957,7 +1949,7 @@ describe("ConnectionModal", () => {
     test("the derivation found the real table, so every case below walks a full list", () => {
       // If the table the list is read from went short or empty, every case that walks it would
       // certify nothing. So the derivation is held to the committed legacy declarations, read independently, and to
-      // three names it must contain, and the derivation to the fields it exists for, the ones an engine declares for
+      // two names it must contain, and the derivation to the fields it exists for, the ones an engine declares for
       // itself, so its declared descriptor draws them. No bundled engine declares one since NETCONF and OPC UA moved
       // into their provider packages, so that rule is held on a planted one: Elasticsearch's row with a field declared
       // for itself, as a declaration states one.
@@ -1982,7 +1974,6 @@ describe("ConnectionModal", () => {
       );
       expect(EVERY_FIELD).toContain("host");
       expect(EVERY_FIELD).toContain("connectionString");
-      expect(EVERY_FIELD).toContain("tlsServerName");
       const planted = "plantedRegion";
       const plantedTable: FieldTable = {
         ...CONNECTION_FIELDS,
@@ -2159,21 +2150,6 @@ describe("ConnectionModal", () => {
       // The Warehouse box under its declared label; every declared hint, the consent box's among them, because the
       // default form's SSL Mode is disable (Databend design 6.1).
       ["databend", "databend", {}, { ...NETWORKED, warehouse: "Warehouse" }, MOCK_FIELD_COPY.databend.fieldHints ?? {}],
-      // No User box: basic authentication is refused. The three Kubernetes boxes under their declared labels.
-      [
-        "kubernetes",
-        "kubernetes",
-        {},
-        {
-          host: "API server",
-          password: "Token",
-          database: "Default namespace",
-          namespaces: "Namespaces",
-          apiPath: "API path",
-          tlsServerName: "TLS server name",
-        },
-        MOCK_FIELD_COPY.kubernetes.fieldHints ?? {},
-      ],
       // No User box: every request uses one fixed Spark Connect user id. Host, Port, Token, Catalog and Namespace under
       // their declared labels, with every declared hint.
       [
@@ -2411,7 +2387,7 @@ describe("ConnectionModal", () => {
   });
 });
 
-describe("ConnectionModal: Kubernetes' namespace list, API path and TLS server name", () => {
+describe("ConnectionModal: an engine's namespace list, API path and TLS server name", () => {
   afterEach(() => {
     cleanup();
     mockFormOverrides = {};
@@ -2419,12 +2395,12 @@ describe("ConnectionModal: Kubernetes' namespace list, API path and TLS server n
 
   test.each([
     ["namespaces", "Namespaces", "shop, web", "shop", mockSetNamespaces],
-    ["apiPath", "API path", "/k8s/clusters/c-1", "/k8s/clusters/c-2", mockSetApiPath],
-    ["tlsServerName", "TLS server name", "api.internal", "kubernetes.default.svc", mockSetTlsServerName],
+    ["apiPath", "API path", "/prefix/c-1", "/prefix/c-2", mockSetApiPath],
+    ["tlsServerName", "TLS server name", "api.internal", "server.internal", mockSetTlsServerName],
   ] as const)(
-    "draws the %s box for kubernetes only, labelled and hinted from its declaration",
+    "draws the %s box only for an engine whose field list takes it, labelled and hinted from its declaration",
     (field, label, value, typed, setter) => {
-      mockFormOverrides = { type: "kubernetes", [field]: value };
+      mockFormOverrides = { type: "acmeformcluster", [field]: value };
       const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
       const box = container.querySelector(`#${field}`) as HTMLInputElement;
       expect(box.value).toBe(value);
@@ -2433,7 +2409,7 @@ describe("ConnectionModal: Kubernetes' namespace list, API path and TLS server n
       expect(box.getAttribute("aria-describedby")).toBe(`${field}-hint`);
       expect(container.querySelector(`label[for="${field}"]`)?.textContent).toBe(label);
       expect(container.querySelector(`[data-testid="${field}-hint"]`)?.textContent).toBe(
-        MOCK_FIELD_COPY.kubernetes.fieldHints?.[field],
+        MOCK_FIELD_COPY.acmeformcluster.fieldHints?.[field],
       );
       fireEvent.change(box, { target: { value: typed } });
       expect(setter).toHaveBeenCalledWith(typed);

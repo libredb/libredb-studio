@@ -158,7 +158,9 @@ describe("what a field's descriptor says about its value", () => {
 describe("the connection form layout", () => {
   test("draws a networked engine's address row, then its login row, then the rest in its own order", () => {
     expect(bodyOf("postgres")).toEqual(["address", "login(user,password)", "database"]);
-    expect(bodyOf("kubernetes")).toEqual([
+    // An engine that takes no user and fields of its own after its database, as a field list states them.
+    const own = spec(["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"]);
+    expect(connectionFormLayout(own, {}).body.map(word)).toEqual([
       "address",
       "login(password)",
       "database",

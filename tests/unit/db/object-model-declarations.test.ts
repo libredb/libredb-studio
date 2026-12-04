@@ -73,6 +73,11 @@ import type { DatabaseType } from "@/lib/types";
 import { bridgedConsole, bridgedObjectModel } from "@/lib/provider-host/legacy-bridge";
 import { censusConnection } from "../../helpers/census-connection";
 import { censusOf, type ObjectModelVariant, type ObjectModelVariantReach } from "../../helpers/engine-census";
+import {
+  PLANTED_CAPABILITY_ENGINES,
+  PLANTED_RICH_MODEL,
+  packageEngineCapabilities,
+} from "../../helpers/package-engine-capabilities";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
 import {
   CAPABILITY_MODEL_MEMBERS,
@@ -277,7 +282,11 @@ describe("the object model of every shipped engine", () => {
     // Vacuity: the readers met kinds, levels and row actions across the census.
     expect(projections.some(({ model }) => model.objectKinds.length > 0)).toBe(true);
     expect(projections.some(({ model }) => model.containerLevels.length === 2)).toBe(true);
-    expect(projections.some(({ model }) => model.rowActions.length > 0)).toBe(true);
+    // Row actions are held on a planted package engine whose model states them, in its capability form as provider-meta
+    // answers it, so the readers meet them whichever shipped engine states any.
+    const planted = packageEngineCapabilities(PLANTED_CAPABILITY_ENGINES.modelled);
+    expect(readerAnswers(planted)).toEqual(readerAnswers(PLANTED_RICH_MODEL));
+    expect(PLANTED_RICH_MODEL.rowActions.length).toBeGreaterThan(0);
   });
 
   test("the host's tree request check admits exactly the levels and kinds the object kind readers admit, over every projected model", () => {

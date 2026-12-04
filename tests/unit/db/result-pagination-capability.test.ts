@@ -27,7 +27,7 @@ const STATEMENT = "SELECT * FROM t";
 
 /**
  * The statement an engine whose text is not SQL is asked to page, where it declares pagination: the SQL statement
- * above names no list such an engine could page. Kubernetes pages the list form of a single-type get. Each engine's is
+ * above names no list such an engine could page, so a console engine names the list form it pages. Each engine's is
  * `resultPaginationCase.pagedStatement` in its census module, absent where `STATEMENT` serves.
  */
 const pagedStatement = (type: BundledEngineId): string =>
@@ -53,9 +53,9 @@ const pagedStatement = (type: BundledEngineId): string =>
  * - `false` for `libredb`, the quiet one: it inherits `BaseDatabaseProvider.prepareQuery`,
  *   which echoes `offset: 50` back while applying nothing, so a `true` here would render a
  *   control whose every click re-fetches page one.
- * - `true` for `kubernetes`, whose own `prepareQuery` adds the provider's paging line to the list form of a
- *   single-type get (its `pagedStatement`) and hands every other statement on untouched.
- * - `true` for the other fourteen, each of which emits a real offset clause; the shapes
+ * - `true` for an engine whose own `prepareQuery` adds the provider's paging line to the list form its census module
+ *   states as `pagedStatement` and hands every other statement on untouched.
+ * - `true` for the other twelve, each of which emits a real offset clause; the shapes
  *   differ per dialect and the invariant below does not care which, only that the
  *   statement CHANGED and the provider says it applied the bound.
  *

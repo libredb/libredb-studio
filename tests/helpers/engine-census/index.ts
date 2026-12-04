@@ -500,6 +500,12 @@ export interface EngineCensus {
    * among them, null where the class takes none (tests/unit/lib/provider-host/legacy-adapter-open.test.ts).
    */
   readonly legacyBuildArguments: { readonly count: number; readonly contextAt: number | null };
+  /**
+   * The ids of the object kinds whose names the engine's provider withholds from the agent, each declaring
+   * `machineNames: "withheld"`, in their declared order, empty where it withholds none
+   * (tests/isolated/object-source-declarations.test.ts).
+   */
+  readonly withheldNameKinds: readonly string[];
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -573,6 +579,7 @@ const KEYS = {
   readsBeneathRoots: true,
   hostPathFields: true,
   legacyBuildArguments: true,
+  withheldNameKinds: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

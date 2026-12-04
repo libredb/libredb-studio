@@ -80,7 +80,6 @@ import { CYPHER_LANGUAGE_ID } from "@/lib/db/providers/graph/neo4j/editor-syntax
 import { FIRESTORE_LANGUAGE_ID } from "@/lib/db/providers/document/firestore/editor-syntax";
 import { INFLUXQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/influxdb/influxql-editor-syntax";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
-import { KUBECTL_LANGUAGE_ID } from "@/lib/db/providers/platform/kubernetes/editor-syntax";
 import type { DatabaseType } from "@/lib/types";
 import { censusOf } from "../helpers/engine-census";
 import { SOURCE_PART_FALLBACK_LANGUAGE } from "../helpers/object-surface-conformance";
@@ -318,16 +317,15 @@ describe("the installed editor's language ids", () => {
     expect(basic.has("sql")).toBe(true);
   });
 
-  test("no id the installed editor registers is a console language an engine's census states, nor named kubectl or firestore, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {
-    // registerConsoleLanguage, registerKubectlLanguage and
-    // registerFirestoreLanguage return early when their id is already registered, as every registration does, so a built-in id of any of these names would leave
-    // the console lexer out of the editor. The console languages are the ones whose census `editorLanguage` states a console.
+  test("no id the installed editor registers is a console language an engine's census states, nor named firestore, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {
+    // registerConsoleLanguage and registerFirestoreLanguage return early when their id is already registered, as every
+    // registration does, so a built-in id of any of these names would leave the console lexer out of the editor. The console languages are the ones whose census `editorLanguage` states a console.
     const consoles = legacyEngineIds().flatMap((id) => {
       const language = censusOf(id).editorLanguage;
       return language?.console === true ? [language.id] : [];
     });
-    // None since the last console engine moved into its provider package; the two named ids are held either way.
-    for (const id of [...consoles, KUBECTL_LANGUAGE_ID, FIRESTORE_LANGUAGE_ID]) {
+    // None since the last console engine moved into its provider package; the named id is held either way.
+    for (const id of [...consoles, FIRESTORE_LANGUAGE_ID]) {
       expect(basic.has(id)).toBe(false);
       expect(rich).not.toContain(id);
       expect(core.has(id)).toBe(false);

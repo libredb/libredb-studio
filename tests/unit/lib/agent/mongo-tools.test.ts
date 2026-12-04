@@ -2,9 +2,10 @@
  * The MongoDB arms of the agent tools (issue #1614): what `run_read_query`, `inspect_schema`, `inspect_plan`,
  * `profile_table` and `recommend_change` do on the `mongo` statement language.
  *
- * The harness is `kubectl-tools.test.ts`'s, on a MongoDB connection: the model's argument is a JSON OBJECT where
- * kubectl's is a line, and the language's `canonicalize` turns it into the text every server layer reads - so the
- * assertions here are about that text, the reader's refusals reaching nothing, and each arm's own reading.
+ * The harness is the per-language agent tool test's, on a MongoDB connection: the model's argument is a JSON OBJECT
+ * where a console language's is a line, and the language's `canonicalize` turns it into the text every server layer
+ * reads - so the assertions here are about that text, the reader's refusals reaching nothing, and each arm's own
+ * reading.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { z } from "zod";
@@ -1064,7 +1065,7 @@ describe("profile_table on mongo", () => {
     expect(draftedStatement({ command: {} }, "mongo")).toBeNull();
     // The other languages' text passes through unchanged, and an object is no statement in them.
     expect(draftedStatement({ sql: "SELECT 1" }, "sql")).toEqual({ sql: "SELECT 1", rationale: "(none given)" });
-    expect(draftedStatement({ statement: { get: "pods" } }, "kubectl")).toBeNull();
+    expect(draftedStatement({ sql: { select: "orders" } }, "sql")).toBeNull();
   });
 
   test("a replayed profile answers from the ledger, an unsettled one honestly cannot be known, a cancelled one ends", async () => {

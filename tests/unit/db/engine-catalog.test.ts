@@ -286,6 +286,31 @@ function plantedConsoleDialect(): BundledDeclaration {
   });
 }
 
+/** The credential flags `plantedMaskedDialect`'s history mask states, in its order. */
+const PLANTED_MASKED_FLAGS: readonly string[] = Object.freeze(["--acme-pass", "--acme-key", "--acme-ticket"]);
+
+/**
+ * A planted engine stating the query dialect `acmemasked`, whose history mask names `PLANTED_MASKED_FLAGS`, written in
+ * an editor language of its own under the Monaco id `acmemasked` that is no console.
+ */
+function plantedMaskedDialect(): BundledDeclaration {
+  return planted("acmemasked", (engine) => {
+    engine.editor = {
+      ...engine.editor,
+      dialect: {
+        name: "acmemasked",
+        offersColumnProfiling: false,
+        offersCodeGeneration: false,
+        offersCountQuery: false,
+        offersSqlExport: false,
+        historyMask: { credentialFlags: [...PLANTED_MASKED_FLAGS] },
+        generators: null,
+      },
+      language: { queryLanguage: "json", monacoId: "acmemasked", accent: "border-hue-teal-alt/40", console: false },
+    };
+  });
+}
+
 /** The refusal line of `plantedRefusedDdl`'s migration DDL. */
 const PLANTED_DDL_REFUSAL = "-- Acme: Cannot generate table DDL. A planted engine writes no table.";
 
@@ -844,7 +869,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the query dialects, the tab type editors and the editor languages hold one entry per stated key, keyed in ascending order whatever order the declarations come in", () => {
-    const set = ["postgres", "neo4j", "mongodb", "kubernetes"].map(admitted);
+    const set = [...["postgres", "neo4j", "mongodb"].map(admitted), plantedMaskedDialect()];
     set.splice(2, 0, plantedConsoleDialect());
     set.push(plantedDialect(), admitted("mysql"));
     const facts = projectQueryEditorFacts(set);
@@ -870,17 +895,17 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         historyMask: null,
         generators: PLANTED_GENERATORS,
       },
-      kubectl: {
-        tabType: "kubectl",
+      acmemasked: {
+        tabType: "acmemasked",
         offersColumnProfiling: false,
         offersCodeGeneration: false,
         offersCountQuery: false,
         offersSqlExport: false,
-        historyMask: admitted("kubernetes").editor.dialect?.historyMask ?? null,
+        historyMask: { credentialFlags: [...PLANTED_MASKED_FLAGS] },
         generators: null,
       },
     });
-    expect(Object.keys(facts.queryDialects)).toEqual(["acmeconsole", "acmedial", "kubectl"]);
+    expect(Object.keys(facts.queryDialects)).toEqual(["acmeconsole", "acmedial", "acmemasked"]);
     for (const entry of Object.values(facts.queryDialects)) {
       expect(Object.keys(entry)).toEqual([
         "tabType",
@@ -892,34 +917,34 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         "generators",
       ]);
     }
-    expect(facts.queryDialects.kubectl?.historyMask?.credentialFlags).toContain("--token");
+    expect(facts.queryDialects.acmemasked?.historyMask?.credentialFlags).toEqual([...PLANTED_MASKED_FLAGS]);
     // One editor per tab type: a dialect engine's tabs open under the dialect's name, a dialect-less one's under its
     // query language's tab type, so MongoDB's JSON opens as mongodb and Neo4j's Cypher as cypher.
     expect(facts.dialectEditors).toEqual({
       acmeconsole: { monacoId: "acmeconsole" },
       acmedial: { monacoId: "json" },
+      acmemasked: { monacoId: "acmemasked" },
       cypher: { monacoId: "graph-cypher" },
-      kubectl: { monacoId: "kubectl" },
       mongodb: { monacoId: "json" },
       sql: { monacoId: "sql" },
     });
     expect(Object.keys(facts.dialectEditors)).toEqual([
       "acmeconsole",
       "acmedial",
+      "acmemasked",
       "cypher",
-      "kubectl",
       "mongodb",
       "sql",
     ]);
     // One language entry per Monaco id, holding the accent and console the declarations state.
     expect(facts.editorLanguages).toEqual({
       acmeconsole: { accent: "border-hue-teal/40", console: true },
+      acmemasked: { accent: "border-hue-teal-alt/40", console: false },
       "graph-cypher": { accent: "border-hue-purple/40", console: false },
       json: { accent: "border-hue-cyan/40", console: false },
-      kubectl: { accent: "border-hue-teal-alt/40", console: false },
       sql: { accent: "border-hue-blue/40", console: false },
     });
-    expect(Object.keys(facts.editorLanguages)).toEqual(["acmeconsole", "graph-cypher", "json", "kubectl", "sql"]);
+    expect(Object.keys(facts.editorLanguages)).toEqual(["acmeconsole", "acmemasked", "graph-cypher", "json", "sql"]);
     // The same answer for the set reversed and shuffled.
     expect(projectQueryEditorFacts([...set].reverse())).toEqual(facts);
     const shuffled = [set[3], set[0], set[6], set[1], set[5], set[2], set[4]];
@@ -932,12 +957,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(facts)).toBe(true);
-    const kubernetes = structuredClone(admitted("kubernetes"));
-    const copied = projectQueryEditorFacts([kubernetes]);
-    const flags = kubernetes.editor.dialect?.historyMask?.credentialFlags as string[];
+    const masked = structuredClone(plantedMaskedDialect());
+    const copied = projectQueryEditorFacts([masked]);
+    const flags = masked.editor.dialect?.historyMask?.credentialFlags as string[];
     flags.push("--edited");
-    expect(copied.queryDialects.kubectl?.historyMask?.credentialFlags).not.toContain("--edited");
-    expect(copied.queryDialects.kubectl?.historyMask?.credentialFlags).not.toBe(flags);
+    expect(copied.queryDialects.acmemasked?.historyMask?.credentialFlags).not.toContain("--edited");
+    expect(copied.queryDialects.acmemasked?.historyMask?.credentialFlags).not.toBe(flags);
     const acmedial = structuredClone(plantedDialect());
     const templated = projectQueryEditorFacts([acmedial]);
     const members = acmedial.editor.dialect?.generators?.table.members as { name: string; value: unknown }[];
@@ -992,14 +1017,14 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       );
     }
     // The flag list is compared in order.
-    const kubernetes = admitted("kubernetes");
-    const kubectl = kubernetes.editor.dialect as NonNullable<BundledDeclaration["editor"]["dialect"]>;
-    const flags = kubectl.historyMask?.credentialFlags ?? [];
-    const reordered = restated(kubernetes, () => ({
-      dialect: { ...kubectl, historyMask: { credentialFlags: [...flags].reverse() } },
+    const masked = plantedMaskedDialect();
+    const maskedDialect = masked.editor.dialect as NonNullable<BundledDeclaration["editor"]["dialect"]>;
+    const flags = maskedDialect.historyMask?.credentialFlags ?? [];
+    const reordered = restated(masked, () => ({
+      dialect: { ...maskedDialect, historyMask: { credentialFlags: [...flags].reverse() } },
     }));
-    expect(() => projectQueryEditorFacts([kubernetes, reordered])).toThrow(
-      'The dialect "kubectl" is stated with different rows by acmefoo and kubernetes.',
+    expect(() => projectQueryEditorFacts([masked, reordered])).toThrow(
+      'The dialect "acmemasked" is stated with different rows by acmefoo and acmemasked.',
     );
     // One tab type in different editor languages: a dialect-less SQL engine rendered in json, json's own facts kept.
     const inJson = restated(bigquery, (editor) => ({

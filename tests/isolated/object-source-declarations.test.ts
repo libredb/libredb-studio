@@ -642,10 +642,13 @@ describe("the key-browser declaration", () => {
  * that withholds names and is offered to MCP, so a new MCP surface brings this census back up for review. This census
  * holds that declaration static; the masking itself is the provider's own redaction test.
  *
- * `WITHHELD_KINDS` is the committed expectation, one `<type-id>/<kind id>` per such kind, and the registration of
- * an engine that declares one moves it.
+ * `WITHHELD_KINDS` is the committed expectation, one `<type-id>/<kind id>` per such kind: each engine's list is
+ * `withheldNameKinds` in its census module (tests/helpers/engine-census/), so an engine that declares a withheld kind
+ * moves its own census module, which brings this census up for review.
  */
-const WITHHELD_KINDS: readonly string[] = Object.freeze(["kubernetes/secrets"]);
+const WITHHELD_KINDS: readonly string[] = Object.freeze(
+  CENSUS_TYPES.flatMap((type) => censusOf(type).withheldNameKinds.map((kind) => `${type}/${kind}`)),
+);
 
 /** The MCP tools the preconditions above already cover: the two schema tools and every statement arm's tool. */
 const MCP_NAMES_COVERED_TOOLS: ReadonlySet<string> = new Set([

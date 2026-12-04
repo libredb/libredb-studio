@@ -12,7 +12,7 @@ import React from "react";
  * `createDefaultProps` copied. The Monaco editor is mocked as that file's mock is, cut to what a mount reads: it hands
  * `beforeMount` a Monaco whose `getLanguages` answers none, so each idempotent register call records its id, and
  * `onMount` an editor whose every method a mount calls is a no-op; the shared file's full editor mock stays there. The
- * rule over the custom languages stays in that file on the LibreDB, kubectl and Cypher registration titles. etcd's
+ * rule over the custom languages stays in that file on the LibreDB and Cypher registration titles. etcd's
  * switch removes tests/unit/db/etcd/ whole and names each title here in its case table.
  */
 let capturedLanguageRegistrations: string[] = [];

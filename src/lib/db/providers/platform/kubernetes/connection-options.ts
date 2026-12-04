@@ -7,10 +7,10 @@
  * A connection sent to the API arrives as the caller wrote it, so every field is checked for its type before it is
  * read. Server code: it imports the node transport and the egress policy, so the browser never imports it. The dialog
  * checks only the default namespace and the Namespaces list, with copies of these patterns in `KUBERNETES_FIELD_RULES`
- * that tests/unit/lib/db-ui-config.test.ts holds to this module; the API path, the TLS server name and the token are
- * checked here alone, at Test Connection, and a seed or an API call never passes the dialog. A user name is refused by
- * core before the provider is built (`REFUSED_CONNECTION_FIELDS` in src/lib/db/connection-fields.ts), since basic
- * authentication is not taken, so this module never receives one.
+ * that tests/unit/db/kubernetes/db-ui-config.test.ts holds to this module; the API path, the TLS server name and the
+ * token are checked here alone, at Test Connection, and a seed or an API call never passes the dialog. A user name is
+ * refused by core before the provider is built (`REFUSED_CONNECTION_FIELDS` in src/lib/db/connection-fields.ts), since
+ * basic authentication is not taken, so this module never receives one.
  *
  * The parameter is named `config` on purpose: tests/unit/lib/db-ui-config.test.ts finds which addressing fields a
  * provider reads by the `config.<field>` pattern.
@@ -145,8 +145,8 @@ export function apiPathRefusal(value: string): string | undefined {
 /**
  * The namespace list's entries, or the refusal sentence. A text of only white space and commas has no entries, which
  * `namespacesOf` reads as no list. The dialog's rule takes exactly the texts this reading does not refuse for their
- * shape, a text of no entries included, and tests/unit/lib/db-ui-config.test.ts holds the two to each other. The count
- * is checked here alone: the tree lists at most 1,000 namespaces, so a longer list is refused, never cut.
+ * shape, a text of no entries included, and tests/unit/db/kubernetes/db-ui-config.test.ts holds the two to each other.
+ * The count is checked here alone: the tree lists at most 1,000 namespaces, so a longer list is refused, never cut.
  */
 export function parseNamespaceList(value: string): readonly string[] | { readonly refusal: string } {
   const entries = value.split(/[\s,]+/).filter((entry) => entry !== "");

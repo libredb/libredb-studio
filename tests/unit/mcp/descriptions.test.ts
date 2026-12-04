@@ -43,7 +43,6 @@ const statementLanguage = legacyStatementLanguageTable();
 
 pinMcpTestEnvironment();
 
-const RUN_KUBECTL_READ_ARM = mcpStatementArm("run_kubectl_read");
 const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 
@@ -172,7 +171,7 @@ describe("the tool descriptions", () => {
     const withheld = agentExecution.filter(
       (candidate) => !exposable[candidate] || !statementRead[candidate] || statementLanguage[candidate] !== "sql",
     );
-    // Not vacuous while any execution engine is kept out; today Kubernetes and MongoDB are.
+    // Not vacuous while any execution engine is kept out; today every one whose statement language is not SQL is.
     expect(withheld.length).toBeGreaterThan(0);
     for (const type of withheld) {
       expect(RUN_READ_QUERY_TYPES).not.toContain(type);
@@ -183,16 +182,6 @@ describe("the tool descriptions", () => {
   test("run_mongo_command names MongoDB, the one engine its handler gates on, and says it takes no offset", () => {
     expect(RUN_MONGO_COMMAND_ARM.description).toContain("Runs on MongoDB; other engines refuse it.");
     expect(RUN_MONGO_COMMAND_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_kubectl_read names Kubernetes, the one engine its handler gates on, and says what it masks", () => {
-    expect(RUN_KUBECTL_READ_ARM.description).toContain("Runs on Kubernetes; other engines refuse it.");
-    expect(RUN_KUBECTL_READ_ARM.description).toContain("a Secret's name in every field defined to hold one");
-    expect(RUN_KUBECTL_READ_ARM.description).not.toContain("wherever it appears");
-    expect(RUN_KUBECTL_READ_ARM.description).toContain(
-      "Free-text status, event and log messages are not masked, so a Secret's name or a value an application printed can reach you there.",
-    );
-    expect(RUN_KUBECTL_READ_ARM.description).toContain("this tool takes no offset");
   });
 
   test("run_libredb_read names LibreDB, the one engine its handler gates on, and says what it never answers", () => {
@@ -207,7 +196,10 @@ describe("the tool descriptions", () => {
     );
     expect(INSPECT_SCHEMA_DESCRIPTION).not.toContain("Works on every engine.");
     // Shared copy names no engine: the refusal names the engine's own tool.
-    expect(INSPECT_SCHEMA_DESCRIPTION).not.toContain("Kubernetes");
+    const named = shippedEngines()
+      .map(({ declaration }) => declaration.displayName)
+      .filter((name) => INSPECT_SCHEMA_DESCRIPTION.includes(name));
+    expect(named).toEqual([]);
   });
 
   test("names no statement form, because the forms differ by engine and the refusal names them", () => {

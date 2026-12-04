@@ -352,8 +352,6 @@ describe("record capabilities", () => {
     expect(answers.some((caps) => !caps.supportsExplain)).toBe(true);
     expect(answers.some((caps) => (caps.containerLevels ?? []).length === 2)).toBe(true);
     expect(answers.some((caps) => caps.agentWalkScope !== undefined)).toBe(true);
-    expect(answers.some((caps) => caps.machineRedaction !== undefined)).toBe(true);
-    expect(answers.some((caps) => caps.rowActions !== undefined)).toBe(true);
     const stamped = Object.values(CENSUS_CALLS);
     expect(stamped.some((read) => read.supportsQueryCancel)).toBe(true);
     expect(stamped.some((read) => !read.supportsQueryCancel)).toBe(true);

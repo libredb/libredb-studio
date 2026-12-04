@@ -20,7 +20,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
 import { DatabaseConfigError } from "@/lib/db/errors";
-import { readClusterEndpoint } from "@/lib/db/providers/platform/kubernetes/connection-options";
 import { buildSparkConnectionOptions } from "@/lib/db/providers/sql/spark/connection-options";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
@@ -96,20 +95,7 @@ describe("the shared field rules against their providers", () => {
     expect(DIALLED.filter((type) => (refused.get(type) ?? 0) === 0)).toEqual([]);
   });
 
-  test("a whitespace-only Kubernetes Namespaces or Spark Namespace passes the shared rules and its provider reads it as none", () => {
-    for (const namespaces of [" ", "  ", "\t", " , ", ","]) {
-      const connection = { ...fieldRuleBase("kubernetes"), namespaces } as DatabaseConnection;
-      expect({ namespaces, refusal: connectionFieldRefusal(CONNECTION_FORM.kubernetes, connection) }).toEqual({
-        namespaces,
-        refusal: undefined,
-      });
-      const endpoint = readClusterEndpoint(connection, {
-        queryTimeout: 30_000,
-        appVersion: null,
-        egress: ALLOWS_PRIVATE_HOSTS,
-      });
-      expect({ namespaces, read: endpoint.namespaces }).toEqual({ namespaces, read: undefined });
-    }
+  test("a whitespace-only Spark Namespace passes the shared rules and its provider reads it as none", () => {
     for (const schema of [" ", "  ", "\t", "\n"]) {
       const connection = { ...fieldRuleBase("spark"), schema } as DatabaseConnection;
       expect({ schema, refusal: connectionFieldRefusal(CONNECTION_FORM.spark, connection) }).toEqual({

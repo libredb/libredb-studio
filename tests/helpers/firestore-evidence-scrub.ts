@@ -1,7 +1,7 @@
 /**
  * The evidence scrub of the Firestore captures: the only path from an exchange with a live Firestore, Google token
- * endpoint or metadata server to a file under tests/fixtures/firestore/, on the model of
- * tests/helpers/kubernetes-evidence-scrub.ts.
+ * endpoint or metadata server to a file under tests/fixtures/firestore/, on the model of the Kubernetes provider's
+ * evidence scrub.
  *
  * Every project id, named database id and principal the run met becomes one placeholder shaped to pass the id rules
  * (`scrubbed-project-<n>`, `scrubbed-db-<n>`, `principal-<n>@scrubbed.invalid`), the same in paths, bodies and answers,
