@@ -1,0 +1,205 @@
+/**
+ * The package's manifest, libredb-provider.json: S3's declaration, its object model, its grants, its presentation, its
+ * one caution and the calls its record serves, read as the SDK's validator reads it and held to the legacy
+ * declaration, register row and capabilities it was composed from.
+ *
+ * The legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (d839b9ab4), as Studio
+ * held them: `legacy-declaration.json` is src/lib/db/engine-declarations/s3.json, `legacy-register-row.json` is S3's
+ * row of packages/grant-register/src/register.json, and `legacy-capabilities.json` and `legacy-labels.json` are what
+ * the legacy `S3Provider` answered from `getCapabilities()` and `getLabels()`. The package imports nothing of Studio's
+ * core, so the move's every difference is stated here against those copies.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
+import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
+import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
+
+const manifest = manifestJson as unknown as ProviderManifest;
+const [engine] = manifest.engines;
+
+/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
+function differences(a: unknown, b: unknown, at = ""): string[] {
+  const record = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+  if (record(a) && record(b)) {
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
+      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
+      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
+      return differences(a[key], b[key], `${at}/${key}`);
+    });
+  }
+  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
+}
+
+describe("the manifest", () => {
+  test("the manifest validates with the SDK's validator and declares s3 alone", () => {
+    const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
+    const verdict = compileManifestValidator(schema).validate(manifestJson);
+    expect(verdict).toMatchObject({ admitted: true });
+    expect(manifest.engines.map((declared) => declared.id)).toEqual(["s3"]);
+    expect(manifest.contract).toBe("0.1");
+    expect(manifest.runtime.entry).toBe("dist/index.mjs");
+    // The legacy provider read no environment variable, so the package declares none.
+    expect(manifest.runtime.env).toBeUndefined();
+  });
+
+  test("the engine equals its legacy declaration but the members the move states as data", () => {
+    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model,
+    // its presentation, the no-bucket notice its probe answered, and the editor write path's proof, which names the
+    // package's own command table.
+    expect(differences(legacyDeclaration, engine)).toEqual([
+      "/cautions (added)",
+      "/grants (added)",
+      "/objects (added)",
+      "/presentation (added)",
+      "/safeguards/writePaths/editor/proof/module",
+    ]);
+    expect(legacyDeclaration.statementLanguageData).toBeNull();
+    expect(engine?.statementLanguageData).toBeNull();
+    // The metadata-only projections the agent's reads answer are the legacy capability's, operation by operation.
+    const projections = Object.fromEntries(
+      (engine?.safeguards.metadataOnly ?? []).map(({ operation, columns }) => [operation, columns]),
+    );
+    expect(projections).toEqual(legacyCapabilities.metadataOnly as never);
+  });
+
+  test("the grants equal the legacy register row, reasons and all", () => {
+    const stated = engine?.grants;
+    if (stated === undefined) throw new Error("The manifest states no grants.");
+    expect(stated.grants).toEqual(legacyRow.grants as never);
+    expect(stated.reasons).toEqual(legacyRow.reasons);
+    // The language is still stated in code here, so no digest of language data is reviewed yet.
+    expect(stated.grants.languageSha256).toBeNull();
+    expect(stated.grants.statementLanguage).toBe("s3api");
+  });
+
+  test("the object model is the legacy capabilities' model, its key scan walking levels from the bucket root kind", () => {
+    const objects = engine?.objects;
+    if (objects === undefined) throw new Error("The manifest states no object model.");
+    expect(objects.containerLevels).toEqual([]);
+    expect(objects.containerLevels).toEqual(legacyCapabilities.containerLevels);
+    expect(objects.declaresForeignKeys).toBe(false);
+    expect(objects.declaresForeignKeys).toBe(legacyCapabilities.declaresForeignKeys);
+    expect(objects.tablesAreDerivedGroupings).toBe(legacyCapabilities.tablesAreDerivedGroupings);
+    expect(objects.agentWalkScope).toBeNull();
+    // Each kind states every member; the legacy kinds left a member out where it held its default.
+    const stated = objects.objectKinds.map((kind, index) =>
+      Object.fromEntries(
+        Object.entries(kind).filter(([member]) => Object.hasOwn(legacyCapabilities.objectKinds[index] ?? {}, member)),
+      ),
+    );
+    expect(stated).toEqual(legacyCapabilities.objectKinds as never);
+    expect(
+      objects.objectKinds.map((kind) => [kind.id, kind.hasColumns, kind.enumeratedBy, kind.countIsListing]),
+    ).toEqual([
+      ["bucket", false, null, true],
+      ["object", false, "key-browser", false],
+    ]);
+    // Nothing of a bucket or an object takes a row write or a source edit: the package only reads.
+    expect(objects.objectKinds.every((kind) => !kind.acceptsRowWrites && !kind.acceptsSourceEdits)).toBe(true);
+    expect(objects.keyScan).toEqual(legacyCapabilities.keyScan as never);
+    expect(objects.keyScan?.levels).toEqual({ rootKind: "bucket" });
+  });
+
+  test("the agent credential is a dedicated pair, required, and the grant takes a dedicated user", () => {
+    expect(engine?.connection.agentCredential).toEqual({ form: "dedicated-pair", supersededBy: [] });
+    expect(engine?.mcp.agentCredentialRequired).toBe(true);
+    expect(engine?.policy.agentCredentialForm).toBe("dedicated-user");
+    expect(engine?.grants?.grants.agentCredentialRequired).toBe(true);
+    expect(engine?.grants?.grants.agentCredentialForm).toBe("dedicated-user");
+    // The legacy capability said the same: an agent key equal to the connection's own is refused at open.
+    expect(legacyCapabilities.agentCredential).toBe("dedicated-user");
+  });
+
+  test("the editor write path proof names the package's own command table", () => {
+    // The module is the legacy console/commands.ts at the package's own path, its symbol unchanged; the module itself
+    // comes with the console's port, and the build requires the bundle to carry it.
+    const editor = engine?.safeguards.writePaths.editor as { reach?: string; proof?: unknown } | undefined;
+    expect(editor).toEqual({
+      reach: "absent",
+      proof: { module: "src/console/commands.ts", symbol: "S3_COMMAND_TABLE" },
+    });
+    expect(legacyDeclaration.safeguards.writePaths.editor.proof).toEqual({
+      module: "src/lib/db/providers/objectstore/s3/console/commands.ts",
+      symbol: "S3_COMMAND_TABLE",
+    });
+  });
+
+  test("the calls offer the console with readOnly and cancel, the tree, the source and the key scan, and nothing else", () => {
+    expect(manifest.calls).toEqual({
+      console: {
+        execute: { honours: ["readOnly"] },
+        cancel: "offered",
+        endScope: "not-offered",
+        transaction: "not-offered",
+      },
+      objects: { tree: "offered", source: "offered", keyScan: "offered" },
+      maintenance: { run: "not-offered", preview: "not-offered" },
+      monitoring: { panel: "not-offered", poolStats: "not-offered" },
+    });
+    // No monitoring panel is offered, so the panel call is not either; health is the mandatory call.
+    expect(Object.values(engine?.facets.monitoring ?? {}).every((offer) => offer === "not-offered")).toBe(true);
+    expect(engine?.facets.maintenance).toEqual([]);
+    expect(legacyCapabilities.supportsMaintenance).toBe(false);
+    expect(legacyCapabilities.supportsTransactions).toBe(false);
+  });
+
+  test("the no-buckets caution is the legacy probe's sentence", () => {
+    // S3_NO_BUCKETS_WARNING of the legacy monitoring-reads.ts at d839b9ab4, the notice Test Connection showed when an
+    // unpinned probe listed no bucket.
+    expect(engine?.cautions).toEqual([
+      {
+        id: "no-buckets",
+        sentence: "This key lists no bucket. A key limited to one bucket may list none: put that bucket under Bucket.",
+      },
+    ]);
+  });
+
+  test("the compatibility entry lists MinIO's, Silo's, Garage's and RustFS's versions and the image digests the compose file pins", () => {
+    // Studio's database-compose.yml at d839b9ab4, in its order: MinIO is built from docker/minio at that release, so it
+    // carries no image digest; Silo, Garage and RustFS are pulled by digest.
+    expect(manifest.compatibility).toEqual([
+      {
+        engine: "s3",
+        product: "S3-compatible object storage",
+        versions: {
+          kind: "list",
+          list: ["RELEASE.2025-10-15T17-29-55Z", "RELEASE.2026-09-16T00-00-00Z", "2.4.1", "1.0.1"],
+        },
+        tested: [
+          { version: "RELEASE.2025-10-15T17-29-55Z" },
+          {
+            version: "RELEASE.2026-09-16T00-00-00Z",
+            image: {
+              repository: "pgsty/silo",
+              digest: "sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46",
+            },
+          },
+          {
+            version: "2.4.1",
+            image: {
+              repository: "dxflrs/garage",
+              digest: "sha256:9c96caa2612d3411acc5b0e6701fb238dbfba33e533a6d7d3d811a4b12d0d020",
+            },
+          },
+          {
+            version: "1.0.1",
+            image: {
+              repository: "rustfs/rustfs",
+              digest: "sha256:1803faef57627e2d9c2e7d89d655d712ddded5389040054987163043fecb6a3c",
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  test("the compatibility entry names the engine's own product, so the package declares no relative", () => {
+    // Studio serves an entry whose product differs from its engine's display name as a wire-compatible relative
+    // (server-catalog-compose.ts, declaredRelatives); the legacy provider declared none, so neither does the package.
+    expect(manifest.compatibility.map((entry) => [entry.engine, entry.product])).toEqual([["s3", engine?.displayName]]);
+  });
+});

@@ -1,0 +1,797 @@
+{
+  "contract": "0.1",
+  "runtime": {
+    "entry": "dist/index.mjs"
+  },
+  "calls": {
+    "console": {
+      "execute": {
+        "honours": [
+          "readOnly"
+        ]
+      },
+      "cancel": "offered",
+      "endScope": "not-offered",
+      "transaction": "not-offered"
+    },
+    "objects": {
+      "tree": "offered",
+      "source": "offered",
+      "keyScan": "offered"
+    },
+    "maintenance": {
+      "run": "not-offered",
+      "preview": "not-offered"
+    },
+    "monitoring": {
+      "panel": "not-offered",
+      "poolStats": "not-offered"
+    }
+  },
+  "engines": [
+    {
+      "id": "s3",
+      "displayName": "S3-compatible object storage",
+      "location": "external",
+      "connection": {
+        "fields": [
+          "host",
+          "port",
+          "user",
+          "password",
+          "database",
+          "region",
+          "allowInsecureAuth"
+        ],
+        "declaredFields": [],
+        "defaults": {
+          "port": 9000
+        },
+        "seedOnly": null,
+        "refused": [],
+        "connectionString": {
+          "accepted": false,
+          "dialogOffersUri": false,
+          "scheme": null,
+          "urlTls": null,
+          "paste": null,
+          "seedCheck": null
+        },
+        "tls": {
+          "modes": [
+            "disable",
+            "require",
+            "verify-system",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "readsTrustMaterial": false,
+        "sshTunnel": {
+          "offered": true
+        },
+        "hostPathFields": [],
+        "opensLocalFile": false,
+        "serverLevelWithoutDatabase": false,
+        "agentCredential": {
+          "form": "dedicated-pair",
+          "supersededBy": []
+        },
+        "dialog": {
+          "order": null,
+          "labels": [
+            {
+              "field": "host",
+              "text": "Endpoint host"
+            },
+            {
+              "field": "user",
+              "text": "Access key ID"
+            },
+            {
+              "field": "password",
+              "text": "Secret access key"
+            },
+            {
+              "field": "database",
+              "text": "Bucket"
+            },
+            {
+              "field": "region",
+              "text": "Region"
+            },
+            {
+              "field": "allowInsecureAuth",
+              "text": "Connect without TLS"
+            }
+          ],
+          "hints": [
+            {
+              "field": "host",
+              "text": "A host name or address, or a pasted http:// or https:// endpoint such as http://localhost:9000, which is split into Host and Port. The endpoint only: a bucket goes under Bucket, never in the address. MinIO and RustFS serve on port 9000 unless configured otherwise, Garage on 3900. If Studio runs in a container, localhost is that container: use host.docker.internal."
+            },
+            {
+              "field": "user",
+              "text": "The access key ID. It is stored and shown in the clear, like a user name. Leave both keys empty only for a bucket that allows anonymous reads: Studio then sends unsigned requests, never this server's own cloud credentials."
+            },
+            {
+              "field": "password",
+              "text": "The secret access key. Studio's server signs every request with it and never sends it to the S3 server. Fill in both keys, or neither."
+            },
+            {
+              "field": "database",
+              "text": "Optional. With a bucket here, Studio reads only that bucket and never lists the others, which a key limited to one bucket needs. Empty: every bucket this key can list."
+            },
+            {
+              "field": "region",
+              "text": "The region every request is signed for. Empty means us-east-1, which MinIO accepts unless it was started with a region of its own. Garage: its s3_region setting. AWS: the bucket's region."
+            },
+            {
+              "field": "allowInsecureAuth",
+              "text": "Ticked, Studio connects to this host over plain HTTP. The secret access key is never sent to this server, but bucket and object names, listings and previewed contents travel in the clear, readable by anyone on the path, and a captured request can be replayed for several minutes. Choose an SSL mode under SSL / TLS, or an SSH tunnel, wherever the server offers one."
+            }
+          ],
+          "placeholders": [
+            {
+              "field": "database",
+              "text": "all buckets"
+            },
+            {
+              "field": "region",
+              "text": "us-east-1"
+            }
+          ],
+          "placement": [],
+          "options": [],
+          "shownWhen": [],
+          "absentValues": []
+        },
+        "hostUriSchemes": [
+          "http",
+          "https"
+        ],
+        "credentialWarnings": [
+          {
+            "kind": "pair",
+            "user": "minioadmin",
+            "password": "minioadmin",
+            "message": "This is the documented default root credential a MinIO server starts with when MINIO_ROOT_USER and MINIO_ROOT_PASSWORD are not set, so anyone who knows MinIO can sign in with it as the administrator. Set both on the server, or connect with an access key of your own."
+          },
+          {
+            "kind": "pair",
+            "user": "rustfsadmin",
+            "password": "rustfsadmin",
+            "message": "This is the documented default credential a RustFS server starts with when RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY are not set, so anyone who knows RustFS can sign in with it. Set both on the server, or connect with an access key of your own."
+          }
+        ],
+        "fieldRules": [
+          {
+            "field": "user",
+            "required": null,
+            "format": {
+              "pattern": {
+                "source": "^[\\x21-\\x2b\\x2d\\x2e\\x30-\\x3c\\x3e-\\x7e]+$",
+                "flags": ""
+              },
+              "sentence": "Access key ID must be printable ASCII without spaces, commas, equals signs or slashes, because it is sent inside the signed Authorization header. Nothing was sent."
+            },
+            "charRange": {
+              "min": 3,
+              "max": 512,
+              "sentence": "Access key ID holds 3 to 512 characters, because S3 servers issue no shorter ID and it is sent inside the signed Authorization header. Nothing was sent."
+            },
+            "check": null
+          },
+          {
+            "field": "database",
+            "required": null,
+            "format": {
+              "pattern": {
+                "source": "^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,253}[A-Za-z0-9])?$",
+                "flags": ""
+              },
+              "sentence": "Bucket must be 1 to 255 letters, digits, dots, hyphens or underscores, starting and ending with a letter or digit. Nothing was sent."
+            },
+            "charRange": null,
+            "check": null
+          },
+          {
+            "field": "region",
+            "required": null,
+            "format": {
+              "pattern": {
+                "source": "^[A-Za-z0-9_-]{1,64}$",
+                "flags": ""
+              },
+              "sentence": "Region must be 1 to 64 letters, digits, hyphens or underscores, such as us-east-1. Nothing was sent."
+            },
+            "charRange": null,
+            "check": null
+          }
+        ],
+        "hostHint": null,
+        "hostIdentity": null,
+        "import": null,
+        "connectBudgetMs": null
+      },
+      "facets": {
+        "monitoring": {
+          "overview": "not-offered",
+          "performance": "not-offered",
+          "slowQueries": "not-offered",
+          "activeSessions": "not-offered",
+          "tables": "not-offered",
+          "indexes": "not-offered",
+          "storage": "not-offered"
+        },
+        "maintenance": [],
+        "maintenanceSpecs": [],
+        "agentReadings": [
+          "health"
+        ]
+      },
+      "agent": {
+        "statementLanguage": "s3api",
+        "overlay": {
+          "dialect": null,
+          "grounding": null
+        }
+      },
+      "statementLanguageData": null,
+      "editor": {
+        "commitKeyword": "COMMIT",
+        "consentDeadline": null,
+        "fenceAliases": [
+          "s3api"
+        ],
+        "explainFormat": null,
+        "dialect": {
+          "name": "s3",
+          "offersColumnProfiling": false,
+          "offersCodeGeneration": false,
+          "offersCountQuery": false,
+          "offersSqlExport": false,
+          "historyMask": null,
+          "generators": null
+        },
+        "language": {
+          "queryLanguage": "json",
+          "monacoId": "s3",
+          "accent": "border-hue-indigo-alt/40",
+          "console": false
+        }
+      },
+      "sqlText": {
+        "readsSqlText": false,
+        "grammar": {
+          "hash": "comment-unless-operator",
+          "bracket": "quoted-identifier",
+          "blockComment": "flat",
+          "alternateQuoting": false,
+          "doubleSlashComment": false,
+          "backslashAlwaysEscapes": false,
+          "tripleQuotedStrings": false,
+          "backtickBackslashEscapes": false,
+          "dollarTags": true,
+          "doubleQuoteBackslashEscapes": null,
+          "singleQuoteBackslashEscapes": null,
+          "rawStrings": false,
+          "hintsAreCode": false,
+          "lineCommentBackslashContinues": false,
+          "lineCommentEndsAtCarriageReturn": false,
+          "script": {
+            "blocks": "none",
+            "separatorLine": null,
+            "unit": "statement",
+            "terminatedStatements": []
+          },
+          "trailingLimitClauses": [],
+          "nonNumericRowBounds": [],
+          "confirmForms": [],
+          "confirmCodeForms": [],
+          "confirmFormsWhen": [],
+          "confirmExemptForms": [],
+          "formatterLanguage": "postgresql",
+          "completionWords": {
+            "keywords": [],
+            "functions": []
+          },
+          "confirmConfigKeys": null,
+          "explainExecutesWithAnalyze": false
+        },
+        "redaction": {
+          "kind": "none"
+        },
+        "updateTarget": {
+          "dashCommentNeedsSeparator": false,
+          "extraQueryOpeners": [],
+          "extraSetOperators": []
+        },
+        "completion": {
+          "formatSegment": null,
+          "readQuotedQualifier": null
+        }
+      },
+      "sqlWriting": {
+        "escapeLiteral": "literalStandard",
+        "unescapeLiteral": "unquoteStandard",
+        "quoteIdentifier": "identifierDoubleQuoted",
+        "placeholder": null,
+        "temporalLiteral": null,
+        "inlineEdit": {
+          "instantTypeNames": [
+            "date",
+            "date32",
+            "datetime",
+            "datetime2",
+            "datetime64",
+            "datetimeoffset",
+            "smalldatetime",
+            "timestamp",
+            "timestamptz"
+          ],
+          "exactDecimalTypeNames": [
+            "number",
+            "numeric",
+            "decimal",
+            "dec",
+            "money",
+            "smallmoney"
+          ],
+          "float64TypeNames": [
+            "double",
+            "float8",
+            "float64",
+            "binary_double"
+          ],
+          "boundEdit": null
+        },
+        "export": {
+          "ddlTypes": {
+            "text": "TEXT",
+            "integer": "BIGINT",
+            "numeric": "DOUBLE PRECISION",
+            "boolean": "BOOLEAN",
+            "timestamp": "TIMESTAMP",
+            "binary": "BLOB"
+          },
+          "standsAlone": [],
+          "bareSpelling": [],
+          "typeVocabulary": {
+            "bareTypeFamily": {
+              "text": [
+                "character varying",
+                "varchar",
+                "varchar2",
+                "nvarchar",
+                "nvarchar2",
+                "character",
+                "char",
+                "nchar",
+                "text",
+                "ntext",
+                "tinytext",
+                "mediumtext",
+                "longtext",
+                "clob",
+                "nclob",
+                "enum",
+                "set",
+                "uniqueidentifier",
+                "rowid"
+              ],
+              "integer": [
+                "year"
+              ],
+              "numeric": [
+                "numeric",
+                "decimal",
+                "number",
+                "binary_double",
+                "binary_float",
+                "money"
+              ],
+              "boolean": [],
+              "timestamp": [
+                "timestamp",
+                "timestamp without time zone",
+                "timestamp with time zone",
+                "datetime",
+                "datetime2",
+                "smalldatetime",
+                "datetimeoffset"
+              ],
+              "binary": [
+                "binary",
+                "varbinary",
+                "raw",
+                "blob",
+                "tinyblob",
+                "mediumblob",
+                "longblob",
+                "bytea",
+                "image"
+              ]
+            },
+            "floatType": {
+              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
+              "flags": "i"
+            },
+            "exactNumericType": {
+              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
+              "flags": "i"
+            },
+            "numericWrapper": {
+              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
+              "flags": ""
+            }
+          },
+          "binaryLiteral": "binaryStandardHex",
+          "nonFinite": {
+            "NaN": "NULL",
+            "Infinity": "NULL",
+            "-Infinity": "NULL"
+          },
+          "insertForm": "values",
+          "rewriteDeclared": null,
+          "declareFromSample": null,
+          "typedLiteral": null,
+          "columnWriters": null,
+          "createTableKey": null
+        },
+        "insertDocuments": null
+      },
+      "migrationDdl": {
+        "tableDdl": "refused",
+        "refusal": "-- S3-compatible object storage: Cannot generate table DDL. S3 stores objects under keys with no schema, so there is no column definition to change.",
+        "transactionWrapper": null,
+        "reasons": [
+          "S3 stores objects under keys with no schema, so there is no column definition to change."
+        ]
+      },
+      "sqlGenerators": null,
+      "policy": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "dedicated-user",
+        "maskingExemptColumns": null
+      },
+      "mcp": {
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": true
+      },
+      "safeguards": {
+        "writePaths": {
+          "editor": {
+            "reach": "absent",
+            "proof": {
+              "module": "src/console/commands.ts",
+              "symbol": "S3_COMMAND_TABLE"
+            }
+          },
+          "objectEdit": {
+            "reach": "absent",
+            "proof": null
+          },
+          "maintenance": {
+            "reach": "absent",
+            "proof": null
+          },
+          "transaction": {
+            "reach": "absent",
+            "proof": null
+          }
+        },
+        "metadataOnly": [
+          {
+            "operation": "list-buckets",
+            "columns": [
+              {
+                "column": "bucket",
+                "kind": "name"
+              },
+              {
+                "column": "created",
+                "kind": "name"
+              }
+            ]
+          },
+          {
+            "operation": "head-bucket",
+            "columns": [
+              {
+                "column": "bucket",
+                "kind": "name"
+              },
+              {
+                "column": "exists",
+                "kind": "flag"
+              },
+              {
+                "column": "region",
+                "kind": "name"
+              }
+            ]
+          },
+          {
+            "operation": "get-bucket-location",
+            "columns": [
+              {
+                "column": "bucket",
+                "kind": "name"
+              },
+              {
+                "column": "location",
+                "kind": "name"
+              }
+            ]
+          },
+          {
+            "operation": "get-bucket-versioning",
+            "columns": [
+              {
+                "column": "bucket",
+                "kind": "name"
+              },
+              {
+                "column": "status",
+                "kind": "name"
+              },
+              {
+                "column": "mfa_delete",
+                "kind": "name"
+              }
+            ]
+          },
+          {
+            "operation": "summary",
+            "columns": [
+              {
+                "column": "bucket",
+                "kind": "name"
+              },
+              {
+                "column": "objects",
+                "kind": "count"
+              },
+              {
+                "column": "total_size_bytes",
+                "kind": "count"
+              }
+            ]
+          },
+          {
+            "operation": "head-object",
+            "columns": [
+              {
+                "column": "bucket",
+                "kind": "name"
+              },
+              {
+                "column": "exists",
+                "kind": "flag"
+              },
+              {
+                "column": "size_bytes",
+                "kind": "count"
+              },
+              {
+                "column": "last_modified",
+                "kind": "name"
+              },
+              {
+                "column": "storage_class",
+                "kind": "name"
+              }
+            ]
+          }
+        ],
+        "inlineEditRefusedColumns": null
+      },
+      "objects": {
+        "containerLevels": [],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "bucket",
+            "role": "config",
+            "label": "Bucket",
+            "labelPlural": "Buckets",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": true,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "object",
+            "role": "config",
+            "label": "Object",
+            "labelPlural": "Objects",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": "key-browser",
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          }
+        ],
+        "rowActions": [],
+        "containersNameKinds": false,
+        "tablesNeedContainer": false,
+        "tablesAreDerivedGroupings": false,
+        "agentWalkScope": null,
+        "schemaDiffScope": null,
+        "maskedNameKinds": [],
+        "keyScan": {
+          "defaultCount": 500,
+          "maxCount": 1000,
+          "separator": "/",
+          "cursor": "opaque",
+          "pattern": "prefix",
+          "totalScope": "none",
+          "levels": {
+            "rootKind": "bucket"
+          }
+        },
+        "declaresForeignKeys": false
+      },
+      "grants": {
+        "grants": {
+          "writeReach": "none",
+          "readsFileAccessPosture": false,
+          "deniedFileAccessRefusal": null,
+          "singleWriterFile": false,
+          "readRootsRequired": false,
+          "agentCredentialForm": "dedicated-user",
+          "maskingExemptColumns": null,
+          "exposable": true,
+          "statementRead": true,
+          "metadataReadChangesState": false,
+          "agentCredentialRequired": true,
+          "opensLocalFile": false,
+          "hostPathFields": [],
+          "serverLevelWithoutDatabase": false,
+          "sshTunnel": null,
+          "agentCredential": {
+            "form": "dedicated-pair",
+            "supersededBy": []
+          },
+          "statementLanguage": "s3api",
+          "agentReadings": [
+            "health"
+          ],
+          "catalogReadCommandShaped": false,
+          "servesOneSession": null,
+          "agentExecution": true,
+          "ownWords": "scrubbed",
+          "redaction": {
+            "kind": "none"
+          },
+          "readsSqlText": false,
+          "confirmExemptForms": [],
+          "decidesAlone": true,
+          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
+          "languageSha256": null,
+          "connectionFieldClasses": []
+        },
+        "reasons": {
+          "writeReach": "Read-only whatever the flag says: the console's closed command table reaches no write, and the provider sends only GET and HEAD.",
+          "agentCredentialForm": "An access key ID and secret of its own: an agent key ID equal to the connection's names the same key.",
+          "exposable": "Offered with every answer metadata only, as agent mode reads it, and only under the seed's agent read key, which its `mcp.agentCredentialRequired` grant requires: object keys are withheld, so `inspect_schema` refuses an S3 connection by name, since a bucket declares no relation kind, and `run_s3_read` answers bucket names, counts and flags under that key's grants.",
+          "statementRead": "Opened on its own: run_s3_read runs under the boundary agent mode uses, the provider's closed table of six metadata reads over a transport that sends GET and HEAD only, with every answer projected to names, counts and flags, never an object key or value, signed with the seed's agent read key alone, whose grants hold the bucket scope (docs/providers/s3.md section 15.7).",
+          "agentCredentialRequired": "The agent read key's grants are the only layer that holds the buckets an MCP client reaches: the connection's own key may read every bucket, and S3 has no read-only principal Studio can prove.",
+          "agentCredential": "An access key ID and secret of its own: an agent key ID equal to the connection's names the same key.",
+          "readsSqlText": "An S3 read command is split by POSIX shell rules, so a SQL span reader would misread its quoting (docs/providers/s3.md, section 5.9).",
+          "decidesAlone": "The provider's guard reads a command with the parser the provider runs, v1 only reads, and the guard refuses every write command before anything is sent (docs/providers/s3.md, section 5.3)."
+        }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Bucket",
+          "entityNamePlural": "Buckets",
+          "rowName": "Object",
+          "rowNamePlural": "Objects",
+          "selectAction": "List Objects",
+          "generateAction": "Generate Command",
+          "analyzeAction": "Statistics",
+          "vacuumAction": "Maintenance",
+          "searchPlaceholder": "Search buckets...",
+          "analyzeGlobalLabel": "Statistics",
+          "analyzeGlobalTitle": "Not available",
+          "analyzeGlobalDesc": "An S3 server keeps no statistics for Studio to update.",
+          "vacuumGlobalLabel": "Maintenance",
+          "vacuumGlobalTitle": "Not available",
+          "vacuumGlobalDesc": "Studio sends an S3 server no maintenance: this version only reads."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "ellipse": {
+                "cx": 12,
+                "cy": 6,
+                "rx": 8,
+                "ry": 2.5
+              }
+            },
+            {
+              "path": {
+                "d": "M4 6l1.8 12.2c.2 1.6 2.9 2.8 6.2 2.8s6-1.2 6.2-2.8L20 6"
+              }
+            },
+            {
+              "path": {
+                "d": "M5 11c1.6.9 4.1 1.5 7 1.5s5.4-.6 7-1.5"
+              }
+            }
+          ]
+        },
+        "color": "hue-green-alt"
+      },
+      "cautions": [
+        {
+          "id": "no-buckets",
+          "sentence": "This key lists no bucket. A key limited to one bucket may list none: put that bucket under Bucket."
+        }
+      ]
+    }
+  ],
+  "compatibility": [
+    {
+      "engine": "s3",
+      "product": "S3-compatible object storage",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "RELEASE.2025-10-15T17-29-55Z",
+          "RELEASE.2026-09-16T00-00-00Z",
+          "2.4.1",
+          "1.0.1"
+        ]
+      },
+      "tested": [
+        {
+          "version": "RELEASE.2025-10-15T17-29-55Z"
+        },
+        {
+          "version": "RELEASE.2026-09-16T00-00-00Z",
+          "image": {
+            "repository": "pgsty/silo",
+            "digest": "sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46"
+          }
+        },
+        {
+          "version": "2.4.1",
+          "image": {
+            "repository": "dxflrs/garage",
+            "digest": "sha256:9c96caa2612d3411acc5b0e6701fb238dbfba33e533a6d7d3d811a4b12d0d020"
+          }
+        },
+        {
+          "version": "1.0.1",
+          "image": {
+            "repository": "rustfs/rustfs",
+            "digest": "sha256:1803faef57627e2d9c2e7d89d655d712ddded5389040054987163043fecb6a3c"
+          }
+        }
+      ]
+    }
+  ]
+}
