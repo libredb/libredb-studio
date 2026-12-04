@@ -4098,15 +4098,6 @@
       "why": "Monaco registers redis itself, and admission refuses a tokenizer stated under a Monaco id Monaco or Studio holds."
     },
     {
-      "id": "redis/caproverDiscovery",
-      "engine": "redis",
-      "surface": "caproverDiscovery",
-      "openedBy": "#2938",
-      "legacy": "CapRover discovery mapped a Redis, Valkey, KeyDB or Dragonfly service to a seed connection of type redis, with the password its image's env names (mapToSeedConnection in src/lib/seed/discovery-fingerprint.ts@7bb89f0f0).",
-      "now": "Such a service is still detected, and its mapping is refused at the type: the discovery status lists it as skipped, the connection is not valid: type (invalid_value): CapRover installs.",
-      "why": "The mapping parses with the bundled engines' seed schema; mapping a provider package's engine is the CapRover discovery capability, which its own item adds with MongoDB's switch (LQ-5)."
-    },
-    {
       "id": "redis/enginesCatalog",
       "engine": "redis",
       "surface": "enginesCatalog",

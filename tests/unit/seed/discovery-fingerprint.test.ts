@@ -1,5 +1,12 @@
-import { describe, it, expect } from "bun:test";
+import { afterEach, beforeEach, describe, it, expect } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { ENV_ALLOW_LIST } from "../../../docker/discover.mjs";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { forgetServerCatalog, installServerCatalog, type ServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { withManifestGrants } from "@/lib/provider-host/manifest-grants";
+import { filterByRoles } from "@/lib/seed/connection-filter";
 import { type DiscoveredService, parseDiscoveryExport } from "@/lib/seed/discovery-export";
 import {
   DISCOVERY_GROUP,
@@ -12,7 +19,11 @@ import {
   parseImageRepository,
   valkeyPasswordOf,
 } from "@/lib/seed/discovery-fingerprint";
-import type { SeedConnection } from "@/lib/seed/types";
+import { LiteralSeedConfigSchema, type SeedConnection } from "@/lib/seed/types";
+import { admittedFor, admittedManifest, VALIDATOR } from "../../helpers/package-catalog";
+
+/** The Redis provider package's committed manifest. */
+const REDIS_MANIFEST = path.join(import.meta.dir, "../../../packages/provider-redis/libredb-provider.json");
 
 function service(
   image: string,
@@ -395,31 +406,6 @@ describe("mapToSeedConnection (spec section 9.4)", () => {
     expect(mapToSeedConnection(svc, matchOf(svc))).toEqual({ ok: false, reason: `${key} is missing or empty` });
   });
 
-  /**
-   * A provider package serves Redis, and the mapping parses a connection with the bundled engines' seed schema, so a
-   * Redis-family service is still detected, by its image or its env, and its mapping is refused at the type: the
-   * loader lists it as skipped with that reason. Mapping a package engine is CapRover discovery's capability, which
-   * its own item adds; until then each family member, with a password and without, answers the same refusal.
-   */
-  it("a Redis-family service is detected, and its mapping is refused at the type, since a provider package serves its engine", () => {
-    const services = [
-      service("redis:7", { REDIS_PASSWORD: "rpw" }, { requirepassEnv: "REDIS_PASSWORD" }),
-      service("redis:7", {}),
-      service("valkey/valkey:8", { VALKEY_EXTRA_FLAGS: "--requirepass 'v-pw' --maxmemory 1gb" }),
-      service("eqalpha/keydb:latest", { KEYDB_PASSWORD: "kpw" }),
-      service("img-captain-db1:3", { KEYDB_PASSWORD: "kpw" }),
-      service("docker.dragonflydb.io/dragonflydb/dragonfly:v1.23.0", { DFLY_requirepass: "dpw" }),
-    ];
-    for (const svc of services) {
-      const match = matchOf(svc);
-      expect([svc.image, match.type]).toEqual([svc.image, "redis"]);
-      expect([svc.image, mapToSeedConnection(svc, match)]).toEqual([
-        svc.image,
-        { ok: false, reason: "the connection is not valid: type (invalid_value)" },
-      ]);
-    }
-  });
-
   it("builds the id from the app name and the display name from the engine label", () => {
     const svc = service("postgres:16", { POSTGRES_PASSWORD: "pw" }, { name: "srv-captain--legacy", appName: "legacy" });
     const result = mapToSeedConnection(svc, matchOf(svc));
@@ -432,6 +418,220 @@ describe("mapToSeedConnection (spec section 9.4)", () => {
     const svc = service("postgres:16", { POSTGRES_PASSWORD: "pw" }, { host: "pgold" });
     const result = mapToSeedConnection(svc, matchOf(svc));
     expect(result.ok && result.connection.host).toBe("pgold");
+  });
+});
+
+/**
+ * The catalog boot composes when the Redis provider package is admitted: its committed manifest, admitted by the SDK's
+ * validator, with the grants it states as its package rows, as the bundled packages' rows are composed.
+ */
+function servingRedis(): ServerCatalog {
+  const verdict = VALIDATOR.validate(JSON.parse(readFileSync(REDIS_MANIFEST, "utf8")));
+  if (!verdict.admitted) throw new Error("the Redis provider package's manifest is refused");
+  const admitted = admittedFor("@libredb/provider-redis", verdict.manifest);
+  return composeServerCatalog([admitted], [], withManifestGrants(STUDIO_GRANT_REGISTER, admitted, verdict.manifest));
+}
+
+/**
+ * A Redis, Valkey, KeyDB or Dragonfly service, whose engine a provider package serves: the mapping parses its entry by
+ * the schema a seed file's entry of that type takes, the package's seed schema, so the discovered password takes the
+ * path a seed file's password for the same engine takes. Each password is generated per case.
+ */
+describe("mapToSeedConnection: a Redis-family service, by its provider package's seed schema", () => {
+  const forced: Pick<SeedConnection, "group" | "ssl" | "managed" | "roles"> = {
+    group: "CapRover",
+    ssl: { mode: "disable" },
+    managed: true,
+    roles: ["admin"],
+  };
+
+  beforeEach(() => {
+    installServerCatalog(servingRedis());
+  });
+
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  /** The redis one-click template: command ["sh", "-c", "redis-server --requirepass $REDIS_PASSWORD"]. */
+  it("maps Redis with the password of the env var its command names", () => {
+    const pw = crypto.randomUUID();
+    const svc = service("redis:7", { REDIS_PASSWORD: pw }, { requirepassEnv: "REDIS_PASSWORD" });
+    expect(mapToSeedConnection(svc, matchOf(svc))).toEqual({
+      ok: true,
+      connection: {
+        id: "caprover-app1",
+        name: "app1 (Redis)",
+        type: "redis",
+        host: "srv-captain--app1",
+        port: 6379,
+        password: pw,
+        database: "0",
+        ...forced,
+      },
+    });
+  });
+
+  it("maps Redis without a password when no command names one, whatever REDIS_PASSWORD holds", () => {
+    const svc = service("redis:7", { REDIS_PASSWORD: crypto.randomUUID() });
+    const result = mapToSeedConnection(svc, matchOf(svc));
+    expect(result.ok).toBe(true);
+    expect(result.ok && "password" in result.connection).toBe(false);
+    expect(result.ok && "user" in result.connection).toBe(false);
+  });
+
+  it("maps Redis without a password when the named env var is absent", () => {
+    const svc = service("redis:7", {}, { requirepassEnv: "REDIS_PASSWORD" });
+    const result = mapToSeedConnection(svc, matchOf(svc));
+    expect(result.ok).toBe(true);
+    expect(result.ok && "password" in result.connection).toBe(false);
+  });
+
+  it("never reads a requirepassEnv that is not a fingerprint key", () => {
+    const svc = service("redis:7", { OTHER_SECRET: crypto.randomUUID() }, { requirepassEnv: "OTHER_SECRET" });
+    const result = mapToSeedConnection(svc, matchOf(svc));
+    expect(result.ok).toBe(true);
+    expect(result.ok && "password" in result.connection).toBe(false);
+  });
+
+  it("maps Valkey with the password from VALKEY_EXTRA_FLAGS as written, quotes included", () => {
+    const pw = crypto.randomUUID();
+    const svc = service("valkey/valkey:8", { VALKEY_EXTRA_FLAGS: `--requirepass '${pw}' --maxmemory 1gb` });
+    expect(mapToSeedConnection(svc, matchOf(svc))).toEqual({
+      ok: true,
+      connection: {
+        id: "caprover-app1",
+        name: "app1 (Valkey)",
+        type: "redis",
+        host: "srv-captain--app1",
+        port: 6379,
+        password: `'${pw}'`,
+        database: "0",
+        ...forced,
+      },
+    });
+  });
+
+  it.each([
+    ["no VALKEY_EXTRA_FLAGS", {}],
+    ["empty VALKEY_EXTRA_FLAGS", { VALKEY_EXTRA_FLAGS: "" }],
+    ["flags without --requirepass", { VALKEY_EXTRA_FLAGS: "--maxmemory 1gb" }],
+  ])("maps Valkey without a password for %s", (_label, env) => {
+    const svc = service("valkey/valkey:8", env);
+    const result = mapToSeedConnection(svc, matchOf(svc));
+    expect(result.ok).toBe(true);
+    expect(result.ok && "password" in result.connection).toBe(false);
+  });
+
+  it.each(["eqalpha/keydb:latest", "img-captain-db1:3"])("maps KeyDB on %s with KEYDB_PASSWORD", (image) => {
+    const pw = crypto.randomUUID();
+    const svc = service(image, { KEYDB_PASSWORD: pw });
+    const result = mapToSeedConnection(svc, matchOf(svc));
+    expect(result.ok && result.connection.name).toBe("app1 (KeyDB)");
+    expect(result.ok && result.connection.password).toBe(pw);
+    expect(result.ok && result.connection.database).toBe("0");
+  });
+
+  it("maps KeyDB without a password when KEYDB_PASSWORD is absent", () => {
+    const svc = service("eqalpha/keydb:latest", {});
+    const result = mapToSeedConnection(svc, matchOf(svc));
+    expect(result.ok).toBe(true);
+    expect(result.ok && "password" in result.connection).toBe(false);
+  });
+
+  it("maps Dragonfly with DFLY_requirepass", () => {
+    const pw = crypto.randomUUID();
+    const svc = service("docker.dragonflydb.io/dragonflydb/dragonfly:v1.23.0", { DFLY_requirepass: pw });
+    const result = mapToSeedConnection(svc, matchOf(svc));
+    expect(result.ok && result.connection.name).toBe("app1 (Dragonfly)");
+    expect(result.ok && result.connection.password).toBe(pw);
+    expect(result.ok && result.connection.port).toBe(6379);
+  });
+
+  it("maps Dragonfly without a password when only an uppercase DFLY_REQUIREPASS is set", () => {
+    const svc = service("docker.dragonflydb.io/dragonflydb/dragonfly:v1.23.0", {
+      DFLY_REQUIREPASS: crypto.randomUUID(),
+    });
+    const result = mapToSeedConnection(svc, matchOf(svc));
+    expect(result.ok).toBe(true);
+    expect(result.ok && "password" in result.connection).toBe(false);
+  });
+
+  it("forces managed, the admin role and TLS off on a Redis-family service, and no MCP opt-in", () => {
+    for (const svc of [service("redis:7", {}), service("img-captain-db1:3", { KEYDB_PASSWORD: crypto.randomUUID() })]) {
+      const result = mapToSeedConnection(svc, matchOf(svc));
+      if (!result.ok) throw new Error(result.reason);
+      expect(result.connection).toMatchObject(forced);
+      expect("mcp" in result.connection).toBe(false);
+    }
+  });
+
+  /**
+   * The mapped entry is listed by the projection a seed file's entry of the package's engine takes
+   * (`projectPackageSeedConnection` through `filterByRoles`), so the listed record equals the one the same entry
+   * written in a seed file, read in literal mode as a discovered value is, lists.
+   */
+  it("lists a discovered Redis service as the same entry written in a seed file lists", () => {
+    const pw = crypto.randomUUID();
+    const svc = service("redis:7", { REDIS_PASSWORD: pw }, { requirepassEnv: "REDIS_PASSWORD" });
+    const result = mapToSeedConnection(svc, matchOf(svc));
+    if (!result.ok) throw new Error(result.reason);
+    const file = LiteralSeedConfigSchema.parse({ version: "1", connections: [result.connection] });
+    expect(filterByRoles([result.connection], ["admin"])).toEqual(filterByRoles(file.connections, ["admin"]));
+    expect(filterByRoles([result.connection], ["admin"])[0]).toMatchObject({ type: "redis", password: pw });
+  });
+});
+
+/** A Redis-family service whose engine no admitted provider package serves, or one served by a package that omits a mapped field. */
+describe("mapToSeedConnection: a Redis-family service no package serves as mapped", () => {
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  const families = [
+    () => service("redis:7", { REDIS_PASSWORD: crypto.randomUUID() }, { requirepassEnv: "REDIS_PASSWORD" }),
+    () => service("valkey/valkey:8", { VALKEY_EXTRA_FLAGS: `--requirepass ${crypto.randomUUID()}` }),
+    () => service("img-captain-db1:3", { KEYDB_PASSWORD: crypto.randomUUID() }),
+    () => service("docker.dragonflydb.io/dragonflydb/dragonfly:v1.23.0", { DFLY_requirepass: crypto.randomUUID() }),
+  ];
+  const unserved = { ok: false, reason: "no admitted provider package serves the redis engine" } as const;
+
+  it("refuses the service, naming that no admitted provider package serves its engine, while no package is admitted", () => {
+    for (const make of families) {
+      const svc = make();
+      expect([svc.image, mapToSeedConnection(svc, matchOf(svc))]).toEqual([svc.image, unserved]);
+    }
+  });
+
+  it("refuses the service the same way where boot refused the package that names its engine", () => {
+    installServerCatalog(
+      composeServerCatalog(
+        [],
+        [{ name: "@libredb/provider-redis", version: "1.0.0", engines: ["redis"], code: "PROVIDER_DIGEST_MISMATCH" }],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    for (const make of families) {
+      const svc = make();
+      expect([svc.image, mapToSeedConnection(svc, matchOf(svc))]).toEqual([svc.image, unserved]);
+    }
+  });
+
+  /**
+   * A package serving the engine whose seed schema does not state `database`: the mapped member is refused by name, as
+   * a seed file's entry writing it is, never dropped so the service connects to another database than mapped, and the
+   * reason never carries the password.
+   */
+  it("refuses, never drops, a mapped member the serving package's seed schema does not state", () => {
+    const manifest = admittedManifest("redis", (engine) => {
+      (engine.connection as Record<string, unknown>).fields = ["host", "port", "password"];
+    });
+    installServerCatalog(composeServerCatalog([admittedFor("acme-redis", manifest)], [], STUDIO_GRANT_REGISTER));
+    const pw = crypto.randomUUID();
+    const svc = service("redis:7", { REDIS_PASSWORD: pw }, { requirepassEnv: "REDIS_PASSWORD" });
+    const result = mapToSeedConnection(svc, matchOf(svc));
+    expect(result).toEqual({ ok: false, reason: "the connection is not valid: database (custom)" });
+    expect(JSON.stringify(result)).not.toContain(pw);
   });
 });
 

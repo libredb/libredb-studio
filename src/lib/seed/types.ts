@@ -1078,7 +1078,7 @@ type SeedEntry = SeedFileConnection | UnavailableSeedEntry;
  * Whether a parsed entry is a connection, a bundled engine's or a provider package engine's, rather than an entry whose
  * type names no provider.
  */
-const isSeedConnection = (entry: SeedEntry): entry is SeedFileConnection =>
+export const isSeedConnection = (entry: SeedEntry): entry is SeedFileConnection =>
   isDatabaseType(entry.type) || servedSeedEngine(entry.type) !== undefined;
 
 /**
@@ -1214,6 +1214,15 @@ const seedEntrySchema = (literalValues: boolean) =>
     for (const issue of connection.error.issues) ctx.addIssue({ ...issue, continue: fields.success });
     return fields.success ? fields.data : z.NEVER;
   });
+
+/**
+ * One seed entry parsed as an entry of a seed file read in literal mode is (`seedEntrySchema`), by the schema its type
+ * chooses: an entry built in memory from values no reference is resolved in, a discovered CapRover service's
+ * (`mapToSeedConnection` in ./discovery-fingerprint.ts), so it takes the path the same entry written in such a file
+ * takes, a provider package engine's through that engine's seed schema. An entry whose type names no provider parses
+ * as an `UnavailableSeedEntry`, which `isSeedConnection` tells apart.
+ */
+export const LiteralSeedEntrySchema = seedEntrySchema(true);
 
 /**
  * A seed file, its entries parsed by `seedEntrySchema` for a file read in literal mode or not (`literalValues`): the

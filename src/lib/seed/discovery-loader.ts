@@ -19,7 +19,7 @@ import {
   type DiscoverySourceDeps,
   type DiscoveryState,
 } from "./discovery-source";
-import type { SeedConnection } from "./types";
+import type { SeedFileConnection } from "./types";
 
 export type { DiscoveryState } from "./discovery-source";
 
@@ -63,7 +63,7 @@ type Skipped = {
 interface Candidate {
   appName: string;
   host: string;
-  connection: SeedConnection;
+  connection: SeedFileConnection;
   probed: boolean;
 }
 
@@ -76,7 +76,7 @@ function maxAgeMs(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_MAX_AGE_MS;
 }
 
-const source = createDiscoverySource<DiscoveryExport, SeedConnection, Skipped, DiscoveryDeps, DiscoveryStatus>({
+const source = createDiscoverySource<DiscoveryExport, SeedFileConnection, Skipped, DiscoveryDeps, DiscoveryStatus>({
   route: ROUTE,
   path: discoveryPath,
   maxAgeMs,
@@ -107,7 +107,7 @@ export function resetDiscoveryCache(): void {
   source.reset();
 }
 
-export async function getDiscoveredConnections(deps: DiscoveryDeps = {}): Promise<SeedConnection[]> {
+export async function getDiscoveredConnections(deps: DiscoveryDeps = {}): Promise<SeedFileConnection[]> {
   return source.connections(deps);
 }
 
@@ -118,7 +118,7 @@ export async function getDiscoveryStatus(deps: DiscoveryDeps = {}): Promise<Disc
 async function buildCandidates(
   data: DiscoveryExport,
   deps: DiscoveryDeps,
-): Promise<{ connections: SeedConnection[]; skipped: Skipped[] }> {
+): Promise<{ connections: SeedFileConnection[]; skipped: Skipped[] }> {
   const taken = await (deps.fileSeedIds ?? operatorSeedIds)();
   const probe = deps.probe ?? probeWithDefault;
   const skipped: Skipped[] = [];
@@ -151,7 +151,7 @@ async function buildCandidates(
       candidate.probed ? probe(candidate.host, candidate.connection.port as number) : Promise.resolve(true),
     ),
   );
-  const connections: SeedConnection[] = [];
+  const connections: SeedFileConnection[] = [];
   // appNameOf strips srv-captain--, so a service named srv-captain--foo and one named foo share an id.
   // The operator loader refuses duplicate ids, so here the first one in the export's order keeps it.
   const accepted = new Set<string>();
