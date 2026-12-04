@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "e8842be972ab160ed63845c8ce01b6c2880821b7412791fb1eac7b944e885c65";
+export const MANIFEST_SCHEMA_SHA256 = "e32d4a5ec8e2242c8efd4d6939d46e47bfb2ea2aea9c38d48348b9cc650ad71b";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -998,10 +998,11 @@ export interface AgentMcpText {
   readonly rowOverCap: AgentText;
 }
 
-/** The words agent mode says a language in, each a text: copy, the words its rules name the language's parts by; investigation, the investigation workflow's words; posture, what the safety strip says of a run; grounding, what a run is told of what it holds; advice, what a refused read is told. A text holds a value Studio fills only where its description names it. writtenIn is not a text: the words the language's statements are written in, absent where agent mode and a statement plan name none. */
+/** The words agent mode says a language in, each a text: copy, the words its rules name the language's parts by; investigation, the investigation workflow's words; dataAnalysis, the data analysis workflow's words, absent where the language offers no such workflow; posture, what the safety strip says of a run; grounding, what a run is told of what it holds; advice, what a refused read is told. A text holds a value Studio fills only where its description names it. writtenIn is not a text: the words the language's statements are written in, absent where agent mode and a statement plan name none. */
 export interface AgentLanguageText {
   readonly copy: AgentTextCopy;
   readonly investigation: AgentTextInvestigation;
+  readonly dataAnalysis?: AgentTextDataAnalysis;
   readonly posture: AgentTextPosture;
   readonly grounding: AgentTextGrounding;
   readonly advice: AgentTextAdvice;
@@ -1017,7 +1018,7 @@ export interface AgentTextCopy {
   readonly defect: AgentText;
 }
 
-/** The investigation workflow's words, each filled with no value: classifierDescription, the question the workflow answers, as the classifier reads it; objective, the run's objective; toolDescription, the description of the run_read_query tool; toolRule, the workflow's rules for its tools. planDeliverable is not a text: prose where the language's plan is prose, inherits where it is the shared plan, absent read as inherits. */
+/** The investigation workflow's words, each filled with no value: classifierDescription, the question the workflow answers, as the classifier reads it; objective, the run's objective; toolDescription, the description of the run_read_query tool, in every workflow of the language that holds it; toolRule, the workflow's rules for its tools. planDeliverable is not a text: prose where the language's plan is prose, inherits where it is the shared plan, absent read as inherits. */
 export interface AgentTextInvestigation {
   readonly classifierDescription: AgentText;
   readonly objective: AgentText;
@@ -1025,6 +1026,17 @@ export interface AgentTextInvestigation {
   readonly toolRule: AgentText;
   readonly planDeliverable?: "inherits" | "prose";
 }
+
+/** The data analysis workflow's words, each filled with no value; a language that states the group is offered the workflow, with the tools run_read_query, present_answer and compose_report, and one that states none is not: classifierDescription, the question the workflow answers, as the classifier reads it; objective, the run's objective; toolRule, the workflow's rules for reading and for presenting the answer with present_answer, which it names, read before Studio's own presentation contract and report rules, which follow it after one space. planStatement is not a text: what a plan of the workflow hands back, the words a plan's statement contract names it by after its colon and before a full stop, absent where it is the shared plan's. The workflow's run_read_query is the investigation's, described by its toolDescription. */
+export interface AgentTextDataAnalysis {
+  readonly classifierDescription: AgentText;
+  readonly objective: AgentText;
+  readonly toolRule: AgentText;
+  readonly planStatement?: AgentTextPlanStatement;
+}
+
+/** What a plan of a workflow hands back, the words a plan's statement contract names it by after its colon and before a full stop: one line of up to 256 UTF-16 code units with no control or direction character (as agentTextString), a string and never a list of parts or a fill. */
+export type AgentTextPlanStatement = string;
 
 /** What the safety strip says of an agent-mode run, each filled with rows, the most rows a read answers, and seconds, the most seconds a read runs: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text; handover, what the editor hand-over consents to. plan: the plan posture's words, absent read as null, where the shared plan posture holds. */
 export interface AgentTextPosture {

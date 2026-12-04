@@ -183,6 +183,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "request-name-refused-unreachable",
   "agent-text-fill-unknown",
   "agent-tool-not-offered",
+  "agent-analysis-rule-answer-unnamed",
   "agent-mcp-description-over-bound",
   "agent-mcp-description-engines-unfilled",
   "statistics-without-catalog-read",
@@ -1521,6 +1522,9 @@ function refusedNameRefusals(
   return refusals;
 }
 
+/** The groups of texts of an agent text: every member but `writtenIn`, which is no group. */
+type AgentTextGroup = Exclude<keyof AgentLanguageText, "writtenIn">;
+
 /** One text's list of the values Studio fills into it, frozen, with each name kept as its literal type. */
 function fills<const Names extends readonly string[]>(...names: Names): Readonly<Names> {
   return Object.freeze(names);
@@ -1530,8 +1534,8 @@ function fills<const Names extends readonly string[]>(...names: Names): Readonly
  * The values Studio fills into each text of a statement language's agent part, by the text's group and name under
  * `statementLanguageData.agent.text`: rows, the most rows a read answers; seconds, the most seconds a read runs; noun,
  * what the inventory calls one of its objects; allowed, the most rows a refused read may ask for. A text names only its
- * own values in a fill, which `agentTextRefusals` holds; core fills each text from this table. The table is frozen
- * whole, each text's list of fills included.
+ * own values in a fill, which `agentTextRefusals` holds; core fills each text from this table. `dataAnalysis` is an
+ * optional group, read only where a text states it. The table is frozen whole, each text's list of fills included.
  */
 export const AGENT_TEXT_FILLS = Object.freeze({
   copy: Object.freeze({ subject: fills(), noun: fills(), writes: fills(), reached: fills(), defect: fills() }),
@@ -1541,6 +1545,7 @@ export const AGENT_TEXT_FILLS = Object.freeze({
     toolDescription: fills(),
     toolRule: fills(),
   }),
+  dataAnalysis: Object.freeze({ classifierDescription: fills(), objective: fills(), toolRule: fills() }),
   posture: Object.freeze({
     qualifier: fills("rows", "seconds"),
     title: fills("rows", "seconds"),
@@ -1550,7 +1555,9 @@ export const AGENT_TEXT_FILLS = Object.freeze({
   grounding: Object.freeze({ omissionAdvice: fills(), ungrounded: fills("noun") }),
   advice: Object.freeze({ rowCap: fills("allowed"), shape: fills() }),
 } as const satisfies {
-  readonly [Group in keyof AgentLanguageText]: { readonly [Name in keyof AgentLanguageText[Group]]: readonly string[] };
+  readonly [Group in AgentTextGroup]: {
+    readonly [Name in keyof NonNullable<AgentLanguageText[Group]>]: readonly string[];
+  };
 });
 
 /**
@@ -1620,16 +1627,18 @@ type AgentToolVocabularyName = (typeof AGENT_TOOL_NAMES)[number];
 
 /**
  * The tools Studio's agent mode offers each workflow of an engine's declared statement language, by workflow. A
- * declared language's investigation rule, `agent.text.investigation.toolRule`, is the one rule an engine's text states;
- * it, the investigation's tool description and the omission advice name only the investigation's tools, and the
- * ungrounded planning sentences, read in a plan, which is offered none, name no tool
- * (`agentToolTextRefusals`); the operations rule is Studio's own. Studio's
- * census, tests/unit/lib/agent/tool-offer-census.test.ts, holds each list equal to the tools Studio offers that workflow.
- * Frozen whole, each list included.
+ * declared language's text states two rules: the investigation's, `agent.text.investigation.toolRule`, which with the
+ * investigation's tool description and the omission advice names only the investigation's tools, and, where the text
+ * states the data analysis group, that workflow's, `agent.text.dataAnalysis.toolRule`, which names only the data
+ * analysis tools and names present_answer; the ungrounded planning sentences, read in a plan, which is offered none,
+ * name no tool (`agentToolTextRefusals`). The operations rule is Studio's own, and the data analysis workflow is offered
+ * only to a language whose text states its group. Studio's census, tests/unit/lib/agent/tool-offer-census.test.ts,
+ * holds each list equal to the tools Studio offers that workflow. Frozen whole, each list included.
  */
 export const AGENT_WORKFLOW_TOOLS = Object.freeze({
   investigation: Object.freeze(["run_read_query", "compose_report"] as const),
   operations: Object.freeze(["inspect_operations", "recommend_change", "compose_report"] as const),
+  "data-analysis": Object.freeze(["run_read_query", "present_answer", "compose_report"] as const),
 } as const satisfies { readonly [Workflow: string]: readonly AgentToolVocabularyName[] });
 
 /**
@@ -1643,34 +1652,51 @@ export function agentToolsNamedIn(text: string): AgentToolVocabularyName[] {
 }
 
 /**
- * The texts of an agent text read in the investigation that name a tool the investigation is not offered
- * (`AGENT_WORKFLOW_TOOLS`), at pointers under `at`, the text's pointer: its tool description, the description of the
- * tool that runs a statement, its tool rule, and its omission advice, which only a caller holding that tool reads. One
- * refusal at each such text's pointer, however many such tools it names. A text written as parts is
- * read as its string parts joined with nothing between them; a fill in it is refused by `agent-text-fill-unknown`
- * already. The grounding's ungrounded planning sentences are read in a plan, which is offered no tool, so a sentence
- * naming any tool of Studio's agent is refused, one refusal at each such sentence's own pointer.
+ * A text written as parts, read as its string parts joined with nothing between them; a fill in it is refused by
+ * `agent-text-fill-unknown` already.
+ */
+function stringPartsOf(parts: AgentText): string {
+  return typeof parts === "string" ? parts : parts.map((part) => (typeof part === "string" ? part : "")).join("");
+}
+
+/**
+ * The texts of an agent text that name a tool the workflow they are read in is not offered (`AGENT_WORKFLOW_TOOLS`), at
+ * pointers under `at`, the text's pointer. Read in the investigation: its tool description, the description of the tool
+ * that runs a statement in every workflow of the language, its tool rule, and its omission advice, which only a caller
+ * holding that tool reads. Read in the data analysis workflow, where the text states its group: that group's tool rule,
+ * which also names present_answer, the tool the workflow's answer is given with (`agent-analysis-rule-answer-unnamed`),
+ * a naming written as an absence not counting. One refusal of a rule at each such text's pointer, however many such tools
+ * it names; each text is read as its string parts joined (`stringPartsOf`). The grounding's ungrounded planning
+ * sentences are read in a plan, which is offered no tool, so a sentence naming any tool of Studio's agent is refused,
+ * one refusal at each such sentence's own pointer.
  */
 function agentToolTextRefusals(text: AgentLanguageText, at: string): SchemaRefusal[] {
-  const offered: readonly string[] = AGENT_WORKFLOW_TOOLS.investigation;
+  const unoffered = (parts: AgentText, offered: readonly string[], pointer: string): SchemaRefusal[] =>
+    agentToolsNamedIn(stringPartsOf(parts)).some((tool) => !offered.includes(tool))
+      ? [schemaRefusal("agent-tool-not-offered", pointer)]
+      : [];
   const texts: readonly (readonly [AgentText, string])[] = [
     [text.investigation.toolDescription, `${at}/investigation/toolDescription`],
     [text.investigation.toolRule, `${at}/investigation/toolRule`],
     [text.grounding.omissionAdvice, `${at}/grounding/omissionAdvice`],
   ];
-  const investigationRefusals = texts.flatMap(([parts, pointer]) => {
-    const written =
-      typeof parts === "string" ? parts : parts.map((part) => (typeof part === "string" ? part : "")).join("");
-    return agentToolsNamedIn(written).some((tool) => !offered.includes(tool))
-      ? [schemaRefusal("agent-tool-not-offered", pointer)]
-      : [];
-  });
+  const investigationRefusals = texts.flatMap(([parts, pointer]) =>
+    unoffered(parts, AGENT_WORKFLOW_TOOLS.investigation, pointer),
+  );
+  const analysisRefusals: SchemaRefusal[] = [];
+  if (text.dataAnalysis !== undefined) {
+    const pointer = `${at}/dataAnalysis/toolRule`;
+    analysisRefusals.push(...unoffered(text.dataAnalysis.toolRule, AGENT_WORKFLOW_TOOLS["data-analysis"], pointer));
+    if (!agentToolsNamedIn(stringPartsOf(text.dataAnalysis.toolRule)).includes("present_answer")) {
+      analysisRefusals.push(schemaRefusal("agent-analysis-rule-answer-unnamed", pointer));
+    }
+  }
   const planRefusals = (text.grounding.ungroundedPlanning ?? []).flatMap((sentence, index) =>
     agentToolsNamedIn(sentence).length > 0
       ? [schemaRefusal("agent-tool-not-offered", `${at}/grounding/ungroundedPlanning/${index}`)]
       : [],
   );
-  return [...investigationRefusals, ...planRefusals];
+  return [...investigationRefusals, ...analysisRefusals, ...planRefusals];
 }
 
 /**
@@ -1721,13 +1747,14 @@ function textFillRefusals(
 
 /**
  * The fills of an agent text, at pointers under `at`, the text's pointer, that name a value Studio does not fill into
- * that text (`AGENT_TEXT_FILLS`).
+ * that text (`AGENT_TEXT_FILLS`), in each group the text states: an optional group it does not state holds no text.
  */
 function agentTextRefusals(text: AgentLanguageText, at: string): SchemaRefusal[] {
-  const groups = text as unknown as Readonly<Record<string, Readonly<Record<string, AgentText>>>>;
-  return Object.entries(AGENT_TEXT_FILLS).flatMap(([group, members]) =>
-    textFillRefusals(groups[group] as Readonly<Record<string, AgentText>>, members, `${at}/${group}`),
-  );
+  const groups = text as unknown as Readonly<Record<string, Readonly<Record<string, AgentText>> | undefined>>;
+  return Object.entries(AGENT_TEXT_FILLS).flatMap(([group, members]) => {
+    const texts = groups[group];
+    return texts === undefined ? [] : textFillRefusals(texts, members, `${at}/${group}`);
+  });
 }
 
 /**
@@ -1818,8 +1845,9 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
  * agent part is stated only for an engine whose agent mode sends a statement, with a request form read
  * whole (`requestFormRefusals`), a text, and an MCP statement tool's texts where it states one, whose fills each name a
  * value Studio fills into that text (`agentTextRefusals`, `textFillRefusals`), whose investigation tool description,
- * tool rule and omission advice name only tools the investigation is offered and whose ungrounded planning sentences
- * name none (`agentToolTextRefusals`), and whose MCP
+ * tool rule and omission advice name only tools the investigation is offered, whose data analysis rule, where the text
+ * states that group, names only the data analysis tools and names present_answer, and whose ungrounded planning
+ * sentences name none (`agentToolTextRefusals`), and whose MCP
  * description is at most the SDK's bound and names its engines (`mcpDescriptionRefusals`).
  */
 function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
@@ -2699,6 +2727,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The fill at ${at} names a value Studio does not fill into that text.`;
     case "agent-tool-not-offered":
       return `The text at ${at} names a tool of Studio's agent that the workflow it is read in does not offer.`;
+    case "agent-analysis-rule-answer-unnamed":
+      return `The data analysis tool rule at ${at} does not name present_answer, the tool the workflow's answer is given with, so a run would never be told how to answer.`;
     case "agent-mcp-description-over-bound":
       return `The MCP description at ${at} is longer than the SDK's bound, AGENT_MCP_DESCRIPTION_BOUND, with each fill counted at its longest value.`;
     case "agent-mcp-description-engines-unfilled":

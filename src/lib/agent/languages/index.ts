@@ -11,7 +11,8 @@
  * installed server catalog grants a served engine as data
  * (`servedLanguageData` in src/lib/db/operations/served-language-data.ts), whole: the client facet the server reads
  * for it (`serverLanguageClientPack`) and the server facet `server.ts` holds, and an execution facet with no tool arm
- * and no evidence tool, since a declared language's variants offer the read and the report only. The record is
+ * and no evidence tool, since a declared language's variants offer the read, the report and, in a data analysis
+ * variant, present_answer, none of which is executed by a language's arm. The record is
  * composed after boot, on its first read, once per installed catalog, and every read refuses a read made while boot
  * has begun and not yet installed the catalog, or after a boot that ended by an error, with the accessor's named
  * errors. A language id the record does not hold can still arrive from a ledger, and reaching one is a named error

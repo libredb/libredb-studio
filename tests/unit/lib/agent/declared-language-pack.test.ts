@@ -30,11 +30,18 @@ import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server
 import { composeDeclaredAdmission } from "@/lib/db/operations/declared-language-read";
 import { agentLanguageMcpFacets, type AgentLanguageMcpFacet, MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { servedClientPacks } from "@/lib/agent/languages/server";
-import { canonicalText, OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
+import { canonicalText, DATA_ANALYSIS_REPORT_RULE, OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
+import { AGENT_ANSWER_CONTRACT } from "@/lib/agent/tool-contracts";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { admitDeclaredRequest, declaredRequestIdentity } from "@libredb/provider-sdk/manifest";
-import { acmereadData, acmereadForm, acmereadMcp, acmereadText } from "../../../helpers/declared-agent-language";
+import {
+  acmereadData,
+  acmereadDataAnalysis,
+  acmereadForm,
+  acmereadMcp,
+  acmereadText,
+} from "../../../helpers/declared-agent-language";
 import { shippedStatementLanguages } from "../../../helpers/declared-language-census";
 import { AGENT_LANGUAGE_COPY, DECLARED_AGENT_LANGUAGES } from "../../../helpers/bundled-agent-registry";
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
@@ -87,6 +94,7 @@ describe("the composer of a data-declared language", () => {
       "acmeread",
       agent,
       answerNotADataRead,
+      AGENT_ANSWER_CONTRACT,
       composeDeclaredAdmission(agent.request, null),
     );
     const budget = { rows: "7", seconds: "2.5" };
@@ -245,6 +253,124 @@ describe("the composer of a data-declared language", () => {
     }
   });
 
+  test("a declared language that states a data-analysis group offers the data-analysis variant", () => {
+    const planStatement = `the read that answers ${randomUUID()}`;
+    for (const stated of [undefined, planStatement]) {
+      const group = acmereadDataAnalysis(stated);
+      const client = composeDeclaredClientPack({ ...acmereadText(), dataAnalysis: group });
+
+      expect(Object.keys(client.variants)).toEqual(["investigation", "operations", "data-analysis"]);
+      const variant = client.variants["data-analysis"];
+      expect(variant).toEqual({
+        tools: ["run_read_query", "present_answer", "compose_report"],
+        narrowedExtras: ["present_answer"],
+        classifierDescription: group.classifierDescription as string,
+        objective: group.objective as string,
+        planDeliverable: stated === undefined ? "inherits" : { kind: "statement", noun: planStatement },
+        canAutoExecute: false,
+        requires: [],
+        verifier: "agent-data-analysis.1",
+      });
+      for (const member of [variant, variant?.tools, variant?.narrowedExtras, variant?.requires]) {
+        expect(Object.isFrozen(member)).toBe(true);
+      }
+      if (stated !== undefined) expect(Object.isFrozen(variant?.planDeliverable)).toBe(true);
+    }
+    // Texts written as parts are written out, each filled with no value.
+    const parts = { ...acmereadDataAnalysis(), classifierDescription: ["a ", "b"], objective: ["c", "d"] };
+    const fromParts = composeDeclaredClientPack({ ...acmereadText(), dataAnalysis: parts }).variants["data-analysis"];
+    expect([fromParts?.classifierDescription, fromParts?.objective]).toEqual(["a b", "cd"]);
+  });
+
+  test("a declared data-analysis rule is the declared rule, then Studio's presentation contract and report rules", () => {
+    const group = { ...acmereadDataAnalysis(), toolRule: [`Head ${randomUUID()} `, "with present_answer."] };
+    const text: AgentLanguageText = { ...acmereadText(), dataAnalysis: group };
+    const server = serverOf(text);
+
+    expect(server.workflowToolRules).toEqual({
+      investigation: text.investigation.toolRule as string,
+      operations: OPERATIONS_TOOL_RULE,
+      "data-analysis": `${written(group.toolRule, {})} ${AGENT_ANSWER_CONTRACT} ${DATA_ANALYSIS_REPORT_RULE}`,
+    });
+    // The workflow reads with the investigation's own definition: one object for both workflows.
+    expect(Object.keys(server.toolOverrides)).toEqual(["investigation", "data-analysis"]);
+    expect(server.toolOverrides["data-analysis"]).toBe(server.toolOverrides.investigation);
+    expect(Object.keys(server.toolOverrides["data-analysis"] ?? {})).toEqual(["run_read_query"]);
+    expect(Object.isFrozen(server.workflowToolRules)).toBe(true);
+    // The contract is the one the caller hands in (the served registry hands in `AGENT_ANSWER_CONTRACT`), so the
+    // composer imports nothing of the tool layer.
+    const contract = `Contract ${randomUUID()}.`;
+    expect(serverOf(text, contract).workflowToolRules["data-analysis"]).toBe(
+      `${written(group.toolRule, {})} ${contract} ${DATA_ANALYSIS_REPORT_RULE}`,
+    );
+    // Studio's closing is its own two sentences: the report rule and the citation the verdict requires.
+    expect(DATA_ANALYSIS_REPORT_RULE).toBe(
+      "Then call compose_report. The presentation shows the result; the claims are what say what it means. At least one of those claims must cite the artifact you presented: a report about other evidence entirely is prose beside a picture, and the run is scored as not having answered.",
+    );
+  });
+
+  test("a data-analysis group changes nothing but the data-analysis variant, its tool override and its rule", () => {
+    const data = acmereadData();
+    const agent = data.agent as NonNullable<typeof data.agent>;
+    const stated: AgentLanguageText = { ...agent.text, dataAnalysis: acmereadDataAnalysis("the read") };
+    const facets = (text: AgentLanguageText) => ({
+      client: composeDeclaredClientPack(text),
+      server: composeDeclaredServerPack(
+        "acmeread",
+        { ...agent, text },
+        "x",
+        AGENT_ANSWER_CONTRACT,
+        composeDeclaredAdmission(agent.request, null),
+      ),
+      mcp: composeDeclaredMcpFacet({ ...agent, text }) as AgentLanguageMcpFacet,
+    });
+    const withGroup = facets(stated);
+    const without = facets(agent.text);
+
+    expect(servedShape(withGroup.mcp)).toEqual(servedShape(without.mcp));
+    expect(withGroup.client.copy).toEqual(without.client.copy);
+    expect(withGroup.client.variants.investigation).toEqual(without.client.variants.investigation);
+    expect(withGroup.client.variants.operations).toBe(without.client.variants.operations);
+    for (const member of [
+      "planEstimateOperation",
+      "evidenceEvents",
+      "shortfallSentences",
+      "readingRefusalHeadlines",
+      "requirements",
+    ] as const) {
+      expect(withGroup.client[member]).toEqual(without.client[member]);
+    }
+    expect(withGroup.client.posture.reads(BOUNDS)).toEqual(without.client.posture.reads(BOUNDS));
+    expect(withGroup.client.posture.handoverTerms(BOUNDS)).toBe(without.client.posture.handoverTerms(BOUNDS));
+    expect("plan" in withGroup.client.posture).toBe("plan" in without.client.posture);
+
+    const { adapter, toolOverrides, workflowToolRules, grounding, ...rest } = withGroup.server;
+    const other = without.server;
+    expect(rest).toEqual({
+      baseDefinitions: other.baseDefinitions,
+      answerNotADataRead: other.answerNotADataRead,
+      shortfallNotices: other.shortfallNotices,
+    });
+    expect(adapter.readOperation).toBe(other.adapter.readOperation);
+    expect(adapter.shapeAdvice).toBe(other.adapter.shapeAdvice as string);
+    expect(adapter.rowCapAdvice("", "12")).toBe(other.adapter.rowCapAdvice("", "12"));
+    for (const request of CORPUS) {
+      expect(adapter.fingerprint(request)).toBe(other.adapter.fingerprint(request));
+      expect(adapter.admit?.(request)).toEqual(other.adapter.admit?.(request));
+    }
+    expect(grounding.omissionAdvice).toBe(other.grounding.omissionAdvice);
+    expect(grounding.ungrounded?.("d", NOUN)).toBe(other.grounding.ungrounded?.("d", NOUN));
+    expect(toolOverrides.investigation?.run_read_query?.description).toBe(
+      other.toolOverrides.investigation?.run_read_query?.description as string,
+    );
+    expect(workflowToolRules.investigation).toBe(other.workflowToolRules.investigation as string);
+    expect(workflowToolRules.operations).toBe(other.workflowToolRules.operations as string);
+    // Without the group, no member of the workflow at all.
+    for (const member of [without.client.variants, other.toolOverrides, other.workflowToolRules]) {
+      expect(Object.hasOwn(member, "data-analysis")).toBe(false);
+    }
+  });
+
   test("a declared language's ungrounded planning sentences reach its server pack's grounding as a frozen list, and a language stating none carries no such member", () => {
     const sentences = [`Draft ${randomUUID()}.`, `Name ${randomUUID()}.`, `Say ${randomUUID()}.`];
     const text = acmereadText();
@@ -358,6 +484,17 @@ describe("the composer of a data-declared language", () => {
         objective: (t) => composeDeclaredClientPack(t).variants.investigation?.objective as string,
         toolDescription: (t) => serverOf(t).toolOverrides.investigation?.run_read_query?.description as string,
         toolRule: (t) => serverOf(t).workflowToolRules.investigation as string,
+      },
+      dataAnalysis: {
+        classifierDescription: (t) =>
+          composeDeclaredClientPack(t).variants["data-analysis"]?.classifierDescription as string,
+        objective: (t) => composeDeclaredClientPack(t).variants["data-analysis"]?.objective as string,
+        // The declared rule, read before the closing Studio appends after one space.
+        toolRule: (t) =>
+          (serverOf(t).workflowToolRules["data-analysis"] as string).slice(
+            0,
+            -` ${AGENT_ANSWER_CONTRACT} ${DATA_ANALYSIS_REPORT_RULE}`.length,
+          ),
       },
       posture: {
         qualifier: (t) => composeDeclaredClientPack(t).posture.reads(BOUNDS).qualifier,
@@ -515,6 +652,7 @@ describe("the composer of a data-declared language", () => {
       "acmeread",
       { request: form, text: acmereadText(), mcp: null },
       "x",
+      "x",
       composeDeclaredAdmission(form, null),
     ).adapter;
     const sha = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -556,6 +694,7 @@ describe("the composer of a data-declared language", () => {
     const other = composeDeclaredServerPack(
       "acmereadtwo",
       { request: form, text: acmereadText(), mcp: null },
+      "x",
       "x",
       composeDeclaredAdmission(form, null),
     ).adapter;
@@ -599,13 +738,14 @@ describe("the composer of a data-declared language", () => {
   });
 });
 
-/** The server facet composed from `text` and the crafted form. */
-function serverOf(text: AgentLanguageText) {
+/** The server facet composed from `text` and the crafted form, a data analysis rule closed with `answerContract`. */
+function serverOf(text: AgentLanguageText, answerContract: string = AGENT_ANSWER_CONTRACT) {
   const form = acmereadForm();
   return composeDeclaredServerPack(
     "acmeread",
     { request: form, text, mcp: null },
     "x",
+    answerContract,
     composeDeclaredAdmission(form, null),
   );
 }
@@ -659,9 +799,12 @@ function withMcpText(name: string, parts: AgentText): AgentMcpText {
   return text as unknown as AgentMcpText;
 }
 
-/** The crafted text with its text `group`.`name` replaced by `parts`. */
+/** The crafted text, stating a data analysis group, with its text `group`.`name` replaced by `parts`. */
 function withText(group: string, name: string, parts: AgentText): AgentLanguageText {
-  const text = acmereadText() as unknown as Record<string, Record<string, AgentText>>;
+  const text = { ...acmereadText(), dataAnalysis: acmereadDataAnalysis() } as unknown as Record<
+    string,
+    Record<string, AgentText>
+  >;
   (text[group] as Record<string, AgentText>)[name] = parts;
   return text as unknown as AgentLanguageText;
 }

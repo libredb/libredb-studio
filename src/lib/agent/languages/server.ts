@@ -37,7 +37,7 @@ import {
   type AgentStatementLanguageId,
 } from "../agent-manifest";
 import { mergeDisjointMembers } from "../disjoint-merge";
-import { UNAVAILABLE_TEXT } from "../tool-contracts";
+import { AGENT_ANSWER_CONTRACT, UNAVAILABLE_TEXT } from "../tool-contracts";
 import type { AgentRunWorkflowType } from "../types";
 import type { AgentClientPacks } from "./client";
 import type { DeclaredAgentLanguage } from "./declared-client";
@@ -99,7 +99,13 @@ function servedServerPacks(): ServedServerPacks {
     const packs: Readonly<Record<string, AgentLanguageServerPack>> = Object.fromEntries(
       declared.map(({ id, agent }) => [
         id,
-        composeDeclaredServerPack(id, agent, UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ, servedLanguageAdmission(id)),
+        composeDeclaredServerPack(
+          id,
+          agent,
+          UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ,
+          AGENT_ANSWER_CONTRACT,
+          servedLanguageAdmission(id),
+        ),
       ]),
     );
     const clientPacks = clientPacksOf(declared);

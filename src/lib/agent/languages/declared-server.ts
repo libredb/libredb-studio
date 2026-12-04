@@ -9,13 +9,17 @@
  * request is admitted by the language's one admission (`composeDeclaredAdmission` there), its declared form and then,
  * where the form names one, its package's reader; its repair identity is the SHA-256 of `<language>:` and the admitted
  * request's identity, the form's or the reader's, or of `<language>-raw:` and the text where the admission refuses it,
- * and the identity is never logged, shown or sent; it overrides only the investigation's `run_read_query`,
- * whose input is a strict object of a non-empty `statement` and an optional `rationale`, and defines no tool of its
- * own; a plan or a profile is answered with Studio's `ANSWER_NOT_A_DATA_READ`, which its caller hands in; its grounding
- * draws no relation, joins the reason a run is ungrounded and the declared text with a newline, and carries the
- * declared ungrounded planning sentences, a frozen copy, only where the text states them, which a statement plan with
- * no inventory on an engine that is never listed is told in place of the shared no-inventory refusal; its workflow rules
- * are the declared investigation rule and Studio's `OPERATIONS_TOOL_RULE`; and it has no shortfall notice.
+ * and the identity is never logged, shown or sent; it overrides only `run_read_query`, one definition for the
+ * investigation and, where the text states the data analysis group, the `data-analysis` workflow, described by the
+ * investigation's declared tool description, whose input is a strict object of a non-empty `statement` and an optional
+ * `rationale`, and defines no tool of its own (`present_answer` is Studio's own definition); a plan or a profile is
+ * answered with Studio's `ANSWER_NOT_A_DATA_READ`, which its caller hands in; its grounding draws no relation, joins
+ * the reason a run is ungrounded and the declared text with a newline, and carries the declared ungrounded planning
+ * sentences, a frozen copy, only where the text states them, which a statement plan with no inventory on an engine that
+ * is never listed is told in place of the shared no-inventory refusal; its workflow rules are the declared
+ * investigation rule, Studio's `OPERATIONS_TOOL_RULE` and, where the group is stated, the declared data analysis rule
+ * followed by Studio's `AGENT_ANSWER_CONTRACT`, which its caller hands in, and `DATA_ANALYSIS_REPORT_RULE`, one space
+ * apart, the close every module language's data analysis rule ends with; and it has no shortfall notice.
  */
 import { createHash } from "node:crypto";
 import type { StatementLanguageAgent } from "@libredb/provider-sdk/manifest";
@@ -23,9 +27,9 @@ import { z } from "zod";
 import type { DeclaredAdmission } from "@/lib/db/operations/declared-language-read";
 import type { AgentInventoryNoun } from "../inventory-noun";
 import type { AgentToolDefinition } from "../tools";
-import { filledText } from "./declared-client";
+import { filledAnalysisText, filledText } from "./declared-client";
 import type { AgentDeclaredReadOperation, AgentLanguageServerPack } from "./pack";
-import { canonicalText, OPERATIONS_TOOL_RULE } from "./shared";
+import { canonicalText, DATA_ANALYSIS_REPORT_RULE, OPERATIONS_TOOL_RULE } from "./shared";
 
 /** The investigation's statement: one request, and why the model wrote it, accepted and not recorded. */
 const DECLARED_STATEMENT_INPUT = z.strictObject({
@@ -35,16 +39,20 @@ const DECLARED_STATEMENT_INPUT = z.strictObject({
 
 /**
  * The server facet of the declared language `name` whose agent part is `agent`, its requests admitted by `admission`,
- * frozen, answering a plan or a profile with `answerNotADataRead`, and carrying the text's `writtenIn` and its
- * grounding's `ungroundedPlanning` each only where the text states it.
+ * frozen, answering a plan or a profile with `answerNotADataRead`, closing a stated data analysis rule with
+ * `answerContract` (Studio's `AGENT_ANSWER_CONTRACT`, which its caller hands in, so this composer imports nothing of
+ * the tool layer, whose closure reaches module languages' refusals) and `DATA_ANALYSIS_REPORT_RULE`, and carrying the
+ * text's `writtenIn` and its grounding's `ungroundedPlanning` each only where the text states it.
  */
 export function composeDeclaredServerPack(
   name: string,
   agent: NonNullable<StatementLanguageAgent>,
   answerNotADataRead: string,
+  answerContract: string,
   admission: DeclaredAdmission,
 ): AgentLanguageServerPack {
   const { text } = agent;
+  const analysis = text.dataAnalysis;
   const readOperation = `${name}.query.read` as AgentDeclaredReadOperation;
   const runReadQuery: AgentToolDefinition = Object.freeze({
     name: "run_read_query",
@@ -52,6 +60,7 @@ export function composeDeclaredServerPack(
     inputSchema: DECLARED_STATEMENT_INPUT,
     operationId: readOperation,
   });
+  const readOverride = Object.freeze({ run_read_query: runReadQuery });
   return Object.freeze({
     adapter: Object.freeze({
       readOperation,
@@ -65,7 +74,10 @@ export function composeDeclaredServerPack(
       admit: (statement: string) => admission.admit(statement),
       shapeAdvice: filledText(text, "advice", "shape", {}),
     }),
-    toolOverrides: Object.freeze({ investigation: Object.freeze({ run_read_query: runReadQuery }) }),
+    toolOverrides: Object.freeze({
+      investigation: readOverride,
+      ...(analysis === undefined ? {} : { "data-analysis": readOverride }),
+    }),
     baseDefinitions: Object.freeze({}),
     answerNotADataRead,
     grounding: Object.freeze({
@@ -80,6 +92,15 @@ export function composeDeclaredServerPack(
     workflowToolRules: Object.freeze({
       investigation: filledText(text, "investigation", "toolRule", {}),
       operations: OPERATIONS_TOOL_RULE,
+      ...(analysis === undefined
+        ? {}
+        : {
+            "data-analysis": [
+              filledAnalysisText(analysis, "toolRule", {}),
+              answerContract,
+              DATA_ANALYSIS_REPORT_RULE,
+            ].join(" "),
+          }),
     }),
     shortfallNotices: Object.freeze({}),
     ...(text.writtenIn === undefined ? {} : { writtenIn: text.writtenIn }),
