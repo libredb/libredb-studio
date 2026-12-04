@@ -25,7 +25,10 @@
     "editorFormat": "The Format button, the format shortcut and the palette item of the engine's editor tab, which format its text with the tab language's formatter; legacy: the provider's getCapabilities, answered by POST /api/db/provider-meta, where an absent supportsSqlFormat left Format to the tab's formatter in src/components/QueryEditor.tsx.",
     "agentForeignKeys": "What an agent or plan run's relations block says when its inventory reads no foreign key: that the engine declares none at all, or that none could be read; legacy: the provider's declaresForeignKeys, handed on by agentEngineDeclarations in src/lib/agent/engine-view.ts and read by renderErDiagram in src/lib/agent/er-diagram.ts.",
     "docLinks": "Relative links in Studio's docs to the engine's provider doc or legacy source; legacy: docs/providers/<id>.md and the provider's files as link targets.",
-    "agentUngroundedGuidance": "What an agent or plan run on a read-only session whose inventory the engine withholds is told about reading named ids; legacy: the statement language's grounding.ungrounded text, said after the capture's no-inventory sentence."
+    "agentUngroundedGuidance": "What an agent or plan run on a read-only session whose inventory the engine withholds is told about reading named ids; legacy: the statement language's grounding.ungrounded text, said after the capture's no-inventory sentence.",
+    "confirmationOnServer": "Where the console's confirmation gate decides a statement of the engine's language: in the browser, before the person is asked and before anything is sent, or on Studio's server after the person confirmed; legacy: the language's DestructiveVocabulary row read in the browser, listed in src/lib/db/destructive-commands.ts.",
+    "completionOffers": "The names and words the editor's completion offers at a cursor in the engine's language, from the connection's schema; legacy: the provider's editor completion module.",
+    "groundingLoneSurrogate": "The address an agent or plan run is grounded on for an object whose name holds a lone surrogate; legacy: qualifiedName in src/lib/agent/context-snapshot.ts."
   },
   "gaps": [
     {
@@ -656,6 +659,62 @@
         "file": "tests/isolated/agent-package-engine-drive.test.ts",
         "test": "a run on a package engine whose object model states an agent walk scope of none grounds nothing: its package never opens, and the run is told Studio's withheld sentence and its language's ungrounded text"
       }
+    },
+    {
+      "id": "influxdb/confirmationOnServer",
+      "engine": "influxdb",
+      "surface": "confirmationOnServer",
+      "kind": "switch",
+      "openedBy": "#3078",
+      "foundIn": null,
+      "legacy": "INFLUXDB_DESTRUCTIVE_VOCABULARY in src/lib/languages/influxql/destructive.ts@0e59cecd0, read in the browser (decidesAlone, refuse: influxqlRefusal): an InfluxQL statement the read policy refuses (a write, INTO, a second statement, a lexical fault) was refused in the editor with the policy's sentence before anything was sent, and nothing asked the person to confirm it.",
+      "now": "InfluxQL's confirmation reader is a package function read on Studio's server, so the browser's dialog asks the person to confirm an InfluxQL statement the read policy refuses, and the server's run gate then refuses it, 400 STATEMENT_REFUSED with the policy's sentence, after the person confirmed: the console.",
+      "closingItem": "m13-26 (#3135)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "influxdb/treeClickRequest",
+      "engine": "influxdb",
+      "surface": "treeClickRequest",
+      "kind": "switch",
+      "openedBy": "#3078",
+      "foundIn": null,
+      "legacy": "influxqlTableQuery and influxqlSelectQuery in src/lib/db/providers/timeseries/influxdb/influxql-generators.ts@0e59cecd0 wrote a measurement name holding a format character, a line or paragraph separator or a C1 control (measured: U+00AD, U+200B, U+202E, U+2028, U+2029, U+0085, U+0090), or a database name holding U+2028, into the editor as the quoter spelled it.",
+      "now": "The package's request functions write the same text, and Studio's request check refuses it (format-character, control-character), so a tree click or Generate Query on such a measurement writes no request into the editor: the editor.",
+      "closingItem": "m13-27 (#3136)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "influxdb/completionOffers",
+      "engine": "influxdb",
+      "surface": "completionOffers",
+      "kind": "switch",
+      "openedBy": "#3078",
+      "foundIn": null,
+      "legacy": "The InfluxQL completion provider in src/lib/db/providers/timeseries/influxdb/influxql-editor-completions.ts@0e59cecd0 offered a measurement or a tag or field key whose name holds a lone surrogate, spelled by the legacy quoter (src/lib/db/providers/timeseries/influxdb/influxql-quote.ts@0e59cecd0), and offered at a column position only the keys of the statement's first FROM source.",
+      "now": "InfluxQL's completions are stated as data and offered by Studio: every measurement's tag and field keys are offered at a column position, a superset of the first FROM source's (25,326 cursors of the frozen capture), and the bare source filter (84 cursors) and the typed segment's filterText are offered as well, while a measurement or key whose name holds a lone surrogate is not offered, since the SDK's delimited quote has no spelling for one: the editor. No server is measured to answer such a name: both servers' JSON encoders write valid UTF-8 by their documentation, and #3078 stage 4's live leg writes such names on each server and measures it.",
+      "closingItem": "m13-10 stage 4 (#3078)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "influxdb/groundingLoneSurrogate",
+      "engine": "influxdb",
+      "surface": "groundingLoneSurrogate",
+      "kind": "switch",
+      "openedBy": "#3078",
+      "foundIn": null,
+      "legacy": "qualifiedName in src/lib/agent/context-snapshot.ts@0e59cecd0 grounded an agent or plan run on an InfluxQL measurement whose name holds a lone surrogate with the address the InfluxQL generators' quotePath wrote.",
+      "now": "InfluxDB's object model names its measurements name list as its address name list, which has no spelling of a lone surrogate, so qualifiedName refuses the grounding of such a measurement with Studio's named error where legacy wrote an address: agent mode. No server is measured to answer such a name: both servers' JSON encoders write valid UTF-8 by their documentation, and #3078 stage 4's live leg writes such names on each server and measures it.",
+      "closingItem": "m13-10 stage 4 (#3078)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
     }
   ],
   "answerChanges": [
@@ -4717,6 +4776,141 @@
       "legacy": "Every step of the legacy provider's connect waited the connection's query timeout (src/lib/db/providers/keyvalue/etcd/index.ts@656807315), so a console read on an address that never answers failed after 60 s with \"(Deadline exceeded after 60.000s,Waiting for LB pick)\", and Test Connection, built with its 10 s statement timeout, after 10 s with \"(Deadline exceeded after 10.015s,name resolution: 0.002s,Waiting for LB pick)\" (measured).",
       "now": "Every open bounds each connect step by the shorter of the statement timeout it is handed and the open's time left, in whole seconds: Test Connection still answers at 10 s in the same sentence, with the stop's detail \"(Cancelled on client)\" (measured), since the package's own timer of D ends the call; every other route hands the connection's query timeout or Studio's 60 s default, so a console read on an address that never answers ends at that timeout, as the legacy connect did (derived from the open's bound and its test, packages/provider-etcd/tests/unit/provider.test.ts; not re-measured against a server).",
       "why": "Studio hands every package open the connection's statement timeout (EngineOpen.statementTimeoutMs, #3109) and Test Connection its own 10 s, and the package caps its open's D by it."
+    },
+    {
+      "id": "influxdb/editorGrammar",
+      "engine": "influxdb",
+      "surface": "editorGrammar",
+      "openedBy": "#3078",
+      "legacy": "The editor drew InfluxQL through the provider's Monarch grammar over the lexer (influxql-editor-language.ts and influxql-editor-syntax.ts in src/lib/db/providers/timeseries/influxdb/@0e59cecd0), the auto-closing pairs read with notIn and a block comment pair stated.",
+      "now": "It is drawn by the tokenizer the package states as data: a regex is drawn as a string (78 runs), the punctuation in the editor's foreground colour (679 runs), a slash after a keyword other than FROM, SELECT, WHERE, AND, OR and BY drawn as a division where the lexer opens a regex (18 runs, every one a text the server refuses), a double-quoted name never closed on its line drawn as an open name over the lines after it, where the lexer drew it invalid to its line's end and read the next line afresh (11 runs, every one a text the server refuses), the auto-closing pairs carry no notIn and no block comment pair is stated (measured over the grammar corpus): the editor.",
+      "why": "The tokenizer is stated as data, whose vocabulary has no delimiter or regex class and no notIn member."
+    },
+    {
+      "id": "influxdb/agentRefusalCode",
+      "engine": "influxdb",
+      "surface": "agentRefusalCode",
+      "openedBy": "#3078",
+      "legacy": "An agent refusal answered its rule in the reader's own sentence, quoting the keyword or position it read, and a blank text holding a carriage return answered carriage-return (src/lib/agent/languages/influxql/adapter.ts@0e59cecd0 over src/lib/languages/influxql/agent-statement.ts@0e59cecd0).",
+      "now": "Each rule answers its declared code with a fixed sentence quoting nothing of the request, and a blank text holding a carriage return answers empty: agent mode and the repair ledger.",
+      "why": "The package's reader answers by the codes its language data declares, read through the SDK's checks."
+    },
+    {
+      "id": "influxdb/agentRowCapAdvice",
+      "engine": "influxdb",
+      "surface": "agentRowCapAdvice",
+      "openedBy": "#3078",
+      "legacy": "The row-cap advice was one sentence per advice key of the influxql copy (src/lib/agent/languages/influxql/server.ts@0e59cecd0).",
+      "now": "One sentence names both statement forms, SELECT and SHOW, and never a cut: agent mode.",
+      "why": "The language data states the row-cap advice as one text."
+    },
+    {
+      "id": "influxdb/transportSentences",
+      "engine": "influxdb",
+      "surface": "transportSentences",
+      "openedBy": "#3078",
+      "legacy": "The legacy client answered a body cut short, a 101 with no upgrade header and a compressed answer in its own words (src/lib/db/providers/timeseries/influxdb/client.ts@0e59cecd0).",
+      "now": "They answer the SDK text transport's sentences: a body cut short \"The server ended the response before it was complete\", a 101 with no upgrade header refused, and an answer under a content-encoding other than identity refused unread: every surface.",
+      "why": "Every request goes through the SDK's text transport."
+    },
+    {
+      "id": "influxdb3/transportSentences",
+      "engine": "influxdb3",
+      "surface": "transportSentences",
+      "openedBy": "#3078",
+      "legacy": "The legacy client answered a body cut short, a 101 with no upgrade header and a compressed answer in its own words (src/lib/db/providers/timeseries/influxdb/client.ts@0e59cecd0).",
+      "now": "They answer the SDK text transport's sentences: a body cut short \"The server ended the response before it was complete\", a 101 with no upgrade header refused, and an answer under a content-encoding other than identity refused unread: every surface.",
+      "why": "Every request goes through the SDK's text transport."
+    },
+    {
+      "id": "influxdb/egressLiteral",
+      "engine": "influxdb",
+      "surface": "egressLiteral",
+      "openedBy": "#3078",
+      "legacy": "An address literal was refused by the legacy egress guard as the origin was built (src/lib/db/providers/timeseries/influxdb/connection-options.ts@0e59cecd0).",
+      "now": "An address literal is refused by the call's egress service at the dial: every surface.",
+      "why": "Every socket dials through core's socket egress service, which the host hands each call."
+    },
+    {
+      "id": "influxdb3/egressLiteral",
+      "engine": "influxdb3",
+      "surface": "egressLiteral",
+      "openedBy": "#3078",
+      "legacy": "An address literal was refused by the legacy egress guard as the origin was built (src/lib/db/providers/timeseries/influxdb/connection-options.ts@0e59cecd0).",
+      "now": "An address literal is refused by the call's egress service at the dial: every surface.",
+      "why": "Every socket dials through core's socket egress service, which the host hands each call."
+    },
+    {
+      "id": "influxdb/hostTypedOptions",
+      "engine": "influxdb",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3078",
+      "legacy": "The provider checked readOnly, seedId and the query timeout itself and answered bound parameters, a container path of the wrong shape, an undeclared kind and an unoffered panel in its own words (src/lib/db/providers/timeseries/influxdb/connection-options.ts@0e59cecd0 and influxql-provider.ts@0e59cecd0), and refused a host written with a scheme or a port at connect, after any SSH tunnel had opened, by validateHost on the dialled host and on the tunnel's far end with the sentence Invalid host: expected a hostname, an IPv4 address or an IPv6 address (buildInfluxConnectionOptions in src/lib/db/providers/timeseries/influxdb/connection-options.ts@0e59cecd0, measured).",
+      "now": "readOnly, seedId and the query timeout are checked by Studio in its words, and bound parameters, a container path of the wrong shape, an undeclared kind and an unoffered panel are refused by Studio's host in its call refusal sentences, nothing sent either way; a host written as http://influx.example or influx.example:8086 is refused by core's open check with the same sentence, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, before any tunnel opens, where legacy gave it after the tunnel had opened (measured): the connection dialog, API callers and seeds.",
+      "why": "Core holds a package engine's open policy, deadline and calls to its own rules before the package is called. Its host and port are held to core's form rules before any tunnel, so a Host with a scheme or a port is refused with legacy's sentence without waiting for the tunnel."
+    },
+    {
+      "id": "influxdb3/hostTypedOptions",
+      "engine": "influxdb3",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3078",
+      "legacy": "The provider checked readOnly, seedId and the query timeout itself and answered bound parameters, a container path of the wrong shape, an undeclared kind and an unoffered panel in its own words (src/lib/db/providers/timeseries/influxdb/connection-options.ts@0e59cecd0 and sql-provider.ts@0e59cecd0), and refused a host written with a scheme or a port at connect, after any SSH tunnel had opened, by validateHost on the dialled host and on the tunnel's far end with the sentence Invalid host: expected a hostname, an IPv4 address or an IPv6 address (buildInfluxConnectionOptions in src/lib/db/providers/timeseries/influxdb/connection-options.ts@0e59cecd0, measured).",
+      "now": "readOnly, seedId and the query timeout are checked by Studio in its words, and bound parameters, a container path of the wrong shape, an undeclared kind and an unoffered panel are refused by Studio's host in its call refusal sentences, nothing sent either way; a host written as http://influx.example or influx.example:8086 is refused by core's open check with the same sentence, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, before any tunnel opens, where legacy gave it after the tunnel had opened (measured): the connection dialog, API callers and seeds.",
+      "why": "Core holds a package engine's open policy, deadline and calls to its own rules before the package is called. Its host and port are held to core's form rules before any tunnel, so a Host with a scheme or a port is refused with legacy's sentence without waiting for the tunnel."
+    },
+    {
+      "id": "influxdb/emptyHostSentence",
+      "engine": "influxdb",
+      "surface": "emptyHostSentence",
+      "openedBy": "#3078",
+      "legacy": "A connection with an empty host was refused at connect, \"An InfluxDB connection needs a host.\" (src/lib/db/providers/timeseries/influxdb/influxql-provider.ts@0e59cecd0).",
+      "now": "It is refused by the SDK's host check, \"Invalid host: expected a hostname, an IPv4 address or an IPv6 address\", nothing sent: the connection dialog and API callers.",
+      "why": "The package checks its host with the SDK's shared host check."
+    },
+    {
+      "id": "influxdb3/emptyHostSentence",
+      "engine": "influxdb3",
+      "surface": "emptyHostSentence",
+      "openedBy": "#3078",
+      "legacy": "A connection with an empty host was refused at connect, \"An InfluxDB 3 connection needs a host.\" (src/lib/db/providers/timeseries/influxdb/sql-provider.ts@0e59cecd0).",
+      "now": "It is refused by the SDK's host check, \"Invalid host: expected a hostname, an IPv4 address or an IPv6 address\", nothing sent: the connection dialog and API callers.",
+      "why": "The package checks its host with the SDK's shared host check."
+    },
+    {
+      "id": "influxdb/agentBudgetRefusal",
+      "engine": "influxdb",
+      "surface": "agentBudgetRefusal",
+      "openedBy": "#3078",
+      "legacy": "An invalid read-only budget was refused by assertInfluxqlAgentBudget (src/lib/db/providers/timeseries/influxdb/influxql-agent-read.ts@0e59cecd0).",
+      "now": "It is refused by Studio's budget check before the package is called: agent mode.",
+      "why": "The host checks every read-only execute's budget before the call."
+    },
+    {
+      "id": "influxdb/treeClickNoRequest",
+      "engine": "influxdb",
+      "surface": "treeClickNoRequest",
+      "openedBy": "#3078",
+      "legacy": "A tree click or Generate Query on a name the quoter could not write threw the quoter's own error (src/lib/db/providers/timeseries/influxdb/influxql-generators.ts@0e59cecd0).",
+      "now": "The package's request function answers no request and Studio says it writes no request for this object, with no defect logged; a path of the wrong length is still a defect: the editor.",
+      "why": "A name the server holds is the user's data, not a package defect, so the request function declines it."
+    },
+    {
+      "id": "influxdb/governance",
+      "engine": "influxdb",
+      "surface": "governance",
+      "openedBy": "#3078",
+      "legacy": "Governance mode admitted no InfluxDB row by default: influxdb was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0e59cecd0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming influxdb in GOVERNANCE_ALLOWED_ENGINES skips a governed InfluxDB row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so InfluxDB leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "influxdb3/governance",
+      "engine": "influxdb3",
+      "surface": "governance",
+      "openedBy": "#3078",
+      "legacy": "Governance mode admitted no InfluxDB 3 row by default: influxdb3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0e59cecd0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming influxdb3 in GOVERNANCE_ALLOWED_ENGINES skips a governed InfluxDB 3 row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so InfluxDB 3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
     }
   ]
 }
