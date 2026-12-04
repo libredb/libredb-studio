@@ -124,19 +124,6 @@ describe("db-ui-config", () => {
       }
     });
 
-    test("couchbase exposes its label, management port and connection fields", () => {
-      expect(getDBConfig("couchbase").label).toBe("Couchbase");
-      expect(getDBConfig("couchbase").defaultPort).toBe("8091");
-      expect(getDBConfig("couchbase").connectionFields).toEqual([
-        "host",
-        "port",
-        "user",
-        "password",
-        "database",
-        "connectionString",
-      ]);
-    });
-
     test("druid exposes its label, Router port and connection fields", () => {
       expect(getDBConfig("druid").label).toBe("Apache Druid");
       expect(getDBConfig("druid").defaultPort).toBe("8888");
@@ -293,7 +280,6 @@ describe("db-ui-config", () => {
       expect(stated.length).toBeGreaterThan(0);
       expect(refusing.sort()).toEqual([...stated].sort());
       expect(offersSshTunnel(CATALOG, "cassandra")).toBe(false);
-      expect(offersSshTunnel(CATALOG, "couchbase")).toBe(false);
     });
 
     test("exactly the engines whose census says so withhold the SSL panel, and only because their entries declare it", () => {
@@ -351,7 +337,6 @@ describe("db-ui-config", () => {
       expect(isFileBased(getDBConfig("mongodb"))).toBe(false);
       expect(isFileBased(getDBConfig("oracle"))).toBe(false);
       expect(isFileBased(getDBConfig("mssql"))).toBe(false);
-      expect(isFileBased(getDBConfig("couchbase"))).toBe(false);
       expect(isFileBased(getDBConfig("druid"))).toBe(false);
       expect(isFileBased(getDBConfig("databend"))).toBe(false);
     });

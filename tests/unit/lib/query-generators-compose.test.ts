@@ -11,12 +11,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
+import { slotFunctionTable } from "@/lib/db/function-table";
 import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
-import {
-  COUCHBASE_GENERATOR_QUOTE,
-  COUCHBASE_GENERATOR_SELECT,
-  COUCHBASE_GENERATOR_TABLE,
-} from "@/lib/db/providers/document/couchbase/generators";
 import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
 import { MSSQL_GENERATOR_QUOTE, MSSQL_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/mssql-generators";
 import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
@@ -72,18 +68,12 @@ const ROW_FUNCTIONS: Readonly<Record<keyof SqlGeneratorFunctions, (id: DatabaseT
 describe("Studio's SQL engine generator forms, composed from the declarations", () => {
   test("each SQL engine's generator row is its declaration's forms composed with Studio's SQL generator function table", () => {
     expect(IDS.filter((id) => rowOf(id) !== undefined)).toEqual(STATED);
-    expect(STATED).toEqual(["couchbase", "druid", "mssql", "mysql", "oracle"]);
+    expect(STATED).toEqual(["druid", "mssql", "mysql", "oracle"]);
     for (const id of STATED) {
       const row = rowOf(id);
       expect({ id, row }).toEqual({ id, row: composeSqlEngineGenerators(id, stated(id), SQL_GENERATOR_FUNCTIONS) });
       expect(rowOf(id)).toBe(row as SqlEngineGenerators);
     }
-    expect(rowOf("couchbase")).toEqual({
-      quote: COUCHBASE_GENERATOR_QUOTE,
-      table: COUCHBASE_GENERATOR_TABLE,
-      select: COUCHBASE_GENERATOR_SELECT,
-      countExpression: "COUNT(*)",
-    });
     expect(rowOf("mssql")).toEqual({
       quote: MSSQL_GENERATOR_QUOTE,
       selectList: MSSQL_GENERATOR_SELECT_LIST,
@@ -103,7 +93,6 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
     expect(Object.keys(rowOf("mysql") ?? {})).toEqual(["quote", "countExpression"]);
     expect(rowOf("mysql")?.countExpression).toBe("COUNT(*)");
     expect(Object.keys(rowOf("oracle") ?? {})).toEqual(["quote", "selectList", "countExpression"]);
-    expect(Object.keys(rowOf("couchbase") ?? {})).toEqual(["quote", "table", "select", "countExpression"]);
     for (const id of STATED) {
       expect({ id, count: rowOf(id)?.countExpression }).toEqual({
         id,
@@ -112,12 +101,36 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
     }
     // A composition of an entry stating every form null leaves every form out, and takes its count as stated.
     const bare = composeSqlEngineGenerators(
-      "couchbase",
-      { ...stated("couchbase"), table: null, select: null, countExpression: "COUNT_BIG(*)" },
+      "oracle",
+      { ...stated("oracle"), selectList: null, countExpression: "COUNT_BIG(*)" },
       SQL_GENERATOR_FUNCTIONS,
     );
     expect(Object.keys(bare)).toEqual(["quote", "countExpression"]);
     expect(bare.countExpression).toBe("COUNT_BIG(*)");
+  });
+
+  test("a table and a select form are each bound at their own slot of the function table handed in", () => {
+    // No committed declaration states either form, so the test's own table holds one function at each slot.
+    const table = (name: string) => `table form of ${name}`;
+    const select = (name: string) => `select form of ${name}`;
+    const functions: SqlGeneratorFunctions = {
+      ...SQL_GENERATOR_FUNCTIONS,
+      tables: slotFunctionTable("generatorTable", { mysql: table }),
+      selects: slotFunctionTable("generatorSelect", { mysql: select }),
+    };
+    const row = composeSqlEngineGenerators(
+      "mysql",
+      { ...stated("mysql"), table: "generatorTable", select: "generatorSelect" },
+      functions,
+    );
+    expect(Object.keys(row)).toEqual(["quote", "table", "select", "countExpression"]);
+    expect(row.table).toBe(table);
+    expect(row.select).toBe(select);
+    expect(frozenThrough(row)).toBe(true);
+    // A name is bound only at its own slot.
+    expect(() =>
+      composeSqlEngineGenerators("mysql", { ...stated("mysql"), table: "generatorSelect" }, functions),
+    ).toThrow('mysql names the function "generatorSelect", which Studio holds no function for.');
   });
 
   test("the rows are frozen", () => {
@@ -171,9 +184,9 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
         });
       }
     }
-    // 9 bindings, every one an engine's own function.
+    // 6 bindings, every one an engine's own function.
     const bindings = Object.values(SQL_GENERATOR_FUNCTIONS).flatMap((table) => Object.keys(table));
-    expect(bindings.length).toBe(9);
+    expect(bindings.length).toBe(6);
     expect(SQL_GENERATOR_FUNCTIONS.quotes.druid?.generatorQuote).toBe(DRUID_GENERATOR_QUOTE);
     expect(SQL_GENERATOR_FUNCTIONS.quotes.mysql?.generatorQuote).toBe(MYSQL_GENERATOR_QUOTE);
     expect(SQL_GENERATOR_FUNCTIONS.quotes.oracle?.generatorQuote).toBe(ORACLE_GENERATOR_QUOTE);

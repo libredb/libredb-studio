@@ -55,7 +55,6 @@ const sshTunnelCatalogs: ClientCatalog[] = [];
 const DEFAULT_PORTS: Record<string, string> = {
   mysql: "3306",
   mongodb: "27017",
-  couchbase: "8091",
   acmeformsasl: "9092",
   mssql: "1433",
   etcd: "2379",
@@ -202,7 +201,7 @@ mock.module("@/lib/db-ui-config", () => ({
         }
       : {}),
     // Mirrors the real config: the URI-addressed providers offer the toggle.
-    showConnectionStringToggle: type === "mongodb" || type === "couchbase",
+    showConnectionStringToggle: type === "mongodb",
     // Mirrors the real config: the file-addressed engines take a path and nothing
     // else. A mock that gave every type the full network field set would hide what
     // the editor does to a SQLite or LibreDB connection, which is exactly where it
@@ -2469,7 +2468,7 @@ describe("useConnectionForm", () => {
     expect(body.sshTunnel.password).toBe("tunnelpass");
   });
 
-  test.each(["cassandra", "couchbase"] as const)(
+  test.each(["cassandra"] as const)(
     "a tunnel left switched on in the dialog is not saved on a %s connection (FND-2 slice 5)",
     async (type) => {
       const fetchMock = mockGlobalFetch({
@@ -3862,28 +3861,6 @@ describe("useConnectionForm", () => {
     expect(result.current.sslMode).toBe("verify-ca");
     // the fields that could be read were still filled in
     expect(result.current.host).toBe("host");
-  });
-
-  // ── handlePasteConnectionString for Couchbase ──────────────────────────
-
-  test("handlePasteConnectionString sets Couchbase bucket and connectionString mode", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("couchbase://admin:pass@cb.example.com:8091/travel");
-    });
-
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.type).toBe("couchbase");
-    expect(result.current.host).toBe("cb.example.com");
-    expect(result.current.port).toBe("8091");
-    // The bucket rides in the `database` field.
-    expect(result.current.database).toBe("travel");
-    expect(result.current.connectionString).toBe("couchbase://admin:pass@cb.example.com:8091/travel");
-    expect(result.current.mongoConnectionMode).toBe("connectionString");
   });
 
   // ── handlePasteConnectionString does nothing for empty input ───────────

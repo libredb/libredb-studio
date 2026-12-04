@@ -503,68 +503,6 @@ describe("generateSelectQuery", () => {
 });
 
 // ============================================================================
-// Couchbase (SQL++) — issue #262, decision 5
-// ============================================================================
-
-describe("Couchbase (SQL++) generation", () => {
-  const couchbaseCaps = makeCaps({ defaultPort: 8091 });
-
-  // A collection's fields as the INFER-based introspection reports them: the
-  // document key first, under the same "__id" alias the generated projection uses.
-  const hotelColumns: ColumnSchema[] = [
-    { name: "__id", type: "string", nullable: false, isPrimary: true },
-    { name: "city", type: "string", nullable: true, isPrimary: false },
-  ];
-
-  test("generateTableQuery aliases the keyspace and projects the document key", () => {
-    expect(generateTableQuery(["hotel"], generatorEngine("couchbase"), couchbaseCaps)).toBe(
-      "SELECT META(d).id AS __id, d.* FROM `hotel` AS d;",
-    );
-  });
-
-  test("generateTableQuery quotes every segment of a scope-qualified collection", () => {
-    expect(generateTableQuery(["inventory", "hotel"], generatorEngine("couchbase"), couchbaseCaps)).toBe(
-      "SELECT META(d).id AS __id, d.* FROM `inventory`.`hotel` AS d;",
-    );
-  });
-
-  test("generateSelectQuery projects fields through the alias and the key through META", () => {
-    expect(generateSelectQuery(["inventory", "hotel"], hotelColumns, generatorEngine("couchbase"), couchbaseCaps)).toBe(
-      "SELECT\n  META(d).id AS __id,\n  d.`city`\nFROM `inventory`.`hotel` AS d\nWHERE 1=1\nLIMIT 100;",
-    );
-  });
-
-  test("generateSelectQuery falls back to the wildcard when no columns are known", () => {
-    expect(generateSelectQuery(["hotel"], [], generatorEngine("couchbase"), couchbaseCaps)).toBe(
-      "SELECT\n  META(d).id AS __id,\n  d.*\nFROM `hotel` AS d\nWHERE 1=1\nLIMIT 100;",
-    );
-  });
-
-  test("generateSelectQuery adds the key projection even when the columns carry no key", () => {
-    const cityOnly: ColumnSchema[] = [{ name: "city", type: "string", nullable: true, isPrimary: false }];
-    const out = generateSelectQuery(["hotel"], cityOnly, generatorEngine("couchbase"), couchbaseCaps);
-    expect(out).toContain("META(d).id AS __id");
-    expect(out).not.toContain("d.`__id`");
-  });
-
-  test("quoteIdentifier always backtick-quotes, so SQL++ reserved words parse", () => {
-    // `bucket` and `scope` are reserved words: unquoted they are a syntax error.
-    expect(quoteIdentifier("bucket", generatorEngine("couchbase"), couchbaseCaps)).toBe("`bucket`");
-    expect(quoteIdentifier("city", generatorEngine("couchbase"), couchbaseCaps)).toBe("`city`");
-  });
-
-  test("quoteIdentifier doubles an embedded backtick so it cannot terminate its quoting", () => {
-    expect(quoteIdentifier("we`ird", generatorEngine("couchbase"), couchbaseCaps)).toBe("`we``ird`");
-  });
-
-  test("quoteObjectPath quotes each segment independently", () => {
-    expect(quoteObjectPath(["inventory", "hotel"], generatorEngine("couchbase"), couchbaseCaps)).toBe(
-      "`inventory`.`hotel`",
-    );
-  });
-});
-
-// ============================================================================
 // Apache Druid (issue #265) — Druid has a dialect branch of its own that quotes
 // UNCONDITIONALLY, and that is the claim under test: every string below was run
 // against Apache Druid 37.0.0 through POST /druid/v2/sql and accepted.
@@ -1505,19 +1443,6 @@ describe("the dialects that address one key or collection, not a qualified name"
     const caps = makeCaps({ queryLanguage: "json", defaultPort: null, queryDialect: "libredb" });
     expect(generateTableQuery(["users:*"], generatorEngine("libredb"), caps)).toBe("prefix users:");
     expect(generateTableQuery(["orphan"], generatorEngine("libredb"), caps)).toBe("get orphan");
-  });
-
-  test("Couchbase keeps the WHOLE keyspace qualification", () => {
-    // The opposite case, and the reason this is four tests rather than one rule: a
-    // keyspace is addressed bucket.scope.collection (`COUCHBASE_CONTAINER_LEVELS`), and
-    // SQL++ needs every part of it.
-    expect(
-      generateTableQuery(
-        ["travel", "inventory", "hotel"],
-        generatorEngine("couchbase"),
-        makeCaps({ defaultPort: 8091 }),
-      ),
-    ).toBe("SELECT META(d).id AS __id, d.* FROM `travel`.`inventory`.`hotel` AS d;");
   });
 });
 

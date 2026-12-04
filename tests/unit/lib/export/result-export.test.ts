@@ -620,12 +620,6 @@ describe("buildResultExport — a binary value in a statement", () => {
     expect(file.content).toContain("VALUES (unhex('0102deadbeef'));");
   });
 
-  test("writes the hex as a string where the dialect has no binary type at all", () => {
-    const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: "couchbase" }));
-
-    expect(file.content).toContain("VALUES ('\\\\x0102deadbeef');");
-  });
-
   test("uses the standard form when no dialect is connected", () => {
     const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: undefined }));
 
@@ -1005,24 +999,16 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
     expect(ddl({ c: "year" }, undefined)).toContain('"c" BIGINT');
   });
 
-  // The seven dialects no row could be measured for: Druid takes no INSERT without the
-  // MSQ extension, the two search endpoints and Couchbase parse no CREATE TABLE (a SQL++ collection
-  // takes no columns), and MongoDB and the embedded store declare `queryLanguage: "json"` and
-  // `neo4j` declares `"cypher"`, so no SQL statement is ever built for those three to read.
+  // The six dialects no row could be measured for: Druid takes no INSERT without the
+  // MSQ extension, the two search endpoints parse no CREATE TABLE, and MongoDB and the embedded
+  // store declare `queryLanguage: "json"` and `neo4j` declares `"cypher"`, so no SQL statement is
+  // ever built for those three to read.
   // A file for one of those is a file meant to run somewhere else, so it gets the same
   // portable spelling as no dialect at all rather than a guessed row.
   test("writes portable standard SQL for the dialects that parse no CREATE TABLE", () => {
     // The identifier quoting differs per dialect and is not what this is about, so the
     // assertion is on the type name alone.
-    for (const dialect of [
-      "druid",
-      "elasticsearch",
-      "opensearch",
-      "mongodb",
-      "libredb",
-      "couchbase",
-      "neo4j",
-    ] as const) {
+    for (const dialect of ["druid", "elasticsearch", "opensearch", "mongodb", "libredb", "neo4j"] as const) {
       expect(ddl({ c: "VARCHAR2" }, dialect)).toContain(" TEXT\n");
       expect(ddl({ c: "BINARY_DOUBLE" }, dialect)).toContain(" DOUBLE PRECISION\n");
     }

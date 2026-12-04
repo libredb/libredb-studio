@@ -2423,7 +2423,10 @@ async function expectMembersReach(
       declared.facets.monitoring[panel as keyof typeof PANEL_MEMBERS] === "offered";
     expect(await reaches(seen, "panel", () => read(provider))).toBe(offered);
   }
-  expect(await reaches(seen, "run", () => provider.runMaintenance("analyze"))).toBe(
+  // An operation whose spec offers only the named-object placement is run on one, as the maintenance route requires.
+  const analyze = declared.facets.maintenanceSpecs.find((spec) => spec.operation === "analyze");
+  const target = analyze !== undefined && analyze.perEntity && !analyze.global ? "o" : undefined;
+  expect(await reaches(seen, "run", () => provider.runMaintenance("analyze", target))).toBe(
     calls.maintenance.run === "offered" && declared.facets.maintenance.includes("analyze"),
   );
 }

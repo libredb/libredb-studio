@@ -207,7 +207,7 @@ describe("SQL export census", () => {
 
   test("an engine writing binary as backslash-escaped text escapes its literals the same way", () => {
     const backslashText = rows.filter(([, spec]) => spec.export.binaryLiteral === binaryTextBackslash);
-    expect(backslashText.map(([id]) => id).sort()).toEqual(["bigquery", "couchbase"]);
+    expect(backslashText.map(([id]) => id).sort()).toEqual(["bigquery"]);
     for (const [id, spec] of backslashText) {
       expect({ id, same: spec.escapeLiteral === literalBackslash }).toEqual({ id, same: true });
     }

@@ -7,7 +7,6 @@ import { DruidProvider } from "@/lib/db/providers/sql/druid";
 import { ElasticsearchProvider, OpenSearchProvider } from "@/lib/db/providers/sql/search";
 import { TrinoProvider } from "@/lib/db/providers/sql/trino";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend";
-import { CouchbaseProvider } from "@/lib/db/providers/document/couchbase";
 import type { DatabaseConnection, ProviderBuildContext } from "@/lib/db/types";
 import { BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { setEgressFlag } from "../../../helpers/egress-flag";
@@ -30,7 +29,6 @@ const handedDecision = [
   ["Elasticsearch", "elasticsearch", ElasticsearchProvider],
   ["OpenSearch", "opensearch", OpenSearchProvider],
   ["Trino", "trino", TrinoProvider],
-  ["Couchbase", "couchbase", CouchbaseProvider],
 ] as const;
 
 /**

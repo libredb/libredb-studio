@@ -470,14 +470,13 @@ describe("backslashAlwaysEscapes", () => {
     expect(DEFAULT_SQL_GRAMMAR.backslashAlwaysEscapes).toBe(false);
   });
 
-  test.each(["databend", "bigquery", "snowflake", "spark", "couchbase"] as const)("%s declares true", (type) => {
+  test.each(["databend", "bigquery", "snowflake", "spark"] as const)("%s declares true", (type) => {
     expect(resolveSqlGrammar(type).backslashAlwaysEscapes).toBe(true);
   });
 
   test.each(
     LEGACY_TYPES.filter(
-      (type) =>
-        type !== "databend" && type !== "bigquery" && type !== "snowflake" && type !== "spark" && type !== "couchbase",
+      (type) => type !== "databend" && type !== "bigquery" && type !== "snowflake" && type !== "spark",
     ),
   )("%s declares false", (type) => {
     expect(resolveSqlGrammar(type).backslashAlwaysEscapes).toBe(false);
@@ -521,7 +520,7 @@ describe("dollarTags and doubleQuoteBackslashEscapes", () => {
 
 // Four facts Spark's lexer has, each absent (false) on every other row but one: raw strings (`rawStrings`), optimizer
 // hints lexed as code (`hintsAreCode`), a `--` comment a backslash continues (`lineCommentBackslashContinues`) and one
-// a lone carriage return ends (`lineCommentEndsAtCarriageReturn`). The SQL++ lexer and CQL's share the fourth; Druid's
+// a lone carriage return ends (`lineCommentEndsAtCarriageReturn`). CQL's lexer shares the fourth; Druid's
 // Calcite lexer shares the second and fourth.
 describe("the reader facts Spark's row declares", () => {
   test("the compatibility default declares none of the four", () => {
@@ -531,22 +530,15 @@ describe("the reader facts Spark's row declares", () => {
     expect(DEFAULT_SQL_GRAMMAR.lineCommentEndsAtCarriageReturn).toBeUndefined();
   });
 
-  test.each(
-    LEGACY_TYPES.filter((type) => type !== "spark" && type !== "couchbase" && type !== "druid" && type !== "cassandra"),
-  )("%s declares none of the four", (type) => {
-    expect(resolveSqlGrammar(type).rawStrings).toBeUndefined();
-    expect(resolveSqlGrammar(type).hintsAreCode).toBeUndefined();
-    expect(resolveSqlGrammar(type).lineCommentBackslashContinues).toBeUndefined();
-    expect(resolveSqlGrammar(type).lineCommentEndsAtCarriageReturn).toBeUndefined();
-  });
-
-  test("couchbase declares only that a carriage return ends a `--` comment", () => {
-    // The SQL++ line comment is `--[^\n\r]*`, so a carriage return ends it and a backslash continues nothing.
-    expect(resolveSqlGrammar("couchbase").rawStrings).toBeUndefined();
-    expect(resolveSqlGrammar("couchbase").hintsAreCode).toBeUndefined();
-    expect(resolveSqlGrammar("couchbase").lineCommentBackslashContinues).toBeUndefined();
-    expect(resolveSqlGrammar("couchbase").lineCommentEndsAtCarriageReturn).toBe(true);
-  });
+  test.each(LEGACY_TYPES.filter((type) => type !== "spark" && type !== "druid" && type !== "cassandra"))(
+    "%s declares none of the four",
+    (type) => {
+      expect(resolveSqlGrammar(type).rawStrings).toBeUndefined();
+      expect(resolveSqlGrammar(type).hintsAreCode).toBeUndefined();
+      expect(resolveSqlGrammar(type).lineCommentBackslashContinues).toBeUndefined();
+      expect(resolveSqlGrammar(type).lineCommentEndsAtCarriageReturn).toBeUndefined();
+    },
+  );
 
   test("cassandra declares only that a carriage return ends a `--` or `//` comment", () => {
     // Measured on 5.0.9 (tests/fixtures/cassandra/5.0.9/agent-boundary/14-line-comment-carriage-return.txt): a clause

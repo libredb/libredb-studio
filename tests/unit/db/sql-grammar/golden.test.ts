@@ -30,7 +30,7 @@ describe("sql grammar golden output", () => {
 });
 
 describe("engines whose statement text is not redacted SQL", () => {
-  for (const id of ["couchbase", "druid", "libredb"] as const satisfies readonly DatabaseType[]) {
+  for (const id of ["druid", "libredb"] as const satisfies readonly DatabaseType[]) {
     test(`${id} redacts every statement to ?`, () => {
       for (const statement of REDACTION_STATEMENTS) {
         expect(redactStatement(statement, id).statement).toBe("?");

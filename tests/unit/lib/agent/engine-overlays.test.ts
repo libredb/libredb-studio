@@ -188,19 +188,16 @@ describe("the engine registry", () => {
     }
   });
 
-  const GROUNDING_OVERLAYS = [
-    "sql/engines/cassandra#CASSANDRA_SERVER_OVERLAY",
-    "sql/engines/couchbase#COUCHBASE_SERVER_OVERLAY",
-  ];
+  const GROUNDING_OVERLAYS = ["sql/engines/cassandra#CASSANDRA_SERVER_OVERLAY"];
 
-  test("Cassandra's and Couchbase's overlays alone override a Shared member, their grounding, which keeps the SQL grounding and adds the dialect's rules", () => {
+  test("Cassandra's overlay alone overrides a Shared member, its grounding, which keeps the SQL grounding and adds the dialect's rules", () => {
     for (const [name, overlay] of exportedOverlays()) {
       const shared = Object.keys(overlay).filter((key) => key !== "dialect");
       expect(shared).toEqual(GROUNDING_OVERLAYS.includes(name) ? ["grounding"] : []);
     }
     for (const type of ENGINES) {
       const shared = Object.keys(engineServerOverlay(type)).filter((key) => key !== "dialect");
-      expect(shared).toEqual(type === "cassandra" || type === "couchbase" ? ["grounding"] : []);
+      expect(shared).toEqual(type === "cassandra" ? ["grounding"] : []);
     }
     const base = languageServerPack("sql").grounding;
     const grounding = agentEnginePack("cassandra").server.grounding;
@@ -214,19 +211,6 @@ describe("the engine registry", () => {
       ],
     });
     expect(Object.isFrozen(grounding)).toBe(true);
-    const couchbase = agentEnginePack("couchbase").server.grounding;
-    expect(couchbase).toEqual({
-      ...base,
-      relations: false,
-      planningRules: [
-        "Name a collection as scope.collection with each part in backticks (`_default`.`_default` for the bucket's default collection): the query context is the connection's bucket, and a bare name reads as a collection of the _default scope.",
-        "Documents are JSON: reach a nested field with a dot (d.address.city) and an array element with brackets, and alias the collection (FROM `s`.`c` AS d) so META(d).id names the document key.",
-      ],
-    });
-    expect(Object.isFrozen(couchbase)).toBe(true);
-    // A plan run drafts any statement, a write included, for the owner to run in the editor: the agent path's
-    // one-SELECT fence is the provider's to enforce and never a planning rule.
-    expect(couchbase.planningRules?.some((rule) => /\bSELECT\b/.test(rule))).toBe(false);
   });
 });
 

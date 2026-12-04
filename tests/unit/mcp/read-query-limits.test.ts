@@ -105,7 +105,6 @@ describe("the texts", () => {
   test("are the design's words", () => {
     expect(inSqlPaging("postgres")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("opensearch")).toBe("Page it in SQL: LIMIT n OFFSET m.");
-    expect(inSqlPaging("couchbase")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("elasticsearch")).toBe(
       "Page it in SQL: ORDER BY a unique field, and for the next page add WHERE that field > the last value read.",
     );
@@ -182,9 +181,6 @@ describe("the texts", () => {
  * Apache Cassandra 5.0.9, measured on 2026-11-02 as a role holding only SELECT on its keyspace, runs a `SELECT`
  * (`JSON` and `DISTINCT` too) and answers `WITH`, `VALUES`, `TABLE`, `EXPLAIN` and `OFFSET` with a syntax error, and the
  * agent path reads one table of the connection's keyspace or of `system_schema`.
- * Couchbase Server 8.0.2 Enterprise, measured on 2026-11-02 through the agent read-only path, runs a `SELECT` (a
- * `WITH` before it too), while the path's statement check refuses `EXPLAIN` and every other statement before it is
- * sent, and SQL++ has no bare `VALUES` or `TABLE` statement.
  * Db2 12.1.0.0, measured on 2026-11-02 through the agent read-only path, which sends the statement inside a derived
  * table, runs a `SELECT`, a `WITH` and a bare `VALUES`, and answers `TABLE` and `EXPLAIN` with SQL0104N.
  */
@@ -205,7 +201,6 @@ describe("the accepted forms each engine's refusal names", () => {
     ["oracle", "a SELECT (a WITH is fine)"],
     ["db2", "a SELECT (a WITH is fine), or VALUES"],
     ["cassandra", "a SELECT of one table of the connection's keyspace or of system_schema"],
-    ["couchbase", "a SELECT (a WITH is fine)"],
   ] as const)("%s: %s", (type, statements) => {
     expect(fenceRefusalText("NON_READ_STATEMENT", type)).toBe(
       `The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: ${statements}.`,
@@ -384,17 +379,6 @@ describe("the offset rule", () => {
     ["SELECT id FROM probe.customers", "cassandra", NO_CQL_OFFSET],
     ["SELECT id FROM probe.customers LIMIT 5", "cassandra", NO_CQL_OFFSET],
     ["SELECT id FROM probe.customers WHERE id = 1 LIMIT 5 ALLOW FILTERING", "cassandra", NO_CQL_OFFSET],
-    ["SELECT d.n FROM `_default` AS d ORDER BY d.n LIMIT 2 OFFSET 1", "couchbase", OWN_LIMIT],
-    [
-      "SELECT d.n FROM `_default` AS d ORDER BY d.n",
-      "couchbase",
-      "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
-    ],
-    [
-      "EXPLAIN SELECT d.n FROM `_default` AS d",
-      "couchbase",
-      "This statement's result cannot be paged. Call again without offset.",
-    ],
     ["TABLE numbers", "postgres", "This statement's result cannot be paged. Call again without offset."],
     ["EXPLAIN SELECT id FROM numbers", "duckdb", "This statement's result cannot be paged. Call again without offset."],
   ] as const)("answers %p on %s with the case that applies", (sql, type, expected) => {

@@ -17,7 +17,6 @@ import {
   requireEgressDecision,
   socketEgress,
 } from "@/lib/db/http/egress-policy";
-import { nodeRequestJson } from "@/lib/db/providers/document/couchbase/http-transport";
 import { ALLOWS_PRIVATE_HOSTS, BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { setEgressFlag } from "../../../helpers/egress-flag";
 
@@ -118,19 +117,6 @@ describe("opt-in HTTP database destination policy", () => {
       agent: false,
     });
     expect(() => guardedNodeOptions("[::1]", BLOCKS_PRIVATE_HOSTS)).toThrow(DatabaseConfigError);
-  });
-
-  test("guards the custom TLS request path too", () => {
-    expect(() =>
-      nodeRequestJson(
-        // A loopback literal the blocking decision refuses: were the guard to decide otherwise, the dial would fail at
-        // once on this machine instead of reaching the cloud metadata address.
-        "https://127.0.0.1:1/query/service",
-        { method: "GET", headers: {} },
-        { rejectUnauthorized: true },
-        BLOCKS_PRIVATE_HOSTS,
-      ),
-    ).toThrow(DatabaseConfigError);
   });
 
   test("does not send either literal or DNS-alias loopback requests", async () => {

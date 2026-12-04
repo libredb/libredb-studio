@@ -116,7 +116,6 @@ const TYPE_OF_PORT: ReadonlyMap<number | null, DatabaseType | undefined> = new M
   [3306, "mysql"],
   [1433, "mssql"],
   [1521, "oracle"],
-  [8091, "couchbase"],
   [8888, "druid"],
 ]);
 
