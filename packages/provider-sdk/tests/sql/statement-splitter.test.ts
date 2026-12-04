@@ -6,11 +6,10 @@ import {
   splitExecutionUnits,
   splitCursorTargets,
   unitIsModuleBody,
-} from "@/lib/sql/statement-splitter";
-import type { SplitStatement } from "@/lib/sql/statement-splitter";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
+} from "@libredb/provider-sdk/sql";
+import type { SplitStatement, SqlGrammar } from "@libredb/provider-sdk/sql";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
-import { plantedSqlGrammar, TRIGGER_BODY_SCRIPT } from "../../helpers/planted-sql-grammar";
+import { PLANTED_ROWS, plantedGrammar, TRIGGER_BODY_SCRIPT } from "../helpers/planted-row-grammars";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -271,7 +270,7 @@ describe("splitStatements", () => {
 
     test("tracks lines with comments spanning multiple lines", () => {
       // After "SELECT 1;", whitespace skip crosses the \n of the first line,
-      // then the comment block starts — statementStartLine is set to 1.
+      // then the comment block starts: statementStartLine is set to 1.
       const result = splitStatements("SELECT 1;\n/* comment\nspanning\nlines */\nSELECT 2;");
       expect(result[0].startLine).toBe(0);
       expect(result[1].startLine).toBe(1);
@@ -279,7 +278,7 @@ describe("splitStatements", () => {
 
     test("tracks lines with single-line comments", () => {
       // After "SELECT 1;", whitespace skip crosses the \n of the first line,
-      // then "-- skip" starts — statementStartLine is set to 1.
+      // then "-- skip" starts: statementStartLine is set to 1.
       const result = splitStatements("SELECT 1;\n-- skip\nSELECT 2;");
       expect(result[0].startLine).toBe(0);
       expect(result[1].startLine).toBe(1);
@@ -363,7 +362,7 @@ describe("isMultiStatement", () => {
  * The splitter used to walk spans itself, and it knew none of the dialect facts
  * `grammar.ts` carries: `#` was code, `q'…'` was a name plus a string, `[…]` and
  * `` `…` `` were nothing at all, and a block comment was always flat. So it
- * disagreed with every other reader in this folder about which `;` is code, and
+ * disagreed with every other SQL reader about which `;` is code, and
  * each disagreement cut one statement into fragments that `/api/db/multi-query`
  * then RAN one by one.
  *
@@ -379,8 +378,8 @@ describe("reads spans under the caller's dialect", () => {
     */
     const sql = "SELECT 1 # note; not a statement\nFROM t";
 
-    expect(sqlsOf(splitStatements(sql, resolveSqlGrammar("mysql")))).toEqual([sql]);
-    expect(splitStatements(sql, resolveSqlGrammar("postgres"))).toHaveLength(2);
+    expect(sqlsOf(splitStatements(sql, PLANTED_ROWS.mysql))).toEqual([sql]);
+    expect(splitStatements(sql, PLANTED_ROWS.postgres)).toHaveLength(2);
   });
 
   test("a ';' inside an Oracle q'{}' body does not split", () => {
@@ -393,7 +392,7 @@ describe("reads spans under the caller's dialect", () => {
     */
     const sql = "SELECT q'{a'b;c}' AS body FROM dual";
 
-    expect(sqlsOf(splitStatements(sql, resolveSqlGrammar("oracle")))).toEqual([sql]);
+    expect(sqlsOf(splitStatements(sql, PLANTED_ROWS.oracle))).toEqual([sql]);
   });
 
   test("a ';' inside a bracket-quoted name does not split", () => {
@@ -404,8 +403,8 @@ describe("reads spans under the caller's dialect", () => {
     */
     const sql = "SELECT 1 AS [a;b]";
 
-    expect(sqlsOf(splitStatements(sql, resolveSqlGrammar("mssql")))).toEqual([sql]);
-    expect(sqlsOf(splitStatements(sql, plantedSqlGrammar()))).toEqual([sql]);
+    expect(sqlsOf(splitStatements(sql, PLANTED_ROWS.mssql))).toEqual([sql]);
+    expect(sqlsOf(splitStatements(sql, plantedGrammar()))).toEqual([sql]);
   });
 
   test("a ';' inside a PostgreSQL subscript key does not split", () => {
@@ -413,7 +412,7 @@ describe("reads spans under the caller's dialect", () => {
     // literal - so this `;` is part of the key, not a boundary between statements.
     const sql = "SELECT j['a;b'] FROM t";
 
-    expect(sqlsOf(splitStatements(sql, resolveSqlGrammar("postgres")))).toEqual([sql]);
+    expect(sqlsOf(splitStatements(sql, PLANTED_ROWS.postgres))).toEqual([sql]);
   });
 
   test("a ';' inside a backtick-quoted name does not split", () => {
@@ -426,7 +425,7 @@ describe("reads spans under the caller's dialect", () => {
     */
     const sql = "SELECT 1 AS `a;b`";
 
-    expect(sqlsOf(splitStatements(sql, resolveSqlGrammar("mysql")))).toEqual([sql]);
+    expect(sqlsOf(splitStatements(sql, PLANTED_ROWS.mysql))).toEqual([sql]);
   });
 
   test("a nesting dialect keeps the whole nested block comment together", () => {
@@ -439,11 +438,11 @@ describe("reads spans under the caller's dialect", () => {
     */
     const sql = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
 
-    expect(sqlsOf(splitStatements(sql, resolveSqlGrammar("postgres")))).toEqual([sql]);
+    expect(sqlsOf(splitStatements(sql, PLANTED_ROWS.postgres))).toEqual([sql]);
     // MySQL's flat reading really does make that DROP a statement of its own -
     // measured, the table was gone - which is the other half of the fix: the
     // confirmation gate has to see the fragment (QuerySafetyDialog).
-    expect(sqlsOf(splitStatements(sql, resolveSqlGrammar("mysql")))).toEqual([
+    expect(sqlsOf(splitStatements(sql, PLANTED_ROWS.mysql))).toEqual([
       "/* a /* b */",
       "DROP TABLE users",
       "-- */ SELECT 1",
@@ -463,10 +462,10 @@ describe("reads spans under the caller's dialect", () => {
       fragment two: a bare `DROP TABLE users` the engine would have honoured.
     */
     const attack = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
-    const fragments = splitStatements(attack, resolveSqlGrammar("postgres"));
+    const fragments = splitStatements(attack, PLANTED_ROWS.postgres);
 
     expect(fragments).toHaveLength(1);
-    expect(isMultiStatement(attack, resolveSqlGrammar("postgres"))).toBe(false);
+    expect(isMultiStatement(attack, PLANTED_ROWS.postgres)).toBe(false);
     expect(sqlsOf(fragments)).not.toContain("DROP TABLE users");
   });
 
@@ -498,7 +497,7 @@ describe("reads spans under the caller's dialect", () => {
   test("startLine still counts newlines the dialect hid inside a span", () => {
     // The line counting is what the splitter wound its own scan around, so it is
     // asserted over a span the SHARED reader consumes: a MySQL hash comment.
-    const result = splitStatements("SELECT 1 # a;b\n;\nSELECT 2", resolveSqlGrammar("mysql"));
+    const result = splitStatements("SELECT 1 # a;b\n;\nSELECT 2", PLANTED_ROWS.mysql);
 
     expect(sqlsOf(result)).toEqual(["SELECT 1 # a;b", "SELECT 2"]);
     expect(linesOf(result)).toEqual([0, 2]);
@@ -518,10 +517,10 @@ describe("reads spans under the caller's dialect", () => {
 // so a second fragment here is a statement the operator's text never contained.
 
 describe("splitStatements: a `//` comment hides the boundary where the dialect has one", () => {
-  const CASSANDRA = resolveSqlGrammar("cassandra");
-  const POSTGRES = resolveSqlGrammar("postgres");
+  const CASSANDRA = PLANTED_ROWS.cassandra;
+  const POSTGRES = PLANTED_ROWS.postgres;
 
-  test.each<[string, ReturnType<typeof resolveSqlGrammar>]>([["cassandra", CASSANDRA]])(
+  test.each<[string, SqlGrammar]>([["cassandra", CASSANDRA]])(
     "no bare DROP is manufactured on %s",
     (_label, grammar) => {
       const buffer = "SELECT id FROM probe.customers // note; DROP TABLE probe.customers";
@@ -575,7 +574,7 @@ describe("splitStatements offsets", () => {
     // One statement under PostgreSQL's nesting rule; the `;` inside the comment is not a
     // boundary, so there is one span covering the whole buffer.
     const input = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
-    const [only, ...rest] = splitStatements(input, resolveSqlGrammar("postgres"));
+    const [only, ...rest] = splitStatements(input, PLANTED_ROWS.postgres);
 
     expect(rest).toHaveLength(0);
     expect(input.slice(only!.start, only!.end)).toBe(input);
@@ -590,8 +589,8 @@ describe("splitStatements offsets", () => {
  * statement is refused, and a trailing note must not refuse a single SELECT.
  */
 describe("countCodeStatements", () => {
-  const pg = resolveSqlGrammar("postgres");
-  const mysql = resolveSqlGrammar("mysql");
+  const pg = PLANTED_ROWS.postgres;
+  const mysql = PLANTED_ROWS.mysql;
 
   test.each<[string, string, number]>([
     ["a single statement", "SELECT 1", 1],
@@ -638,7 +637,7 @@ describe("countCodeStatements", () => {
 // answered `Must declare the scalar variable "@x"` and `Incorrect syntax near 'GO'`.
 
 describe("splitStatements: Oracle PL/SQL units", () => {
-  const ORACLE = resolveSqlGrammar("oracle");
+  const ORACLE = PLANTED_ROWS.oracle;
 
   test("a procedure is one statement and keeps the `;` after its END", () => {
     const procedure =
@@ -827,7 +826,7 @@ describe("splitStatements: Oracle PL/SQL units", () => {
 });
 
 describe("splitStatements: trigger bodies", () => {
-  const TRIGGERS = plantedSqlGrammar((facts) => {
+  const TRIGGERS = plantedGrammar((facts) => {
     facts.script = TRIGGER_BODY_SCRIPT;
   });
 
@@ -875,7 +874,7 @@ describe("splitStatements: trigger bodies", () => {
 });
 
 describe("splitStatements and splitExecutionUnits: T-SQL batches", () => {
-  const MSSQL = resolveSqlGrammar("mssql");
+  const MSSQL = PLANTED_ROWS.mssql;
 
   test("GO lines separate batches and are never sent", () => {
     const result = splitStatements("SELECT 1 AS a\nGO\nSELECT 2 AS b\ngo -- next\n", MSSQL);
@@ -972,7 +971,7 @@ describe("splitStatements and splitExecutionUnits: T-SQL batches", () => {
     const merge = "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE;";
     for (const grammar of [
       DEFAULT_SQL_GRAMMAR,
-      ...(["postgres", "oracle", "snowflake"] as const).map(resolveSqlGrammar),
+      ...[PLANTED_ROWS.postgres, PLANTED_ROWS.oracle, PLANTED_ROWS.snowflake],
     ]) {
       expect(sqlsOf(splitStatements(merge, grammar))).toEqual([merge.slice(0, -1)]);
     }
@@ -986,7 +985,7 @@ describe("splitStatements and splitExecutionUnits: T-SQL batches", () => {
 describe("splitExecutionUnits: one unit per statement where the unit is the statement", () => {
   test("PostgreSQL dollar-quoted bodies are untouched and every statement is its own unit", () => {
     const fn = "CREATE FUNCTION f() RETURNS int AS $$ BEGIN RETURN 1; END; $$ LANGUAGE plpgsql";
-    const units = splitExecutionUnits(`${fn}; SELECT f();`, resolveSqlGrammar("postgres"));
+    const units = splitExecutionUnits(`${fn}; SELECT f();`, PLANTED_ROWS.postgres);
 
     expect(sqlsOf(units)).toEqual([fn, "SELECT f()"]);
     expect(units.map((unit) => unit.statements.length)).toEqual([1, 1]);
@@ -997,6 +996,6 @@ describe("splitExecutionUnits: one unit per statement where the unit is the stat
   });
 
   test("MySQL compound statements are not read yet, as recorded in backlog S7", () => {
-    expect(splitStatements("CREATE PROCEDURE p() BEGIN SELECT 1; END", resolveSqlGrammar("mysql"))).toHaveLength(2);
+    expect(splitStatements("CREATE PROCEDURE p() BEGIN SELECT 1; END", PLANTED_ROWS.mysql)).toHaveLength(2);
   });
 });
