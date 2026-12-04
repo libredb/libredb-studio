@@ -36,7 +36,10 @@ export interface QdrantErrorContext {
   /** The endpoint as configured: the far end under an SSH tunnel. */
   readonly endpoint: { readonly host: string; readonly port: number };
   readonly responseCapBytes: number;
-  /** The request's deadline in milliseconds, whole seconds (`time.ts`), which a timeout's sentence names. */
+  /**
+   * The request's deadline in milliseconds, which a timeout's sentence names: whole seconds (`time.ts`), but the
+   * open's where the statement timeout it is handed is shorter.
+   */
   readonly timeoutMs: number;
   /**
    * Whether the stop of the request's signal was its deadline (`time.ts`): a stop the transport reads as a cancel is

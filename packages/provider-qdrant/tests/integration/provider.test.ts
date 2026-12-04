@@ -198,6 +198,52 @@ describe("connect", () => {
     expect((error as Error).message).toStartWith("Credential warning: ");
     expect(clients.built).toEqual([]);
   });
+
+  // The legacy connect waited min(10 s, queryTimeout) in exact milliseconds; the time left stays whole seconds.
+  test.each([
+    { handed: 4_000, left: 60_000, named: 4_000 },
+    { handed: 2_500, left: 60_000, named: 2_500 },
+    { handed: 400, left: 60_000, named: 400 },
+    { handed: 60_000, left: 60_000, named: 10_000 },
+    { handed: 5_000, left: 3_400, named: 3_000 },
+  ])(
+    "the open waits the statement timeout it is handed, under the surface's 10 s and the time left: $handed ms handed, $left ms left",
+    async ({ handed, left, named }) => {
+      const clients = fakeClients((request) => {
+        if (request.op === "root") throw new QdrantTransportFailure("timeout", "late");
+        return recordedAnswer(request);
+      });
+      const record = served(
+        qdrantProviderImpl({ createTransport: clients.factory, now: CLOCK.now }) as ProviderImpl<unknown>,
+      );
+      const error = await rejection(
+        record.open({ ...openContext({ queryTimeout: left }), statementTimeoutMs: handed }),
+      );
+      expect(refusalOf(error)).toEqual({
+        kind: "timeout",
+        message: `The request to Qdrant did not finish within ${named} ms, so Studio stopped waiting.`,
+      });
+      // Sent, never refused as no time left: a sub-second statement timeout bounds the request, as legacy's did.
+      expectCalls(clients, ["root"]);
+    },
+  );
+
+  test("the open's requests stop at the statement timeout it is handed, never only at the deadline", async () => {
+    const hanging = held();
+    const clients = fakeClients((request, signal) =>
+      request.op === "root" ? hanging.answer(signal) : recordedAnswer(request),
+    );
+    const record = served(
+      qdrantProviderImpl({ createTransport: clients.factory, now: CLOCK.now }) as ProviderImpl<unknown>,
+    );
+    const context = { ...openContext(), statementTimeoutMs: 1 };
+    const error = await rejection(record.open(context));
+    expect(refusalOf(error)).toEqual({
+      kind: "timeout",
+      message: "The request to Qdrant did not finish within 1 ms, so Studio stopped waiting.",
+    });
+    expect(context.signal.aborted).toBe(false);
+  });
 });
 
 describe("the version reaches the payload sample", () => {
