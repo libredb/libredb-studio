@@ -322,7 +322,795 @@
           "queryLanguage": "influxql",
           "monacoId": "influxql",
           "accent": "border-hue-green/40",
-          "console": false
+          "console": false,
+          "tokenizerData": {
+            "ignoreCase": true,
+            "wordLists": [
+              {
+                "name": "keywords",
+                "words": [
+                  "ALL",
+                  "ALTER",
+                  "ANALYZE",
+                  "AND",
+                  "ANY",
+                  "AS",
+                  "ASC",
+                  "BEGIN",
+                  "BY",
+                  "CARDINALITY",
+                  "CONTINUOUS",
+                  "CREATE",
+                  "DATABASE",
+                  "DATABASES",
+                  "DEFAULT",
+                  "DELETE",
+                  "DESC",
+                  "DESTINATIONS",
+                  "DIAGNOSTICS",
+                  "DISTINCT",
+                  "DROP",
+                  "DURATION",
+                  "END",
+                  "EVERY",
+                  "EXACT",
+                  "EXPLAIN",
+                  "FALSE",
+                  "FIELD",
+                  "FOR",
+                  "FROM",
+                  "FUTURE",
+                  "GRANT",
+                  "GRANTS",
+                  "GROUP",
+                  "GROUPS",
+                  "IN",
+                  "INF",
+                  "INSERT",
+                  "INTO",
+                  "KEY",
+                  "KEYS",
+                  "KILL",
+                  "LIMIT",
+                  "MEASUREMENT",
+                  "MEASUREMENTS",
+                  "NAME",
+                  "OFFSET",
+                  "ON",
+                  "OR",
+                  "ORDER",
+                  "PASSWORD",
+                  "PAST",
+                  "POLICIES",
+                  "POLICY",
+                  "PRIVILEGES",
+                  "QUERIES",
+                  "QUERY",
+                  "READ",
+                  "REPLICATION",
+                  "RESAMPLE",
+                  "RETENTION",
+                  "REVOKE",
+                  "SELECT",
+                  "SERIES",
+                  "SET",
+                  "SHARD",
+                  "SHARDS",
+                  "SHOW",
+                  "SLIMIT",
+                  "SOFFSET",
+                  "STATS",
+                  "SUBSCRIPTION",
+                  "SUBSCRIPTIONS",
+                  "TAG",
+                  "TO",
+                  "TRUE",
+                  "USER",
+                  "USERS",
+                  "VALUES",
+                  "VERBOSE",
+                  "WHERE",
+                  "WITH",
+                  "WRITE"
+                ]
+              }
+            ],
+            "states": [
+              {
+                "name": "start",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "--",
+                    "token": "comment",
+                    "switchTo": "lineRest"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "/",
+                    "token": "operator",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\[n\\\\\\\"'])*'",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "(?:[A-Za-z_]\\w*)?\\\"(?:[^\\\"\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\[n\\\\\\\"'])*\\\"",
+                    "token": "identifier"
+                  },
+                  {
+                    "pattern": "(?:[A-Za-z_]\\w*|\\$\\w*)?\\\"(?:[^\\\"\\\\]|\\\\[\\s\\S])*\\\"|'(?:[^'\\\\]|\\\\[\\s\\S])*'|(?:[A-Za-z_]\\w*|\\$\\w*)\\\"[\\s\\S]*|\\$\\w*",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "'[\\s\\S]*",
+                    "token": "invalid",
+                    "switchTo": "lineRest"
+                  },
+                  {
+                    "pattern": "\\\"",
+                    "token": "invalid",
+                    "push": "quoteOpen"
+                  },
+                  {
+                    "pattern": "\\d+(?:\\.\\d*|[A-Za-z][A-Za-z0-9]*)?|\\.\\d+",
+                    "token": "number"
+                  },
+                  {
+                    "pattern": ";",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "\\)",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "[(,.]",
+                    "token": "plain",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "\\*",
+                    "token": "operator"
+                  },
+                  {
+                    "pattern": "=~|!~|!=|<>|<=|>=|::|[=<>+\\-%&|^:]",
+                    "token": "operator",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "from\\b",
+                    "token": "keyword",
+                    "switchTo": "source"
+                  },
+                  {
+                    "pattern": "(?:select|where|and|or|by)\\b",
+                    "token": "keyword",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      }
+                    ]
+                  },
+                  {
+                    "pattern": "[\\s\\S]",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "other",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "--",
+                    "token": "comment",
+                    "switchTo": "otherRest"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "/(?:[^/\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\+[^/\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\+/)*/",
+                    "token": "string",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "/(?:[^/\\\\]|\\\\+[^/\\\\]|\\\\+/)*/",
+                    "token": "invalid",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "/[\\s\\S]*",
+                    "token": "invalid",
+                    "switchTo": "lineRest"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\[n\\\\\\\"'])*'",
+                    "token": "string",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "(?:[A-Za-z_]\\w*)?\\\"(?:[^\\\"\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\[n\\\\\\\"'])*\\\"",
+                    "token": "identifier",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "(?:[A-Za-z_]\\w*|\\$\\w*)?\\\"(?:[^\\\"\\\\]|\\\\[\\s\\S])*\\\"|'(?:[^'\\\\]|\\\\[\\s\\S])*'|(?:[A-Za-z_]\\w*|\\$\\w*)\\\"[\\s\\S]*|\\$\\w*",
+                    "token": "invalid",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "'[\\s\\S]*",
+                    "token": "invalid",
+                    "switchTo": "lineRest"
+                  },
+                  {
+                    "pattern": "\\\"",
+                    "token": "invalid",
+                    "push": "quoteOpen"
+                  },
+                  {
+                    "pattern": "\\d+(?:\\.\\d*|[A-Za-z][A-Za-z0-9]*)?|\\.\\d+",
+                    "token": "number",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": ";",
+                    "token": "plain",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "\\)",
+                    "token": "plain",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "[(,.]",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "\\*",
+                    "token": "operator",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "=~|!~|!=|<>|<=|>=|::|[=<>+\\-%&|^:]",
+                    "token": "operator"
+                  },
+                  {
+                    "pattern": "from\\b",
+                    "token": "keyword",
+                    "switchTo": "source"
+                  },
+                  {
+                    "pattern": "(?:select|where|and|or|by)\\b",
+                    "token": "keyword"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "switchTo": "start",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      }
+                    ]
+                  },
+                  {
+                    "pattern": "[\\s\\S]",
+                    "token": "invalid",
+                    "switchTo": "start"
+                  }
+                ]
+              },
+              {
+                "name": "source",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "--",
+                    "token": "comment",
+                    "switchTo": "sourceRest"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "/(?:[^/\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\+[^/\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\+/)*/",
+                    "token": "string",
+                    "switchTo": "sourceName"
+                  },
+                  {
+                    "pattern": "/(?:[^/\\\\]|\\\\+[^/\\\\]|\\\\+/)*/",
+                    "token": "invalid",
+                    "switchTo": "sourceName"
+                  },
+                  {
+                    "pattern": "/[\\s\\S]*",
+                    "token": "invalid",
+                    "switchTo": "lineRest"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\[n\\\\\\\"'])*'",
+                    "token": "string",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "(?:[A-Za-z_]\\w*)?\\\"(?:[^\\\"\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\[n\\\\\\\"'])*\\\"",
+                    "token": "identifier",
+                    "switchTo": "sourceName"
+                  },
+                  {
+                    "pattern": "(?:[A-Za-z_]\\w*|\\$\\w*)?\\\"(?:[^\\\"\\\\]|\\\\[\\s\\S])*\\\"|'(?:[^'\\\\]|\\\\[\\s\\S])*'|(?:[A-Za-z_]\\w*|\\$\\w*)\\\"[\\s\\S]*|\\$\\w*",
+                    "token": "invalid",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "'[\\s\\S]*",
+                    "token": "invalid",
+                    "switchTo": "lineRest"
+                  },
+                  {
+                    "pattern": "\\\"",
+                    "token": "invalid",
+                    "push": "quoteOpen"
+                  },
+                  {
+                    "pattern": "\\d+(?:\\.\\d*|[A-Za-z][A-Za-z0-9]*)?|\\.\\d+",
+                    "token": "number",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": ";",
+                    "token": "plain",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "\\)",
+                    "token": "plain",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "\\(",
+                    "token": "plain",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": ",",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "\\.",
+                    "token": "plain",
+                    "switchTo": "sourceDot"
+                  },
+                  {
+                    "pattern": "\\*",
+                    "token": "operator",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "=~|!~|!=|<>|<=|>=|::|[=<>+\\-%&|^:]",
+                    "token": "operator",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "from\\b",
+                    "token": "keyword"
+                  },
+                  {
+                    "pattern": "(?:select|where|and|or|by)\\b",
+                    "token": "keyword",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "switchTo": "sourceName",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      }
+                    ]
+                  },
+                  {
+                    "pattern": "[\\s\\S]",
+                    "token": "invalid",
+                    "switchTo": "start"
+                  }
+                ]
+              },
+              {
+                "name": "sourceName",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "--",
+                    "token": "comment",
+                    "switchTo": "sourceNameRest"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "/",
+                    "token": "operator",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\[n\\\\\\\"'])*'",
+                    "token": "string",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "(?:[A-Za-z_]\\w*)?\\\"(?:[^\\\"\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\[n\\\\\\\"'])*\\\"",
+                    "token": "identifier"
+                  },
+                  {
+                    "pattern": "(?:[A-Za-z_]\\w*|\\$\\w*)?\\\"(?:[^\\\"\\\\]|\\\\[\\s\\S])*\\\"|'(?:[^'\\\\]|\\\\[\\s\\S])*'|(?:[A-Za-z_]\\w*|\\$\\w*)\\\"[\\s\\S]*|\\$\\w*",
+                    "token": "invalid",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "'[\\s\\S]*",
+                    "token": "invalid",
+                    "switchTo": "lineRest"
+                  },
+                  {
+                    "pattern": "\\\"",
+                    "token": "invalid",
+                    "push": "quoteOpen"
+                  },
+                  {
+                    "pattern": "\\d+(?:\\.\\d*|[A-Za-z][A-Za-z0-9]*)?|\\.\\d+",
+                    "token": "number",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": ";",
+                    "token": "plain",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "\\)",
+                    "token": "plain",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "\\(",
+                    "token": "plain",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": ",",
+                    "token": "plain",
+                    "switchTo": "source"
+                  },
+                  {
+                    "pattern": "\\.",
+                    "token": "plain",
+                    "switchTo": "sourceDot"
+                  },
+                  {
+                    "pattern": "\\*",
+                    "token": "operator",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "=~|!~|!=|<>|<=|>=|::|[=<>+\\-%&|^:]",
+                    "token": "operator",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "from\\b",
+                    "token": "keyword",
+                    "switchTo": "source"
+                  },
+                  {
+                    "pattern": "(?:select|where|and|or|by)\\b",
+                    "token": "keyword",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      }
+                    ]
+                  },
+                  {
+                    "pattern": "[\\s\\S]",
+                    "token": "invalid",
+                    "switchTo": "start"
+                  }
+                ]
+              },
+              {
+                "name": "sourceDot",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "--",
+                    "token": "comment",
+                    "switchTo": "sourceDotRest"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "/(?:[^/\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\+[^/\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\+/)*/",
+                    "token": "string",
+                    "switchTo": "sourceName"
+                  },
+                  {
+                    "pattern": "/(?:[^/\\\\]|\\\\+[^/\\\\]|\\\\+/)*/",
+                    "token": "invalid",
+                    "switchTo": "sourceName"
+                  },
+                  {
+                    "pattern": "/[\\s\\S]*",
+                    "token": "invalid",
+                    "switchTo": "lineRest"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\[n\\\\\\\"'])*'",
+                    "token": "string",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "(?:[A-Za-z_]\\w*)?\\\"(?:[^\\\"\\\\\\x00-\\x08\\x0b-\\x1f\\x7f]|\\\\[n\\\\\\\"'])*\\\"",
+                    "token": "identifier",
+                    "switchTo": "sourceName"
+                  },
+                  {
+                    "pattern": "(?:[A-Za-z_]\\w*|\\$\\w*)?\\\"(?:[^\\\"\\\\]|\\\\[\\s\\S])*\\\"|'(?:[^'\\\\]|\\\\[\\s\\S])*'|(?:[A-Za-z_]\\w*|\\$\\w*)\\\"[\\s\\S]*|\\$\\w*",
+                    "token": "invalid",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "'[\\s\\S]*",
+                    "token": "invalid",
+                    "switchTo": "lineRest"
+                  },
+                  {
+                    "pattern": "\\\"",
+                    "token": "invalid",
+                    "push": "quoteOpen"
+                  },
+                  {
+                    "pattern": "\\d+(?:\\.\\d*|[A-Za-z][A-Za-z0-9]*)?|\\.\\d+",
+                    "token": "number",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": ";",
+                    "token": "plain",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "\\)",
+                    "token": "plain",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "\\(",
+                    "token": "plain",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": ",",
+                    "token": "plain",
+                    "switchTo": "source"
+                  },
+                  {
+                    "pattern": "\\.",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "\\*",
+                    "token": "operator",
+                    "switchTo": "start"
+                  },
+                  {
+                    "pattern": "=~|!~|!=|<>|<=|>=|::|[=<>+\\-%&|^:]",
+                    "token": "operator",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "from\\b",
+                    "token": "keyword",
+                    "switchTo": "source"
+                  },
+                  {
+                    "pattern": "(?:select|where|and|or|by)\\b",
+                    "token": "keyword",
+                    "switchTo": "other"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "switchTo": "sourceName",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      }
+                    ]
+                  },
+                  {
+                    "pattern": "[\\s\\S]",
+                    "token": "invalid",
+                    "switchTo": "start"
+                  }
+                ]
+              },
+              {
+                "name": "lineRest",
+                "lineEnd": "start",
+                "rules": [
+                  {
+                    "pattern": "[\\x00-\\x08\\x0b-\\x1f\\x7f]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "[^\\x00-\\x08\\x0b-\\x1f\\x7f]+",
+                    "token": "comment"
+                  }
+                ]
+              },
+              {
+                "name": "otherRest",
+                "lineEnd": "other",
+                "rules": [
+                  {
+                    "pattern": "[\\x00-\\x08\\x0b-\\x1f\\x7f]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "[^\\x00-\\x08\\x0b-\\x1f\\x7f]+",
+                    "token": "comment"
+                  }
+                ]
+              },
+              {
+                "name": "sourceRest",
+                "lineEnd": "source",
+                "rules": [
+                  {
+                    "pattern": "[\\x00-\\x08\\x0b-\\x1f\\x7f]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "[^\\x00-\\x08\\x0b-\\x1f\\x7f]+",
+                    "token": "comment"
+                  }
+                ]
+              },
+              {
+                "name": "sourceNameRest",
+                "lineEnd": "sourceName",
+                "rules": [
+                  {
+                    "pattern": "[\\x00-\\x08\\x0b-\\x1f\\x7f]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "[^\\x00-\\x08\\x0b-\\x1f\\x7f]+",
+                    "token": "comment"
+                  }
+                ]
+              },
+              {
+                "name": "sourceDotRest",
+                "lineEnd": "sourceDot",
+                "rules": [
+                  {
+                    "pattern": "[\\x00-\\x08\\x0b-\\x1f\\x7f]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "[^\\x00-\\x08\\x0b-\\x1f\\x7f]+",
+                    "token": "comment"
+                  }
+                ]
+              },
+              {
+                "name": "block",
+                "rules": [
+                  {
+                    "pattern": "\\*/",
+                    "token": "comment",
+                    "pop": true
+                  },
+                  {
+                    "pattern": "[\\x00-\\x08\\x0b-\\x1f\\x7f]",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "[^*\\x00-\\x08\\x0b-\\x1f\\x7f]+",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "\\*",
+                    "token": "comment"
+                  }
+                ]
+              },
+              {
+                "name": "quoteOpen",
+                "rules": [
+                  {
+                    "pattern": "\\\"",
+                    "token": "invalid",
+                    "pop": true
+                  },
+                  {
+                    "pattern": "(?:[^\\\"\\\\]|\\\\[\\s\\S])+",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "\\\\",
+                    "token": "invalid"
+                  }
+                ]
+              }
+            ],
+            "lineComment": "--",
+            "autoClosingPairs": [
+              {
+                "open": "(",
+                "close": ")"
+              },
+              {
+                "open": "'",
+                "close": "'"
+              },
+              {
+                "open": "\"",
+                "close": "\""
+              }
+            ]
+          }
         }
       },
       "sqlText": {
