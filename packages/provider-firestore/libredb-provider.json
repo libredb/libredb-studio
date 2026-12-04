@@ -332,7 +332,1077 @@
           "queryLanguage": "json",
           "monacoId": "firestore",
           "accent": "border-hue-pink-alt/40",
-          "console": false
+          "console": false,
+          "tokenizerData": {
+            "ignoreCase": false,
+            "wordLists": [
+              {
+                "name": "keywords",
+                "words": [
+                  "db",
+                  "await",
+                  "new",
+                  "true",
+                  "false",
+                  "null",
+                  "NaN",
+                  "Infinity"
+                ]
+              },
+              {
+                "name": "methods",
+                "words": [
+                  "collection",
+                  "collectionGroup",
+                  "doc",
+                  "listCollections",
+                  "getAll",
+                  "listDocuments",
+                  "where",
+                  "orderBy",
+                  "limit",
+                  "offset",
+                  "startAt",
+                  "startAfter",
+                  "endAt",
+                  "endBefore",
+                  "select",
+                  "findNearest",
+                  "count",
+                  "aggregate",
+                  "explain",
+                  "get",
+                  "fromDate",
+                  "fromMillis",
+                  "vector",
+                  "documentId",
+                  "and",
+                  "or",
+                  "sum",
+                  "average"
+                ]
+              }
+            ],
+            "states": [
+              {
+                "name": "start",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "//.*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "db\\b",
+                    "token": "keyword",
+                    "switchTo": "dotr"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.?)*\"?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\]|\\\\.?)*'?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "`(?:[^`\\\\\\$]|\\\\.?|\\$+[^`\\\\\\$\\{])*(?:\\$*`)?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\$\\{",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      },
+                      {
+                        "list": "methods",
+                        "token": "function"
+                      }
+                    ]
+                  },
+                  {
+                    "pattern": "[\\.,;:\\(\\)\\[\\]\\{\\}\\-]",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "dotr",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "//.*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "collection\\b",
+                    "token": "function",
+                    "switchTo": "atc"
+                  },
+                  {
+                    "pattern": "collectionGroup\\b",
+                    "token": "function",
+                    "switchTo": "atq"
+                  },
+                  {
+                    "pattern": "doc\\b",
+                    "token": "function",
+                    "switchTo": "atd"
+                  },
+                  {
+                    "pattern": "(?:listCollections|getAll)\\b",
+                    "token": "function",
+                    "switchTo": "att"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      },
+                      {
+                        "list": "methods",
+                        "token": "function"
+                      }
+                    ],
+                    "switchTo": "att"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.?)*\"?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\]|\\\\.?)*'?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "`(?:[^`\\\\\\$]|\\\\.?|\\$+[^`\\\\\\$\\{])*(?:\\$*`)?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\$\\{",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number"
+                  },
+                  {
+                    "pattern": "[\\.,;:\\(\\)\\[\\]\\{\\}\\-]",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "atc",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "//.*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "\\.",
+                    "token": "plain",
+                    "switchTo": "dotc"
+                  },
+                  {
+                    "pattern": "\\(",
+                    "token": "plain",
+                    "push": "args"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.?)*\"?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\]|\\\\.?)*'?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "`(?:[^`\\\\\\$]|\\\\.?|\\$+[^`\\\\\\$\\{])*(?:\\$*`)?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\$\\{",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      },
+                      {
+                        "list": "methods",
+                        "token": "function"
+                      }
+                    ]
+                  },
+                  {
+                    "pattern": "[\\.,;:\\(\\)\\[\\]\\{\\}\\-]",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "dotc",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "//.*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "doc\\b",
+                    "token": "function",
+                    "switchTo": "atd"
+                  },
+                  {
+                    "pattern": "(?:listDocuments|findNearest|count|aggregate|explain|get)\\b",
+                    "token": "function",
+                    "switchTo": "att"
+                  },
+                  {
+                    "pattern": "(?:where|orderBy|limit|offset|startAt|startAfter|endAt|endBefore|select)\\b",
+                    "token": "function",
+                    "switchTo": "atq"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      },
+                      {
+                        "list": "methods",
+                        "token": "function"
+                      }
+                    ],
+                    "switchTo": "att"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.?)*\"?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\]|\\\\.?)*'?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "`(?:[^`\\\\\\$]|\\\\.?|\\$+[^`\\\\\\$\\{])*(?:\\$*`)?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\$\\{",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number"
+                  },
+                  {
+                    "pattern": "[\\.,;:\\(\\)\\[\\]\\{\\}\\-]",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "atq",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "//.*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "\\.",
+                    "token": "plain",
+                    "switchTo": "dotq"
+                  },
+                  {
+                    "pattern": "\\(",
+                    "token": "plain",
+                    "push": "args"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.?)*\"?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\]|\\\\.?)*'?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "`(?:[^`\\\\\\$]|\\\\.?|\\$+[^`\\\\\\$\\{])*(?:\\$*`)?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\$\\{",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      },
+                      {
+                        "list": "methods",
+                        "token": "function"
+                      }
+                    ]
+                  },
+                  {
+                    "pattern": "[\\.,;:\\(\\)\\[\\]\\{\\}\\-]",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "dotq",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "//.*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "(?:where|orderBy|limit|offset|startAt|startAfter|endAt|endBefore|select)\\b",
+                    "token": "function",
+                    "switchTo": "atq"
+                  },
+                  {
+                    "pattern": "(?:findNearest|count|aggregate|explain|get)\\b",
+                    "token": "function",
+                    "switchTo": "att"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      },
+                      {
+                        "list": "methods",
+                        "token": "function"
+                      }
+                    ],
+                    "switchTo": "att"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.?)*\"?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\]|\\\\.?)*'?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "`(?:[^`\\\\\\$]|\\\\.?|\\$+[^`\\\\\\$\\{])*(?:\\$*`)?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\$\\{",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number"
+                  },
+                  {
+                    "pattern": "[\\.,;:\\(\\)\\[\\]\\{\\}\\-]",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "att",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "//.*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "\\.",
+                    "token": "plain",
+                    "switchTo": "dott"
+                  },
+                  {
+                    "pattern": "\\(",
+                    "token": "plain",
+                    "push": "args"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.?)*\"?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\]|\\\\.?)*'?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "`(?:[^`\\\\\\$]|\\\\.?|\\$+[^`\\\\\\$\\{])*(?:\\$*`)?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\$\\{",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      },
+                      {
+                        "list": "methods",
+                        "token": "function"
+                      }
+                    ]
+                  },
+                  {
+                    "pattern": "[\\.,;:\\(\\)\\[\\]\\{\\}\\-]",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "dott",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "//.*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "(?:explain|get)\\b",
+                    "token": "function",
+                    "switchTo": "att"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      },
+                      {
+                        "list": "methods",
+                        "token": "function"
+                      }
+                    ],
+                    "switchTo": "att"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.?)*\"?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\]|\\\\.?)*'?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "`(?:[^`\\\\\\$]|\\\\.?|\\$+[^`\\\\\\$\\{])*(?:\\$*`)?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\$\\{",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number"
+                  },
+                  {
+                    "pattern": "[\\.,;:\\(\\)\\[\\]\\{\\}\\-]",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "atd",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "//.*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "\\.",
+                    "token": "plain",
+                    "switchTo": "dotd"
+                  },
+                  {
+                    "pattern": "\\(",
+                    "token": "plain",
+                    "push": "args"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.?)*\"?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\]|\\\\.?)*'?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "`(?:[^`\\\\\\$]|\\\\.?|\\$+[^`\\\\\\$\\{])*(?:\\$*`)?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\$\\{",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      },
+                      {
+                        "list": "methods",
+                        "token": "function"
+                      }
+                    ]
+                  },
+                  {
+                    "pattern": "[\\.,;:\\(\\)\\[\\]\\{\\}\\-]",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "dotd",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "//.*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "/\\*",
+                    "token": "comment",
+                    "push": "block"
+                  },
+                  {
+                    "pattern": "collection\\b",
+                    "token": "function",
+                    "switchTo": "atc"
+                  },
+                  {
+                    "pattern": "(?:get|listCollections)\\b",
+                    "token": "function",
+                    "switchTo": "att"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      },
+                      {
+                        "list": "methods",
+                        "token": "function"
+                      }
+                    ],
+                    "switchTo": "att"
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.?)*\"?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\]|\\\\.?)*'?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "`(?:[^`\\\\\\$]|\\\\.?|\\$+[^`\\\\\\$\\{])*(?:\\$*`)?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\$\\{",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number"
+                  },
+                  {
+                    "pattern": "[\\.,;:\\(\\)\\[\\]\\{\\}\\-]",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "args",
+                "rules": [
+                  {
+                    "pattern": "[ \\t]+",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": "//.*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "/\\*(?:[^*]|\\*+[^*/])*\\*+/",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "/\\*.*",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "\\)",
+                    "token": "plain",
+                    "pop": true
+                  },
+                  {
+                    "pattern": "\"(?:[^\"\\\\]|\\\\.?)*\"?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "'(?:[^'\\\\]|\\\\.?)*'?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "`(?:[^`\\\\\\$]|\\\\.?|\\$+[^`\\\\\\$\\{])*(?:\\$*`)?",
+                    "token": "string"
+                  },
+                  {
+                    "pattern": "\\$\\{",
+                    "token": "invalid"
+                  },
+                  {
+                    "pattern": "-?\\d+(?:\\.\\d+)?(?:[eE][+\\-]?\\d+)?",
+                    "token": "number"
+                  },
+                  {
+                    "pattern": "[A-Za-z_]\\w*",
+                    "token": "identifier",
+                    "words": [
+                      {
+                        "list": "keywords",
+                        "token": "keyword"
+                      },
+                      {
+                        "list": "methods",
+                        "token": "function"
+                      }
+                    ]
+                  },
+                  {
+                    "pattern": "[\\.,;:\\(\\)\\[\\]\\{\\}\\-]",
+                    "token": "plain"
+                  },
+                  {
+                    "pattern": ".",
+                    "token": "invalid"
+                  }
+                ]
+              },
+              {
+                "name": "block",
+                "rules": [
+                  {
+                    "pattern": "[^*]+",
+                    "token": "comment"
+                  },
+                  {
+                    "pattern": "\\*/",
+                    "token": "comment",
+                    "pop": true
+                  },
+                  {
+                    "pattern": "\\*",
+                    "token": "comment"
+                  }
+                ]
+              }
+            ],
+            "lineComment": "//",
+            "autoClosingPairs": [
+              {
+                "open": "(",
+                "close": ")"
+              },
+              {
+                "open": "[",
+                "close": "]"
+              },
+              {
+                "open": "{",
+                "close": "}"
+              },
+              {
+                "open": "\"",
+                "close": "\""
+              },
+              {
+                "open": "'",
+                "close": "'"
+              },
+              {
+                "open": "`",
+                "close": "`"
+              }
+            ]
+          },
+          "completionData": {
+            "triggerCharacters": [
+              "."
+            ],
+            "wordLists": [
+              {
+                "name": "db",
+                "kind": "keyword",
+                "words": [
+                  "db"
+                ]
+              },
+              {
+                "name": "rootMethods",
+                "kind": "property",
+                "words": [
+                  "collection",
+                  "collectionGroup",
+                  "doc",
+                  "listCollections",
+                  "getAll"
+                ]
+              },
+              {
+                "name": "collectionMethods",
+                "kind": "property",
+                "words": [
+                  "doc",
+                  "listDocuments",
+                  "where",
+                  "orderBy",
+                  "limit",
+                  "offset",
+                  "startAt",
+                  "startAfter",
+                  "endAt",
+                  "endBefore",
+                  "select",
+                  "findNearest",
+                  "count",
+                  "aggregate",
+                  "explain",
+                  "get"
+                ]
+              },
+              {
+                "name": "queryMethods",
+                "kind": "property",
+                "words": [
+                  "where",
+                  "orderBy",
+                  "limit",
+                  "offset",
+                  "startAt",
+                  "startAfter",
+                  "endAt",
+                  "endBefore",
+                  "select",
+                  "findNearest",
+                  "count",
+                  "aggregate",
+                  "explain",
+                  "get"
+                ]
+              },
+              {
+                "name": "tailMethods",
+                "kind": "property",
+                "words": [
+                  "explain",
+                  "get"
+                ]
+              },
+              {
+                "name": "documentMethods",
+                "kind": "property",
+                "words": [
+                  "collection",
+                  "get",
+                  "listCollections"
+                ]
+              }
+            ],
+            "nameLists": [],
+            "positions": [
+              {
+                "states": [
+                  "start"
+                ],
+                "typed": {
+                  "tokens": [
+                    "keyword",
+                    "identifier"
+                  ],
+                  "run": false
+                },
+                "offers": [
+                  {
+                    "words": "db"
+                  }
+                ]
+              },
+              {
+                "states": [
+                  "dotr"
+                ],
+                "typed": {
+                  "tokens": [
+                    "keyword",
+                    "function",
+                    "identifier"
+                  ],
+                  "run": false
+                },
+                "offers": [
+                  {
+                    "words": "rootMethods"
+                  }
+                ]
+              },
+              {
+                "states": [
+                  "dotc"
+                ],
+                "typed": {
+                  "tokens": [
+                    "keyword",
+                    "function",
+                    "identifier"
+                  ],
+                  "run": false
+                },
+                "offers": [
+                  {
+                    "words": "collectionMethods"
+                  }
+                ]
+              },
+              {
+                "states": [
+                  "dotq"
+                ],
+                "typed": {
+                  "tokens": [
+                    "keyword",
+                    "function",
+                    "identifier"
+                  ],
+                  "run": false
+                },
+                "offers": [
+                  {
+                    "words": "queryMethods"
+                  }
+                ]
+              },
+              {
+                "states": [
+                  "dott"
+                ],
+                "typed": {
+                  "tokens": [
+                    "keyword",
+                    "function",
+                    "identifier"
+                  ],
+                  "run": false
+                },
+                "offers": [
+                  {
+                    "words": "tailMethods"
+                  }
+                ]
+              },
+              {
+                "states": [
+                  "dotd"
+                ],
+                "typed": {
+                  "tokens": [
+                    "keyword",
+                    "function",
+                    "identifier"
+                  ],
+                  "run": false
+                },
+                "offers": [
+                  {
+                    "words": "documentMethods"
+                  }
+                ]
+              }
+            ]
+          }
         }
       },
       "sqlText": {
@@ -701,7 +1771,7 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": null,
+          "languageSha256": "90f394d848343dd25f050b4133bfa9c1246d76594950f9747a645b94f1152652",
           "connectionFieldClasses": []
         },
         "reasons": {
@@ -710,7 +1780,8 @@
           "statementRead": "Agent mode executes metadata-only reads on Firestore, and MCP read stays closed on it: every read is billed and nothing bounds billed reads across MCP calls (backlog B107).",
           "agentCredential": "Null although the granted agent credential form is the pair: this engine signs in with a secret and no user, so a user and a password cannot open it.",
           "readsSqlText": "A Firestore console statement is read by the console's own guard with the parser the provider runs (spec 3.2).",
-          "decidesAlone": "The console's guard reads a statement with the parser the provider runs and refuses every write method before anything is sent (spec 3.2)."
+          "decidesAlone": "The console's guard reads a statement with the parser the provider runs and refuses every write method before anything is sent (spec 3.2).",
+          "languageSha256": "Firestore: the provider's structural closed request table (src/requests.ts), every request a read, sent only through the package's transport (src/transport.ts), and the console's parser and compiler refuse every write method, a second statement and the modular API before anything is sent (src/console/parser.ts, src/console/compile.ts), as the confirmation reader answers (src/language.ts). Agent mode reads one metadata statement, read before anything is sent by the package's reader (src/agent-statement.ts), over an agent client that holds a collection id listing, a whole collection's count and a named document's times alone (src/agent-client.ts), each request charged to the run's read allowance; a result past the row budget is refused, never cut."
         }
       },
       "presentation": {

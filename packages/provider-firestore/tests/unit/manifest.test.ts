@@ -11,8 +11,10 @@
  * nothing of Studio's core, so the move's every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
@@ -47,7 +49,8 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model,
     // its presentation, its statement language (language.test holds it to the legacy agent leg), the dialect's
-    // request functions (functions.test holds them to the legacy generator row), and the editor write path's proof,
+    // request functions (functions.test holds them to the legacy generator row), the editor's grammar and completion
+    // (grammar.test and completions.test hold them to the legacy editor tests), and the editor write path's proof,
     // which names the package's own request table. Two are offers the package does not serve: the Explain button,
     // whose strategy is Studio's code reading the legacy parser, and Generate Count Query, which a package engine
     // serves only through the generators Firestore lacks.
@@ -55,6 +58,8 @@ describe("the manifest", () => {
       "/editor/dialect/offersCountQuery",
       "/editor/dialect/requestFunctions (added)",
       "/editor/explainFormat",
+      "/editor/language/completionData (added)",
+      "/editor/language/tokenizerData (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
@@ -70,16 +75,28 @@ describe("the manifest", () => {
     expect(engine?.cautions).toBeUndefined();
   });
 
-  test("the grants equal the legacy register row, reasons and all", () => {
+  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data", () => {
     const stated = engine?.grants;
-    if (stated === undefined) throw new Error("The manifest states no grants.");
-    expect(stated.grants).toEqual(legacyRow.grants as never);
-    expect(stated.reasons).toEqual(legacyRow.reasons);
+    if (stated === undefined || engine?.statementLanguageData == null) {
+      throw new Error("The manifest states no grants or no language data.");
+    }
+    // The digest is the SHA-256 of the language data's canonical text, as Studio's register census and its
+    // providers:key command hash an engine that states no console as data.
+    const digest = createHash("sha256")
+      .update(canonicalJsonText(engine.statementLanguageData, "statement language"))
+      .digest("hex");
+    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    expect(legacyRow.grants.languageSha256).toBeNull();
     expect(legacyRow.engine).toBe("firestore");
-    // No reason names a module of Studio's, so none is restated.
-    for (const reason of Object.values(stated.reasons as Record<string, string>)) {
+    // The reasons are the legacy row's; the digest's own reason names what its review covered, the package's modules.
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons);
+    expect(reviewed).toStartWith("Firestore: the provider's structural closed request table (src/requests.ts)");
+    // No legacy reason names a module of Studio's, so none is restated.
+    for (const reason of Object.values(reasons)) {
       expect([reason, reason.includes("src/")]).toEqual([reason, false]);
     }
+    expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
   });
 
   test("the editor write path proof names the package's own request table", () => {
