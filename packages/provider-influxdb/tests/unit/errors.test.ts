@@ -53,6 +53,7 @@ function context(overrides: Partial<InfluxErrorContext> = {}): InfluxErrorContex
     database: "home",
     timeoutMs: 30_000,
     responseCapBytes: 32 * 1024 * 1024,
+    stoppedAtDeadline: () => false,
     secretForms: [],
     ...overrides,
   };
@@ -678,6 +679,16 @@ describe("transport failures", () => {
     expectError(mapped(failure("aborted"), V1), QueryCancelledError, "The query was cancelled.");
   });
 
+  test("a request the call's deadline stopped is the timeout naming the deadline, though the transport read a cancel", () => {
+    // The host's signal may abort at the deadline with a reason other than a timer's, which the transport reads as a
+    // cancel; the legacy provider's run deadline was a timer, so it answered this sentence.
+    expectError(
+      mapped(failure("aborted"), context({ timeoutMs: 4000, stoppedAtDeadline: () => true })),
+      TimeoutError,
+      "InfluxDB did not answer within 4000 ms, so Studio stopped waiting and closed the connection, which stops the query on the server.",
+    );
+  });
+
   test("too-large names the cap", () => {
     expectError(
       mapped(failure("too-large"), V1),
@@ -846,6 +857,7 @@ const QUERY_CONTEXT: InfluxErrorContext = {
   database: "home",
   timeoutMs: 60_000,
   responseCapBytes: INFLUX_RESPONSE_CAP_BYTES,
+  stoppedAtDeadline: () => false,
   secretForms: [],
 };
 /** The sentence a committed 3.12.0 Core answer to the SQL query route becomes. */

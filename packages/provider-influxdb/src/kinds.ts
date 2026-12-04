@@ -9,8 +9,12 @@
  * class: the package imports nothing of Studio's core, and Studio reads only the kind each one carries.
  * Unlike Studio's classes, none carries the type-id: both engines' failures are worded by the error table
  * (`errors.ts`) from the session's own facts, and the engine is the call's, never the error's.
+ *
+ * The record turns each failure of these classes into the SDK's `providerError` of its kind at the contract's edge
+ * (`toThrown`). Anything that is not one of them is not the package's declared refusal and leaves as itself: a refusal
+ * of the call's egress service, which is Studio's own answer, and a defect of the package.
  */
-import type { ProviderErrorKind, ProviderProfileDenyCode } from "@libredb/provider-sdk/errors";
+import { type ProviderErrorKind, type ProviderProfileDenyCode, providerError } from "@libredb/provider-sdk/errors";
 
 /** The contract kinds the package raises. */
 export type InfluxErrorKind = Extract<
@@ -19,6 +23,7 @@ export type InfluxErrorKind = Extract<
   | "connection"
   | "authentication"
   | "query"
+  | "refused-before-send"
   | "row-budget-refusal"
   | "byte-budget-refusal"
   | "time-budget-refusal"
@@ -77,6 +82,14 @@ export class QueryError extends InfluxFailure {
   }
 }
 
+/** A statement the record refused before anything was sent: the contract's `refused-before-send` kind. */
+export class RefusedBeforeSendError extends InfluxFailure {
+  constructor(message: string) {
+    super(message, "refused-before-send");
+    this.name = "RefusedBeforeSendError";
+  }
+}
+
 /** An agent read's answer past its row budget, refused rather than cut. */
 export class RowBudgetRefusal extends QueryError {
   constructor(message: string) {
@@ -132,4 +145,21 @@ export class ExecutionProfileError extends InfluxFailure {
     super(message, "execution-profile");
     this.name = "ExecutionProfileError";
   }
+}
+
+/**
+ * `error` as it leaves the record: a failure of this package as the SDK's provider error of its kind, its message, a
+ * profile refusal's reason and a refusal before send's outcome, carrying the failure as its `cause` (installed as the
+ * `Error` constructor's `cause` option installs it: writable, configurable and not enumerable, since `providerError`'s
+ * details hold no cause); anything else as itself.
+ */
+export function toThrown(error: unknown): unknown {
+  if (!(error instanceof InfluxFailure)) return error;
+  const thrown = providerError(error.kind, {
+    message: error.message,
+    ...(error instanceof ExecutionProfileError ? { reasonCode: error.reasonCode } : {}),
+    ...(error.kind === "refused-before-send" ? { outcome: "not-sent" as const } : {}),
+  });
+  Object.defineProperty(thrown, "cause", { value: error, writable: true, enumerable: false, configurable: true });
+  return thrown;
 }

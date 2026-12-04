@@ -67,7 +67,14 @@ export interface InfluxErrorContext {
   readonly hasUser: boolean;
   /** The database the run or the session reads, which Studio sent. */
   readonly database: string | undefined;
+  /** The request's deadline in milliseconds, whole seconds (`time.ts`), which a timeout's sentence names. */
   readonly timeoutMs: number;
+  /**
+   * Whether the stop of the request's signal was its deadline (`time.ts`): a stop the transport reads as a cancel is
+   * a timeout when it came at the deadline, as the legacy provider's run deadline answered, and a cancel when the
+   * caller went before it.
+   */
+  readonly stoppedAtDeadline: () => boolean;
   readonly responseCapBytes: number;
   /** `InfluxConnectionOptions.secretForms`. */
   readonly secretForms: readonly string[];
@@ -517,7 +524,9 @@ function transportError(error: InfluxTransportFailure, context: InfluxErrorConte
       // The transport's own sentence names the host, the port and the seconds waited; no server was reached.
       return connectionError(code);
     case "aborted":
-      return new QueryCancelledError(S.cancelled);
+      return context.stoppedAtDeadline()
+        ? new TimeoutError(S.timeout(String(context.timeoutMs)))
+        : new QueryCancelledError(S.cancelled);
     case "too-large":
       return query(context, S.tooLarge(formatBytes(context.responseCapBytes)));
     case "tls":

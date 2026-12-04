@@ -12,8 +12,9 @@
  * Admission takes the earliest waiting call whose session is below its own bound while the table is below its bound:
  * one session's calls keep their order, and a session at its own bound never holds back a later call of another
  * session that could run. A call whose signal aborts while it waits leaves the queue having sent nothing, rejected with
- * what the caller's `stopped` answers for that stop: the call's own timeout or cancel (`time.ts`), never the signal's
- * bare reason, which for a timer is a DOMException no reader of the package's failures knows. The caller's signal
+ * what the caller's `stopped` answers for that stop, which the record has the error table word as the call's own
+ * timeout or cancel (`time.ts`), never the signal's bare reason, which for a timer is a DOMException no reader of the
+ * package's failures knows. The caller's signal
  * already carries the call's deadline, so the wait counts inside it.
  *
  * A permit admits one surface call, or one console request's calls one after another. A caller that holds a permit

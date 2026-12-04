@@ -18,7 +18,7 @@ import {
   shapeInfluxqlAgentAnswer,
   writeProbeStatement,
 } from "../../src/influxql-agent-read";
-import { ExecutionProfileError, InfluxFailure, QueryError } from "../../src/kinds";
+import { ExecutionProfileError, InfluxFailure, QueryCancelledError, QueryError, TimeoutError } from "../../src/kinds";
 import type { InfluxAgentBudget as ReadOnlyStatementBudget } from "../../src/read-only-budget";
 import type { InfluxqlRouteId } from "../../src/routes";
 import { InfluxTransportFailure } from "../../src/transport-failures";
@@ -335,6 +335,14 @@ describe("the response cap and the budget refusals", () => {
     expect(errorKind(late)).toBe("time-budget-refusal");
     expect(influxqlAgentReadFailure(new InfluxTransportFailure("network", "x"), BUDGET)).toBeUndefined();
     expect(influxqlAgentReadFailure(new Error("x"), BUDGET)).toBeUndefined();
+  });
+
+  test("a request the error table worded as the deadline's timeout is the time refusal; a cancel is not", () => {
+    // A stop at the call's deadline that the transport read as a cancel reaches the agent as the table's timeout.
+    const late = influxqlAgentReadFailure(new TimeoutError("InfluxDB did not answer within 5000 ms"), BUDGET);
+    expect(late?.message).toBe("Read-only execution exceeded the time budget: no answer within 5000ms");
+    expect(errorKind(late)).toBe("time-budget-refusal");
+    expect(influxqlAgentReadFailure(new QueryCancelledError("The query was cancelled."), BUDGET)).toBeUndefined();
   });
 });
 

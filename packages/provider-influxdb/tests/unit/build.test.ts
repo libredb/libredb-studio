@@ -6,7 +6,8 @@
  *
  * The build's two metafile checks and the notices are held here on planted metafiles, shaped as esbuild writes its
  * inputs, so a check that stops refusing what it refuses fails a test. The CLI's argument refusals run `node build.mjs`
- * itself in a child, since they end its process. The real build's titles arrive with the package's entry, src/index.ts.
+ * itself in a child, since they end its process. The real build's titles come with the test that runs the built
+ * bundle under Node.
  */
 import { describe, expect, test } from "bun:test";
 import { tmpdir } from "node:os";

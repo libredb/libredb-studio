@@ -38,4 +38,21 @@ describe("the presentation", () => {
       expect(engine?.presentation).toEqual({ labels, icon: LEGACY_ICON, color });
     }
   });
+
+  // The legacy label sets' two text rules, held over the labels the manifest now states for each engine.
+  const labelSets = (manifestJson.engines as { presentation: { labels: Readonly<Record<string, string>> } }[]).map(
+    (engine) => Object.values(engine.presentation.labels).join("\n"),
+  );
+
+  test("no field names another engine", () => {
+    for (const text of labelSets) {
+      expect(text).not.toMatch(
+        /Postgre|MySQL|SQLite|Prometheus|Qdrant|PromQL|Mongo|Redis|ClickHouse|Oracle|SQL Server/i,
+      );
+    }
+  });
+
+  test("no field holds an em dash or an en dash", () => {
+    for (const text of labelSets) expect(text).not.toMatch(/[\u2013\u2014]/);
+  });
 });

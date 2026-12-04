@@ -43,7 +43,14 @@ import type { Warning as QueryWarning } from "@libredb/provider-sdk/calls";
 import type { InfluxAnswer, InfluxRequest } from "./client";
 import { INFLUX_CELL_BUDGET } from "./connection-options";
 import { shapeInfluxqlBody } from "./influxql-results";
-import { ByteBudgetRefusal, ExecutionProfileError, QueryError, RowBudgetRefusal, TimeBudgetRefusal } from "./kinds";
+import {
+  ByteBudgetRefusal,
+  ExecutionProfileError,
+  QueryError,
+  RowBudgetRefusal,
+  TimeBudgetRefusal,
+  TimeoutError,
+} from "./kinds";
 import {
   byteBudgetSentence,
   type InfluxAgentBudget,
@@ -296,16 +303,17 @@ export function shapeInfluxqlAgentAnswer(
 
 /**
  * A failed agent request as the shared refusal it is: an answer past the response cap (more than the cap, so the
- * sentence names one byte past it) or a request past its deadline. Anything else is undefined, for the package's error
- * table (`errors.ts`) to word.
+ * sentence names one byte past it) or a request past its deadline, which is the transport's timeout or the error
+ * table's `TimeoutError`: a stop at the call's deadline that the transport read as a cancel is worded as the timeout
+ * there (`InfluxErrorContext.stoppedAtDeadline`), and the record hands that wording here too. Anything else is
+ * undefined, for the package's error table (`errors.ts`) to word; a caller's stop before the deadline is a cancel.
  */
 export function influxqlAgentReadFailure(error: unknown, budget: InfluxAgentBudget): QueryError | undefined {
-  if (!(error instanceof InfluxTransportFailure)) return undefined;
-  if (error.failureKind === "too-large") {
+  const late =
+    error instanceof TimeoutError || (error instanceof InfluxTransportFailure && error.failureKind === "timeout");
+  if (late) return new TimeBudgetRefusal(`${TIME_BUDGET_PREFIX}: no answer within ${budget.statementTimeoutMs}ms`);
+  if (error instanceof InfluxTransportFailure && error.failureKind === "too-large") {
     return new ByteBudgetRefusal(byteBudgetSentence(influxqlAgentResponseCap(budget) + 1, budget.maxResultBytes));
-  }
-  if (error.failureKind === "timeout") {
-    return new TimeBudgetRefusal(`${TIME_BUDGET_PREFIX}: no answer within ${budget.statementTimeoutMs}ms`);
   }
   return undefined;
 }

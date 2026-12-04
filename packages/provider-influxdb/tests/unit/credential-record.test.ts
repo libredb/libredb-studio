@@ -3,7 +3,7 @@
  * each engine's manifest states one `no-secret` entry, worded by what the server does, and the options' seed stage
  * refuses a read-only seed with no secret by that entry's words before any client exists. The dialog's warning and the
  * seed file's refusal at load are Studio's readers of the manifest's warnings, held by Studio's own tests; the refusal
- * inside the open is the record's, held when the record serves the engines.
+ * inside the open is the record's, held through the served record by influxql-provider.test.ts.
  */
 import { describe, expect, test } from "bun:test";
 import manifest from "../../libredb-provider.json" with { type: "json" };
