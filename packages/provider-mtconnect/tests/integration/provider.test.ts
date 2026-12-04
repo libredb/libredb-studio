@@ -547,6 +547,55 @@ describe("an open's wait", () => {
   });
 });
 
+describe("a session's wait", () => {
+  test("a session keeps the statement timeout its open was handed, and its health read waits it, never only the time left", async () => {
+    // The open's read answers from the capture; from the second /current on, the stand-in accepts the request and
+    // answers only when its signal ends, with the transport's own timeout, as a server that stalls is answered.
+    let currents = 0;
+    let reached: (signal: AbortSignal) => void = () => undefined;
+    const stalled = new Promise<AbortSignal>((resolve) => {
+      reached = resolve;
+    });
+    const stand = standIn({
+      "/probe": capture("probe"),
+      "/current": (request, failures) => {
+        currents += 1;
+        if (currents === 1) {
+          return Promise.resolve({
+            status: 200,
+            contentType: "application/xml",
+            retryAfter: null,
+            text: capture("current"),
+          });
+        }
+        reached(request.signal);
+        return new Promise((_resolve, reject) => {
+          const abort = () => reject(failures.failure("timeout", "The request did not finish within its time limit"));
+          if (request.signal.aborted) abort();
+          else request.signal.addEventListener("abort", abort, { once: true });
+        });
+      },
+    });
+    const record = served(mtconnectProviderImpl({ createTransport: stand.createTransport }) as never);
+    const { handle } = await record.open({ ...openContext(), statementTimeoutMs: 50 });
+
+    // The health call is handed a minute; the session's statement timeout of 50 ms ends its read first.
+    const ctx = callContext();
+    const health = record.health(handle, ctx) as Promise<unknown>;
+    const signal = await stalled;
+    if (!signal.aborted) await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+    expect((signal.reason as Error).name).toBe("TimeoutError");
+    expect(ctx.signal.aborted).toBe(false);
+
+    const refused = await rejection(health);
+    expect(refusalOf(refused)).toMatchObject({
+      kind: "connection",
+      message: "The request did not finish within its time limit",
+    });
+    await record.close(handle, callContext());
+  }, 2_000);
+});
+
 describe("a call's time", () => {
   test("a call's deadline is named in whole seconds, and one with no time left sends nothing", async () => {
     const at = (ms: number) => callContext(ms);

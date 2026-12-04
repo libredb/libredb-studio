@@ -23,7 +23,9 @@
  *
  * TIME IS THE CALL'S DEADLINE, in whole seconds as a legacy query timeout was: the permit wait and every request of a
  * call end with it, and the call's own signal ends the call at its exact deadline. A call with under half a second
- * left sends nothing: the agent read answers its time budget's refusal, every other call the transport's timeout.
+ * left sends nothing: the agent read answers its time budget's refusal, every other call the transport's timeout. A
+ * session whose open was handed a statement timeout keeps it, and every call but the agent read waits it instead of the
+ * time left, as the legacy provider's query timeout bounded every request.
  *
  * AGENT MODE. A session opened under a read-only policy reads only the device model when it opens, refuses the console,
  * health and the overview with their reasons (`agent-surface.ts`), and withholds the agent's adapter connections from
@@ -185,6 +187,11 @@ export interface MtcSession {
   readonly limiter: ProviderLimiter;
   /** Opened under a read-only policy: the console, health and the overview are refused, adapter connections withheld. */
   readonly agentProfile: boolean;
+  /**
+   * The statement timeout the session's open was handed, which every later read of the session waits, as the legacy
+   * provider's query timeout bounded every request; absent where the open was handed none.
+   */
+  readonly statementTimeoutMs?: number;
   model: MtcModel | undefined;
   window: MtcWindow | undefined;
 }
@@ -263,11 +270,15 @@ function clientOptions(session: MtcSession, signal: AbortSignal): MtcClientOptio
   };
 }
 
-/** The client options of one call that is not the agent read, with no request sent when no time is left. */
+/**
+ * The client options of one call that is not the agent read, with no request sent when no time is left. The permit
+ * wait and every request end at the statement timeout the session's open was handed, or at the call's time left where
+ * it was handed none, and at the call's own signal.
+ */
 function callOptions(session: MtcSession, ctx: CallContext): MtcClientOptions {
   const ms = callTimeMs(ctx);
   if (ms === 0) throw noTimeLeft();
-  return clientOptions(session, deadlineSignal(ms, ctx));
+  return clientOptions(session, deadlineSignal(session.statementTimeoutMs ?? ms, ctx));
 }
 
 /**
@@ -466,8 +477,8 @@ export function answerOf(result: MtcResult | MtconnectAgentResult): ExecuteAnswe
  * device model and nothing else, so the plan mode that grounds on it reads the model alone; any other session reads
  * the buffer's window from `/current`, whose root element is `MTConnectStreams` in every schema version from 1.3 to
  * 2.8, so it proves an MTConnect agent is answering. The read waits the statement timeout the open is handed
- * (`ctx.statementTimeoutMs`), or the time left where it is handed none, and never past the deadline. A transport that
- * was built is closed on a failure.
+ * (`ctx.statementTimeoutMs`), or the time left where it is handed none, and never past the deadline; the session keeps
+ * that statement timeout for its later calls (`callOptions`). A transport that was built is closed on a failure.
  */
 async function open(seams: MtconnectSeams, table: EngineTable, ctx: OpenContext): Promise<OpenAnswer<MtcSession>> {
   let transport: TextTransport | undefined;
@@ -499,6 +510,7 @@ async function open(seams: MtconnectSeams, table: EngineTable, ctx: OpenContext)
       transport,
       limiter: providerLimiter(table),
       agentProfile: ctx.policy.readOnly,
+      ...(ctx.statementTimeoutMs === undefined ? {} : { statementTimeoutMs: ctx.statementTimeoutMs }),
       model: undefined,
       window: undefined,
     };
