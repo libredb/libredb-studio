@@ -253,41 +253,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  etcd: Object.freeze({
-    displayName: "etcd",
-    defaults: Object.freeze({ port: 2379 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "host",
-          text: "A name or address only. For etcdctl's --endpoints=https://10.0.0.5:2379, type 10.0.0.5 here, 2379 in Port, and choose an SSL mode under SSL / TLS.",
-        }),
-        Object.freeze({
-          field: "user",
-          text: "Leave User and Password empty to sign in with the client certificate under SSL / TLS (shown in verify-ca and verify-full): etcd uses its Common Name as the user when the server runs with --client-cert-auth. When both are set, etcd uses the password.",
-        }),
-        Object.freeze({
-          field: "password",
-          text: "etcd receives the password, then a token on every call, so a password needs an SSL mode other than disable, with or without an SSH tunnel.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   firestore: Object.freeze({
     displayName: "Firestore",
     defaults: Object.freeze({}),

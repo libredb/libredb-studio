@@ -143,7 +143,6 @@ describe("the refusal tables", () => {
 const MODULE_LANGUAGE_IDS: Readonly<Record<AgentModuleLanguageId, true>> = {
   sql: true,
   cypher: true,
-  etcdctl: true,
   fsquery: true,
   influxql: true,
   kubectl: true,
@@ -538,7 +537,6 @@ describe("the client packs", () => {
       libredbkv: null,
       influxql: null,
       cypher: null,
-      etcdctl: null,
       s3api: null,
       fsquery: null,
     });

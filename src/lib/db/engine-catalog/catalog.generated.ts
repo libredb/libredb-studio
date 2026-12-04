@@ -12,7 +12,6 @@ export const BUNDLED_CATALOG = Object.freeze({
   druid: Object.freeze({ location: "external", connectBudgetMs: null }),
   duckdb: Object.freeze({ location: "external", connectBudgetMs: null }),
   elasticsearch: Object.freeze({ location: "external", connectBudgetMs: null }),
-  etcd: Object.freeze({ location: "external", connectBudgetMs: null }),
   firestore: Object.freeze({ location: "external", connectBudgetMs: null }),
   influxdb: Object.freeze({ location: "external", connectBudgetMs: null }),
   influxdb3: Object.freeze({ location: "external", connectBudgetMs: null }),

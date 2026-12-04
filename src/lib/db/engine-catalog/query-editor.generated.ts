@@ -3,15 +3,6 @@
 
 /** Each query dialect's row, `editor.dialect`, read by `QUERY_DIALECTS` (CONTRACT.md, M-77). */
 export const BUNDLED_QUERY_DIALECTS = Object.freeze({
-  etcd: Object.freeze({
-    tabType: "etcd",
-    offersColumnProfiling: false,
-    offersCodeGeneration: false,
-    offersCountQuery: false,
-    offersSqlExport: true,
-    historyMask: null,
-    generators: null,
-  }),
   firestore: Object.freeze({
     tabType: "firestore",
     offersColumnProfiling: false,
@@ -62,7 +53,6 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
 /** Each tab type's editor language, `editor.language.monacoId`, read by `DIALECT_EDITORS` (CONTRACT.md, M-77). */
 export const BUNDLED_DIALECT_EDITORS = Object.freeze({
   cypher: Object.freeze({ monacoId: "graph-cypher" }),
-  etcd: Object.freeze({ monacoId: "etcd" }),
   firestore: Object.freeze({ monacoId: "firestore" }),
   influxql: Object.freeze({ monacoId: "influxql" }),
   kubectl: Object.freeze({ monacoId: "kubectl" }),
@@ -74,7 +64,6 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
 
 /** Each editor language's accent, console and console, tokenizer and completion data, read by `EDITOR_LANGUAGES`. */
 export const BUNDLED_EDITOR_LANGUAGES = Object.freeze({
-  etcd: Object.freeze({ accent: "border-hue-sky/40", console: false }),
   firestore: Object.freeze({ accent: "border-hue-pink-alt/40", console: false }),
   "graph-cypher": Object.freeze({ accent: "border-hue-purple/40", console: false }),
   influxql: Object.freeze({ accent: "border-hue-green/40", console: false }),

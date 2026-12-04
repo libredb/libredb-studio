@@ -4,7 +4,6 @@ import type { ConnectionStringEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, heldRowFunction } from "@/lib/db/function-table";
 import { COUCHBASE_PASTE_READER } from "@/lib/db/providers/document/couchbase/connection-string";
 import { MONGODB_PASTE_READER } from "@/lib/db/providers/document/mongodb/connection-string";
-import { ETCD_SEED_CHECK } from "@/lib/db/providers/keyvalue/etcd/connection-string";
 import { DATABEND_PASTE_READER } from "@/lib/db/providers/sql/databend/connection-string";
 import { DB2_PASTE_READER, DB2_URL_TLS } from "@/lib/db/providers/sql/db2/connection-string";
 import { MSSQL_PASTE_READER, MSSQL_URL_TLS } from "@/lib/db/providers/sql/mssql-connection-string";
@@ -70,7 +69,6 @@ export const CONNECTION_STRING_FUNCTIONS: ConnectionStringFunctions = Object.fre
     spark: Object.freeze({ pasteReader: SPARK_PASTE_READER }),
   }),
   seedChecks: Object.freeze({
-    etcd: Object.freeze({ seedCheck: ETCD_SEED_CHECK }),
     snowflake: Object.freeze({ seedCheck: SNOWFLAKE_SEED_CHECK }),
   }),
 });

@@ -131,7 +131,8 @@ export default defineConfig({
     // its optional `require('kerberos')` is unresolvable at build time.
     "cassandra-driver",
     "mongodb",
-    // The etcd provider's gRPC client and the loader that reads its generated descriptor.
+    // Apache Spark's gRPC client, through core's binding of the SDK's gRPC entry, and the loader that reads its
+    // generated descriptor.
     "@grpc/grpc-js",
     "@grpc/proto-loader",
     // The neo4j provider's Bolt driver; consumers install it like the other drivers.

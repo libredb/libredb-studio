@@ -13,7 +13,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
   druid: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   duckdb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   elasticsearch: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  etcd: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   firestore: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   influxdb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   influxdb3: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
@@ -35,7 +34,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
 /** Each fence alias, `editor.fenceAliases`, mapped to its engine, read by the legacy records and set rules (M-75). */
 export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = Object.freeze({
   n1ql: "couchbase",
-  etcdctl: "etcd",
   fsquery: "firestore",
   influxql: "influxdb",
   kubectl: "kubernetes",

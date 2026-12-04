@@ -558,9 +558,8 @@ export function offersColumnProfiling(
  * A dialect refuses it through its row's `offersCodeGeneration: false` (`dialect`, from the engine's catalog entry), and
  * a row that says `true` leaves the answer to the language.
  *
- * The `"etcd"` dialect's row refuses it (#1089, section 3.3): a key-prefix group's columns are
- * the fixed shape of a `get` row, and a model written over them is not a record an application stores in
- * a key-value store.
+ * A dialect whose groups are key prefixes refuses it (#1089, section 3.3): a key-prefix group's columns are the fixed
+ * shape of a `get` row, and a model written over them is not a record an application stores in a key-value store.
  *
  * Unknown capabilities are not a permission, as for `offersColumnProfiling`.
  */
@@ -960,8 +959,7 @@ export interface KeyScanPage {
  * `id` is what the generator is asked for and stays stable; `label` is what the menu and the tab read.
  *
  * A row action reads and never writes: it runs on click, with no role asked and no editing step, so
- * one that wrote would put a write behind an ungated menu item. Its statement honours
- * `GeneratorScope.readOnly` like every other generated read.
+ * one that wrote would put a write behind an ungated menu item.
  */
 export interface KindRowAction {
   readonly id: string;
@@ -1054,9 +1052,9 @@ export interface ProviderCapabilities {
   /**
    * Optional client-side query dialect, declared beside `queryLanguage: "json"`, where it
    * names the grammar the editor text really is: JSON of this product's own schema (Kafka) or a
-   * command line (LibreDB, etcd), for which `"json"` means only "not SQL", or by a provider
-   * package beside its own language (Prometheus's `promql`), whose request functions write its
-   * tree click and Generate Query. `queryLanguage`
+   * command line (LibreDB, and etcd from its provider package), for which `"json"` means only
+   * "not SQL", or by a provider package beside its own language (Prometheus's `promql`); a
+   * package's request functions write its tree click and Generate Query. `queryLanguage`
    * says SQL, JSON, PromQL, Cypher or InfluxQL; for a `"json"` provider the query generators otherwise
    * assume MongoDB syntax.
    * A provider sets `queryDialect` to opt its tables into a custom client-side
@@ -1074,9 +1072,8 @@ export interface ProviderCapabilities {
    * consumer's exhaustive switch over it, which ships with a release note, as `queryLanguage`'s did, so the
    * member of an engine a provider package now serves stays in it until the one release.
    *
-   * `"etcd"` is the etcd provider's (#1089): its editor text is a subset of etcdctl's command line,
-   * read by the provider's own parser. It landed the way Kafka's did: an explicit arm in every reader
-   * of either field, or a test pinning that the branch it falls into is right for etcd.
+   * `"etcd"` is the etcd provider's (#1089): a subset of etcdctl's command line, the command language its provider
+   * package states as data; no arm of Studio's names it.
    *
    * `"milvus"` is the Milvus provider's (vector-family spec 5.7): its editor text is one `POST /v2/vectordb/<route>`
    * line and one JSON body, the closed console its provider package states as data and lowers to typed gRPC calls; no

@@ -708,6 +708,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["redis"], line: '| "redis"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["redis"], line: '| "redis"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["prometheus"], line: '| "prometheus"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["etcd"], line: '| "etcd"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["etcd"], line: '| "etcd"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -724,12 +726,6 @@ export const PATH_EXCEPTIONS: readonly PathException[] = [
 
 /** The reviewed claims that a single-consumer contract member gains its second consumer with a legacy engine's move. */
 export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
-  {
-    member: "engines[].editor.language.tokenizerData.states[].lineEnd",
-    engines: ["etcd"],
-    reason:
-      "etcd's legacy editor language is a tokens provider over its lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts), and tests/fixtures/editor-grammars/etcd.json states the same tokenizer as data with a state's lineEnd, compared with the legacy language by tests/unit/editor/etcd-declared-grammar.test.ts",
-  },
   {
     member: "engines[].cautions[].sentenceOne",
     engines: ["kubernetes"],
@@ -813,12 +809,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["mongodb"],
     reason:
       "MongoDB's legacy command envelope takes on every read a name key of at least one character: readMongoCommand in src/lib/db/providers/document/mongodb/envelope.ts refuses a collection that is no string or empty by missing-collection",
-  },
-  {
-    member: "calls.objects.edit",
-    engines: ["etcd", "postgres", "trino"],
-    reason:
-      "each legacy provider plans and applies an object edit of its own, the plan, the current text and the apply this call answers: the buildObjectEdit of EtcdProvider (src/lib/db/providers/keyvalue/etcd/index.ts), PostgresProvider (src/lib/db/providers/sql/postgres.ts) and TrinoProvider (src/lib/db/providers/sql/trino/index.ts), held by tests/unit/db/etcd/edit.test.ts and the object edit cases of tests/integration/db/postgres-provider.test.ts and tests/integration/db/trino-provider.test.ts",
   },
   {
     member: "engines[].statementLanguageData.agent.text.dataAnalysis",

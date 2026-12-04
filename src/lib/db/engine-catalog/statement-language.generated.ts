@@ -13,7 +13,6 @@ export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngin
   druid: null,
   duckdb: null,
   elasticsearch: null,
-  etcd: null,
   firestore: null,
   influxdb: null,
   influxdb3: null,

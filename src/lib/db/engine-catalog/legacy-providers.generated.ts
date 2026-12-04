@@ -15,7 +15,6 @@ export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<Le
   duckdb: () => import("@/lib/db/providers/sql/duckdb/index").then((loaded) => loaded.DUCKDB_LEGACY_PROVIDER),
   elasticsearch: () =>
     import("@/lib/db/providers/sql/search/index").then((loaded) => loaded.ELASTICSEARCH_LEGACY_PROVIDER),
-  etcd: () => import("@/lib/db/providers/keyvalue/etcd/index").then((loaded) => loaded.ETCD_LEGACY_PROVIDER),
   firestore: () =>
     import("@/lib/db/providers/document/firestore/index").then((loaded) => loaded.FIRESTORE_LEGACY_PROVIDER),
   influxdb: () =>

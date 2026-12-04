@@ -16,9 +16,9 @@
  * the dial to the bastion. So the link-local step asserts zero exchanges and zero sockets besides the bastion's. A
  * refusal that came after a socket to the local forward fails it.
  *
- * The bastion is the kind tests/live/etcd-tunnel-check.ts uses: SSH on 127.0.0.1:12222, user `tunnel`, attached to
- * the compose network so it reaches `silo` and `silo-tls` by service name; docker/s3/README.md records the exact
- * `docker run` that started it. Run it with the bastion, silo and silo-tls up:
+ * The bastion is the kind the etcd provider package's tests/live/etcd-live.ts uses for its tunnel section: SSH on
+ * 127.0.0.1:12222, user `tunnel`, attached to the compose network so it reaches `silo` and `silo-tls` by service
+ * name; docker/s3/README.md records the exact `docker run` that started it. Run it with the bastion, silo and silo-tls up:
  *
  *   LIVE_SSH_PASSWORD=... bun tests/live/s3-tunnel-check.ts --ca <copy of the s3-certs volume>/ca.pem
  *

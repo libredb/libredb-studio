@@ -1,17 +1,12 @@
 import type { DialectRequests, SqlGenerators } from "@libredb/provider-sdk/manifest";
-import type { DialectOffers, ObjectReadRange, ProviderCapabilities } from "@/lib/db/types";
+import type { DialectOffers, ProviderCapabilities } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
 
 /**
- * What only the etcd arms of the two generators read (#1089, sections 3.3, 4.7 and 6.4), handed over by
- * `useTabManager` from the schema entry and the active connection. Every other arm ignores it, so no other
- * engine's text moves with it.
+ * What `useTabManager` hands a generator beside the path and the columns: the object's kind for a row action, and
+ * whether the path names one key the key browser listed. An arm that reads neither ignores it.
  */
 export interface GeneratorScope {
-  /** The pieces of a group's range this connection may read, `DatabaseObject.readRanges`, where they do not cover it. */
-  readonly readRanges?: readonly ObjectReadRange[];
-  /** The active connection's public `readOnly`: Generate Command then writes the read alone (#1089 E6). */
-  readonly readOnly?: boolean;
   /** The object's kind, `DatabaseObject.kind`, handed to `rowAction`, whose statement depends on what the row is. */
   readonly kind?: string;
   /**
@@ -42,8 +37,7 @@ export interface DialectGenerators {
    * The statement one declared row action runs on one object, by the action's id, with the object's kind
    * on `scope.kind`. Absent on every dialect whose provider declares no row action.
    *
-   * The statement reads and never writes, and honours `scope.readOnly`: it runs on click with no role
-   * asked and no editing step. Every segment of `path` is an object name taken from a listing, which a
+   * The statement reads and never writes: it runs on click with no role asked and no editing step. Every segment of `path` is an object name taken from a listing, which a
    * user of the database can choose, so it is quoted by the dialect's own quoting rule and never
    * concatenated.
    */

@@ -3421,7 +3421,7 @@ describe("a provider package's engine", () => {
     let expected: unknown;
     try {
       expected = {
-        statement: generateTableQuery(object.path, engine, capabilities, undefined, { readRanges: undefined }),
+        statement: generateTableQuery(object.path, engine, capabilities, undefined),
       };
     } catch (error) {
       expected = (error as Error).message;

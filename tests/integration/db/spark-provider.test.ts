@@ -246,7 +246,7 @@ function withNamespaces(base: SparkWireTransport, spellings: readonly string[]):
   };
 }
 
-/** What the agent's capture is handed, as tests/integration/db/etcd-provider.test.ts builds it, in the run's mode. */
+/** What the agent's capture is handed, as the etcd provider's integration test built it, in the run's mode. */
 function agentContext(provider: SparkProvider, mode: AgentRunMode): AgentToolContext {
   const clock = () => 1_000;
   const connection = config();

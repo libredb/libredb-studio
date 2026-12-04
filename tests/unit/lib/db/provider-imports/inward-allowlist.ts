@@ -21,10 +21,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["graph/neo4j/agent-statement.ts"],
   },
   {
-    file: "src/lib/agent/languages/etcdctl/adapter.ts",
-    modules: ["keyvalue/etcd/agent-statement.ts"],
-  },
-  {
     file: "src/lib/agent/languages/fsquery/adapter.ts",
     modules: ["document/firestore/agent-statement.ts"],
   },
@@ -49,7 +45,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: [
       "document/couchbase/connection-string.ts",
       "document/mongodb/connection-string.ts",
-      "keyvalue/etcd/connection-string.ts",
       "sql/databend/connection-string.ts",
       "sql/db2/connection-string.ts",
       "sql/mssql-connection-string.ts",
@@ -62,7 +57,7 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/destructive-commands.ts",
-    modules: ["document/firestore/destructive.ts", "keyvalue/etcd/destructive.ts", "objectstore/s3/destructive.ts"],
+    modules: ["document/firestore/destructive.ts", "objectstore/s3/destructive.ts"],
   },
   {
     file: "src/lib/db/driver-errors/index.ts",
@@ -82,7 +77,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/editor-language.ts",
       "embedded/libredb-editor-language.ts",
       "graph/neo4j/editor-language.ts",
-      "keyvalue/etcd/editor-language.ts",
       "objectstore/s3/editor-language.ts",
       "platform/kubernetes/editor-language.ts",
       "timeseries/influxdb/influxql-editor-language.ts",
@@ -96,7 +90,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/engine-facets.ts",
       "embedded/libredb-engine-facets.ts",
       "graph/neo4j/engine-facets.ts",
-      "keyvalue/etcd/engine-facets.ts",
       "objectstore/s3/engine-facets.ts",
       "platform/kubernetes/engine-facets.ts",
       "sql/bigquery/engine-facets.ts",
@@ -142,7 +135,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/index.ts",
       "embedded/libredb.ts",
       "graph/neo4j/index.ts",
-      "keyvalue/etcd/index.ts",
       "objectstore/s3/index.ts",
       "platform/kubernetes/index.ts",
       "sql/bigquery/index.ts",
@@ -175,10 +167,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["document/mongodb/envelope.ts"],
   },
   {
-    file: "src/lib/db/operations/etcdctl-admission.ts",
-    modules: ["keyvalue/etcd/agent-statement.ts"],
-  },
-  {
     file: "src/lib/db/operations/fsquery-admission.ts",
     modules: ["document/firestore/agent-statement.ts"],
   },
@@ -201,7 +189,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/firestore/console/generators.ts",
       "document/mongodb/generators.ts",
       "embedded/libredb-generators.ts",
-      "keyvalue/etcd/generators.ts",
       "objectstore/s3/console/generators.ts",
       "platform/kubernetes/generators.ts",
       "sql/druid/generators.ts",

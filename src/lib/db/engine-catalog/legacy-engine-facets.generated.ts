@@ -10,7 +10,6 @@ import { DB2_ENGINE_FACETS } from "@/lib/db/providers/sql/db2/engine-facets";
 import { DRUID_ENGINE_FACETS } from "@/lib/db/providers/sql/druid/engine-facets";
 import { DUCKDB_ENGINE_FACETS } from "@/lib/db/providers/sql/duckdb/engine-facets";
 import { ELASTICSEARCH_ENGINE_FACETS } from "@/lib/db/providers/sql/search/elasticsearch-engine-facets";
-import { ETCD_ENGINE_FACETS } from "@/lib/db/providers/keyvalue/etcd/engine-facets";
 import { FIRESTORE_ENGINE_FACETS } from "@/lib/db/providers/document/firestore/engine-facets";
 import { INFLUXDB_ENGINE_FACETS } from "@/lib/db/providers/timeseries/influxdb/influxdb-engine-facets";
 import { INFLUXDB3_ENGINE_FACETS } from "@/lib/db/providers/timeseries/influxdb/influxdb3-engine-facets";
@@ -38,7 +37,6 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   druid: DRUID_ENGINE_FACETS,
   duckdb: DUCKDB_ENGINE_FACETS,
   elasticsearch: ELASTICSEARCH_ENGINE_FACETS,
-  etcd: ETCD_ENGINE_FACETS,
   firestore: FIRESTORE_ENGINE_FACETS,
   influxdb: INFLUXDB_ENGINE_FACETS,
   influxdb3: INFLUXDB3_ENGINE_FACETS,

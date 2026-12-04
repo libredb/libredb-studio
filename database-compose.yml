@@ -1617,7 +1617,7 @@ services:
       etcd:
         condition: service_healthy
     volumes:
-      - ./docker/etcd:/etcd:ro
+      - ./packages/provider-etcd/tests/fixtures/docker:/etcd:ro
     entrypoint: ["sh", "/etcd/seed.sh", "http://etcd:2379"]
     <<: &etcd-one-shot-limits
       deploy:
@@ -1728,7 +1728,7 @@ services:
       etcd-cluster-3:
         condition: service_healthy
     volumes:
-      - ./docker/etcd:/etcd:ro
+      - ./packages/provider-etcd/tests/fixtures/docker:/etcd:ro
     entrypoint: ["sh", "/etcd/seed.sh", "http://etcd-cluster-1:2379"]
     <<: *etcd-one-shot-limits
 
@@ -1744,7 +1744,7 @@ services:
     restart: "no"
     volumes:
       - etcd-auth-certs:/certs
-      - ./docker/etcd:/etcd:ro
+      - ./packages/provider-etcd/tests/fixtures/docker:/etcd:ro
     entrypoint: ["sh", "/etcd/certs.sh", "/certs"]
     <<: *etcd-one-shot-limits
 
@@ -1823,7 +1823,7 @@ services:
         condition: service_healthy
     volumes:
       - etcd-auth-certs:/certs:ro
-      - ./docker/etcd:/etcd:ro
+      - ./packages/provider-etcd/tests/fixtures/docker:/etcd:ro
     environment:
       ETCD_TLS: "--cacert /certs/ca.pem --cert /certs/gateway-client.crt --key /certs/gateway-client.key"
       ETCD_PASSWORD_DIR: /certs
@@ -1890,7 +1890,7 @@ services:
         condition: service_healthy
     volumes:
       - etcd-auth-certs:/certs:ro
-      - ./docker/etcd:/etcd:ro
+      - ./packages/provider-etcd/tests/fixtures/docker:/etcd:ro
     environment:
       ETCD_TLS: "--cacert /certs/ca.pem"
       ETCD_PASSWORD_DIR: /certs

@@ -92,7 +92,7 @@ export function wroteLine(outputFile, cwd, paths = path) {
 
 /**
  * Whether node runs this file as its program rather than a module that imports it; both sides are made real, as in
- * scripts/generate-etcd-descriptor.mjs, so a symlinked checkout still writes.
+ * packages/provider-etcd/scripts/generate-etcd-descriptor.mjs, so a symlinked checkout still writes.
  * @param {string | undefined} argv1
  * @returns {boolean}
  */

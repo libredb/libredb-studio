@@ -83,14 +83,7 @@ export const COLUMN_SETS: readonly (readonly ColumnSchema[])[] = [
   ],
 ];
 
-export const SCOPES = [
-  undefined,
-  { readOnly: true },
-  { readOnly: false, namesKey: true },
-  { readRanges: [{ prefix: "/app/config/" }, { key: "k\r1" }, { start: "a", end: "b" }] },
-  { readRanges: [] },
-  { kind: "Pod" },
-] as const;
+export const SCOPES = [undefined, { namesKey: true }, { kind: "Pod" }] as const;
 
 const ROW_ACTIONS: readonly string[] = ["describe", "logs", "list", "nope"];
 
@@ -217,9 +210,7 @@ function answers(type: DatabaseType | undefined, caps: ProviderCapabilities): un
     out.push(attempt(() => generateTableQuery(path, engine, caps)));
     for (const action of ROW_ACTIONS) {
       out.push(attempt(() => generateRowActionQuery(path, action, engine, caps, { kind: "Pod" })));
-      out.push(
-        attempt(() => generateRowActionQuery(path, action, engine, caps, { kind: "Deployment", readOnly: true })),
-      );
+      out.push(attempt(() => generateRowActionQuery(path, action, engine, caps, { kind: "Deployment" })));
     }
   }
   return out;

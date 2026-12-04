@@ -2501,13 +2501,7 @@ describe("runRowAction", () => {
     });
     expect(result.current.activeTabId).toBe(tab.id);
     expect(written).toEqual([
-      [
-        ["shop", "pod/web-1"],
-        "describe",
-        planted.engine,
-        rowActionMetadata.capabilities,
-        { kind: "pods", readOnly: true },
-      ],
+      [["shop", "pod/web-1"], "describe", planted.engine, rowActionMetadata.capabilities, { kind: "pods" }],
     ]);
     await waitFor(() =>
       expect(executeFn).toHaveBeenCalledWith("describe pod/web-1", tab.id, false, { limit: PREVIEW_PAGE_SIZE }),

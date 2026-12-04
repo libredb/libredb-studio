@@ -63,8 +63,8 @@ export async function goldenDialectOutputs(): Promise<string> {
         offersColumnProfiling: offersColumnProfiling(caps, row),
         offersCodeGeneration: offersCodeGeneration(caps, row),
         offersCountQuery: offersCountQuery(caps, row),
-        tableQuery: attempt(() => generateTableQuery(PATH, engine, caps, COLUMNS, { readOnly: false })),
-        selectQuery: attempt(() => generateSelectQuery(PATH, COLUMNS, engine, caps, { readOnly: false })),
+        tableQuery: attempt(() => generateTableQuery(PATH, engine, caps, COLUMNS)),
+        selectQuery: attempt(() => generateSelectQuery(PATH, COLUMNS, engine, caps)),
         countQuery: attempt(() => generateCountQuery(PATH, engine, caps)),
       };
     }

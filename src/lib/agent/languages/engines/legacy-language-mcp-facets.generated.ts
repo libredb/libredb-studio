@@ -3,7 +3,6 @@
 import type { AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";
 import type { LegacyModuleLanguageId } from "./legacy-language-families.generated";
 import { CYPHER_MCP_FACET } from "@/lib/agent/languages/cypher/mcp";
-import { ETCDCTL_MCP_FACET } from "@/lib/agent/languages/etcdctl/mcp";
 import { KUBECTL_MCP_FACET } from "@/lib/agent/languages/kubectl/mcp";
 import { LIBREDBKV_MCP_FACET } from "@/lib/agent/languages/libredbkv/mcp";
 import { MONGO_MCP_FACET } from "@/lib/agent/languages/mongo/mcp";
@@ -12,7 +11,6 @@ import { S3API_MCP_FACET } from "@/lib/agent/languages/s3api/mcp";
 /** Each module language's MCP facet, or null where it has no MCP statement tool, read by `languages/mcp.ts`. */
 export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
   cypher: CYPHER_MCP_FACET,
-  etcdctl: ETCDCTL_MCP_FACET,
   fsquery: null,
   influxql: null,
   kubectl: KUBECTL_MCP_FACET,

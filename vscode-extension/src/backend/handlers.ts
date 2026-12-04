@@ -831,9 +831,7 @@ export function createHandlers(
               async (tree) => (await tree.describeObject(object.path, object.kind)).columns,
             );
           }
-          return statementOf(() =>
-            generateTableQuery(object.path, engine, capabilities, columns, { readRanges: object.readRanges }),
-          );
+          return statementOf(() => generateTableQuery(object.path, engine, capabilities, columns));
         }),
       );
     },

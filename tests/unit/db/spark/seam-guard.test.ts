@@ -2,7 +2,8 @@
  * The Apache Spark provider's seam guard, on the Milvus and Oxia guards' shape.
  *
  * Among the files this guard holds (GRPC_SEAM_HOLDINGS.spark.held: the provider directory, its generator, its unit
- * tests, helpers and live harnesses, which tests/unit/db/etcd/seam-guard.test.ts hands over), each import list below is
+ * tests, helpers and live harnesses, which the transport guard's repository-wide default, G14, leaves to it), each
+ * import list below is
  * held exactly, so a stray importer fails by name and a named file that stops importing fails too: who imports
  * @grpc/grpc-js, who imports @grpc/proto-loader, who imports the generated descriptor, who names its file, who imports
  * the generator, and which provider files import the shared transport under src/lib/db/grpc/ (the registry row's

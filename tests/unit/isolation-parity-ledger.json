@@ -4411,6 +4411,312 @@
       "legacy": "A console request on an agent-mode handle was refused by the provider with RefusedBeforeSendError and the sentence \"Agent mode on Prometheus reads PromQL through queryReadOnly ... agent reads go through queryReadOnly.\" (src/lib/db/providers/timeseries/prometheus/agent-surface.ts@329d18b58), measured by the agent-boundary kit.",
       "now": "It is refused by the SDK's call policy before the package is called, CallRefusalError: \"The request carries no read-only execute at \\\"/readOnly\\\", and the session was opened under the read-only policy to be sent statements, which takes no other execute, so the call was not made.\" (measured by the package's agent-boundary kit against Prometheus 3.13.3 and VictoriaMetrics v1.152.0): in-process callers of the served record only; no Studio route sends a console request on the agent's read-only session, so agent mode and MCP answer as before.",
       "why": "The agent's read-only session is opened under the SDK's read-only policy, which takes the read-only execute alone."
+    },
+    {
+      "id": "etcd/consolePreSendRefusal",
+      "engine": "etcd",
+      "surface": "consolePreSendRefusal",
+      "openedBy": "#2937",
+      "legacy": "A text the parser refuses was asked nothing at the confirmation gate and refused by the provider before any request (src/lib/db/providers/keyvalue/etcd/guard.ts@19b49e9c9).",
+      "now": "It is refused at the confirmation gate on the server, 400 STATEMENT_REFUSED with the parser's sentence, before any open: the editor, query history and API callers.",
+      "why": "The package's confirmation reader runs the console's parser and answers its refusal, which Studio's gate states before the run (measured over the 83 corpus texts: 44 texts, 352 gate cells)."
+    },
+    {
+      "id": "etcd/confirmationTypedBound",
+      "engine": "etcd",
+      "surface": "confirmationTypedBound",
+      "openedBy": "#2937",
+      "legacy": "A typed ask named every target as written, however long or many (src/lib/db/providers/keyvalue/etcd/guard.ts@19b49e9c9).",
+      "now": "A typed ask the SDK's bounds cannot carry as written asks the connection's name with bounded targets: a key written in N characters, too long to list; a prefix, a from-key range or a key range written in N characters; the first 255 targets and \"and N more targets\". It stays a typed ask: the safety dialog.",
+      "why": "A package confirmation answer is held to the SDK's bounds on typed text and targets; cutting a target could show text a person mistakes for it, so the target is named by its kind and length."
+    },
+    {
+      "id": "etcd/confirmationRefusalWord",
+      "engine": "etcd",
+      "surface": "confirmationRefusalWord",
+      "openedBy": "#2937",
+      "legacy": "A refusal sentence quoted the word it refused, whatever characters it held (src/lib/db/providers/keyvalue/etcd/commands.ts@19b49e9c9).",
+      "now": "A refusal naming a word that holds a control, format or separator character names it by its place: the editor.",
+      "why": "A sentence the package hands Studio must pass the SDK's text check, which refuses such a character in a quoted word."
+    },
+    {
+      "id": "etcd/libraryTypedAsk",
+      "engine": "etcd",
+      "surface": "libraryTypedAsk",
+      "openedBy": "#2937",
+      "legacy": "The published library's workspace asked etcd's typed confirmations from the legacy row in the browser (src/lib/db/providers/keyvalue/etcd/guard.ts@19b49e9c9).",
+      "now": "In the published library's workspace, where no server gate runs, the browser asks one click for every statement of a package-function engine, so etcd's typed asks are not asked there: library embedders.",
+      "why": "A package's confirmation reader is a function the server runs; the browser holds no package code."
+    },
+    {
+      "id": "etcd/editorGrammarPromptBlank",
+      "engine": "etcd",
+      "surface": "editorGrammarPromptBlank",
+      "openedBy": "#2937",
+      "legacy": "The editor drew the console text with a tokens provider over the etcdctl lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts@19b49e9c9).",
+      "now": "The editor draws it with the tokenizer the manifest states as data, which differs on 3 texts of the corpus in class prompt-blank: The blank is drawn with the `$` it follows, as an identifier. Only the editor's colours change; nothing that runs or asks reads the tokenizer.",
+      "why": "A tokenizer stated as data has no lookahead and a bounded state (packages/provider-etcd/tests/fixtures/editor-grammars/etcd-differences.json, held by the package's grammar test)."
+    },
+    {
+      "id": "etcd/editorGrammarQuotedTxnBlank",
+      "engine": "etcd",
+      "surface": "editorGrammarQuotedTxnBlank",
+      "openedBy": "#2937",
+      "legacy": "The editor drew the console text with a tokens provider over the etcdctl lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts@19b49e9c9).",
+      "now": "The editor draws it with the tokenizer the manifest states as data, which differs on 2 texts of the corpus in class quoted-txn-blank: The blank is drawn with the quoted word it follows, as a string. Only the editor's colours change; nothing that runs or asks reads the tokenizer.",
+      "why": "A tokenizer stated as data has no lookahead and a bounded state (packages/provider-etcd/tests/fixtures/editor-grammars/etcd-differences.json, held by the package's grammar test)."
+    },
+    {
+      "id": "etcd/editorGrammarInWordContinuation",
+      "engine": "etcd",
+      "surface": "editorGrammarInWordContinuation",
+      "openedBy": "#2937",
+      "legacy": "The editor drew the console text with a tokens provider over the etcdctl lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts@19b49e9c9).",
+      "now": "The editor draws it with the tokenizer the manifest states as data, which differs on 5 texts of the corpus in class in-word-continuation: The character starts a new token: a comment at `#`, a flag at `-`, or a backslash-newline between words. Only the editor's colours change; nothing that runs or asks reads the tokenizer.",
+      "why": "A tokenizer stated as data has no lookahead and a bounded state (packages/provider-etcd/tests/fixtures/editor-grammars/etcd-differences.json, held by the package's grammar test)."
+    },
+    {
+      "id": "etcd/editorGrammarAfterFailureList",
+      "engine": "etcd",
+      "surface": "editorGrammarAfterFailureList",
+      "openedBy": "#2937",
+      "legacy": "The editor drew the console text with a tokens provider over the etcdctl lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts@19b49e9c9).",
+      "now": "The editor draws it with the tokenizer the manifest states as data, which differs on 16 texts of the corpus in class after-failure-list: It is drawn as one more request. Only the editor's colours change; nothing that runs or asks reads the tokenizer.",
+      "why": "A tokenizer stated as data has no lookahead and a bounded state (packages/provider-etcd/tests/fixtures/editor-grammars/etcd-differences.json, held by the package's grammar test)."
+    },
+    {
+      "id": "etcd/editorGrammarAfterLeadingWords",
+      "engine": "etcd",
+      "surface": "editorGrammarAfterLeadingWords",
+      "openedBy": "#2937",
+      "legacy": "The editor drew the console text with a tokens provider over the etcdctl lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts@19b49e9c9).",
+      "now": "The editor draws it with the tokenizer the manifest states as data, which differs on 4 texts of the corpus in class after-leading-words: It is drawn as the command line. Only the editor's colours change; nothing that runs or asks reads the tokenizer.",
+      "why": "A tokenizer stated as data has no lookahead and a bounded state (packages/provider-etcd/tests/fixtures/editor-grammars/etcd-differences.json, held by the package's grammar test)."
+    },
+    {
+      "id": "etcd/editorGrammarMalformedCompare",
+      "engine": "etcd",
+      "surface": "editorGrammarMalformedCompare",
+      "openedBy": "#2937",
+      "legacy": "The editor drew the console text with a tokens provider over the etcdctl lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts@19b49e9c9).",
+      "now": "The editor draws it with the tokenizer the manifest states as data, which differs on 27 texts of the corpus in class malformed-compare: Its parts are drawn: the target, the operators, the strings. Only the editor's colours change; nothing that runs or asks reads the tokenizer.",
+      "why": "A tokenizer stated as data has no lookahead and a bounded state (packages/provider-etcd/tests/fixtures/editor-grammars/etcd-differences.json, held by the package's grammar test)."
+    },
+    {
+      "id": "etcd/editorGrammarTxnAcrossLines",
+      "engine": "etcd",
+      "surface": "editorGrammarTxnAcrossLines",
+      "openedBy": "#2937",
+      "legacy": "The editor drew the console text with a tokens provider over the etcdctl lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts@19b49e9c9).",
+      "now": "The editor draws it with the tokenizer the manifest states as data, which differs on 13 texts of the corpus in class txn-across-lines: The word is read as another command, and the body is drawn as text after a command. Only the editor's colours change; nothing that runs or asks reads the tokenizer.",
+      "why": "A tokenizer stated as data has no lookahead and a bounded state (packages/provider-etcd/tests/fixtures/editor-grammars/etcd-differences.json, held by the package's grammar test)."
+    },
+    {
+      "id": "etcd/editorGrammarLoneBackslashLine",
+      "engine": "etcd",
+      "surface": "editorGrammarLoneBackslashLine",
+      "openedBy": "#2937",
+      "legacy": "The editor drew the console text with a tokens provider over the etcdctl lexer (src/lib/db/providers/keyvalue/etcd/editor-syntax.ts@19b49e9c9).",
+      "now": "The editor draws it with the tokenizer the manifest states as data, which differs on 1 texts of the corpus in class lone-backslash-line: It is drawn plain, as a backslash-newline between words. Only the editor's colours change; nothing that runs or asks reads the tokenizer.",
+      "why": "A tokenizer stated as data has no lookahead and a bounded state (packages/provider-etcd/tests/fixtures/editor-grammars/etcd-differences.json, held by the package's grammar test)."
+    },
+    {
+      "id": "etcd/zeroDeadlineSentence",
+      "engine": "etcd",
+      "surface": "zeroDeadlineSentence",
+      "openedBy": "#2937",
+      "legacy": "Every call ran under the connection's query timeout (src/lib/db/providers/keyvalue/etcd/grpc-client.ts@19b49e9c9).",
+      "now": "Deadlines are whole seconds from the call's time left, and a call with under a second left sends nothing and is refused as the timeout: every surface.",
+      "why": "The package is handed the call's deadline, not the connection's query timeout."
+    },
+    {
+      "id": "etcd/hostTypedOptions",
+      "engine": "etcd",
+      "surface": "hostTypedOptions",
+      "openedBy": "#2937",
+      "legacy": "The provider checked readOnly, seedId, the query timeout and the host in its own words (src/lib/db/providers/keyvalue/etcd/connection-options.ts@19b49e9c9).",
+      "now": "readOnly, seedId and the query timeout are checked by Studio in its words, and the host by Studio's open check: a scheme or a port in Host is refused as \"Invalid host: expected a hostname, an IPv4 address or an IPv6 address\" before the package is reached, with or without a tunnel (measured; the e2e spec reads it): the connection dialog, seeds and API callers.",
+      "why": "Studio checks the fields every engine shares before any package opens."
+    },
+    {
+      "id": "etcd/agentRefusalCode",
+      "engine": "etcd",
+      "surface": "agentRefusalCode",
+      "openedBy": "#2937",
+      "legacy": "An agent refusal answered request, metadata-only or arguments (src/lib/db/providers/keyvalue/etcd/agent-statement.ts@19b49e9c9).",
+      "now": "Each agent refusal answers its rule's code (13 codes, get-key among them), each sentence quoting no part of the request: agent mode, run_etcd_read and the repair ledger.",
+      "why": "The SDK's agent request reader answers a rule's own code."
+    },
+    {
+      "id": "etcd/mcpReadPast",
+      "engine": "etcd",
+      "surface": "mcpReadPast",
+      "openedBy": "#2937",
+      "legacy": "run_etcd_read offered a different way past a row cut and a byte cut (src/lib/agent/languages/etcdctl/mcp.ts@19b49e9c9).",
+      "now": "Its way past a cut result is one text for a row and a byte cut, so a row cut no longer offers \"raise max_rows (at most 500), or\", and one row reads \"the 1 rows returned\": MCP clients.",
+      "why": "The tool's texts are the package's language data, filled by the SDK's one form."
+    },
+    {
+      "id": "etcd/treeClickRequest",
+      "engine": "etcd",
+      "surface": "treeClickRequest",
+      "openedBy": "#2937",
+      "legacy": "A group name or readable piece holding a control character was quoted into the text (src/lib/db/providers/keyvalue/etcd/generators.ts@19b49e9c9).",
+      "now": "A group name or readable piece holding a control character but a line feed, DEL, a C1 control or a format character is read through a txn and named escaped in the note: the tree click and Generate Command.",
+      "why": "A request function's answer must pass the SDK's answer check."
+    },
+    {
+      "id": "etcd/callDeadlineEach",
+      "engine": "etcd",
+      "surface": "callDeadlineEach",
+      "openedBy": "#2937",
+      "legacy": "The provider's calls shared its deadline (src/lib/db/providers/keyvalue/etcd/grpc-client.ts@19b49e9c9).",
+      "now": "Each gRPC call carries its own deadline from the call's time left: the console, tree, Keys panel and agent reads.",
+      "why": "The package is handed each call's own deadline (lead decision B2)."
+    },
+    {
+      "id": "etcd/commandTimeoutEarlier",
+      "engine": "etcd",
+      "surface": "commandTimeoutEarlier",
+      "openedBy": "#2937",
+      "legacy": "A --command-timeout was the command's deadline beside the provider's timer (src/lib/db/providers/keyvalue/etcd/execute.ts@19b49e9c9).",
+      "now": "A --command-timeout that ends before the context's deadline becomes every call's deadline, the earlier of the two; when the context's deadline ends a command first, the timeout sentence still names the --command-timeout: the console.",
+      "why": "The call's deadline is the context's (lead decision C3)."
+    },
+    {
+      "id": "etcd/watchWindowCallTime",
+      "engine": "etcd",
+      "surface": "watchWindowCallTime",
+      "openedBy": "#2937",
+      "legacy": "The watch window's cap read the connection's query timeout (src/lib/db/providers/keyvalue/etcd/watch.ts@19b49e9c9).",
+      "now": "The watch window's cap reads the call's time, and its sentences name \"the time Studio gives this command\": the console.",
+      "why": "The package is never handed the connection's query timeout (lead decision C4)."
+    },
+    {
+      "id": "etcd/renewalJoiner",
+      "engine": "etcd",
+      "surface": "renewalJoiner",
+      "openedBy": "#2937",
+      "legacy": "A token renewal ran under the deadline of the call that started it (src/lib/db/providers/keyvalue/etcd/client.ts@19b49e9c9).",
+      "now": "A renewal of the session's token that ends on another call's deadline is followed by one sign-in under the joiner's own deadline: every surface after a token expiry.",
+      "why": "Each call keeps its own deadline (stage 1 round B M1)."
+    },
+    {
+      "id": "etcd/editDeletedKey",
+      "engine": "etcd",
+      "surface": "editDeletedKey",
+      "openedBy": "#2937",
+      "legacy": "A key deleted between plan and apply was refused by the Txn's guard on the server (src/lib/db/providers/keyvalue/etcd/edit.ts@19b49e9c9).",
+      "now": "It is refused by Studio's current read before any Txn is sent: the edit dialog.",
+      "why": "The SDK's object edit call reads the current text before the apply."
+    },
+    {
+      "id": "etcd/editOtherPartPlan",
+      "engine": "etcd",
+      "surface": "editOtherPartPlan",
+      "openedBy": "#2937",
+      "legacy": "A plan for a part other than the value was refused (src/lib/db/providers/keyvalue/etcd/edit.ts@19b49e9c9).",
+      "now": "It raises a query error: API callers; Studio never sends it.",
+      "why": "The SDK's current answer has no refusal form."
+    },
+    {
+      "id": "etcd/editProfiledCurrent",
+      "engine": "etcd",
+      "surface": "editProfiledCurrent",
+      "openedBy": "#2937",
+      "legacy": "There was no current read of a key's value (src/lib/db/providers/keyvalue/etcd/edit.ts@19b49e9c9).",
+      "now": "The edit's current read refuses a session opened under an execution profile before any request: API callers, never reached through the routes.",
+      "why": "An agent's answers never carry a key's value, so the read is closed to such a session (stage 1 round F carry)."
+    },
+    {
+      "id": "etcd/grantReasonDocPath",
+      "engine": "etcd",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#2937",
+      "legacy": "Three grant reasons named the legacy provider's modules and a parked document (packages/grant-register/src/register.json@19b49e9c9).",
+      "now": "They name the package's modules: the grant register reader.",
+      "why": "The package now holds the claims those reasons state."
+    },
+    {
+      "id": "etcd/governance",
+      "engine": "etcd",
+      "surface": "governance",
+      "openedBy": "#2937",
+      "legacy": "Governance mode admitted no etcd row: etcd was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@19b49e9c9), and an install naming it opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming etcd in GOVERNANCE_ALLOWED_ENGINES skips a governed etcd row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule the earlier package engines' governance rows state."
+    },
+    {
+      "id": "etcd/enginesCatalog",
+      "engine": "etcd",
+      "surface": "enginesCatalog",
+      "openedBy": "#2937",
+      "legacy": "etcd's row of GET /api/engines from src/lib/db/engine-declarations/etcd.json@656807315, which declares no object model, no tokenizer data, no request functions and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, its editor's dialect named no requestFunctions and its language held no tokenizerData, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model with its key scan (cursor opaque, prefix pattern, 500 and 1,000 keys, separator /, the walk's total), the tokenizer data, the request functions (etcdTableQuery, etcdSelectQuery), the language confirmation row (etcdctl, reader package-function etcdConfirmation, operations put, del and lease revoke, maxTextBytes null, deciding alone), the agent rail and the presentation the package declares, and explainReading either, a package record's (measured on the pinned servers' run).",
+      "why": "The package states each as manifest data. Its consumers are the browser's served catalog (the tree, the Keys panel and Generate Command read the object model and the request functions, the editor the tokenizer data, the agent rail and presentation the rail and the engine's labels) and the package's live checks, whose served engine item reads the object kinds and panels from this row; the confirmation gate reads etcd's commands by its statement language row, which decides alone, so the explain claim's reading reaches no etcd command."
+    },
+    {
+      "id": "etcd/engineListOrder",
+      "engine": "etcd",
+      "surface": "engineListOrder",
+      "openedBy": "#2937",
+      "legacy": "etcd was listed in the bundled catalog's order, 9th of 43, after Elasticsearch and before Firestore, in GET /api/engines, from src/lib/db/engine-declarations/etcd.json@656807315 among the bundled declarations.",
+      "now": "etcd is listed among the provider package engines, 27th of 43 on this branch's base, after ClickHouse and before Kafka; MCP's tools/list and list_connections' read_tool enum are unchanged (measured).",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order; its consumers are the connection dialog's engine list and GET /api/engines' readers, which read the list by id."
+    },
+    {
+      "id": "etcd/providerMetaCapabilities",
+      "engine": "etcd",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2937",
+      "legacy": "EtcdProvider.getCapabilities and getLabels in src/lib/db/providers/keyvalue/etcd/index.ts@656807315: supportsInlineRowEdit, supportsTestDataGeneration and supportsResultPagination false, statementTerminator none, containerLevels empty, writeReach naming the legacy write-policy module's gates, metadataOnly with the agent's metadata reads and getLabels' statementLanguage, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the false members, statementTerminator, containerLevels, writeReach, metadataOnly and the statementLanguage label left out, and supportsColumnProfiling false added; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls session; the VS Code backend's connection/open description carries the same capabilities (measured on the pinned servers' run, through the built backend child).",
+      "why": "Every reader of the false members asks === true; the object model and the metadata-only columns are the record's object model and safeguards, which the browser reads from GET /api/engines, the write reach is the register row's, and the agent's statement sentence is the statement language data's."
+    },
+    {
+      "id": "etcd/providerMetaDefaultPort",
+      "engine": "etcd",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2937",
+      "legacy": "EtcdProvider.getCapabilities defaultPort 2379 in src/lib/db/providers/keyvalue/etcd/index.ts@656807315, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts, in POST /api/db/provider-meta and in the VS Code backend's connection/open description (measured).",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 2379, not from provider-meta."
+    },
+    {
+      "id": "etcd/serverGateRefusal",
+      "engine": "etcd",
+      "surface": "serverGateRefusal",
+      "openedBy": "#2937",
+      "legacy": "A text etcdctl's parser refuses passed POST /api/db/statement/analyze as decision run, route query, and POST /api/db/transaction's query action answered it 400 \"Transaction control is not supported for this database type\" before any reading of the text (src/app/api/db/transaction/route.ts@656807315, with the legacy reader of src/lib/db/providers/keyvalue/etcd/guard.ts@656807315) (measured on 35 of the corpus's 36 refused texts, asked and on a production connection).",
+      "now": "Studio's gate reads the text with the package's confirmation reader on the server and refuses it first: analyze answers decision refuse with the parser's sentence and no route, and the transaction's query action 400 STATEMENT_REFUSED with the same sentence; every other text answers on both paths as before (measured; the empty text answers decision nothing on both): the consumers are the editor's statement analysis before a run (src/lib/editor/statement-analysis.ts), POST /api/db/transaction's query action and the VS Code extension's query/run, which calls the same gate (gateRun in src/lib/api/run-confirmation.ts) and answered the 36 refused texts 400 STATEMENT_REFUSED where the legacy child answered QUERY_ERROR, kind query, outcome unknown, with the same sentence, asked, asked on production and unasked on production (measured through the built backend child); POST /api/db/query is etcd/consolePreSendRefusal.",
+      "why": "A confirmation reader that is its package's function runs on the server only, so the server gate refuses what it refuses rather than passing the text on (refusesOnServer in src/lib/db/statement-language-row.ts)."
+    },
+    {
+      "id": "etcd/editPlanReadOnlyConnection",
+      "engine": "etcd",
+      "surface": "editPlanReadOnlyConnection",
+      "openedBy": "#2937",
+      "legacy": "POST /api/db/objects/edit-plan of a key's value on a connection carrying readOnly: true answered 200 with built false and the provider's refusal, privilege, This connection is read-only: turn off Read-only in its settings to write. (src/lib/db/providers/keyvalue/etcd/write-policy.ts@656807315).",
+      "now": "The route answers 200 with built false and Studio's refusal before any open, privilege, This connection is in read-only mode, so Studio refused this edit and sent nothing to the database.; nothing is sent either way and no plan token is minted, so no apply follows (measured): the edit dialog and API callers.",
+      "why": "The edit-plan route's package arm answers a read-only connection with READ_ONLY_EDIT_REFUSAL before it opens the package (packagePlan in src/app/api/db/objects/edit-plan/route.ts)."
+    },
+    {
+      "id": "etcd/mcpProvenance",
+      "engine": "etcd",
+      "surface": "mcpProvenance",
+      "openedBy": "#2937",
+      "legacy": "MCP's untrusted-data notice and agent mode's untrusted-content marker named the etcd provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@656807315 for the legacy provider.",
+      "now": "Both name the etcd provider, from the provider package @libredb/provider-etcd and its version, so each answer's byte_size grows by the longer notice (35 bytes at 0.1.0, measured on run_etcd_read and inspect_schema as reader by password and by certificate, and on the agent runs' tool results and schema inventory): MCP clients and the agent's model.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "etcd/connectWaitBudget",
+      "engine": "etcd",
+      "surface": "connectWaitBudget",
+      "openedBy": "#2937",
+      "legacy": "Every step of the legacy provider's connect waited the connection's query timeout (src/lib/db/providers/keyvalue/etcd/index.ts@656807315), so a console read on an address that never answers failed after 60 s with \"(Deadline exceeded after 60.000s,Waiting for LB pick)\", and Test Connection, built with its 10 s statement timeout, after 10 s with \"(Deadline exceeded after 10.015s,name resolution: 0.002s,Waiting for LB pick)\" (measured).",
+      "now": "Every open bounds each connect step by the shorter of the statement timeout it is handed and the open's time left, in whole seconds: Test Connection still answers at 10 s in the same sentence, with the stop's detail \"(Cancelled on client)\" (measured), since the package's own timer of D ends the call; every other route hands the connection's query timeout or Studio's 60 s default, so a console read on an address that never answers ends at that timeout, as the legacy connect did (derived from the open's bound and its test, packages/provider-etcd/tests/unit/provider.test.ts; not re-measured against a server).",
+      "why": "Studio hands every package open the connection's statement timeout (EngineOpen.statementTimeoutMs, #3109) and Test Connection its own 10 s, and the package caps its open's D by it."
     }
   ]
 }

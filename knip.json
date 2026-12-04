@@ -18,6 +18,9 @@
         "scripts/*.ts"
       ]
     },
+    "packages/provider-etcd": {
+      "entry": ["tests/live/etcd-agent-boundary.ts"]
+    },
     "packages/provider-milvus": {
       "entry": ["tests/fixtures/milvus/*-probe.ts"]
     },
@@ -71,8 +74,7 @@
     "java",
     "kubectl",
     "oc",
-    "openssl",
-    "ss"
+    "openssl"
   ],
   "ignoreExportsUsedInFile": {
     "interface": true,

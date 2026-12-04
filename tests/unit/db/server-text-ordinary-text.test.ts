@@ -1,7 +1,9 @@
 /**
  * The shared matching of a credential's forms held to realistic server text: every captured server answer and log
  * under tests/fixtures, each provider package's tests/fixtures (scripts/workspace-packages.mjs lists the packages) and
- * the driver error corpus, read at run time, so an engine's fixtures still count once they move into its package.
+ * the driver error corpus, read at run time, so an engine's fixtures still count once they move into its package. A
+ * `legacy-` file is a parity record of a legacy implementation, the statements, tokens, verdicts and declarations
+ * Studio itself wrote, some of them mutated on purpose, and no server's text, so it is not read.
  *
  * A generated credential of any common shape withholds none of them. For a word the texts themselves use, reading a
  * text through its JSON string escapes and without the dropped control characters withholds nothing the text as
@@ -46,7 +48,7 @@ function corpus(): string[] {
       const path = join(dir, entry);
       const info = statSync(path);
       if (info.isDirectory()) visit(path);
-      else if (info.size <= MAX_FILE_BYTES && /\.(json|txt|log|ndjson)$/.test(entry)) {
+      else if (info.size <= MAX_FILE_BYTES && /\.(json|txt|log|ndjson)$/.test(entry) && !entry.startsWith("legacy-")) {
         const raw = readFileSync(path, "utf8");
         if (entry.endsWith(".json")) {
           try {
