@@ -24,7 +24,7 @@ import { composeDeclaredClientPack } from "@/lib/agent/languages/declared-client
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
 import { composeDeclaredAdmission } from "@/lib/db/operations/declared-language-read";
 import { AGENT_EVIDENCE_EVENTS, AGENT_PACK_SHORTFALL_SENTENCES } from "@/lib/agent/languages/client";
-import type { AgentGoalShortfall } from "@/lib/agent/goal-verifier";
+import type { AgentDeclaredShortfall, AgentGoalShortfall } from "@/lib/agent/goal-verifier";
 import { languageToolArms } from "@/lib/agent/languages/index";
 import type { AgentLanguageClientPack, AgentPackEvidenceEvent, AgentPackShortfall } from "@/lib/agent/languages/pack";
 import { LANGUAGE_READING_REFUSAL_TEXT } from "@/lib/agent/languages/refusals";
@@ -202,7 +202,7 @@ describe("the SDK's names of Studio's own agent", () => {
     > = true;
     const shortfalls: SameNames<
       (typeof AGENT_STUDIO_SHORTFALLS)[number],
-      Exclude<AgentGoalShortfall, AgentPackShortfall>
+      Exclude<AgentGoalShortfall, AgentPackShortfall | AgentDeclaredShortfall>
     > = true;
     expect([eventKinds, shortfalls]).toEqual([true, true]);
     for (const kind of AGENT_STUDIO_EVENT_KINDS) expect(Object.hasOwn(AGENT_EVIDENCE_EVENTS, kind), kind).toBe(false);

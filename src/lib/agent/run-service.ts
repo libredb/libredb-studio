@@ -47,7 +47,7 @@ import { releaseExecutionRun } from "@/lib/db/operations/execution";
 import { logger } from "@/lib/logger";
 import { AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 import type { AgentStatementLanguageId } from "./agent-manifest";
-import { type AgentGoalVerifierId, verifyRunGoal } from "./goal-verifier";
+import { type AgentGoalVerifierId, verifyRunGoal, withheldGoalRule } from "./goal-verifier";
 import type { AgentHistoryCursor, AgentHistoryPage } from "./history";
 import type { AgentPackEvidenceRunEvent } from "./languages/client";
 import { servedClientPacks } from "./languages/server";
@@ -769,8 +769,14 @@ export class AgentRunService {
       review on #347.
     */
     const record = (await this.readOrThrow(runId)).record;
+    // A run whose goal rule its provider package no longer states is judged by no rule: it is written with no verdict
+    // and the rule's id, which the timeline names in Studio's sentence.
+    const withheld = record.status === "queued" ? null : withheldGoalRule(record);
     // The run's language facts are read from the server's registry composed from the installed catalog.
-    const verdict = record.status === "queued" ? null : verifyRunGoal({ ...record, status }, servedClientPacks());
+    const verdict =
+      record.status === "queued" || withheld !== null
+        ? null
+        : verifyRunGoal({ ...record, status }, servedClientPacks());
 
     // Spread rather than the fields outright: an ending that has neither writes the
     // entry it always wrote, so a ledger from before these fields and one after them
@@ -784,6 +790,7 @@ export class AgentRunService {
       status,
       ...(reason === undefined ? {} : { reason }),
       ...(stopReason === undefined ? {} : { stopReason }),
+      ...(withheld === null ? {} : { goalRuleWithdrawn: withheld }),
       ...(verdict === null
         ? {}
         : {

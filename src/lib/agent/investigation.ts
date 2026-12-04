@@ -96,7 +96,7 @@ import {
 import { mergeDisjoint } from "./disjoint-merge";
 import { erDetailForWorkflow, renderErDiagram } from "./er-diagram";
 import { recommendsIndex } from "./goal-claims";
-import { type AgentGoalShortfall, verifyRunGoal } from "./goal-verifier";
+import { type AgentGoalShortfall, verifyRunGoal, withheldGoalRule } from "./goal-verifier";
 import { type AgentInventoryNoun, inventoryNoun } from "./inventory-noun";
 import {
   CALL_NAMING_KEYS,
@@ -162,6 +162,7 @@ import { runServerPack } from "./languages/engines/server";
 import { AGENT_EVIDENCE_TOOLS, agentLanguagePack } from "./languages/index";
 import type { EvidenceToolName, ShortfallAdvice, ShortfallContext, ShortfallNotice } from "./languages/pack";
 import {
+  declaredPriorProgress,
   LANGUAGE_SHORTFALL_NOTICES,
   LANGUAGE_USAGE_BAR_NOTICE,
   LANGUAGE_USAGE_BAR_TOOL,
@@ -629,6 +630,8 @@ function shortfallsIfReported(
   events: readonly AgentRunEvent[],
   claims: readonly AgentReportClaim[],
 ): readonly AgentGoalShortfall[] {
+  // A run whose goal rule its provider package no longer states is judged by no rule, so nothing is missing from it.
+  if (withheldGoalRule(record) !== null) return [];
   return verifyRunGoal(
     {
       mode: record.mode,
@@ -2107,6 +2110,10 @@ function describePriorProgress(record: AgentRunRecord, connection: EngineConnect
     } else if (isPackEvidenceEvent(event)) {
       // Durable and non-terminal like the profile above, so a resumed run is told in the words its pack declares.
       lines.push(evidenceEventSpec(event).priorProgress(event));
+    } else if (event.kind === "declared-evidence") {
+      // The same, for a provider package's curated reading: in its reading's words, read by the run's own language,
+      // or in Studio's sentence naming the stored spelling where the language no longer declares it.
+      lines.push(declaredPriorProgress(record.statementLanguage, event));
     } else if (event.kind === "recommendation") {
       lines.push(describePriorRecommendation(event));
     }

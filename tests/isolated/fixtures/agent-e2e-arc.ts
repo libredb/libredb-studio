@@ -358,7 +358,9 @@ const asTranscribed = (text: string): string => JSON.stringify(text).slice(1, -1
 
 /** The correlation id a completion recorded, or a sentinel that cannot match one. */
 function referenceOf(event: AgentRunEvent | undefined): string {
-  return event !== undefined && "artifact" in event ? event.artifact.correlationId : "(no artifact)";
+  return event !== undefined && "artifact" in event && event.artifact !== undefined
+    ? event.artifact.correlationId
+    : "(no artifact)";
 }
 
 export function expectTheWholeArc(arc: Arc, expected: ArcExpectation): void {

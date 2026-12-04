@@ -882,12 +882,20 @@ function endingSentence(
   stopReason: AgentRunStopReason | undefined,
   verdict: AgentGoalVerdictRecord | undefined,
   mode: AgentRunMode,
+  withdrawn: string | undefined,
 ): { detail?: string } {
   if (reason !== undefined) return { detail: FAILURE_SENTENCES[reason] };
+  // No rule judged the run, because its provider package no longer states the one its header names: said in the
+  // verdict's place, since a reader would otherwise find no verdict and no reason for its absence.
+  if (withdrawn !== undefined) {
+    return {
+      detail: `This run is judged by the goal rule "${withdrawn}", which its provider package no longer states, so it has no goal verdict.`,
+    };
+  }
   // What the run was missing, when a verifier said. More specific than the stop
   // reason: "the model stopped" says how the loop ended, and this says what the run
   // did not produce — which is the thing a user can act on.
-  const shortfall = verdict?.unmet?.map((code) => SHORTFALL_SENTENCES[code]).join(" ");
+  const shortfall = verdict?.unmet?.map((code) => shortfallSentence(code)).join(" ");
   if (shortfall !== undefined && shortfall.length > 0) return { detail: shortfall };
   if (stopReason === undefined) return {};
   // BOTH indexes are optional, and for the same reason. `parseLedgerLine` checks the
@@ -931,8 +939,9 @@ function describeEnding(
   verdict: AgentGoalVerdictRecord | undefined,
   mode: AgentRunMode,
   stopUnhonoured: boolean,
+  withdrawn: string | undefined,
 ): { detail?: string } {
-  const ending = endingSentence(reason, stopReason, verdict, mode);
+  const ending = endingSentence(reason, stopReason, verdict, mode, withdrawn);
   if (!stopUnhonoured) return ending;
   return { detail: ending.detail === undefined ? STOP_ARRIVED_LATE : `${ending.detail} ${STOP_ARRIVED_LATE}` };
 }
@@ -993,6 +1002,16 @@ const SHORTFALL_SENTENCES: Readonly<Record<AgentGoalShortfall, string>> = mergeD
   [CORE_SHORTFALL_SENTENCES, AGENT_PACK_SHORTFALL_SENTENCES],
   "SHORTFALL_SENTENCES",
 );
+
+/**
+ * A shortfall's sentence: the core's or a pack's, and, for a shortfall a provider package's curated reading states,
+ * whose words the browser does not hold, Studio's own sentence naming its id. `Object.hasOwn`, because such an id is
+ * typed as a key of the record and is absent from it at run time.
+ */
+function shortfallSentence(code: AgentGoalShortfall): string {
+  if (Object.hasOwn(SHORTFALL_SENTENCES, code)) return SHORTFALL_SENTENCES[code];
+  return `The run fell short of its provider package's goal rule (${code}).`;
+}
 
 /**
  * What a refused reading is called in the rail. The reason code is shown as the
@@ -1071,7 +1090,14 @@ function describeRefusal(refusal: AgentToolRefusal): Omit<AgentTimelineItem, "id
     case "approval-required":
       return { headline: "Approval required", detail: refusal.operationId };
     case "reading-refused":
-      return { headline: READING_REFUSAL_HEADLINES[refusal.reasonCode], detail: refusal.reasonCode };
+      return {
+        // A code a provider package's curated reading states is typed as a key of the record and is absent from it at
+        // run time, so it reads in Studio's own sentence, its code the detail as every refusal's is.
+        headline: Object.hasOwn(READING_REFUSAL_HEADLINES, refusal.reasonCode)
+          ? READING_REFUSAL_HEADLINES[refusal.reasonCode]
+          : "The engine's provider package refused the reading",
+        detail: refusal.reasonCode,
+      };
     case "not-sent":
       // The tool's own sentence, which is the server's voice (a reader's or the inventory's refusal, never the
       // engine's), so it is the detail rather than a quote.
@@ -1246,6 +1272,21 @@ function describeEvent(
       };
     case "recommendation":
       return describeRecommendation(event);
+    case "declared-evidence":
+      // What a provider package's curated reading wrote, in Studio's own sentence naming its spelling: true whether or
+      // not the package's words for it are at hand, and the browser holds none of them.
+      return event.artifact === undefined
+        ? {
+            tone: "neutral",
+            headline: "The provider package recorded a fact about the engine",
+            detail: event.event,
+          }
+        : {
+            tone: "progress",
+            headline: "Recorded a reading its provider package declares",
+            detail: `${event.event}: ${event.artifact.summary.rowCount} row(s).`,
+            artifactId: event.artifact.correlationId,
+          };
     case "table-profiled":
       return {
         tone: "progress",
@@ -1448,6 +1489,7 @@ function describeEvent(
           event.goalVerdict,
           mode,
           stopRequested && event.status !== "cancelled",
+          event.goalRuleWithdrawn,
         ),
       };
   }

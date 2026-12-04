@@ -3607,3 +3607,104 @@ describe("a refusal of the connection itself", () => {
     expect(connectionRefusalSentence(foldLedgerEntries([OPENED]))).toBeNull();
   });
 });
+
+describe("what a provider package's curated reading wrote, in Studio's own sentence", () => {
+  test("a declared evidence event, a declared refusal code and a declared shortfall each read in Studio's own sentence", () => {
+    // The browser holds none of the package's words, so each reads in a sentence true whether or not it ever does.
+    const view = foldLedgerEntries([
+      OPENED,
+      event({
+        kind: "event",
+        event: {
+          kind: "declared-evidence",
+          atMs: 2,
+          event: "widgets-sampled" as never,
+          artifact: {
+            correlationId: "corr-sample",
+            runId: "arun_1",
+            operationId: "acmeread.sample.read",
+            summary: { rowCount: 1, columnNames: ["widget"], elapsedMs: 3 },
+          },
+          values: { space: "w1" },
+        },
+      }),
+      event({
+        kind: "event",
+        event: { kind: "declared-evidence", atMs: 3, event: "sampler-offline" as never, values: { space: "w1" } },
+      }),
+      event({
+        kind: "event",
+        event: {
+          kind: "tool-refused",
+          atMs: 4,
+          stepId: "s1",
+          refusal: { class: "reading-refused", reasonCode: "SAMPLER_OFFLINE" as never, elapsedMs: 2 },
+        },
+      }),
+      event({
+        kind: "event",
+        event: {
+          kind: "run-finished",
+          atMs: 5,
+          status: "succeeded",
+          stopReason: "report-composed",
+          goalVerdict: {
+            outcome: "unanswered",
+            verifier: "agent-database-assessment-acmeread.1" as never,
+            unmet: ["no-widget-sample" as never, "no-report"],
+          },
+        },
+      }),
+    ]);
+    expect(
+      view.items.slice(1).map(({ tone, headline, detail, artifactId }) => ({ tone, headline, detail, artifactId })),
+    ).toEqual([
+      {
+        tone: "progress",
+        headline: "Recorded a reading its provider package declares",
+        detail: "widgets-sampled: 1 row(s).",
+        artifactId: "corr-sample",
+      },
+      {
+        tone: "neutral",
+        headline: "The provider package recorded a fact about the engine",
+        detail: "sampler-offline",
+        artifactId: undefined,
+      },
+      {
+        tone: "refused",
+        headline: "The engine's provider package refused the reading",
+        detail: "SAMPLER_OFFLINE",
+        artifactId: undefined,
+      },
+      {
+        tone: expect.any(String),
+        headline: "Run did not answer",
+        detail:
+          "The run fell short of its provider package's goal rule (no-widget-sample). The run finished without composing a cited report, so nothing it found was written down.",
+        artifactId: undefined,
+      },
+    ]);
+  });
+
+  test("a run whose provider package no longer states its goal rule ends with no verdict, in Studio's sentence", () => {
+    const view = foldLedgerEntries([
+      OPENED,
+      event({
+        kind: "event",
+        event: {
+          kind: "run-finished",
+          atMs: 5,
+          status: "succeeded",
+          stopReason: "report-composed",
+          goalRuleWithdrawn: "agent-database-assessment-acmeread.1" as never,
+        },
+      }),
+    ]);
+    expect(view.items[1]).toMatchObject({
+      headline: "Run succeeded",
+      detail:
+        'This run is judged by the goal rule "agent-database-assessment-acmeread.1", which its provider package no longer states, so it has no goal verdict.',
+    });
+  });
+});

@@ -1740,7 +1740,9 @@ export const AGENT_STUDIO_TOOL_NAMES = Object.freeze([
 
 /**
  * The kinds of the events Studio's own run ledger stores, the names no curated reading's event may take
- * (`agent-reading-event-studio`), since a stored event is told apart by its kind alone. Studio's census,
+ * (`agent-reading-event-studio`), since a stored event is told apart by its kind alone. Among them is
+ * `declared-evidence`, the kind Studio stores a curated reading's event under, its spelling beside it, so no reading
+ * spells its event as that tag. Studio's census,
  * tests/unit/lib/agent/tool-offer-census.test.ts, holds it equal to the kinds Studio's agent defines less the ones a
  * language pack defines. Frozen.
  */
@@ -1767,6 +1769,7 @@ export const AGENT_STUDIO_EVENT_KINDS = Object.freeze([
   "closing-statement",
   "plan-statement-drafted",
   "answer-composed",
+  "declared-evidence",
   "run-finished",
 ] as const);
 
@@ -2007,9 +2010,11 @@ const READING_PARAGRAPH_MAX = 2_048;
 const READING_ID_RESERVED = "query";
 
 /**
- * The names no input field of a curated reading takes, besides the members every object inherits: the members a stored
- * event holds beside the input values, `kind` and `artifact` (`atMs`, the third, is outside a field name's form), and
+ * The names no input field of a curated reading takes, besides the members every object inherits: the members an
+ * evidence event a language module writes holds beside its input values, `kind` and `artifact` (`atMs`, the third, is
+ * outside a field name's form), so such an event's values and a reading's input share no name with its members; and
  * the values a reading's texts fill beside the input values (`AGENT_READING_TEXT_FILLS`), so no fill names two values.
+ * Studio stores a curated reading's own event with the input values under `values`, apart from its members.
  */
 const READING_FIELD_RESERVED: readonly string[] = Object.freeze(["kind", "artifact", "rows", "ceiling", "allowed"]);
 

@@ -26,6 +26,9 @@
  * engine's granted language and client facet, MCP's arms) comes from this registry, composed by `clientPacksOf` in
  * `declared-registry.ts` from the languages the installed catalog grants, so a language only a provider package declares
  * is known on the server.
+ *
+ * It is also the core's entry to what a resumed run is told of an event a provider package's curated reading wrote,
+ * `declaredPriorProgress` (`./declared-readings.ts`), read by the run's language from the same installed catalog.
  */
 import { packageServerDialect } from "../package-dialect";
 import { servedLanguageAdmission, servedLanguageData } from "@/lib/db/operations/served-language-data";
@@ -53,6 +56,8 @@ import type {
 import { SQL_STATEMENT_DEFINITIONS } from "./sql/definitions";
 import { SQL_RECOMMEND_CHANGE } from "./sql/recommendation";
 import { SQL_SERVER_PACK } from "./sql/server";
+
+export { declaredPriorProgress } from "./declared-readings";
 
 /**
  * The language a curated call is fingerprinted and refused in. Its `operations:` or `objects:` key is no statement in
