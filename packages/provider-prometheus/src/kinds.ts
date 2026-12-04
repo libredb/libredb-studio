@@ -12,7 +12,14 @@ import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
 /** The contract kinds the package raises. */
 export type PrometheusErrorKind = Extract<
   ProviderErrorKind,
-  "config" | "connection" | "authentication" | "query" | "timeout" | "cancelled"
+  | "config"
+  | "connection"
+  | "authentication"
+  | "query"
+  | "timeout"
+  | "cancelled"
+  | "row-budget-refusal"
+  | "byte-budget-refusal"
 >;
 
 /** A failure of this package, carrying the contract kind Studio answers it as. */
@@ -50,11 +57,31 @@ export class AuthenticationError extends PrometheusFailure {
   }
 }
 
-/** A request the server refused, or an answer the package could not read whole: the contract's `query` kind. */
+/**
+ * A request the server refused, or an answer the package could not read whole: the contract's `query` kind. The
+ * budget refusals below are a kind of their own and extend it, as Studio's classes of those kinds extend Studio's
+ * query error.
+ */
 export class QueryError extends PrometheusFailure {
-  constructor(message: string) {
-    super(message, "query");
+  constructor(message: string, kind: PrometheusErrorKind = "query") {
+    super(message, kind);
     this.name = "QueryError";
+  }
+}
+
+/** An agent read's answer past its row budget, refused rather than cut: the contract's `row-budget-refusal` kind. */
+export class RowBudgetRefusal extends QueryError {
+  constructor(message: string) {
+    super(message, "row-budget-refusal");
+    this.name = "RowBudgetRefusal";
+  }
+}
+
+/** An agent read's answer past its byte budget, refused rather than cut: the contract's `byte-budget-refusal` kind. */
+export class ByteBudgetRefusal extends QueryError {
+  constructor(message: string) {
+    super(message, "byte-budget-refusal");
+    this.name = "ByteBudgetRefusal";
   }
 }
 
