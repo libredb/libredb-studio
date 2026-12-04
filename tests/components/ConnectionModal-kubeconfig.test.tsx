@@ -71,7 +71,8 @@ describe("the Kubernetes connection import", () => {
   test("the entry declares it, and its loader resolves to the browser importer itself", async () => {
     const declaration = getDBConfig("kubernetes").connectionImport;
     expect(declaration?.label).toBe("Import kubeconfig");
-    expect(await declaration?.load()).toBe(importKubeconfig);
+    if (declaration?.runs !== "browser") throw new Error("the kubeconfig import is not read in the browser");
+    expect(await declaration.load()).toBe(importKubeconfig);
   });
 
   test("a pasted kubeconfig fills host, port, API path, TLS server name, token, default namespace and the CA", async () => {
@@ -86,6 +87,24 @@ describe("the Kubernetes connection import", () => {
       value("database"),
     ]).toEqual(["rancher", "rancher.example", "443", "/k8s/clusters/c-m-abc12", "api.internal", TOKEN, "shop"]);
     expect((screen.getByPlaceholderText(/Paste CA cert content here/) as HTMLTextAreaElement).value).toBe(CA);
+  });
+
+  test("a browser import sends nothing", async () => {
+    const original = globalThis.fetch;
+    const fetched: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      fetched.push(url);
+      throw new Error(`the browser import fetched ${url}`);
+    }) as unknown as typeof fetch;
+    try {
+      await importInto(kubeconfig(`token: ${TOKEN}`));
+      expect(value("password")).toBe(TOKEN);
+      expect(screen.queryByTestId("connection-import-disclosure")).toBeNull();
+    } finally {
+      globalThis.fetch = original;
+    }
+    expect(fetched).toEqual([]);
   });
 
   test("a user that signs in through exec fills no token, and the dialog says why", async () => {

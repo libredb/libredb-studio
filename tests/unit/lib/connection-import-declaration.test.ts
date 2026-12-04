@@ -14,5 +14,8 @@ describe("connectionImport", () => {
       (type) => getDBConfig(type).connectionImport !== undefined,
     );
     expect(declaring).toEqual([...DECLARING]);
+    // A bundled engine's import is read in the browser, by the parser Studio's own table loads.
+    for (const type of declaring)
+      expect({ type, runs: getDBConfig(type).connectionImport?.runs }).toEqual({ type, runs: "browser" });
   });
 });

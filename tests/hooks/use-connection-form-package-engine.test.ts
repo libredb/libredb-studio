@@ -108,11 +108,11 @@ function renderForm(catalog = CATALOG, editConnection: DatabaseConnection | null
 }
 
 describe("a provider package's engine in the connection form hook", () => {
-  test("a package engine's dialog binds no named function", () => {
+  test("a package engine's dialog binds no named function, and its import is read on the server", () => {
     const form = engineConnectionForm(CATALOG, PACKAGE_ENGINE);
     expect(form.hostHint).toBeUndefined();
     expect(form.hostIdentity).toBeUndefined();
-    expect(form.connectionImport).toBeUndefined();
+    expect(form.connectionImport).toEqual({ label: "Import Acme profile", runs: "server" });
     const check = form.fieldRules?.password?.check;
     expect(check?.(randomUUID())).toBe(UNBOUND_PASSWORD_CHECK);
     expect(check?.("")).toBe(UNBOUND_PASSWORD_CHECK);

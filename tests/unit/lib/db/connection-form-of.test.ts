@@ -54,7 +54,7 @@ function functionsOf(form: ConnectionFormSpec): Record<string, unknown> {
   return {
     hostHint: form.hostHint,
     hostIdentity: form.hostIdentity,
-    load: form.connectionImport?.load,
+    load: form.connectionImport?.runs === "browser" ? form.connectionImport.load : undefined,
     ...Object.fromEntries(
       Object.entries(form.fieldRules ?? {}).map(([field, rule]) => [`check:${field}`, rule?.check]),
     ),
@@ -159,7 +159,7 @@ describe("connectionFormOf", () => {
     expect(bound.hostHint).toBe(hint);
     expect(bound.hostIdentity).toBe(identity);
     expect(bound.fieldRules?.password?.check).toBe(check);
-    expect(bound.connectionImport).toEqual({ label: "Import Acme profile", load });
+    expect(bound.connectionImport).toEqual({ label: "Import Acme profile", runs: "browser", load });
 
     const lacking: ConnectionFormFunctions = {
       ...withRow,
@@ -172,7 +172,8 @@ describe("connectionFormOf", () => {
     const unbound = composeServedForm(engine, CONNECTION_FORM_FUNCTIONS);
     expect(unbound.hostHint).toBeUndefined();
     expect(unbound.hostIdentity).toBeUndefined();
-    expect(unbound.connectionImport).toBeUndefined();
+    // A package engine's import holds no row of Studio's table, so it is read on the server by its package's importer.
+    expect(unbound.connectionImport).toEqual({ label: "Import Acme profile", runs: "server" });
     expect(unbound.fieldRules?.password?.check?.(marker)).toBe(
       "This LibreDB Studio cannot run the check the provider package declares for the field password, so it does not send this connection.",
     );

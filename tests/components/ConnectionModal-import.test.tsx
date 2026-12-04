@@ -15,11 +15,12 @@ import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 /**
  * The connection dialog offers an import exactly where the chosen engine's catalog entry declares one that Studio binds,
  * through the real dialog, the real form hook and the real composer, with nothing mocked: Kubernetes' kubeconfig import,
- * the one a bundled declaration names, and none for a provider package's engine, whose named importer Studio binds no
- * function for (docs/providers/CONTRACT.md, clause M-32). The same component is the one the package exports. The
- * import panel's own mechanics, a parser loaded only when the import opens among them, are held by
- * tests/components/ConnectionImportPanel.test.tsx; filling the form from a kubeconfig by
- * tests/components/ConnectionModal-kubeconfig.test.tsx.
+ * the one a bundled declaration names, read in the browser, and a provider package's engine's, whose named importer
+ * Studio's table holds no row for, read on the server by its package (src/app/api/connections/import/route.ts). The
+ * same component is the one the package exports. The import panel's own mechanics, a parser loaded only when the
+ * import opens among them, are held by tests/components/ConnectionImportPanel.test.tsx; filling the form from a
+ * kubeconfig by tests/components/ConnectionModal-kubeconfig.test.tsx, and from a package engine's import by
+ * tests/components/ConnectionModal-package-import.test.tsx.
  */
 
 // The dialog's banners animate in; happy-dom cancels an animation still running when the test ends, which surfaces
@@ -90,11 +91,15 @@ describe("ConnectionModal: a declared connection import", () => {
     expect(screen.queryByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeNull();
   });
 
-  test("a package engine that declares an import is offered none", () => {
+  test("a package engine that declares an import is offered it, read on the server", async () => {
     const catalog = plantedClientCatalog(["acmeform"], [], { acmeform: withDialogFacts }).client;
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog });
     choose("Acme Form");
-    expect(screen.queryByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeNull();
+    expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID).textContent).toBe("Import Acme profile");
+    await act(async () => {
+      fireEvent.click(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID));
+    });
+    expect(screen.getByTestId("connection-import-disclosure")).toBeTruthy();
   });
 
   test("the package's exported ConnectionModal, this dialog inside the library's catalog, offers the same action", () => {

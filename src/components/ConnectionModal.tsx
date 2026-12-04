@@ -55,6 +55,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { WireCompatibilityHint } from "@/components/WireCompatibilityHint";
 import { ConnectionImportPanel } from "@/components/ConnectionImportPanel";
+import type { ServerImportAnswer } from "@/lib/connection-import";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
 import type { EngineLocation } from "@libredb/provider-sdk/manifest";
 
@@ -137,6 +138,11 @@ export interface ConnectionModalProps {
   onTestConnection?: (
     connection: DatabaseConnection,
   ) => Promise<{ success: boolean; latency?: number; error?: string; fixStatement?: string }>;
+  /**
+   * Optional API adapter: when provided, bypasses the built-in POST /api/connections/import for an import read on the
+   * server. Handed the engine's type and the pasted text, it answers what that route answers.
+   */
+  onReadConnectionImport?: (type: string, text: string) => Promise<ServerImportAnswer>;
 }
 
 export function ConnectionModal({
@@ -145,6 +151,7 @@ export function ConnectionModal({
   onConnect,
   editConnection,
   onTestConnection,
+  onReadConnectionImport,
 }: ConnectionModalProps) {
   const isMobile = useIsMobile();
   const engineCatalog = useEngineCatalog();
@@ -154,6 +161,7 @@ export function ConnectionModal({
     onConnect,
     editConnection,
     onTestConnection,
+    onReadConnectionImport,
   });
   const {
     // Connection fields
@@ -752,6 +760,7 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
     sshPassphrase,
     setSSHPassphrase,
     applyImported,
+    readImportOnServer,
     credentialWarning,
   } = form;
   const engineCatalog = useEngineCatalog();
@@ -823,7 +832,12 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
             new connection. Keyed by the type, so a switch to another engine drops whatever the import had read.
           */}
       {!isEditMode && uiConfig.connectionImport !== undefined && (
-        <ConnectionImportPanel key={type} declaration={uiConfig.connectionImport} onApply={applyImported} />
+        <ConnectionImportPanel
+          key={type}
+          declaration={uiConfig.connectionImport}
+          readOnServer={readImportOnServer}
+          onApply={applyImported}
+        />
       )}
 
       <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">

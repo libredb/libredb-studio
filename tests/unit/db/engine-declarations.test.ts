@@ -2951,7 +2951,7 @@ describe("the census", () => {
       );
       const readers = same(connection.hostHint, form.hostHint) && same(connection.hostIdentity, form.hostIdentity);
       const imported = connection.import;
-      const load = form.connectionImport?.load;
+      const load = form.connectionImport?.runs === "browser" ? form.connectionImport.load : undefined;
       const importer: Promise<boolean> =
         imported === null
           ? Promise.resolve(true)

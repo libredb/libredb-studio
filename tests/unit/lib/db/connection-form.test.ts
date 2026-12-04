@@ -357,6 +357,7 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
         (connection.import === null
           ? connectionImport === undefined
           : connectionImport?.label === connection.import.label &&
+            connectionImport.runs === "browser" &&
             connectionImport.load === CONNECTION_FORM_FUNCTIONS.importers[type]?.[connection.import.importer]);
       if (!same) differing.push(type);
     }
@@ -366,7 +367,8 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     expect(CONNECTION_FORM.snowflake.fieldRules?.host?.check).toBe(snowflakeAccountRefusal);
     expect(CONNECTION_FORM.snowflake.hostHint).toBe(snowflakeHostHint);
     expect(CONNECTION_FORM.snowflake.hostIdentity).toBe(snowflakeHostIdentity);
-    const load = CONNECTION_FORM.kubernetes.connectionImport?.load;
+    const browserImport = CONNECTION_FORM.kubernetes.connectionImport;
+    const load = browserImport?.runs === "browser" ? browserImport.load : undefined;
     expect(load).toBeDefined();
     expect(await load?.()).toBe((await import("@/lib/kubernetes/kubeconfig-import")).importKubeconfig);
     // A pattern is compiled once, so every read answers the same RegExp: the first entry whose rules state one.
