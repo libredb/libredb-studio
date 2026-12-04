@@ -2,7 +2,6 @@
  * The shape of a statement language's pack (#1821). Types only: nothing here is evaluated, so every tier may read it.
  */
 import type { CuratedOperationKind } from "@/lib/db/operations/descriptors";
-import type { ClusterUsageInput } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
 import type { StatementLanguageRequest } from "@/lib/db/claim-grants";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
@@ -61,8 +60,6 @@ export interface ModuleLanguageFamily<Language extends string> {
   readonly operationIds: `${Language}.query.read`;
   /** Its own goal verifiers: `AgentFamilyVerifierIds`. */
   readonly verifierIds: never;
-  /** Its readings whose result is evidence: `AgentFamilyEvidenceTools`. */
-  readonly evidenceTools: never;
   /** The reading refusal codes only its readings raise: `AgentFamilyReadingDenyCodes`. */
   readonly readingDenyCodes: never;
   /** The verdict shortfalls only its verifiers report: `AgentFamilyShortfalls`. */
@@ -285,16 +282,6 @@ export interface AgentLanguageServerPack {
    */
   readonly shortfallNotices: Readonly<Partial<Record<AgentGoalShortfall, ShortfallNotice>>>;
   /**
-   * What a run is told the moment it holds a usage reading, for the one language whose workflow is judged on one.
-   * Read through `LANGUAGE_USAGE_BAR_NOTICE` in `server.ts`, which exactly one pack supplies.
-   */
-  readonly usageBarNotice?: string;
-  /**
-   * The evidence tool whose reading makes the usage bar due, supplied with `usageBarNotice`. Read through
-   * `LANGUAGE_USAGE_BAR_TOOL` in `server.ts`.
-   */
-  readonly usageBarTool?: EvidenceToolName;
-  /**
    * The words a declared language's statements are written in, its data's `agent.text.writtenIn`, said by
    * `planningEngine` in `investigation.ts` for a run in that language; absent on every module language and on a
    * declared one whose text states none.
@@ -362,16 +349,6 @@ export interface LanguageToolArms {
   readonly profile_table?: ProfileArm;
 }
 
-/**
- * The readings each family offers whose result is EVIDENCE of a kind a verdict asks for, so the drive writes an event of
- * that kind beside the settled step. They reach the engine through `service.runStep` like any database tool and are
- * handled apart only because of that event; see `readEvidence` in `investigation.ts`.
- */
-export type AgentFamilyEvidenceTools = { readonly sql: never } & ModuleLanguageMember<"evidenceTools">;
-
-/** Every pack's evidence tool: a member of the core's `AgentToolName`, declared by the pack that offers it. */
-export type EvidenceToolName = AgentFamilyEvidenceTools[keyof AgentFamilyEvidenceTools];
-
 /** The reading refusal codes only one family's readings raise, by family; the core's own are in `types.ts`. */
 export type AgentFamilyReadingDenyCodes = { readonly sql: never } & ModuleLanguageMember<"readingDenyCodes">;
 
@@ -395,28 +372,6 @@ export interface AgentVariantRequirementSpec {
   readonly engines: readonly DatabaseType[];
   /** The refusal, naming what the engine lacks and both ways forward that remain. */
   readonly sentence: string;
-}
-
-/** One evidence tool, as the run loop executes it. */
-export interface AgentEvidenceTool {
-  /**
-   * The argument schema, which names the namespace the event records. Typed as the usage reading's input because it is
-   * the wider of the two: a profile's namespace alone is one with no selector.
-   */
-  readonly input: z.ZodType<ClusterUsageInput>;
-  readonly run: (context: AgentToolContext, input: unknown) => Promise<AgentToolOutcome>;
-  /**
-   * The kind of the event the tool writes when it completes. Typed through the packs' evidence events, so a kind the
-   * ledger does not admit cannot be named here.
-   */
-  readonly event: Extract<AgentPackEvidenceEvent, { readonly artifact: AgentArtifactReference }>["kind"];
-  /** The event a completed reading writes: its artifact and what the parsed `input` covered. Of the kind `event`. */
-  readonly completed: (artifact: AgentArtifactReference, input: ClusterUsageInput) => AgentPackEvidenceEvent;
-  /**
-   * The event a refused reading writes, or null for none: a refusal that is a fact about the engine rather than about
-   * the call, which a verdict reads to tell the engine apart from the run.
-   */
-  readonly refused: (refusal: AgentToolRefusal, input: ClusterUsageInput) => AgentPackEvidenceEvent | null;
 }
 
 /**
@@ -464,8 +419,6 @@ export type AgentGoalRule = (run: VerifiableAgentRun) => readonly AgentGoalShort
 /** What a language executes, above `tools.ts`. Reached through `agentLanguagePack` in `index.ts`. */
 export interface AgentLanguageExecutionPack {
   readonly arms: LanguageToolArms;
-  /** Global by tool name: merged into `AGENT_EVIDENCE_TOOLS` in `index.ts`, where a name two packs hold fails. */
-  readonly evidenceTools: Readonly<Partial<Record<EvidenceToolName, AgentEvidenceTool>>>;
 }
 
 /** The per-statement bounds a posture or a consent sentence names: rows and seconds, from one policy row. */

@@ -50,6 +50,12 @@ const OPEN_STAND_IN: DatabaseType = (() => {
 /** The bundled catalog with `OPEN_STAND_IN` granted a guarded write reach. */
 const GUARDED = withGrants(bundledClientCatalog(), OPEN_STAND_IN, { writeReach: "guarded" });
 
+/**
+ * The bundled catalog with `OPEN_STAND_IN` granted no write path: Kubernetes' move took the last bundled engine granted
+ * none, so the fixed label is held on a grant written here.
+ */
+const NO_WRITE_PATH = withGrants(bundledClientCatalog(), OPEN_STAND_IN, { writeReach: "none" });
+
 /** A seed copy of a connection of type `type`. */
 function seed(type: DatabaseType): DatabaseConnection {
   return {
@@ -82,25 +88,6 @@ test("the package exports the app's dialog inside the library's catalog, so both
 describe.each(SURFACES)("the read-only control in %s", (_surface, Modal) => {
   // One engine per test: each engine switch re-renders the whole form, about 25 ms here and 200 ms on one busy core,
   // so a loop over a reach's population spent seconds of one test's 5000 ms default on re-renders.
-  test("the engines Studio has no write path on are a population, so the rows below run", () => {
-    // Vacuity: the rows below draw each engine of the population, so an empty one would hold nothing.
-    expect(byReach("none").length).toBeGreaterThan(0);
-  });
-
-  test.each(byReach("none"))(
-    "%s, where Studio has no write path, draws the fixed label and the shared sentence, and no box",
-    (type) => {
-      render(<Modal isOpen onClose={() => {}} onConnect={() => {}} />);
-      choose(type);
-      expect({
-        type,
-        box: document.getElementById("readOnly") === null,
-        label: document.getElementById("readOnly-label")?.textContent,
-        hint: hint(),
-      }).toEqual({ type, box: true, label: "Read-only", hint: FIXED_HINT });
-    },
-  );
-
   test("the engines whose reach is open include postgres", () => {
     expect(byReach("open")).toContain("postgres");
   });
@@ -113,16 +100,6 @@ describe.each(SURFACES)("the read-only control in %s", (_surface, Modal) => {
       box: document.getElementById("readOnly"),
       label: document.getElementById("readOnly-label"),
     }).toEqual({ type, box: null, label: null });
-  });
-
-  test("a seed copy keeps the fixed label where Studio has no write path", () => {
-    // An engine of the reach-none population, read by property: the packaged surface draws the dialog inside the
-    // library's own catalog, so a crafted catalog handed to the render would not reach it.
-    const noWritePath = byReach("none")[0];
-    if (noWritePath === undefined) throw new Error("no shipped engine has write reach none");
-    render(<Modal isOpen onClose={() => {}} onConnect={() => {}} editConnection={seed(noWritePath)} />);
-    expect(document.getElementById("readOnly-label")?.textContent).toBe("Read-only");
-    expect(hint()).toBe(FIXED_HINT);
   });
 });
 
@@ -151,5 +128,29 @@ describe("the read-only control in the app's dialog, on a guarded grant", () => 
     expect(document.getElementById("readOnly")).toBeNull();
     expect(document.getElementById("readOnly-label")).toBeNull();
     expect(hint()).toBeNull();
+  });
+});
+
+/**
+ * A none grant on a crafted catalog, in the app's dialog alone for the reason above: the packaged dialog draws the
+ * app's dialog, which the first test of this file holds.
+ */
+describe("the read-only control in the app's dialog, on a grant of no write path", () => {
+  test("an engine granted none draws the fixed label and the shared sentence, and no box", () => {
+    render(<AppConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog: NO_WRITE_PATH });
+    choose(OPEN_STAND_IN);
+    expect({
+      box: document.getElementById("readOnly") === null,
+      label: document.getElementById("readOnly-label")?.textContent,
+      hint: hint(),
+    }).toEqual({ box: true, label: "Read-only", hint: FIXED_HINT });
+  });
+
+  test("a seed copy keeps the fixed label where Studio has no write path", () => {
+    render(<AppConnectionModal isOpen onClose={() => {}} onConnect={() => {}} editConnection={seed(OPEN_STAND_IN)} />, {
+      catalog: NO_WRITE_PATH,
+    });
+    expect(document.getElementById("readOnly-label")?.textContent).toBe("Read-only");
+    expect(hint()).toBe(FIXED_HINT);
   });
 });

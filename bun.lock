@@ -203,6 +203,15 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-kubernetes": {
+      "name": "@libredb/provider-kubernetes",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+        "yaml": "2.9.1",
+      },
+    },
     "packages/provider-libsql": {
       "name": "@libredb/provider-libsql",
       "version": "0.1.0",
@@ -778,6 +787,8 @@
     "@libredb/provider-influxdb": ["@libredb/provider-influxdb@workspace:packages/provider-influxdb"],
 
     "@libredb/provider-kafka": ["@libredb/provider-kafka@workspace:packages/provider-kafka"],
+
+    "@libredb/provider-kubernetes": ["@libredb/provider-kubernetes@workspace:packages/provider-kubernetes"],
 
     "@libredb/provider-libsql": ["@libredb/provider-libsql@workspace:packages/provider-libsql"],
 

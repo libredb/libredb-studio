@@ -72,27 +72,6 @@ function languageModulesReached(entry: string, languages: readonly string[]): st
   );
 }
 
-/**
- * The first admission under src/lib/db/operations, by file name, whose value import closure reaches a module of its own
- * language, with the modules of that language it reaches; throws when no admission left in the tree reaches one.
- */
-function ownLanguageAdmission(languages: readonly string[]): { admission: string; reached: string[] } {
-  const admissions = readdirSync(path.join(ROOT, "src/lib/db/operations"))
-    .filter((file) => file.endsWith("-admission.ts"))
-    .sort();
-  for (const file of admissions) {
-    const language = file.slice(0, -"-admission.ts".length);
-    const admission = `src/lib/db/operations/${file}`;
-    const reached = languageModulesReached(admission, languages).filter(
-      (module) =>
-        module.startsWith(`src/lib/languages/${language}/`) ||
-        module.startsWith(`src/lib/agent/languages/${language}/`),
-    );
-    if (reached.length > 0) return { admission, reached };
-  }
-  throw new Error("no admission under src/lib/db/operations reaches a module of its own language");
-}
-
 describe("the agent admission's imports", () => {
   test("the agent admission and the composer import no module of a statement language some engine declares as data", () => {
     const languages = statementLanguages();
@@ -118,11 +97,12 @@ describe("the agent admission's imports", () => {
       expect({ entry, reached: languageModulesReached(entry, languages) }).toEqual({ entry, reached: [] });
     }
 
-    // The control: a language's own admission reaches a module of its language, so the check is not vacuous. The
-    // admission is read from the tree, the first by name whose closure reaches its own language's module, so the
-    // control holds whichever languages' modules are left.
-    const control = ownLanguageAdmission(languages);
-    expect(control.reached.length).toBeGreaterThan(0);
+    // The control: the agent's language registry reaches the modules of the languages Studio still holds as modules
+    // (SQL's at least), so the walk finds a language's module and the check is not vacuous. No admission is the control
+    // any more: since Kubernetes' move, no admission left under src/lib/db/operations reaches a module of its own
+    // language.
+    const held = subdirectories("src/lib/agent/languages").filter((name) => name !== "engines");
+    expect(languageModulesReached("src/lib/agent/languages/index.ts", held).length).toBeGreaterThan(0);
   });
 
   test("a language a planted provider package states is among the languages held", () => {

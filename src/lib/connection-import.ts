@@ -1,16 +1,11 @@
 /**
  * The connection import an engine's connection form may hold (`connectionImport` in src/lib/db/connection-form.ts),
- * where its declaration states one: the label of the connection dialog's import action and where the pasted text is
- * read. An import whose importer Studio's own function table binds is read in the browser, by a parser the dialog loads
- * (`load`) only when the import opens, so the parser and what it imports reach the browser only then. Any other
- * import, a provider package's engine's, is read on the server by the importer its package exports
- * (src/app/api/connections/import/route.ts), since no package function runs in a browser: the dialog sends the text
- * there and fills the form from the entries it answers.
+ * where its declaration states one: the label of the connection dialog's import action. The pasted text is read on the
+ * server by the importer the engine's provider package exports (src/app/api/connections/import/route.ts), since no
+ * package function runs in a browser: the dialog sends the text there and fills the form from the entries it answers.
  *
- * Types, and the sentences the dialog and the server route of an import read on the server share
- * (src/app/api/connections/import/route.ts), with no import of a value, so a parser module can name them without
- * importing the dialog, its icons or anything server-side. A parser runs in the browser: it imports no `node:` module
- * and no provider, sends nothing, logs nothing and stores nothing.
+ * Types, and the sentences the dialog and the server route of an import share, with no import of a value, so the
+ * route can name them without importing the dialog, its icons or anything else of the browser.
  */
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import type { SSLConfig } from "@/lib/types";
@@ -40,21 +35,6 @@ export interface ConnectionImportResult {
   readonly refusals: readonly string[];
 }
 
-/**
- * Reads a pasted text. It never throws, and it keeps no reference to a parser's own error, whose message can quote
- * the text and so a credential in it.
- */
-export type ConnectionImporter = (text: string) => ConnectionImportResult;
-
-/** An import read in the browser by a parser Studio's own function table loads. */
-export interface BrowserImportDeclaration {
-  /** The import action's label, such as "Import from a client configuration file". */
-  readonly label: string;
-  readonly runs: "browser";
-  /** Loads the parser; called when the import opens, never before. */
-  readonly load: () => Promise<ConnectionImporter>;
-}
-
 /** An import read on the server by the importer the engine's provider package exports. */
 export interface ServerImportDeclaration {
   /** The import action's label, as the engine's declaration states it. */
@@ -62,8 +42,8 @@ export interface ServerImportDeclaration {
   readonly runs: "server";
 }
 
-/** Where an engine's import is read, by its `runs` member. */
-export type ConnectionImportDeclaration = BrowserImportDeclaration | ServerImportDeclaration;
+/** An engine's import: read on the server, the one place an import runs. */
+export type ConnectionImportDeclaration = ServerImportDeclaration;
 
 /**
  * What the server answers for a text an import read on the server was handed, and what a host's import adapter answers

@@ -8,7 +8,6 @@ import { DB2_ENGINE_FACETS } from "@/lib/db/providers/sql/db2/engine-facets";
 import { DRUID_ENGINE_FACETS } from "@/lib/db/providers/sql/druid/engine-facets";
 import { DUCKDB_ENGINE_FACETS } from "@/lib/db/providers/sql/duckdb/engine-facets";
 import { ELASTICSEARCH_ENGINE_FACETS } from "@/lib/db/providers/sql/search/elasticsearch-engine-facets";
-import { KUBERNETES_ENGINE_FACETS } from "@/lib/db/providers/platform/kubernetes/engine-facets";
 import { LIBREDB_ENGINE_FACETS } from "@/lib/db/providers/embedded/libredb-engine-facets";
 import { MONGODB_ENGINE_FACETS } from "@/lib/db/providers/document/mongodb/engine-facets";
 import { MSSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/mssql-engine-facets";
@@ -28,7 +27,6 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   druid: DRUID_ENGINE_FACETS,
   duckdb: DUCKDB_ENGINE_FACETS,
   elasticsearch: ELASTICSEARCH_ENGINE_FACETS,
-  kubernetes: KUBERNETES_ENGINE_FACETS,
   libredb: LIBREDB_ENGINE_FACETS,
   mongodb: MONGODB_ENGINE_FACETS,
   mssql: MSSQL_ENGINE_FACETS,

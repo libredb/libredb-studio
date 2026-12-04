@@ -57,14 +57,12 @@ const GOOD = {
   ...BUNDLED,
   "components.js": "'use strict';\nvar a = require('./chunk-a.js');\nrequire(\"./chunk-b.js\");\n",
   "chunk-a.js": `function ConnectionModal({ isOpen }) {}\nfunction useConnectionForm({ isOpen }) {}\n${LISTED}`,
-  "chunk-b.js": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nconst load = () => import('./chunk-k.js');\nfunction clientCatalogOf(engines, unavailable) {}\n`,
-  "chunk-k.js": 'const yaml = require("yaml");\nfunction importKubeconfig(text) {}\n',
+  "chunk-b.js": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nfunction clientCatalogOf(engines, unavailable) {}\n`,
   "workspace.js": `'use strict';\nrequire('./chunk-c.js');\n${LISTED}`,
   "chunk-c.js": "function StudioWorkspace() {}\nfunction clientCatalogOf(engines, unavailable) {}\n",
   "components.mjs": "import { ConnectionModal } from './chunk-a.mjs';\nimport \"./chunk-b.mjs\";\n",
   "chunk-a.mjs": `function ConnectionModal({ isOpen }) {}\nfunction useConnectionForm({ isOpen }) {}\n${LISTED}`,
-  "chunk-b.mjs": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nconst load = () => import('./chunk-k.mjs');\nfunction clientCatalogOf(engines, unavailable) {}\n`,
-  "chunk-k.mjs": 'import { parseDocument } from "yaml";\nfunction importKubeconfig(text) {}\n',
+  "chunk-b.mjs": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nfunction clientCatalogOf(engines, unavailable) {}\n`,
   "workspace.mjs": `import { StudioWorkspace } from './chunk-c.mjs';\n${LISTED}`,
   "chunk-c.mjs": "function StudioWorkspace() {}\nfunction clientCatalogOf(engines, unavailable) {}\n",
 };
@@ -85,12 +83,7 @@ describe("CONNECTION_IMPORT_ACTION_ID", () => {
 
 describe("moduleClosure", () => {
   test("follows every relative require, in either quote, once each", () => {
-    expect(moduleClosure(dist(GOOD), "components.js")).toEqual([
-      "chunk-a.js",
-      "chunk-b.js",
-      "chunk-k.js",
-      "components.js",
-    ]);
+    expect(moduleClosure(dist(GOOD), "components.js")).toEqual(["chunk-a.js", "chunk-b.js", "components.js"]);
   });
 
   test("follows every relative import: a named one, a bare one and a dynamic one", () => {
@@ -147,22 +140,20 @@ describe("checkLibClosure", () => {
     });
     expect(checkLibClosure(root)).toEqual([
       `dist/components.mjs: its import closure does not hold the import action "${CONNECTION_IMPORT_ACTION_ID}", so a host mounting ConnectionModal would offer no declared import.`,
-      "dist/components.mjs: its import closure holds no kubeconfig importer behind a dynamic import, so the eager check would prove nothing.",
     ]);
   });
 
-  test("reports a kubeconfig importer, or the yaml package, that the components entry loads eagerly", () => {
+  test("reports the yaml package that the components entry loads eagerly, which no components entry needs", () => {
     const root = dist({
       ...GOOD,
       "components.mjs":
-        "import { ConnectionModal } from './chunk-a.mjs';\nimport \"./chunk-b.mjs\";\nimport './chunk-k.mjs';\n",
+        'import { ConnectionModal } from \'./chunk-a.mjs\';\nimport "./chunk-b.mjs";\nimport { parseDocument } from "yaml";\n',
       "components.js":
         "'use strict';\nvar a = require('./chunk-a.js');\nrequire(\"./chunk-b.js\");\nconst y = require('yaml');\n",
     });
     expect(checkLibClosure(root)).toEqual([
-      "dist/components.js: its eager require closure loads the yaml package, which only the kubeconfig importer needs.",
-      "dist/components.mjs: its eager import closure holds the kubeconfig importer, which must load only when the import opens.",
-      "dist/components.mjs: its eager import closure loads the yaml package, which only the kubeconfig importer needs.",
+      "dist/components.js: its eager require closure loads the yaml package, which no components entry needs.",
+      "dist/components.mjs: its eager import closure loads the yaml package, which no components entry needs.",
     ]);
   });
 
@@ -189,8 +180,8 @@ describe("checkLibClosure", () => {
   test("reports a components closure without the library's catalog composer, or one that loads node:crypto", () => {
     const root = dist({
       ...GOOD,
-      "chunk-b.js": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nconst load = () => import('./chunk-k.js');\n`,
-      "chunk-b.mjs": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nconst load = () => import('./chunk-k.mjs');\nimport { createHash } from "node:crypto";\nfunction clientCatalogOf(engines, unavailable) {}\n`,
+      "chunk-b.js": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\n`,
+      "chunk-b.mjs": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nimport { createHash } from "node:crypto";\nfunction clientCatalogOf(engines, unavailable) {}\n`,
     });
     expect(checkLibClosure(root)).toEqual([
       "dist/components.js: its require closure holds no clientCatalogOf function, so the published ConnectionModal composes no engine catalog to serve.",
@@ -210,7 +201,6 @@ describe("checkLibClosure", () => {
       `dist/components.js: its require closure does not hold the credential warning frame "${CREDENTIAL_WARNING_FRAME}", so a host mounting ConnectionModal would draw no warning.`,
       `dist/components.js: its require closure does not hold the import action "${CONNECTION_IMPORT_ACTION_ID}", so a host mounting ConnectionModal would offer no declared import.`,
       "dist/components.js: its require closure holds no ConnectionModal function, so the workspace check would prove nothing.",
-      "dist/components.js: its require closure holds no kubeconfig importer behind a dynamic import, so the eager check would prove nothing.",
       "dist/components.js: its require closure holds no clientCatalogOf function, so the published ConnectionModal composes no engine catalog to serve.",
       `dist/components.js: its require closure does not hold the engine acmelisted of the bundled package @acme/provider-listed 1.0.0, by its display name "${LISTED_NAME}", so the library's catalog would not list it.`,
       "dist/workspace.js: its require closure holds the ConnectionModal module.",

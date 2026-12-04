@@ -361,35 +361,11 @@ export const FALSE_POSITIVES: readonly Listed[] = [
     reason: "the governance source setting, which names where policy is stored",
   },
   {
-    path: "src/lib/distribution/channels.generated.ts",
-    declaration: "LIVE_PLATFORMS",
-    count: 1,
-    reason: "the `kubernetes` install platform of the channel showcase",
-  },
-  {
     path: "src/lib/editor/monaco-languages.generated.ts",
     declaration: "MONACO_OWN_LANGUAGES",
     count: 1,
     reason:
       "the Monaco languages the installed editor registers itself, generated from monaco-editor: `mysql` and the like name Monaco's own languages, not the engines",
-  },
-  {
-    path: "src/lib/distribution/deploy-groups.ts",
-    declaration: "DEPLOY_GROUP_ORDER",
-    count: 1,
-    reason: "the `kubernetes` channel group of the channel showcase",
-  },
-  {
-    path: "src/lib/distribution/deploy-groups.ts",
-    declaration: "DEPLOY_GROUP_LABELS",
-    count: 1,
-    reason: "keyed by the channel showcase groups, one of which is `kubernetes`",
-  },
-  {
-    path: "src/lib/seed/vault-client.ts",
-    declaration: "authPath",
-    count: 1,
-    reason: "Vault's default Kubernetes auth mount path `kubernetes`, not the engine",
   },
   {
     path: "src/lib/seed/discovery-fingerprint.ts",

@@ -260,16 +260,18 @@ describe("the row menu is driven by the declaration", () => {
 
 describe("the row menu reads the engine's catalog entry", () => {
   test("the row menu offers what the engine's catalog entry states for its dialect row", async () => {
-    // A bundled engine whose entry's dialect row withholds Generate Code, found by what its entry states, and a crafted
-    // copy of the catalog whose row for it offers it: the menu answers the catalog it renders in, beside JSON
-    // capabilities that name no dialect.
+    // A bundled engine whose entry states a dialect row, found by what its entry states, and a crafted copy of the
+    // catalog whose row for it says the opposite about Generate Code: the menu answers the catalog it renders in, beside
+    // JSON capabilities that name no dialect. Kubernetes' move took the last bundled row withholding it, so the row
+    // states whichever offer it holds.
     const bundled = bundledClientCatalog();
-    const engine = bundled.engines.find(({ client }) => client.editor.dialect?.offersCodeGeneration === false);
-    if (engine === undefined) throw new Error("no bundled dialect row withholds Generate Code");
+    const engine = bundled.engines.find(({ client }) => client.editor.dialect !== null);
+    if (engine === undefined) throw new Error("no bundled engine states a dialect row");
+    const offers = engine.client.editor.dialect?.offersCodeGeneration === true;
     const crafted = craftedCatalog(bundled, (copy) => {
       const dialect = engineIn(copy, engine.id).client.editor.dialect;
       if (dialect === null) throw new Error("the crafted copy lost its dialect row");
-      dialect.offersCodeGeneration = true;
+      dialect.offersCodeGeneration = !offers;
     });
     const capabilities = { ...oneLevel, queryLanguage: "json" } as ProviderCapabilities;
     const connection: DatabaseConnection = { ...connectionOf(), type: engine.id as DatabaseConnection["type"] };
@@ -283,9 +285,9 @@ describe("the row menu reads the engine's catalog entry", () => {
       return menuItems();
     };
 
-    expect(await menuOf(bundled)).not.toContain("Generate Code");
+    expect((await menuOf(bundled)).includes("Generate Code")).toBe(offers);
     cleanup();
-    expect(await menuOf(crafted)).toContain("Generate Code");
+    expect((await menuOf(crafted)).includes("Generate Code")).toBe(!offers);
   });
 });
 

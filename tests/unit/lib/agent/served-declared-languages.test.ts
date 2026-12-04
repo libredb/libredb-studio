@@ -136,7 +136,7 @@ describe("the server's declared language registries", () => {
     expect(pack.server).toBe(server);
     expect(pack.client.copy.noun).toBe(agent.text.copy.noun as string);
     expect(pack.client.copy.argument).toBe("statement");
-    expect(pack.execution).toEqual({ arms: {}, evidenceTools: {} });
+    expect(pack.execution).toEqual({ arms: {} });
     expect(workflowToolRules()[ACME]).toBe(server.workflowToolRules);
     expect(workflowToolRules()[ACME]).toEqual({
       investigation: agent.text.investigation.toolRule as string,

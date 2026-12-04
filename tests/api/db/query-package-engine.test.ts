@@ -1105,11 +1105,12 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     expect(names(seen)).toEqual([]);
 
     // The package declares no statement language data, so its record holds no row and states no console text bound: a
-    // text over the smallest bound a shipped engine declares runs.
+    // text over the smallest bound a shipped engine declares runs. Kubernetes' move took the last bundled engine stating
+    // one, so with none the text is 64 KiB long.
     const bounds = EXTERNAL_DATABASE_TYPES.map((type) =>
       rowTextByteLimit(LEGACY_ENGINES.get(type)?.statementLanguageRow ?? null),
     ).filter((bound): bound is number => bound !== undefined);
-    const over = `SELECT 1 -- ${"x".repeat(Math.min(...bounds))}`;
+    const over = `SELECT 1 -- ${"x".repeat(bounds.length > 0 ? Math.min(...bounds) : 65_536)}`;
     expect((await post({ connection, sql: over })).status).toBe(200);
     expect(names(seen)).toEqual(["open", "execute"]);
 

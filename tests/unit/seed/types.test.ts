@@ -86,20 +86,36 @@ import {
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 const exposable = legacyRegisterTable("exposable");
 const readRootsRequired = legacyRegisterTable("readRootsRequired");
-const writeReach = legacyRegisterTable("writeReach");
 
 /**
- * An engine whose provider keeps the read-only mode, read at run time: the first shipped engine Studio grants no write
- * path and that declares no credential warning, so a read-only seed of it with no secret is judged by the read-only
- * rules alone.
+ * An engine whose provider keeps the read-only mode: the first shipped engine other than postgres that declares no
+ * credential warning, read at run time, granted no write path on the catalog each case runs with, so a read-only seed
+ * of it with no secret is judged by the read-only rules alone. Kubernetes' move took the last bundled engine Studio
+ * grants none, so the grant is written here; `writeReach` below is the legacy rows' table with that grant, the
+ * answer the installed catalog serves.
  */
 const KEEPS_THE_MODE: DatabaseType = (() => {
   const type = SHIPPED_DATABASE_TYPES.find(
-    (candidate) => writeReach[candidate] === "none" && CREDENTIAL_WARNINGS[candidate] === undefined,
+    (candidate) => candidate !== "postgres" && CREDENTIAL_WARNINGS[candidate] === undefined,
   );
-  if (type === undefined) throw new Error("no shipped engine has write reach none and declares no credential warning");
+  if (type === undefined) throw new Error("no shipped engine other than postgres declares no credential warning");
   return type;
 })();
+const writeReach: LegacyRegisterTable<"writeReach"> = {
+  ...legacyRegisterTable("writeReach"),
+  [KEEPS_THE_MODE]: "none",
+};
+
+/** Installs the catalog that grants `KEEPS_THE_MODE` no write path: each describe that reads it runs each case on it. */
+function plantKeeping(): void {
+  installServerCatalog(
+    withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), KEEPS_THE_MODE, (engine) => ({
+      ...engine,
+      grants: Object.freeze({ ...engine.grants, writeReach: "none" as const }),
+    })),
+  );
+}
+
 const agentCredential = legacyAgentCredentialTable();
 
 const STAND_IN_MARKER = ["not", "a", "real", "marker"].join("-");
@@ -1086,6 +1102,9 @@ describe("SeedConnectionSchema and SeedDefaultsSchema: read roots", () => {
  * managed seed.
  */
 describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
+  beforeEach(plantKeeping);
+  afterEach(forgetServerCatalog);
+
   const validConn = {
     id: "test-pg",
     name: "Test PG",
@@ -1160,6 +1179,7 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
       ...engine,
       grants: Object.freeze({ ...engine.grants, writeReach: "none" }),
     }));
+    forgetServerCatalog();
     installServerCatalog(none);
     try {
       expect(issuesOf({ ...writeReach, postgres: "open" }, "postgres")).toEqual([["readOnly", unenforced("postgres")]]);
@@ -1257,6 +1277,9 @@ describe("SeedDefaultsSchema and the read-only mode (#1089)", () => {
 });
 
 describe("SeedConfigSchema: a read-only seed must be managed (#1089)", () => {
+  beforeEach(plantKeeping);
+  afterEach(forgetServerCatalog);
+
   const connection = { id: "cluster", name: "Cluster", type: "postgres", host: "h", roles: ["*"] };
   const issuesOf = (config: unknown) => {
     const result = SeedConfigSchema.safeParse(config);
@@ -1331,6 +1354,9 @@ describe("SeedConfigSchema: a read-only seed must be managed (#1089)", () => {
  * read at run time: each seed is refused by the managed rule alone, as one issue, or loads.
  */
 describe("SeedConfigSchema: a read-only seed of an engine that keeps the mode (#1089 E6)", () => {
+  beforeEach(plantKeeping);
+  afterEach(forgetServerCatalog);
+
   const keeping = { id: "cluster", name: "Cluster", type: KEEPS_THE_MODE, host: "db.internal", roles: ["*"] };
   const issuesOf = (config: unknown) => {
     const result = SeedConfigSchema.safeParse(config);
@@ -2087,6 +2113,9 @@ describe("SeedConfigSchema: an entry whose type names no provider (FND-1)", () =
  * file-wide refusal once that field is fixed. SEED_CONNECTIONS.md, Error Handling, says so.
  */
 describe("SeedConfigSchema: the file-wide checks run once every entry's own fields are valid", () => {
+  beforeEach(plantKeeping);
+  afterEach(forgetServerCatalog);
+
   const pg = { name: "PG", type: "postgres", host: "db", roles: ["*"] };
   const keeping = { id: "cluster", name: "Cluster", type: KEEPS_THE_MODE, host: "db.internal", roles: ["*"] };
   const pathsOf = (connections: unknown[]) => {

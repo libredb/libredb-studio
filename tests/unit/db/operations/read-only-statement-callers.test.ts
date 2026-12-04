@@ -15,9 +15,9 @@ import ts from "typescript";
  * alias begins. `runReadOnlyStatement`, MCP's own reader until its statements moved onto the host core, is declared by
  * no module.
  *
- * The agent's other budgeted reads, the catalog read `readCatalogReadOnly` and the cluster readings `readClusterUsage`
- * and `readWorkloadProfile`, are held the same way: each is read once outside provider code, in the one agent function
- * that hands it to `runReadOnlyReading`, so a second caller cannot skip core's row, byte and time check either.
+ * The agent's other budgeted read, the catalog read `readCatalogReadOnly`, is held the same way: it is read once outside
+ * provider code, in the one agent function that hands it to `runReadOnlyReading`, so a second caller cannot skip core's
+ * row, byte and time check either.
  *
  * The same paths never fall back to the writable path: under the agent, hand-over and MCP sources no function calls a
  * method named `query`. There the rule counts calls, since other objects on those paths carry a plain `query` field.
@@ -63,22 +63,12 @@ const SESSION_TARGET = join("src", "lib", "api", "session-target.ts");
 /** Its builder of a composed statement session, which the opener reads. */
 const COMPOSED_READ = "providerComposedRead";
 const CORE_READING = "runReadOnlyReading";
-/** Each budgeted read that is not a statement, and the one function outside provider code that reads it. */
+/** The budgeted read that is not a statement, and the one function outside provider code that reads it. */
 const BUDGETED_READS = [
   {
     method: "readCatalogReadOnly",
     file: join("src", "lib", "agent", "languages", "mongo", "tools.ts"),
     caller: "mongoInspectSchemaTool",
-  },
-  {
-    method: "readClusterUsage",
-    file: join("src", "lib", "agent", "languages", "kubectl", "tools.ts"),
-    caller: "runClusterUsage",
-  },
-  {
-    method: "readWorkloadProfile",
-    file: join("src", "lib", "agent", "languages", "kubectl", "tools.ts"),
-    caller: "runWorkloadProfile",
   },
 ] as const;
 
@@ -348,20 +338,20 @@ describe("the protected read path", () => {
 
   test("the scan finds a budgeted read outside the function that hands it to runReadOnlyReading", () => {
     const planted = [
-      "function held(p) { const read = p.readClusterUsage; return runReadOnlyReading({ read: () => read.call(p) }); }",
-      "function direct(p) { return p.readClusterUsage(input, budget); }",
-      "function tested(p) { return typeof p.readClusterUsage === 'function'; }",
-      "/** p.readClusterUsage(input, budget) */",
+      "function held(p) { const read = p.readCatalogReadOnly; return runReadOnlyReading({ read: () => read.call(p) }); }",
+      "function direct(p) { return p.readCatalogReadOnly(input, budget); }",
+      "function tested(p) { return typeof p.readCatalogReadOnly === 'function'; }",
+      "/** p.readCatalogReadOnly(input, budget) */",
     ].join("\n");
     expect(
-      budgetedReadUses("planted.ts", planted, "readClusterUsage").map((use) => [use.declaration, use.heldByCore]),
+      budgetedReadUses("planted.ts", planted, "readCatalogReadOnly").map((use) => [use.declaration, use.heldByCore]),
     ).toEqual([
       ["held", true],
       ["direct", false],
     ]);
   });
 
-  test("no module outside the providers reads readCatalogReadOnly, readClusterUsage or readWorkloadProfile except to hand it to runReadOnlyReading", () => {
+  test("no module outside the providers reads readCatalogReadOnly except to hand it to runReadOnlyReading", () => {
     const outside = SOURCE_ROOTS.flatMap(sourceFiles).filter((file) => !file.startsWith(PROVIDER_CODE));
     expect(outside.length).toBeGreaterThan(0);
     for (const { method, file, caller } of BUDGETED_READS) {

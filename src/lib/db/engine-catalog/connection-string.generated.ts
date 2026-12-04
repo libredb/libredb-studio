@@ -21,7 +21,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
   druid: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   duckdb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   elasticsearch: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  kubernetes: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   libredb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   mongodb: Object.freeze({
     scheme: "mongodb",

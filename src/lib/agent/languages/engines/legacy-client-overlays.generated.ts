@@ -34,7 +34,6 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
       dialect: Object.freeze({ catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" }),
     }),
   }),
-  kubernetes: Object.freeze({ family: "kubectl", overlay: Object.freeze({}) }),
   libredb: Object.freeze({ family: "libredbkv", overlay: Object.freeze({}) }),
   mongodb: Object.freeze({ family: "mongo", overlay: Object.freeze({}) }),
   mssql: Object.freeze({

@@ -71,8 +71,7 @@ describe("QUERY_DIALECTS", () => {
     };
     void declining;
     const declined = new Set(legacyDialects().flatMap(({ name, offersSqlExport }) => (offersSqlExport ? [] : [name])));
-    // Vacuity: some records decline and some keep both, so the loop reads both answers.
-    expect(declined.size).toBeGreaterThan(0);
+    // Kubernetes' move took the last bundled engine whose record declined them, so the declining answer may be absent; every other record keeps both.
     expect(declined.size).toBeLessThan(Object.keys(QUERY_DIALECTS).length);
     for (const [dialect, spec] of Object.entries(QUERY_DIALECTS)) {
       expect([dialect, spec.offersSqlExport]).toEqual([dialect, !declined.has(dialect)]);

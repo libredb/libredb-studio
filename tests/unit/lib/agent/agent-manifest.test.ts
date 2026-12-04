@@ -3,6 +3,7 @@ import { parseGrantRegister } from "@libredb/grant-register";
 import {
   AGENT_REQUIREMENT_ENGINES,
   type AgentDeclaredLanguageId,
+  type AgentEngine,
   type AgentStatementArgument,
   type AgentWorkflowAvailability,
   type AgentStatementLanguageId,
@@ -17,6 +18,7 @@ import {
   requiredVariant,
 } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
+import { composeDeclaredClientPack } from "@/lib/agent/languages/declared-client";
 import { servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languages/server";
 import { composesCatalogFor, composesEstimatingExplainFor } from "@/lib/agent/composed-sql";
 import { AGENT_WORKFLOW_GOALS } from "@/lib/agent/goal-verifier";
@@ -33,9 +35,9 @@ import {
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import type { DatabaseType } from "@/lib/types";
 import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { acmereadText } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "../../../helpers/package-catalog";
 import {
   legacyRegisterEngines,
@@ -63,6 +65,14 @@ const WITHOUT_READINGS = shippedEngines()
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 
 const statementLanguage = legacyStatementLanguageTable();
+
+/**
+ * The planted declared language `acmeread` (tests/helpers/declared-agent-language.ts), composed into a client facet
+ * beside the bundled ones: a language other than SQL that no module of Studio's states, for the cases that need one.
+ */
+const ACMEREAD = "acmeread" as AgentDeclaredLanguageId;
+const DECLARED_TEXT = acmereadText();
+const DECLARED_PACKS = { ...BUNDLED_CLIENT_PACKS, acmeread: composeDeclaredClientPack(DECLARED_TEXT) };
 
 /**
  * The manifest against what each provider declares, as `engine-support.test.ts` holds each legacy row's agent
@@ -128,19 +138,6 @@ describe("the requirement mirrors", () => {
       ),
     );
   });
-
-  test.each([
-    ["cluster-usage-reading", "usage"],
-    ["cluster-workload-reading", "workloads"],
-  ] as const)("%s names exactly the engines declaring agentReadings %s", async (requirement, reading) => {
-    const declaring: DatabaseType[] = [];
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-      const readings = (provider.getCapabilities() as { agentReadings?: readonly string[] }).agentReadings ?? [];
-      if (readings.includes(reading)) declaring.push(type);
-    }
-    expect([...AGENT_REQUIREMENT_ENGINES[requirement]].sort()).toEqual(declaring.sort());
-  });
 });
 
 describe("AGENT_LANGUAGE_COPY", () => {
@@ -155,12 +152,6 @@ describe("AGENT_LANGUAGE_COPY", () => {
     });
   });
 
-  test("kubectl names its own argument and its own boundary", () => {
-    expect(AGENT_LANGUAGE_COPY.kubectl.argument).toBe("statement");
-    expect(AGENT_LANGUAGE_COPY.kubectl.subject).toBe("a Kubernetes cluster");
-    expect(AGENT_LANGUAGE_COPY.kubectl.adviceKeys).toEqual(["get", "top", "logs", "events"]);
-  });
-
   test("AgentStatementArgument is exactly the arguments the languages name", () => {
     // `satisfies` fails to compile when the union gains or loses a member this record does not name.
     const everyArgument = { sql: true, statement: true, command: true } satisfies Record<AgentStatementArgument, true>;
@@ -173,7 +164,6 @@ describe("the plan-estimate operation of each language", () => {
   test("names each language's plan operation, and null where a language has no plan", () => {
     expect<Readonly<Record<string, unknown>>>(AGENT_PLAN_ESTIMATE_OPERATION).toEqual({
       sql: "sql.explain.estimate",
-      kubectl: null,
       mongo: "mongo.plan.estimate",
       libredbkv: null,
     });
@@ -256,12 +246,9 @@ describe("the SQL variants", () => {
     }
   });
 
-  test.each([...WORKFLOWS])("kubectl has a %s variant", (workflow) => {
-    expect(agentVariant("kubectl", workflow, BUNDLED_CLIENT_PACKS)).toBeDefined();
-  });
-
   test("operations is one variant for every language", () => {
-    expect(AGENT_WORKFLOW_VARIANTS.kubectl.operations).toBe(AGENT_WORKFLOW_VARIANTS.sql.operations);
+    expect(AGENT_WORKFLOW_VARIANTS.libredbkv.operations).toBe(AGENT_WORKFLOW_VARIANTS.sql.operations);
+    expect(DECLARED_PACKS.acmeread.variants.operations).toBe(AGENT_WORKFLOW_VARIANTS.sql.operations);
   });
 
   test("an inherited plan deliverable is the SQL one", () => {
@@ -275,92 +262,11 @@ describe("the SQL variants", () => {
     expect(planObjectiveOf(undefined, "database-assessment", BUNDLED_CLIENT_PACKS)).toBe(
       requiredVariant("sql", "database-assessment", BUNDLED_CLIENT_PACKS).objective,
     );
-    expect(planObjectiveOf("kubectl", "operations", BUNDLED_CLIENT_PACKS)).toBe(
-      requiredVariant("kubectl", "operations", BUNDLED_CLIENT_PACKS).objective,
+    expect(planObjectiveOf(ACMEREAD, "operations", DECLARED_PACKS)).toBe(
+      requiredVariant(ACMEREAD, "operations", DECLARED_PACKS).objective,
     );
-    expect(planObjectiveOf("kubectl", "investigation", BUNDLED_CLIENT_PACKS)).toBe(
-      "Your objective is a question about this Kubernetes cluster. Answer it from what you establish.",
-    );
-  });
-
-  test("the kubectl investigation reads the cluster with run_read_query and inherits the SQL plan deliverable", () => {
-    expect(requiredVariant("kubectl", "investigation", BUNDLED_CLIENT_PACKS)).toEqual({
-      tools: ["run_read_query", "compose_report"],
-      narrowedExtras: [],
-      classifierDescription: "a question about the cluster that is answered from what the run establishes",
-      objective: "Your objective is a question about this Kubernetes cluster. Answer it from what you establish.",
-      planDeliverable: "inherits",
-      canAutoExecute: false,
-      requires: [],
-      verifier: "agent-investigation.1",
-    });
-    expect(Object.isFrozen(requiredVariant("kubectl", "investigation", BUNDLED_CLIENT_PACKS).tools)).toBe(true);
-    expect(planDeliverableOf("kubectl", "investigation", BUNDLED_CLIENT_PACKS)).toEqual(
-      planDeliverableOf("sql", "investigation", BUNDLED_CLIENT_PACKS),
-    );
-  });
-
-  test("the kubectl query optimization is resource efficiency, judged on usage and never auto-executed", () => {
-    expect(requiredVariant("kubectl", "query-optimization", BUNDLED_CLIENT_PACKS)).toEqual({
-      tools: ["run_read_query", "inspect_usage", "recommend_change", "compose_report"],
-      narrowedExtras: ["inspect_usage", "recommend_change"],
-      classifierDescription:
-        "which workloads are over- or under-provisioned: the CPU and memory their containers use against their requests and limits",
-      objective:
-        "Your objective is resource efficiency: which containers use far less, or far more, CPU and memory than they request, and what requests and limits would fit what they use.",
-      planDeliverable: { kind: "statement", noun: "the kubectl read that measures usage against requests" },
-      canAutoExecute: false,
-      requires: ["cluster-usage-reading"],
-      verifier: "agent-query-optimization-kubectl.1",
-    });
-    expect(Object.isFrozen(requiredVariant("kubectl", "query-optimization", BUNDLED_CLIENT_PACKS).tools)).toBe(true);
-    expect(planDeliverableOf("kubectl", "query-optimization", BUNDLED_CLIENT_PACKS)).toEqual({
-      kind: "statement",
-      noun: "the kubectl read that measures usage against requests",
-    });
-    expect(planObjectiveOf("kubectl", "query-optimization", BUNDLED_CLIENT_PACKS)).toBe(
-      requiredVariant("kubectl", "query-optimization", BUNDLED_CLIENT_PACKS).objective,
-    );
-  });
-
-  test("the kubectl assessment is cluster health, judged on a workload profile and never auto-executed", () => {
-    expect(requiredVariant("kubectl", "database-assessment", BUNDLED_CLIENT_PACKS)).toEqual({
-      tools: ["run_read_query", "profile_workloads", "compose_report"],
-      narrowedExtras: ["profile_workloads"],
-      classifierDescription:
-        "the health of a namespace's workloads: replicas not ready, restarts, missing requests, limits or probes, warning events",
-      objective:
-        "Your objective is the health of this cluster's workloads in a namespace: what is not ready, what restarts, what runs without requests, limits or probes, and what the Warning events say.",
-      planDeliverable: { kind: "statement", noun: "the kubectl read that establishes each workload's state" },
-      canAutoExecute: false,
-      requires: ["cluster-workload-reading"],
-      verifier: "agent-database-assessment-kubectl.1",
-    });
-    expect(Object.isFrozen(requiredVariant("kubectl", "database-assessment", BUNDLED_CLIENT_PACKS).tools)).toBe(true);
-    expect(planDeliverableOf("kubectl", "database-assessment", BUNDLED_CLIENT_PACKS)).toEqual({
-      kind: "statement",
-      noun: "the kubectl read that establishes each workload's state",
-    });
-    expect(planObjectiveOf("kubectl", "database-assessment", BUNDLED_CLIENT_PACKS)).toBe(
-      requiredVariant("kubectl", "database-assessment", BUNDLED_CLIENT_PACKS).objective,
-    );
-  });
-
-  test("the kubectl data analysis presents a read and never auto-executes it", () => {
-    expect(requiredVariant("kubectl", "data-analysis", BUNDLED_CLIENT_PACKS)).toEqual({
-      tools: ["run_read_query", "present_answer", "compose_report"],
-      narrowedExtras: ["present_answer"],
-      classifierDescription: "a question about the cluster whose answer is a result the user wants to see",
-      objective:
-        "Your objective is a question about this cluster's objects. Establish the answer from what you read and produce something to show for it.",
-      planDeliverable: "inherits",
-      canAutoExecute: false,
-      requires: [],
-      verifier: "agent-data-analysis.1",
-    });
-    expect(Object.isFrozen(requiredVariant("kubectl", "data-analysis", BUNDLED_CLIENT_PACKS).tools)).toBe(true);
-    expect(planDeliverableOf("kubectl", "data-analysis", BUNDLED_CLIENT_PACKS)).toEqual(
-      planDeliverableOf("sql", "data-analysis", BUNDLED_CLIENT_PACKS),
+    expect(planObjectiveOf(ACMEREAD, "investigation", DECLARED_PACKS)).toBe(
+      DECLARED_TEXT.investigation.objective as string,
     );
   });
 
@@ -378,7 +284,7 @@ describe("the SQL variants", () => {
   });
 
   test("operations plans in prose", () => {
-    expect(planDeliverableOf("kubectl", "operations", BUNDLED_CLIENT_PACKS)).toEqual({ kind: "prose" });
+    expect(planDeliverableOf(ACMEREAD, "operations", DECLARED_PACKS)).toEqual({ kind: "prose" });
   });
 
   test("the variants are frozen", () => {
@@ -393,8 +299,8 @@ describe("the SQL variants", () => {
 describe("the MongoDB variants (issue #1614)", () => {
   /*
     The auto-execute gate weighs the answer's plan by a reading of the engine's explain format, and no reading of a
-    MongoDB plan exists, so a ticked MongoDB run could only ever be declined. The setting is not offered instead, as on
-    a cluster: the route refuses it and the rail shows no consent step.
+    MongoDB plan exists, so a ticked MongoDB run could only ever be declined. The setting is not offered instead: the
+    route refuses it and the rail shows no consent step.
   */
   test.each(Object.keys(AGENT_WORKFLOW_VARIANTS.mongo))("the %s variant never auto-executes", (workflow) => {
     expect(requiredVariant("mongo", workflow as AgentRunWorkflowType, BUNDLED_CLIENT_PACKS).canAutoExecute).toBe(false);
@@ -497,67 +403,6 @@ describe("workflowAvailability", () => {
     },
   );
 
-  test("kubernetes speaks kubectl: every workflow opens in both modes", () => {
-    expect(statementLanguage.kubernetes).toBe("kubectl");
-    expect(workflowAvailability("agent", "operations", legacyAgentEngine("kubernetes")).open).toBe(true);
-    for (const workflow of statementWorkflows) {
-      expect(workflowAvailability("planning", workflow, legacyAgentEngine("kubernetes")).open).toBe(true);
-      expect(workflowAvailability("agent", workflow, legacyAgentEngine("kubernetes")).open).toBe(true);
-    }
-  });
-
-  test("a kubernetes investigation opens in agent mode under the kubectl variant", () => {
-    const open = workflowAvailability("agent", "investigation", legacyAgentEngine("kubernetes"));
-    expect(open).toEqual({
-      open: true,
-      statementLanguage: "kubectl",
-      variant: requiredVariant("kubectl", "investigation", BUNDLED_CLIENT_PACKS),
-    });
-    if (!open.open) throw new Error("refused");
-    // Its verifier is the SQL investigation's, so only the language is written to the header.
-    expect(persistedRunFacts("agent", "investigation", "kubernetes", open)).toEqual({
-      engine: "kubernetes",
-      statementLanguage: "kubectl",
-    });
-  });
-
-  test("a kubernetes resource-efficiency run opens in agent mode and persists its language and its own verifier", () => {
-    const open = workflowAvailability("agent", "query-optimization", legacyAgentEngine("kubernetes"));
-    expect(open).toEqual({
-      open: true,
-      statementLanguage: "kubectl",
-      variant: requiredVariant("kubectl", "query-optimization", BUNDLED_CLIENT_PACKS),
-    });
-    if (!open.open) throw new Error("refused");
-    expect(persistedRunFacts("agent", "query-optimization", "kubernetes", open)).toEqual({
-      engine: "kubernetes",
-      statementLanguage: "kubectl",
-      verifier: "agent-query-optimization-kubectl.1",
-    });
-    // A plan is judged by the planning rule, so it persists the language and never the verifier.
-    const plan = workflowAvailability("planning", "query-optimization", legacyAgentEngine("kubernetes"));
-    if (!plan.open) throw new Error("refused");
-    expect(persistedRunFacts("planning", "query-optimization", "kubernetes", plan)).toEqual({
-      engine: "kubernetes",
-      statementLanguage: "kubectl",
-    });
-  });
-
-  test("a kubernetes cluster-health run opens in agent mode and persists its language and its own verifier", () => {
-    const open = workflowAvailability("agent", "database-assessment", legacyAgentEngine("kubernetes"));
-    expect(open).toEqual({
-      open: true,
-      statementLanguage: "kubectl",
-      variant: requiredVariant("kubectl", "database-assessment", BUNDLED_CLIENT_PACKS),
-    });
-    if (!open.open) throw new Error("refused");
-    expect(persistedRunFacts("agent", "database-assessment", "kubernetes", open)).toEqual({
-      engine: "kubernetes",
-      statementLanguage: "kubectl",
-      verifier: "agent-database-assessment-kubectl.1",
-    });
-  });
-
   test("an SQL run opens under its SQL variant and its language", () => {
     expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("postgres"))).toEqual({
       open: true,
@@ -613,19 +458,31 @@ describe("workflowAvailability", () => {
     language is while its variants are being filled in, and what the manifest may hold again for the next language.
   */
   const sqlInvestigation = requiredVariant("sql", "investigation", BUNDLED_CLIENT_PACKS);
+  // The planted declared language, its variants partial, on an engine granted it with agent execution, a read-only
+  // statement session and one reading.
+  const declaredEngine: AgentEngine = {
+    id: AGENT_PACKAGE_LANGUAGE,
+    grants: {
+      statementLanguage: ACMEREAD,
+      requestsStatementLanguage: true,
+      agentExecution: true,
+      agentReadings: ["health"],
+    },
+    offers: { readOnlyStatements: true },
+  };
   const partialLanguage = {
     packs: {
-      ...BUNDLED_CLIENT_PACKS,
-      kubectl: {
-        ...BUNDLED_CLIENT_PACKS.kubectl,
+      ...DECLARED_PACKS,
+      acmeread: {
+        ...DECLARED_PACKS.acmeread,
         variants: {
-          operations: requiredVariant("kubectl", "operations", BUNDLED_CLIENT_PACKS),
-          investigation: { ...sqlInvestigation, requires: ["cluster-usage-reading"] },
+          operations: requiredVariant(ACMEREAD, "operations", DECLARED_PACKS),
+          investigation: { ...sqlInvestigation, requires: ["sql-catalog"] },
         },
       },
     },
     // Held empty here whatever the live mirror says, so the refusal is driven by the table and not by the census.
-    requirementEngines: { ...AGENT_REQUIREMENT_ENGINES, "cluster-usage-reading": [] },
+    requirementEngines: { ...AGENT_REQUIREMENT_ENGINES, "sql-catalog": [] },
   } as const;
 
   const AGENT_READINGS_SENTENCE =
@@ -642,15 +499,12 @@ describe("workflowAvailability", () => {
     },
   );
 
-  test.each(["spark", "kubernetes"] as const)(
-    "operations still opens in agent mode on %s, which offers a reading",
-    (type) => {
-      expect(workflowAvailability("agent", "operations", legacyAgentEngine(type))).toMatchObject({
-        open: true,
-        variant: { requires: ["agent-readings"] },
-      });
-    },
-  );
+  test.each(["spark"] as const)("operations still opens in agent mode on %s, which offers a reading", (type) => {
+    expect(workflowAvailability("agent", "operations", legacyAgentEngine(type))).toMatchObject({
+      open: true,
+      variant: { requires: ["agent-readings"] },
+    });
+  });
 
   test("the operations arm refuses an engine whose grants hold no agent reading", () => {
     const spark = legacyAgentEngine("spark");
@@ -722,9 +576,7 @@ describe("workflowAvailability", () => {
   });
 
   test("a workflow the language has no variant of is refused with the no-variant sentence", () => {
-    expect(
-      workflowAvailability("agent", "query-optimization", legacyAgentEngine("kubernetes"), partialLanguage),
-    ).toEqual({
+    expect(workflowAvailability("agent", "query-optimization", declaredEngine, partialLanguage)).toEqual({
       open: false,
       cause: "no-variant",
       sentence:
@@ -733,11 +585,11 @@ describe("workflowAvailability", () => {
   });
 
   test("a variant whose requirement the engine does not hold is refused with that requirement's sentence", () => {
-    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("kubernetes"), partialLanguage)).toEqual({
+    expect(workflowAvailability("agent", "investigation", declaredEngine, partialLanguage)).toEqual({
       open: false,
       cause: "requirement-unmet",
       sentence:
-        "This engine serves no usage reading, so this workflow's tools could only refuse. The operations workflow runs here, and plan mode drafts here.",
+        "Agent mode has no verified catalog composition for this engine, so this workflow's tools could only refuse. The operations workflow runs here, and plan mode drafts here.",
     });
   });
 
@@ -746,25 +598,24 @@ describe("workflowAvailability", () => {
       ...partialLanguage,
       packs: {
         ...partialLanguage.packs,
-        kubectl: {
-          ...partialLanguage.packs.kubectl,
+        acmeread: {
+          ...partialLanguage.packs.acmeread,
           variants: {
-            ...partialLanguage.packs.kubectl.variants,
+            ...partialLanguage.packs.acmeread.variants,
             investigation: { ...sqlInvestigation, requires: ["agent-readings"] },
           },
         },
       },
     } as const;
-    const kubernetes = legacyAgentEngine("kubernetes");
     const unread = {
-      id: kubernetes.id,
-      grants: { ...kubernetes.grants, agentReadings: [] },
-      offers: kubernetes.offers,
+      id: declaredEngine.id,
+      grants: { ...declaredEngine.grants, agentReadings: [] },
+      offers: declaredEngine.offers,
     };
-    expect(workflowAvailability("agent", "investigation", kubernetes, readingInvestigation)).toEqual({
+    expect(workflowAvailability("agent", "investigation", declaredEngine, readingInvestigation)).toEqual({
       open: true,
-      statementLanguage: "kubectl",
-      variant: readingInvestigation.packs.kubectl.variants.investigation,
+      statementLanguage: ACMEREAD,
+      variant: readingInvestigation.packs.acmeread.variants.investigation,
     });
     expect(workflowAvailability("agent", "investigation", unread, readingInvestigation)).toEqual({
       open: false,
@@ -776,18 +627,16 @@ describe("workflowAvailability", () => {
   test("the same variant opens once the engine holds the requirement, and plan mode is never refused", () => {
     const held = {
       ...partialLanguage,
-      requirementEngines: { ...AGENT_REQUIREMENT_ENGINES, "cluster-usage-reading": ["kubernetes"] },
+      requirementEngines: { ...AGENT_REQUIREMENT_ENGINES, "sql-catalog": [declaredEngine.id] },
     } as const;
-    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("kubernetes"), held)).toEqual({
+    expect(workflowAvailability("agent", "investigation", declaredEngine, held)).toEqual({
       open: true,
-      statementLanguage: "kubectl",
-      variant: partialLanguage.packs.kubectl.variants.investigation,
+      statementLanguage: ACMEREAD,
+      variant: partialLanguage.packs.acmeread.variants.investigation,
     });
-    expect(
-      workflowAvailability("planning", "query-optimization", legacyAgentEngine("kubernetes"), partialLanguage),
-    ).toEqual({
+    expect(workflowAvailability("planning", "query-optimization", declaredEngine, partialLanguage)).toEqual({
       open: true,
-      statementLanguage: "kubectl",
+      statementLanguage: ACMEREAD,
       variant: null,
     });
   });
@@ -893,21 +742,22 @@ describe("workflowAvailability", () => {
 
   test("another language persists itself, and an agent run its own verifier where it is not the SQL one", () => {
     const variant = { ...sqlInvestigation, verifier: "agent-database-assessment.1" } as const;
-    const open = { open: true, statementLanguage: "kubectl", variant } as const;
-    expect(persistedRunFacts("agent", "investigation", "kubernetes", open)).toEqual({
-      engine: "kubernetes",
-      statementLanguage: "kubectl",
+    const open = { open: true, statementLanguage: ACMEREAD, variant } as const;
+    const engine = AGENT_PACKAGE_LANGUAGE;
+    expect(persistedRunFacts("agent", "investigation", engine, open)).toEqual({
+      engine,
+      statementLanguage: ACMEREAD,
       verifier: "agent-database-assessment.1",
     });
     // A plan is judged by the planning rule whatever the variant says, so no verifier is written for it.
-    expect(persistedRunFacts("planning", "investigation", "kubernetes", open)).toEqual({
-      engine: "kubernetes",
-      statementLanguage: "kubectl",
+    expect(persistedRunFacts("planning", "investigation", engine, open)).toEqual({
+      engine,
+      statementLanguage: ACMEREAD,
     });
     // The SQL verifier is what an absent field reads as, so it is not written either.
-    expect(persistedRunFacts("agent", "investigation", "kubernetes", { ...open, variant: sqlInvestigation })).toEqual({
-      engine: "kubernetes",
-      statementLanguage: "kubectl",
+    expect(persistedRunFacts("agent", "investigation", engine, { ...open, variant: sqlInvestigation })).toEqual({
+      engine,
+      statementLanguage: ACMEREAD,
     });
   });
 });

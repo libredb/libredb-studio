@@ -22,8 +22,7 @@
  *   `node:crypto`, so the published `ConnectionModal` (src/workspace/library-components.tsx) composes the same catalog
  *   for the dialog's readers in the browser it runs in;
  * - the eager closure of `dist/components.js` and of `dist/components.mjs`, its static requires and imports alone,
- *   holds neither the kubeconfig importer nor a load of the `yaml` package, while the whole closure, dynamic imports
- *   included, holds the importer: the dialog's import loads both only when it opens;
+ *   holds no load of the `yaml` package, which no components entry needs, since an import is read on the server;
  * - no closure of the four entries loads a file of the bundled providers directory `dist/providers/`, which the place
  *   step copies into dist (scripts/library-providers.ts) for the server entry alone, so no package code and no driver
  *   a package bundles reaches a browser;
@@ -65,9 +64,10 @@ const USE_CONNECTION_FORM = /\bfunction useConnectionForm\(/;
 const CLIENT_CATALOG_OF = /\bfunction clientCatalogOf\(/;
 /** A load of Node's crypto module, by either name, which no closure the browser loads may hold. */
 const NODE_CRYPTO = /(?:\brequire\(|\bfrom\s*|\bimport\s*)(["'])(?:node:)?crypto\1/;
-/** The kubeconfig importer's entry (src/lib/kubernetes/kubeconfig-import.ts), which only a dynamic import may reach. */
-const KUBECONFIG_IMPORTER = /\bfunction importKubeconfig\(/;
-/** A static load of the `yaml` package, which only the kubeconfig importer needs in the components entry. */
+/**
+ * A static load of the `yaml` package, which no components entry needs: an import's text is read on the server by its
+ * provider package's importer (src/lib/connection-import.ts), so no parser of one reaches the browser.
+ */
 const YAML_PACKAGE = /(?:\brequire\(|\bfrom\s*|\bimport\s*)(["'])yaml\1/;
 
 /** The bundled providers directory the place step copies into dist, and its lock, relative to dist. */
@@ -181,19 +181,9 @@ export function checkLibClosure(distDir) {
       );
     }
     const eager = closureText(distDir, pair.components, STATIC_SPECIFIER);
-    if (KUBECONFIG_IMPORTER.test(eager)) {
-      failures.push(
-        `dist/${pair.components}: its eager ${pair.closure} closure holds the kubeconfig importer, which must load only when the import opens.`,
-      );
-    }
     if (YAML_PACKAGE.test(eager)) {
       failures.push(
-        `dist/${pair.components}: its eager ${pair.closure} closure loads the yaml package, which only the kubeconfig importer needs.`,
-      );
-    }
-    if (!KUBECONFIG_IMPORTER.test(components)) {
-      failures.push(
-        `dist/${pair.components}: its ${pair.closure} closure holds no kubeconfig importer behind a dynamic import, so the eager check would prove nothing.`,
+        `dist/${pair.components}: its eager ${pair.closure} closure loads the yaml package, which no components entry needs.`,
       );
     }
     if (!CLIENT_CATALOG_OF.test(components)) {
@@ -236,7 +226,7 @@ function main(argv) {
   for (const failure of failures) console.error(failure);
   if (failures.length === 0) {
     console.log(
-      "lib closure: components carries the credential warning and the import action, loads the kubeconfig importer lazily, and composes its engine catalog without node:crypto; workspace carries no connection dialog, and composes its engine catalog without node:crypto; both carry every bundled package's engine and load no package code.",
+      "lib closure: components carries the credential warning and the import action, loads no yaml package eagerly, and composes its engine catalog without node:crypto; workspace carries no connection dialog, and composes its engine catalog without node:crypto; both carry every bundled package's engine and load no package code.",
     );
   }
   process.exit(failures.length === 0 ? 0 : 1);

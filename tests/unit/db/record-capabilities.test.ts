@@ -193,7 +193,6 @@ const CLASSIFICATION = {
     "the model's key scan shape, in Studio's form; absent where it states none, which offers no key browser",
   ),
   metadataOnly: absent("absence: the answer is as read"),
-  agentReadings: absent("absence answers none"),
   writeReach: absent("no browser module reads it; the server's gates read the record's grants"),
   readsFileAccessPosture: absent("no browser module reads it; the server's gates read the record's grants"),
   singleWriterFile: absent("no browser module reads it; the server's gates read the record's grants"),

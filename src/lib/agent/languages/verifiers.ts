@@ -12,9 +12,8 @@
  */
 
 import { mergeDisjoint } from "../disjoint-merge";
-import { KUBECTL_GOAL_RULES } from "./kubectl/verifiers";
 import { MONGO_GOAL_RULES } from "./mongo/verifiers";
 
 export { servedDeclaredGoalRule } from "./declared-verifiers";
 
-export const LANGUAGE_GOAL_RULES = mergeDisjoint([KUBECTL_GOAL_RULES, MONGO_GOAL_RULES], "LANGUAGE_GOAL_RULES");
+export const LANGUAGE_GOAL_RULES = mergeDisjoint([MONGO_GOAL_RULES], "LANGUAGE_GOAL_RULES");

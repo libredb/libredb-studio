@@ -17,5 +17,4 @@ export const MONGO_EXECUTION = Object.freeze({
       run: runMongoProfile,
     }),
   }),
-  evidenceTools: Object.freeze({}),
 } satisfies AgentLanguageExecutionPack);

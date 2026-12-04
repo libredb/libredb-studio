@@ -8004,8 +8004,6 @@ describe("rules the schema cannot state", () => {
       "compare_plans",
       "recommend_change",
       "inspect_operations",
-      "inspect_usage",
-      "profile_workloads",
       "present_answer",
       "compose_report",
     ]);
@@ -8051,11 +8049,11 @@ describe("rules the schema cannot state", () => {
     });
     // The refusal and its sentence carry no value of the manifest and no tool name.
     const marker = `m${randomUUID().replaceAll("-", "")}`;
-    const [refused] = refusalsFor(ruled(`${marker} with inspect_usage.`));
+    const [refused] = refusalsFor(ruled(`${marker} with inspect_operations.`));
     expect(refusalSentence(refused as ManifestRefusal)).toBe(
       `The text at ${RULE} names a tool of Studio's agent that the workflow it is read in does not offer.`,
     );
-    for (const value of [marker, "inspect_usage"]) {
+    for (const value of [marker, "inspect_operations"]) {
       expect(JSON.stringify(refused)).not.toContain(value);
       expect(refusalSentence(refused as ManifestRefusal)).not.toContain(value);
     }
@@ -8239,7 +8237,7 @@ describe("rules the schema cannot state", () => {
     expect(agentToolsNamedIn("nO profile_table")).toEqual([]);
     // Only a whole word "no" is an absence: a word ending in it, or one beginning with it, still names the tool.
     expect(agentToolsNamedIn("Know inspect_schema")).toEqual(["inspect_schema"]);
-    expect(agentToolsNamedIn("nobody calls inspect_usage")).toEqual(["inspect_usage"]);
+    expect(agentToolsNamedIn("nobody calls inspect_operations")).toEqual(["inspect_operations"]);
 
     expect(refusalsFor(ruled("No inspect_schema: read with run_read_query."))).toEqual([]);
     expect(refusalsFor(ruled("No inspect_schema. Use inspect_plan."))).toEqual([
@@ -8269,7 +8267,7 @@ describe("rules the schema cannot state", () => {
         texts((t) => {
           t.investigation.toolDescription = "Use present_answer.";
           t.investigation.toolRule = "Use compare_plans.";
-          t.grounding.omissionAdvice = "Use inspect_usage.";
+          t.grounding.omissionAdvice = "Use inspect_operations.";
         }),
       ),
     ).toEqual([
@@ -8283,7 +8281,7 @@ describe("rules the schema cannot state", () => {
       admitted: false,
       refusals: [refusal("agent-tool-not-offered", "/statementLanguageData/agent/text/grounding/omissionAdvice")],
     });
-    const [refused] = refusalsFor(texts((t) => (t.investigation.toolDescription = "Use inspect_usage.")));
+    const [refused] = refusalsFor(texts((t) => (t.investigation.toolDescription = "Use inspect_operations.")));
     expect(refusalSentence(refused as ManifestRefusal)).toBe(
       `The text at ${DESCRIPTION} names a tool of Studio's agent that the workflow it is read in does not offer.`,
     );

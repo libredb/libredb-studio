@@ -511,3 +511,24 @@ test("firestore lives in the package layout with its language as data", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "fsquery"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "document", "firestore"))).toBe(false);
 });
+
+test("kubernetes lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-kubernetes", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["kubernetes", "kubectl"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("kubernetes");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["kubernetes"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "kubernetes")).toMatchObject({
+    type: "kubernetes",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "kubectl"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "kubectl"))).toBe(false);
+});

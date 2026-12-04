@@ -57,7 +57,11 @@ import type { DatabaseType } from "@/lib/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { servedResolveOver } from "../../helpers/served-resolve";
-import { AGENT_PACKAGE_ENGINES, agentPackageCatalog } from "../../helpers/agent-package-catalog";
+import {
+  AGENT_PACKAGE_ENGINES,
+  AGENT_PACKAGE_LANGUAGE,
+  agentPackageCatalog,
+} from "../../helpers/agent-package-catalog";
 import { withCatalog } from "../../helpers/package-catalog";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 
@@ -435,26 +439,27 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
     expect(mockAcquire).not.toHaveBeenCalled();
   });
 
-  test("a Kubernetes run's answer, recorded with no hand-over, is never replayed on the cluster", async () => {
-    // Every kubectl variant refuses auto-execute, so its answer is recorded `none`. The route must
-    // refuse it on that record alone, before it resolves the cluster or reaches its read path.
-    mockResolveConnection.mockResolvedValue({ id: "seed:cluster", name: "Cluster", type: "kubernetes" });
+  test("a declared language's answer, recorded with no hand-over, is never replayed on its engine", async () => {
+    // A declared language's variants refuse auto-execute, so its answer is recorded `none`. The route must refuse it
+    // on that record alone, before it resolves the engine or reaches its read path. The planted package engine of a
+    // declared language stands for any such engine.
+    mockResolveConnection.mockResolvedValue({ id: "seed:acme", name: "Acme", type: AGENT_PACKAGE_LANGUAGE });
     try {
       runs.set("arun_1", {
         ...fakeRun([
           answerEvent({
-            sql: "get pods -n shop",
+            sql: '{"read": "topics"}',
             handover: "none",
             artifact: {
               correlationId: "corr-answer",
               runId: "arun_1",
-              operationId: "kubectl.query.read",
+              operationId: "acmeread.query.read",
               summary: { rowCount: 2, columnNames: ["NAME", "STATUS"], elapsedMs: 4 },
             },
           }),
         ]),
         autoExecute: false,
-        connectionId: "seed:cluster",
+        connectionId: "seed:acme",
       });
 
       const res = await POST(request(), params());

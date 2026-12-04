@@ -36,7 +36,7 @@ import type {
   FieldRule,
 } from "@libredb/provider-sdk/manifest";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
-import type { BrowserImportDeclaration, ConnectionImportDeclaration } from "@/lib/connection-import";
+import type { ConnectionImportDeclaration } from "@/lib/connection-import";
 import { CONNECTION_FORM_URI_MODE } from "@/lib/db/compatibility";
 import {
   BODY_CONNECTION_FIELDS,
@@ -225,10 +225,9 @@ export interface ConnectionFormSpec {
    */
   credentialWarnings?: readonly CredentialWarning[];
   /**
-   * An import the connection dialog offers for this engine: the action's label and where a pasted text is read into
-   * entries, one of which fills the form (src/lib/connection-import.ts): in the browser by a parser Studio's own table
-   * loads (`runs: "browser"`), or on the server by the importer the engine's provider package exports
-   * (`runs: "server"`). Absent means the dialog offers no import. The dialog reads it from the entry, never from a type
+   * An import the connection dialog offers for this engine: the action's label, with the pasted text read into
+   * entries, one of which fills the form, on the server by the importer the engine's provider package exports
+   * (src/lib/connection-import.ts, `runs: "server"`). Absent means the dialog offers no import. The dialog reads it from the entry, never from a type
    * branch, and offers it only for a new connection.
    */
   connectionImport?: ConnectionImportDeclaration;
@@ -280,28 +279,27 @@ export interface ConnectionFormFunctions {
   readonly hostHints: FunctionTable<NonNullable<ConnectionFormSpec["hostHint"]>>;
   /** `hostIdentity`: the server a Host text names. */
   readonly hostIdentities: FunctionTable<NonNullable<ConnectionFormSpec["hostIdentity"]>>;
-  /** An import's `importer`: a loader of the browser-side parser, called when the import opens, never before. */
-  readonly importers: FunctionTable<BrowserImportDeclaration["load"]>;
+  /**
+   * An import's `importer`: none. Every import is read on the server by the importer the engine's provider package
+   * exports, since no package function runs in a browser, so Studio holds no importer of its own and the table is
+   * empty: a bundled engine whose declaration names one is refused by name when `CONNECTION_FORM` is composed.
+   */
+  readonly importers: FunctionTable<never>;
 }
 
 /**
  * The functions the committed declarations name (docs/providers/CONTRACT.md, clause M-72), each the one Studio's source
  * holds for that engine at that slot: Snowflake's Account check, hint and identity, the very functions `connect()`
  * reads the account with (src/lib/db/providers/sql/snowflake/account-host.ts, a pure module with no import of its own,
- * so the dialog runs them in the browser), and Kubernetes' kubeconfig import, whose loader imports the parser, and the
- * yaml parser it reads with, only when the import opens. A function only a package would hold has no place here: no
- * package function runs in a browser, and a name this table does not hold is refused when the form is composed.
+ * so the dialog runs them in the browser). No importer: an import is read on the server by its package's importer
+ * (`importers`). A function only a package would hold has no place here: no package function runs in a browser, and a name this table does not hold is refused when the form is composed.
  * tests/unit/lib/db/connection-form.test.ts holds the table to exactly the names the committed declarations give.
  */
 export const CONNECTION_FORM_FUNCTIONS: ConnectionFormFunctions = Object.freeze({
   checks: Object.freeze({ snowflake: Object.freeze({ hostCheck: snowflakeAccountRefusal }) }),
   hostHints: Object.freeze({ snowflake: Object.freeze({ hostHint: snowflakeHostHint }) }),
   hostIdentities: Object.freeze({ snowflake: Object.freeze({ hostIdentity: snowflakeHostIdentity }) }),
-  importers: Object.freeze({
-    kubernetes: Object.freeze({
-      importer: () => import("@/lib/kubernetes/kubeconfig-import").then((module) => module.importKubeconfig),
-    }),
-  }),
+  importers: Object.freeze({}),
 });
 
 /**
@@ -412,14 +410,15 @@ type FieldCheck = NonNullable<ConnectionFieldRule["check"]>;
 
 /**
  * How a composed form binds each function its entry names, slot by slot: a field rule's check (for the field it rules),
- * the Host hint, the Host identity and the import's loader. A slot answering undefined binds nothing, and the form then
- * has no such member, except the import's, which is then read on the server (`composedForm`).
+ * the Host hint and the Host identity. A slot answering undefined binds nothing, and the form then has no such member.
+ * The import's importer is only checked: an import is read on the server (`composedForm`).
  */
 interface FormBinding {
   readonly check: (field: DialogField, name: string) => FieldCheck;
   readonly hostHint: (name: string) => ConnectionFormSpec["hostHint"];
   readonly hostIdentity: (name: string) => ConnectionFormSpec["hostIdentity"];
-  readonly importer: (name: string) => BrowserImportDeclaration["load"] | undefined;
+  /** Checks the import's importer name; binds nothing, since Studio holds no importer (`importers`). */
+  readonly importer: (name: string) => undefined;
 }
 
 /** `composeConnectionForm`'s binding: every name through `functions`, refused by name where it holds none. */
@@ -531,7 +530,7 @@ function composedForm(
         );
   const hostHint = entry.hostHint === null ? undefined : bind.hostHint(entry.hostHint);
   const hostIdentity = entry.hostIdentity === null ? undefined : bind.hostIdentity(entry.hostIdentity);
-  const load = entry.import === null ? undefined : bind.importer(entry.import.importer);
+  if (entry.import !== null) bind.importer(entry.import.importer);
   return {
     label: entry.displayName,
     defaultPort: defaults.port === undefined ? "" : String(defaults.port),
@@ -559,11 +558,7 @@ function composedForm(
     ...(entry.import === null
       ? {}
       : {
-          connectionImport: Object.freeze(
-            load === undefined
-              ? { label: entry.import.label, runs: "server" as const }
-              : { label: entry.import.label, runs: "browser" as const, load },
-          ),
+          connectionImport: Object.freeze({ label: entry.import.label, runs: "server" as const }),
         }),
   };
 }
@@ -846,28 +841,6 @@ export const SPARK_FIELD_HINTS: Readonly<Partial<Record<ConnectionField, string>
 export const SPARK_FIELD_RULES: Readonly<Partial<Record<ConnectionField, ConnectionFieldRule>>> = declaredMember(
   "spark",
   "fieldRules",
-);
-
-/**
- * Kubernetes' form checks, in the provider's own sentences, as its declaration states them. The provider module is
- * server code the dialog cannot import, so each pattern states its rule, and tests/unit/lib/db-ui-config.test.ts
- * holds each pattern and sentence to the provider's: Default namespace is a copy of the provider's label pattern, and
- * Namespaces takes a list of labels or text of only white space and commas, which the provider reads as no list. The
- * API path, the TLS server name and the token are checked by the provider at Test Connection, and so is the count of
- * the Namespaces list (at most 1,000), which a pattern does not hold.
- */
-export const KUBERNETES_FIELD_RULES: Readonly<Partial<Record<ConnectionField, ConnectionFieldRule>>> = declaredMember(
-  "kubernetes",
-  "fieldRules",
-);
-
-/**
- * The sentences the connection dialog draws under Kubernetes' fields, as its declaration states them, exported so the
- * docs can be held to them.
- */
-export const KUBERNETES_FIELD_HINTS: Readonly<Partial<Record<ConnectionField, string>>> = declaredMember(
-  "kubernetes",
-  "fieldHints",
 );
 
 /**

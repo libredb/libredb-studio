@@ -34,7 +34,11 @@
     "explainPlan": "The editor's Explain of a statement and the plan or estimate Studio draws for it, the live dry-run estimate included; legacy: the provider's getCapabilities supportsExplain and explainFormat, answered by POST /api/db/provider-meta, and the provider's answer to the statement the explain strategy of src/lib/explain/ wrote.",
     "serverIdentity": "The server's own credentials a connection signs in with when its seed or the operator names no credential of its own; legacy: the provider's credential chain, such as the Google application default credentials of src/lib/db/auth/google/credentials.ts.",
     "countQuery": "The Generate Count Query item of the tree's row menu, which writes a count of the object into the editor; legacy: the engine's query generator row's countQuery, offered by its dialect row's offersCountQuery.",
-    "agentGrounding": "What an agent or plan run's grounding reads of the engine's objects before its first turn; legacy: the session's tree count and list calls, handed the run's read allowance by src/lib/provider-host/legacy-bridge.ts."
+    "agentGrounding": "What an agent or plan run's grounding reads of the engine's objects before its first turn; legacy: the session's tree count and list calls, handed the run's read allowance by src/lib/provider-host/legacy-bridge.ts.",
+    "agentReadingWorkflows": "The agent workflows a provider's curated readings drive, and the stored runs of those workflows read back; legacy: the language's module evidence tools in src/lib/agent/languages/<language>/tools.ts and the evidence events the run store admits.",
+    "agentReadingCard": "The recommendation card an agent run records from a curated reading it cites, and its offer to the model; legacy: the language's card definition and record in src/lib/agent/languages/<language>/definitions.ts.",
+    "agentReadingNotices": "The shortfall and held notices a run of a reading workflow is told, and the usage bar that asks for the reading; legacy: the language's server pack in src/lib/agent/languages/<language>/server.ts.",
+    "agentReadingTimeline": "The words the run timeline shows for a curated reading's events and a reading workflow's shortfalls; legacy: the language's client pack in src/lib/agent/languages/<language>/client.ts."
   },
   "gaps": [
     {
@@ -718,6 +722,76 @@
       "legacy": "qualifiedName in src/lib/agent/context-snapshot.ts@0e59cecd0 grounded an agent or plan run on an InfluxQL measurement whose name holds a lone surrogate with the address the InfluxQL generators' quotePath wrote.",
       "now": "InfluxDB's object model names its measurements name list as its address name list, which has no spelling of a lone surrogate, so qualifiedName refuses the grounding of such a measurement with Studio's named error where legacy wrote an address: agent mode. No server is measured to answer such a name: both servers' JSON encoders write valid UTF-8 by their documentation, and #3078 stage 4's live leg writes such names on each server and measures it.",
       "closingItem": "m13-10 stage 4 (#3078)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "kubernetes/confirmationOnServer",
+      "engine": "kubernetes",
+      "surface": "confirmationOnServer",
+      "kind": "switch",
+      "openedBy": "#3080",
+      "foundIn": null,
+      "legacy": "KUBECTL_DESTRUCTIVE_VOCABULARY in src/lib/languages/kubectl/destructive.ts@0ebdf19d0, read in the browser (decidesAlone, refuse: the console parser's sentence): a kubectl line the parser refuses (a write command, an unknown command or flag, a paging line under a statement that cannot page) was refused in the editor with the parser's sentence before anything was sent, and nothing asked the person to confirm it.",
+      "now": "kubectl's confirmation reader is a package function read on Studio's server, so the browser's dialog asks the person to confirm a line the parser refuses, and the server's run gate then refuses it, 400 STATEMENT_REFUSED with the parser's sentence, after the person confirmed: the console.",
+      "closingItem": "m13-26 (#3135)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "kubernetes/agentReadingWorkflows",
+      "engine": "kubernetes",
+      "surface": "agentReadingWorkflows",
+      "kind": "switch",
+      "openedBy": "#3080",
+      "foundIn": null,
+      "legacy": "Agent mode offered Kubernetes' resource efficiency and cluster health workflows (query-optimization and database-assessment), each driving its curated reading, inspect_usage or profile_workloads, through the kubectl module's evidence tools (src/lib/agent/languages/kubectl/tools.ts@0ebdf19d0), and the run store read back a stored run of either, its usage-read, usage-unavailable and workloads-profiled lines included (src/lib/agent/run-store.ts@0ebdf19d0).",
+      "now": "The package states both readings as data and answers them through its reading call, but Studio's declared client pack composes no reading workflow until m13-04 S2b-2, so neither workflow is offered on Kubernetes, and a stored run of either reads as malformed, its ledger lines kept on disk, until m13-04 S3's flat read of a module language's lines: agent mode.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "kubernetes/agentReadingCard",
+      "engine": "kubernetes",
+      "surface": "agentReadingCard",
+      "kind": "switch",
+      "openedBy": "#3080",
+      "foundIn": null,
+      "legacy": "A resource efficiency run recorded a resources recommendation card citing its usage reading, offered to the model as recommend_change (src/lib/agent/languages/kubectl/definitions.ts@0ebdf19d0), each quantity checked, an uncited card refused as UNVERIFIABLE_EVIDENCE.",
+      "now": "The package states the card and checks its quantities, with the namespace, owner kind, owner name and container bounded at 1,024 code units, a quantity refused in the declared sentence and a check failure answered as resources-unchecked, but no Studio reader offers or records a declared card until m13-04 S4b: agent mode.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "kubernetes/agentReadingNotices",
+      "engine": "kubernetes",
+      "surface": "agentReadingNotices",
+      "kind": "switch",
+      "openedBy": "#3080",
+      "foundIn": null,
+      "legacy": "A reading workflow's run was told the no-usage-reading, no-usage-evidence, no-usage-metrics and no-workload-profile notices, the held notice, and the usage bar that asked for inspect_usage (moduleUsageBar in src/lib/agent/languages/server.ts@0ebdf19d0 and the kubectl server pack).",
+      "now": "The package states each notice as data, and the usage bar left Studio with the module evidence path; no run is told them until m13-04 S3 delivers a declared reading's notices: agent mode.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "kubernetes/agentReadingTimeline",
+      "engine": "kubernetes",
+      "surface": "agentReadingTimeline",
+      "kind": "switch",
+      "openedBy": "#3080",
+      "foundIn": null,
+      "legacy": "The run timeline showed a usage reading, a cluster without usage metrics, a workload profile and each reading workflow's shortfall in the kubectl client pack's words (src/lib/agent/languages/kubectl/client.ts@0ebdf19d0).",
+      "now": "The package states the timeline's words as data, but the timeline reads no declared reading's words until m13-04 S3: the agent run timeline.",
+      "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
       "heldBy": null
@@ -5099,6 +5173,159 @@
       "legacy": "Governance mode admitted no InfluxDB 3 row by default: influxdb3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0e59cecd0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming influxdb3 in GOVERNANCE_ALLOWED_ENGINES skips a governed InfluxDB 3 row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so InfluxDB 3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "kubernetes/agentRowCapAdvice",
+      "engine": "kubernetes",
+      "surface": "agentRowCapAdvice",
+      "openedBy": "#3080",
+      "legacy": "An agent read refused past the row budget was advised in one of four sentences chosen by its command (KUBECTL_ROW_CAP_ADVICE in src/lib/agent/languages/kubectl/adapter.ts@0ebdf19d0).",
+      "now": "It is advised in one declared sentence naming each command's narrowing flags: agent mode and MCP.",
+      "why": "A statement language stated as data declares one row-cap advice."
+    },
+    {
+      "id": "kubernetes/agentRepairFingerprint",
+      "engine": "kubernetes",
+      "surface": "agentRepairFingerprint",
+      "openedBy": "#3080",
+      "legacy": "A line refused only for its paging line was fingerprinted by its parse (src/lib/agent/languages/kubectl/adapter.ts@0ebdf19d0).",
+      "now": "It is fingerprinted by its text, so two spellings of such a line are two calls to the repair ledger; every other line keeps legacy's fingerprint: agent mode.",
+      "why": "The package's reader identifies a refused request by its text, as Studio's declared admission does."
+    },
+    {
+      "id": "kubernetes/hostTypedOptions",
+      "engine": "kubernetes",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3080",
+      "legacy": "The provider checked readOnly, seedId and the query timeout itself and answered bound parameters with \"kubectl statements take no parameters: write the values in the statement.\" (src/lib/db/providers/platform/kubernetes/index.ts@0ebdf19d0).",
+      "now": "readOnly, seedId and the query timeout are checked by Studio in its words, and bound parameters are refused by Studio's host in its call refusal sentence, nothing sent either way: the console, API callers and seeds.",
+      "why": "Core holds a package engine's open policy, deadline and calls to its own rules before the package is called."
+    },
+    {
+      "id": "kubernetes/editorGrammar",
+      "engine": "kubernetes",
+      "surface": "editorGrammar",
+      "openedBy": "#3080",
+      "legacy": "The editor drew kubectl through the provider's tokens provider over the lexer (src/lib/db/providers/platform/kubernetes/editor-syntax.ts@0ebdf19d0).",
+      "now": "It is drawn by the tokenizer the package states as data, which differs in six classes counted over the grammar corpus: a $ before a blank (76 rows), a quoted flag before the command (26), an in-word continuation (3), a lone dash command (2), a refusal later in a word (2) and a word after a double dash (1); the auto-closing pairs are kept and # is stated as the line comment: the editor.",
+      "why": "The tokenizer is stated as data, whose vocabulary has no lookahead the lexer's reading needs; none of the classes touches what runs, which the lexer reads."
+    },
+    {
+      "id": "kubernetes/transportSentences",
+      "engine": "kubernetes",
+      "surface": "transportSentences",
+      "openedBy": "#3080",
+      "legacy": "The legacy client answered a 101 and a body cut short in the words of the shared node transport (src/lib/db/http/node-transport.ts@0ebdf19d0, read by src/lib/db/providers/platform/kubernetes/client.ts@0ebdf19d0).",
+      "now": "They answer the SDK text transport's sentences: every surface.",
+      "why": "Every request goes through the SDK's text transport."
+    },
+    {
+      "id": "kubernetes/egressLiteral",
+      "engine": "kubernetes",
+      "surface": "egressLiteral",
+      "openedBy": "#3080",
+      "legacy": "An address literal was refused by the connection's egress decision as the provider built its origin (src/lib/db/providers/platform/kubernetes/connection-options.ts@0ebdf19d0).",
+      "now": "An address literal is refused by the call's socket egress service at the dial, with core's sentence: every surface.",
+      "why": "Every socket dials through core's socket egress service, which the host hands each call."
+    },
+    {
+      "id": "kubernetes/operationIds",
+      "engine": "kubernetes",
+      "surface": "operationIds",
+      "openedBy": "#3080",
+      "legacy": "The operation registry held kubectl.query.read as a module descriptor and the curated readings' cluster.usage.read and cluster.workloads.read (src/lib/db/operations/descriptors.ts@0ebdf19d0).",
+      "now": "kubectl.query.read is the declared composer's <language>.query.read, the same id; cluster.usage.read and cluster.workloads.read leave the registry, and the package states the readings as kubectl.usage.read and kubectl.workloads.read for the reading call: audit records and stored run steps.",
+      "why": "A curated reading is the package's, named under its language by m13-04 D4."
+    },
+    {
+      "id": "kubernetes/testCautionsOrder",
+      "engine": "kubernetes",
+      "surface": "testCautionsOrder",
+      "openedBy": "#3080",
+      "legacy": "Test Connection showed the credential warning, the namespace notice, the capped namespace list and the dropped discovery entries in that order (connectWarnings in src/lib/db/providers/platform/kubernetes/index.ts@0ebdf19d0).",
+      "now": "It shows the open's declared cautions (the capped list, the dropped entries) first, then the check's (the credential warning, the namespace notice), every text unchanged: the connection dialog.",
+      "why": "The host shows an open's cautions before a Test Connection check's, by the contract's order."
+    },
+    {
+      "id": "kubernetes/testConnectionCheckFailure",
+      "engine": "kubernetes",
+      "surface": "testConnectionCheckFailure",
+      "openedBy": "#3080",
+      "legacy": "A self access review that failed on the way (a timeout or a reset) failed the whole connect, so Test Connection answered that failure (src/lib/db/providers/platform/kubernetes/index.ts@0ebdf19d0).",
+      "now": "The open succeeds and the check answers legacy's could-not-check caution with that failure's sentence through the grant's scrubbed own words, the connection's result true: the connection dialog.",
+      "why": "The reviews run in Test Connection's check after the open, and a check answers cautions, never a failed open."
+    },
+    {
+      "id": "kubernetes/testConnectionRoundTrip",
+      "engine": "kubernetes",
+      "surface": "testConnectionRoundTrip",
+      "openedBy": "#3080",
+      "legacy": "Every open sent discovery, then the namespace list and the six self access reviews at once: 9 requests in two round trips after discovery's (src/lib/db/providers/platform/kubernetes/index.ts@0ebdf19d0).",
+      "now": "Every open sends discovery and the namespace list, 3 requests, six fewer; Test Connection's check then sends the six reviews, so Test Connection sends the same 9 requests one round trip longer: the connection dialog and every open.",
+      "why": "The host calls a Test Connection check after the open; overlapping the reviews with the list would put six requests back on every open (lead OQ-J2, reported to the owner; stage 4 measures both times on the live cluster)."
+    },
+    {
+      "id": "kubernetes/agentRefusalCode",
+      "engine": "kubernetes",
+      "surface": "agentRefusalCode",
+      "openedBy": "#3080",
+      "legacy": "The agent's admission answered a refused line with the console parser's sentence under its code, naming the word, flag or place it refused (src/lib/db/operations/kubectl-admission.ts@0ebdf19d0).",
+      "now": "Every constant parser sentence keeps its own code and legacy's sentence byte for byte; a sentence the parser builds from the line (shell, unknown-command, not-in-v1, not-read-only, bad-arguments, bad-value, repeated-flag, connection-flag: 5,260 of the corpus's 5,992 refused lines) answers its code's one fixed sentence naming the rule: agent mode and the repair ledger.",
+      "why": "A statement language stated as data declares one fixed sentence per refusal code (statementLanguageData.agent.request), so no admission answer quotes the request."
+    },
+    {
+      "id": "kubernetes/mcpReadPastOneRow",
+      "engine": "kubernetes",
+      "surface": "mcpReadPastOneRow",
+      "openedBy": "#3080",
+      "legacy": "run_kubectl_read's answer cut short named a single row as 1 row (src/lib/agent/languages/kubectl/mcp.ts@0ebdf19d0).",
+      "now": "It reads the 1 rows returned: MCP clients.",
+      "why": "A declared read-past text fills the count without a singular form until m13-28 (#3137) gives one."
+    },
+    {
+      "id": "kubernetes/agentOffsetRefusal",
+      "engine": "kubernetes",
+      "surface": "agentOffsetRefusal",
+      "openedBy": "#3080",
+      "legacy": "An agent read at a non-zero offset of a list-form get had its page written into it by the bridge, and the read then refused the paging line with the agent's paging sentence (src/lib/agent/languages/kubectl/execution.ts@0ebdf19d0).",
+      "now": "It is refused with the offset sentence; both refuse before anything is sent: agent mode.",
+      "why": "A declared language's read takes no offset, which Studio's host refuses in its own sentence."
+    },
+    {
+      "id": "kubernetes/agentReadingSelectorText",
+      "engine": "kubernetes",
+      "surface": "agentReadingSelectorText",
+      "openedBy": "#3080",
+      "legacy": "The usage evidence's prior progress named a selector only when one was written: (selector X) (src/lib/agent/languages/kubectl/server.ts@0ebdf19d0).",
+      "now": "It always names the selector, and says an empty one reads every container: agent mode, once m13-04 S3 tells a run its prior progress.",
+      "why": "An absent optional input fills a declared text as the empty string (m13-04 OQ-S2b-3)."
+    },
+    {
+      "id": "kubernetes/connectionImport",
+      "engine": "kubernetes",
+      "surface": "connectionImport",
+      "openedBy": "#3080",
+      "legacy": "A pasted kubeconfig was read in the browser by Studio's importer (src/lib/kubernetes/kubeconfig-import.ts@0ebdf19d0, loaded by the importers row of src/lib/db/connection-form.ts@0ebdf19d0), every context imported however many.",
+      "now": "The text is sent to Studio's server and read by the package's importer, the dialog saying so under the box; more than 1,024 contexts are refused whole in the package's sentence, an answer past 4,194,304 characters is refused whole in the package's sentence, and an answer the slot's check refuses (more than 1,024 refusals, a context name past 512 code units or holding a line break, control or format character, a single value past 262,144 code units; measured by reading the check) is answered as the import failed: the connection dialog.",
+      "why": "No package function runs in a browser, and the slot's answer is bounded by the SDK's import check."
+    },
+    {
+      "id": "kubernetes/publishedReadingMembers",
+      "engine": "kubernetes",
+      "surface": "publishedReadingMembers",
+      "openedBy": "#3080",
+      "legacy": "The library's types published ProviderCapabilities.agentReadings, DatabaseProvider.readClusterUsage and readWorkloadProfile and their input and reading types (src/lib/db/types.ts@0ebdf19d0).",
+      "now": "They leave the published types: library hosts.",
+      "why": "No implementer or reader is left in Studio; a curated reading is declared by a package (owner decision F allows the one release to drop published members)."
+    },
+    {
+      "id": "kubernetes/governance",
+      "engine": "kubernetes",
+      "surface": "governance",
+      "openedBy": "#3080",
+      "legacy": "Governance mode admitted no Kubernetes row by default: kubernetes was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0ebdf19d0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming kubernetes in GOVERNANCE_ALLOWED_ENGINES skips a governed Kubernetes row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Kubernetes leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
     },
     {
       "id": "firestore/transportSentences",

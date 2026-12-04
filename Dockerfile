@@ -28,6 +28,7 @@ COPY packages/provider-etcd/package.json ./packages/provider-etcd/
 COPY packages/provider-firestore/package.json ./packages/provider-firestore/
 COPY packages/provider-influxdb/package.json ./packages/provider-influxdb/
 COPY packages/provider-kafka/package.json ./packages/provider-kafka/
+COPY packages/provider-kubernetes/package.json ./packages/provider-kubernetes/
 COPY packages/provider-libsql/package.json ./packages/provider-libsql/
 COPY packages/provider-milvus/package.json ./packages/provider-milvus/
 COPY packages/provider-modbus/package.json ./packages/provider-modbus/

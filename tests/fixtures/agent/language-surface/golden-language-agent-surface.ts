@@ -1,14 +1,15 @@
 /**
- * The behaviour-neutral oracle of the agent's kubectl and MongoDB surface, the companion of
- * `golden-sql-agent-surface.ts`, which holds the SQL engines.
+ * The behaviour-neutral oracle of the agent's MongoDB surface, the companion of `golden-sql-agent-surface.ts`, which
+ * holds the SQL engines. It held kubectl's surface beside MongoDB's until Kubernetes' provider package came to state
+ * its language as data, when kubectl's half left with the module that spoke it.
  *
  * Two sections. The surface: per (mode, workflow) a language's variants open on its engine, the first request the
  * model is sent (system prompt, every message, every tool's JSON schema as the SDK sends it), the prompted-protocol
  * contract, the classifier prompt, the posture copy, the auto-execute terms, and the verdicts of the language verifier
  * ids over a fixed set of runs. The pack values: the sentences a run meets only later, or only on one input, each
  * recorded against a fixed input so that it is pinned even where no first turn carries it. These are the shortfall
- * notices and the usage bar a drive speaks, the refusals a tool gives, both recommendation cards, the
- * not-a-data-read refusal, the grounding notes, the shape and row-cap advice, and the workflow rule strings.
+ * notices a drive speaks, the refusals a tool gives, the document-index card, the not-a-data-read refusal, the
+ * grounding notes, the shape and row-cap advice, and the workflow rule strings.
  *
  * `golden-language-agent-surface.json` beside this file is this module's output on the commit before the language
  * packs existed, and `tests/isolated/agent-language-surface-golden.test.ts` holds today's output to it byte for byte.
@@ -41,7 +42,6 @@ import { promptedToolContract } from "@/lib/agent/prompted-tools";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
-import { inspectUsageTool, profileWorkloadsTool } from "@/lib/agent/languages/kubectl/tools";
 import { planMongoProfile, runMongoProfile } from "@/lib/agent/languages/mongo/tools";
 import { languageServer, workflowToolRules } from "@/lib/agent/languages/server";
 import { type AgentToolContext, presentAnswerTool, recommendChangeTool, selectAgentTools } from "@/lib/agent/tools";
@@ -59,13 +59,7 @@ import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
 import { createDatabaseProvider } from "@/lib/db/factory";
-import type {
-  ClusterUsageReading,
-  DatabaseProvider,
-  ProviderCapabilities,
-  ReadOnlyCatalogReading,
-  WorkloadProfileReading,
-} from "@/lib/db/types";
+import type { DatabaseProvider, ProviderCapabilities, ReadOnlyCatalogReading } from "@/lib/db/types";
 import type { DatabaseType, QueryResult } from "@/lib/types";
 import { censusConnection } from "../../../helpers/census-connection";
 import {
@@ -94,13 +88,14 @@ const WORKFLOWS: readonly AgentRunWorkflowType[] = [
 ];
 
 /**
- * The two engines whose statement language is not SQL on the base commit, frozen here rather than read from the
- * engines' granted statement language, which gains engines: the oracle has to keep reading exactly these two.
+ * The engine whose statement language is not SQL on the base commit and that Studio still serves from a module of
+ * its own, frozen here rather than read from the engines' granted statement language, which gains engines: the oracle
+ * has to keep reading exactly this one.
  */
-const ENGINES: readonly DatabaseType[] = ["mongodb", "kubernetes"];
+const ENGINES: readonly DatabaseType[] = ["mongodb"];
 
 /** Each engine's statement language, as the base commit's review record mapped it. */
-const LANGUAGE = { mongodb: "mongo", kubernetes: "kubectl" } as const;
+const LANGUAGE = { mongodb: "mongo" } as const;
 
 /** The SQL engine the pack values compare against where a value is per language. */
 const SQL_ENGINE: DatabaseType = "postgres";
@@ -120,13 +115,9 @@ interface DoubleAnswers {
   readonly listingFails?: Error;
   readonly query?: () => Promise<QueryResult>;
   readonly catalog?: () => Promise<ReadOnlyCatalogReading>;
-  readonly usage?: () => Promise<ClusterUsageReading>;
-  readonly workloads?: () => Promise<WorkloadProfileReading>;
 }
 
 const EMPTY_RESULT: QueryResult = { rows: [], fields: [], rowCount: 0, executionTime: 1 };
-
-const ONE_ROW: QueryResult = { rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 1 };
 
 /**
  * A provider that answers `capabilities` and every read from `answers`, as the plan-mode drive in
@@ -147,8 +138,6 @@ function providerDouble(
     getCapabilities: () => capabilities,
     queryReadOnly: answers.query ?? (async () => EMPTY_RESULT),
     readCatalogReadOnly: answers.catalog ?? (async () => ({ kind: "not-found", container: "app", object: "none" })),
-    readClusterUsage: answers.usage ?? (async () => ({ kind: "rows", result: ONE_ROW })),
-    readWorkloadProfile: answers.workloads ?? (async () => ({ kind: "rows", result: ONE_ROW })),
     // One container at every level, `app`, the session's own.
     listContainers: async (parent: readonly string[] = []) => [
       { path: [...parent, "app"], name: "app", level: parent.length, isSessionDefault: true },
@@ -308,24 +297,6 @@ function laterTurns(run: Drive): unknown {
   return JSON.parse(ids.reduce((written, id, index) => written.replaceAll(id, `<artifact-${index + 1}>`), text));
 }
 
-/** The correlation id of the latest artifact the transcript holds, taken from it as a model would take it. */
-function latestArtifact(turn: Turn): string {
-  const latest = correlationIdsIn(turn.transcript).at(-1);
-  if (latest === undefined)
-    throw new Error(`no artifact reference in the transcript: ${turn.transcript.slice(0, 400)}`);
-  return latest;
-}
-
-/** A report whose one claim cites the latest artifact of this run. */
-const reportOnLatest =
-  (claim: string): ScriptedTurn =>
-  (turn) =>
-    callsTool(
-      "compose_report",
-      { claims: [{ claim, evidence: [{ source: "artifact", correlationId: latestArtifact(turn) }] }] },
-      "call_report",
-    )(turn);
-
 /** A citation of the inventory a run was handed rather than of anything it read. */
 const INVENTORY_CITATION = { source: "context-snapshot", fingerprint: "ctx_golden" } as const;
 
@@ -354,7 +325,7 @@ const CLASSIFIER_ENV_CLEARED = ["LLM_MODEL_EFFORT"] as const;
  * The system prompt the workflow classifier sends for one language, read off a transport that records the request
  * and then fails. The model keys are saved and put back as `tests/helpers/agent-model-env.ts` does.
  */
-async function classifierPrompt(statementLanguage: "kubectl" | "mongo"): Promise<string> {
+async function classifierPrompt(statementLanguage: "mongo"): Promise<string> {
   const saved = new Map(
     [...Object.keys(CLASSIFIER_ENV), ...CLASSIFIER_ENV_CLEARED].map((key) => [key, process.env[key]]),
   );
@@ -434,45 +405,10 @@ const report = (first: string, ...rest: string[]): AgentRunEvent => ({
   atMs: 9,
   claims: [{ claim: "c", evidence: [cite(first), ...rest.map(cite)] }],
 });
-const inventoryReport: AgentRunEvent = {
-  kind: "report-composed",
-  atMs: 9,
-  claims: [{ claim: "c", evidence: [INVENTORY_CITATION] }],
-};
 
-const usage = artifact("cid_usage", "cluster.usage.read", 1);
-const emptyUsage = artifact("cid_usage_empty", "cluster.usage.read", 0);
-const workloads = artifact("cid_workloads", "cluster.workloads.read", 1);
-const emptyWorkloads = artifact("cid_workloads_empty", "cluster.workloads.read", 0);
-const kubectlRead = artifact("cid_kubectl", "kubectl.query.read", 2);
 const mongoPlan = artifact("cid_mongo_plan", "mongo.plan.estimate", 0);
 const mongoRead = artifact("cid_mongo_read", "mongo.query.read", 2);
 
-const usageRead = (a: AgentArtifactReference): AgentRunEvent => ({
-  kind: "usage-read",
-  atMs: 3,
-  artifact: a,
-  namespace: "shop",
-});
-const workloadsProfiled = (a: AgentArtifactReference): AgentRunEvent => ({
-  kind: "workloads-profiled",
-  atMs: 3,
-  artifact: a,
-  namespace: "shop",
-});
-const resources = (first: string, ...rest: string[]): AgentRunEvent => ({
-  kind: "recommendation",
-  atMs: 6,
-  change: "resources",
-  namespace: "shop",
-  ownerKind: "Deployment",
-  ownerName: "web",
-  container: "web",
-  current: { requests: { cpu: "500m" }, limits: { cpu: "1" } },
-  proposed: { requests: { cpu: "150m" }, limits: { cpu: "500m" } },
-  rationale: "The web container uses a third of the CPU it requests.",
-  evidence: [cite(first), ...rest.map(cite)],
-});
 const documentIndex = (first: string, ...rest: string[]): AgentRunEvent => ({
   kind: "recommendation",
   atMs: 6,
@@ -485,64 +421,6 @@ const documentIndex = (first: string, ...rest: string[]): AgentRunEvent => ({
 
 /** Per language verifier id, the workflow it judges and one run per shape it distinguishes, every field literal. */
 const LANGUAGE_RUNS = {
-  "agent-query-optimization-kubectl.1": {
-    workflowType: "query-optimization",
-    statementLanguage: "kubectl",
-    runs: {
-      "no report": [completed("step_1", usage), usageRead(usage)],
-      "report citing the inventory only": [inventoryReport],
-      "metrics unavailable then report": [{ kind: "usage-unavailable", atMs: 3, namespace: "shop" }, inventoryReport],
-      "usage read, report citing it": [completed("step_1", usage), usageRead(usage), report("cid_usage")],
-      "empty usage read, report citing it": [
-        completed("step_1", emptyUsage),
-        usageRead(emptyUsage),
-        report("cid_usage_empty"),
-      ],
-      "usage read, report citing another read": [
-        completed("step_1", usage),
-        usageRead(usage),
-        completed("step_2", kubectlRead),
-        report("cid_kubectl"),
-      ],
-      "resources recommendation citing the usage read": [
-        completed("step_1", usage),
-        usageRead(usage),
-        resources("cid_usage"),
-        report("cid_usage"),
-      ],
-      "resources recommendation citing another read": [
-        completed("step_1", usage),
-        usageRead(usage),
-        completed("step_2", kubectlRead),
-        resources("cid_kubectl"),
-        report("cid_usage"),
-      ],
-    },
-  },
-  "agent-database-assessment-kubectl.1": {
-    workflowType: "database-assessment",
-    statementLanguage: "kubectl",
-    runs: {
-      "no report": [completed("step_1", workloads), workloadsProfiled(workloads)],
-      "report citing a read, nothing profiled": [completed("step_1", kubectlRead), report("cid_kubectl")],
-      "profile, report citing it": [
-        completed("step_1", workloads),
-        workloadsProfiled(workloads),
-        report("cid_workloads"),
-      ],
-      "empty profile, report citing it": [
-        completed("step_1", emptyWorkloads),
-        workloadsProfiled(emptyWorkloads),
-        report("cid_workloads_empty"),
-      ],
-      "profile, report citing another read": [
-        completed("step_1", workloads),
-        workloadsProfiled(workloads),
-        completed("step_2", kubectlRead),
-        report("cid_kubectl"),
-      ],
-    },
-  },
   "agent-query-optimization-mongo.1": {
     workflowType: "query-optimization",
     statementLanguage: "mongo",
@@ -572,7 +450,7 @@ const LANGUAGE_RUNS = {
   string,
   {
     readonly workflowType: AgentRunWorkflowType;
-    readonly statementLanguage: "kubectl" | "mongo";
+    readonly statementLanguage: "mongo";
     readonly runs: Readonly<Record<string, readonly AgentRunEvent[]>>;
   }
 >;
@@ -660,24 +538,8 @@ const captured = (objects: readonly AgentInventoryObject[]): AgentRunEvent => {
   return { kind: "context-captured", atMs: 0, fingerprint: snapshot.fingerprint, tableCount: objects.length, snapshot };
 };
 
-/** Both recommendation cards over a fixed run, and the document-index card refused for an index that exists. */
+/** The document-index card over a fixed run, and the same card refused for an index that exists. */
 async function cards() {
-  const kubectl = await toolContext("kubernetes", "query-optimization");
-  const resourcesCard = recommendChangeTool(
-    kubectl,
-    { runId: "run_g", events: [completed("step_1", usage), usageRead(usage)] },
-    {
-      change: "resources",
-      namespace: "shop",
-      ownerKind: "Deployment",
-      ownerName: "web",
-      container: "web",
-      current: { requests: { cpu: "500m", memory: "256Mi" }, limits: { cpu: "1", memory: "512Mi" } },
-      proposed: { requests: { cpu: "150m", memory: "128Mi" }, limits: { cpu: "500m", memory: "256Mi" } },
-      rationale: "The web container uses a quarter of the CPU and memory it requests.",
-      evidence: [cite("cid_usage")],
-    },
-  );
   const mongo = await toolContext("mongodb", "query-optimization");
   const card = {
     change: "document-index",
@@ -702,17 +564,16 @@ async function cards() {
     },
     card,
   );
-  return { resources: resourcesCard, "document-index": documentIndexCard, "index-already-exists": indexAlreadyExists };
+  return { "document-index": documentIndexCard, "index-already-exists": indexAlreadyExists };
 }
 
 /**
- * `present_answer` on a result that is not a data read, per language: a plan on SQL and MongoDB, a usage reading on
- * kubectl, each the only artifact of its run.
+ * `present_answer` on a result that is not a data read, per language: a plan on SQL and MongoDB, each the only artifact
+ * of its run.
  */
 async function answerNotADataRead() {
   const cases = [
     { engine: SQL_ENGINE, operationId: "sql.explain.estimate" },
-    { engine: "kubernetes" as const, operationId: "cluster.usage.read" },
     { engine: "mongodb" as const, operationId: "mongo.plan.estimate" },
   ];
   const outcomes: Record<string, unknown> = {};
@@ -765,38 +626,12 @@ function withArtifactOrder(value: unknown): unknown {
   return JSON.parse(ids.reduce((written, id, index) => written.replaceAll(id, `<artifact-${index + 1}>`), text));
 }
 
-/** A reading of one row wider than any run's byte budget, so it is refused by bytes under the row ceiling. */
-const OVER_BYTES: QueryResult = {
-  rows: [{ wide: "x".repeat(300_000) }],
-  fields: ["wide"],
-  rowCount: 1,
-  executionTime: 1,
-};
-
 /**
- * The refusals and notes a kubectl or MongoDB tool gives on one input and that no other value here carries: both
- * cluster readings past their row ceiling and past the byte budget, a resources card with a quantity Kubernetes does
- * not parse, a document-index card with its keys among the options, an empty MongoDB plan command, and a collection
- * profile over more fields than one call covers.
+ * The refusals and notes a MongoDB tool gives on one input and that no other value here carries: a document-index card
+ * with its keys among the options, an empty MongoDB plan command, and a collection profile over more fields than one
+ * call covers.
  */
 async function toolRefusals() {
-  const kubectl = (answers: DoubleAnswers) => toolContext("kubernetes", "query-optimization", answers);
-  const shop = { namespace: "shop" };
-  const resources = recommendChangeTool(
-    await kubectl({}),
-    { runId: "run_g", events: [completed("step_1", usage), usageRead(usage)] },
-    {
-      change: "resources",
-      namespace: "shop",
-      ownerKind: "Deployment",
-      ownerName: "web",
-      container: "web",
-      current: { requests: { cpu: "500m" }, limits: { cpu: "1" } },
-      proposed: { requests: { cpu: "a lot" }, limits: { cpu: "1" } },
-      rationale: "The web container needs less CPU.",
-      evidence: [cite("cid_usage")],
-    },
-  );
   const mongo = await toolContext("mongodb", "query-optimization");
   const keysInOptions = recommendChangeTool(
     mongo,
@@ -826,25 +661,6 @@ async function toolRefusals() {
     { table: "orders", depth: "basic" },
   );
   return {
-    kubectl: {
-      "usage over its row ceiling": await inspectUsageTool(
-        await kubectl({ usage: async () => ({ kind: "over-ceiling" }) }),
-        shop,
-      ),
-      "usage over the byte budget": await inspectUsageTool(
-        await kubectl({ usage: async () => ({ kind: "rows", result: OVER_BYTES }) }),
-        shop,
-      ),
-      "workloads over their row ceiling": await profileWorkloadsTool(
-        await kubectl({ workloads: async () => ({ kind: "over-ceiling" }) }),
-        shop,
-      ),
-      "workloads over the byte budget": await profileWorkloadsTool(
-        await kubectl({ workloads: async () => ({ kind: "rows", result: OVER_BYTES }) }),
-        shop,
-      ),
-      "a resources card with a quantity that does not parse": resources,
-    },
     mongo: {
       "a document-index card with its keys among the options": keysInOptions,
       "an empty plan command": await DATABASE_TOOL_HANDLERS.inspect_plan(mongo, { command: {} }, null),
@@ -857,19 +673,17 @@ async function toolRefusals() {
 
 /** One statement per command that has row-cap advice of its own, and one that has none. */
 const ADVICE_STATEMENTS = {
-  kubectl: (key: string) =>
-    ({ get: "get pods", top: "top pods", logs: "logs web-1", events: "events -n shop" })[key] ?? key,
   mongo: (key: string) => JSON.stringify({ collection: "orders", operation: key }),
 } as const;
 
 /** Each language's shape advice, and its row-cap advice for every `adviceKeys` entry and for a command with none. */
 function statementAdvice() {
-  const generic = { sql: "SELECT * FROM orders", kubectl: "describe pods", mongo: '{"collection":"orders"}' } as const;
+  const generic = { sql: "SELECT * FROM orders", mongo: '{"collection":"orders"}' } as const;
   return Object.fromEntries(
-    (["sql", "kubectl", "mongo"] as const).map((language) => {
+    (["sql", "mongo"] as const).map((language) => {
       const server = languageServer(language);
       const keyed = AGENT_LANGUAGE_COPY[language].adviceKeys.map((key) => {
-        const statement = ADVICE_STATEMENTS[language as "kubectl" | "mongo"](key);
+        const statement = ADVICE_STATEMENTS[language as "mongo"](key);
         return { key, statement, rowCapAdvice: server.rowCapAdvice(statement, "200") };
       });
       return [
@@ -888,8 +702,8 @@ function statementAdvice() {
 
 /**
  * The drives whose later turns carry what a first turn never does: every shortfall notice a language arm speaks,
- * with a plan in hand and without; the usage bar; the cluster's metrics refusal; and the grounding notes of an
- * inventory too long to pack and of a run that could not be grounded.
+ * with a plan in hand and without; and the grounding notes of an inventory too long to pack and of a run that could
+ * not be grounded.
  */
 async function languageDrives() {
   const many = Array.from({ length: 400 }, (_, index) => `object_${String(index).padStart(3, "0")}`);
@@ -908,40 +722,6 @@ async function languageDrives() {
         reportOnInventory("The orders collection is read end to end."),
       ],
       { query: async () => ({ rows: [{ stage: "COLLSCAN" }], fields: ["stage"], rowCount: 1, executionTime: 1 }) },
-    ),
-    "kubectl query-optimization, a report with no usage reading": await drive(
-      "agent",
-      "query-optimization",
-      "kubernetes",
-      [reportOnInventory("The web container is oversized.")],
-    ),
-    "kubectl query-optimization, a usage reading and a report not citing it": await drive(
-      "agent",
-      "query-optimization",
-      "kubernetes",
-      [
-        callsTool("inspect_usage", { namespace: "app" }, "call_usage"),
-        reportOnInventory("The web container is oversized."),
-      ],
-    ),
-    "kubectl query-optimization, a cluster serving no metrics": await drive(
-      "agent",
-      "query-optimization",
-      "kubernetes",
-      [callsTool("inspect_usage", { namespace: "app" }, "call_usage")],
-      { usage: async () => ({ kind: "metrics-unavailable" }) },
-    ),
-    "kubectl database-assessment, a report with no workload profile": await drive(
-      "agent",
-      "database-assessment",
-      "kubernetes",
-      [reportOnInventory("The workloads are healthy.")],
-    ),
-    "kubectl database-assessment, a profile then a report citing it": await drive(
-      "agent",
-      "database-assessment",
-      "kubernetes",
-      [callsTool("profile_workloads", { namespace: "app" }, "call_profile"), reportOnLatest("All ready.")],
     ),
   };
   const grounding: Record<string, Drive> = {};
@@ -994,7 +774,7 @@ export async function goldenLanguageAgentSurface(): Promise<string> {
         ),
       })),
     );
-    const languages = ["kubectl", "mongo"] as const;
+    const languages = ["mongo"] as const;
     const classifier: Record<string, string> = {};
     for (const language of languages) classifier[language] = await classifierPrompt(language);
     const { later, grounding } = await languageDrives();

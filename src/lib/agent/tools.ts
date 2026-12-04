@@ -234,12 +234,7 @@ import type { AgentRepairDenyCode, AgentRepairLedger } from "./repair-ledger";
 import { fingerprintStatement } from "./repair-ledger";
 import { AGENT_EVIDENCE_EVENTS, statementFamilyOf } from "./languages/client";
 import { engineServerDialect, runServerPack } from "./languages/engines/server";
-import type {
-  AgentDeclaredReadOperation,
-  AgentFamilyOperationIds,
-  AgentRecommendationCard,
-  EvidenceToolName,
-} from "./languages/pack";
+import type { AgentDeclaredReadOperation, AgentFamilyOperationIds, AgentRecommendationCard } from "./languages/pack";
 import {
   CURATED_CALL_LANGUAGE,
   LANGUAGE_BASE_DEFINITIONS,
@@ -306,8 +301,6 @@ export type AgentToolName =
   | "recommend_change"
   /** Operations only: one curated reading of what the engine says about itself. */
   | "inspect_operations"
-  /** A pack's evidence readings, which the pack that offers them declares (`EvidenceToolName`). */
-  | EvidenceToolName
   /**
    * Which result IS the answer, and how it should be shown. Reaches no database.
    *
@@ -1826,7 +1819,7 @@ export interface AuditedAgentCall {
  * the audit records an execution, so the step settles like every other reach that
  * happened.
  */
-export class AgentCuratedReadError extends Error {
+class AgentCuratedReadError extends Error {
   constructor(
     readonly reasonCode: AgentReadingDenyCode,
     /** The sentence the model reads, where this reading's advice differs from the generic one. */
@@ -2398,7 +2391,7 @@ const CATALOG_LABELS: Readonly<Record<AgentCatalogKind, string>> = Object.freeze
  * failure returns the same `INVALID_TOOL_INPUT` as a composition refusal: from the
  * model's side both mean "these arguments cannot become a statement".
  */
-export function parseToolInput<T>(
+function parseToolInput<T>(
   schema: z.ZodType<T>,
   input: unknown,
   /**
@@ -4683,7 +4676,9 @@ export function recommendChangeTool(
 const ARTIFACT_EVENTS: ReadonlySet<string> = new Set([
   "tool-completed",
   "table-profiled",
-  ...Object.entries(AGENT_EVIDENCE_EVENTS).flatMap(([kind, spec]) => (spec.citable ? [kind] : [])),
+  ...Object.entries<{ readonly citable: boolean }>(AGENT_EVIDENCE_EVENTS).flatMap(([kind, spec]) =>
+    spec.citable ? [kind] : [],
+  ),
 ]);
 
 /**

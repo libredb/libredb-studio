@@ -3,12 +3,10 @@
 import type { AgentLanguageExecutionPack } from "@/lib/agent/languages/pack";
 import type { LegacyModuleLanguageId } from "./legacy-language-families.generated";
 import { NO_TOOL_EXECUTION } from "@/lib/agent/languages/shared";
-import { KUBECTL_EXECUTION } from "@/lib/agent/languages/kubectl/execution";
 import { MONGO_EXECUTION } from "@/lib/agent/languages/mongo/execution";
 
 /** Each module language's execution facet, or the shared one with no tool, read by `languages/index.ts`. */
 export const LEGACY_LANGUAGE_EXECUTIONS = Object.freeze({
-  kubectl: KUBECTL_EXECUTION,
   libredbkv: NO_TOOL_EXECUTION,
   mongo: MONGO_EXECUTION,
 } satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageExecutionPack>>);

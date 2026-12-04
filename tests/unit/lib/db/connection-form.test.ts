@@ -154,7 +154,6 @@ describe("src/lib/db/connection-form.ts", () => {
     ).toEqual([]);
     expect(files.filter((f) => f.startsWith(join(ROOT, "src/components")))).toEqual([]);
     expect(specifiers).toContain("@/lib/db/connection-fields");
-    expect(specifiers).toContain("@/lib/kubernetes/kubeconfig-import");
   });
 
   test("its type graph reaches no React, icon, component or dialog-table module either", () => {
@@ -296,7 +295,7 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     list.length === 0 ? undefined : Object.fromEntries(list.map((entry) => [entry.field, read(entry)]));
   const sorted = (keys: readonly string[]) => [...keys].sort();
 
-  test("each entry is its declaration's form members composed with Studio's function table", async () => {
+  test("each entry is its declaration's form members composed with Studio's function table", () => {
     const differing: string[] = [];
     for (const type of EVERY_TYPE) {
       const entry = CONNECTION_FORM[type];
@@ -354,11 +353,9 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
             held.check === (rule.check === null ? undefined : checks[rule.check])
           );
         }) &&
-        (connection.import === null
-          ? connectionImport === undefined
-          : connectionImport?.label === connection.import.label &&
-            connectionImport.runs === "browser" &&
-            connectionImport.load === CONNECTION_FORM_FUNCTIONS.importers[type]?.[connection.import.importer]);
+        // Studio holds no importer, so no bundled declaration states an import and no entry offers one.
+        connection.import === null &&
+        connectionImport === undefined;
       if (!same) differing.push(type);
     }
 
@@ -367,10 +364,6 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     expect(CONNECTION_FORM.snowflake.fieldRules?.host?.check).toBe(snowflakeAccountRefusal);
     expect(CONNECTION_FORM.snowflake.hostHint).toBe(snowflakeHostHint);
     expect(CONNECTION_FORM.snowflake.hostIdentity).toBe(snowflakeHostIdentity);
-    const browserImport = CONNECTION_FORM.kubernetes.connectionImport;
-    const load = browserImport?.runs === "browser" ? browserImport.load : undefined;
-    expect(load).toBeDefined();
-    expect(await load?.()).toBe((await import("@/lib/kubernetes/kubeconfig-import")).importKubeconfig);
     // A pattern is compiled once, so every read answers the same RegExp: the first entry whose rules state one.
     const patterned = EVERY_TYPE.flatMap((type) =>
       Object.keys(CONNECTION_FORM[type].fieldRules ?? {}).flatMap((field) =>
@@ -412,11 +405,17 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     expect(() => composeConnectionForm("snowflake", renamed, CONNECTION_FORM_FUNCTIONS, [])).toThrow(
       'snowflake names the function "hostCheckV2", which Studio holds no function for.',
     );
+    // A bundled declaration naming an importer is refused by name: an import is read on the server by a package's
+    // importer, so Studio's table holds none.
+    const importing: ConnectionFormEntry = {
+      ...snowflake,
+      import: { label: "Import a profile", importer: "importer" },
+    };
+    expect(() => composeConnectionForm("snowflake", importing, CONNECTION_FORM_FUNCTIONS, [])).toThrow(
+      'snowflake names the function "importer", which Studio holds no function for.',
+    );
     // An engine whose table holds nothing at all names the engine and the name.
     const empty: ConnectionFormFunctions = { checks: {}, hostHints: {}, hostIdentities: {}, importers: {} };
-    expect(() => composeConnectionForm("kubernetes", formOf("kubernetes"), empty, [])).toThrow(
-      'kubernetes names the function "importer", which Studio holds no function for.',
-    );
     expect(() => composeConnectionForm("snowflake", snowflake, empty, [])).toThrow(
       'snowflake names the function "hostCheck", which Studio holds no function for.',
     );
@@ -459,7 +458,6 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
 
   test("a name Studio holds only for another slot is refused by name", () => {
     const snowflake = formOf("snowflake");
-    const kubernetes = formOf("kubernetes");
 
     for (const [type, entry, name] of [
       ["snowflake", { ...snowflake, hostIdentity: "hostHint" }, "hostHint"],
@@ -478,8 +476,7 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
         },
         "hostHint",
       ],
-      ["kubernetes", { ...kubernetes, import: { label: "Import kubeconfig", importer: "hostCheck" } }, "hostCheck"],
-      ["kubernetes", { ...kubernetes, hostHint: "importer" }, "importer"],
+      ["snowflake", { ...snowflake, import: { label: "Import a profile", importer: "hostCheck" } }, "hostCheck"],
     ] as const satisfies readonly (readonly [DatabaseType, ConnectionFormEntry, string])[]) {
       expect(() => composeConnectionForm(type, entry, CONNECTION_FORM_FUNCTIONS, [])).toThrow(
         `${type} names the function "${name}", which Studio holds no function for.`,

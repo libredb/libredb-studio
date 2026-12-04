@@ -110,15 +110,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "Elasticsearch SQL reads only; change a field by reindexing into an index whose mapping declares it.",
     ] as const),
   }),
-  kubernetes: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- Kubernetes: Cannot generate table DDL. Kubernetes objects follow the schema their API version serves, and Studio writes none, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "Kubernetes objects follow the schema their API version serves, and Studio writes none, so there is no column definition to change.",
-    ] as const),
-  }),
   libredb: Object.freeze({
     tableDdl: "refused",
     refusal: "-- LibreDB: Cannot generate table DDL. The embedded engine speaks a JSON command grammar, not SQL DDL.",

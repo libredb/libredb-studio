@@ -850,8 +850,8 @@ describe("the arms whose engines hold no table", () => {
   });
 
   test("inspect_schema's refusal names a tableless engine by its record's display name, the connection form label it named before", () => {
+    // No floor: Kubernetes' move took the last bundled engine whose MCP read tool held no table; the crafted language below holds the refusal.
     const tableless = SHIPPED_DATABASE_TYPES.filter((type) => mcpTablelessReadTool(type) !== null);
-    expect(tableless.length).toBeGreaterThan(0);
     for (const type of tableless) {
       expect([type, servedEngineRecord(type).displayName]).toEqual([type, getDBConfig(type).label]);
     }
