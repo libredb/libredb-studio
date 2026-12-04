@@ -1200,6 +1200,52 @@ describe("a key activated in the key browser on an engine whose package writes i
   });
 });
 
+describe("a row action on an engine whose package writes its requests", () => {
+  test("a package engine's row action from the tree posts its request and opens the text the server wrote", async () => {
+    /*
+     * The connection's engine is given the dialect row of a planted package engine that names request functions, so
+     * the tab manager asks this shell's route for the row action's request; the route's answer is held until handed.
+     */
+    const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
+      .dialect;
+    const catalog = craftedCatalog(bundledClientCatalog(), (crafted) => {
+      engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
+    });
+    capabilitiesOverride = {
+      objectKinds: KINDS,
+      rowActions: [{ id: "inspect", label: "Inspect", kinds: ["sequence"] }],
+    };
+    buildMetadata();
+    mockToastError.mockClear();
+    render(<Studio />, { catalog });
+    const sequence: DatabaseObject = { path: ["app", "order_seq"], name: "order_seq", kind: "sequence" };
+    const text = `inspect ${crypto.randomUUID()}`;
+
+    act(() => sidebarActions().onRowAction?.(sequence, "inspect"));
+    await waitFor(() => expect(requestBodies).toHaveLength(1));
+    const [body] = requestBodies;
+    expect({ form: body?.form, path: body?.path, action: body?.action, kind: body?.kind }).toEqual({
+      form: "rowAction",
+      path: ["app", "order_seq"],
+      action: "inspect",
+      kind: "sequence",
+    });
+    expect(["columns", "namesKey", "readRanges", "readOnly"].filter((key) => Object.hasOwn(body ?? {}, key))).toEqual(
+      [],
+    );
+    expect(tabNames()).toEqual(["Query 1"]);
+
+    await act(async () => {
+      releaseRequest?.(text);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(tabNames()).toEqual(["Query 1", "Inspect: order_seq"]));
+    await waitFor(() => expect(mockExecuteQuery).toHaveBeenCalled());
+    expect((mockExecuteQuery.mock.calls[0] as unknown[])[0]).toBe(text);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+});
+
 describe("a key activated in the key browser opens its Source tab", () => {
   beforeEach(() => {
     capabilitiesOverride = { objectKinds: [...KINDS, KEY_KIND], keyScan: ETCD_SCAN };
@@ -1964,6 +2010,56 @@ describe("the new-tab shortcut cannot unmount an apply that is in flight", () =>
 
     await act(async () => {
       releaseRequest?.("walk orders");
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(
+        "The request was answered while an object apply was in flight, so no tab was opened.",
+      ),
+    );
+    expect(tabNamesInDom()).toEqual(["Query 1", "Source: app.order_total(integer)"]);
+    expect(screen.getByTestId("object-source-apply-dialog")).toBeTruthy();
+    expect(mockExecuteQuery).not.toHaveBeenCalled();
+  });
+
+  test("a row action's request answered after the apply began opens no tab, and says why", async () => {
+    /*
+     * The deferred door of a row action: on an engine whose provider package writes its requests, the row menu's
+     * action asks this shell's route for the text, and its answer can land after an apply began.
+     */
+    const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
+      .dialect;
+    const catalog = craftedCatalog(bundledClientCatalog(), (crafted) => {
+      engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
+    });
+    capabilitiesOverride = {
+      objectKinds: KINDS,
+      rowActions: [{ id: "inspect", label: "Inspect", kinds: ["sequence"] }],
+    };
+    buildMetadata();
+    sourceAnswer = { status: 200, body: EDITABLE_DOCUMENT };
+    applyAnswer = { status: 200, body: CONFLICT };
+    applyHangs = true;
+    mockToastError.mockClear();
+    render(<Studio />, { catalog });
+
+    act(() =>
+      sidebarActions().onRowAction?.({ path: ["app", "order_seq"], name: "order_seq", kind: "sequence" }, "inspect"),
+    );
+    await waitFor(() => expect(releaseRequest).toBeDefined());
+
+    await openFunctionTab();
+    await click("object-source-edit");
+    await waitFor(() => expect(screen.getByTestId("object-source-preview")).toBeTruthy());
+    await click("object-source-preview");
+    await waitFor(() => expect(screen.getByTestId("object-source-apply-confirm")).toBeTruthy());
+    await click("object-source-apply-confirm");
+    await waitFor(() =>
+      expect(screen.getByTestId("object-source-apply-dialog").textContent).toContain("Applying this definition"),
+    );
+
+    await act(async () => {
+      releaseRequest?.("inspect order_seq");
       await Promise.resolve();
     });
     await waitFor(() =>

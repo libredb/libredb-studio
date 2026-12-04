@@ -3,11 +3,12 @@
  * the request form, the object's path and its columns' names and types to `POST /api/db/objects/request`, with
  * `namesKey: true` only where the path names one key and the object's readable pieces only where the scope states them,
  * never a read-only mode, answers the text the route wrote, and
- * rejects with the route's sentence where it refused. `fetch` is replaced per case; nothing awaits a timer.
+ * rejects with the route's sentence where it refused; its row action writer posts the row action form, the path, the
+ * action's id and the object's kind, and nothing else. `fetch` is replaced per case; nothing awaits a timer.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { httpServerRequestWriter } from "@/hooks/server-request";
+import { httpServerRequestWriter, httpServerRowActionWriter } from "@/hooks/server-request";
 import type { ColumnSchema, DatabaseConnection } from "@/lib/types";
 
 const connection: DatabaseConnection = {
@@ -100,5 +101,39 @@ describe("httpServerRequestWriter", () => {
     await expect(httpServerRequestWriter(connection)("table", ["u1"], [], NO_KEY)).rejects.toThrow(
       "The object request answered no text.",
     );
+  });
+});
+
+describe("httpServerRowActionWriter", () => {
+  test("the row action writer posts the form, the path, the action's id and its kind, and no columns, key mark or mode", async () => {
+    const text = `inspect ${randomUUID()}`;
+    const seen = answering(200, { text });
+    const readOnlyConnection = { ...connection, readOnly: true };
+
+    expect(
+      await httpServerRowActionWriter(readOnlyConnection)(["shelf", "widget-1"], { id: "inspect", kind: "widgets" }),
+    ).toBe(text);
+    expect(seen.url.endsWith("/api/db/objects/request")).toBe(true);
+    expect(seen.body).toEqual({
+      connection: { ...readOnlyConnection, createdAt: connection.createdAt.toISOString() },
+      form: "rowAction",
+      path: ["shelf", "widget-1"],
+      action: "inspect",
+      kind: "widgets",
+    });
+
+    const sentence = `refused ${randomUUID()}`;
+    answering(400, { error: sentence });
+    await expect(
+      httpServerRowActionWriter(connection)(["shelf", "w"], { id: "inspect", kind: "widgets" }),
+    ).rejects.toThrow(sentence);
+    answering(502, {});
+    await expect(
+      httpServerRowActionWriter(connection)(["shelf", "w"], { id: "inspect", kind: "widgets" }),
+    ).rejects.toThrow("The object request failed with HTTP 502");
+    answering(200, {});
+    await expect(
+      httpServerRowActionWriter(connection)(["shelf", "w"], { id: "inspect", kind: "widgets" }),
+    ).rejects.toThrow("The object request answered no text.");
   });
 });

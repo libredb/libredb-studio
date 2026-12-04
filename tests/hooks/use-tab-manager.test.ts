@@ -3,7 +3,12 @@ import "../setup-dom";
 import { describe, test, expect, mock, beforeEach } from "bun:test";
 import { act, waitFor } from "@testing-library/react";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { craftedCatalog, engineIn, plantedEditorEngine } from "../helpers/planted-editor-engine";
+import {
+  craftedCatalog,
+  engineIn,
+  PLANTED_ROW_ACTION_MODEL,
+  plantedEditorEngine,
+} from "../helpers/planted-editor-engine";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
 
 // Shared mocks — process-wide singletons (no contamination)
@@ -15,6 +20,7 @@ import {
   PREVIEW_PAGE_SIZE,
   SERVER_REQUEST_UNAVAILABLE_SENTENCE,
   type ServerRequestWriter,
+  type ServerRowActionWriter,
 } from "@/hooks/use-tab-manager";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
@@ -3420,6 +3426,206 @@ describe("a package engine whose requests its package writes on the server", () 
     expect(result.current.tabs.slice(1).map((tab) => tab.query)).toEqual([
       generateTableQuery(["c0", "orders"], templated.engine, templated.capabilities, []),
       generateSelectQuery(["c0", "orders"], [], templated.engine, templated.capabilities),
+    ]);
+    expect(writer).not.toHaveBeenCalled();
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
+  });
+
+  /**
+   * The planted engine declaring `PLANTED_ROW_ACTION_MODEL`'s row actions, its row names the three request functions;
+   * its functions are never called in the browser.
+   */
+  function rowActionEngine() {
+    const browser = () => {
+      throw new Error("a package's function ran in the browser");
+    };
+    return plantedEditorEngine({
+      model: PLANTED_ROW_ACTION_MODEL,
+      requests: { table: browser, select: browser, rowAction: browser },
+    });
+  }
+
+  /** A row action writer double whose every call answers a promise the case resolves or rejects. */
+  function pendingRowActionWriter() {
+    const pending: PromiseWithResolvers<string>[] = [];
+    const writer = mock<ServerRowActionWriter>(() => {
+      const next = Promise.withResolvers<string>();
+      pending.push(next);
+      return next.promise;
+    });
+    return { writer, pending };
+  }
+
+  /** A row of the planted model's kind that declares row actions. */
+  const widget: DatabaseObject = { path: ["shelf", "widget-1"], name: "widget-1", kind: "widgets" };
+
+  /** The tab manager on a connection of `planted`'s engine, handed `writeServerRowAction`. */
+  function mountRowActions(
+    planted: ReturnType<typeof rowActionEngine>,
+    writeServerRowAction: ServerRowActionWriter | undefined,
+  ) {
+    return renderHook(
+      ({ connectionId }: { connectionId: string }) =>
+        useTabManager({
+          activeConnection: makeConnection({ id: connectionId, type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+          writeServerRowAction,
+        }),
+      { catalog: planted.catalog, initialProps: { connectionId: "conn-a" } },
+    );
+  }
+
+  test("a package engine's row action opens the request its package writes", async () => {
+    const planted = rowActionEngine();
+    const { writer, pending } = pendingRowActionWriter();
+    const executeFn = mock(() => {});
+    const text = `inspect ${crypto.randomUUID()}`;
+    const { result } = mountRowActions(planted, writer);
+
+    act(() => result.current.runRowAction(widget, "inspect", executeFn));
+    expect(writer.mock.calls).toEqual([[["shelf", "widget-1"], { id: "inspect", kind: "widgets" }]]);
+    expect(result.current.tabs).toHaveLength(1);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    const tab = result.current.tabs[1];
+    expect(tab).toMatchObject({ name: "Inspect: widget-1", query: text, isExecuting: false });
+    expect<string | undefined>(tab?.type).toBe(planted.engine.client.editor.tabType);
+    // A menu press records no origin, so no later activation focuses its tab.
+    expect(tab?.origin).toBeUndefined();
+    expect(result.current.activeTabId).toBe(tab?.id);
+    await waitFor(() => expect(executeFn).toHaveBeenCalledWith(text, tab?.id, false, { limit: PREVIEW_PAGE_SIZE }));
+
+    // Each menu press asks again and opens its own tab, as the browser path does; an undeclared id still raises.
+    act(() => result.current.runRowAction(widget, "inspect", executeFn));
+    expect(writer).toHaveBeenCalledTimes(2);
+    expect(() => result.current.runRowAction(widget, "undeclared", executeFn)).toThrow(
+      'no row action "undeclared" is declared for the kind "widgets"',
+    );
+    expect(writer).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      pending[1]?.resolve(text);
+      await pending[1]?.promise;
+    });
+    expect(result.current.tabs.map((each) => each.name)).toEqual(["Query 1", "Inspect: widget-1", "Inspect: widget-1"]);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("a package engine's row activation opens the written request once, focuses that tab after, and asks nothing while the first request is in flight", async () => {
+    const planted = rowActionEngine();
+    const { writer, pending } = pendingRowActionWriter();
+    const executeFn = mock(() => {});
+    const text = `trace ${crypto.randomUUID()}`;
+    const { result } = mountRowActions(planted, writer);
+
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    expect(writer.mock.calls).toEqual([[["shelf", "widget-1"], { id: "trace", kind: "widgets" }]]);
+    await act(async () => {
+      pending[0]?.resolve(text);
+      await pending[0]?.promise;
+    });
+    const tab = result.current.tabs[1];
+    expect(result.current.tabs).toHaveLength(2);
+    expect(tab).toMatchObject({
+      name: "Trace: widget-1",
+      query: text,
+      origin: { path: ["shelf", "widget-1"], connectionId: "conn-a", query: text, rowAction: "trace" },
+    });
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
+
+    // Activated again once its tab is open, the tab is focused and the server is not asked.
+    act(() => result.current.setActiveTabId("default"));
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    expect(writer).toHaveBeenCalledTimes(1);
+    expect(result.current.activeTabId).toBe(tab?.id);
+    expect(result.current.tabs).toHaveLength(2);
+    await settle();
+    expect(executeFn).toHaveBeenCalledTimes(1);
+  });
+
+  test("a refused row action request opens nothing and says why", async () => {
+    const planted = rowActionEngine();
+    const { writer, pending } = pendingRowActionWriter();
+    const executeFn = mock(() => {});
+    const sentence = `refused ${crypto.randomUUID()}`;
+    const { result } = mountRowActions(planted, writer);
+
+    act(() => result.current.runRowAction(widget, "inspect", executeFn));
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    await act(async () => {
+      for (const call of pending) call.reject(new Error(sentence));
+      await Promise.all(pending.map((call) => call.promise.catch(() => undefined)));
+    });
+    expect(result.current.tabs).toHaveLength(1);
+    expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([sentence, sentence]);
+    // The refused activation left nothing in flight: activating again asks again.
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    expect(writer).toHaveBeenCalledTimes(3);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("a row action answer written after the active connection changed opens nothing", async () => {
+    const planted = rowActionEngine();
+    const { writer, pending } = pendingRowActionWriter();
+    const executeFn = mock(() => {});
+    const { result, rerender } = mountRowActions(planted, writer);
+
+    act(() => result.current.runRowAction(widget, "inspect", executeFn));
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    rerender({ connectionId: "conn-b" });
+    await act(async () => {
+      for (const call of pending) call.resolve("inspect widget-1");
+      await Promise.all(pending.map((call) => call.promise));
+    });
+    expect(result.current.tabs).toHaveLength(1);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("a shell that hands no row action writer refuses a package engine's row action in the fixed sentence", async () => {
+    const planted = rowActionEngine();
+    const executeFn = mock(() => {});
+    const { result } = mountRowActions(planted, undefined);
+
+    act(() => result.current.runRowAction(widget, "inspect", executeFn));
+    act(() => result.current.activateRowAction(widget, "trace", executeFn));
+    expect(result.current.tabs).toHaveLength(1);
+    expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+      SERVER_REQUEST_UNAVAILABLE_SENTENCE,
+      SERVER_REQUEST_UNAVAILABLE_SENTENCE,
+    ]);
+    await settle();
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
+  test("an engine whose requests are written in the browser writes its row action there and asks no row action writer", async () => {
+    const templated = plantedEditorEngine();
+    const { writer } = pendingRowActionWriter();
+    const executeFn = mock(() => {});
+    const capabilities = {
+      ...templated.capabilities,
+      rowActions: [{ id: "inspect", label: "Inspect", kinds: ["widgets"] }],
+    };
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: templated.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities },
+          schema: [],
+          generateRowAction: (path, actionId, _engine, _capabilities, scope) =>
+            `${actionId} ${path.at(-1)} ${scope.kind}`,
+          writeServerRowAction: writer,
+        }),
+      { catalog: templated.catalog },
+    );
+
+    act(() => result.current.runRowAction(widget, "inspect", executeFn));
+    expect(result.current.tabs.slice(1).map((tab) => [tab.name, tab.query])).toEqual([
+      ["Inspect: widget-1", "inspect widget-1 widgets"],
     ]);
     expect(writer).not.toHaveBeenCalled();
     await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));

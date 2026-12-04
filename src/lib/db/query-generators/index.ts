@@ -292,10 +292,12 @@ export function dialectGeneratorRefusal(engine: GeneratorEngine): string | null 
 }
 
 /**
- * Whether `engine`'s tree click and Generate Query requests are written on Studio's server by its provider package's own
- * functions: true exactly where its catalog entry's dialect row names request functions, false for every other engine
- * and for no engine. Pure and browser-safe: a caller asks it before `dialectGeneratorsOf`, and fetches the text where it
- * answers true (src/lib/provider-host/dialect-requests.ts writes it).
+ * Whether `engine`'s tree click and Generate Query requests, and its row actions', are written on Studio's server by
+ * its provider package's own functions: true exactly where its catalog entry's dialect row names request functions,
+ * false for every other engine and for no engine. Pure and browser-safe: a caller asks it before `dialectGeneratorsOf`,
+ * and fetches the text where it answers true (src/lib/provider-host/dialect-requests.ts writes it). A row that names
+ * request functions names its row action function too wherever the engine declares row actions, which admission holds
+ * (`row-actions-unwritten`).
  */
 export function requestWrittenOnServer(engine: GeneratorEngine | undefined): boolean {
   const dialect = engine === undefined ? null : engine.client.editor.dialect;
