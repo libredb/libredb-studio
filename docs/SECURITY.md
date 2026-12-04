@@ -3,7 +3,7 @@
 What LibreDB Studio actually implements, and what it does not. Every row that claims a control
 names the file that enforces it and the test that fails when it breaks; `bun run security:check`
 runs in CI and fails the build when a row points at something that does not exist, or does not run,
-or when a security test exists that no row accounts for.
+or when a security test exists that no row accounts for, or when the page links an engine's own file or test.
 
 For **reporting a vulnerability**, the disclosure timeline, supply-chain details and the SBOM, see
 [SECURITY.md](../SECURITY.md) in the repository root. This page is the inventory; that one is the
@@ -25,7 +25,8 @@ Two consequences worth stating before the table:
 ## Controls
 
 A row states a control of Studio's own, and links only Studio's own files and tests.
-A control an engine enforces for itself is that engine's claim: it is stated and tested with its provider, not on this page.
+A control an engine enforces for itself is that engine's claim: it is stated and tested with its provider, not on this page, so moving an engine's files never edits it.
+`bun run security:check` refuses a link on this page to an engine's file or test (`engineOwner` in `scripts/security-check.mjs` holds the exact rule).
 A control that left this table keeps its number retired: numbers are not reused.
 
 | ID | Control | Status | Enforced in | Verified by |
@@ -756,6 +757,7 @@ These are real, current, and not oversights. Each is a decision with a reason.
   verifies that a linked test actually exercises the control it is linked from. That is the
   residual this page carries knowingly; the same limitation is recorded for the route-guard
   allowlist in the backlog, entry H10.
+  Nor does the check that refuses a link to an engine's file or test read what a linked file exercises: it reads where the file lives, so a test at a core path that drives one engine is not refused by it.
 - **No dynamic application security testing, no penetration test, no OpenSSF Scorecard badge yet.**
   Each was deferred deliberately rather than skipped.
 
