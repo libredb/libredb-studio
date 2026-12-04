@@ -38,7 +38,11 @@
     "agentReadingWorkflows": "The agent workflows a provider's curated readings drive, and the stored runs of those workflows read back; legacy: the language's module evidence tools in src/lib/agent/languages/<language>/tools.ts and the evidence events the run store admits.",
     "agentReadingCard": "The recommendation card an agent run records from a curated reading it cites, and its offer to the model; legacy: the language's card definition and record in src/lib/agent/languages/<language>/definitions.ts.",
     "agentReadingNotices": "The shortfall and held notices a run of a reading workflow is told, and the usage bar that asks for the reading; legacy: the language's server pack in src/lib/agent/languages/<language>/server.ts.",
-    "agentReadingTimeline": "The words the run timeline shows for a curated reading's events and a reading workflow's shortfalls; legacy: the language's client pack in src/lib/agent/languages/<language>/client.ts."
+    "agentReadingTimeline": "The words the run timeline shows for a curated reading's events and a reading workflow's shortfalls; legacy: the language's client pack in src/lib/agent/languages/<language>/client.ts.",
+    "pasteAdoNet": "What a pasted ADO.NET keyword string (Server=...;Database=...) and a URL query's Encrypt pair fill into the connection dialog; legacy: the engine's paste reader and URL TLS reader, rows of src/lib/db/connection-string/index.ts.",
+    "exportTypedLiterals": "The literal the SQL INSERT export writes for a cell its declared type needs spelled the engine's own way; legacy: the engine's typed literal writer, a row of SQL_WRITING_FUNCTIONS.typedLiterals in src/lib/db/sql-writing/index.ts.",
+    "countBig": "The count expression Generate Count writes for the engine; legacy: its SQL generator row's countExpression, composed by src/lib/db/query-generators/index.ts.",
+    "mcpReadQuery": "Whether MCP's run_read_query serves the engine; legacy: the engine record's read query forms and execution profiles, read by mcpStatementSurface in src/lib/mcp/tools/statement-arms.ts."
   },
   "gaps": [
     {
@@ -722,6 +726,76 @@
       "legacy": "qualifiedName in src/lib/agent/context-snapshot.ts@0e59cecd0 grounded an agent or plan run on an InfluxQL measurement whose name holds a lone surrogate with the address the InfluxQL generators' quotePath wrote.",
       "now": "InfluxDB's object model names its measurements name list as its address name list, which has no spelling of a lone surrogate, so qualifiedName refuses the grounding of such a measurement with Studio's named error where legacy wrote an address: agent mode. No server is measured to answer such a name: both servers' JSON encoders write valid UTF-8 by their documentation, and #3078 stage 4's live leg writes such names on each server and measures it.",
       "closingItem": "m13-10 stage 4 (#3078)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "mssql/pasteAdoNet",
+      "engine": "mssql",
+      "surface": "pasteAdoNet",
+      "kind": "switch",
+      "openedBy": "#3145",
+      "foundIn": null,
+      "legacy": "MSSQL_PASTE_READER in src/lib/db/providers/sql/mssql-connection-string.ts@99045ca7a read an ADO.NET string (Server=tcp:h,1433;Database=d, its Initial Catalog, UID and PWD aliases, and Encrypt with TrustServerCertificate as the TLS mode) and listed Server=... (ADO.NET) among the paste formats, and MSSQL_URL_TLS (readADONetTLS in src/lib/db/connection-string/shared.ts@99045ca7a) read ?encrypt=false as disable and ?encrypt=true&trustServerCertificate=true as require.",
+      "now": "An ADO.NET paste is not recognised (null), the paste formats list the URL form's schemes alone, and a mssql:// or sqlserver:// URL fills no TLS mode: the connection dialog's Paste URL box. A package states only a URL form (connection.urlForm), with no reader of its own and no URL TLS reader.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "mssql/exportTypedLiterals",
+      "engine": "mssql",
+      "surface": "exportTypedLiterals",
+      "kind": "switch",
+      "openedBy": "#3145",
+      "foundIn": null,
+      "legacy": "MSSQL_TYPED_LITERAL in src/lib/db/providers/sql/mssql-sql-writing.ts@99045ca7a wrote a bit cell as 1 or 0 and a datetime or smalldatetime cell's own text in the ISO form with a T (N'2026-09-01T10:30:00.123'), which every DATEFORMAT reads the same.",
+      "now": "The INSERT export writes true or false and the text as the cell holds it (N'2026-09-01 10:30:00.123'), which SQL Server refuses for bit and reads under a dmy language as another date: the SQL INSERT export. A package cannot name a typed literal writer of its own (export.typedLiteral null).",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "mssql/migrationDdl",
+      "engine": "mssql",
+      "surface": "migrationDdl",
+      "kind": "switch",
+      "openedBy": "#3145",
+      "foundIn": null,
+      "legacy": "MSSQL_ADD_COLUMN, MSSQL_DROP_INDEX and MSSQL_MODIFY_COLUMN in src/lib/db/providers/sql/mssql-migration-ddl.ts@99045ca7a wrote ALTER TABLE [t] ADD [c] ...;, DROP INDEX IF EXISTS [ix] ON [t]; and ALTER TABLE [t] ALTER COLUMN [c] ... with ADD DEFAULT ... FOR [c].",
+      "now": "Each of the three is declined in one comment line, -- SQL Server: Cannot ..., with the reason the manifest states: the schema diff's migration view.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "mssql/countBig",
+      "engine": "mssql",
+      "surface": "countBig",
+      "kind": "switch",
+      "openedBy": "#3145",
+      "foundIn": null,
+      "legacy": "The SQL generator row of src/lib/db/engine-declarations/mssql.json@99045ca7a (countExpression COUNT_BIG(*), composed by src/lib/db/query-generators/index.ts@99045ca7a) wrote SELECT COUNT_BIG(*) AS row_count.",
+      "now": "Generate Count writes SELECT COUNT(*) AS row_count, which overflows past 2,147,483,647 rows where COUNT_BIG did not: Generate Count. A package states no SQL generator forms (sqlGenerators null).",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "mssql/mcpReadQuery",
+      "engine": "mssql",
+      "surface": "mcpReadQuery",
+      "kind": "switch",
+      "openedBy": "#3145",
+      "foundIn": null,
+      "legacy": "run_read_query served SQL Server: mcpStatementEngines(\"sql\") listed mssql, from its record's read query forms (statements, paging, pagesWithOffset) in src/lib/sql/read-query-forms.ts@99045ca7a and the legacy provider's execution profiles.",
+      "now": "run_read_query does not serve SQL Server, and its tool description no longer names it: MCP clients. Studio writes only LIMIT n OFFSET m pages for a package engine, and SQL Server pages with TOP and OFFSET ... FETCH.",
+      "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
       "heldBy": null
@@ -5173,6 +5247,96 @@
       "legacy": "Governance mode admitted no InfluxDB 3 row by default: influxdb3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0e59cecd0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming influxdb3 in GOVERNANCE_ALLOWED_ENGINES skips a governed InfluxDB 3 row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so InfluxDB 3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "mssql/governance",
+      "engine": "mssql",
+      "surface": "governance",
+      "openedBy": "#3145",
+      "legacy": "Governance mode admitted a SQL Server connection row: mssql was one of the five engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and a governed SQL Server row opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine: a governed SQL Server row is skipped as PROVIDER_UNKNOWN, ALLOWED_ENGINES_DEFAULT names four engines, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names mssql does not start: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule Redis's and the earlier package engines' governance rows state."
+    },
+    {
+      "id": "mssql/generatorQuoting",
+      "engine": "mssql",
+      "surface": "generatorQuoting",
+      "openedBy": "#3145",
+      "legacy": "MSSQL_GENERATOR_QUOTE and MSSQL_GENERATOR_SELECT_LIST in src/lib/db/providers/sql/mssql-generators.ts@99045ca7a bracket-quoted a name a tree click or Generate Query wrote ([Order Lines], [a]]b]) and wrote Generate Query's select list after TOP 100.",
+      "now": "Studio's shared generator forms quote such a name in double quotes (\"Order Lines\", \"a]b\"), which SQL Server reads as a name under its default QUOTED_IDENTIFIER ON, and Generate Query still writes SELECT TOP 100 from the package's statement facts (sqlStatements.selectRowBound top): the tree click and Generate Query.",
+      "why": "A package cannot name a generator function of its own; it states its statement facts as data."
+    },
+    {
+      "id": "mssql/inlineEditDatetime",
+      "engine": "mssql",
+      "surface": "inlineEditDatetime",
+      "openedBy": "#3145",
+      "legacy": "MSSQL_BOUND_EDIT in src/lib/db/providers/sql/mssql-sql-writing.ts@99045ca7a bound an inline edit of a datetime or smalldatetime cell in its T form, so the session's DATEFORMAT read nothing.",
+      "now": "The edit binds the text as typed, which a session under a dmy language reads as another date: inline row editing.",
+      "why": "A package cannot name a bound edit function (inlineEdit.boundEdit null); the exportTypedLiterals gap closes the same form for the export, and this row with it in the parity sweep."
+    },
+    {
+      "id": "mssql/mcpTooLargeTexts",
+      "engine": "mssql",
+      "surface": "mcpTooLargeTexts",
+      "openedBy": "#3145",
+      "legacy": "run_read_query answered a cut value and a serialised result in SQL Server's words (ENGINE_TOO_LARGE_TEXTS in src/lib/sql/read-only-refusals.ts@99045ca7a, from src/lib/sql/mssql-read-only-refusals.ts@99045ca7a).",
+      "now": "Both are answered in engine-neutral words: One value in this result is 1 MiB or larger, and the server cut it ..., and The server returned this result as one serialised value ...: MCP clients.",
+      "why": "Core holds no engine's words, and no served engine raises either refusal while SQL Server is not served by run_read_query (mssql/mcpReadQuery)."
+    },
+    {
+      "id": "mssql/logLines",
+      "engine": "mssql",
+      "surface": "logLines",
+      "openedBy": "#3145",
+      "legacy": "The provider wrote five lines to Studio's log (src/lib/db/providers/sql/mssql.ts@99045ca7a): a pool error, a failed read-only session reset, a failed cancel, and the two warnings of an expired transaction.",
+      "now": "None of these lines is written; a failure the caller waits on still reaches it as the call's error, and a transaction rollback that fails while a session ends raises its mapped error: operators reading Studio's log.",
+      "why": "A package writes no line to Studio's log."
+    },
+    {
+      "id": "mssql/transactionTimeout",
+      "engine": "mssql",
+      "surface": "transactionTimeout",
+      "openedBy": "#3145",
+      "legacy": "Under governance the owned provider rolled an open transaction back five minutes after BEGIN (TX_TIMEOUT_MS in src/lib/db/providers/sql/mssql.ts@99045ca7a).",
+      "now": "The package session arms no timer at BEGIN: an open transaction is rolled back when the session closes, as the factory ends a cached session, and the transaction route's own lease still ends it for anyone else: POST /api/db/transaction.",
+      "why": "A package session keeps no owner and no timer of its own; ending the session's scope is Studio's."
+    },
+    {
+      "id": "mssql/providerMetaCapabilities",
+      "engine": "mssql",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3145",
+      "legacy": "MSSQLProvider.getCapabilities in src/lib/db/providers/sql/mssql.ts@99045ca7a: defaultPort 1433, supportsConnectionString true and supportsExternalQueryLimiting true, answered by POST /api/db/provider-meta and the library's getCapabilities() with no supportsQueryCancel member.",
+      "now": "defaultPort null, supportsConnectionString false and supportsExternalQueryLimiting false from recordCapabilities in src/lib/db/client-capabilities.ts, supportsQueryCancel true from the package's calls, and selectRowBound top from its statement facts; POST /api/db/provider-meta also answers engine, objectModel and runControls.",
+      "why": "The connection dialog fills the port from the catalog, not from provider-meta, and no Studio code reads supportsConnectionString or supportsExternalQueryLimiting, the rule the SQLite and ClickHouse rows state."
+    },
+    {
+      "id": "mssql/explainAnalyzeConfirmation",
+      "engine": "mssql",
+      "surface": "explainAnalyzeConfirmation",
+      "openedBy": "#3145",
+      "legacy": "The confirmation gate read SQL Server's grammar's explain claim as declared (explainReading in src/lib/provider-host/legacy-adapter/records.ts@99045ca7a).",
+      "now": "The gate reads a provider package's statements under both explain readings and asks where either asks (explainReading either), so EXPLAIN ANALYZE before a write asks first: the confirmation dialog and 428 CONFIRMATION_REQUIRED.",
+      "why": "The rule the libSQL, SQLite and ClickHouse rows state."
+    },
+    {
+      "id": "mssql/hostInstanceForm",
+      "engine": "mssql",
+      "surface": "hostInstanceForm",
+      "openedBy": "#3145",
+      "legacy": "A host written server\\instance (sql.example\\SQLEXPRESS) passed the open's host check and node-mssql split it into an instance name (MSSQLProvider in src/lib/db/providers/sql/mssql.ts@99045ca7a).",
+      "now": "The SDK's endpoint check refuses such a host by name (Invalid host: expected a hostname, an IPv4 address or an IPv6 address); the Instance Name field names the instance: Test Connection and Connect.",
+      "why": "A package's endpoint is held to the SDK's host form, and the instance lookup dials through the egress service rather than the driver's own resolver."
+    },
+    {
+      "id": "mssql/readOnlyTimeBudget",
+      "engine": "mssql",
+      "surface": "readOnlyTimeBudget",
+      "openedBy": "#3145",
+      "legacy": "The legacy bridge held a read-only statement to the open's statement timeout (src/lib/provider-host/legacy-bridge.ts@99045ca7a).",
+      "now": "The package session holds it to what is left of the call's deadline and refuses a passed deadline before sending, as a time budget refusal: agent and MCP reads.",
+      "why": "A package reads the call's deadline from its context, as every package engine does."
     },
     {
       "id": "kubernetes/agentRowCapAdvice",

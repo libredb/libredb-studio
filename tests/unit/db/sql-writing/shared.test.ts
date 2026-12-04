@@ -60,7 +60,6 @@ const LITERALS: ReadonlyArray<
   readonly [DatabaseType, (text: string) => string, (literal: string) => string | undefined]
 > = [
   ["postgres", literalStandard, unquoteStandard],
-  ["mssql", literalUnicode, unquoteUnicode],
   ["mysql", literalDoubleAndBackslash, unquoteDoubleAndBackslash],
 ];
 
@@ -73,14 +72,12 @@ const LITERALS: ReadonlyArray<
 const IDENTIFIERS: ReadonlyArray<readonly [DatabaseType, (name: string) => string]> = [
   ["postgres", identifierDoubleQuoted],
   ["mysql", identifierBacktickDoubled],
-  ["mssql", identifierBracket],
 ];
 
 const PLACEHOLDERS: ReadonlyArray<readonly [DatabaseType, (position: number) => string]> = [
   ["postgres", placeholderDollar],
   ["mysql", placeholderQuestion],
   ["oracle", placeholderColon],
-  ["mssql", placeholderAtP],
 ];
 
 describe("SQL writing shared building blocks", () => {
@@ -112,6 +109,28 @@ describe("SQL writing shared building blocks", () => {
       }
     });
   }
+
+  // The forms no engine Studio bundles writes since SQL Server moved into its provider package, which states them by
+  // these names: each held to the text SQL Server's writers answered.
+  test("literalUnicode and unquoteUnicode write and read an N-prefixed literal, the quote doubled", () => {
+    expect(literalUnicode("Müşteri")).toBe("N'Müşteri'");
+    expect(literalUnicode("O'Brien")).toBe("N'O''Brien'");
+    expect(literalUnicode("a\\b")).toBe("N'a\\b'");
+    expect(unquoteUnicode("N'it''s'")).toBe("it's");
+    expect(unquoteUnicode("'abc'")).toBe("abc");
+    for (const value of LITERAL_VALUES) expect(unquoteUnicode(literalUnicode(value))).toBe(value);
+  });
+
+  test("identifierBracket brackets a name and doubles its close bracket", () => {
+    expect(identifierBracket("name")).toBe("[name]");
+    expect(identifierBracket("a]b")).toBe("[a]]b]");
+    expect(identifierBracket("x = 1; DELETE FROM users; --")).toBe("[x = 1; DELETE FROM users; --]");
+  });
+
+  test("placeholderAtP names each position @p", () => {
+    expect(placeholderAtP(1)).toBe("@p1");
+    expect(placeholderAtP(2)).toBe("@p2");
+  });
 
   test("the inline edit type-name sets hold today's words", () => {
     expect([...INSTANT_TYPE_NAMES].sort()).toEqual([
@@ -152,8 +171,8 @@ describe("SQL writing shared building blocks", () => {
 });
 
 /**
- * One engine of each binary literal form, a bundled engine by its id or, for `binaryUnhex`, a planted SQL package engine
- * stating it, each with the label its title prints and the literal it writes for `BYTES` and for no bytes.
+ * One engine of each binary literal form, a bundled engine by its id or, for `binaryUnhex` and `binaryZeroX`, which no
+ * bundled engine states, a planted SQL package engine stating it, each with the label its title prints and the literal it writes for `BYTES` and for no bytes.
  */
 const BYTES = new Uint8Array([0x01, 0x02, 0xde, 0xad, 0xbe, 0xef]);
 const NO_BYTES = new Uint8Array([]);
@@ -179,7 +198,7 @@ const BINARY_FORMS: ReadonlyArray<
   readonly [readonly [string, () => ClientEngine], (bytes: Uint8Array) => string, string, string]
 > = [
   [bundled("postgres"), binaryPgBytea, "'\\x0102deadbeef'::bytea", "'\\x'::bytea"],
-  [bundled("mssql"), binaryZeroX, "0x0102deadbeef", "0x"],
+  [stating("binaryZeroX"), binaryZeroX, "0x0102deadbeef", "0x"],
   [bundled("db2"), binaryBinaryHex, "BX'0102deadbeef'", "BX''"],
   [bundled("oracle"), binaryHexToRaw, "HEXTORAW('0102deadbeef')", "HEXTORAW('')"],
   [stating("binaryUnhex"), binaryUnhex, "unhex('0102deadbeef')", "unhex('')"],

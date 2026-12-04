@@ -174,8 +174,8 @@ describe("the paste order", () => {
   });
 
   test("order decides a text two rows claim as their own, and nothing else", () => {
-    // A bare Snowflake host and an ADO.NET or shell line can be one text; the order has always given the Snowflake
-    // reading to the ADO.NET one and the Databend refusal to the shell line, and still does.
+    // A Snowflake host in a Server= keyword is Snowflake's, the one row that reads it since SQL Server's ADO.NET reader
+    // left with its provider package, and the order gives a shell line naming one the Databend refusal.
     expect(parseConnectionString("Server=x.snowflakecomputing.com")?.type).toBe("snowflake");
     expect(detectConnectionStringType("Server=x.snowflakecomputing.com")).toBe("snowflake");
     expect(parseConnectionString("BENDSQL_DSN=x.snowflakecomputing.com")?.type).toBe("databend");
@@ -184,8 +184,8 @@ describe("the paste order", () => {
 
 describe("each fixture text is claimed by exactly one row", () => {
   test("the fixtures were read", () => {
-    expect(PARSE_FIXTURES.length).toBeGreaterThan(200);
-    expect(DETECT_FIXTURES.length).toBeGreaterThan(25);
+    expect(PARSE_FIXTURES.length).toBeGreaterThan(150);
+    expect(DETECT_FIXTURES.length).toBeGreaterThan(20);
   });
 
   test("every pasted fixture has one claimant or a declared pair, and the first is the engine it parsed as", () => {

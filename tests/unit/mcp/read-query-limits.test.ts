@@ -31,11 +31,6 @@ import { analyzeQuery } from "@/lib/db/utils/query-limiter";
 import { mcpStatementToolFor } from "@/lib/mcp/tools/statement-arms";
 import type { DatabaseType } from "@/lib/types";
 import {
-  MSSQL_CUT_VALUE_PREFIX,
-  MSSQL_SERIALISED_PREFIX,
-  MSSQL_TIME_BUDGET_PREFIX,
-} from "@/lib/sql/mssql-read-only-refusals";
-import {
   BYTE_BUDGET_PREFIX,
   byteBudgetSentence,
   ROW_BUDGET_PREFIX,
@@ -80,9 +75,9 @@ const ROWS =
 const BYTES =
   "The result is larger than 1 MiB, the most this server reads for one call. Select fewer or narrower columns, or add a smaller LIMIT.";
 const CUT_VALUE =
-  "One value in this result is 1 MiB or larger, and SQL Server cut it at the most this server reads for one call. Select fewer or narrower columns, for example a substring of a long text column.";
+  "One value in this result is 1 MiB or larger, and the server cut it at the most this server reads for one call. Select fewer or narrower columns, for example a substring of a long text column.";
 const SERIALISED =
-  "SQL Server returns a FOR JSON or FOR XML result as one serialised value, which this server cannot bound. Select the rows themselves, without the FOR JSON or FOR XML clause.";
+  "The server returned this result as one serialised value, which this server cannot bound. Select the rows themselves rather than one serialised value.";
 const OWN_LIMIT =
   "This query has its own LIMIT or TOP, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: LIMIT n OFFSET m.";
 /** Elasticsearch SQL has no OFFSET, so the next page is asked for by key, as measured on 9.1.4. */
@@ -98,8 +93,6 @@ const OWN_LIMIT_ORACLE =
 /** Db2's own row limiting clauses, LIMIT among them, are named rather than SQL Server's TOP (measured on 12.1.0.0). */
 const OWN_LIMIT_DB2 =
   "This query has its own FETCH FIRST, OFFSET ... FETCH or LIMIT, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.";
-const OWN_LIMIT_MSSQL =
-  "This query has its own LIMIT or TOP, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.";
 
 describe("the texts", () => {
   test("are the design's words", () => {
@@ -109,7 +102,6 @@ describe("the texts", () => {
       "Page it in SQL: ORDER BY a unique field, and for the next page add WHERE that field > the last value read.",
     );
     expect(inSqlPaging("cassandra")).toBe(`Page it in SQL: ${BY_TOKEN}.`);
-    expect(inSqlPaging("mssql")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
     expect(inSqlPaging("oracle")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
     expect(inSqlPaging("db2")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
     expect(moreRowsThanPageableHint("postgres")).toBe(
@@ -150,7 +142,7 @@ describe("the texts", () => {
   });
 
   // #1462: an ExecutionProfileError message (postgres.ts's assertAgentRoleIsUnprivileged,
-  // mssql.ts's assertAgentPrincipalIsUnprivileged) already ends in a period, and
+  // and SQL Server's assertAgentPrincipalIsUnprivileged, now its package's) already ends in a period, and
   // inspect_schema is refused by the same profile, so neither a double period nor the
   // "inspect_schema works on every engine" claim should appear.
   test("profileRefusalText strips a message's own trailing period rather than doubling it, and no longer claims inspect_schema works on every engine", () => {
@@ -167,8 +159,7 @@ describe("the texts", () => {
 });
 
 /**
- * The statements each served engine takes, among those the fence admits, as measured on 2026-10-27: SQL Server 2022
- * refuses `TABLE` and a bare `VALUES` and has no `EXPLAIN`, and MariaDB 11.8
+ * The statements each served engine takes, among those the fence admits, as measured on 2026-10-27: MariaDB 11.8
  * refuses `TABLE` where MySQL runs it, so a refusal names only what the connection's engine runs. Elasticsearch
  * 9.1.4, measured on 2026-11-01 through the agent read-only path, runs a `SELECT` and `EXPLAIN`, parses a `WITH` but
  * reads a name it defines as an index ("Unknown index"), and refuses `VALUES`, `TABLE` and `EXPLAIN ANALYZE` in its
@@ -188,7 +179,6 @@ describe("the accepted forms each engine's refusal names", () => {
   test.each([
     ["postgres", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
     ["duckdb", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
-    ["mssql", "a SELECT (a WITH is fine)"],
     ["mysql", "a SELECT (a WITH is fine), VALUES, TABLE (MySQL, not MariaDB), or EXPLAIN without ANALYZE"],
     [
       "elasticsearch",
@@ -320,12 +310,6 @@ describe("a package engine's read query forms", () => {
 
 describe("the offset rule", () => {
   test.each([
-    ["SELECT TOP 5 id FROM numbers", "mssql", OWN_LIMIT_MSSQL],
-    [
-      "SELECT id FROM numbers",
-      "mssql",
-      "This query cannot be paged with offset. Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.",
-    ],
     ["SELECT k FROM probe_buckets", "elasticsearch", NO_OFFSET],
     ["SELECT k FROM probe_buckets ORDER BY k LIMIT 5", "elasticsearch", NO_OFFSET],
     [
@@ -463,11 +447,11 @@ describe("a failure is answered by its class", () => {
       (text: string) => new StudioByteBudgetRefusal(text, "postgres"),
       tooLarge(BYTES),
     ],
-    ["CutValueRefusal", "too-large", (text: string) => new CutValueRefusal(text, "mssql"), tooLarge(CUT_VALUE)],
+    ["CutValueRefusal", "too-large", (text: string) => new CutValueRefusal(text, "postgres"), tooLarge(CUT_VALUE)],
     [
       "SerialisedResultRefusal",
       "too-large",
-      (text: string) => new SerialisedResultRefusal(text, "mssql"),
+      (text: string) => new SerialisedResultRefusal(text, "postgres"),
       tooLarge(SERIALISED),
     ],
     ["TimeBudgetRefusal", "the timeout", (text: string) => new TimeBudgetRefusal(text, "postgres"), TIMEOUT],
@@ -523,9 +507,6 @@ describe("a failure is answered by its class", () => {
       ROW_BUDGET_PREFIX,
       BYTE_BUDGET_PREFIX,
       TIME_BUDGET_PREFIX,
-      MSSQL_CUT_VALUE_PREFIX,
-      MSSQL_SERIALISED_PREFIX,
-      MSSQL_TIME_BUDGET_PREFIX,
       rowBudgetSentence(1001, 1000),
       byteBudgetSentence(2000000, 1048576),
     ];
@@ -564,7 +545,7 @@ describe("a failure is answered by its class", () => {
     expect(classifyReadQueryFailure(new RowBudgetRefusal(words(), "oracle"), 1_000, deadline, texts)).toEqual(
       tooLarge(texts.rows ?? ""),
     );
-    for (const type of ["postgres", "mssql", "opensearch"] as const) {
+    for (const type of ["postgres", "opensearch"] as const) {
       expect(tooLargeTextsOf(type)).toEqual({});
     }
   });

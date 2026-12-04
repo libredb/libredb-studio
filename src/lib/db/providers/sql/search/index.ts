@@ -209,7 +209,7 @@ const SEARCH_SCHEMA_NAME = "";
 /**
  * What a value the cluster does not publish is called on screen.
  *
- * "N/A" is the spelling `sqlite.ts`, `oracle/index.ts`, `mssql.ts` and `druid` already use
+ * "N/A" is the spelling `sqlite.ts`, `oracle/index.ts`, SQL Server's package session and `druid` already use
  * for a reading they cannot take, so this is the repo's existing word rather than a
  * new one. Used for the two `DatabaseOverview` strings a search cluster has no
  * source for; every numeric field says so with a documented zero instead, because
@@ -2021,7 +2021,7 @@ abstract class SearchProvider extends SQLBaseProvider {
         // which is not part of this seam, and the shard and node counts that ARE here
         // would be a different number wearing this field's name. So nothing was read,
         // and `DatabaseOverview.activeConnections` is optional precisely so that can be
-        // said - `mssql.ts`, `oracle/index.ts`, `mongodb/index.ts` and `cassandra` all omit it for
+        // said - SQL Server's package session, `oracle/index.ts`, `mongodb/index.ts` and `cassandra` all omit it for
         // the same reason, and this provider held the last unconditional
         // `activeConnections: 0` in the codebase - but not the last zero of any kind.
         // Trino, Druid, ClickHouse and Couchbase still coerce a REFUSED read to 0. Each
@@ -2032,7 +2032,7 @@ abstract class SearchProvider extends SQLBaseProvider {
         //
         // Zero still means "not published" for the CEILING beside it, and only for that:
         // `maxConnections` treats 0 and absence as one fact, which is why `druid` and
-        // `trino` cite `mssql.ts` for it. The Connections card reads a zero maximum as
+        // `trino` cite SQL Server's session for it. The Connections card reads a zero maximum as
         // "no limit published" rather than dividing by it.
         maxConnections: 0,
         databaseSize: sizeBytes === null ? SEARCH_UNKNOWN_TEXT : formatBytes(sizeBytes),

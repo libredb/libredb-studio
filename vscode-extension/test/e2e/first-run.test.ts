@@ -34,6 +34,14 @@ installTreeCapture();
 /** Part 3 "Cancel": the engines whose provider implements cancelQuery. */
 const CANCELS: Readonly<Record<EngineService, boolean>> = { postgres: true, mssql: true, mysql: true, mongodb: false };
 
+/**
+ * The engine picker's label of `service`: its connection form's for an engine Studio bundles, and for SQL Server, which
+ * its provider package serves, the display name the package's manifest states.
+ */
+function engineLabel(service: EngineService): string {
+  return service === "mssql" ? "SQL Server" : CONNECTION_FORM[service].label;
+}
+
 /** One quick-input answer of the add walk: choose an item, accept a box, or press a button by its tooltip. */
 type WalkStep = { choose: string } | { accept: string } | { press: string };
 
@@ -146,7 +154,7 @@ async function waitForLogin(engine: RunningEngine): Promise<number> {
 /** The add walk of each engine, built at run time from its container's environment and port. */
 function walkOf(engine: RunningEngine): WalkStep[] {
   const env = engine.environment;
-  const label = CONNECTION_FORM[engine.service].label;
+  const label = engineLabel(engine.service);
   const details = (user: string, password: string, database: string): WalkStep[] => [
     { choose: label },
     { choose: "Enter connection details" },
@@ -352,7 +360,7 @@ describe("the first-run flow in a real extension host", () => {
   });
 
   for (const fixture of ENGINES) {
-    describe(`on ${CONNECTION_FORM[fixture.service].label}`, () => {
+    describe(`on ${engineLabel(fixture.service)}`, () => {
       let connectionId: string | undefined;
       let connectionName: string | undefined;
       let queryEditor: vscode.TextEditor | undefined;

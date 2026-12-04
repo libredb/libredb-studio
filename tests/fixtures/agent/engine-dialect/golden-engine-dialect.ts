@@ -7,13 +7,15 @@
  * tests), the estimating plan over a fixed set of statements, the statistics availability probe, and the table profile
  * per depth over one column of each type the profile composer decides on. Beside them, the statistics block as packed
  * for each dialect at both details, and the plan-mode posture body, which names the engines whose grounding capture is
- * a catalog read. The engines are the first five SQL engines but SQLite, the two other families' engines, which every
+ * a catalog read. The engines are the first five SQL engines but SQLite and SQL Server, the two other families' engines,
+ * which every
  * composition refuses, so a refusal is pinned as exactly as a statement, and Oracle, Elasticsearch and OpenSearch,
  * which joined the SQL family later, the two search engines composing their column read alone, as a command. Oracle
  * held the place of a SQL engine with no family until it joined. An engine whose entries are its own suite's fixture
  * is not among them: its suite writes them with `goldenEngineEntries` over its own id. An engine that moved into its
  * provider package left with its entries, which its package's suite holds: SQLite's, from the engines and the
- * statistics dialects, and InfluxDB 3's, from the engines (the package's overlay test). Redis's entries, which were
+ * statistics dialects, InfluxDB 3's, from the engines (the package's overlay test), and SQL Server's, from the engines
+ * and the statistics dialects (the package's overlay test). Redis's entries, which were
  * the two other families' refusals with its name substituted, left the engines before its switch, so the other
  * families' entries hold that rule alone.
  *
@@ -51,7 +53,6 @@ import type { ColumnSchema, DatabaseType } from "@/lib/types";
 const ENGINES: readonly DatabaseType[] = [
   "postgres",
   "duckdb",
-  "mssql",
   "mysql",
   "mongodb",
   "oracle",
@@ -146,7 +147,7 @@ const ESTIMATES: ReadonlyMap<string, AgentTableEstimate> = new Map([
   ["public.audit_log", { estimatedRows: null, columns: [{ column: "id", distinct: -1, nullFraction: null }] }],
 ]);
 
-const STATISTICS_DIALECTS: readonly DatabaseType[] = ["postgres", "mssql", "mysql"];
+const STATISTICS_DIALECTS: readonly DatabaseType[] = ["postgres", "mysql"];
 const DETAILS: readonly AgentStatisticsDetail[] = ["rows-and-columns", "rows"];
 
 /** A composed answer, or the composer's own refusal; anything else thrown is a defect and fails the generation. */

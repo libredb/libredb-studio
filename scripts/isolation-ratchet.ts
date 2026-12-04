@@ -696,6 +696,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["firestore"], line: '| "firestore"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["firestore"], line: '| "firestore"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["kubernetes"], line: '| "kubernetes"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["mssql"], line: '| "mssql"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -723,12 +724,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["libredb"],
     reason:
       "the built-in sample of an engine that has not moved into its provider package is a row of SAMPLES in src/lib/seed/samples.ts, which states the same label, file name, asset, digest and size this member carries: LibreDB's sample.libredb",
-  },
-  {
-    member: "engines[].presentation.labels.vacuumActionOperation",
-    engines: ["db2", "mssql", "mysql", "oracle"],
-    reason:
-      "each legacy provider's labels point the vacuum action at another maintenance operation, vacuumActionOperation \"optimize\": Db2's db2Labels (capabilities.ts) and the getLabels() of MSSQLProvider, MySQLProvider and OracleProvider",
   },
   {
     member: "engines[].sqlWriting.export.compositeLiterals",
@@ -783,12 +778,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["cassandra", "elasticsearch", "opensearch", "spark"],
     reason:
       "each legacy SQL provider says what its SQL is written in as its statementLanguage label (src/lib/db/providers/sql/{cassandra,search,spark}/index.ts), the words this member states as data, held by tests/unit/lib/agent/engine-view.test.ts",
-  },
-  {
-    member: "engines[].presentation.icon.shapes[]|iconEllipseShape",
-    engines: ["db2", "duckdb", "libredb", "mssql", "oracle"],
-    reason:
-      "each legacy mark draws an ellipse: OracleIcon, MSSQLIcon, LibreDBIcon, DuckDBIcon and Db2Icon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows",
   },
 ];
 

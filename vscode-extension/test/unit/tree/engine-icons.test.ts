@@ -93,12 +93,12 @@ describe("engine-icons", () => {
     assert.deepEqual(new Set(Object.keys(index)), new Set(SHIPPED_DATABASE_TYPES));
     assert.ok(existsSync(join(out, "postgres.light.svg")));
     assert.equal(index.postgres.label, DB_UI_CONFIG.postgres.label);
-    assert.equal(index.mssql.label, DB_UI_CONFIG.mssql.label);
+    assert.equal(index.oracle.label, DB_UI_CONFIG.oracle.label);
     assert.equal(index.mysql.label, DB_UI_CONFIG.mysql.label);
     assert.equal(index.mongodb.label, DB_UI_CONFIG.mongodb.label);
     assert.deepEqual(
-      [index.postgres.label, index.mssql.label, index.mysql.label, index.mongodb.label],
-      ["PostgreSQL", "SQL Server", "MySQL", "MongoDB"],
+      [index.postgres.label, index.oracle.label, index.mysql.label, index.mongodb.label],
+      ["PostgreSQL", "Oracle", "MySQL", "MongoDB"],
     );
   });
 

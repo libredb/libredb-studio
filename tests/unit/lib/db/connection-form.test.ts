@@ -252,22 +252,17 @@ describe("src/lib/db/connection-form.ts", () => {
     expect(refusalThrownBy(() => offersSslPanel(value as DatabaseType))).toEqual(refusalOf(value));
   });
 
-  test("the four v0 rows hold the values part 2's table derives", () => {
+  test("the v0 rows still bundled hold the values part 2's table derives", () => {
     expect(CONNECTION_FORM.postgres).toMatchObject({ label: "PostgreSQL", defaultPort: "5432" });
     expect(CONNECTION_FORM.mysql).toMatchObject({ label: "MySQL", defaultPort: "3306" });
-    expect(CONNECTION_FORM.mssql).toMatchObject({ label: "SQL Server", defaultPort: "1433" });
     expect(CONNECTION_FORM.mongodb).toMatchObject({ label: "MongoDB", defaultPort: "27017" });
-    for (const type of ["postgres", "mysql", "mssql", "mongodb"] as const) {
+    for (const type of ["postgres", "mysql", "mongodb"] as const) {
       expect({ type, defaultHost: CONNECTION_FORM[type].defaultHost, ssl: offersSslPanel(type) }).toEqual({
         type,
         defaultHost: undefined,
         ssl: true,
       });
     }
-    expect(connectionFieldPlacement(CONNECTION_FORM.mssql, "instanceName")).toBe("advanced");
-    expect(connectionFieldHint(CONNECTION_FORM.mssql, "instanceName")).toBe(
-      "For named instances (e.g. SQLEXPRESS). Leave empty for default instance.",
-    );
     expect(connectionFieldPlacement(CONNECTION_FORM.mongodb, "authSource")).toBe("open");
     expect(connectionFieldHint(CONNECTION_FORM.mongodb, "authSource")).toBe(
       "The database the user was created in, usually admin. Leave empty when the credentials live in the database above.",

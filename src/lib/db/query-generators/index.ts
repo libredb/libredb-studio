@@ -5,7 +5,6 @@ import { boundFunction, type FunctionTable, holdsFunction, slotFunctionTable } f
 import { MONGODB_JSON_GENERATORS } from "@/lib/db/providers/document/mongodb/generators";
 import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generators";
 import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
-import { MSSQL_GENERATOR_QUOTE, MSSQL_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/mssql-generators";
 import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
 import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
 import { templateGenerators } from "@/lib/db/query-generators/request-template";
@@ -142,14 +141,12 @@ export interface SqlGeneratorFunctions {
 export const SQL_GENERATOR_FUNCTIONS: SqlGeneratorFunctions = Object.freeze({
   quotes: slotFunctionTable("generatorQuote", {
     druid: DRUID_GENERATOR_QUOTE,
-    mssql: MSSQL_GENERATOR_QUOTE,
     mysql: MYSQL_GENERATOR_QUOTE,
     oracle: ORACLE_GENERATOR_QUOTE,
   }),
   tables: slotFunctionTable<NonNullable<SqlEngineGenerators["table"]>>("generatorTable", {}),
   selects: slotFunctionTable<NonNullable<SqlEngineGenerators["select"]>>("generatorSelect", {}),
   selectLists: slotFunctionTable("generatorSelectList", {
-    mssql: MSSQL_GENERATOR_SELECT_LIST,
     oracle: ORACLE_GENERATOR_SELECT_LIST,
   }),
 });

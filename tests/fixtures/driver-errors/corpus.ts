@@ -1,7 +1,9 @@
 /**
  * The inputs the driver error classification parity test runs through `mapDatabaseError`: every message beside every
  * set of driver code fields, for two providers. `golden-classification.json` holds what the classification answered
- * for each before each driver's rules moved beside its provider, so a move that changes one answer fails.
+ * for each before each driver's rules moved beside its provider, so a move that changes one answer fails. SQL Server's
+ * two messages, its four `number` field sets and its `ECANCEL` code left with its rules into its provider package,
+ * whose classification test holds their answers, and their entries left the golden file by index.
  */
 
 /** Messages, as drivers spell them, each reaching one branch of the classification or none. */
@@ -15,11 +17,9 @@ export const CORPUS_MESSAGES: readonly string[] = [
   "NJS-529: invalid wallet content format",
   "NJS-089: feature not supported",
   "feature X is not supported by node-oracledb in Thin mode",
-  'Cannot open database "shop" requested by the login. The login failed.',
   "permission denied for table orders",
   'password authentication failed for user "app"',
   "Access denied for user 'app'@'%'",
-  "Login failed for user 'app'.",
   "ORA-01017: invalid username/password; logon denied",
   'syntax error at or near "SELEC"',
   "canceling statement due to statement timeout",
@@ -58,10 +58,6 @@ export const CORPUS_FIELDS: readonly Readonly<Record<string, unknown>>[] = [
   { sqlState: "HY000", errno: 1045 },
   { sqlState: "HY000", errno: 3118 },
   { errno: 1142 },
-  { number: 2812 },
-  { number: 229 },
-  { number: 1205 },
-  { number: 4060 },
   { errorNum: 900 },
   { errorNum: 1031 },
   { errorNum: 1017 },
@@ -77,7 +73,6 @@ export const CORPUS_FIELDS: readonly Readonly<Record<string, unknown>>[] = [
   { code: 18, codeName: "AuthenticationFailed" },
   { code: 2, codeName: "BadValue" },
   { code: 13 },
-  { code: "ECANCEL" },
   { code: "ECANCELED" },
   { code: "EPIPE" },
 ];

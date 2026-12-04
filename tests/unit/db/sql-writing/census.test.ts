@@ -100,12 +100,12 @@ describe("SQL writing census", () => {
     },
   );
 
-  test("only mssql and oracle bind an edit through their own form", () => {
+  test("only oracle binds an edit through its own form", () => {
     const bound = Object.entries(SQL_WRITING)
       .filter(([, spec]) => spec.inlineEdit.boundEdit !== undefined)
       .map(([id]) => id)
       .sort();
-    expect(bound).toEqual(["mssql", "oracle"]);
+    expect(bound).toEqual(["oracle"]);
     expect(NO_CONNECTION_SQL_WRITING.inlineEdit.boundEdit).toBeUndefined();
   });
 });

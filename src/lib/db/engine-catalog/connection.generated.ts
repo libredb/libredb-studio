@@ -17,7 +17,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   elasticsearch: Object.freeze(["host", "port", "user", "password", "apiKeyId", "apiKeySecret"] as const),
   libredb: Object.freeze(["database"] as const),
   mongodb: Object.freeze(["host", "port", "user", "password", "database", "connectionString", "authSource"] as const),
-  mssql: Object.freeze(["host", "port", "user", "password", "database", "instanceName"] as const),
   mysql: Object.freeze(["host", "port", "user", "password", "database"] as const),
   opensearch: Object.freeze(["host", "port", "user", "password"] as const),
   oracle: Object.freeze(["host", "port", "user", "password", "database", "serviceName"] as const),
@@ -48,7 +47,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   elasticsearch: Object.freeze([] as const),
   libredb: Object.freeze([] as const),
   mongodb: Object.freeze([] as const),
-  mssql: Object.freeze([] as const),
   mysql: Object.freeze([] as const),
   opensearch: Object.freeze([] as const),
   oracle: Object.freeze([] as const),
@@ -75,7 +73,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   }),
   libredb: null,
   mongodb: null,
-  mssql: null,
   mysql: null,
   opensearch: null,
   oracle: null,
@@ -95,7 +92,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   elasticsearch: Object.freeze({}),
   libredb: Object.freeze({}),
   mongodb: Object.freeze({}),
-  mssql: Object.freeze({}),
   mysql: Object.freeze({}),
   opensearch: Object.freeze({
     apiKeyId:

@@ -31,7 +31,7 @@ mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 /** The engine whose review grant this file narrows: the fake legacy provider's mount. */
 const NARROWED = LEGACY_STAND_IN.type;
 /** The control, a legacy SQL engine still on the record. */
-const CONTROL = "mssql" as DatabaseType;
+const CONTROL = "mysql" as DatabaseType;
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);

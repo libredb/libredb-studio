@@ -24,7 +24,6 @@ import {
   DUCKDB_CREATE_TABLE_FOREIGN_KEY,
   DUCKDB_DROP_FOREIGN_KEY,
 } from "@/lib/db/providers/sql/duckdb/migration-ddl";
-import { MSSQL_ADD_COLUMN, MSSQL_DROP_INDEX, MSSQL_MODIFY_COLUMN } from "@/lib/db/providers/sql/mssql-migration-ddl";
 import {
   MYSQL_DROP_FOREIGN_KEY,
   MYSQL_DROP_INDEX,
@@ -91,7 +90,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   dropIndex: Object.freeze({
     databend: DATABEND_DROP_INDEX,
     db2: DB2_DROP_INDEX,
-    mssql: MSSQL_DROP_INDEX,
     mysql: MYSQL_DROP_INDEX,
     oracle: ORACLE_DROP_INDEX,
     snowflake: SNOWFLAKE_DROP_INDEX,
@@ -117,7 +115,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   }),
   addColumn: Object.freeze({
     cassandra: CASSANDRA_ADD_COLUMN,
-    mssql: MSSQL_ADD_COLUMN,
     oracle: ORACLE_ADD_COLUMN,
   }),
   dropColumn: Object.freeze({
@@ -127,7 +124,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
     cassandra: CASSANDRA_MODIFY_COLUMN,
     databend: DATABEND_MODIFY_COLUMN,
     db2: DB2_MODIFY_COLUMN,
-    mssql: MSSQL_MODIFY_COLUMN,
     mysql: MYSQL_MODIFY_COLUMN,
     oracle: ORACLE_MODIFY_COLUMN,
     snowflake: SNOWFLAKE_MODIFY_COLUMN,

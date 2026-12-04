@@ -1722,18 +1722,17 @@ describe("the committed declarations", () => {
   test("an agent overlay member the declaration has no place for, a grounding given as a value, and a pattern flag it does not take are refused by name by the generator", () => {
     const key = `k${crypto.randomUUID().replaceAll("-", "")}`;
     const postgres = engineServerOverlay("postgres");
-    const mssql = engineServerOverlay("mssql");
     const dialectOf = (type: DatabaseType) => {
       const dialect = engineServerOverlay(type).dialect;
       if (dialect === undefined) throw new Error(`${type} has no dialect`);
       return dialect;
     };
     const catalogRead = dialectOf("postgres").catalogRead;
-    const profile = dialectOf("mssql").profileComposition;
-    if (catalogRead === "unsupported" || profile === "unsupported") throw new Error("postgres and mssql compose these");
+    const profile = dialectOf("postgres").profileComposition;
+    if (catalogRead === "unsupported" || profile === "unsupported") throw new Error("postgres composes these");
     const flagged = (member: "incomparableType" | "uncountableType") => ({
-      ...mssql,
-      dialect: { ...dialectOf("mssql"), profileComposition: { ...profile, [member]: /text/g } },
+      ...postgres,
+      dialect: { ...dialectOf("postgres"), profileComposition: { ...profile, [member]: /text/g } },
     });
 
     expect(buildAgentOverlay("spark", null)).toBeNull();
@@ -1780,12 +1779,12 @@ describe("the committed declarations", () => {
       `postgres: the agent overlay member "dialect.catalogRead.compose.${key}" has no place in the engine declaration`,
     );
     expect(() =>
-      buildAgentOverlay("mssql", "sql", {
-        ...mssql,
-        dialect: { ...dialectOf("mssql"), planEstimate: { kind: "partial", mode: "estimate-plan" } },
-      } as unknown as typeof mssql),
+      buildAgentOverlay("postgres", "sql", {
+        ...postgres,
+        dialect: { ...dialectOf("postgres"), planEstimate: { kind: "partial", mode: "estimate-plan" } },
+      } as unknown as typeof postgres),
     ).toThrow(
-      'mssql: the agent overlay member "dialect.planEstimate.kind" is "partial", neither prefix nor session-mode',
+      'postgres: the agent overlay member "dialect.planEstimate.kind" is "partial", neither prefix nor session-mode',
     );
     expect(() =>
       buildAgentOverlay("cassandra", "sql", {
@@ -1796,8 +1795,8 @@ describe("the committed declarations", () => {
       "cassandra: the agent overlay gives grounding as a value, which the declaration names only as a derivation",
     );
     for (const member of ["incomparableType", "uncountableType"] as const) {
-      expect(() => buildAgentOverlay("mssql", "sql", flagged(member) as typeof mssql)).toThrow(
-        `mssql: the profile type pattern ${member} has flags "g", which are not none, i, u or iu`,
+      expect(() => buildAgentOverlay("postgres", "sql", flagged(member) as typeof postgres)).toThrow(
+        `postgres: the profile type pattern ${member} has flags "g", which are not none, i, u or iu`,
       );
     }
   });
@@ -2570,11 +2569,11 @@ describe("the census", () => {
       return dialect === null || dialect === undefined ? [] : [dialect];
     });
     expect(dialects.some((dialect) => dialect.planEstimate?.kind === "prefix")).toBe(true);
-    expect(dialects.some((dialect) => dialect.planEstimate?.kind === "session-mode")).toBe(true);
+    // No engine Studio bundles states a session-mode estimate or an uncountable profile type since SQL Server moved into
+    // its provider package.
     expect(dialects.some((dialect) => dialect.planEstimate === null)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogRead?.commandShaped === true)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogRead?.commandShaped === false)).toBe(true);
-    expect(dialects.some((dialect) => (dialect.profileComposition?.uncountableType ?? null) !== null)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogCapture !== null)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogCapture === null)).toBe(true);
   });
@@ -3558,7 +3557,7 @@ describe("the census", () => {
     // Vacuity: every kind and more than one name quote are declared.
     const redactions = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.redaction);
     expect(new Set(redactions.map(({ kind }) => kind)).size).toBe(3);
-    expect(new Set(redactions.flatMap((r) => (r.kind === "sql" ? [r.nameQuote] : []))).size).toBe(4);
+    expect(new Set(redactions.flatMap((r) => (r.kind === "sql" ? [r.nameQuote] : []))).size).toBeGreaterThan(1);
   });
 
   test("each declaration's SQL text claims are its legacy row's: readsSqlText, the exempt forms, the redaction and the grammar's SHA-256", () => {
@@ -4020,13 +4019,12 @@ describe("the census", () => {
           : stated !== null && stated.begin === wrapper.begin && stated.commit === wrapper.commit;
       }),
     ).toEqual([]);
-    // Vacuity: some engine refuses and some writes, the wrappers hold two begin texts and a written engine has none,
-    // and a written engine lists more than one reason, so their order is read.
+    // Vacuity: some engine refuses and some writes, a written engine has no wrapper, and a written engine lists more than
+    // one reason, so their order is read. One wrapper spelling is left among the bundled engines since SQL Server, the
+    // engine that wrote another, moved into its provider package; each wrapper is held to its row above.
     const segments = SHIPPED_DATABASE_TYPES.map((type) => declared(type).migrationDdl);
     const written = segments.filter((ddl) => ddl.tableDdl === "written");
     expect(segments.some((ddl) => ddl.tableDdl === "refused")).toBe(true);
-    const begins = written.flatMap((ddl) => (ddl.transactionWrapper === null ? [] : [ddl.transactionWrapper.begin]));
-    expect(new Set(begins).size).toBeGreaterThan(1);
     expect(written.some((ddl) => ddl.transactionWrapper === null)).toBe(true);
     expect(written.some((ddl) => ddl.reasons.length > 1)).toBe(true);
   });
@@ -4174,12 +4172,12 @@ describe("the census", () => {
         return d.sqlGenerators !== null && d.sqlGenerators.countExpression === (row.countExpression ?? "COUNT(*)");
       }),
     ).toEqual([]);
-    // Vacuity: some engine writes the shared forms and some does not, and some count is not the shared one.
+    // Vacuity: some engine writes the shared forms and some does not. No bundled engine's count is other than the shared
+    // one since SQL Server moved into its provider package, so each count is held to its row below.
     const segments = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlGenerators);
     expect(segments.some((segment) => segment === null)).toBe(true);
     const counts = segments.flatMap((segment) => (segment === null ? [] : [segment.countExpression]));
     expect(counts).toContain("COUNT(*)");
-    expect(counts.some((count) => count !== "COUNT(*)")).toBe(true);
   });
 
   test("every name an SQL generator declaration states is its member's slot, and Studio's SQL generator function table binds it there to the function the engine's row runs", () => {

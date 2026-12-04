@@ -103,6 +103,7 @@ COPY packages/provider-libsql/package.json ./packages/provider-libsql/
 COPY packages/provider-milvus/package.json ./packages/provider-milvus/
 COPY packages/provider-modbus/package.json ./packages/provider-modbus/
 COPY packages/provider-mqtt/package.json ./packages/provider-mqtt/
+COPY packages/provider-mssql/package.json ./packages/provider-mssql/
 COPY packages/provider-mtconnect/package.json ./packages/provider-mtconnect/
 COPY packages/provider-neo4j/package.json ./packages/provider-neo4j/
 COPY packages/provider-netconf/package.json ./packages/provider-netconf/

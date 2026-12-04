@@ -364,6 +364,7 @@ describe("a package SQL engine's stated statement facts", () => {
     terminator: "semicolon",
     previewTimeWindow: null,
     writtenIn: null,
+    selectRowBound: "limit",
   };
   /** The paths a preview is written for: a bare lower-case name, an upper-case one and one holding a `$`. */
   const PREVIEW_PATHS: readonly (readonly string[])[] = [["cpu"], ["CPU"], ["a$b"]];
@@ -440,6 +441,41 @@ describe("a package SQL engine's stated statement facts", () => {
     );
   });
 
+  test("an engine whose SQL statement facts state a TOP row bound writes Generate Query's bound at the head", () => {
+    const columns: ColumnSchema[] = [ID, { name: "Line Total", type: "decimal", nullable: true, isPrimary: false }];
+    const top = plantedSqlEngine({ edit: withSqlStatements({ ...NONE, selectRowBound: "top" }) });
+    expect(top.capabilities.selectRowBound).toBe("top");
+    expect(generateSelectQuery(["c0", "orders"], columns, top.engine, top.capabilities)).toBe(
+      'SELECT TOP 100\n  "Id",\n  "Line Total"\nFROM c0.orders\nWHERE 1=1;',
+    );
+    expect(generateSelectQuery(["c0", "orders"], columns, top.engine, top.capabilities)).toBe(
+      generateSelectQuery(["c0", "orders"], columns, undefined, legacy({ selectRowBound: "top" })),
+    );
+    // The bound at the head keeps the engine's terminator, and writes no WHERE where the grammar takes none.
+    const unterminated = plantedSqlEngine({
+      edit: withSqlStatements({ ...NONE, terminator: "none", selectRowBound: "top" }),
+    });
+    expect(generateSelectQuery(["orders"], [], unterminated.engine, unterminated.capabilities)).toBe(
+      "SELECT TOP 100\n  *\nFROM orders\nWHERE 1=1",
+    );
+    expect(
+      generateSelectQuery(
+        ["orders"],
+        [],
+        undefined,
+        legacy({ selectRowBound: "top", supportsConstantPredicate: false }),
+      ),
+    ).toBe("SELECT TOP 100\n  *\nFROM orders;");
+    // A bound after the WHERE is the none value: it composes no member and writes the shared LIMIT.
+    const limit = plantedSqlEngine({
+      edit: withSqlStatements({ ...NONE, terminator: "none", selectRowBound: "limit" }),
+    });
+    expect(Object.hasOwn(limit.capabilities, "selectRowBound")).toBe(false);
+    expect(generateSelectQuery(["orders"], [], limit.engine, limit.capabilities)).toBe(
+      "SELECT\n  *\nFROM orders\nWHERE 1=1\nLIMIT 100",
+    );
+  });
+
   test("every served package SQL engine that states its statement facts has its preview written in them", () => {
     // The packages this build serves, read from their published manifests: each that states SQL statement facts is
     // written as a declaration stating the same facts is, through the record and the capabilities the route composes.
@@ -455,6 +491,7 @@ describe("a package SQL engine's stated statement facts", () => {
         ...(facts.identifierQuoting === null ? {} : { identifierQuoting: facts.identifierQuoting }),
         ...(facts.terminator === "none" ? { statementTerminator: "none" as const } : {}),
         ...(facts.previewTimeWindow === null ? {} : { previewTimeWindow: facts.previewTimeWindow }),
+        ...(facts.selectRowBound === "top" ? { selectRowBound: "top" as const } : {}),
       });
       for (const at of PREVIEW_PATHS) {
         const preview = generateTableQuery(at, record, capabilities);
@@ -467,6 +504,24 @@ describe("a package SQL engine's stated statement facts", () => {
         expect(generateCountQuery(at, record, capabilities)).toBe(generateCountQuery(at, undefined, declared));
         expect(quoteIdentifier(at[0], record, capabilities)).toBe(quoteIdentifier(at[0], undefined, declared));
       }
+    }
+  });
+
+  test("a served package SQL engine stating a TOP row bound writes Generate Query's bound at the head, from its statement facts", () => {
+    const topped = [...publishedServerCatalog().engines.values()].filter(
+      (record) => record.source.package !== null && record.sqlStatements?.selectRowBound === "top",
+    );
+    expect(topped.length).toBeGreaterThan(0);
+    const columns: ColumnSchema[] = [ID];
+    for (const record of topped) {
+      const capabilities = composedCapabilities(record);
+      expect([record.id, capabilities.selectRowBound]).toEqual([record.id, "top"]);
+      const written = generateSelectQuery(["c0", "orders"], columns, record, capabilities);
+      expect([record.id, written.startsWith("SELECT TOP 100\n"), written.includes("LIMIT")]).toEqual([
+        record.id,
+        true,
+        false,
+      ]);
     }
   });
 

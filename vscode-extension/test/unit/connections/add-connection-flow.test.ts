@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { engineCatalog, engineForm } from "../../../src/backend/engine-catalog";
 import {
   AddConnectionFlow,
@@ -34,6 +33,7 @@ import {
   type Editable,
   PACKAGE_ENGINE,
   plantedPackageCatalog,
+  repositoryPackageCatalog,
 } from "../../fakes/package-catalog";
 
 const field = (name: ConnectionField): EngineField => ({
@@ -56,7 +56,12 @@ const FIXTURE: EngineForm = {
   fields: (["host", "port", "user", "password", "allowInsecureAuth"] as const).map(field),
 };
 const CATALOG: EngineCatalog = {
-  engines: [...engineCatalog(LEGACY_ENGINES, ["postgres", "mssql", "mysql", "mongodb"]).engines, FIXTURE],
+  // SQL Server, one of the four v0 engines, is served from its provider package, as boot serves it.
+  engines: [
+    ...engineCatalog(repositoryPackageCatalog("provider-mssql").engines, ["postgres", "mssql", "mysql", "mongodb"])
+      .engines,
+    FIXTURE,
+  ],
   pasteFormats: "fixture://, postgres://",
 };
 const UNREADABLE_PASTE = unreadablePaste(CATALOG.pasteFormats);

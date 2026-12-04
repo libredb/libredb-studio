@@ -518,11 +518,13 @@ export const NO_TRANSACTION_OPENED =
   "This server accepted BEGIN but did not open a transaction, so nothing run in it could be rolled back. Transactions and SANDBOX are not available on this connection.";
 
 /**
- * What every transaction provider (postgres, mysql, mssql, oracle) raises for a statement, COMMIT or ROLLBACK sent
+ * What every legacy transaction provider (postgres, mysql, oracle) raises for a statement, COMMIT or ROLLBACK sent
  * while it holds no transaction, and what `POST /api/db/transaction` raises under governance for a caller who owns no
  * transaction there (docs/GOVERNANCE.md#query-events). Raised as a `QueryError`, so the route answers 400 QUERY_ERROR
  * with this sentence, and the editor's `transactionGone()` reads exactly this sentence as "the transaction is gone" and
- * leaves transaction mode. One constant for every producer and the one reader, so the two can never drift apart.
+ * leaves transaction mode. One constant for every producer in core and the one reader, so the two can never drift
+ * apart; SQL Server's provider package raises its own copy of the same words (`NO_ACTIVE_TRANSACTION` in
+ * packages/provider-mssql/src/errors.ts).
  */
 export const NO_ACTIVE_TRANSACTION = "No active transaction";
 

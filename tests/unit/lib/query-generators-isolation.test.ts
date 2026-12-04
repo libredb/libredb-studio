@@ -17,7 +17,6 @@ import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.g
 import { DIALECT_GENERATORS, LANGUAGE_GENERATORS, sqlFormsOf } from "@/lib/db/query-generators";
 import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
-import { MSSQL_GENERATOR_QUOTE, MSSQL_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/mssql-generators";
 import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
 import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
 
@@ -126,7 +125,7 @@ describe("the generator registry", () => {
     expect(imports.filter((specifier) => core.includes(specifier)).sort()).toEqual(core);
     const rows = imports.filter((specifier) => !core.includes(specifier));
     const templated = Object.values(QUERY_DIALECTS).filter((spec) => spec.generators !== null).length;
-    // One module per dialect row Studio writes with its own functions and per language row, and the four SQL engines'
+    // One module per dialect row Studio writes with its own functions and per language row, and the three SQL engines'
     // generator function modules.
     // The dialect rows stating request templates are the legacy part of the dialects every shipped engine's declaration
     // or manifest states templates for; the count below holds the rule for each of them.
@@ -138,7 +137,7 @@ describe("the generator registry", () => {
       new Set(stating.filter(({ layout }) => layout === "legacy").map(({ dialect }) => dialect)).size,
     );
     expect(rows.length).toBe(
-      Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length + 4,
+      Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length + 3,
     );
     expect(rows.filter((specifier) => !/^@\/lib\/db\/(providers|graph)\//.test(specifier))).toEqual([]);
   });
@@ -173,11 +172,6 @@ describe("the generator registry", () => {
     );
     expect(rows).toEqual({
       druid: { quote: DRUID_GENERATOR_QUOTE, countExpression: count("druid") },
-      mssql: {
-        quote: MSSQL_GENERATOR_QUOTE,
-        selectList: MSSQL_GENERATOR_SELECT_LIST,
-        countExpression: count("mssql"),
-      },
       mysql: { quote: MYSQL_GENERATOR_QUOTE, countExpression: count("mysql") },
       oracle: {
         quote: ORACLE_GENERATOR_QUOTE,
@@ -186,8 +180,8 @@ describe("the generator registry", () => {
       },
     });
     // Each function by identity, as toEqual compares functions by reference.
-    expect(rows.mssql?.selectList).toBe(MSSQL_GENERATOR_SELECT_LIST);
-    expect(rows.mssql?.countExpression).toBe("COUNT_BIG(*)");
+    expect(rows.oracle?.selectList).toBe(ORACLE_GENERATOR_SELECT_LIST);
+    expect(rows.oracle?.countExpression).toBe("COUNT(*)");
     // No row carries the port it was once keyed by.
     for (const row of Object.values(rows)) expect(Object.hasOwn(row, "port")).toBe(false);
   });

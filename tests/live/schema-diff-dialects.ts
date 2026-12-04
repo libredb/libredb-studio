@@ -1,11 +1,13 @@
 /**
- * Opt-in live regression for #284. Requires disposable SQL Server and Oracle servers.
+ * Opt-in live regression for #284. Requires a disposable Oracle server.
  * Run with Bun; connection variables are documented in docs/SCHEMA_DIFF.md.
- * Each probe owns a fresh database/schema and removes it in finally.
+ * The probe owns a fresh schema and removes it in finally.
+ * Its SQL Server leg left with SQL Server's move into its provider package
+ * (packages/provider-mssql), whose migration DDL declines the added column, the dropped
+ * index and the modified column this probe runs, so there is nothing of it to probe here.
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import mssql from "mssql";
 import oracledb from "oracledb";
 import { generateMigrationSQL } from "../helpers/bundled-migration";
 import type { SchemaDiff, TableDiff } from "../../src/lib/schema-diff/types";
@@ -27,12 +29,11 @@ function change(table: Partial<TableDiff>): SchemaDiff {
 }
 
 async function probe(
-  dialect: "mssql" | "oracle",
+  dialect: "oracle",
   run: (sql: string) => Promise<unknown>,
   scalar: (sql: string) => Promise<unknown>,
 ): Promise<void> {
-  const q = (name: string) =>
-    dialect === "mssql" ? `[${name.replaceAll("]", "]]")}]` : `"${name.replaceAll('"', '""')}"`;
+  const q = (name: string) => `"${name.replaceAll('"', '""')}"`;
   const generated = async (table: Partial<TableDiff>) => {
     const sql = generateMigrationSQL(change(table), dialect);
     for (const statement of splitStatements(sql, resolveSqlGrammar(dialect))) {
@@ -83,12 +84,7 @@ async function probe(
   // Mutation controls: the old emitted forms must fail against the same live server.
   await assert.rejects(() => run(`ALTER TABLE ${q("items")} ADD COLUMN ${q("extra")} INTEGER`));
   await assert.rejects(() => run("BEGIN"));
-  if (dialect === "mssql") {
-    await assert.rejects(() => run(`DROP INDEX IF EXISTS ${q("idx_old")}`));
-    await assert.rejects(() => run(`ALTER TABLE ${q("items")} DROP COLUMN ${q("old")}`));
-  } else {
-    await assert.rejects(() => run(`ALTER TABLE ${q("items")} ADD (${q("extra")} INTEGER NOT NULL DEFAULT 7)`));
-  }
+  await assert.rejects(() => run(`ALTER TABLE ${q("items")} ADD (${q("extra")} INTEGER NOT NULL DEFAULT 7)`));
 
   // Remove an indexed FK column and replace its index name on the newly added column.
   await generated({
@@ -130,27 +126,20 @@ async function probe(
 
   // Newlines and quote delimiters in metadata must stay inside identifiers, never
   // turn the generator's informational comment into an executable DELETE.
-  const attack = dialect === "mssql" ? 'x"\nDELETE FROM "items";\n--]' : "x\nDELETE FROM items;\n--]";
+  const attack = "x\nDELETE FROM items;\n--]";
   await run(`CREATE TABLE ${q(attack)} (${q("id")} INTEGER)`);
   await generated({
     tableName: attack,
-    columns: [{ action: "added", columnName: dialect === "mssql" ? 'n"]' : "n]", targetType: "INTEGER", changes: [] }],
+    columns: [{ action: "added", columnName: "n]", targetType: "INTEGER", changes: [] }],
   });
   assert.equal(Number(await scalar(`SELECT COUNT(*) FROM ${q("items")}`)), 1);
   await generated({ tableName: attack, action: "removed" });
 
   // Transaction semantics, not just parser acceptance.
-  if (dialect === "mssql") {
-    await run("BEGIN TRANSACTION");
-    await run(`CREATE TABLE ${q("rollback_probe")} (${q("id")} INTEGER)`);
-    await run("ROLLBACK");
-    assert.equal(Number(await scalar("SELECT COUNT(*) FROM sys.tables WHERE name = 'rollback_probe'")), 0);
-  } else {
-    await run(`CREATE TABLE ${q("commit_probe")} (${q("id")} INTEGER)`);
-    await run("ROLLBACK");
-    assert.equal(Number(await scalar("SELECT COUNT(*) FROM user_tables WHERE table_name = 'commit_probe'")), 1);
-    await run(`DROP TABLE ${q("commit_probe")}`);
-  }
+  await run(`CREATE TABLE ${q("commit_probe")} (${q("id")} INTEGER)`);
+  await run("ROLLBACK");
+  assert.equal(Number(await scalar("SELECT COUNT(*) FROM user_tables WHERE table_name = 'commit_probe'")), 1);
+  await run(`DROP TABLE ${q("commit_probe")}`);
   await generated({ action: "removed" });
   await run(`DROP TABLE ${q("parent")}`);
   console.log(`${dialect}: live DDL, data/defaults, dependency order, quoted metadata and transaction probes passed`);
@@ -158,35 +147,7 @@ async function probe(
 
 const engine = required("MIGRATION_PROBE_ENGINE");
 const suffix = randomBytes(5).toString("hex");
-if (engine === "mssql") {
-  const config = {
-    server: "127.0.0.1",
-    port: Number(required("MSSQL_TEST_PORT")),
-    user: "sa",
-    password: required("MSSQL_TEST_PASSWORD"),
-    options: { trustServerCertificate: true, encrypt: false },
-    // One physical connection: transaction statements must share a session.
-    pool: { min: 1, max: 1 },
-  };
-  const admin = await new mssql.ConnectionPool(config).connect();
-  const database = `migration_probe_${suffix}`;
-  let connection: mssql.ConnectionPool | undefined;
-  try {
-    console.log((await admin.request().query("SELECT @@VERSION AS version")).recordset[0].version);
-    await admin.request().query(`CREATE DATABASE [${database}]`);
-    connection = await new mssql.ConnectionPool({ ...config, database }).connect();
-    const db = connection;
-    await probe(
-      "mssql",
-      (sql) => db.request().batch(sql),
-      async (sql) => Object.values((await db.request().query(sql)).recordset[0])[0],
-    );
-  } finally {
-    await connection?.close();
-    await admin.request().query(`IF DB_ID('${database}') IS NOT NULL DROP DATABASE [${database}]`);
-    await admin.close();
-  }
-} else if (engine === "oracle") {
+if (engine === "oracle") {
   const connectString = `127.0.0.1:${required("ORACLE_TEST_PORT")}/FREEPDB1`;
   const adminPool = await oracledb.createPool({
     user: "system",
@@ -222,5 +183,5 @@ if (engine === "mssql") {
     await adminPool.close(0);
   }
 } else {
-  throw new Error("MIGRATION_PROBE_ENGINE must be mssql or oracle");
+  throw new Error("MIGRATION_PROBE_ENGINE must be oracle");
 }

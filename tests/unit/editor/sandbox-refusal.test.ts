@@ -70,7 +70,7 @@ describe("sandboxRefusal", () => {
     expect(onPostgres("INSERT INTO t VALUES (1); COMMIT")).toBe(
       "SANDBOX cannot run COMMIT: it would make the changes permanent, and the rollback that follows would undo nothing. Turn SANDBOX off to commit.",
     );
-    expect(sandboxRefusal("COMMIT", resolveSqlGrammar("mssql"), undefined, undefined)).toContain("cannot run COMMIT");
+    expect(sandboxRefusal("COMMIT", resolveSqlGrammar("db2"), undefined, undefined)).toContain("cannot run COMMIT");
   });
 
   test("refuses ROLLBACK and ABORT, which would end the transaction early", () => {

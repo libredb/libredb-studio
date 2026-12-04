@@ -15,7 +15,7 @@ function table(columns: string[], indexColumns: string[], unique = false): Detai
 }
 
 describe("schema comparison through index migration", () => {
-  for (const dialect of ["mssql", "oracle"] as const) {
+  for (const dialect of ["oracle"] as const) {
     test(`${dialect}: a changed index is dropped before its old column and recreated afterwards`, () => {
       const diff = diffSchemas([table(["old"], ["old"])], [table(["replacement"], ["replacement"])]);
       expect(diff.tables[0].indexes[0].action).toBe("modified");
@@ -24,13 +24,8 @@ describe("schema comparison through index migration", () => {
       expect(sql).toContain("CREATE INDEX");
       expect(sql.indexOf("DROP INDEX")).toBeLessThan(sql.indexOf("DROP COLUMN"));
       expect(sql.indexOf("CREATE INDEX")).toBeGreaterThan(sql.indexOf("DROP COLUMN"));
-      if (dialect === "mssql") {
-        expect(sql).toContain("DROP INDEX IF EXISTS [idx_items] ON [items];");
-        expect(sql).toContain("CREATE INDEX [idx_items] ON [items] ([replacement]);");
-      } else {
-        expect(sql).toContain('DROP INDEX "idx_items";');
-        expect(sql).toContain('CREATE INDEX "idx_items" ON "items" ("replacement");');
-      }
+      expect(sql).toContain('DROP INDEX "idx_items";');
+      expect(sql).toContain('CREATE INDEX "idx_items" ON "items" ("replacement");');
     });
   }
 

@@ -28,16 +28,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["mongodb://"] as const) }),
     seedCheck: null,
   }),
-  mssql: Object.freeze({
-    scheme: "mssql",
-    urlTls: "urlTls",
-    paste: Object.freeze({
-      reader: "pasteReader",
-      catchAll: false,
-      formats: Object.freeze(["mssql://", "Server=… (ADO.NET)"] as const),
-    }),
-    seedCheck: null,
-  }),
   mysql: Object.freeze({
     scheme: "mysql",
     urlTls: "urlTls",

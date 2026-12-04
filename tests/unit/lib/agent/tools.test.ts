@@ -4063,8 +4063,6 @@ describe("inspectSchemaTool — the server composes the catalog statement", () =
   test.each([
     ["mysql", "MAIN"],
     ["mysql", "Sales"],
-    ["mssql", "MAIN"],
-    ["mssql", "Sales"],
     ["duckdb", "MAIN"],
     ["duckdb", "Sales"],
   ] as const)("on %s the schema selector %s is declared exactly as supplied", async (type, schema) => {
@@ -4227,7 +4225,7 @@ describe("readCatalog — the extension-ownership fallback retry", () => {
     expect(h.queryReadOnly).toHaveBeenCalledTimes(1);
   });
 
-  test.each(["mysql", "mssql", "duckdb"] as const)(
+  test.each(["mysql", "duckdb"] as const)(
     "on %s the same error is not retried, because only PostgreSQL composes the ownership tests",
     async (type) => {
       const h = harness({ connection: { ...connection, type } }, async () => {
@@ -4340,21 +4338,6 @@ describe("inspectPlanTool — the estimating variant only", () => {
     expect(outcome.reasonCode).toBe("INVALID_TOOL_INPUT");
     expect(outcome.detail).toBe("UNSUPPORTED_DIALECT");
     expect(h.acquireProvider).not.toHaveBeenCalled();
-  });
-
-  /**
-   * SQL Server composes NO prefix and asks for the plan as a session mode instead, so
-   * the statement reaching the provider is the model's own and the MODE is what says
-   * what to do with it. A test that only looked at the statement could not tell this
-   * apart from an engine that was sent no plan request at all.
-   */
-  test("SQL Server sends the statement unprefixed and asks for the plan as a mode", async () => {
-    const h = harness({ connection: { ...connection, type: "mssql" } });
-
-    await inspectPlanTool(h.context, { sql: "SELECT id FROM orders" });
-
-    expect(h.queryReadOnly.mock.calls[0][0]).toBe("SELECT id FROM orders");
-    expect(h.queryReadOnly.mock.calls[0][2]).toBe("estimate-plan");
   });
 
   test("MySQL sends a plan request the model already wrote with the format once", async () => {
@@ -7841,22 +7824,6 @@ describe("a provider that answers past the run's budget", () => {
       message: byteBudgetSentence(measureRowBytes(rows[0]), maxResultBytes),
     });
     expect(h.artifacts.size).toBe(0);
-  });
-
-  test("a SQL Server estimating plan with more operator rows than the row budget is read, because its rows are not data", async () => {
-    // Measured by the provider on AdventureWorks2022: a TOP 10 over one view unioned with itself plans to 340 operators.
-    const rows = Array.from({ length: maxResultRows + 140 }, (_, index) => ({ NodeId: index, PhysicalOp: "Scan" }));
-    const h = harness({ connection: { ...connection, type: "mssql" } }, async () =>
-      queryResult({ rows, fields: Object.keys(rows[0]), rowCount: rows.length }),
-    );
-
-    const outcome = await inspectPlanTool(h.context, {
-      sql: "SELECT TOP 10 * FROM v UNION ALL SELECT TOP 10 * FROM v",
-    });
-
-    if (outcome.kind !== "completed") throw new Error(`expected completed, got ${outcome.kind}`);
-    expect(h.queryReadOnly.mock.calls[0][2]).toBe("estimate-plan");
-    expect(outcome.artifact.summary.rowCount).toBe(rows.length);
   });
 
   test("an answer that does not arrive within the statement timeout is refused as a statement failure", async () => {

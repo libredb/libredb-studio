@@ -28,7 +28,6 @@ import { CASSANDRA_CREATE_TABLE_KEY_CLAUSE } from "@/lib/db/providers/sql/cassan
 import { cassandraLiteral, cqlFrozenNested } from "@/lib/db/providers/sql/cassandra/typed-literals";
 import { databendLiteral } from "@/lib/db/providers/sql/databend/typed-literals";
 import { duckdbLiteral } from "@/lib/db/providers/sql/duckdb/typed-literals";
-import { MSSQL_BOUND_EDIT, MSSQL_TYPED_LITERAL } from "@/lib/db/providers/sql/mssql-sql-writing";
 import {
   ORACLE_BOUND_EDIT,
   ORACLE_COLUMN_WRITERS,
@@ -196,7 +195,6 @@ export const SQL_WRITING_FUNCTIONS: SqlWritingFunctions = Object.freeze({
     mongodb: MONGODB_INSERT_DOCUMENTS,
   }),
   boundEdits: slotFunctionTable("boundEdit", {
-    mssql: MSSQL_BOUND_EDIT,
     oracle: ORACLE_BOUND_EDIT,
   }),
   binaryLiterals: slotFunctionTable<ExportSpec["binaryLiteral"]>("binaryLiteral", {}),
@@ -210,7 +208,6 @@ export const SQL_WRITING_FUNCTIONS: SqlWritingFunctions = Object.freeze({
     cassandra: cassandraLiteral,
     databend: databendLiteral,
     duckdb: duckdbLiteral,
-    mssql: MSSQL_TYPED_LITERAL,
     postgres: postgresLiteral,
     snowflake: snowflakeLiteral,
     spark: sparkLiteral,

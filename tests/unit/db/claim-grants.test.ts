@@ -306,17 +306,17 @@ describe("Studio's grant of each policy and MCP claim", () => {
 
   test("a denied file access refusal requested keeps its own sentence, one offered against a record's refusal takes the record's, and one offered where no record exists takes core's own", () => {
     const own = "Connections of this engine refuse a denied file access for a reason of their own.";
-    // A record that refuses a denied file access, crafted on mssql, whose committed row refuses none.
+    // A record that refuses a denied file access, crafted on oracle, whose committed row refuses none.
     const recorded = `Connections of this engine refuse a denied file access, as its record says ${crypto.randomUUID()}`;
-    const refusing = rowWith("mssql", { deniedFileAccessRefusal: recorded });
+    const refusing = rowWith("oracle", { deniedFileAccessRefusal: recorded });
     const refusalOf = (engine: string, deniedFileAccessRefusal: string | null, row = shippedRow(engine)) =>
       grantOf(engine, request({ deniedFileAccessRefusal }), row).deniedFileAccessRefusal;
 
-    expect(legacyRegisterTable("deniedFileAccessRefusal").mssql).toBeNull();
-    expect(refusalOf("mssql", own, refusing)).toBe(own);
+    expect(legacyRegisterTable("deniedFileAccessRefusal").oracle).toBeNull();
+    expect(refusalOf("oracle", own, refusing)).toBe(own);
     expect(refusalOf("postgres", own)).toBe(own);
     expect(refusalOf(UNRECORDED, own)).toBe(own);
-    expect(refusalOf("mssql", null, refusing)).toBe(recorded);
+    expect(refusalOf("oracle", null, refusing)).toBe(recorded);
     expect(refusalOf(UNRECORDED, null)).toBe(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE);
     expect(refusalOf("postgres", null)).toBeNull();
     expect(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE).toBe(
@@ -721,18 +721,18 @@ describe("Studio's grant of each connection claim", () => {
 
   test("a refused tunnel request keeps its own sentence, one offered against a refusing record takes the record's, and one offered where no record exists takes core's own", () => {
     const own = "This engine does not run through an SSH tunnel for a reason of its own. Turn the tunnel off.";
-    // A record that refuses a tunnel, crafted on mssql, whose committed row refuses none.
+    // A record that refuses a tunnel, crafted on oracle, whose committed row refuses none.
     const recorded = `This engine does not run through an SSH tunnel, as its record says ${crypto.randomUUID()}`;
-    const refusing = rowWith("mssql", { sshTunnel: recorded });
+    const refusing = rowWith("oracle", { sshTunnel: recorded });
     const of = (engine: string, sshTunnel: ConnectionClaims["sshTunnel"], row = shippedRow(engine)) =>
       grantOf(engine, request({}, {}, { sshTunnel }), row).sshTunnel;
 
-    expect(legacyRegisterTable("sshTunnel").mssql).toBeNull();
+    expect(legacyRegisterTable("sshTunnel").oracle).toBeNull();
     expect(legacyRegisterTable("sshTunnel").postgres).toBeNull();
     expect(of("postgres", { offered: false, refusal: own })).toBe(own);
-    expect(of("mssql", { offered: false, refusal: own }, refusing)).toBe(own);
+    expect(of("oracle", { offered: false, refusal: own }, refusing)).toBe(own);
     expect(of(UNRECORDED, { offered: false, refusal: own })).toBe(own);
-    expect(of("mssql", { offered: true }, refusing)).toBe(recorded);
+    expect(of("oracle", { offered: true }, refusing)).toBe(recorded);
     expect(of(UNRECORDED, { offered: true })).toBe(UNGRANTED_SSH_TUNNEL_SENTENCE);
     expect(of("postgres", { offered: true })).toBeNull();
     expect(UNGRANTED_SSH_TUNNEL_SENTENCE).toBe(

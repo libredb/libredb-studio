@@ -22,8 +22,9 @@ export const GOLDEN_KEYS: readonly string[] = Object.freeze([
 const ID_KEYS: ReadonlySet<string> = new Set<string>([...EXTERNAL_DATABASE_TYPES, "libredb"]);
 
 /**
- * One URL per TLS spelling `readQueryTLS` and `readADONetTLS` read, plus the same query on engines they do not read,
- * so an engine that starts or stops reading one shows up as a changed line.
+ * One URL per TLS spelling `readQueryTLS` reads, plus the same query on engines it does not read (SQL Server's among
+ * them, whose readers left with it into its provider package), so an engine that starts or stops reading one shows up
+ * as a changed line.
  */
 const PARSE_URLS: readonly string[] = [
   "postgres://u:p@h:5432/d?sslmode=verify-full",

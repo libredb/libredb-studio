@@ -243,33 +243,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  mssql: Object.freeze({
-    displayName: "SQL Server",
-    defaults: Object.freeze({ port: 1433 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "instanceName",
-          text: "For named instances (e.g. SQLEXPRESS). Leave empty for default instance.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([] as const),
-      placement: Object.freeze([Object.freeze({ field: "instanceName", where: "advanced" })] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   mysql: Object.freeze({
     displayName: "MySQL",
     defaults: Object.freeze({ port: 3306 }),

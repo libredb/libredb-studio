@@ -76,6 +76,8 @@ describe("the manifest", () => {
       terminator: "semicolon",
       previewTimeWindow: null,
       writtenIn: null,
+      // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
+      selectRowBound: "limit",
     });
   });
 

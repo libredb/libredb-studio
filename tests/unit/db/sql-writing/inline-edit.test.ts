@@ -3,9 +3,9 @@ import { SQL_WRITING } from "@/lib/db/sql-writing";
 import type { InlineEditSpec } from "@/lib/db/sql-writing/types";
 
 /**
- * The two engines that bind an inline edit through a form of their own: Oracle wraps a date
- * or timestamp edit around its `:n` placeholder (#1807), and SQL Server binds the `T` form of
- * a `datetime` or `smalldatetime` text so the session's DATEFORMAT reads nothing (#1452).
+ * The engine that binds an inline edit through a form of its own: Oracle wraps a date or
+ * timestamp edit around its `:n` placeholder (#1807). SQL Server's form, the `T` form of a
+ * `datetime` or `smalldatetime` text (#1452), left with its move into its provider package.
  *
  * `bind` records what it was handed and answers the engine's own placeholder, so each case
  * states both the SET right-hand side and the value bound into it.
@@ -80,33 +80,5 @@ describe("oracle boundEdit", () => {
     ["2026-10-04 12:34:56", undefined],
   ] as const)("%p in %p binds nothing of its own", (text, declaredType) => {
     expect(oracle(text, declaredType)).toEqual({ rhs: undefined, bound: [] });
-  });
-});
-
-describe("mssql boundEdit", () => {
-  const mssql = (text: string, declaredType: string | undefined) =>
-    run(SQL_WRITING.mssql, (position) => `@p${position}`, text, declaredType);
-
-  test("a datetime text is bound in its T form", () => {
-    expect(mssql("2026-10-04 12:34:57.123", "datetime")).toEqual({
-      rhs: "@p1",
-      bound: ["2026-10-04T12:34:57.123"],
-    });
-  });
-
-  test.each([
-    ["2026-10-04 12:34:00", "smalldatetime", "2026-10-04T12:34:00"],
-    ["2026-10-04 12:34:57", "DATETIME", "2026-10-04T12:34:57"],
-  ] as const)("%p in %p is bound as %p", (text, declaredType, expected) => {
-    expect(mssql(text, declaredType)).toEqual({ rhs: "@p1", bound: [expected] });
-  });
-
-  test.each([
-    ["2026-10-04 12:34:57.123", "datetime2"],
-    ["2026-10-04 12:34:57.1234", "datetime"],
-    ["2026-10-04", "datetime"],
-    ["2026-10-04 12:34:57", undefined],
-  ] as const)("%p in %p binds nothing of its own", (text, declaredType) => {
-    expect(mssql(text, declaredType)).toEqual({ rhs: undefined, bound: [] });
   });
 });

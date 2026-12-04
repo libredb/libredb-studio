@@ -1252,8 +1252,8 @@ describe("useTabManager addresses an object by its path", () => {
     const executeFn = mock(() => {});
     const { result } = renderHook(() =>
       useTabManager({
-        activeConnection: makeConnection({ type: "mssql", port: 1433 }),
-        metadata: { ...defaultMetadata, capabilities: { ...defaultMetadata.capabilities, defaultPort: 1433 } },
+        activeConnection: makeConnection({ type: "postgres", port: 5432 }),
+        metadata: defaultMetadata,
         schema: twoSchemas,
       }),
     );
@@ -2543,10 +2543,10 @@ describe("the generators follow the active connection's type, never the port its
 
   test("Generate Count Query", () => {
     const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection({ type: "mssql" }), metadata: defaultMetadata, schema: [] }),
+      useTabManager({ activeConnection: makeConnection({ type: "mysql" }), metadata: defaultMetadata, schema: [] }),
     );
     act(() => result.current.handleGenerateCount(["app", "Order Items"]));
-    expect(result.current.tabs[1].query).toBe("SELECT COUNT_BIG(*) AS row_count\nFROM app.[Order Items];");
+    expect(result.current.tabs[1].query).toBe("SELECT COUNT(*) AS row_count\nFROM app.`Order Items`;");
   });
 });
 

@@ -283,36 +283,6 @@ mock.module("oracledb", () => ({
   },
 }));
 
-mock.module("mssql", () => {
-  const mockRequest = {
-    query: async () => ({ recordset: [], recordsets: [[]], columns: {} }),
-    cancel: () => {},
-  };
-  const mockTransaction = {
-    begin: async () => {},
-    commit: async () => {},
-    rollback: async () => {},
-    request: () => mockRequest,
-  };
-  const MockConnectionPool = class {
-    connected = true;
-    async connect() {
-      return this;
-    }
-    async close() {}
-    request() {
-      return mockRequest;
-    }
-    transaction() {
-      return mockTransaction;
-    }
-  };
-  return {
-    default: { ConnectionPool: MockConnectionPool },
-    ConnectionPool: MockConnectionPool,
-  };
-});
-
 mock.module("mongodb", () => {
   const mockCollection = {
     find: () => ({ limit: () => ({ toArray: async () => [] }), toArray: async () => [] }),
@@ -544,23 +514,18 @@ describe("createDatabaseProvider", () => {
     expect(provider.type).toBe("oracle");
   });
 
-  // The owner (docs/GOVERNANCE.md#per-user-providers) reaches OracleProvider and MSSQLProvider, which arm their
-  // transaction timeout only when owned.
-  test("hands the execution context's owner to the oracle and mssql providers", async () => {
+  // The owner (docs/GOVERNANCE.md#per-user-providers) reaches OracleProvider, which arms its transaction timeout only
+  // when owned.
+  test("hands the execution context's owner to the oracle provider", async () => {
     const oracle = makeConnection("oracle", { serviceName: "ORCL" } as Partial<DatabaseConnection>);
-    const mssql = makeConnection("mssql");
     const owner = { owner: "subject-a", ownerPoolMax: 3 };
-    const [ownedOracle, sharedOracle, ownedMssql, sharedMssql] = await Promise.all([
+    const [ownedOracle, sharedOracle] = await Promise.all([
       createDatabaseProvider(oracle, {}, owner),
       createDatabaseProvider(oracle),
-      createDatabaseProvider(mssql, {}, owner),
-      createDatabaseProvider(mssql),
     ]);
     const ownedOf = (provider: unknown) => (provider as { owned: boolean }).owned;
     expect(ownedOf(ownedOracle)).toBe(true);
     expect(ownedOf(sharedOracle)).toBe(false);
-    expect(ownedOf(ownedMssql)).toBe(true);
-    expect(ownedOf(sharedMssql)).toBe(false);
   });
 
   test('creates provider for type "db2"', async () => {
@@ -568,13 +533,6 @@ describe("createDatabaseProvider", () => {
     const provider = await createDatabaseProvider(conn);
     expect(provider).toBeDefined();
     expect(provider.type).toBe("db2");
-  });
-
-  test('creates provider for type "mssql"', async () => {
-    const conn = makeConnection("mssql");
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("mssql");
   });
 
   test('creates provider for type "elasticsearch"', async () => {
@@ -959,12 +917,12 @@ describe("createDatabaseProvider", () => {
     }
 
     // MySQL and Oracle commit around DDL; PostgreSQL declares its own COMMIT synonyms; Db2 a
-    // compound block and CALL, which can run COMMIT; SQL Server rolls DDL back and has none.
+    // compound block and CALL, which can run COMMIT.
     expect(implicitCommitTypes.sort()).toEqual(["db2", "mysql", "oracle", "postgres"]);
 
-    // The positive half, pinned by name: exactly five providers hold a transaction
-    // session, so a sixth (or a lost one) fails here and not only in the loop above.
-    expect(declaringTypes.sort()).toEqual(["db2", "mssql", "mysql", "oracle", "postgres"]);
+    // The positive half, pinned by name: exactly four providers hold a transaction
+    // session, so a fifth (or a lost one) fails here and not only in the loop above.
+    expect(declaringTypes.sort()).toEqual(["db2", "mysql", "oracle", "postgres"]);
   });
 
   // ─── supportsQueryCancel, by name (#1364) ───
@@ -7273,9 +7231,9 @@ describe("every refusal raised while a provider is built answers outcome not-sen
       says: "Paste the private key for key-pair sign-in.",
     },
     "a provider constructor's refusal": {
-      connection: () => makeConnection("mssql", { host: undefined }),
+      connection: () => makeConnection("db2", { host: undefined }),
       declarations: true,
-      says: "Host is required for SQL Server",
+      says: "Host is required for Db2",
     },
   };
   const enabledBefore = process.env.LIBREDB_ENABLED_PROVIDERS;

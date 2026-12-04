@@ -64,8 +64,8 @@ describe("hasResultOrder", () => {
     expect(hasResultOrder("SELECT * FROM t # ORDER BY id", resolveSqlGrammar("postgres"))).toBe(true);
   });
 
-  test("reads a T-SQL bracketed identifier as an identifier", () => {
-    expect(hasResultOrder("SELECT * FROM [ORDER BY id]", resolveSqlGrammar("mssql"))).toBe(false);
+  test("reads a bracketed identifier as an identifier under a grammar that quotes names in brackets", () => {
+    expect(hasResultOrder("SELECT * FROM [ORDER BY id]", resolveSqlGrammar("db2"))).toBe(false);
   });
 
   /**

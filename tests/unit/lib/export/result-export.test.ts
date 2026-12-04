@@ -99,7 +99,7 @@ describe("buildResultExport — json", () => {
   // disagreed with itself (#1381). Measured 2026-10-03 on PostgreSQL 18.6 (`bytea`)
   // and on SQL Server (`varbinary`), whose cells both reach the browser in that form.
   test("writes a bytea or varbinary cell as the same text the CSV writes for it", () => {
-    for (const dialect of ["postgres", "mssql", "mysql", "oracle"] as const) {
+    for (const dialect of ["postgres", "mysql", "oracle"] as const) {
       const rows = [{ id: 1, payload: { type: "Buffer", data: [0xde, 0xad, 0xbe, 0xef, 0x00, 0xff] } }];
       const json = buildResultExport("json", source({ rows, fields: ["id", "payload"], dialect }));
       const csv = buildResultExport("csv", source({ rows, fields: ["id", "payload"], dialect }));
@@ -186,7 +186,6 @@ describe("buildResultExport — sql-insert", () => {
     // Databend: the spellings M08b inserted on the pinned image, read back as NaN, inf and -inf.
     ["databend", "VALUES ('NaN'::FLOAT, 'inf'::DOUBLE, '-inf'::FLOAT);"],
     ["mysql", "VALUES (NULL, NULL, NULL);"],
-    ["mssql", "VALUES (NULL, NULL, NULL);"],
     [undefined, "VALUES (NULL, NULL, NULL);"],
   ] as const)("writes a non-finite number the way %s reads it back", (dialect, expected) => {
     const file = buildResultExport(
@@ -303,10 +302,10 @@ describe("buildResultExport — sql-ddl", () => {
   });
 
   test("quotes column names for the dialect", () => {
-    const file = buildResultExport("sql-ddl", source({ dialect: "mssql" }));
+    const file = buildResultExport("sql-ddl", source({ dialect: "mysql" }));
 
-    expect(file.content).toContain("[id] BIGINT");
-    expect(file.content).toContain("[name] NVARCHAR(MAX)");
+    expect(file.content).toContain("`id` BIGINT");
+    expect(file.content).toContain("`name` TEXT");
   });
 
   test("uses the fallback table name when the tab name cannot be one", () => {
@@ -353,16 +352,6 @@ describe("buildResultExport — a DDL type the engine can actually parse", () =>
     expect(file.content).toContain('"n" DOUBLE PRECISION');
     expect(file.content).toContain('"b" BOOLEAN');
     expect(file.content).toContain('"at" TIMESTAMP');
-  });
-
-  test("spells every inferred type the way SQL Server does", () => {
-    const file = buildResultExport("sql-ddl", source({ rows: [row], fields, dialect: "mssql" }));
-
-    expect(file.content).toContain("[t] NVARCHAR(MAX)");
-    expect(file.content).toContain("[i] BIGINT");
-    expect(file.content).toContain("[n] FLOAT");
-    expect(file.content).toContain("[b] BIT");
-    expect(file.content).toContain("[at] DATETIME2");
   });
 
   test("spells the two MySQL disagrees about the way MySQL does", () => {
@@ -576,7 +565,7 @@ describe("buildResultExport — a binary value in a statement", () => {
   });
 
   test("writes the 0x… form for the dialects that reject X'…'", () => {
-    for (const dialect of ["mssql", "cassandra"] as const) {
+    for (const dialect of ["cassandra"] as const) {
       const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect }));
 
       expect(file.content).toContain("VALUES (0x0102deadbeef);");
@@ -637,9 +626,6 @@ describe("buildResultExport — a binary value in a statement", () => {
     expect(buildResultExport("sql-insert", source({ ...binaryRow(empty), dialect: "mysql" })).content).toContain(
       "VALUES (X'');",
     );
-    expect(buildResultExport("sql-insert", source({ ...binaryRow(empty), dialect: "mssql" })).content).toContain(
-      "VALUES (0x);",
-    );
     expect(buildResultExport("sql-insert", source({ ...binaryRow(empty), dialect: "oracle" })).content).toContain(
       "VALUES (HEXTORAW(''));",
     );
@@ -693,7 +679,6 @@ describe("buildResultExport — a binary column in the DDL", () => {
       ["postgres", '"payload" BYTEA'],
       ["mysql", "`payload` BLOB"],
       ["oracle", '"payload" BLOB'],
-      ["mssql", "[payload] VARBINARY(MAX)"],
       ["trino", '"payload" VARBINARY'],
       ["cassandra", '"payload" BLOB'],
       [undefined, '"payload" BLOB'],
@@ -760,7 +745,7 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
   });
 
   test("keeps a bare bit on the dialects with no measured re-spelling", () => {
-    expect(ddl({ c: "bit" }, "mssql")).toContain("[c] bit");
+    expect(ddl({ c: "bit" }, "oracle")).toContain('"c" bit');
     expect(ddl({ c: "datetime" }, undefined)).toContain('"c" TIMESTAMP');
   });
 
@@ -774,27 +759,6 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
   test("keeps the Oracle types that already stand for their whole family", () => {
     for (const bare of ["NUMBER", "BINARY_DOUBLE", "CLOB", "NCLOB", "BLOB", "TIMESTAMP"]) {
       expect(ddl({ c: bare }, "oracle")).toContain(`"c" ${bare}`);
-    }
-  });
-
-  test("spells SQL Server's bare character and byte types as its (max) ones", () => {
-    expect(ddl({ c: "nvarchar" }, "mssql")).toContain("[c] NVARCHAR(MAX)");
-    expect(ddl({ c: "varchar" }, "mssql")).toContain("[c] NVARCHAR(MAX)");
-    expect(ddl({ c: "char" }, "mssql")).toContain("[c] NVARCHAR(MAX)");
-    expect(ddl({ c: "varbinary" }, "mssql")).toContain("[c] VARBINARY(MAX)");
-    expect(ddl({ c: "decimal" }, "mssql")).toContain("[c] FLOAT");
-  });
-
-  // `timestamp` in T-SQL is not a moment in time: measured, `CREATE TABLE t (c
-  // timestamp)` on SQL Server 2022 CU26 creates a `rowversion`, which no INSERT may
-  // name — so the pair this export writes parses and then fails on the INSERT.
-  test("does not let a foreign `timestamp` become SQL Server's rowversion", () => {
-    expect(ddl({ c: "timestamp" }, "mssql")).toContain("[c] DATETIME2");
-  });
-
-  test("keeps the SQL Server types that already stand for their whole family", () => {
-    for (const bare of ["text", "ntext", "image", "datetime2", "datetimeoffset", "uniqueidentifier"]) {
-      expect(ddl({ c: bare }, "mssql")).toContain(`[c] ${bare}`);
     }
   });
 
@@ -851,9 +815,6 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
     );
     expect(buildResultExport("sql-ddl", source({ ...pg, dialect: "mysql" })).content).toBe(
       "CREATE TABLE users (\n  `amount` DOUBLE,\n  `at` DATETIME,\n  `title` TEXT\n);",
-    );
-    expect(buildResultExport("sql-ddl", source({ ...pg, dialect: "mssql" })).content).toBe(
-      "CREATE TABLE users (\n  [amount] FLOAT,\n  [at] DATETIME2,\n  [title] NVARCHAR(MAX)\n);",
     );
     expect(buildResultExport("sql-ddl", source({ ...pg, dialect: "oracle" })).content).toBe(
       'CREATE TABLE users (\n  "amount" BINARY_DOUBLE,\n  "at" TIMESTAMP,\n  "title" VARCHAR2(4000)\n);',
@@ -1411,23 +1372,6 @@ describe("buildResultExport: a cell whose literal depends on its declared type (
     );
   });
 
-  test("writes a SQL Server BIT as 1 and 0, since T-SQL has no true or false", () => {
-    expect(insert("mssql", { a: true, b: false }, { a: "bit", b: "bit" })).toContain("VALUES (1, 0);");
-  });
-
-  // Measured on SQL Server 2022 CU27: under a dmy language (british, Deutsch, Français)
-  // `'2026-10-04 12:34:56.123'` replays into a DATETIME as April 10th, and the `T` form as
-  // October 4th under every language (#1452). DATETIME2 reads either form the same.
-  test("writes a SQL Server DATETIME and SMALLDATETIME in the form every DATEFORMAT reads the same", () => {
-    expect(
-      insert(
-        "mssql",
-        { dt: "2026-10-04 12:34:56.123", sdt: "2026-10-04 12:35:00", dt2: "2026-10-04 12:34:56.123" },
-        { dt: "datetime", sdt: "smalldatetime", dt2: "datetime2" },
-      ),
-    ).toContain("VALUES (N'2026-10-04T12:34:56.123', N'2026-10-04T12:35:00', N'2026-10-04 12:34:56.123');");
-  });
-
   test("still writes true and false where the dialect reads them", () => {
     expect(insert("postgres", { a: true }, { a: "boolean" })).toContain("VALUES (true);");
   });
@@ -1773,7 +1717,7 @@ describe("buildResultExport — markdown and html", () => {
 
   test("ignores the dialect for the two text formats, which name no engine", () => {
     const markdown = buildResultExport("markdown", source({ dialect: "oracle" }));
-    const html = buildResultExport("html", source({ dialect: "mssql" }));
+    const html = buildResultExport("html", source({ dialect: "mysql" }));
     expect(markdown.content).toBe("| id | name |\n| --- | --- |\n| 1 | Ada |");
     expect(html.content).toContain("<tr><td>1</td><td>Ada</td></tr>");
   });

@@ -207,6 +207,7 @@ const CLASSIFICATION = {
   previewTimeWindow: declared(
     "the declared SQL statement facts' preview window; absence reads as an unwindowed preview",
   ),
+  selectRowBound: declared("the declared SQL statement facts' row bound of top; absence reads as a LIMIT bound"),
 } as const satisfies Record<keyof ProviderCapabilities, Classification>;
 
 /** Each member by its classification, as a typed entry list. */
@@ -295,6 +296,7 @@ const PLANTED_SQL_STATEMENTS: SqlStatements = {
   terminator: "none",
   previewTimeWindow: { column: "acme_at", since: "acme_now() - 7", note: "Reads the newest window.", examples: [] },
   writtenIn: "Acme SQL",
+  selectRowBound: "top",
 };
 
 /** The schema refresh pattern the planted engines declare, matched in any case. */
@@ -768,7 +770,7 @@ describe("record capabilities", () => {
     expect([...LEGACY_ENGINES.values()].filter((engine) => engine.schemaRefreshPattern !== null)).toEqual([]);
   });
 
-  test("a record's stated SQL statement facts are composed as the quoting, the terminator and the preview window", () => {
+  test("a record's stated SQL statement facts are composed as the quoting, the terminator, the preview window and the row bound", () => {
     const stating = plantedSqlEngine({ edit: withSqlStatements(PLANTED_SQL_STATEMENTS) });
     const facts = stating.record.sqlStatements;
     if (facts === null || facts.previewTimeWindow === null) throw new Error("the planted record states no window");
@@ -776,6 +778,7 @@ describe("record capabilities", () => {
     const { capabilities } = stating;
     expect(capabilities.identifierQuoting).toBe("backtick-always");
     expect(capabilities.statementTerminator).toBe("none");
+    expect(capabilities.selectRowBound).toBe("top");
     // The window by reference, frozen with the admitted manifest.
     expect(capabilities.previewTimeWindow).toBe(facts.previewTimeWindow);
     expect(Object.isFrozen(capabilities.previewTimeWindow)).toBe(true);
@@ -783,24 +786,30 @@ describe("record capabilities", () => {
     expect(JSON.parse(JSON.stringify(capabilities))).toEqual(capabilities);
     // A terminator of semicolon composes no member, its absence's reading; the words are no capability.
     const terminated = plantedSqlEngine({
-      edit: withSqlStatements({ ...PLANTED_SQL_STATEMENTS, terminator: "semicolon", previewTimeWindow: null }),
+      edit: withSqlStatements({
+        ...PLANTED_SQL_STATEMENTS,
+        terminator: "semicolon",
+        previewTimeWindow: null,
+        selectRowBound: "limit",
+      }),
     }).capabilities;
     expect(Object.hasOwn(terminated, "statementTerminator")).toBe(false);
+    expect(Object.hasOwn(terminated, "selectRowBound")).toBe(false);
     expect(Object.hasOwn(terminated, "previewTimeWindow")).toBe(false);
     expect(terminated.identifierQuoting).toBe("backtick-always");
     expect(Object.values(terminated)).not.toContain(PLANTED_SQL_STATEMENTS.writtenIn);
     // Every other member is the answer of the same engine stating none.
     const none = plantedSqlEngine({ edit: statingNoGeneratorForms }).capabilities;
-    const composed = new Set(["identifierQuoting", "statementTerminator", "previewTimeWindow"]);
+    const composed = new Set(["identifierQuoting", "statementTerminator", "previewTimeWindow", "selectRowBound"]);
     const rest = (answer: ProviderCapabilities) =>
       Object.fromEntries(Object.entries(answer).filter(([member]) => !composed.has(member)));
     expect(rest(capabilities)).toEqual(rest(none));
   });
 
-  test("a record stating no SQL statement facts composes none of the three", () => {
+  test("a record stating no SQL statement facts composes none of the four", () => {
     const none = plantedSqlEngine({ edit: statingNoGeneratorForms });
     expect(none.record.sqlStatements).toBeNull();
-    for (const member of ["identifierQuoting", "statementTerminator", "previewTimeWindow"]) {
+    for (const member of ["identifierQuoting", "statementTerminator", "previewTimeWindow", "selectRowBound"]) {
       expect([member, Object.hasOwn(none.capabilities, member)]).toEqual([member, false]);
     }
     // Every legacy record states none: provider-meta answers a legacy engine its provider's own.

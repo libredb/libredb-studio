@@ -21,6 +21,8 @@ import type { AgentRunWorkflowType } from "@/lib/agent/types";
 import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
 import { AGENT_WORKFLOW_VARIANTS, workflowAvailability } from "../../../helpers/bundled-agent-registry";
 import { censusOf } from "../../../helpers/engine-census";
+import { withCatalog } from "../../../helpers/package-catalog";
+import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const statementLanguage = legacyStatementLanguageTable();
@@ -613,18 +615,29 @@ describe("composeEstimatingExplain", () => {
   });
 
   /*
-    SQL Server has no `EXPLAIN` keyword and no statement prefix that produces an estimating
-    plan: its plan is a SESSION MODE (`SET SHOWPLAN_ALL ON`), which must be its own batch
-    and has to be turned off again on the same connection. So this dialect composes NO
-    prefix and says so in the mode instead, and the provider answers it. The plan that
-    comes back is the one the admission step compiled, which is a stronger pairing than a
-    separately composed statement.
+    An engine with no `EXPLAIN` keyword and no statement prefix that produces an estimating
+    plan states its plan as a SESSION MODE (SQL Server's `SET SHOWPLAN_ALL ON`, which must be
+    its own batch and has to be turned off again on the same connection). So its dialect
+    composes NO prefix and says so in the mode instead, and the provider answers it. No
+    engine Studio bundles states one since SQL Server moved into its provider package, so the
+    engine is a planted package engine stating the session mode.
   */
-  test("SQL Server composes no prefix and asks for the plan as a session mode", () => {
-    const plan = composeEstimatingExplain("mssql", "SELECT id FROM orders");
+  const sessionModeEstimate = () =>
+    plantedSqlOverlay({
+      edit: (engine) => {
+        const dialect = (engine.agent as { overlay: { dialect: Record<string, unknown> } }).overlay.dialect;
+        dialect.planEstimate = { kind: "session-mode", mode: "estimate-plan" };
+      },
+    });
 
-    expect(plan).toEqual({ sql: "SELECT id FROM orders", mode: "estimate-plan" });
-    expect(agentReadSqlInput.safeParse({ sql: plan.sql }).success).toBe(true);
+  test("a session-mode engine composes no prefix and asks for the plan as a session mode", async () => {
+    const planted = sessionModeEstimate();
+    await withCatalog(planted.catalog, () => {
+      const plan = composeEstimatingExplain(planted.id, "SELECT id FROM orders");
+
+      expect(plan).toEqual({ sql: "SELECT id FROM orders", mode: "estimate-plan" });
+      expect(agentReadSqlInput.safeParse({ sql: plan.sql }).success).toBe(true);
+    });
   });
 
   test("the prefix engines ask for execution, because their prefix IS the plan request", () => {
@@ -638,32 +651,41 @@ describe("composeEstimatingExplain", () => {
     }
   });
 
-  test("a prefix the model wrote is still stripped on SQL Server, which has no prefix of its own", () => {
+  test("a prefix the model wrote is still stripped on a session-mode engine, which has no prefix of its own", async () => {
     // The strip is about what the MODEL wrote, not about what this layer adds: a model
     // that prefixed `EXPLAIN` on an engine whose grammar has no such word would otherwise
     // send it to the server as part of the statement.
-    expect(composeEstimatingExplain("mssql", "EXPLAIN SELECT id FROM orders").sql).toBe("SELECT id FROM orders");
+    const planted = sessionModeEstimate();
+    await withCatalog(planted.catalog, () => {
+      expect(composeEstimatingExplain(planted.id, "EXPLAIN SELECT id FROM orders").sql).toBe("SELECT id FROM orders");
+    });
   });
 
-  test("a write the model smuggled in is refused by the guard on SQL Server too", () => {
-    const plan = composeEstimatingExplain("mssql", "DROP TABLE users");
+  test("a write the model smuggled in is refused by the guard on a session-mode engine too", async () => {
+    const planted = sessionModeEstimate();
+    await withCatalog(planted.catalog, () => {
+      const plan = composeEstimatingExplain(planted.id, "DROP TABLE users");
 
-    expect(agentReadSqlInput.safeParse({ sql: plan.sql }).success).toBe(false);
-    // A DIFFERENT refusal from the prefix engines', and an earlier one: with no prefix in
-    // front of it the statement's own operative keyword is `DROP`, so the guard stops at
-    // "this is not a read" instead of reaching the side-effect scan the prefixed form
-    // leaves it to. The composition is what decides which of the two fires.
-    expect(inspectAgentStatement(plan.sql)).toBe("NON_READ_STATEMENT");
+      expect(agentReadSqlInput.safeParse({ sql: plan.sql }).success).toBe(false);
+      // A DIFFERENT refusal from the prefix engines', and an earlier one: with no prefix in
+      // front of it the statement's own operative keyword is `DROP`, so the guard stops at
+      // "this is not a read" instead of reaching the side-effect scan the prefixed form
+      // leaves it to. The composition is what decides which of the two fires.
+      expect(inspectAgentStatement(plan.sql)).toBe("NON_READ_STATEMENT");
+    });
   });
 
-  test("a locking table hint is refused, because no engine-side control refuses it", () => {
+  test("a locking table hint is refused, because no engine-side control refuses it", async () => {
     // Measured on SQL Server 2022: `WITH (TABLOCKX, HOLDLOCK)` compiles to ONE root of
     // type SELECT, so the provider's admission admits it, and it then blocks every writer
     // on the table for the life of the agent's transaction. No isolation level refuses it.
-    const plan = composeEstimatingExplain("mssql", "SELECT id FROM orders WITH (TABLOCKX, HOLDLOCK)");
+    const planted = sessionModeEstimate();
+    await withCatalog(planted.catalog, () => {
+      const plan = composeEstimatingExplain(planted.id, "SELECT id FROM orders WITH (TABLOCKX, HOLDLOCK)");
 
-    expect(agentReadSqlInput.safeParse({ sql: plan.sql }).success).toBe(false);
-    expect(inspectAgentStatement(plan.sql)).toBe("SIDE_EFFECT_KEYWORD");
+      expect(agentReadSqlInput.safeParse({ sql: plan.sql }).success).toBe(false);
+      expect(inspectAgentStatement(plan.sql)).toBe("SIDE_EFFECT_KEYWORD");
+    });
   });
 
   test("a statement that merely mentions explain in a value is untouched", () => {
@@ -1112,281 +1134,6 @@ describe("composeCatalogRead — the agent's exclusion set cannot drift from the
 
     expect(normalize(providerQuery).length).toBeGreaterThan(0);
     expect(normalize(agentQuery)).toBe(normalize(providerQuery));
-  });
-});
-
-/**
- * The four T-SQL composers, pinned by their load-bearing predicates.
- *
- * Until these existed the only test that touched the SQL Server arms was the
- * reachability loop above, which asserts that composing does not THROW. Measured
- * rather than argued: replacing all four bodies with `return "SELECT 1"` left the
- * whole suite green, 18,123 passing, so every predicate below could have been deleted
- * without a gate noticing. The agent suites drive fakes that dispatch on statement
- * CONTENT, so a behavioural assertion cannot see a change to the statement itself
- * (ruling 5b) - these pin the text, the way the PostgreSQL, SQLite and DuckDB arms are
- * pinned.
- *
- * No live engine runs here: SQL Server is a container the unit layer does not have.
- * The row counts in the docblocks are what the fixture answered, and each is cited
- * beside the predicate that produces it.
- */
-describe("composeCatalogRead — SQL Server columns", () => {
-  test("reads sys.objects rather than INFORMATION_SCHEMA, which is permission-filtered", () => {
-    const sql = composeCatalogRead("mssql", {});
-
-    expect(guardAccepts(sql)).toBe(true);
-    expect(sql).toContain("FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id");
-    expect(sql).not.toContain("INFORMATION_SCHEMA.");
-  });
-
-  test("admits user tables and views only, and drops everything the product shipped", () => {
-    const sql = composeCatalogRead("mssql", {});
-
-    // `o.type` is the engine's own word for the kind, and the two admitted here are the
-    // two the inventory can address. Without it the read would also carry constraints,
-    // procedures and internal tables.
-    expect(sql).toContain("WHERE o.type IN ('U', 'V')");
-    // `is_ms_shipped` is the engine's OWN answer to "did this come with the product",
-    // which is why the schema exclusion below is only two names long.
-    expect(sql).toContain("o.is_ms_shipped = 0");
-    expect(sql).toContain("s.name NOT IN ('sys', 'INFORMATION_SCHEMA')");
-  });
-
-  test("builds the per-object column list with FOR JSON PATH, the engine's own serialiser", () => {
-    const sql = composeCatalogRead("mssql", {});
-
-    // One row per OBJECT rather than per column (B52), and the nesting is the engine's
-    // to quote: a column named with a quote, a bracket or a newline is escaped by SQL
-    // Server rather than by this layer.
-    expect(sql).toContain("FOR JSON PATH) AS columns");
-    expect(sql).toContain("FROM sys.columns c WHERE c.object_id = o.object_id ORDER BY c.column_id");
-    expect(sql).not.toContain("STRING_AGG");
-  });
-
-  /**
-   * SQL Server ALIAS types are ordinary in a real schema and everywhere in AdventureWorks:
-   * measured, `Person.PersonPhone.PhoneNumber` answers `Phone` for `user_type_id` and
-   * `nvarchar` for `system_type_id`, and `Person.Person.FirstName` answers `Name` over
-   * `nvarchar`. Nothing downstream knows an alias, so the obvious spelling is the wrong
-   * one: `table-profile.ts` matches this string against BASE-type spellings to decide which
-   * columns get a text shape test and which are excluded from `count(DISTINCT …)`, and with
-   * the alias name `profile_table` emitted no shape test for `PhoneNumber` - the one column
-   * in that table the PII shapes exist to find.
-   */
-  test("reports each column's BASE type, because an alias type is invisible to everything that reads it", () => {
-    const sql = composeCatalogRead("mssql", {});
-
-    expect(sql).toContain("COALESCE(TYPE_NAME(c.system_type_id), TYPE_NAME(c.user_type_id)) AS [type]");
-  });
-
-  /**
-   * The base spelling alone is NULL for the system CLR types, which all share
-   * `system_type_id` 240: measured, `Person.Address.SpatialLocation` answers NULL for the
-   * base and `geography` for the alias, and `Production.Document.DocumentNode` the same
-   * with `hierarchyid`. `FOR JSON PATH` omits a NULL property, so such a column would reach
-   * the snapshot with NO type, and a column with no type matches none of table-profile's
-   * exclusions: `count(DISTINCT [SpatialLocation])` would be composed and the whole table's
-   * profile would fail with Msg 8117.
-   */
-  test("falls back to the type's own name where there is no base type, which is every CLR type", () => {
-    const sql = composeCatalogRead("mssql", {});
-
-    expect(sql).toContain("COALESCE(TYPE_NAME(c.system_type_id), TYPE_NAME(c.user_type_id))");
-    expect(sql).not.toContain("TYPE_NAME(c.user_type_id) AS [type]");
-  });
-
-  test("trims the padded char(2) kind, so 'U ' and 'U' are not two kinds", () => {
-    expect(composeCatalogRead("mssql", {})).toContain("RTRIM(o.type) AS relkind");
-  });
-
-  test("projects the column inventory a snapshot needs", () => {
-    const sql = composeCatalogRead("mssql", {});
-
-    for (const projected of ["table_schema", "table_name", "relkind", "[name]", "[type]", "[nullable]"]) {
-      expect(sql, projected).toContain(projected);
-    }
-  });
-
-  test("orders the rows, so two identical inventories serialise identically", () => {
-    expect(composeCatalogRead("mssql", {})).toContain("ORDER BY s.name, o.name");
-  });
-});
-
-describe("composeCatalogRead — SQL Server relations", () => {
-  /**
-   * B8's defect on this engine. `INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS` exposes no
-   * ordinal, so a composite key's two sides would come back as their cross-product.
-   * `sys.foreign_key_columns` carries `constraint_column_id` on the row itself, which is
-   * what pairs position 1 with position 1 and nothing else.
-   *
-   * Measured on AdventureWorks2022: 91 rows.
-   */
-  test("pairs a composite key by ordinal, from sys.foreign_key_columns", () => {
-    const sql = composeCatalogRead("mssql", { kind: "relations" });
-
-    expect(guardAccepts(sql)).toBe(true);
-    expect(sql).toContain("FROM sys.foreign_key_columns fkc");
-    expect(sql).toContain("pc.column_id = fkc.parent_column_id");
-    expect(sql).toContain("rc.column_id = fkc.referenced_column_id");
-    expect(sql).toContain("ORDER BY s.name, o.name, fkc.constraint_object_id, fkc.constraint_column_id");
-    expect(sql).not.toContain("REFERENTIAL_CONSTRAINTS");
-  });
-
-  test("matches each side by object id, so two same-named constraints cannot cross-match", () => {
-    const sql = composeCatalogRead("mssql", { kind: "relations" });
-
-    expect(sql).toContain("o.object_id = fkc.parent_object_id");
-    expect(sql).toContain("ro.object_id = fkc.referenced_object_id");
-    expect(sql).not.toContain("constraint_name");
-  });
-
-  test("carries the same six projected names as the PostgreSQL read, so one reader folds both", () => {
-    const sql = composeCatalogRead("mssql", { kind: "relations" });
-
-    for (const projected of [
-      "table_schema",
-      "table_name",
-      "column_name",
-      "referenced_schema",
-      "referenced_table",
-      "referenced_column",
-    ]) {
-      expect(sql, projected).toContain(projected);
-    }
-  });
-
-  test("excludes the engine's own objects on the referencing side", () => {
-    const sql = composeCatalogRead("mssql", { kind: "relations" });
-
-    expect(sql).toContain("WHERE o.is_ms_shipped = 0 AND s.name NOT IN ('sys', 'INFORMATION_SCHEMA')");
-  });
-});
-
-describe("composeCatalogRead — SQL Server indexes", () => {
-  /**
-   * Two predicates decide what this inventory MEANS, and neither is cosmetic.
-   *
-   * `i.type <> 0` drops the heap: `sys.indexes` carries a row of type 0 for a table
-   * with no clustered index, and it is not an index at all. `ic.is_included_column = 0`
-   * keeps a covering index's INCLUDE columns out of its KEY list, which is the
-   * distinction the PostgreSQL arm cannot make on older servers.
-   *
-   * Measured on AdventureWorks2022 with no selector: 228 rows, one per (index, key
-   * column) pair.
-   */
-  test("drops the heap and keeps INCLUDE columns out of the key list", () => {
-    const sql = composeCatalogRead("mssql", { kind: "indexes" });
-
-    expect(guardAccepts(sql)).toBe(true);
-    expect(sql).toContain("WHERE i.type <> 0 AND ic.is_included_column = 0");
-    expect(sql).toContain("o.is_ms_shipped = 0");
-    expect(sql).toContain("s.name NOT IN ('sys', 'INFORMATION_SCHEMA')");
-  });
-
-  test("joins index_columns on BOTH the object and the index, and orders by key position", () => {
-    const sql = composeCatalogRead("mssql", { kind: "indexes" });
-
-    // On the object alone, every index of a table would take every other index's
-    // columns: the pair is what makes a row one index's own key position.
-    expect(sql).toContain("ic.object_id = i.object_id AND ic.index_id = i.index_id");
-    expect(sql).toContain("c.object_id = ic.object_id AND c.column_id = ic.column_id");
-    expect(sql).toContain("ORDER BY s.name, o.name, i.name, ic.key_ordinal");
-  });
-
-  test("projects uniqueness and primary-key membership, which is the rest of the inventory", () => {
-    const sql = composeCatalogRead("mssql", { kind: "indexes" });
-
-    for (const projected of ["index_name", "is_unique", "is_primary", "column_name"]) {
-      expect(sql, projected).toContain(projected);
-    }
-  });
-});
-
-describe("composeCatalogRead — SQL Server statistics", () => {
-  /**
-   * The estimate the engine already holds, read without scanning anything, which is
-   * what lets a plan run be pointed at production.
-   *
-   * `index_id IN (0, 1)` is the heap or the clustered index, which is what SQL Server
-   * itself reports as a table's size; any other `index_id` is a nonclustered index and
-   * would count the same rows again. The SUM is because a PARTITIONED table has one
-   * such row per partition, so reporting the first would understate it by however many
-   * partitions it has.
-   *
-   * Measured on AdventureWorks2022: 72 rows, one per user table.
-   */
-  test("sums the heap or clustered partition rows and scans nothing", () => {
-    const sql = composeCatalogRead("mssql", { kind: "statistics" });
-
-    expect(guardAccepts(sql)).toBe(true);
-    expect(sql).toContain("SUM(p.rows) AS estimated_rows");
-    expect(sql).toContain("p.index_id IN (0, 1)");
-    expect(sql).toContain("GROUP BY s.name, o.name");
-    // A scan is what this composition exists to avoid, and UPDATE STATISTICS is a write.
-    expect(sql.toUpperCase()).not.toContain("COUNT(");
-    expect(sql.toUpperCase()).not.toContain("UPDATE STATISTICS");
-    expect(sql.toUpperCase()).not.toContain("DBCC");
-  });
-
-  test("counts tables only, because a view has no partitions to sum", () => {
-    const sql = composeCatalogRead("mssql", { kind: "statistics" });
-
-    expect(sql).toContain("WHERE o.type = 'U'");
-    expect(sql).toContain("o.is_ms_shipped = 0");
-    expect(sql).toContain("s.name NOT IN ('sys', 'INFORMATION_SCHEMA')");
-  });
-
-  test("keys its rows the way the inventory addresses a table, so the two join", () => {
-    const sql = composeCatalogRead("mssql", { kind: "statistics" });
-
-    expect(sql).toContain("s.name AS table_schema");
-    expect(sql).toContain("o.name AS table_name");
-  });
-});
-
-describe("composeCatalogRead — the SQL Server selector is a Unicode literal", () => {
-  /**
-   * `sys.schemas.name` and `sys.objects.name` are `sysname`, which is `nvarchar(128)`,
-   * and SQL Server parses a BARE literal in the DATABASE's collation code page.
-   *
-   * Measured on SQL Server 2022 CU26 against AdventureWorks2022, collation
-   * `SQL_Latin1_General_CP1_CI_AS` (code page 1252), with schemas `Müşteri` and
-   * `Müsteri` both present: `… WHERE s.name = 'Müşteri'` matched `Müsteri.Siparis`,
-   * the WRONG object, because `ş` (U+015F) is not in 1252 and the server best-fits it
-   * to `s`; `… WHERE s.name = N'Müşteri'` matched `Müşteri.Sipariş`. With no `Müsteri`
-   * present the bare form matched NOTHING. Both failures are silent, which is why the
-   * prefix is pinned here and in `src/lib/sql/values.ts` rather than left to a reader.
-   */
-  test("every kind narrows with an N-prefixed literal", () => {
-    for (const kind of ["columns", "relations", "indexes", "statistics"] as const) {
-      const sql = composeCatalogRead("mssql", { kind, schema: "Müşteri", table: "Sipariş" });
-
-      expect(sql, `${kind} schema`).toContain("AND s.name = N'Müşteri'");
-      expect(sql, `${kind} table`).toContain("AND o.name = N'Sipariş'");
-      expect(guardAccepts(sql), kind).toBe(true);
-    }
-  });
-
-  test("a quote in a selector is doubled inside the Unicode literal, and cannot close it", () => {
-    const sql = composeCatalogRead("mssql", { table: "orders'; DROP TABLE users --" });
-
-    expect(inspectAgentStatement(sql)).toBeNull();
-    expect(sql).toContain("N'orders''; DROP TABLE users --'");
-  });
-
-  test("the composed statement stays a single bounded read under an injection attempt", () => {
-    for (const table of ["a'--", "a''", "a';SELECT 1;--", "a\nb", "a/*b*/c", "a;b"]) {
-      const sql = composeCatalogRead("mssql", { table });
-      expect(inspectAgentStatement(sql), `table ${JSON.stringify(table)}`).toBeNull();
-    }
-  });
-
-  test("an absent selector adds no predicate at all", () => {
-    const sql = composeCatalogRead("mssql", {});
-
-    expect(sql).not.toContain("s.name = N'");
-    expect(sql).not.toContain("o.name = N'");
   });
 });
 

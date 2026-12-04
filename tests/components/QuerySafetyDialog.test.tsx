@@ -23,10 +23,21 @@ import { schemaContextOf } from "@/lib/db/detailed-object";
 import { SAMPLED_MARKER, sampledSchema } from "../fixtures/sampled-schema";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { isDangerousQuery as entryIsDangerousQuery } from "@/lib/sql/dangerous-query";
-import { TRIGGER_BODY_SCRIPT } from "../helpers/planted-sql-grammar";
+import { TRIGGER_BODY_SCRIPT, withBatchScript } from "../helpers/planted-sql-grammar";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { confirmationCatalog, namingDrop } from "../helpers/planted-confirmation-readers";
 import { readingOfRecord, unreadableRun } from "@/lib/sql/dangerous-query";
+
+/**
+ * The browser gate's verdict on `sql` under a planted package SQL engine whose declared grammar runs a script in
+ * batches: no engine Studio bundles states one since SQL Server moved into its provider package.
+ */
+function onBatches(sql: string): boolean {
+  const { engine } = plantedSqlEngine({
+    edit: (planted) => withBatchScript(planted.sqlText.grammar as Record<string, unknown>),
+  });
+  return entryIsDangerousQuery(sql, engine);
+}
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 
 function createStreamResponse({
@@ -1345,10 +1356,15 @@ describe("isDangerousQuery", () => {
     ["oracle", "DECLARE v NUMBER; BEGIN DELETE FROM emp; END;"],
     ["oracle", "BEGIN NULL; EXCEPTION WHEN OTHERS THEN DROP TABLE t; END;"],
     ["oracle", "<<outer>> BEGIN TRUNCATE TABLE t; END outer;"],
-    ["mssql", "IF @@ROWCOUNT > 0 DELETE FROM t"],
-    ["mssql", "DECLARE @n INT = 1; WHILE @n > 0 BEGIN DELETE TOP (1) FROM t; SET @n = 0; END"],
   ] as const)("a write that opens a block asks on %s: %s", (type, sql) => {
     expect(isDangerousQuery(sql, type)).toBe(true);
+  });
+
+  test.each([
+    "IF @@ROWCOUNT > 0 DELETE FROM t",
+    "DECLARE @n INT = 1; WHILE @n > 0 BEGIN DELETE TOP (1) FROM t; SET @n = 0; END",
+  ])("a write that opens a block asks under a batch script grammar: %s", (sql) => {
+    expect(onBatches(sql)).toBe(true);
   });
 
   test.each([
@@ -1360,27 +1376,25 @@ describe("isDangerousQuery", () => {
   });
 
   test("a variable or a FOR UPDATE lock clause named like a write does not ask", () => {
-    expect(isDangerousQuery("DECLARE @alter INT = 1; SELECT @alter", "mssql")).toBe(false);
-    expect(isDangerousQuery("DECLARE @drop INT = 1, @update INT = 2, @delete INT = 3; SELECT @drop", "mssql")).toBe(
-      false,
-    );
+    expect(onBatches("DECLARE @alter INT = 1; SELECT @alter")).toBe(false);
+    expect(onBatches("DECLARE @drop INT = 1, @update INT = 2, @delete INT = 3; SELECT @drop")).toBe(false);
     expect(
       isDangerousQuery("DECLARE CURSOR c IS SELECT id FROM emp FOR UPDATE; BEGIN OPEN c; CLOSE c; END;", "oracle"),
     ).toBe(false);
     // The exception names only those two shapes: a real write after them still asks.
-    expect(isDangerousQuery("DECLARE @alter INT = 1; IF @alter = 1 DELETE FROM t", "mssql")).toBe(true);
+    expect(onBatches("DECLARE @alter INT = 1; IF @alter = 1 DELETE FROM t")).toBe(true);
     expect(isDangerousQuery("BEGIN SELECT 1 INTO x FROM t FOR UPDATE; UPDATE t SET a = 1; END;", "oracle")).toBe(true);
   });
 
   test("a block that only reads, or a word inside a literal, does not ask", () => {
     expect(isDangerousQuery("BEGIN SELECT 'delete' INTO x FROM dual; END;", "oracle")).toBe(false);
-    expect(isDangerousQuery("IF @x > 0 SELECT 1", "mssql")).toBe(false);
+    expect(onBatches("IF @x > 0 SELECT 1")).toBe(false);
     // A procedure call cannot be read into: what it does is the server's, as before.
-    expect(isDangerousQuery("EXEC sp_cleanup", "mssql")).toBe(false);
+    expect(onBatches("EXEC sp_cleanup")).toBe(false);
   });
 
   test("a write after a separator line asks", () => {
-    expect(isDangerousQuery("SELECT 1\nGO\nDROP TABLE t", "mssql")).toBe(true);
+    expect(onBatches("SELECT 1\nGO\nDROP TABLE t")).toBe(true);
     expect(isDangerousQuery("SELECT 1 FROM dual\n/\nDROP TABLE t", "oracle")).toBe(true);
   });
 
@@ -2011,7 +2025,7 @@ describe("isDangerousQuery", () => {
     },
   );
 
-  test.each<[string]>([["postgres"], ["mysql"], ["trino"], ["mssql"]])(
+  test.each<[string]>([["postgres"], ["mysql"], ["trino"]])(
     "prompts on %s, where `//` is not a comment and the DROP is a statement",
     (type) => {
       expect(isDangerousQuery("SELECT 1 // note; DROP TABLE users", type as "postgres")).toBe(true);
@@ -2043,14 +2057,11 @@ describe("isDangerousQuery", () => {
   // statement written after a nested comment ran with no confirmation at all on
   // every dialect that nests - which is PostgreSQL, SQL Server and ClickHouse.
 
-  test.each<["postgres" | "mssql"]>([["postgres"], ["mssql"]])(
-    "prompts on %s for a destructive statement a nested comment hid",
-    (type) => {
-      const query = "/* outer /* inner */ still a note */ DROP TABLE users";
+  test.each<["postgres"]>([["postgres"]])("prompts on %s for a destructive statement a nested comment hid", (type) => {
+    const query = "/* outer /* inner */ still a note */ DROP TABLE users";
 
-      expect(isDangerousQuery(query, type)).toBe(true);
-    },
-  );
+    expect(isDangerousQuery(query, type)).toBe(true);
+  });
 
   test.each<[string, string]>([
     ["a DELETE", "DELETE FROM users WHERE id = 1"],
@@ -2809,11 +2820,10 @@ describe("Snowflake's confirmation forms", () => {
     expect(isDangerousQuery(sql, "snowflake")).toBe(false);
   });
 
-  // Today's answers on four other engines, measured before the forms existed, so the forms reach no other dialect.
+  // Today's answers on three other engines, measured before the forms existed, so the forms reach no other dialect.
   // MERGE asks on every engine, as shared vocabulary rather than a Snowflake form.
   test.each([
     ["postgres", false],
-    ["mssql", false],
     ["databend", false],
     ["trino", false],
   ] as const)("%s keeps its verdicts", (type, expected) => {
@@ -2827,15 +2837,12 @@ describe("Snowflake's confirmation forms", () => {
 
   // Another engine's session can outlive the statement (a pooled Oracle session keeps it), so only Snowflake's row
   // exempts ALTER SESSION (SF-030).
-  test.each(["postgres", "mysql", "oracle", "mssql", "databend"] as const)(
-    "%s still asks for ALTER SESSION",
-    (type) => {
-      expect(isDangerousQuery("ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY'", type)).toBe(true);
-    },
-  );
+  test.each(["postgres", "mysql", "oracle", "databend"] as const)("%s still asks for ALTER SESSION", (type) => {
+    expect(isDangerousQuery("ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY'", type)).toBe(true);
+  });
 
-  test("SQL Server's procedure call still runs unasked", () => {
-    expect(isDangerousQuery("EXEC sp_cleanup", "mssql")).toBe(false);
+  test("a procedure call under a batch script grammar still runs unasked", () => {
+    expect(onBatches("EXEC sp_cleanup")).toBe(false);
   });
 });
 
@@ -3208,7 +3215,6 @@ describe("Apache Spark's confirmation forms", () => {
 // UPDATE and DELETE rather than a form each row declares.
 describe("MERGE asks on every SQL engine", () => {
   test.each([
-    ["MERGE t USING s ON 1=1 WHEN MATCHED THEN DELETE;", "mssql"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "postgres"],
     ["merge into t using s on t.id = s.id when not matched then insert values (s.id)", "postgres"],
     ["WITH s AS (SELECT 1 AS id) MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "postgres"],
@@ -3227,7 +3233,7 @@ describe("MERGE asks on every SQL engine", () => {
 
   test("a name or a literal that only spells the word does not ask", () => {
     expect(isDangerousQuery("SELECT * FROM merge_log", "postgres")).toBe(false);
-    expect(isDangerousQuery("SELECT 'MERGE INTO t' AS note", "mssql")).toBe(false);
+    expect(isDangerousQuery("SELECT 'MERGE INTO t' AS note", "oracle")).toBe(false);
   });
 });
 
@@ -3337,7 +3343,7 @@ describe("MySQL's statements that overwrite rows through an INSERT ask", () => {
     },
   );
 
-  test.each(["postgres", "mssql", "oracle"] as const)("%s keeps its verdicts", (type) => {
+  test.each(["postgres", "oracle"] as const)("%s keeps its verdicts", (type) => {
     expect(isDangerousQuery("SELECT REPLACE(v, 'a', 'b') FROM t", type)).toBe(false);
     expect(isDangerousQuery("INSERT INTO t VALUES (1, 'a') ON DUPLICATE KEY UPDATE v = 'b'", type)).toBe(false);
   });

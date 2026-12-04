@@ -45,32 +45,6 @@ export function readBooleanTLS(param: RawParam): TLSIntent {
 }
 
 /**
- * ADO.NET's Encrypt/TrustServerCertificate pair, from either the keyword string or an
- * mssql:// query. Encrypt on with TrustServerCertificate on is `require`: encrypted, chain
- * unchecked. Encrypt on with it off - including absent, which is the documented default -
- * validates the chain AND the name, so verify-full. `Strict` is TDS 8.0, where the driver
- * ignores TrustServerCertificate entirely and always validates.
- *
- * An absent Encrypt says nothing rather than "disable": System.Data.SqlClient defaults it to
- * false and Microsoft.Data.SqlClient 4.0+ to true, so the string alone does not carry the answer.
- */
-export function readADONetTLS(get: (key: string) => string | undefined): TLSIntent {
-  const encrypt = get("encrypt");
-  if (encrypt === undefined) return {};
-  const value = encrypt.toLowerCase();
-  if (value === "false" || value === "no") return { sslMode: "disable" };
-  if (value === "strict") return { sslMode: "verify-full" };
-  if (value !== "true" && value !== "yes") return { unmappedTLSParam: `Encrypt=${encrypt}` };
-
-  const trust = get("trustservercertificate");
-  if (trust === undefined) return { sslMode: "verify-full" };
-  const trusted = trust.toLowerCase();
-  if (trusted === "true" || trusted === "yes") return { sslMode: "require" };
-  if (trusted === "false" || trusted === "no") return { sslMode: "verify-full" };
-  return { unmappedTLSParam: `TrustServerCertificate=${trust}` };
-}
-
-/**
  * Percent-decode a component, keeping it verbatim when it is not a valid escape
  * sequence. Couchbase bucket names may legally contain a literal "%".
  */

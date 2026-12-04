@@ -13,7 +13,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
   elasticsearch: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   libredb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   mongodb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  mssql: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   mysql: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   opensearch: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   oracle: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
@@ -27,8 +26,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
 export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = Object.freeze({
   libredbkv: "libredb",
   mongo: "mongodb",
-  tsql: "mssql",
-  sqlserver: "mssql",
   mariadb: "mysql",
   plsql: "oracle",
   postgresql: "postgres",

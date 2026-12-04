@@ -47,7 +47,7 @@ import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { censusConnection } from "../../helpers/census-connection";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { admittedManifest } from "../../helpers/package-catalog";
-import { TRIGGER_BODY_SCRIPT } from "../../helpers/planted-sql-grammar";
+import { TRIGGER_BODY_SCRIPT, withBatchScript } from "../../helpers/planted-sql-grammar";
 import { plantedSqlEngine, type PlantedSqlEngineOptions } from "../../helpers/planted-sql-engine";
 import { confirmationCatalog, DROP_CONFIRMATION, namingDrop } from "../../helpers/planted-confirmation-readers";
 import { answering } from "../../helpers/planted-redaction-readers";
@@ -157,35 +157,6 @@ const CASES: readonly Case[] = [
     text: "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1; $$;",
     ...at(64),
     expected: run("CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1; $$", 0, 63),
-  },
-  {
-    id: "RT11",
-    type: "mssql",
-    text: "CREATE PROCEDURE p AS BEGIN SELECT 1; DELETE FROM t; END\nGO\nSELECT 2",
-    ...at(47),
-    expected: confirm("CREATE PROCEDURE p AS BEGIN SELECT 1; DELETE FROM t; END", 0, 56, { route: "multi-query" }),
-  },
-  {
-    id: "RT12",
-    type: "mssql",
-    text: "SELECT 1; DELETE FROM t\nGO\nSELECT 2",
-    ...at(3),
-    expected: run("SELECT 1", 0, 8),
-  },
-  { id: "RT13", type: "mssql", text: "SELECT 1\nGO", ...at(7), expected: run("SELECT 1", 0, 8) },
-  {
-    id: "RT14",
-    type: "mssql",
-    text: "SELECT 1\nGO",
-    ...selected(0, 11),
-    expected: run("SELECT 1\nGO", 0, 11, "multi-query"),
-  },
-  {
-    id: "RT15",
-    type: "mssql",
-    text: "MERGE INTO t USING s ON 1 = 1 WHEN MATCHED THEN DELETE;",
-    ...at(55),
-    expected: confirm("MERGE INTO t USING s ON 1 = 1 WHEN MATCHED THEN DELETE;", 0, 55),
   },
   { id: "RT16", type: "oracle", text: "SELECT 1 FROM dual;", ...at(16), expected: run("SELECT 1 FROM dual", 0, 18) },
   {
@@ -465,13 +436,46 @@ function inputOf(c: Case): StatementAnalysisInput {
   };
 }
 
+/**
+ * The cases of section 5 that read a script run in batches between GO lines, each run on a planted package engine whose
+ * grammar states one (the describe "analyzeStatement of a package engine's reading"): no engine Studio bundles states a
+ * batch script since SQL Server moved into its provider package.
+ */
+const BATCH_CASES: readonly Omit<Case, "type">[] = [
+  {
+    id: "RT11",
+    text: "CREATE PROCEDURE p AS BEGIN SELECT 1; DELETE FROM t; END\nGO\nSELECT 2",
+    ...at(47),
+    expected: confirm("CREATE PROCEDURE p AS BEGIN SELECT 1; DELETE FROM t; END", 0, 56, { route: "multi-query" }),
+  },
+  {
+    id: "RT12",
+    text: "SELECT 1; DELETE FROM t\nGO\nSELECT 2",
+    ...at(3),
+    expected: run("SELECT 1", 0, 8),
+  },
+  { id: "RT13", text: "SELECT 1\nGO", ...at(7), expected: run("SELECT 1", 0, 8) },
+  {
+    id: "RT14",
+    text: "SELECT 1\nGO",
+    ...selected(0, 11),
+    expected: run("SELECT 1\nGO", 0, 11, "multi-query"),
+  },
+  {
+    id: "RT15",
+    text: "MERGE INTO t USING s ON 1 = 1 WHEN MATCHED THEN DELETE;",
+    ...at(55),
+    expected: confirm("MERGE INTO t USING s ON 1 = 1 WHEN MATCHED THEN DELETE;", 0, 55),
+  },
+];
+
 describe("analyzeStatement", () => {
   test("the table holds the 49 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
-    // W15, a trigger body, runs on a package engine whose grammar reads one (the describe "analyzeStatement of a
-    // package engine's reading"). The thirteen cases that are one engine's own (N7, C1 to C5, and C8 to C14) run in that
+    // W15, a trigger body, and the batch cases (`BATCH_CASES`) run on a package engine whose grammar reads one (the
+    // describe "analyzeStatement of a package engine's reading"). The thirteen cases that are one engine's own (N7, C1 to C5, and C8 to C14) run in that
     // engine's own statement-analysis test under tests/unit/db/, which its switch removes with it; the rules C8 to C14
     // stated are held here on the stand-in row (S1 to S3).
-    const ids = [...CASES.map((c) => c.id), "W15"];
+    const ids = [...CASES.map((c) => c.id), ...BATCH_CASES.map((c) => c.id), "W15"];
     expect(ids.length).toBe(49);
     expect(new Set(ids).size).toBe(49);
   });
@@ -623,7 +627,7 @@ describe("runsAsScript", () => {
   });
 
   test("one statement written with a separator line runs as a script, which strips the line", () => {
-    expect(runsAsScript("SELECT 1\nGO", "mssql", "sql")).toBe(true);
+    expect(runsAsScript("SELECT 1 FROM dual\n/", "oracle", "sql")).toBe(true);
   });
 
   test("one statement runs on the single-statement route", () => {
@@ -922,6 +926,23 @@ describe("the connection's environment", () => {
 });
 
 describe("analyzeStatement of a package engine's reading", () => {
+  test.each(BATCH_CASES.map((c) => [c.id, c] as const))("%s: under a batch script grammar", (_id, c) => {
+    const { engine, capabilities } = plantedSqlEngine({
+      edit: (planted) => withBatchScript(planted.sqlText.grammar as Record<string, unknown>),
+    });
+    expect(
+      analyzeStatement({
+        text: c.text,
+        selection: c.selection,
+        cursor: c.cursor,
+        reading: readingOfEngine(engine),
+        capabilities,
+        editorLanguage: editorLanguageOf(capabilities),
+        connectionName: c.name ?? "census",
+      }),
+    ).toStrictEqual(c.expected);
+  });
+
   test("W15: a trigger body is one statement to run", () => {
     // The engine's grammar reads a trigger body, so the `;` inside it ends no statement and the caret after the
     // trigger's own `;` targets the whole trigger, whose inner DELETE is the body's, not a statement of its own.
@@ -966,7 +987,13 @@ describe("analyzeStatement of a package engine's reading", () => {
       };
     };
     const unterminated = analysed((engine) => {
-      engine.sqlStatements = { identifierQuoting: null, terminator: "none", previewTimeWindow: null, writtenIn: null };
+      engine.sqlStatements = {
+        identifierQuoting: null,
+        terminator: "none",
+        previewTimeWindow: null,
+        writtenIn: null,
+        selectRowBound: "limit",
+      };
     });
     expect(unterminated.selected).toBe("SELECT 1");
     expect(unterminated.analysis).toStrictEqual(run("SELECT 1", 0, 9));

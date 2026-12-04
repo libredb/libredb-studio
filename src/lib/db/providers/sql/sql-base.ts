@@ -52,10 +52,6 @@ export abstract class SQLBaseProvider extends BaseDatabaseProvider {
    * MySQL: `identifier`
    */
   protected escapeIdentifier(identifier: string): string {
-    if (this.type === "mssql") {
-      const escaped = identifier.replace(/\]/g, "]]");
-      return `[${escaped}]`;
-    }
     const quoteChar = this.type === "mysql" ? "`" : '"';
     const escaped = identifier.replace(new RegExp(quoteChar, "g"), quoteChar + quoteChar);
     return `${quoteChar}${escaped}${quoteChar}`;
@@ -100,8 +96,6 @@ export abstract class SQLBaseProvider extends BaseDatabaseProvider {
         return this.config.database || "";
       case "oracle":
         return this.config.user?.toUpperCase() || "";
-      case "mssql":
-        return "dbo";
     }
     return "";
   }

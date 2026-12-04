@@ -302,14 +302,14 @@ describe("generateImportSQL", () => {
   // The target is an ADDRESS and the statement qualifies it per segment for the connected
   // dialect, which is what keeps an import off the namesake in another container (#789).
   test("qualifies and quotes the target for the connected dialect", () => {
-    const mssql = {
+    const mysql = {
       queryLanguage: "sql",
-      defaultPort: 1433,
+      defaultPort: 3306,
       createTable: TEST_CREATE_TABLE_SPEC,
     } as unknown as ProviderCapabilities;
     const target: ImportTarget = { kind: "existing", path: ["shop", "dbo", "order details"] };
-    const sql = generateImportSQL(sampleData, target, { name: "name" }, generatorEngine("mssql"), mssql);
-    expect(sql).toContain("INSERT INTO shop.dbo.[order details]");
+    const sql = generateImportSQL(sampleData, target, { name: "name" }, generatorEngine("mysql"), mysql);
+    expect(sql).toContain("INSERT INTO shop.dbo.`order details`");
   });
 
   test("with no declaration yet the target is still the dotted address, never the label", () => {
@@ -382,7 +382,7 @@ describe("generateImportSQL", () => {
       totalRows: 1,
     };
     const mapping = { when: "when", "Order Date": "Order Date", user: "user" };
-    const cases: Array<[string, ProviderCapabilities, string, string, "postgres" | "mysql" | "mssql"]> = [
+    const cases: Array<[string, ProviderCapabilities, string, string, "postgres" | "mysql"]> = [
       [
         "PostgreSQL",
         {
@@ -404,17 +404,6 @@ describe("generateImportSQL", () => {
         "CREATE TABLE `imp_csv` (\n  `when` TEXT,\n  `Order Date` TEXT,\n  `user` TEXT\n);",
         "INSERT INTO `imp_csv` (`when`, `Order Date`, `user`)",
         "mysql",
-      ],
-      [
-        "SQL Server",
-        {
-          queryLanguage: "sql",
-          defaultPort: 1433,
-          createTable: TEST_CREATE_TABLE_SPEC,
-        } as unknown as ProviderCapabilities,
-        "CREATE TABLE [imp_csv] (\n  [when] TEXT,\n  [Order Date] TEXT,\n  [user] TEXT\n);",
-        "INSERT INTO [imp_csv] ([when], [Order Date], [user])",
-        "mssql",
       ],
     ];
     for (const [engine, capabilities, create, insert, type] of cases) {

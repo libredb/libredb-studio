@@ -219,7 +219,6 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
   test.each([
     ["mongodb", { connectionString: "mongodb://db.example/app" }, "connectionString", "mongodb://db.example/app"],
     ["oracle", { serviceName: "ORCLPDB1" }, "serviceName", "ORCLPDB1"],
-    ["mssql", { instanceName: "SQLEXPRESS" }, "instanceName", "SQLEXPRESS"],
     ["cassandra", { localDataCenter: "dc1" }, "localDataCenter", "dc1"],
     ["mongodb", { authSource: "admin" }, "authSource", "admin"],
     ["elasticsearch", { apiKeyId: "id", apiKeySecret: "secret" }, "apiKeySecret", "secret"],

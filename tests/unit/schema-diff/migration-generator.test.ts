@@ -103,13 +103,6 @@ describe("generateMigrationSQL: CREATE TABLE", () => {
     expect(sql).toContain("COMMIT;");
   });
 
-  test("mssql uses bracket identifiers", () => {
-    const sql = generateMigrationSQL(makeAddedTableDiff(), "mssql");
-    expect(sql).toContain("CREATE TABLE [users]");
-    expect(sql).toContain("[id] integer NOT NULL");
-    expect(sql).toContain("BEGIN TRANSACTION;");
-  });
-
   test("oracle uses double-quoted identifiers", () => {
     const sql = generateMigrationSQL(makeAddedTableDiff(), "oracle");
     expect(sql).toContain('CREATE TABLE "users"');
@@ -225,12 +218,6 @@ describe("generateMigrationSQL: ALTER TABLE", () => {
   test("mysql: MODIFY COLUMN syntax", () => {
     const sql = generateMigrationSQL(makeModifiedTableDiff(), "mysql");
     expect(sql).toContain("ALTER TABLE `users` MODIFY COLUMN `name` varchar(255) NOT NULL");
-  });
-
-  test("mssql: ALTER COLUMN syntax", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "mssql");
-    expect(sql).toContain("ALTER TABLE [users] ALTER COLUMN [name] varchar(255) NOT NULL");
-    expect(sql).toContain("ALTER TABLE [users] ADD DEFAULT 'unknown' FOR [name]");
   });
 
   test("oracle: MODIFY() syntax", () => {
@@ -532,57 +519,10 @@ describe("generateMigrationSQL: PostgreSQL ALTER edge cases", () => {
 });
 
 // ============================================================================
-// MSSQL + Oracle ALTER edge cases
+// Oracle ALTER edge cases
 // ============================================================================
 
-describe("generateMigrationSQL: MSSQL/Oracle ALTER edge cases", () => {
-  test("MSSQL modified column without default change (no ADD DEFAULT)", () => {
-    const diff: SchemaDiff = {
-      tables: [
-        {
-          action: "modified",
-          tableName: "users",
-          columns: [
-            {
-              action: "modified",
-              columnName: "name",
-              sourceType: "varchar(100)",
-              targetType: "varchar(255)",
-              sourceDefault: undefined,
-              targetDefault: undefined,
-              changes: ["Type changed"],
-            },
-          ],
-          indexes: [],
-          foreignKeys: [],
-        },
-      ],
-      summary: { added: 0, removed: 0, modified: 1 },
-      hasChanges: true,
-    };
-    const sql = generateMigrationSQL(diff, "mssql");
-    expect(sql).toContain("ALTER COLUMN [name] varchar(255)");
-    expect(sql).not.toContain("ADD DEFAULT");
-  });
-
-  test("MSSQL bracket escaping with ] in table name", () => {
-    const diff: SchemaDiff = {
-      tables: [
-        {
-          action: "removed",
-          tableName: "table]name",
-          columns: [],
-          indexes: [],
-          foreignKeys: [],
-        },
-      ],
-      summary: { added: 0, removed: 1, modified: 0 },
-      hasChanges: true,
-    };
-    const sql = generateMigrationSQL(diff, "mssql");
-    expect(sql).toContain("[table]]name]");
-  });
-
+describe("generateMigrationSQL: Oracle ALTER edge cases", () => {
   test("Oracle MODIFY with default value", () => {
     const diff: SchemaDiff = {
       tables: [
@@ -1399,14 +1339,6 @@ describe("generateMigrationSQL: a default is emitted as SQL, not as its value", 
       "oracle",
     );
     expect(sql).toContain(`MODIFY ("note" VARCHAR2(20) DEFAULT 'abc');`);
-  });
-
-  test("SQL Server ADD DEFAULT prefers the SQL text", () => {
-    const sql = generateMigrationSQL(
-      makeModifiedColumnDiff({ targetType: "nvarchar(20)", targetDefault: "abc", targetDefaultSql: "'abc'" }),
-      "mssql",
-    );
-    expect(sql).toContain(`ADD DEFAULT 'abc' FOR [note];`);
   });
 
   test("PostgreSQL SET DEFAULT prefers the SQL text", () => {

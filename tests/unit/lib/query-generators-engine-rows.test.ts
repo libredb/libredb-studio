@@ -47,7 +47,7 @@ const ROW_PORTS: readonly number[] = [3306, 1433, 1521, 8888];
 const ID: ColumnSchema = { name: "id", type: "NUMBER", nullable: false, isPrimary: true };
 
 describe("sqlFormsOf", () => {
-  test.each(["druid", "mssql", "mysql", "oracle"] as const)("answers the %s row its entry states, once", (type) => {
+  test.each(["druid", "mysql", "oracle"] as const)("answers the %s row its entry states, once", (type) => {
     const row = sqlFormsOf(generatorEngine(type));
     expect(row).toBeDefined();
     expect(sqlFormsOf(generatorEngine(type))).toBe(row as NonNullable<typeof row>);
@@ -65,7 +65,6 @@ describe("sqlFormsOf", () => {
 describe("the SQL engine rows follow the engine's entry, never the port", () => {
   const ROWS: readonly (readonly [DatabaseType, string, string])[] = [
     ["mysql", "Order Items", "`Order Items`"],
-    ["mssql", "Order Items", "[Order Items]"],
     ["oracle", "orders", '"orders"'],
     ["druid", "count", '"count"'],
   ];
@@ -93,8 +92,8 @@ describe("the SQL engine rows follow the engine's entry, never the port", () => 
   test("the count and the select forms come from the engine's row", () => {
     for (const port of OTHER_PORTS) {
       const declaration = caps({ defaultPort: port });
-      expect(generateCountQuery(["dbo", "t"], generatorEngine("mssql"), declaration)).toBe(
-        "SELECT COUNT_BIG(*) AS row_count\nFROM dbo.t;",
+      expect(generateCountQuery(["dbo", "t"], generatorEngine("mysql"), declaration)).toBe(
+        "SELECT COUNT(*) AS row_count\nFROM dbo.t;",
       );
       expect(generateSelectQuery(["APP", "T"], [ID], generatorEngine("oracle"), declaration)).toBe(
         'SELECT\n  "id"\nFROM APP.T\nWHERE 1=1\nFETCH FIRST 100 ROWS ONLY;',
@@ -107,8 +106,8 @@ describe("the SQL engine rows follow the engine's entry, never the port", () => 
       const declaration = caps({ defaultPort: port });
       expect(quoteTypedName("Order Items", generatorEngine("mysql"), declaration)).toBe("`Order Items`");
       expect(quoteTypedName("Order Items", generatorEngine("postgres"), declaration)).toBe('"Order Items"');
-      expect(quoteObjectPath(["app db", "Order Items"], generatorEngine("mssql"), declaration)).toBe(
-        "[app db].[Order Items]",
+      expect(quoteObjectPath(["app db", "Order Items"], generatorEngine("mysql"), declaration)).toBe(
+        "`app db`.`Order Items`",
       );
       expect(quoteObjectPath(["app db", "Order Items"], undefined, declaration)).toBe('"app db"."Order Items"');
       // An engine-spelled container needs a declared quoting, which answers before any row, so the spelling's

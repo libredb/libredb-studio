@@ -9,11 +9,11 @@ import { hasCodeCharacter } from "@/lib/sql/spans";
 const NBSP = /[\u00A0]/;
 const DUCKDB = resolveSqlGrammar("duckdb");
 const SPARK = resolveSqlGrammar("spark");
-const MSSQL = resolveSqlGrammar("mssql");
+const DB2 = resolveSqlGrammar("db2");
 
 describe("hasCodeCharacter", () => {
   test("a character of the class between two code words, at the start and at the end is found", () => {
-    for (const grammar of [DUCKDB, SPARK, MSSQL]) {
+    for (const grammar of [DUCKDB, SPARK, DB2]) {
       expect(hasCodeCharacter("SELECT\u00A01", grammar, NBSP)).toBe(true);
       expect(hasCodeCharacter("\u00A0SELECT 1", grammar, NBSP)).toBe(true);
       expect(hasCodeCharacter("SELECT 1\u00A0", grammar, NBSP)).toBe(true);
@@ -23,7 +23,7 @@ describe("hasCodeCharacter", () => {
   });
 
   test("a character of the class inside a string, a quoted name or a comment is not found", () => {
-    for (const grammar of [DUCKDB, SPARK, MSSQL]) {
+    for (const grammar of [DUCKDB, SPARK, DB2]) {
       for (const sql of ["SELECT '\u00A0'", 'SELECT 1 AS "a\u00A0b"', "SELECT 1 -- \u00A0", "/* \u00A0 */ SELECT 1"]) {
         expect(hasCodeCharacter(sql, grammar, NBSP)).toBe(false);
       }
@@ -56,9 +56,9 @@ describe("hasCodeCharacter", () => {
   });
 
   test("under a row whose [ opens a name, the bracketed name is stepped over like any other quoted name", () => {
-    expect(hasCodeCharacter("SELECT 1 AS [a\u00A0b]", MSSQL, NBSP)).toBe(false);
-    expect(hasCodeCharacter("SELECT 1 AS [a b]\u00A0", MSSQL, NBSP)).toBe(true);
-    expect(hasCodeCharacter("SELECT 1 AS [a]", MSSQL, /\[/)).toBe(false);
+    expect(hasCodeCharacter("SELECT 1 AS [a\u00A0b]", DB2, NBSP)).toBe(false);
+    expect(hasCodeCharacter("SELECT 1 AS [a b]\u00A0", DB2, NBSP)).toBe(true);
+    expect(hasCodeCharacter("SELECT 1 AS [a]", DB2, /\[/)).toBe(false);
   });
 
   test("a global or sticky class is refused, since its test would carry its position from one character to the next", () => {

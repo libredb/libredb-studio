@@ -70,7 +70,7 @@ const KEYRING: Keyring = new Map([[KEY.kid, x25519PrivateKey(KEY.raw)]]);
 const opened: SecretBinding[] = [];
 
 const OPTIONS: AdmissionOptions = {
-  allowedEngines: ["postgres", "mysql", "mssql", "oracle", "mongodb"],
+  allowedEngines: ["postgres", "mysql", "oracle", "mongodb"],
   openSecret: (envelope, binding) => {
     opened.push(binding);
     return openSealedSecret(KEYRING, envelope, binding);
@@ -270,12 +270,12 @@ describe("admitConnectionRows", () => {
 
   test("a legacy engine whose record opens a local file is ENGINE_UNSUPPORTED and db2 outside the allowlist is ENGINE_NOT_ALLOWED", () => {
     const db2Definition = { host: "db2.example.internal", port: 50000, database: "ORDERS" };
-    // mssql, which OPTIONS allows, under a crafted record that opens a local file.
+    // oracle, which OPTIONS allows, under a crafted record that opens a local file.
     const rows = [
-      connectionRow({ id: "file", engine: "mssql", definition: { database: "/srv/orders.db" } }),
+      connectionRow({ id: "file", engine: "oracle", definition: { database: "/srv/orders.db" } }),
       connectionRow({ id: "db2", engine: "db2", definition: db2Definition }),
     ];
-    underCatalog({ mssql: { opensLocalFile: true } }, () => {
+    underCatalog({ oracle: { opensLocalFile: true } }, () => {
       expect(itemsOf(admit(rows))).toEqual([
         skipItem("file", "ENGINE_UNSUPPORTED"),
         skipItem("db2", "ENGINE_NOT_ALLOWED"),
@@ -592,21 +592,14 @@ describe("admitConnectionRows", () => {
     expect(apiKey.admitted).toEqual([]);
     expect(itemsOf(apiKey)).toEqual([skipItem(ID, "DEFINITION_INVALID", { level: "read", path: "apiKeyId" })]);
 
-    // The write credential of a SQL Server row carries a connection string its provider never reads: the row is kept
-    // with read access only.
-    const mssqlDefinition = { host: "mssql.example.internal", port: 1433, database: "orders" };
-    const mssql = admit([
-      connectionRow({
-        engine: "mssql",
-        definition: mssqlDefinition,
-        write: { connectionString: "Server=mssql.example.internal;Password=example-only-in-string" },
-      }),
-    ]);
-    expect(mssql.admitted.map((connection) => [connection.read.user, connection.write])).toEqual([
+    // The write credential of a PostgreSQL row carries the same key pair: the row is kept with read access only.
+    const keyId = `example-only-${crypto.randomUUID()}`;
+    const writeKey = admit([connectionRow({ write: { ...WRITE, apiKeyId: keyId } })]);
+    expect(writeKey.admitted.map((connection) => [connection.read.user, connection.write])).toEqual([
       ["reader", undefined],
     ]);
-    expect(itemsOf(mssql)).toEqual([skipItem(ID, "DEFINITION_INVALID", { level: "write", path: "connectionString" })]);
-    expect(JSON.stringify(mssql.skipped)).not.toContain("example-only-in-string");
+    expect(itemsOf(writeKey)).toEqual([skipItem(ID, "DEFINITION_INVALID", { level: "write", path: "apiKeyId" })]);
+    expect(JSON.stringify(writeKey.skipped)).not.toContain(keyId);
 
     // The row's own columns are validated with the read record, the first refused field named.
     const columns: readonly (readonly [Readonly<Record<string, unknown>>, string])[] = [
@@ -782,8 +775,8 @@ describe("admitConnectionRows", () => {
       connectionRow({ id: "Bad_Id", definition }),
       connectionRow({ id: "twice", definition }),
       connectionRow({ id: "twice", definition }),
-      // mssql under a crafted record that opens a local file, below.
-      connectionRow({ id: "file", engine: "mssql", definition: { database: "/srv/file-value.db" } }),
+      // oracle under a crafted record that opens a local file, below.
+      connectionRow({ id: "file", engine: "oracle", definition: { database: "/srv/file-value.db" } }),
       connectionRow({ id: "db2", engine: "db2", definition }),
       connectionRow({ id: "no-provider", engine: "acmefoo", definition }),
       connectionRow({ id: "server", definition: { host: "host-value.example.internal", port: 5432 } }),
@@ -806,7 +799,7 @@ describe("admitConnectionRows", () => {
       connectionRow({ id: "api-key", definition, read: { ...READ, apiKeyId: leaked } }),
       connectionRow({ id: "kept", definition, write: WRITE }),
     ];
-    const result = underCatalog({ mssql: { opensLocalFile: true } }, () => admit(rows));
+    const result = underCatalog({ oracle: { opensLocalFile: true } }, () => admit(rows));
     const items = itemsOf(result);
 
     expect(result.admitted.map((connection) => connection.id)).toEqual(["moved", "kept"]);

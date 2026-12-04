@@ -364,10 +364,13 @@ describe("the manifest", () => {
       terminator: legacy.capabilities.statementTerminator,
       previewTimeWindow: legacy.capabilities.previewTimeWindow,
       writtenIn: legacy.labels.statementLanguage,
+      // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
+      selectRowBound: "limit",
     } as never);
     // Each also as written, so a stale capture cannot pass on both sides of the comparison above.
     expect(facts?.identifierQuoting).toBe("double-always");
     expect(facts?.terminator).toBe("none");
+    expect(facts?.selectRowBound).toBe("limit");
     expect(facts?.previewTimeWindow?.column).toBe("time");
     expect(facts?.previewTimeWindow?.since).toBe("now() - INTERVAL '1 hour'");
     expect(facts?.writtenIn).toStartWith("Apache DataFusion SQL as InfluxDB 3 runs it, not InfluxQL and not Flux:");

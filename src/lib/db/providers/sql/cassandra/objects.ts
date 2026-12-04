@@ -352,7 +352,7 @@ function literal(value: string): string {
  *
  * Not `SQLBaseProvider.escapeIdentifier`: that is a protected method on the class which
  * branches on `this.type`, and this module is the free-function half of the provider. The rule
- * it would apply for a non-mysql, non-mssql dialect is the same one written here.
+ * it would apply for a non-mysql dialect is the same one written here.
  */
 function identifier(value: string): string {
   return `"${value.replace(/"/g, '""')}"`;

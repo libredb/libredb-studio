@@ -146,7 +146,7 @@ const IMPLICIT_PRIMARY_KEY = "(primary key)";
  * sides of the comparison were spelled the same way. They are not: an entry's `name` is its
  * ADDRESS, qualified as far as the object read supplied segments, while `referencedTable` is
  * written by the provider in its own flat dialect — `postgres.ts` strips `public.`,
- * `mssql.ts` strips the object's own schema, `mysql.ts` is always bare. Every same-schema
+ * SQL Server's session (`packages/provider-mssql/src/session.ts`) strips the object's own schema, `mysql.ts` is always bare. Every same-schema
  * foreign key on PostgreSQL `public`, SQL Server `dbo` and all of MySQL was therefore
  * annotated as pointing outside the inventory it is sitting in.
  *

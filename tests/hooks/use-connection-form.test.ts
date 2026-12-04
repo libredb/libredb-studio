@@ -1994,20 +1994,6 @@ describe("useConnectionForm", () => {
     expect(result.current.sslMode).toBe("require");
   });
 
-  test("handlePasteConnectionString reads Encrypt out of an ADO.NET string", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("Server=sql.example.com,1433;Database=db;Encrypt=True;TrustServerCertificate=True;");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.type).toBe("mssql");
-    expect(result.current.sslMode).toBe("require");
-  });
-
   // The caution has to be VISIBLE, and visible in the right colour. The paste itself
   // worked - every other field was filled in - so this is not a red refusal (that was
   // the affordance-contradicts-the-sentence defect of #449 in the other direction: a
@@ -2272,29 +2258,6 @@ describe("useConnectionForm", () => {
 
     expect(result.current.type).toBe("oracle");
     expect(result.current.serviceName).toBe("myservice");
-    expect(result.current.showAdvanced).toBe(true);
-  });
-
-  // ── Edit mode with MSSQL instanceName ──────────────────────────────────
-
-  test("populates MSSQL instanceName and showAdvanced in edit mode", () => {
-    const editConn: DatabaseConnection = {
-      id: "edit-mssql",
-      name: "MSSQL DB",
-      type: "mssql",
-      host: "mssql.example.com",
-      port: 1433,
-      user: "sa",
-      password: "mssqlpass",
-      database: "master",
-      instanceName: "SQLEXPRESS",
-      createdAt: new Date(),
-    };
-
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: editConn }));
-
-    expect(result.current.type).toBe("mssql");
-    expect(result.current.instanceName).toBe("SQLEXPRESS");
     expect(result.current.showAdvanced).toBe(true);
   });
 
@@ -3744,32 +3707,6 @@ describe("useConnectionForm", () => {
     expect(result.current.schema).toBe("");
   });
 
-  // ── buildConnection with MSSQL instanceName ────────────────────────────
-
-  test("buildConnection includes MSSQL instanceName", async () => {
-    const fetchMock = mockGlobalFetch({
-      "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
-    });
-
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-    act(() => result.current.setType("postgres"));
-
-    act(() => {
-      result.current.setType("mssql");
-      result.current.setInstanceName("SQLEXPRESS");
-    });
-
-    await act(async () => {
-      await result.current.handleTestConnection();
-    });
-
-    const testCall = fetchMock.mock.calls.find(
-      (call) => typeof call[0] === "string" && call[0].includes("/api/db/test-connection"),
-    );
-    const body = JSON.parse(testCall![1]!.body as string);
-    expect(body.instanceName).toBe("SQLEXPRESS");
-  });
-
   // ── handleConnect sets network error on fetch failure ──────────────────
 
   test("handleConnect sets network error on fetch failure", async () => {
@@ -3824,26 +3761,6 @@ describe("useConnectionForm", () => {
     expect(result.current.host).toBe("localhost");
     expect(result.current.user).toBe("");
     expect(result.current.password).toBe("");
-  });
-
-  // #1211: tedious reaches SQL Server over TCP only, so an np:/lpc: server cannot be honoured.
-  test("handlePasteConnectionString warns instead of filling host from a named-pipes server", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("Server=np:myserver;Database=mydb;");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.type).toBe("mssql");
-    expect(result.current.testResult!.tone).toBe("warning");
-    expect(result.current.testResult!.message).toContain('"np:"');
-    expect(result.current.host).toBe("localhost");
-    // The form opened on PostgreSQL; its 5432 must not survive the switch to SQL Server.
-    expect(result.current.port).toBe("1433");
-    expect(result.current.database).toBe("mydb");
   });
 
   // #842: AWS DocumentDB's own console gives out `tlsCAFile=global-bundle.pem`, a path on

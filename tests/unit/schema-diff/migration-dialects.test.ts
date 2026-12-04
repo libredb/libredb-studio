@@ -75,13 +75,6 @@ describe("migration dialect regressions (#284)", () => {
     }
   }
 
-  test("SQL Server starts a transaction using T-SQL's transaction keyword", () => {
-    const sql = generateMigrationSQL(diff({ action: "removed" }), "mssql");
-    expect(sql).toMatch(/^BEGIN TRANSACTION;$/m);
-    expect(sql).toMatch(/^COMMIT;$/m);
-    expect(sql).not.toMatch(/^BEGIN;$/m);
-  });
-
   test("Oracle has no transaction wrapper and uses portable DROP forms", () => {
     const sql = generateMigrationSQL(diff({ action: "removed" }), "oracle");
     expect(sql).toContain('DROP TABLE "items";');
@@ -112,7 +105,7 @@ describe("migration dialect regressions (#284)", () => {
     });
   }
 
-  for (const dialect of ["mssql", "oracle"] as const) {
+  for (const dialect of ["oracle"] as const) {
     test(`${dialect}: drop indexes and foreign keys before their columns`, () => {
       const sql = generateMigrationSQL(
         diff({
@@ -124,18 +117,13 @@ describe("migration dialect regressions (#284)", () => {
       );
       expect(sql.indexOf("DROP INDEX")).toBeLessThan(sql.indexOf("DROP COLUMN"));
       expect(sql.indexOf("DROP CONSTRAINT")).toBeLessThan(sql.indexOf("DROP COLUMN"));
-      if (dialect === "mssql") {
-        expect(sql).toContain("DROP INDEX IF EXISTS [idx_old] ON [items];");
-        expect(sql).toContain("ALTER TABLE [items] DROP CONSTRAINT IF EXISTS [fk_items_old];");
-      } else {
-        expect(sql).toContain('DROP INDEX "idx_old";');
-        expect(sql).toContain('ALTER TABLE "items" DROP CONSTRAINT "fk_items_old";');
-        expect(sql).not.toContain("IF EXISTS");
-      }
+      expect(sql).toContain('DROP INDEX "idx_old";');
+      expect(sql).toContain('ALTER TABLE "items" DROP CONSTRAINT "fk_items_old";');
+      expect(sql).not.toContain("IF EXISTS");
     });
   }
 
-  for (const dialect of ["mssql", "oracle", "cassandra"] as const) {
+  for (const dialect of ["oracle", "cassandra"] as const) {
     test(`${dialect}: object names cannot escape generated comments with a newline`, () => {
       const attack = "x\r\nDELETE FROM valuable;\n--";
       const sql = generateMigrationSQL(

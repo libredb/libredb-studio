@@ -392,13 +392,13 @@ describe("engineServerDialect", () => {
     expect(Object.fromEntries(SQL_ENGINES.map((type) => [type, engineServerDialect(type).planEstimate]))).toEqual(
       Object.fromEntries(SQL_ENGINES.map((type) => [type, censusDialect(type).planEstimate])),
     );
-    // Both kinds of estimate and its absence are stated, so the comparison reads each shape.
+    // A prefix and its absence are stated, so the comparison reads each shape. No engine Studio bundles states a
+    // session mode since SQL Server moved into its provider package; tests/unit/lib/agent/composed-sql.test.ts holds
+    // that shape on a planted package engine.
     expect(censusStating(({ planEstimate }) => planEstimate === "unsupported").length).toBeGreaterThan(0);
-    for (const kind of ["prefix", "session-mode"] as const) {
-      expect(
-        censusStating(({ planEstimate }) => planEstimate !== "unsupported" && planEstimate.kind === kind).length,
-      ).toBeGreaterThan(0);
-    }
+    expect(
+      censusStating(({ planEstimate }) => planEstimate !== "unsupported" && planEstimate.kind === "prefix").length,
+    ).toBeGreaterThan(0);
     for (const type of SQL_ENGINES) {
       const planEstimate = engineServerDialect(type).planEstimate;
       if (planEstimate !== "unsupported") expect(Object.isFrozen(planEstimate)).toBe(true);
@@ -608,8 +608,8 @@ describe("the client dialect", () => {
  * The estimating EXPLAIN prefix is restated in the agent rather than read from the provider (#1821 ruling 4): MySQL
  * measures its format on the agent connection too, so the format is not known until connect. What is known before
  * connect is the format each provider declares, and the editor's strategy for that format must build the same
- * estimating statement the agent composes. SQL Server is the one exception: its plan is a session mode, and its
- * provider declares no EXPLAIN at all.
+ * estimating statement the agent composes. SQL Server was the one exception, its plan a session mode and its provider
+ * declaring no EXPLAIN at all, until it moved into its provider package.
  */
 describe("the estimating EXPLAIN agrees with the editor's strategy", () => {
   test.each(SQL_ENGINES.filter((type) => censusDialect(type).planEstimate !== "unsupported"))(
@@ -629,23 +629,11 @@ describe("the estimating EXPLAIN agrees with the editor's strategy", () => {
     },
   );
 
-  test("some SQL engines' estimate is the editor's strategy and some estimating engines' is not", () => {
+  test("some SQL engines' estimate is the editor's strategy, each of them an estimating engine", () => {
     const estimating = censusStating(({ planEstimate }) => planEstimate !== "unsupported");
     const editor = censusStating(({ planEstimateIsEditorStrategy }) => planEstimateIsEditorStrategy);
     expect(editor.length).toBeGreaterThan(0);
-    expect(editor.length).toBeLessThan(estimating.length);
     for (const type of editor) expect(estimating).toContain(type);
-  });
-
-  test("mssql declares no EXPLAIN, and its estimating plan is the session mode", async () => {
-    const provider = await createDatabaseProvider(
-      censusConnection("mssql"),
-      {},
-      executionContextFor("agent-read-only"),
-    );
-    expect(provider.getCapabilities().supportsExplain).toBe(false);
-    expect(provider.getCapabilities().explainFormat).toBeUndefined();
-    expect(composeEstimatingExplain("mssql", "SELECT 1")).toEqual({ sql: "SELECT 1", mode: "estimate-plan" });
   });
 });
 

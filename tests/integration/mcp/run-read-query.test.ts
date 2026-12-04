@@ -1693,10 +1693,10 @@ describe("a provider the profile seam should never hand out", () => {
 });
 
 describe("an engine whose paging clause is its own", () => {
-  // SQL Server pages with ORDER BY ... OFFSET ... FETCH, so every text that names a paging clause must read the
-  // connection's engine, not one engine's words for all.
-  const MSSQL_PAGING = "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY";
-  const sqlServer = (rows: Record<string, unknown>[]) => {
+  // Db2 pages with ORDER BY ... OFFSET ... FETCH, so every text that names a paging clause must read the connection's
+  // engine, not one engine's words for all.
+  const DB2_PAGING = "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY";
+  const db2 = (rows: Record<string, unknown>[]) => {
     const queryReadOnly = mock(async () => ({ rows, fields: ["id"], rowCount: rows.length, executionTime: 1 }));
     const provider = {
       getCapabilities: () => ({}),
@@ -1708,13 +1708,13 @@ describe("an engine whose paging clause is its own", () => {
         offset: options.offset ?? 0,
       }),
     };
-    return { queryReadOnly, context: fakeContext(provider as unknown as Partial<DatabaseProvider>, "mssql") };
+    return { queryReadOnly, context: fakeContext(provider as unknown as Partial<DatabaseProvider>, "db2") };
   };
 
-  test("an offset on a query with its own TOP is refused with SQL Server's paging clause", async () => {
-    const { queryReadOnly, context } = sqlServer([]);
+  test("an offset on a query with its own FETCH FIRST is refused with Db2's paging clause", async () => {
+    const { queryReadOnly, context } = db2([]);
     const result = await direct(
-      { connection_id: "seed:fake", sql: "SELECT TOP 5 id FROM numbers", offset: 10 },
+      { connection_id: "seed:fake", sql: "SELECT id FROM numbers FETCH FIRST 5 ROWS ONLY", offset: 10 },
       undefined,
       context,
     );
@@ -1723,23 +1723,23 @@ describe("an engine whose paging clause is its own", () => {
       content: [
         {
           type: "text",
-          text: `This query has its own LIMIT or TOP, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: ${MSSQL_PAGING}.`,
+          text: `This query has its own FETCH FIRST, OFFSET ... FETCH or LIMIT, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: ${DB2_PAGING}.`,
         },
       ],
     });
     expect(queryReadOnly).not.toHaveBeenCalled();
   });
 
-  test("more rows than a query that cannot be paged holds are hinted with SQL Server's paging clause", async () => {
-    const { context } = sqlServer([{ id: 1 }, { id: 2 }]);
+  test("more rows than a query that cannot be paged holds are hinted with Db2's paging clause", async () => {
+    const { context } = db2([{ id: 1 }, { id: 2 }]);
     const result = await direct(
-      { connection_id: "seed:fake", sql: "SELECT TOP 2 id FROM numbers", max_rows: 1 },
+      { connection_id: "seed:fake", sql: "SELECT id FROM numbers FETCH FIRST 2 ROWS ONLY", max_rows: 1 },
       undefined,
       context,
     );
     expect(result.structuredContent?.pagination).toMatchObject({ hasMore: true, nextOffset: null, wasLimited: false });
-    expect(result.structuredContent?.hint).toBe(moreRowsThanPageableHint("mssql"));
-    expect(result.structuredContent?.hint).toContain(`Page it in SQL: ${MSSQL_PAGING}.`);
+    expect(result.structuredContent?.hint).toBe(moreRowsThanPageableHint("db2"));
+    expect(result.structuredContent?.hint).toContain(`Page it in SQL: ${DB2_PAGING}.`);
   });
 });
 

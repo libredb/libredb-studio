@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { batchScriptGrammar } from "../../helpers/planted-sql-grammar";
 import {
   cursorTarget,
   RunTargetRangeError,
@@ -11,7 +12,7 @@ import {
 } from "@/lib/sql/run-target";
 
 const PG = resolveSqlGrammar("postgres");
-const TSQL = resolveSqlGrammar("mssql");
+const BATCHES = batchScriptGrammar();
 const ES = resolveSqlGrammar("elasticsearch");
 const TWO = "SELECT 1;\n\nSELECT 2;"; // targets [0, 8) and [11, 19); length 20
 /** A rule that holds a grammar, as `runnableTarget` takes it. */
@@ -115,21 +116,21 @@ describe("the cursor", () => {
     });
   });
 
-  test("a T-SQL batch offers its statements one by one (#1312)", () => {
+  test("a batch offers its statements one by one, under a batch script grammar (#1312)", () => {
     const BATCH = "SELECT 1; DELETE FROM t\nGO\nSELECT 2";
-    expect(runTarget(sqlAt(BATCH, 3, { grammar: TSQL }))).toEqual({
+    expect(runTarget(sqlAt(BATCH, 3, { grammar: BATCHES }))).toEqual({
       statement: "SELECT 1",
       range: { start: 0, end: 8 },
     });
-    expect(runTarget(sqlAt(BATCH, 15, { grammar: TSQL }))).toEqual({
+    expect(runTarget(sqlAt(BATCH, 15, { grammar: BATCHES }))).toEqual({
       statement: "DELETE FROM t",
       range: { start: 10, end: 23 },
     });
   });
 
-  test("a T-SQL procedure batch is one target (#1312)", () => {
+  test("a procedure batch is one target, under a batch script grammar (#1312)", () => {
     const PROC = "CREATE PROCEDURE p AS BEGIN SET NOCOUNT ON; SELECT 1; END\nGO\nSELECT 2";
-    expect(runTarget(sqlAt(PROC, 50, { grammar: TSQL }))).toEqual({
+    expect(runTarget(sqlAt(PROC, 50, { grammar: BATCHES }))).toEqual({
       statement: "CREATE PROCEDURE p AS BEGIN SET NOCOUNT ON; SELECT 1; END",
       range: { start: 0, end: 57 },
     });

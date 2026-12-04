@@ -17,7 +17,6 @@ describe("quoteIdentifier", () => {
     // is the right one for this id, and it is asserted rather than assumed.
     expect(quoteIdentifier("name", "trino")).toBe('"name"');
     expect(quoteIdentifier("name", "mysql")).toBe("`name`");
-    expect(quoteIdentifier("name", "mssql")).toBe("[name]");
     expect(quoteIdentifier("name", "databend")).toBe("`name`");
   });
 
@@ -34,7 +33,6 @@ describe("quoteIdentifier", () => {
     // Measured on Trino 476: `SELECT 1 AS "a""b"` answers a column named `a"b`.
     expect(quoteIdentifier('a"b', "trino")).toBe('"a""b"');
     expect(quoteIdentifier("a`b", "mysql")).toBe("`a``b`");
-    expect(quoteIdentifier("a]b", "mssql")).toBe("[a]]b]");
     // Databend reads a backtick name in every sql_dialect, and a doubled backtick is
     // its only escape there (measured, probe L4): a backslash stays data.
     expect(quoteIdentifier("a`b", "databend")).toBe("`a``b`");
@@ -46,7 +44,6 @@ describe("quoteIdentifier", () => {
 
     expect(quoteIdentifier(hostile, "postgres")).toBe('"x = 1; DELETE FROM users; --"');
     expect(quoteIdentifier(hostile, "mysql")).toBe("`x = 1; DELETE FROM users; --`");
-    expect(quoteIdentifier(hostile, "mssql")).toBe("[x = 1; DELETE FROM users; --]");
   });
 
   test("preserves a name that needs quoting to be legal at all", () => {

@@ -31,23 +31,6 @@ describe("quoteLiteral", () => {
     expect(quoteLiteral("O'Brien", "db2")).toBe("'O''Brien'");
   });
 
-  test("prefixes the SQL Server literal with N, so the value is read as Unicode", () => {
-    // SQL Server parses a BARE literal in the DATABASE's collation code page, and only
-    // an `N`-prefixed one as Unicode. Measured on SQL Server 2022 CU26 against
-    // AdventureWorks2022, collation `SQL_Latin1_General_CP1_CI_AS` (code page 1252):
-    // `SELECT 'Müşteri'` answers `Müsteri`, because `ş` (U+015F) is not in 1252 and the
-    // server best-fits it to `s`. With schemas `Müşteri` and `Müsteri` both present,
-    // `… WHERE s.name = 'Müşteri'` matched `Müsteri.Siparis` - the WRONG object - while
-    // `… WHERE s.name = N'Müşteri'` matched `Müşteri.Sipariş`. Every catalog name this
-    // repo composes a selector against is `sysname`, which is `nvarchar(128)`.
-    expect(quoteLiteral("Müşteri", "mssql")).toBe("N'Müşteri'");
-    // The escaping is the standard doubling either way: the prefix decides the
-    // character set, not the escape.
-    expect(quoteLiteral("O'Brien", "mssql")).toBe("N'O''Brien'");
-    // A backslash is ordinary data on this dialect, as it is on the `standard` ones.
-    expect(quoteLiteral("a\\b", "mssql")).toBe("N'a\\b'");
-  });
-
   test("escapes both the quote and the backslash with a backslash on spark", () => {
     // Spark's lexer pairs a backslash with the next character inside '...' under every setting, and its own
     // Literal.sql writes a quote as \' ; a doubled quote is an escape only from Spark 4.1, so it is not used.
@@ -128,9 +111,6 @@ describe("positionalPlaceholder", () => {
     expect(positionalPlaceholder("mysql", 2)).toBe("?");
     expect(positionalPlaceholder("oracle", 1)).toBe(":1");
     expect(positionalPlaceholder("oracle", 2)).toBe(":2");
-    // mssql binds `request.input("p1", ...)`, so the statement must say `@p1`.
-    expect(positionalPlaceholder("mssql", 1)).toBe("@p1");
-    expect(positionalPlaceholder("mssql", 2)).toBe("@p2");
     // Druid's provider binds a `parameters` array against `?` placeholders, which
     // its own doc comment records as live-verified.
     expect(positionalPlaceholder("druid", 1)).toBe("?");
@@ -208,12 +188,6 @@ describe("unquoteLiteral", () => {
     expect(unquoteLiteral("'a''b'", "spark")).toBeUndefined();
   });
 
-  test("accepts the Unicode prefix SQL Server's literals carry", () => {
-    expect(unquoteLiteral("N'abc'", "mssql")).toBe("abc");
-    expect(unquoteLiteral("N'it''s'", "mssql")).toBe("it's");
-    expect(unquoteLiteral("'abc'", "mssql")).toBe("abc");
-  });
-
   test("answers undefined for text that is not exactly one literal", () => {
     // What a catalog reports for an expression default or a number, which the caller
     // passes through as written rather than decoding.
@@ -240,7 +214,7 @@ describe("unquoteLiteral", () => {
   // third, half-right copy of the escape rules from being written somewhere else.
   test("round-trips every value quoteLiteral can produce, on every dialect", () => {
     const values = ["", "abc", "it's", "a''b", "a\\b", "a\\", "'", "\\", "a\nb", "a\tb", "a\u0000b", "O'Brien\\"];
-    const dialects: DatabaseType[] = ["postgres", "mysql", "mssql", "spark", "duckdb", "trino", "databend"];
+    const dialects: DatabaseType[] = ["postgres", "mysql", "spark", "duckdb", "trino", "databend"];
     for (const dialect of dialects) {
       for (const value of values) {
         expect(unquoteLiteral(quoteLiteral(value, dialect), dialect)).toBe(value);
@@ -272,7 +246,6 @@ describe("temporalLiteral", () => {
   test("every other dialect, and no dialect, keeps the quoted text it had", () => {
     expect(temporalLiteral("2026-01-27", "date", "postgres")).toBe("'2026-01-27'");
     expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", "mysql")).toBe("'2026-01-27 14:30:00'");
-    expect(temporalLiteral("2026-01-27", "date", "mssql")).toBe("N'2026-01-27'");
     expect(temporalLiteral("2026-01-27", "date", undefined)).toBe("'2026-01-27'");
   });
 });

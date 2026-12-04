@@ -2,8 +2,8 @@
  * Who opened the transaction that `POST /api/db/transaction` is holding open on a connection.
  *
  * The provider's transaction state (`txActive` / `txClient` in
- * `src/lib/db/providers/sql/postgres.ts`, and the equivalents in the mysql, mssql and oracle
- * providers) lives on the provider instance, and `getOrCreateProvider` caches one instance per
+ * `src/lib/db/providers/sql/postgres.ts`, the equivalents in the mysql and oracle providers, and
+ * SQL Server's package session) lives on the provider instance, and `getOrCreateProvider` caches one instance per
  * connection, server and credentials (`providerCacheKey`), not per user. Every Studio user who
  * reaches a connection with the same credentials therefore drives ONE transaction. Measured on
  * PostgreSQL 18.4 on 2026-09-13, through the product's own route, two
@@ -46,13 +46,15 @@
  *  1. The route reconciles against the provider on every call. `PostgresProvider` and
  *     `MySQLProvider` auto-roll back after their own `TX_TIMEOUT_MS` (5 minutes from BEGIN, not
  *     refreshed by activity) with no session behind that rollback at all, so a record can outlive
- *     the transaction it names. `MSSQLProvider` and `OracleProvider` do the same, but ONLY when
- *     they are owned, that is created with the `owner` of a per-user provider, which only
- *     governance sets (docs/GOVERNANCE.md#per-user-providers). When the provider reports no open transaction, the
- *     record is dropped and the connection is free.
+ *     the transaction it names. `OracleProvider` does the same, but ONLY when it is owned, that is
+ *     created with the `owner` of a per-user provider, which only governance sets
+ *     (docs/GOVERNANCE.md#per-user-providers). SQL Server's package session
+ *     (packages/provider-mssql/src/session.ts) has no timer at all: its transaction ends at its
+ *     commit, its rollback or the session's close. When the provider reports no open transaction,
+ *     the record is dropped and the connection is free.
  *  2. This lease expires after `OWNERSHIP_IDLE_MS` with no action from the owner. That is the
- *     release that matters for `MSSQLProvider` and `OracleProvider` without an owner, every
- *     install without governance, where they have no timeout of their own: without it an abandoned
+ *     release that matters for SQL Server's package session always, and for `OracleProvider`
+ *     without an owner, every install without governance, where they have no timeout of their own: without it an abandoned
  *     transaction there would hold the connection for the life of the process. An open
  *     transaction with no live record is treated as unowned and any session may commit or roll it
  *     back, which is the escape hatch that makes the refusal safe.

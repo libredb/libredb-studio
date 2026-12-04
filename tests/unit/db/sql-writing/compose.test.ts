@@ -14,7 +14,6 @@ import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
 import { MONGODB_INSERT_DOCUMENTS } from "@/lib/db/providers/document/mongodb/sql-writing";
 import { CASSANDRA_CREATE_TABLE_KEY_CLAUSE } from "@/lib/db/providers/sql/cassandra/sql-writing";
 import { cassandraLiteral, cqlFrozenNested } from "@/lib/db/providers/sql/cassandra/typed-literals";
-import { MSSQL_BOUND_EDIT, MSSQL_TYPED_LITERAL } from "@/lib/db/providers/sql/mssql-sql-writing";
 import {
   ORACLE_BOUND_EDIT,
   ORACLE_COLUMN_WRITERS,
@@ -470,8 +469,6 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     );
     expect(SQL_WRITING_FUNCTIONS.rewriteDeclareds.cassandra?.rewriteDeclared).toBe(cqlFrozenNested);
     expect(SQL_WRITING_FUNCTIONS.typedLiterals.cassandra?.typedLiteral).toBe(cassandraLiteral);
-    expect(SQL_WRITING_FUNCTIONS.boundEdits.mssql?.boundEdit).toBe(MSSQL_BOUND_EDIT);
-    expect(SQL_WRITING_FUNCTIONS.typedLiterals.mssql?.typedLiteral).toBe(MSSQL_TYPED_LITERAL);
     expect(SQL_WRITING_FUNCTIONS.temporalLiterals.oracle?.temporalLiteral).toBe(ORACLE_TEMPORAL_LITERAL);
     expect(SQL_WRITING_FUNCTIONS.boundEdits.oracle?.boundEdit).toBe(ORACLE_BOUND_EDIT);
     expect(SQL_WRITING_FUNCTIONS.columnWriters.oracle?.columnWriters).toBe(ORACLE_COLUMN_WRITERS);

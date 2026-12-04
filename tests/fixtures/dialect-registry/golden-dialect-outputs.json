@@ -95,18 +95,6 @@
   "selectQuery": "{\n  \"database\": \"c0\",\n  \"collection\": \"Order\\\"Items\",\n  \"operation\": \"find\",\n  \"filter\": {},\n  \"options\": {\n    \"projection\": {\n      \"id\": 1,\n      \"name\": 1\n    },\n    \"limit\": 100\n  }\n}",
   "countQuery": "{\n  \"database\": \"c0\",\n  \"collection\": \"Order\\\"Items\",\n  \"operation\": \"count\",\n  \"filter\": {}\n}"
  },
- "mssql": {
-  "queryLanguage": "sql",
-  "queryDialect": null,
-  "tabType": "sql",
-  "monacoLanguage": "sql",
-  "offersColumnProfiling": true,
-  "offersCodeGeneration": true,
-  "offersCountQuery": true,
-  "tableQuery": "SELECT * FROM c0.[Order\"Items];",
-  "selectQuery": "SELECT TOP 100\n  id,\n  name\nFROM c0.[Order\"Items]\nWHERE 1=1;",
-  "countQuery": "SELECT COUNT_BIG(*) AS row_count\nFROM c0.[Order\"Items];"
- },
  "mysql": {
   "queryLanguage": "sql",
   "queryDialect": null,

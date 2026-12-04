@@ -1734,6 +1734,15 @@ export interface ProviderCapabilities {
    */
   previewTimeWindow?: PreviewTimeWindow;
   /**
+   * Where Generate Query's starter SELECT bounds its rows, for an SQL engine whose grammar takes no `LIMIT` clause.
+   *
+   * Absent means after the WHERE, as `LIMIT 100`, which every SQL engine the shared form served wrote. `"top"` writes
+   * the bound at the head, `SELECT TOP 100`, and no `LIMIT`. Composed from a package's SQL statement facts
+   * (`sqlStatements.selectRowBound`, `sqlStatementMembers` in src/lib/db/client-capabilities.ts) and read by
+   * `generateSelectQuery`, never by a type-id.
+   */
+  selectRowBound?: "top";
+  /**
    * The container levels this engine nests its objects in, outermost first (#789).
    *
    * Absent or empty means the engine has none, and that is a claim about the engine

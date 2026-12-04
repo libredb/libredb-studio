@@ -37,7 +37,6 @@ describe("resolveSqlGrammar", () => {
     ["mysql", "comment"],
     ["postgres", "code"],
     ["oracle", "code"],
-    ["mssql", "code"],
     // Trino, probed 2026-08-20 on 476: `#` opens nothing in either position.
     // `SELECT 1 AS a # trailing` is "line 1:15: mismatched input '#'" and
     // `SELECT # x` is "line 1:8: mismatched input '#'", so the rest of the line is
@@ -111,7 +110,6 @@ describe("resolveSqlGrammar", () => {
   test.each<DatabaseType>([
     "mysql",
     "postgres",
-    "mssql",
     "trino",
     "cassandra",
     // `SELECT q'[x]' AS a` on v1.5.5 is `Catalog Error: Type with name q does not
@@ -129,10 +127,6 @@ describe("resolveSqlGrammar", () => {
 
   // ── `[…]`: two readings that cannot both apply (#295) ────────────────────
   //
-  // - SQL Server: `[name]` is a delimited identifier and a `]` inside it is
-  //   written doubled. This repo's own quoter emits exactly that
-  //   (`src/lib/sql/identifier.ts`), and the MSSQL provider's
-  //   `escapeIdentifier` is pinned on it.
   // - PostgreSQL: `expression[subscript]` and `expression[lower:upper]` are how it
   //   reads an element and a slice (manual 4.2.3 Subscripts), and array
   //   constructors nest - the manual's own example is `SELECT ARRAY[[1,2],[3,4]]`
@@ -140,7 +134,6 @@ describe("resolveSqlGrammar", () => {
   //   (4.1.1), so `[` is never a name quote and the subscript reading is the only
   //   one the dialect has.
   test.each<[DatabaseType, BracketGrammar]>([
-    ["mssql", "quoted-identifier"],
     ["postgres", "subscript"],
     // Trino, probed on 476, and BOTH halves of the rule were measured rather than one
     // inferred from the other. It subscripts: `SELECT ARRAY[1,2][1]` answers 1. It
@@ -196,9 +189,6 @@ describe("resolveSqlGrammar", () => {
   //
   // - PostgreSQL: block comments nest, "as specified in the SQL standard but
   //   unlike C" (PostgreSQL manual, 4.1.5 Comments).
-  // - SQL Server: nested comments are supported - a `/*` anywhere inside a comment
-  //   opens a nested one and needs its own `*/` (T-SQL "Slash Star (Block
-  //   Comment)").
   // - MySQL/MariaDB: nested comments are NOT supported and are deprecated (MySQL
   //   reference manual, 11.7 Comments), so the first `*/` ends the run.
   // - Oracle: node-oracledb's own tokenizer (`_parseMultiLineComment`) stops at the
@@ -207,7 +197,6 @@ describe("resolveSqlGrammar", () => {
 
   test.each<[DatabaseType, BlockCommentGrammar]>([
     ["postgres", "nesting"],
-    ["mssql", "nesting"],
     ["mysql", "flat"],
     ["oracle", "flat"],
     // Trino, probed on 476: `SELECT /* a /* b */ 1 AS a` returns the column, so the
@@ -254,7 +243,7 @@ describe("resolveSqlGrammar", () => {
   //    CQL fact - a line comment needs a newline to close it - and that one still
   //    has no field here (see `CASSANDRA_GRAMMAR`).
   //
-  // Code: five engines, each refusing the characters outright, so
+  // Code: four engines, each refusing the characters outright, so
   // nothing on that line is hidden - which is the only thing these readers ask.
   //  - `postgres` (18): `SELECT 1 // 2` is "operator does not exist: integer //
   //    integer", so `//` is an OPERATOR NAME there, and `SELECT 1 AS a // note` is
@@ -262,7 +251,6 @@ describe("resolveSqlGrammar", () => {
   //  - `mysql` (26.7.0): ERROR 1064 near '// note'.
   //  - `oracle` (Oracle Free 23, via sqlplus): ORA-00923 "FROM keyword not found
   //    where expected".
-  //  - `mssql` (2022, via sqlcmd): Msg 102 "Incorrect syntax near '/'".
   //  - `trino` (476, `POST /v1/statement`): "line 1:15: mismatched input '/'".
   test.each<[DatabaseType, boolean]>([
     ["cassandra", true],
@@ -272,7 +260,6 @@ describe("resolveSqlGrammar", () => {
     ["postgres", false],
     ["mysql", false],
     ["oracle", false],
-    ["mssql", false],
     ["trino", false],
     // DuckDB, probed on v1.5.5: `SELECT 1 AS a // note` is `Parser Error: syntax error
     // at or near "//"`, so the characters are refused where they stand rather than
@@ -314,7 +301,7 @@ describe("hashRunIsAmbiguous", () => {
   test("is true only where the reading is the undecided one", () => {
     expect(hashRunIsAmbiguous(DEFAULT_SQL_GRAMMAR)).toBe(true);
     expect(hashRunIsAmbiguous(resolveSqlGrammar("mysql"))).toBe(false);
-    expect(hashRunIsAmbiguous(resolveSqlGrammar("mssql"))).toBe(false);
+    expect(hashRunIsAmbiguous(resolveSqlGrammar("oracle"))).toBe(false);
   });
 });
 
@@ -439,18 +426,6 @@ describe("script", () => {
   test("Oracle reads PL/SQL units and SQL*Plus's `/` line, one statement per request", () => {
     // A procedure cut at its inner `;` was stored INVALID (PLS-00103) on 26ai Free 23.26.3.
     expect(resolveSqlGrammar("oracle").script).toEqual({ blocks: "pl-sql", separatorLine: "/", unit: "statement" });
-  });
-
-  test("SQL Server sends the batch between GO lines as one request", () => {
-    // `DECLARE @x INT = 5; SELECT @x * 2` as two requests was `Must declare the scalar
-    // variable "@x"` on 2025 RTM-CU9.
-    // A MERGE keeps its `;`, which the server requires (Msg 10713, SF-046).
-    expect(resolveSqlGrammar("mssql").script).toEqual({
-      blocks: "none",
-      separatorLine: "GO",
-      unit: "batch",
-      terminatedStatements: ["MERGE"],
-    });
   });
 
   test.each<DatabaseType>(["postgres", "mysql", "db2", "duckdb", "trino", "cassandra"])(
