@@ -1020,9 +1020,9 @@ describe("QuerySafetyDialog", () => {
   });
 
   // A vocabulary that asks for a typed value, or keeps its statements from the analysis (#1089, section 5.5 and
-  // E10). These tests install a row of their own under the stand-in type id, trino, which ships no row
+  // E10). These tests install a row of their own under the stand-in type id, postgres, which ships no row
   // (tests/helpers/stand-in-vocabulary.ts), so each rule is pinned apart from any shipped vocabulary row, and the
-  // texts are read under Trino's grammar; a shipped row is pinned with its own commands in its engine's own unit tests.
+  // texts are read under PostgreSQL's grammar; a shipped row is pinned with its own commands in its engine's own unit tests.
   describe("a vocabulary's typed confirmation and its safety-analysis switch", () => {
     const MISSING_NAME =
       "This statement is confirmed by typing the connection's name, which this editor did not provide, so it cannot run from here.";
@@ -1981,7 +1981,7 @@ describe("isDangerousQuery", () => {
     },
   );
 
-  test.each<[string]>([["postgres"], ["mysql"], ["trino"]])(
+  test.each<[string]>([["postgres"], ["mysql"]])(
     "prompts on %s, where `//` is not a comment and the DROP is a statement",
     (type) => {
       expect(isDangerousQuery("SELECT 1 // note; DROP TABLE users", type as "postgres")).toBe(true);
@@ -2764,12 +2764,11 @@ describe("Snowflake's confirmation forms", () => {
     expect(isDangerousQuery(sql, "snowflake")).toBe(false);
   });
 
-  // Today's answers on three other engines, measured before the forms existed, so the forms reach no other dialect.
+  // Today's answers on two other engines, measured before the forms existed, so the forms reach no other dialect.
   // MERGE asks on every engine, as shared vocabulary rather than a Snowflake form.
   test.each([
     ["postgres", false],
     ["databend", false],
-    ["trino", false],
   ] as const)("%s keeps its verdicts", (type, expected) => {
     expect(isDangerousQuery("CREATE OR REPLACE VIEW v AS SELECT 1", type)).toBe(expected);
     expect(isDangerousQuery("MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", type)).toBe(true);
@@ -3166,7 +3165,6 @@ describe("MERGE asks on every SQL engine", () => {
     ["BEGIN MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN DELETE WHERE 1 = 1; END;", "oracle"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "db2"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "duckdb"],
-    ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "trino"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "databend"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "snowflake"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "spark"],

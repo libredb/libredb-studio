@@ -4,7 +4,6 @@ import type { AddressInfo } from "node:net";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { BLOCKED_HOST } from "@/lib/db/http/egress-policy";
 import { ElasticsearchProvider, OpenSearchProvider } from "@/lib/db/providers/sql/search";
-import { TrinoProvider } from "@/lib/db/providers/sql/trino";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend";
 import type { DatabaseConnection, ProviderBuildContext } from "@/lib/db/types";
 import { BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
@@ -26,7 +25,6 @@ afterEach(() => {
 const handedDecision = [
   ["Elasticsearch", "elasticsearch", ElasticsearchProvider],
   ["OpenSearch", "opensearch", OpenSearchProvider],
-  ["Trino", "trino", TrinoProvider],
 ] as const;
 
 /**

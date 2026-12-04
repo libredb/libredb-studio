@@ -420,7 +420,7 @@ describe("the tool each engine is read with", () => {
       const language = statementLanguage[type];
       return language !== null && BUNDLED_ARMS[language] !== null && !statementRead[type];
     });
-    expect(closed).not.toEqual([]);
+    // No legacy engine keeps its read closed since Trino's move took the last, so this holds every engine to it.
     for (const type of closed) expect(mcpStatementToolFor(type)).toBeNull();
   });
 

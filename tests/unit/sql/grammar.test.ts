@@ -37,14 +37,6 @@ describe("resolveSqlGrammar", () => {
     ["mysql", "comment"],
     ["postgres", "code"],
     ["oracle", "code"],
-    // Trino, probed 2026-08-20 on 476: `#` opens nothing in either position.
-    // `SELECT 1 AS a # trailing` is "line 1:15: mismatched input '#'" and
-    // `SELECT # x` is "line 1:8: mismatched input '#'", so the rest of the line is
-    // not hidden - which is the only thing the readers in this folder ask. Leaving it
-    // at the compatibility default would ALSO make every `#` run ambiguous, and since
-    // #297 an unreadable span is a confirmation PROMPT - on a statement the engine
-    // simply refuses.
-    ["trino", "code"],
     // Cassandra, probed 2026-08-20 on 5.0.9 through the native protocol, in three
     // positions: `… WHERE id = 1 # trailing` is "line 1:44 no viable alternative at
     // character '#'", `SELECT # x\n id …` is the same at 1:7, and even `SELECT id#a`
@@ -110,7 +102,6 @@ describe("resolveSqlGrammar", () => {
   test.each<DatabaseType>([
     "mysql",
     "postgres",
-    "trino",
     "cassandra",
     // `SELECT q'[x]' AS a` on v1.5.5 is `Catalog Error: Type with name q does not
     // exist!` - the `q` was read as a type name, so the form is not in the grammar.
@@ -135,13 +126,6 @@ describe("resolveSqlGrammar", () => {
   //   one the dialect has.
   test.each<[DatabaseType, BracketGrammar]>([
     ["postgres", "subscript"],
-    // Trino, probed on 476, and BOTH halves of the rule were measured rather than one
-    // inferred from the other. It subscripts: `SELECT ARRAY[1,2][1]` answers 1. It
-    // NESTS: `SELECT ARRAY[ARRAY[1,2],ARRAY[3,4]][1][2]` answers 2. And it is not a
-    // name quote: `SELECT [customer] FROM tpch.sf1.nation` fails with "Column
-    // 'customer' cannot be resolved" - the brackets were read THROUGH to an
-    // expression, which the identifier reading could never do.
-    ["trino", "subscript"],
     // Cassandra, probed on 5.0.9, and both halves measured. `[…]` is a TERM the
     // parser reads through, not a name quote: `SELECT [id] FROM probe.customers`
     // answers a column literally named `[id]` whose type is `list` and whose value is
@@ -199,10 +183,6 @@ describe("resolveSqlGrammar", () => {
     ["postgres", "nesting"],
     ["mysql", "flat"],
     ["oracle", "flat"],
-    // Trino, probed on 476: `SELECT /* a /* b */ 1 AS a` returns the column, so the
-    // FIRST `*/` closed the run. A nesting reader would have seen an unterminated
-    // comment and refused to bound the statement.
-    ["trino", "flat"],
     // Cassandra, probed on 5.0.9: `SELECT /* a /* b */ id FROM probe.customers WHERE
     // id = 1` returns the row, so the FIRST `*/` closed the run. A nesting reader
     // would have seen an unterminated comment and refused to bound the statement.
@@ -251,13 +231,11 @@ describe("resolveSqlGrammar", () => {
   //  - `mysql` (26.7.0): ERROR 1064 near '// note'.
   //  - `oracle` (Oracle Free 23, via sqlplus): ORA-00923 "FROM keyword not found
   //    where expected".
-  //  - `trino` (476, `POST /v1/statement`): "line 1:15: mismatched input '/'".
   test.each<[DatabaseType, boolean]>([
     ["cassandra", true],
     ["postgres", false],
     ["mysql", false],
     ["oracle", false],
-    ["trino", false],
     // DuckDB, probed on v1.5.5: `SELECT 1 AS a // note` is `Parser Error: syntax error
     // at or near "//"`, so the characters are refused where they stand rather than
     // hiding the rest of the line.
@@ -425,7 +403,7 @@ describe("script", () => {
     expect(resolveSqlGrammar("oracle").script).toEqual({ blocks: "pl-sql", separatorLine: "/", unit: "statement" });
   });
 
-  test.each<DatabaseType>(["postgres", "mysql", "db2", "duckdb", "trino", "cassandra"])(
+  test.each<DatabaseType>(["postgres", "mysql", "db2", "duckdb", "cassandra"])(
     "%s keeps the default: every code `;` ends a statement",
     (type) => {
       expect(resolveSqlGrammar(type).script).toEqual(DEFAULT_SQL_GRAMMAR.script);

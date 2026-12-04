@@ -5729,7 +5729,7 @@ describe("useQueryExecution", () => {
 // =============================================================================
 //
 // Each engine's row declares `refuse` and `maxTextBytes` in its own unit tests, and the stand-in row drives every case
-// here, so each rule is pinned apart from any shipped vocabulary row, and the texts are read under Trino's grammar. The refusal runs before
+// here, so each rule is pinned apart from any shipped vocabulary row, and the texts are read under PostgreSQL's grammar. The refusal runs before
 // the confirmation gate, which is why `isDangerousQueryMock` is never consulted, and before every condition that
 // Proceed, an explain run, a page and playground mode skip.
 describe("a statement the connection type's editor refuses", () => {

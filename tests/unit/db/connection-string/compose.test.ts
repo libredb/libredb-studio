@@ -59,9 +59,9 @@ describe("composing a connection string", () => {
       'postgres names the function "urlTlsV2", which Studio holds no function for.',
     );
     // A name on an engine the table holds nothing for.
-    const trino: ConnectionStringEntry = { ...entryOf("trino"), seedCheck: "seedCheck" };
-    expect(() => composeConnectionString("trino", trino, CONNECTION_STRING_FUNCTIONS)).toThrow(
-      'trino names the function "seedCheck", which Studio holds no function for.',
+    const duckdb: ConnectionStringEntry = { ...entryOf("duckdb"), seedCheck: "seedCheck" };
+    expect(() => composeConnectionString("duckdb", duckdb, CONNECTION_STRING_FUNCTIONS)).toThrow(
+      'duckdb names the function "seedCheck", which Studio holds no function for.',
     );
 
     // With an empty table, every engine that names a function is refused, and every other one composes.

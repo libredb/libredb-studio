@@ -2210,6 +2210,7 @@ describe("schema refusals", () => {
 
     expect(refusalsFor(manifest())).toEqual([]);
     expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [] }))).toEqual([]);
+    expect(refusalsFor(paged({ clause: "offset-limit", unpagedEndings: [] }))).toEqual([]);
     expect(
       refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending("\\bKEEP\\s+[A-Z]+\\s*$", "iu")] })),
     ).toEqual([]);

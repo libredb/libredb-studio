@@ -17,5 +17,4 @@ export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngin
   postgres: null,
   snowflake: null,
   spark: null,
-  trino: null,
 });

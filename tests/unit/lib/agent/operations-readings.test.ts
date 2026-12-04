@@ -186,9 +186,9 @@ function readingHarness(engine: DatabaseType | undefined, type: DatabaseType) {
 
 const REFUSED: readonly (readonly [DatabaseType, string, string])[] = [
   [
-    "trino",
+    "db2",
     "index-stats",
-    '"index-stats" is not a reading the Trino connection offers agent mode; it offers sessions, slow-queries, table-stats, storage and health.',
+    '"index-stats" is not a reading the Db2 LUW connection offers agent mode; it offers table-stats and health.',
   ],
 ];
 

@@ -164,7 +164,7 @@ describe("useQueryExecution: the real safety gate", () => {
 
   /**
    * A row's loosening claim counts only where the engine's register row grants it. The stand-in row decides alone and
-   * Trino's register row does not grant that claim, so its statements are still read as SQL under Trino's grammar:
+   * PostgreSQL's register row does not grant that claim, so its statements are still read as SQL under PostgreSQL's grammar:
    * the editor stops a `DROP` at the dialog and sends nothing.
    */
   test("a row's claim Studio's review record does not list stops the run at the dialog", async () => {

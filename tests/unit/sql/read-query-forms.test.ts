@@ -55,6 +55,16 @@ describe("composeReadQueryForms", () => {
     expect(composeReadQueryForms(undefined, { clause: "limit-offset" })).toBeNull();
     expect(composeReadQueryForms({ statements }, null)).toBeNull();
   });
+
+  test("the paging words of the offset-limit clause are OFFSET m LIMIT n, paging with an offset", () => {
+    const statements = `planted ${randomUUID()}`;
+
+    expect(composeReadQueryForms({ statements }, { clause: "offset-limit" })).toEqual({
+      statements,
+      paging: "OFFSET m LIMIT n",
+      pagesWithOffset: true,
+    });
+  });
 });
 
 describe("readQueryFormsOf", () => {

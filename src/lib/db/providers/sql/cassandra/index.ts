@@ -783,7 +783,7 @@ export class CassandraProvider extends SQLBaseProvider {
    * `undefined`, with the fault that can be acted on nested inside `innerErrors`.
    *
    * Anything that is not a transport failure goes to the shared message-based
-   * mapping, exactly as `clickhouse/index.ts` and `trino/index.ts` do: a bug in this
+   * mapping, exactly as the legacy ClickHouse and Trino providers did: a bug in this
    * file's own mapping is not a database error and must not be dressed as one.
    */
   private mapCassandraError(error: unknown, sql?: string): Error {

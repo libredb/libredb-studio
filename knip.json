@@ -66,6 +66,9 @@
     "packages/provider-qdrant": {
       "entry": ["tests/fixtures/qdrant/*-probe.mjs"]
     },
+    "packages/provider-trino": {
+      "entry": ["tests/fixtures/trino/476/agent-boundary/probe.mjs"]
+    },
     "packages/provider-weaviate": {
       "entry": ["tests/fixtures/*-probe.mjs"]
     },

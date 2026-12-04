@@ -51,28 +51,17 @@ import {
   SPARK_DROP_INDEX,
   SPARK_MODIFY_COLUMN,
 } from "@/lib/db/providers/sql/spark/migration-ddl";
-import {
-  TRINO_ADD_FOREIGN_KEY,
-  TRINO_CREATE_INDEX,
-  TRINO_CREATE_TABLE_FOREIGN_KEY,
-  TRINO_CREATE_TABLE_PRIMARY_KEY,
-  TRINO_DROP_FOREIGN_KEY,
-  TRINO_DROP_INDEX,
-  TRINO_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/trino/migration-ddl";
 
 /** Each legacy engine's own migration DDL functions by slot, read by `MIGRATION_DDL_FUNCTIONS`. */
 export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   createTablePrimaryKey: Object.freeze({
     databend: DATABEND_CREATE_TABLE_PRIMARY_KEY,
     spark: SPARK_CREATE_TABLE_PRIMARY_KEY,
-    trino: TRINO_CREATE_TABLE_PRIMARY_KEY,
   }),
   createTableForeignKey: Object.freeze({
     databend: DATABEND_CREATE_TABLE_FOREIGN_KEY,
     duckdb: DUCKDB_CREATE_TABLE_FOREIGN_KEY,
     spark: SPARK_CREATE_TABLE_FOREIGN_KEY,
-    trino: TRINO_CREATE_TABLE_FOREIGN_KEY,
   }),
   createTableRefusal: Object.freeze({
     cassandra: CASSANDRA_CREATE_TABLE_REFUSAL,
@@ -85,7 +74,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
     databend: DATABEND_CREATE_INDEX,
     snowflake: SNOWFLAKE_CREATE_INDEX,
     spark: SPARK_CREATE_INDEX,
-    trino: TRINO_CREATE_INDEX,
   }),
   dropIndex: Object.freeze({
     databend: DATABEND_DROP_INDEX,
@@ -94,14 +82,12 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
     oracle: ORACLE_DROP_INDEX,
     snowflake: SNOWFLAKE_DROP_INDEX,
     spark: SPARK_DROP_INDEX,
-    trino: TRINO_DROP_INDEX,
   }),
   addForeignKey: Object.freeze({
     cassandra: CASSANDRA_ADD_FOREIGN_KEY,
     databend: DATABEND_ADD_FOREIGN_KEY,
     duckdb: DUCKDB_ADD_FOREIGN_KEY,
     spark: SPARK_ADD_FOREIGN_KEY,
-    trino: TRINO_ADD_FOREIGN_KEY,
   }),
   dropForeignKey: Object.freeze({
     cassandra: CASSANDRA_DROP_FOREIGN_KEY,
@@ -111,7 +97,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
     mysql: MYSQL_DROP_FOREIGN_KEY,
     oracle: ORACLE_DROP_FOREIGN_KEY,
     spark: SPARK_DROP_FOREIGN_KEY,
-    trino: TRINO_DROP_FOREIGN_KEY,
   }),
   addColumn: Object.freeze({
     cassandra: CASSANDRA_ADD_COLUMN,
@@ -128,7 +113,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
     oracle: ORACLE_MODIFY_COLUMN,
     snowflake: SNOWFLAKE_MODIFY_COLUMN,
     spark: SPARK_MODIFY_COLUMN,
-    trino: TRINO_MODIFY_COLUMN,
   }),
   dropTable: Object.freeze({
     oracle: ORACLE_DROP_TABLE,

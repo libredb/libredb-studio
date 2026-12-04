@@ -659,7 +659,7 @@ describe("query", () => {
     expect(typeof result.executionTime).toBe("number");
   });
 
-  test("a DML count row is kept and its count is the rowCount, as trino/index.ts reports it", async () => {
+  test("a DML count row is kept and its count is the rowCount, as the Trino provider package reports it", async () => {
     const { provider } = await connected(() => ({
       schema: [column("number of rows inserted", "UInt64")],
       data: [["3"]],

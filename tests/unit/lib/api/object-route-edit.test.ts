@@ -332,7 +332,6 @@ type CitedSite = {
 };
 
 const SRC_POSTGRES = "src/lib/db/providers/sql/postgres.ts";
-const SRC_TRINO = "src/lib/db/providers/sql/trino/index.ts";
 const SRC_EDIT_PLAN = "src/app/api/db/objects/edit-plan/route.ts";
 const SRC_EDIT_APPLY = "src/app/api/db/objects/edit-apply/route.ts";
 const SRC_SOURCE = "src/app/api/db/objects/source/route.ts";
@@ -340,14 +339,12 @@ const SRC_SOURCE = "src/app/api/db/objects/source/route.ts";
 const CITED_SITES: CitedSite[] = [
   // The day-one producers of `edit` in core.
   { as: "providers/sql/postgres.ts", file: SRC_POSTGRES, anchor: "PostgresProvider.readObjectSource" },
-  { as: "providers/sql/trino/index.ts", file: SRC_TRINO, anchor: "TrinoProvider.readObjectSource" },
   // The write path, THE KIND and THE SUBMITTED BOUND: asked on both edit routes.
   { as: "src/app/api/db/objects/edit-plan/route.ts", file: SRC_EDIT_PLAN, anchor: "POST" },
   { as: "src/app/api/db/objects/edit-apply/route.ts", file: SRC_EDIT_APPLY, anchor: "POST" },
   { as: "edit-plan/route.ts", file: SRC_EDIT_PLAN, anchor: "POST" },
   // The write path, THE READ BOUND, in the builders the docblock names.
   { as: "providers/sql/postgres.ts", file: SRC_POSTGRES, anchor: "PostgresProvider.buildObjectEdit" },
-  { as: "providers/sql/trino/index.ts", file: SRC_TRINO, anchor: "TrinoProvider.buildObjectEdit" },
   // The one caller of `offeredSourceEdits`, which hands it only the document the host core checked and cut.
   { as: "src/app/api/db/objects/source/route.ts", file: SRC_SOURCE, anchor: "POST" },
 ];
@@ -355,9 +352,7 @@ const CITED_SITES: CitedSite[] = [
 /** The facts each named site rests on, read from the file that holds it. */
 const SITE_FACTS: Record<string, readonly string[]> = {
   "PostgresProvider.readObjectSource": ["edit: routineEditAffordance("],
-  "TrinoProvider.readObjectSource": ["spec.acceptsSourceEdits === true"],
   "PostgresProvider.buildObjectEdit": ["if (definition.length > EDIT_CHARACTER_LIMIT) {"],
-  "TrinoProvider.buildObjectEdit": ["if (definition.length > EDIT_CHARACTER_LIMIT) {"],
 };
 
 describe("the source sites object-route.ts cites in its docblocks", () => {

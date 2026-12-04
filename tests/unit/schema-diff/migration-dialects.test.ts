@@ -142,7 +142,7 @@ describe("migration dialect regressions (#284)", () => {
 });
 
 describe("index and foreign-key fallback refusals", () => {
-  for (const dialect of ["trino"] as const) {
+  for (const dialect of ["databend"] as const) {
     for (const action of ["added", "modified"] as const) {
       test(`${dialect}: ${action} table keeps columns but refuses unsupported index/FK clauses`, () => {
         const sql = generateMigrationSQL(
@@ -166,7 +166,7 @@ describe("index and foreign-key fallback refusals", () => {
           }),
           dialect,
         );
-        expect(sql).toContain('"id" integer');
+        expect(sql).toContain("`id` integer");
         expect(sql).toContain("Cannot generate index DDL");
         expect(sql).toContain("Cannot add a foreign key");
         if (action === "modified") expect(sql).toContain("Cannot drop a foreign key");
@@ -175,17 +175,17 @@ describe("index and foreign-key fallback refusals", () => {
     }
   }
 
-  test("Trino primary keys are declined rather than written into CREATE TABLE", () => {
+  test("Databend primary keys are declined rather than written into CREATE TABLE", () => {
     const sql = generateMigrationSQL(
       diff({
         action: "added",
         columns: [{ action: "added", columnName: "id", targetType: "integer", targetIsPrimary: true, changes: [] }],
       }),
-      "trino",
+      "databend",
     );
     expect(sql).toContain("Cannot declare a primary key");
     expect(sql).not.toContain("PRIMARY KEY (");
-    expect(sql).toContain('CREATE TABLE "items"');
+    expect(sql).toContain("CREATE TABLE `items`");
   });
 
   test("Oracle's missing type fallback is valid on both CREATE and ADD paths", () => {

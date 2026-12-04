@@ -994,29 +994,10 @@ describe("generateMigrationSQL: duckdb", () => {
 /**
  * The primary key of an added table on an engine whose CREATE TABLE has no primary-key constraint (design 7.2).
  *
- * Trino was the first such id and was answered by a `dialect !== "trino"` test; it moved onto the
- * `NO_PRIMARY_KEY_CONSTRAINT` record, and its output is pinned here byte for byte so the move changes nothing.
- * Databend joined it: `PRIMARY KEY` in any position of a CREATE TABLE is 1005 (probe L11).
+ * Databend is such an id: `PRIMARY KEY` in any position of a CREATE TABLE is 1005 (probe L11).
  */
 describe("generateMigrationSQL: a primary key the engine cannot declare", () => {
   const body = (sql: string): string[] => sql.split("\n").slice(1);
-
-  test("trino: an added table's output is byte-identical to the one before the record existed", () => {
-    expect(body(generateMigrationSQL(makeAddedTableDiff(), "trino"))).toEqual([
-      "-- Dialect: trino",
-      "-- Changes: 1 added, 0 removed, 0 modified",
-      "",
-      "-- Create new tables",
-      'CREATE TABLE "users" (',
-      '  "id" integer NOT NULL,',
-      '  "name" varchar(255) NOT NULL,',
-      '  "email" varchar(255)',
-      ");",
-      "-- Trino: Cannot declare a primary key. Trino SQL has no primary-key constraint.",
-      "-- Trino: Cannot generate index DDL. Indexes belong to the connector's underlying system, not Trino SQL.",
-      "",
-    ]);
-  });
 
   test("databend: an added table carries no PRIMARY KEY line and declines the key in the record's comment", () => {
     const sql = generateMigrationSQL(makeAddedTableDiff(), "databend");
@@ -1036,13 +1017,11 @@ describe("generateMigrationSQL: a primary key the engine cannot declare", () => 
     expect(generateMigrationSQL(diff, "databend")).toContain(`-- ${DATABEND_INDEX_REFUSAL}`);
   });
 
-  test("a table with no key column writes no primary-key comment on either id", () => {
+  test("a table with no key column writes no primary-key comment", () => {
     const diff = makeAddedTableDiff();
     for (const column of diff.tables[0].columns) column.targetIsPrimary = false;
 
-    for (const dialect of ["trino", "databend"] as const) {
-      expect(generateMigrationSQL(diff, dialect)).not.toContain("Cannot declare a primary key");
-    }
+    expect(generateMigrationSQL(diff, "databend")).not.toContain("Cannot declare a primary key");
   });
 });
 

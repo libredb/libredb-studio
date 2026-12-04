@@ -1172,6 +1172,20 @@
       "heldBy": null
     },
     {
+      "id": "trino/exportTypedLiterals",
+      "engine": "trino",
+      "surface": "exportTypedLiterals",
+      "kind": "switch",
+      "openedBy": "#3154",
+      "foundIn": null,
+      "legacy": "trinoValue in src/lib/db/providers/sql/trino/typed-literals.ts@543ead32f, bound as trinoLiteral by the typedLiterals table of src/lib/db/sql-writing/index.ts@543ead32f, wrote a decimal, real, date, timestamp, time, json, uuid or ipaddress cell as its type keyword before the quoted text (DATE '2024-01-01'), a double or real NaN or Infinity as a typed word (DOUBLE 'NaN'), and a varbinary cell, which Trino's wire answers as base64, as X'<hex>', so each row went back into its column.",
+      "now": "Trino's manifest states sqlWriting.export.typedLiteral null, since the SDK's vocabulary has no typed scalar literal member, so the SQL INSERT export writes such a cell as the generic writer writes it, a plain quoted text or a bare word, which Trino does not coerce into a typed column on INSERT; its array, map and row containers are still written as ARRAY, MAP and ROW (compositeLiterals): the SQL INSERT export of a Trino result.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
       "id": "neo4j/completionOffers",
       "engine": "neo4j",
       "surface": "completionOffers",
@@ -6352,6 +6366,186 @@
       "legacy": "Governance mode admitted no S3 row by default: s3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming s3 in GOVERNANCE_ALLOWED_ENGINES skips a governed S3 row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so S3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "trino/governance",
+      "engine": "trino",
+      "surface": "governance",
+      "openedBy": "#3154",
+      "legacy": "Governance mode admitted no Trino row by default: trino was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@543ead32f), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming trino in GOVERNANCE_ALLOWED_ENGINES skips a governed Trino row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Trino leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "trino/enginesCatalog",
+      "engine": "trino",
+      "surface": "enginesCatalog",
+      "openedBy": "#3154",
+      "legacy": "Trino's row of GET /api/engines from src/lib/db/engine-declarations/trino.json@543ead32f, which declares no object model, no paging, no presentation, no schema refresh pattern and no SQL statement facts, so the row's objectModel, paging, presentation, schemaRefreshPattern and sqlStatements were null, its migration DDL rows named the legacy writer functions, its export named the legacy typed literal writer and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model the package declares (Catalog and Schema container levels, prefixes container paths, the table, view, materialized view and function kinds), offset-limit paging over the manifest's grammar, the presentation (hue-pink and the package's icon), the schema refresh pattern \\b(CREATE|DROP|ALTER|COMMENT|RENAME)\\b, double identifier quoting with no terminator, each migration decline as its line (the lines the legacy writers wrote), the composite literal forms and the Create Table form, and explainReading either, a package record's; the typed scalar literals are the gap trino/exportTypedLiterals: the connection dialog, the tree, the editor and the schema diff.",
+      "why": "The package states each as manifest data; its consumers are the browser's served catalog."
+    },
+    {
+      "id": "trino/engineListOrder",
+      "engine": "trino",
+      "surface": "engineListOrder",
+      "openedBy": "#3154",
+      "legacy": "Trino was listed last among the bundled engines and before every provider package engine, from src/lib/db/engine-declarations/trino.json@543ead32f among the bundled declarations: GET /api/engines, run_read_query's description and refusals (..., PostgreSQL, Trino, ClickHouse, ...) and the posture's executing engines (agentExecutionEngineNames in src/lib/agent/posture.ts@543ead32f).",
+      "now": "Trino is listed among the provider package engines in admission order, after every bundled engine: after SQLite and before Weaviate in GET /api/engines, and after the bundled engines and the package engines admitted before it in run_read_query's description and refusals and the posture's executing engines: the connection dialog's engine list, agent mode's posture and MCP clients.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order (distribution/bundled-providers.json)."
+    },
+    {
+      "id": "trino/providerMetaCapabilities",
+      "engine": "trino",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3154",
+      "legacy": "TrinoProvider.getCapabilities in src/lib/db/providers/sql/trino/index.ts@543ead32f: supportsExternalQueryLimiting true, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: supportsExternalQueryLimiting false; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls declared.",
+      "why": "No Studio code reads supportsExternalQueryLimiting, and the object model is the record's, which the browser reads from GET /api/engines."
+    },
+    {
+      "id": "trino/providerMetaDefaultPort",
+      "engine": "trino",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#3154",
+      "legacy": "TrinoProvider.getCapabilities defaultPort 8080 in src/lib/db/providers/sql/trino/index.ts@543ead32f, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 8080, not from provider-meta."
+    },
+    {
+      "id": "trino/mcpProvenance",
+      "engine": "trino",
+      "surface": "mcpProvenance",
+      "openedBy": "#3154",
+      "legacy": "MCP's untrusted-data notice named the Trino provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@543ead32f for the legacy provider.",
+      "now": "The notice names the Trino provider, from the provider package @libredb/provider-trino and its version: run_read_query and inspect_schema on Trino.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "trino/refusalLogLevel",
+      "engine": "trino",
+      "surface": "refusalLogLevel",
+      "openedBy": "#3154",
+      "legacy": "A Trino statement the server refused was a QueryError, logged at WARN as Query error, and a failed open at ERROR as Connection error, by the arms of src/lib/api/error-body.ts@543ead32f.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "trino/connectionErrorFields",
+      "engine": "trino",
+      "surface": "connectionErrorFields",
+      "openedBy": "#3154",
+      "legacy": "ConnectionError raised by TrinoProvider's mapTrinoError and describeConnectFailure in src/lib/db/providers/sql/trino/index.ts@543ead32f carried the connection's host and port as fields.",
+      "now": "The package's connection error kind carries its sentence alone.",
+      "why": "A provider error record states a kind and a sentence, not engine fields."
+    },
+    {
+      "id": "trino/cancelLog",
+      "engine": "trino",
+      "surface": "cancelLog",
+      "openedBy": "#3154",
+      "legacy": "TrinoProvider.cancelQuery in src/lib/db/providers/sql/trino/index.ts@543ead32f logged a failed termination request as an error line (logError cancelQuery) and answered false, whatever the failure.",
+      "now": "A termination request the transport fails is answered as not stopped and no line is written to Studio's log; any other failure, an egress refusal included, raises as itself: the console's cancel.",
+      "why": "A provider package has no logger of Studio's; what an operator needs travels in the answer or the error the host logs."
+    },
+    {
+      "id": "trino/transportSentences",
+      "engine": "trino",
+      "surface": "transportSentences",
+      "openedBy": "#3154",
+      "legacy": "TrinoHttpTransport in src/lib/db/providers/sql/trino/http-transport.ts@543ead32f sent every request through the runtime's fetch, so a network failure read the runtime's words (fetch failed), a redirect was refused in its own sentence, and an answer with no caller's byte cap was read whole.",
+      "now": "Every request goes through the SDK's text transport: a network or TLS failure is worded by the SDK's describeFetchFailure after the package's prefix, a redirect is the package's connection error with the SDK's sentence naming the status and the target's origin only, and an answer with no caller's byte cap is refused past 268435456 bytes (256 MiB, ANSWER_MAX_BYTES in the package's http-transport.ts) rather than held whole: every surface.",
+      "why": "The package dials every request through the SDK's request (packages/provider-sdk/src/net), which names the socket's failure and counts a body as it streams."
+    },
+    {
+      "id": "trino/proxyEnvironment",
+      "engine": "trino",
+      "surface": "proxyEnvironment",
+      "openedBy": "#3154",
+      "legacy": "TrinoHttpTransport in src/lib/db/providers/sql/trino/http-transport.ts@543ead32f sent each request through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch, so a server under Bun sent it to the proxy HTTP_PROXY or HTTPS_PROXY names, as ClickHouse's legacy transport did (row clickhouse/proxyEnvironment).",
+      "now": "The package dials every request itself through the SDK's text transport on an agent of its own, so no request reaches a proxy the environment names, under any runtime.",
+      "why": "A provider package reads no proxy variable and never uses the runtime's fetch or global agent: the destination is the connection's host, checked by the egress service."
+    },
+    {
+      "id": "trino/egressLinkLocal",
+      "engine": "trino",
+      "surface": "egressLinkLocal",
+      "openedBy": "#3154",
+      "legacy": "TrinoHttpTransport in src/lib/db/providers/sql/trino/http-transport.ts@543ead32f sent each request through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch with no address check, so a host that is or resolves to a link-local or instance metadata address was reached.",
+      "now": "Such a host is refused before any request, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says, by the call's egress service.",
+      "why": "The package dials through the socket egress service, core's socket rule with link-local and metadata addresses always refused (packageSocketEgress in src/lib/provider-host/open-context.ts)."
+    },
+    {
+      "id": "trino/statementDeadline",
+      "engine": "trino",
+      "surface": "statementDeadline",
+      "openedBy": "#3154",
+      "legacy": "An editor statement was bounded by the query timeout the provider was given (queryTimeout in src/lib/db/providers/sql/trino/index.ts@543ead32f), and an agent or MCP read by the budget's statement time, its refusal naming it: Read-only execution exceeded the time budget: no answer within <statementTimeoutMs>ms.",
+      "now": "Every statement is bounded by the call's deadline and signal, and the read-only refusal names the time the call had left at the statement's start; its kind, a time budget refusal, is unchanged: the editor, agent mode and run_read_query.",
+      "why": "The SDK hands a package the call's deadline and signal, never Studio's statement timeout or the budget's statement time."
+    },
+    {
+      "id": "trino/executeParams",
+      "engine": "trino",
+      "surface": "executeParams",
+      "openedBy": "#3154",
+      "legacy": "TrinoProvider.query in src/lib/db/providers/sql/trino/index.ts@543ead32f refused a console execute with positional parameters in its own QueryError: Trino binds parameters through PREPARE/EXECUTE, which this client does not send, so positional parameters cannot be used here.",
+      "now": "The SDK refuses an execute request carrying params before the package is called, under request-field-not-honoured, since the manifest honours no params; Studio's editor sends none.",
+      "why": "A package states the request fields it honours; the SDK holds every other field."
+    },
+    {
+      "id": "trino/unwrittenOffset",
+      "engine": "trino",
+      "surface": "unwrittenOffset",
+      "openedBy": "#3154",
+      "legacy": "TrinoProvider.prepareQuery in src/lib/db/providers/sql/trino/index.ts@543ead32f, over SQLBaseProvider.prepareQuery in src/lib/db/providers/sql/sql-base.ts@543ead32f, left a statement it wrote no page into (its own bound larger than the page, a statement that is no SELECT) as written whatever the request's offset, so the route answered its rows from the first with the offset echoed and hasMore false.",
+      "now": "A non-zero offset on a statement Studio wrote no page into is refused before anything is sent, 400 studio-offset-refusal, not-sent: Studio did not write a page into this statement, so it did not send it at offset <n>: its first rows would have been answered as the page that offset names. The editor never asks it, since such a page answers hasMore false.",
+      "why": "unwrittenOffsetRefusal in src/lib/db/host-paging.ts refuses an offset a package engine's statement would not honour; Studio writes Trino's page as OFFSET m LIMIT n through its paging record (prepareHostPage)."
+    },
+    {
+      "id": "trino/pinnedCatalogCautionName",
+      "engine": "trino",
+      "surface": "pinnedCatalogCautionName",
+      "openedBy": "#3154",
+      "legacy": "TrinoProvider.connectWarnings in src/lib/db/providers/sql/trino/index.ts@543ead32f named the pinned catalog in Test Connection's caution: Catalog \"<catalog>\" does not exist on this cluster: the connection works, but the schema reads and queries that rely on the pinned catalog will fail.",
+      "now": "The caution is the manifest's pinned-catalog-missing sentence, which names no catalog: The pinned catalog does not exist on this cluster: the connection works, but the schema reads and queries that rely on the pinned catalog will fail: Test Connection.",
+      "why": "A package states its cautions as data, whose only value form is a count, so a caution cannot carry the connection's text."
+    },
+    {
+      "id": "trino/pinnedCatalogProbe",
+      "engine": "trino",
+      "surface": "pinnedCatalogProbe",
+      "openedBy": "#3154",
+      "legacy": "TrinoProvider's pinned catalog check in src/lib/db/providers/sql/trino/index.ts@543ead32f answered no caution for any failure of its catalog list, so an open whose catalog read was refused or failed otherwise connected with no caution.",
+      "now": "A failure the transport reports still answers no caution; any other failure of the catalog read, an egress refusal included, fails the open with it: Test Connection and every open with a pinned catalog.",
+      "why": "A provider package raises what it does not recognise rather than masking it (the package's provider.ts)."
+    },
+    {
+      "id": "trino/indexPanel",
+      "engine": "trino",
+      "surface": "indexPanel",
+      "openedBy": "#3154",
+      "legacy": "TrinoProvider.getIndexStats in src/lib/db/providers/sql/trino/index.ts@543ead32f answered an empty index list and asked the cluster nothing.",
+      "now": "The manifest offers no index panel, so the monitoring dashboard leaves the indexes field out and lists it in notOffered, reading nothing (readDeclaredPanels in src/lib/db/engine-facets/monitoring.ts), an agent's panel read answers it as not offered (src/lib/api/provider-monitoring.ts), and a direct request is refused request-panel-not-offered with nothing sent: the monitoring screen and agent panel reads.",
+      "why": "Trino owns no indexes (they belong to the connector's system); a package states the panels it offers rather than answering an empty one."
+    },
+    {
+      "id": "trino/editSentenceOneLine",
+      "engine": "trino",
+      "surface": "editSentenceOneLine",
+      "openedBy": "#3154",
+      "legacy": "TrinoProvider's object edit plan in src/lib/db/providers/sql/trino/index.ts@543ead32f quoted an identifier as written in its refusal sentences, so a name holding a line break broke the sentence over two lines.",
+      "now": "Every plan refusal, the apply's refused and interrupted sentences and its wrote text spell each control, format and line or paragraph separator character as its escape (\\n, \\r, \\t by name, otherwise \\uXXXX) (oneLine in the package's object-calls.ts): the Source tab's edit.",
+      "why": "Studio's edit answer check (checkEditAnswer) refuses a sentence that is not one line, so a raw line break would have answered a refused answer instead of the refusal."
+    },
+    {
+      "id": "trino/exportRowFromObject",
+      "engine": "trino",
+      "surface": "exportRowFromObject",
+      "openedBy": "#3154",
+      "legacy": "trinoValue in src/lib/db/providers/sql/trino/typed-literals.ts@543ead32f wrote a row cell only from a list of the declared length, so a row cell answered as an object keyed by its field names skipped its row.",
+      "now": "A positional row is written from a list of the declared length or from an object keyed by every declared field name, in the declared order (rowText in src/lib/db/sql-writing/composite-literals.ts): the SQL INSERT export.",
+      "why": "Studio's composite literal writer reads every engine's declared row form alike."
     },
     {
       "id": "neo4j/editorGrammar",

@@ -11,7 +11,9 @@
  * record's grammar in place of a type and the engine's unpaged endings, in the shape the legacy steps read
  * (`PreparedQuery`), so the page probe (`probePastPage` and `pageOfProbe` in src/lib/api/page-probe.ts) applies to it
  * unchanged. A SELECT is bounded by the limiter under the record's grammar (`applyLimitUnderGrammar`), a trailing
- * `LIMIT n OFFSET m`, or `LIMIT n` alone at offset 0, before the statement's trailing limit clauses; a statement that
+ * `LIMIT n OFFSET m`, or `LIMIT n` alone at offset 0, before the statement's trailing limit clauses; under the
+ * `offset-limit` clause the bound the limiter wrote is then transposed into `OFFSET m LIMIT n` in place
+ * (`transposedBound`), for a grammar that reads `OFFSET` only before `LIMIT`; a statement that
  * is no SELECT, one the limiter leaves alone (its own bound, an end it may not cut), one whose code up to its end
  * matches an unpaged ending and a text of more than one statement are answered as written, `wasLimited` false. tests/unit/db/host-paging.test.ts holds the
  * writer equal to every bundled provider whose prepare is the SQL base's own.
@@ -94,7 +96,34 @@ export function prepareHostPage(
   // The limiter first, as the SQL base's prepare runs it, so a page option that is no row bound is refused alike.
   const written = applyLimitUnderGrammar(statement, effectiveLimit, offset, paging.grammar);
   if (endsUnpaged(paging, statement) || countCodeStatements(statement, paging.grammar) > 1) return asWritten;
-  return { query: written.sql, wasLimited: written.wasLimited, limit: effectiveLimit, offset };
+  const query =
+    paging.clause === "offset-limit" && written.wasLimited && offset > 0
+      ? transposedBound(statement, written.sql, effectiveLimit, offset)
+      : written.sql;
+  return { query, wasLimited: written.wasLimited, limit: effectiveLimit, offset };
+}
+
+/**
+ * `written`, the statement the limiter bounded `statement` into with `LIMIT limit OFFSET offset`, with that bound
+ * rewritten as `OFFSET offset LIMIT limit` in the place the limiter chose (before a trailing comment, a terminator and
+ * the grammar's trailing limit clauses). The occurrence rewritten is chosen by reconstruction, not by position: the one
+ * whose removal, with the single space the limiter wrote before it, yields the statement back, since an identical pair
+ * may stand inside a trailing comment (which `lastIndexOf` would find) or a subquery (which `indexOf` would find).
+ *
+ * @throws {Error} Where no occurrence reconstructs the statement, a host defect: the limiter wrote its bound otherwise
+ *   than as one inserted clause.
+ */
+function transposedBound(statement: string, written: string, limit: number, offset: number): string {
+  const emitted = `LIMIT ${limit} OFFSET ${offset}`;
+  const source = statement.trim();
+  let appended = -1;
+  for (let at = written.indexOf(emitted); at !== -1; at = written.indexOf(emitted, at + 1)) {
+    if (written.slice(0, at - 1) + written.slice(at + emitted.length) === source) appended = at;
+  }
+  if (appended === -1) {
+    throw new Error(`The host's page writer found no bound "${emitted}" it inserted into the statement to transpose.`);
+  }
+  return `${written.slice(0, appended)}OFFSET ${offset} LIMIT ${limit}${written.slice(appended + emitted.length)}`;
 }
 
 /**

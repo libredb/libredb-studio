@@ -22,8 +22,6 @@ describe("quoteLiteral", () => {
     expect(quoteLiteral("O'Brien", "postgres")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "mysql")).toBe("'O''Brien'");
     expect(quoteLiteral("O'Brien", "oracle")).toBe("'O''Brien'");
-    // Measured on Trino 476: `SELECT 'O''Brien' AS a` answers the row `O'Brien`.
-    expect(quoteLiteral("O'Brien", "trino")).toBe("'O''Brien'");
     // Measured on DuckDB v1.5.5: `SELECT 'it''s'` answers `it's`.
     expect(quoteLiteral("O'Brien", "duckdb")).toBe("'O''Brien'");
     // Measured on Db2 LUW 12.1.0.0: `VALUES 'O''Brien'` answers `O'Brien`.
@@ -66,9 +64,6 @@ describe("quoteLiteral", () => {
   test("leaves a backslash alone where it is data", () => {
     expect(quoteLiteral("a\\b", "postgres")).toBe("'a\\b'");
     expect(quoteLiteral("a\\b", "oracle")).toBe("'a\\b'");
-    // Measured on Trino 476: `SELECT 'a\b' AS a` answers the two characters `a\b`, so
-    // the backslash is data and doubling it would put a second one in the value.
-    expect(quoteLiteral("a\\b", "trino")).toBe("'a\\b'");
     // Measured on Db2 LUW 12.1.0.0 through db2-node 1.0.22: `VALUES 'a\b'` answers `a\b` and
     // `VALUES LENGTH('a\b')` answers 3, so the backslash is data (#786).
     expect(quoteLiteral("a\\b", "db2")).toBe("'a\\b'");
@@ -115,17 +110,6 @@ describe("positionalPlaceholder", () => {
     // `SELECT TABNAME FROM SYSCAT.TABLES WHERE TABSCHEMA = ? AND TABNAME = ?` (#786).
     expect(positionalPlaceholder("db2", 1)).toBe("?");
     expect(positionalPlaceholder("db2", 2)).toBe("?");
-  });
-
-  test("trino has no positional placeholder, because its provider refuses to bind one", () => {
-    // Trino DOES bind values, but only through `PREPARE`/`EXECUTE` plus an
-    // `X-Trino-Prepared-Statement` header, and the provider's transport seam carries
-    // the statement alone - so `TrinoProvider.query()` throws on a non-empty params
-    // array rather than sending an unbound placeholder. Emitting `?` here would build
-    // a statement the provider then declines to run, so the caller must quote the
-    // value with `quoteLiteral` instead. The same reasoning as the two search ids.
-    expect(positionalPlaceholder("trino", 1)).toBeNull();
-    expect(positionalPlaceholder("trino", 2)).toBeNull();
   });
 
   test("returns null where this repo knows there is no positional bind form", () => {
@@ -205,7 +189,7 @@ describe("unquoteLiteral", () => {
   // third, half-right copy of the escape rules from being written somewhere else.
   test("round-trips every value quoteLiteral can produce, on every dialect", () => {
     const values = ["", "abc", "it's", "a''b", "a\\b", "a\\", "'", "\\", "a\nb", "a\tb", "a\u0000b", "O'Brien\\"];
-    const dialects: DatabaseType[] = ["postgres", "mysql", "spark", "duckdb", "trino", "databend"];
+    const dialects: DatabaseType[] = ["postgres", "mysql", "spark", "duckdb", "databend"];
     for (const dialect of dialects) {
       for (const value of values) {
         expect(unquoteLiteral(quoteLiteral(value, dialect), dialect)).toBe(value);

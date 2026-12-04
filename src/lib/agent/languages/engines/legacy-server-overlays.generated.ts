@@ -10,7 +10,6 @@ import { MYSQL_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/mysql";
 import { OPENSEARCH_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/opensearch";
 import { ORACLE_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/oracle";
 import { POSTGRES_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/postgres";
-import { TRINO_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/trino";
 
 /** Each legacy engine's agent server overlay, imported from its agent leg, read by `engines/server.ts`. */
 export const LEGACY_SERVER_OVERLAYS = Object.freeze({
@@ -23,5 +22,4 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   opensearch: Object.freeze({ ...OPENSEARCH_SERVER_OVERLAY }),
   oracle: Object.freeze({ ...ORACLE_SERVER_OVERLAY }),
   postgres: Object.freeze({ ...POSTGRES_SERVER_OVERLAY }),
-  trino: Object.freeze({ ...TRINO_SERVER_OVERLAY }),
 } satisfies AgentEngineServerOverlays);

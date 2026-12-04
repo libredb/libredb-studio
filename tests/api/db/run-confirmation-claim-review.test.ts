@@ -5,7 +5,7 @@
  * `action: "query"`.
  *
  * The ungranted requests are planted, since no shipped declaration makes one: the two grammar claims are planted as a
- * declaration states them, in the generated SQL text the grammar is composed from: an exempt form is Trino's real entry
+ * declaration states them, in the generated SQL text the grammar is composed from: an exempt form is Db2's real entry
  * with `DELETE FROM` added to its `confirmExemptForms`, and a text-not-SQL claim is DuckDB's real entry with
  * `readsSqlText: false`. Oracle's register row is planted to review no grammar, through the register's reader
  * (tests/helpers/planted-legacy-register.ts). Both modules are mocked before anything that reaches the grammar registry
@@ -26,9 +26,9 @@ const { BUNDLED_SQL_TEXT } = await import("@/lib/db/engine-catalog/sql-text.gene
 mock.module("@/lib/db/engine-catalog/sql-text.generated", () => ({
   BUNDLED_SQL_TEXT: {
     ...BUNDLED_SQL_TEXT,
-    trino: {
-      ...BUNDLED_SQL_TEXT.trino,
-      grammar: { ...BUNDLED_SQL_TEXT.trino.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
+    db2: {
+      ...BUNDLED_SQL_TEXT.db2,
+      grammar: { ...BUNDLED_SQL_TEXT.db2.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
     },
     duckdb: { ...BUNDLED_SQL_TEXT.duckdb, readsSqlText: false },
   },
@@ -142,7 +142,7 @@ describe.each(ROUTES)("POST %s", (path, post, extra) => {
   }
 
   test("an exempt form the record does not list is answered 428 when asked, before any provider", async () => {
-    await expectAsked(await run("trino", "DELETE FROM t", "ask"));
+    await expectAsked(await run("db2", "DELETE FROM t", "ask"));
   });
 
   test("a text-not-sql claim the record does not list is answered 428 when asked, before any provider", async () => {
@@ -161,7 +161,7 @@ describe.each(ROUTES)("POST %s", (path, post, extra) => {
 
   test("required mode answers 428 for each planted claim without the field", async () => {
     process.env.LIBREDB_RUN_CONFIRMATION = "required";
-    await expectAsked(await run("trino", "DELETE FROM t"));
+    await expectAsked(await run("db2", "DELETE FROM t"));
     await expectAsked(await run("duckdb", "SELECT 1; DROP TABLE t"));
   });
 });

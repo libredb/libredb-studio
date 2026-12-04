@@ -6,7 +6,6 @@ import {
   LibreDBIcon,
   ElasticsearchIcon,
   OpenSearchIcon,
-  TrinoIcon,
   CassandraIcon,
   DuckDBIcon,
   Db2Icon,
@@ -81,10 +80,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // OpenSearch's Pacific Blue (#005EB8) is deeper and bluer than postgres' own
   // blue-400, which already owns "blue" here; indigo-400 is the nearest free shade.
   opensearch: branded(CONNECTION_FORM.opensearch, OpenSearchIcon, "text-hue-indigo"),
-  // Trino's own mark is a magenta-pink (#DD00A1); pink-400 is the nearest free
-  // shade, and the distinct-colour assertion in tests/unit/lib/db-ui-config.test.ts
-  // rules a duplicate out.
-  trino: branded(CONNECTION_FORM.trino, TrinoIcon, "text-hue-pink"),
   // Cassandra's own mark is a mid-cyan eye (#1287B1). sky-400 is mssql's and the
   // distinct-colour assertion in tests/unit/lib/db-ui-config.test.ts rules a
   // duplicate out, so sky-300 is the nearest free shade.

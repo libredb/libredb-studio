@@ -122,21 +122,6 @@ describe("db-ui-config", () => {
       }
     });
 
-    test("trino exposes its label, coordinator port and connection fields", () => {
-      expect(getDBConfig("trino").label).toBe("Trino");
-      expect(getDBConfig("trino").defaultPort).toBe("8080");
-      expect(getDBConfig("trino").connectionFields).toEqual(["host", "port", "user", "password", "database", "schema"]);
-    });
-
-    test("trino keeps the database field, because it selects the catalog", () => {
-      // Unlike an engine with exactly one catalog, a Trino coordinator fronts MANY
-      // catalogs (measured on 476: `SHOW CATALOGS` answers
-      // jmx, memory, system, tpcds, tpch), and a connection pins one the way a
-      // PostgreSQL connection pins a database. Without the field every connection would
-      // open on whatever the coordinator defaults to, which is nothing.
-      expect(getDBConfig("trino").connectionFields).toContain("database");
-    });
-
     test("elasticsearch offers the API key pair, and OpenSearch does not", () => {
       // #708. Deleting either half from elasticsearch's list (or adding either to
       // opensearch's) is the silent loss the maintainer measured: every other suite

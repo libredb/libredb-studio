@@ -546,7 +546,7 @@ describe("buildResultExport — a binary value in a statement", () => {
   });
 
   test("writes the standard X'…' form for the dialects whose engines take it", () => {
-    for (const dialect of ["mysql", "trino"] as const) {
+    for (const dialect of ["mysql"] as const) {
       const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect }));
 
       expect(file.content).toContain("VALUES (X'0102deadbeef');");
@@ -678,7 +678,6 @@ describe("buildResultExport — a binary column in the DDL", () => {
       ["postgres", '"payload" BYTEA'],
       ["mysql", "`payload` BLOB"],
       ["oracle", '"payload" BLOB'],
-      ["trino", '"payload" VARBINARY'],
       ["cassandra", '"payload" BLOB'],
       [undefined, '"payload" BLOB'],
     ];
@@ -862,33 +861,6 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
   const ddl = (columnTypes: Record<string, string>, dialect: Dialect) =>
     buildResultExport("sql-ddl", source({ rows: [{ c: null }], fields: ["c"], dialect, columnTypes })).content;
 
-  // The trap: Trino's own `varchar` is legal AND unbounded, so widening the
-  // rule to re-spell from the family whenever the target is unmeasured would have
-  // turned it into a `TEXT` Trino answers `Unknown type 'text'` to.
-  test("never turns Trino's own unbounded varchar into a TEXT it does not have", () => {
-    expect(ddl({ c: "varchar" }, "trino")).toContain('"c" varchar');
-    expect(ddl({ c: "varchar" }, "trino")).not.toContain("TEXT");
-  });
-
-  test("keeps the other Trino names measured to store unnarrowed", () => {
-    for (const bare of ["varbinary", "timestamp", "timestamp with time zone"]) {
-      expect(ddl({ c: bare }, "trino")).toContain(`"c" ${bare}`);
-    }
-  });
-
-  // Measured on Trino 476 through the memory connector: `text`, `clob`, `blob` and
-  // `varchar2` are all `Unknown type`, `char` is stored as `char(1)` and `decimal` as
-  // `decimal(38,0)` — the two narrowings. `VARCHAR`, not `TEXT`, is the spelling Trino
-  // takes for a text column (`stored=varchar`).
-  test("spells a name Trino does not have as Trino's own", () => {
-    expect(ddl({ c: "text" }, "trino")).toContain('"c" VARCHAR');
-    expect(ddl({ c: "VARCHAR2" }, "trino")).toContain('"c" VARCHAR');
-    expect(ddl({ c: "char" }, "trino")).toContain('"c" VARCHAR');
-    expect(ddl({ c: "CLOB" }, "trino")).toContain('"c" VARCHAR');
-    expect(ddl({ c: "blob" }, "trino")).toContain('"c" VARBINARY');
-    expect(ddl({ c: "decimal" }, "trino")).toContain('"c" DOUBLE PRECISION');
-  });
-
   // Measured on DuckDB v1.5.5, read back out of `duckdb_columns().data_type`. The
   // seven character spellings all resolve to an unbounded `VARCHAR`, the four byte ones
   // to `BLOB` and the four moment ones to `TIMESTAMP` - so a declared type survives a
@@ -934,16 +906,15 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
     expect(ddl({ c: "bytea" }, "cassandra")).toContain('"c" BLOB');
   });
 
-  // A value-shaped guess reaches the same two tables, so the two rows above fix it in
-  // the same place: a Cassandra target used to get `DOUBLE PRECISION` for a decimal
-  // value and a Trino target `TEXT` for a string, neither of which parses.
+  // A value-shaped guess reaches the same table, so the row above fixes it in the same
+  // place: a Cassandra target used to get `DOUBLE PRECISION` for a decimal value, which
+  // does not parse.
   test("spells an inferred column the same way", () => {
     const row = (value: unknown) => ({ rows: [{ c: value }], fields: ["c"] });
 
     expect(buildResultExport("sql-ddl", source({ ...row(4.99), dialect: "cassandra" })).content).toContain(
       '"c" DOUBLE',
     );
-    expect(buildResultExport("sql-ddl", source({ ...row("Ada"), dialect: "trino" })).content).toContain('"c" VARCHAR');
   });
 
   // No target dialect means the file is not addressed to any engine, so an Oracle-only
@@ -1379,64 +1350,11 @@ describe("buildResultExport: a cell whose literal depends on its declared type (
   });
 });
 
-describe("buildResultExport: Trino, DuckDB and Cassandra literals (#1386)", () => {
+describe("buildResultExport: DuckDB and Cassandra literals (#1386)", () => {
   // Each value is the shape the provider hands over after the trip through JSON, and each
   // literal replayed into the engine's own copy of the table on 2026-10-04.
   const insert = (dialect: Dialect, row: Record<string, unknown>, columnTypes: Record<string, string>) =>
     buildResultExport("sql-insert", source({ rows: [row], fields: Object.keys(row), dialect, columnTypes })).content;
-
-  test("writes each Trino type by its own literal, since INSERT coerces no varchar into it", () => {
-    const content = insert(
-      "trino",
-      {
-        b: "9007199254740993",
-        dec: "1.5",
-        r: 0.1,
-        d: "2024-02-29",
-        t: "13:14:15.123",
-        ts: "2024-12-31 23:59:59.999",
-        tz: "2024-12-31 23:59:59.999 Europe/Istanbul",
-        j: '{"s":"it\'s"}',
-        u: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
-        ip: "10.0.0.1",
-        vb: "AQL/",
-        v: "x",
-      },
-      {
-        b: "bigint",
-        dec: "decimal(20, 4)",
-        r: "real",
-        d: "date",
-        t: "time",
-        ts: "timestamp(3)",
-        tz: "timestamp with time zone",
-        j: "json",
-        u: "uuid",
-        ip: "ipaddress",
-        vb: "varbinary",
-        v: "varchar",
-      },
-    );
-
-    expect(content).toContain(
-      "VALUES (9007199254740993, DECIMAL '1.5', REAL '0.1', DATE '2024-02-29', TIME '13:14:15.123', " +
-        "TIMESTAMP '2024-12-31 23:59:59.999', TIMESTAMP '2024-12-31 23:59:59.999 Europe/Istanbul', " +
-        `JSON '{"s":"it''s"}', UUID 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', IPADDRESS '10.0.0.1', X'0102ff', 'x');`,
-    );
-  });
-
-  test("writes a Trino array, map and row, nested and empty", () => {
-    expect(insert("trino", { a: [[1, null], []] }, { a: "array(array(integer))" })).toContain(
-      "VALUES (ARRAY[ARRAY[1, NULL], ARRAY[]]);",
-    );
-    expect(
-      insert("trino", { a: { p: [1.5, ["q"]] } }, { a: "map(varchar, row(x double, y array(varchar)))" }),
-    ).toContain("VALUES (MAP(ARRAY['p'], ARRAY[ROW(1.5, ARRAY['q'])]));");
-    expect(insert("trino", { a: {} }, { a: "map(varchar, integer)" })).toContain("VALUES (MAP());");
-    expect(insert("trino", { a: { k: { s: 1 } } }, { a: "map(varchar, json)" })).toContain(
-      `VALUES (MAP(ARRAY['k'], ARRAY[JSON '{"s":1}']));`,
-    );
-  });
 
   test("writes a DuckDB INTERVAL, MAP, STRUCT and list as DuckDB literals", () => {
     expect(insert("duckdb", { a: { months: 14, days: 3, micros: "14706000001" } }, { a: "INTERVAL" })).toContain(
@@ -1576,22 +1494,22 @@ describe("buildResultExport: a row with a cell the dialect has no literal for (#
     const content = buildResultExport(
       "sql-insert",
       source({
-        rows: [{ "a\nDROP TABLE x; --\u2028": "not a list" }],
+        rows: [{ "a\nDROP TABLE x; --\u2028": [7] }],
         fields: ["a\nDROP TABLE x; --\u2028"],
-        dialect: "trino",
-        columnTypes: { "a\nDROP TABLE x; --\u2028": "array(integer)" },
+        dialect: "cassandra",
+        columnTypes: { "a\nDROP TABLE x; --\u2028": "tuple<int, varchar>" },
       }),
     ).content;
 
     expect(content.split("\n")).toHaveLength(1);
     expect(content).toBe(
-      '-- Row 1 skipped: column "a\\nDROP TABLE x; --?" holds an array that is not a list, which trino has no literal for.',
+      '-- Row 1 skipped: column "a\\nDROP TABLE x; --?" holds a tuple that does not have its declared length, which cassandra has no literal for.',
     );
   });
 
   // The comment cleans what a refusal names on its own, whatever writer raised it. No writer but Databend's names
   // engine text today, and that one cleans the type first, so a cell that raises the refusal itself, read here by the
-  // Trino writer, stands for the next writer that does.
+  // DuckDB writer, stands for the next writer that does.
   test("cannot let what any writer's refusal names end the comment", () => {
     const cell = [7];
     Object.defineProperty(cell, 0, {
@@ -1601,12 +1519,12 @@ describe("buildResultExport: a row with a cell the dialect has no literal for (#
     });
     const content = buildResultExport(
       "sql-insert",
-      source({ rows: [{ a: cell }], fields: ["a"], dialect: "trino", columnTypes: { a: "array(integer)" } }),
+      source({ rows: [{ a: cell }], fields: ["a"], dialect: "duckdb", columnTypes: { a: "INTEGER[]" } }),
     ).content;
 
     expect(content.split("\n")).toHaveLength(1);
     expect(content).toBe(
-      '-- Row 1 skipped: column "a" holds an element?SELECT 2 AS injected; --?, which trino has no literal for.',
+      '-- Row 1 skipped: column "a" holds an element?SELECT 2 AS injected; --?, which duckdb has no literal for.',
     );
   });
 

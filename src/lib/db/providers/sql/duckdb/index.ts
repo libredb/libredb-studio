@@ -865,8 +865,8 @@ export class DuckDBProvider extends SQLBaseProvider {
    * scan with "INTERRUPT Error: Interrupted!" and leaves the connection usable for the
    * next statement.
    *
-   * A failure is swallowed to `false` rather than thrown, matching `postgres.ts` and
-   * `trino/index.ts`: this is called from a UI affordance whose whole purpose is to
+   * A failure is swallowed to `false` rather than thrown, matching `postgres.ts`: this
+   * is called from a UI affordance whose whole purpose is to
    * stop something, and an error dialog on top of a query that is still running helps
    * nobody.
    */

@@ -53,10 +53,4 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
       dialect: Object.freeze({ catalogRead: "supported", planEstimate: "supported", catalogCapture: "supported" }),
     }),
   }),
-  trino: Object.freeze({
-    family: "sql",
-    overlay: Object.freeze({
-      dialect: Object.freeze({ catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" }),
-    }),
-  }),
 } satisfies AgentEngineClientOverlays);

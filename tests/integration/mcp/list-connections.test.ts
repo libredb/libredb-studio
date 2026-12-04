@@ -223,7 +223,6 @@ describe("the answer", () => {
       { id: "mainframe", type: "db2", host: "127.0.0.1", port: 50000, database: "SAMPLE" },
       { id: "ring", type: "cassandra", host: "127.0.0.1", port: 9042, database: "shop" },
       { id: "kv", type: "libredb", database: join(dir, "kv.libredb") },
-      { id: "olap", type: "trino", host: "127.0.0.1", port: 8080 },
       WAREHOUSE,
     ];
     writeSeedFile(dir, seeds);
@@ -245,12 +244,11 @@ describe("the answer", () => {
         const open = AGENT_EXECUTION.includes(type) && exposable[type] && statementRead[type];
         expect([row.id, row.read_tool]).toEqual([row.id, open && facet !== null ? facet.tool : null]);
       }
-      const closed = new Set(["seed:olap", "seed:warehouse"]);
+      // Trino, the closed engine granted agent execution, left with its move into its provider package.
+      const closed = new Set(["seed:warehouse"]);
       expect(rows.filter((row) => closed.has(row.id)).map((row) => [row.id, row.read_tool])).toEqual([
-        ["seed:olap", null],
         ["seed:warehouse", null],
       ]);
-      expect([AGENT_EXECUTION.includes("trino"), exposable.trino, statementRead.trino]).toEqual([true, true, false]);
     } finally {
       await session.close();
     }

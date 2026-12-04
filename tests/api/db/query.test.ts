@@ -1991,7 +1991,8 @@ describe("POST /api/db/query: a declared console text bound", () => {
 
   test("an engine that declares no bound runs a 9 MiB statement as before", async () => {
     const sql = `SELECT 1 -- ${"x".repeat(9 * 1024 * 1024)}`;
-    const { res } = await post({ connection: validConnection, sql });
+    // The stand-in is PostgreSQL's record, so the unbounded engine here is MySQL.
+    const { res } = await post({ connection: { ...validConnection, type: "mysql" }, sql });
     expect(res.status).toBe(200);
     expect((mockProvider.prepareQuery as ReturnType<typeof mock>).mock.calls[0][0]).toHaveLength(sql.length);
   });

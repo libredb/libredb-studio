@@ -11,24 +11,24 @@ import type { DatabaseType } from "@/lib/types";
  * (`engineStatementLanguageRow`; #1089; several shipped rows declare the last two). So a test installs one here,
  * which pins each rule apart from any shipped vocabulary row, and removes it when it ends; a test of a server reader,
  * which reads the engine's record and never this table, hands the same row on a record instead
- * (`tests/helpers/stand-in-record.ts`); the texts it is handed are read under Trino's grammar, as
+ * (`tests/helpers/stand-in-record.ts`); the texts it is handed are read under PostgreSQL's grammar, as
  * `SHIPS_A_STAND_IN_ROW` says. Every test file runs in a bun process of its own, so no other file ever reads the table
  * while the row is in it. A shipped row is pinned with its own commands in its engine's own unit tests.
  *
- * The row declares `decidesAlone: true`, and Trino's register row does not grant that claim (`decidesAlone` of
+ * The row declares `decidesAlone: true`, and PostgreSQL's register row does not grant that claim (`decidesAlone` of
  * `legacyEngineGrants` in src/lib/db/claim-grants.ts, which its catalog entry's grants carry), so the gate reads the
- * stand-in's texts as SQL under Trino's grammar as well as through the row. A stand-in text is therefore one that holds
+ * stand-in's texts as SQL under PostgreSQL's grammar as well as through the row. A stand-in text is therefore one that holds
  * no SQL write; a test that needs the row to be the whole answer uses a shipped row, and the stand-in's claim is never
  * granted in the register.
  */
-export const STAND_IN_TYPE: DatabaseType = "trino";
+export const STAND_IN_TYPE: DatabaseType = "postgres";
 
 /**
  * Whether the shipped table already holds a row under `STAND_IN_TYPE`, read once when this module loads.
  *
- * `trino` is a type id whose text is SQL and which ships no vocabulary row, so every check that refuses a value outside
+ * `postgres` is a type id whose text is SQL and which ships no vocabulary row, so every check that refuses a value outside
  * the `DatabaseType` union (FND-1) passes it and installing the stand-in replaces no shipped row; the texts the
- * stand-in tests use hold no run a SQL grammar could not resolve. If a `trino` row ever ships, the install refuses by
+ * stand-in tests use hold no run a SQL grammar could not resolve. If a `postgres` row ever ships, the install refuses by
  * name instead of replacing it.
  */
 const SHIPS_A_STAND_IN_ROW = Object.hasOwn(NON_SQL_DESTRUCTIVE_VOCABULARY, STAND_IN_TYPE);

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "7161ca19e76f99b8ddabe0aadee84fd30e44403a79c84f0263fdc3a18a380247";
+export const MANIFEST_SCHEMA_SHA256 = "bcf6dc98162b2831b4e7bc669edb2521682f961d1fa8b68c86d917a15bbffd18";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1897,8 +1897,8 @@ export interface ClausePattern {
 
 /** That Studio writes the engine's bounded pages: the clause it writes a page with and the statement ends it leaves unpaged. Studio honours it only where a register row reviews the grammar the engine declares and Studio reads its text as SQL; an engine that states none, or states it under a grammar no register row reviews, is still sent bounded pages and applies or refuses each as a session sent a bounded page does. Absent where the engine states none. */
 export interface HostPaging {
-  /** The clause Studio writes a bounded page with: limit-offset, a trailing LIMIT n OFFSET m, or LIMIT n alone at offset 0, written before the statement's trailing limit clauses. */
-  readonly clause: "limit-offset";
+  /** The clause Studio writes a bounded page with, before the statement's trailing limit clauses: limit-offset, a trailing LIMIT n OFFSET m, or LIMIT n alone at offset 0; offset-limit, a trailing OFFSET m LIMIT n, or LIMIT n alone at offset 0, for a grammar that reads OFFSET only before LIMIT. */
+  readonly clause: "limit-offset" | "offset-limit";
   /** The statement ends Studio leaves unpaged, each a pattern tested once against a SELECT's code up to its end, its terminator and trailing comments outside; a SELECT one matches is sent as written. Empty where the engine has none. */
   readonly unpagedEndings: readonly StatementEndPattern[];
 }

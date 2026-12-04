@@ -260,7 +260,7 @@ describe("SeedConnectionSchema", () => {
   });
 
   it("accepts every valid database type", () => {
-    const allTypes = ["postgres", "mysql", "oracle", "db2", "libredb", "trino", "cassandra"];
+    const allTypes = ["postgres", "mysql", "oracle", "db2", "libredb", "cassandra"];
     for (const type of allTypes) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type });
       expect(result.success).toBe(true);
@@ -440,16 +440,15 @@ describe("SeedConnectionSchema: Elasticsearch's API key pair", () => {
   });
 });
 
-describe("SeedConnectionSchema: Trino's schema", () => {
+describe("SeedConnectionSchema: Spark's schema", () => {
   it("accepts a seeded connection that names its session schema", () => {
     const result = SeedConnectionSchema.safeParse({
       id: "memory",
       name: "Shop",
-      type: "trino",
-      host: "trino.internal",
-      port: 8080,
+      type: "spark",
+      host: "spark.internal",
+      port: 15002,
       database: "memory",
-      user: "app",
       schema: "default",
       roles: ["*"],
     });
@@ -462,8 +461,8 @@ describe("SeedConnectionSchema: Trino's schema", () => {
     const result = SeedConnectionSchema.safeParse({
       id: "memory",
       name: "Shop",
-      type: "trino",
-      host: "trino.internal",
+      type: "spark",
+      host: "spark.internal",
       schema: 1,
       roles: ["*"],
     });

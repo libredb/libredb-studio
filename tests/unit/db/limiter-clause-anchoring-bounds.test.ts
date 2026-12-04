@@ -6,8 +6,8 @@
  * anchor only the first alternative behind a character that is not whitespace: every later alternative would then be
  * tried from every position of a whitespace run, in time quadratic in the run's length, and an earlier alternative that
  * does not end in `\s*$` would match in the middle of a statement and strip the text after it. Each child plants such a
- * clause on trino, whose shipped grammar declares none, as a declaration states it: through a stub of the generated SQL
- * text the SQL grammar is composed from, the shipped record with trino's clauses replaced. Without the whole-pattern
+ * clause on duckdb, whose shipped grammar declares none, as a declaration states it: through a stub of the generated SQL
+ * text the SQL grammar is composed from, the shipped record with duckdb's clauses replaced. Without the whole-pattern
  * anchor the first case reads a million spaces for minutes, so the spawn timeout kills the child within seconds and the
  * case fails by its exit, and the second answers a statement with ` = 1` dropped. The child holds a referenced
  * interval, so it cannot exit early (tests/helpers/bounded-node-child.ts).
@@ -35,22 +35,22 @@ interface ClauseReport {
 const SOURCE = path.join(import.meta.dir, "..", "..", "..", "src");
 
 /**
- * A stub of the generated SQL text: the shipped record with `source` as trino's one trailing limit clause, flags `i`.
+ * A stub of the generated SQL text: the shipped record with `source` as duckdb's one trailing limit clause, flags `i`.
  */
-function plantedTrino(source: string): string {
+function plantedDuckdb(source: string): string {
   const shipped = path.join(SOURCE, "lib", "db", "engine-catalog", "sql-text.generated.ts");
   const clause = JSON.stringify({ source, flags: "i" });
   return [
     `import { BUNDLED_SQL_TEXT as SHIPPED } from ${JSON.stringify(shipped)};`,
     "export const BUNDLED_SQL_TEXT = {",
     "  ...SHIPPED,",
-    `  trino: { ...SHIPPED.trino, grammar: { ...SHIPPED.trino.grammar, trailingLimitClauses: [${clause}] } },`,
+    `  duckdb: { ...SHIPPED.duckdb, grammar: { ...SHIPPED.duckdb.grammar, trailingLimitClauses: [${clause}] } },`,
     "};",
     "",
   ].join("\n");
 }
 
-/** A child whose trino row declares the one clause `source`, answering the limit of the statement its case names. */
+/** A child whose duckdb row declares the one clause `source`, answering the limit of the statement its case names. */
 function childPlanting(label: string, source: string): BoundedChild {
   return boundedChild({
     label,
@@ -58,7 +58,7 @@ function childPlanting(label: string, source: string): BoundedChild {
     runCase: (deps: ChildDeps, name: string): ClauseReport => {
       const text =
         name === "long-whitespace" ? `SELECT 1${" ".repeat(1_000_000)}C` : "SELECT * FROM t WHERE x NOWAIT = 1";
-      const limited = deps.applyQueryLimit(text, 10, 0, {}, "trino");
+      const limited = deps.applyQueryLimit(text, 10, 0, {}, "duckdb");
       return {
         limited: limited.wasLimited,
         appended: limited.sql === `${text} LIMIT 10`,
@@ -67,7 +67,7 @@ function childPlanting(label: string, source: string): BoundedChild {
     },
     heapLimitMiB: 256,
     timeoutMs: 10_000,
-    stubs: [{ specifier: "@/lib/db/engine-catalog/sql-text.generated", source: plantedTrino(source) }],
+    stubs: [{ specifier: "@/lib/db/engine-catalog/sql-text.generated", source: plantedDuckdb(source) }],
   });
 }
 

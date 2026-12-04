@@ -14,7 +14,6 @@ import { ORACLE_ENGINE_FACETS } from "@/lib/db/providers/sql/oracle-engine-facet
 import { POSTGRES_ENGINE_FACETS } from "@/lib/db/providers/sql/postgres-engine-facets";
 import { SNOWFLAKE_ENGINE_FACETS } from "@/lib/db/providers/sql/snowflake/engine-facets";
 import { SPARK_ENGINE_FACETS } from "@/lib/db/providers/sql/spark/engine-facets";
-import { TRINO_ENGINE_FACETS } from "@/lib/db/providers/sql/trino/engine-facets";
 
 /** Each legacy engine's facets row, imported from the module beside its provider, read by `ENGINE_FACETS`. */
 export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Object.freeze({
@@ -30,5 +29,4 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   postgres: POSTGRES_ENGINE_FACETS,
   snowflake: SNOWFLAKE_ENGINE_FACETS,
   spark: SPARK_ENGINE_FACETS,
-  trino: TRINO_ENGINE_FACETS,
 });
