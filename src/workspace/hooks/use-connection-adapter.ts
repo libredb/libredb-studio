@@ -551,7 +551,8 @@ export function useConnectionAdapter({
    * throws before returning becomes a rejection, and one that returns no promise answers a value the check below
    * refuses. The host is handed a frozen input whose path is a frozen copy and whose columns are frozen records of each
    * column's name and type alone, so it cannot write into the shell's own and reads no other member of a column row,
-   * with `namesKey: true` where the path names one key and no such member otherwise.
+   * with `namesKey: true` where the path names one key and no such member otherwise, and the object's readable pieces as
+   * a frozen list of frozen copies where the input states them and no such member otherwise.
    *
    * The answer is held to the request form with the SDK's own check, the one the server holds a package's answer to
    * (`checkFunctionAnswer` at a request slot), whatever backend the host has; a decline (null) is not a text either.
@@ -567,6 +568,9 @@ export function useConnectionAdapter({
         path: Object.freeze([...input.path]),
         columns: Object.freeze(input.columns.map(({ name, type }) => Object.freeze({ name, type }))),
         ...(input.namesKey === true ? { namesKey: true as const } : {}),
+        ...(input.readRanges === undefined
+          ? {}
+          : { readRanges: Object.freeze(input.readRanges.map((piece) => Object.freeze({ ...piece }))) }),
       });
       let answer: unknown;
       try {

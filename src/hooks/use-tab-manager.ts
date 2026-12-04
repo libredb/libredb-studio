@@ -79,6 +79,15 @@ const NO_KEY: ServerRequestScope = Object.freeze({ namesKey: false });
 /** The scope of a key the key browser opened, whose path names that one key. */
 const ONE_KEY: ServerRequestScope = Object.freeze({ namesKey: true });
 
+/**
+ * `scope` with the readable pieces of the schema entry `table` where the tree listed some (`DetailedObject.readRanges`),
+ * and with no such member where it listed none or the browser holds no entry for the object, so the package reads
+ * every piece as readable then, as a legacy generator does.
+ */
+function withReadRanges(scope: ServerRequestScope, table: DetailedObject | undefined): ServerRequestScope {
+  return table?.readRanges === undefined ? scope : Object.freeze({ ...scope, readRanges: table.readRanges });
+}
+
 /** A tab `closeTab` removed, where it sat, and the workspace it sat in, so its Undo can put it back (#747). */
 interface ClosedTab {
   tab: QueryTab;
@@ -683,11 +692,19 @@ export function useTabManager({
         const inFlight = JSON.stringify([activeConnection?.id ?? null, key, databaseOverride ?? null, keyOnServer]);
         if (tableRequestsInFlight.current.has(inFlight)) return;
         const asked = keyOnServer
-          ? fetchServerRequest("table", path, columns, [ONE_KEY, NO_KEY], ([keyText, objectText]) => {
-              const keyMarked = keyText !== objectText;
-              if (!focused(keyMarked)) openTab(keyText as string, keyMarked);
-            })
-          : fetchServerRequest("table", path, columns, [NO_KEY], ([text]) => openTab(text as string, false));
+          ? fetchServerRequest(
+              "table",
+              path,
+              columns,
+              [withReadRanges(ONE_KEY, table), withReadRanges(NO_KEY, table)],
+              ([keyText, objectText]) => {
+                const keyMarked = keyText !== objectText;
+                if (!focused(keyMarked)) openTab(keyText as string, keyMarked);
+              },
+            )
+          : fetchServerRequest("table", path, columns, [withReadRanges(NO_KEY, table)], ([text]) =>
+              openTab(text as string, false),
+            );
         if (asked === undefined) return;
         tableRequestsInFlight.current.add(inFlight);
         void asked.finally(() => tableRequestsInFlight.current.delete(inFlight));
@@ -725,7 +742,9 @@ export function useTabManager({
         setActiveTabId(newId);
       };
       if (requestWrittenOnServer(activeEngine ?? undefined)) {
-        fetchServerRequest("select", path, columns, [NO_KEY], ([text]) => openTab(text as string));
+        fetchServerRequest("select", path, columns, [withReadRanges(NO_KEY, table)], ([text]) =>
+          openTab(text as string),
+        );
         return;
       }
 

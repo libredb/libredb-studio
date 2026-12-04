@@ -254,7 +254,9 @@ function StudioWorkspaceView({
   /**
    * What the tab manager asks for the text of a tree click or of Generate Query on an engine whose
    * provider package writes its requests (`requestWrittenOnServer`): the host's `writeObjectRequest`,
-   * through the adapter's `requestWriter`, for the open connection. `undefined` where no connection
+   * through the adapter's `requestWriter`, for the open connection, with the scope's `namesKey` and
+   * readable pieces as the input states them and no read-only mode, which the host's server reads from
+   * the connection it passes. `undefined` where no connection
    * is open or the host declares none; the shell then refuses those gestures itself, below.
    *
    * A refusal is drawn as `requestRefusal`, keyed to the connection that asked, so it is drawn only
@@ -270,7 +272,13 @@ function StudioWorkspaceView({
       setRequestRefusal(null);
       let text: string;
       try {
-        const input = { form, path, columns, ...(scope.namesKey ? { namesKey: true as const } : {}) };
+        const input = {
+          form,
+          path,
+          columns,
+          ...(scope.namesKey ? { namesKey: true as const } : {}),
+          ...(scope.readRanges === undefined ? {} : { readRanges: scope.readRanges }),
+        };
         text = await requestWriter(requestingConnection, input);
       } catch (error) {
         // The seam rejects with an `Error` only; anything else is raised as it came.
