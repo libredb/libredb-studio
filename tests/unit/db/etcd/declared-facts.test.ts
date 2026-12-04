@@ -7,7 +7,7 @@
  * lexer (#1089)", moved out of the shared test tests/unit/editor/tab-language.test.ts the same way, with the `makeCaps`
  * they read copied. The rules over every engine stay in those files: "a canonical type-id names its own engine" over
  * every legacy engine, the shell tags' control on the first legacy engine read at run time, and the other languages'
- * aliases; the tab type's dialect rung and its editor language on the LibreDB, S3 and Firestore titles.
+ * aliases; the tab type's dialect rung and its editor language on the LibreDB and Firestore titles.
  *
  * etcd's field hints: describe "db-ui-config" > "etcd declares the field hints of #1089 6.1, one connection per cluster
  * and no connection string", moved out of the shared test tests/unit/lib/db-ui-config.test.ts with its title, describe

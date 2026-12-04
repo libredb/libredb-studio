@@ -260,7 +260,7 @@ describe("AnswerCard — a plan run's statement", () => {
 
   test("tints a Cypher read in the graph-cypher language its tab renders in, in an accent of its own (Neo4j spec 6.5)", () => {
     // No guard here reads Cypher (`validatePlanStatement` declines it), so the draft is shown beside the
-    // "not checked" chip, as an S3 one is.
+    // "not checked" chip, as a Firestore one is.
     const cypherDraft = planTimeline({
       sql: "MATCH (n:`Person`) RETURN n LIMIT 100",
       readOnly: false,
@@ -323,66 +323,6 @@ describe("AnswerCard — a plan run's statement", () => {
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-green/40");
       cleanup();
     }
-  });
-
-  test("tints an S3 command in the s3 language its tab renders in, in indigo's -alt step", () => {
-    // No guard here reads an S3 command, so the draft is shown beside the "not checked" chip, as a Cypher one is.
-    const s3Draft = planTimeline({
-      sql: "aws s3 ls s3://sales/2026/",
-      readOnly: false,
-      guardApplicable: false,
-      identifiers: { kind: "not-applicable" },
-    });
-    const s3 = render(<AnswerCard timeline={s3Draft} engine={engineFor("json", "s3")} />);
-    const block = s3.getByTestId("agent-answer-statement");
-    expect(block.getAttribute("data-language")).toBe("s3");
-    expect(block.className).toContain("border-hue-indigo-alt/40");
-    cleanup();
-
-    // The ledger's own record of the language tints it the same way when no engine is at hand.
-    const recorded = render(
-      <AnswerCard
-        timeline={planTimeline({
-          sql: "aws s3api head-object --bucket sales --key 2026/orders.csv",
-          readOnly: false,
-          guardApplicable: false,
-          identifiers: { kind: "not-applicable" },
-          language: "s3",
-        })}
-      />,
-    );
-    expect(recorded.getByTestId("agent-answer-statement").className).toContain("border-hue-indigo-alt/40");
-    cleanup();
-
-    // The controls: no other language's block carries it.
-    for (const [language, dialect] of [
-      ["sql", undefined],
-      ["json", undefined],
-      ["cypher", undefined],
-      ["json", "libredb"],
-      ["influxql", undefined],
-    ] as const) {
-      const other = render(<AnswerCard timeline={s3Draft} engine={engineFor(language, dialect)} />);
-      expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-indigo-alt/40");
-      cleanup();
-    }
-
-    // And indigo's base step is told from it: a planted package engine whose entry states the base step is drawn in
-    // the base, never in the -alt step.
-    const planted = plantedEditorEngine();
-    const { monacoId } = planted.engine.client.editor.tabEditor;
-    const indigoBase = "border-hue-indigo/40";
-    const crafted = craftedCatalog(planted.catalog, (copy) => {
-      for (const engine of copy.engines) {
-        if (engine.client.editor.tabEditor.monacoId === monacoId) engine.client.editor.language.accent = indigoBase;
-      }
-    });
-    const stating = crafted.engines.find((engine) => engine.id === planted.engine.id);
-    const base = render(<AnswerCard timeline={s3Draft} engine={stating} />, { catalog: crafted }).getByTestId(
-      "agent-answer-statement",
-    );
-    expect(base.className).toContain(indigoBase);
-    expect(base.className).not.toContain("border-hue-indigo-alt/40");
   });
 
   test("a package engine stating a step's base accent is drawn in the base, never in its -alt step", () => {

@@ -31,12 +31,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine(engine, BUNDLED_FENCE_TAGS)).toBe(engine);
   });
 
-  test("s3api names s3, the agent's name for the only metadata read command language S3 runs", () => {
-    expect(fenceTagEngine("s3api", BUNDLED_FENCE_TAGS)).toBe("s3");
-    expect(isQueryFenceTag("s3api", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("s3", BUNDLED_FENCE_TAGS)).toBe("s3");
-  });
-
   test("fsquery names firestore, the agent's name for the only metadata read statement language Firestore runs", () => {
     expect(fenceTagEngine("fsquery", BUNDLED_FENCE_TAGS)).toBe("firestore");
     expect(isQueryFenceTag("fsquery", BUNDLED_FENCE_TAGS)).toBe(true);
@@ -48,12 +42,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("db2", BUNDLED_FENCE_TAGS)).toBe("db2");
     expect(fenceTagEngine("sqlpl", BUNDLED_FENCE_TAGS)).toBeNull();
     expect(fenceTagEngine("ibmdb2", BUNDLED_FENCE_TAGS)).toBeNull();
-  });
-
-  test("s3 has no alias: aws, sh, bash and shell name no engine", () => {
-    // `aws` names every AWS service, and the shell tags name no engine.
-    for (const tag of ["aws", "sh", "bash", "shell"]) expect(fenceTagEngine(tag, BUNDLED_FENCE_TAGS)).toBeNull();
-    expect(fenceTagEngine("s3", BUNDLED_FENCE_TAGS)).toBe("s3");
   });
 
   test("firestore has no alias: firebase, js and javascript name no engine", () => {

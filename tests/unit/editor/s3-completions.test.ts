@@ -23,6 +23,12 @@ describe("s3CompletionBucketsOf", () => {
       ]),
     ).toEqual(["sales", "logs", "a b"]);
   });
+
+  test("offers no bucket from an S3 connection's schema, which holds no object", () => {
+    // An S3 connection declares no relation kind, so the editor is handed the empty schema context; the line moved
+    // here from tests/hooks/use-connection-manager.test.ts, whose shared title holds the empty schema itself.
+    expect(s3CompletionBucketsOf(JSON.parse("[]"))).toEqual([]);
+  });
 });
 
 describe("s3CompletionContext", () => {
