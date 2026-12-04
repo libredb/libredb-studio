@@ -586,10 +586,10 @@ docker compose -f database-compose.yml --profile druid down -v
 | **S3-compatible object storage**, MinIO (profile `s3-minio`) | localhost | 9000 | studio-browse | Browse123pass! | 无（列出该 key 能列出的每个存储桶），或填一个存储桶，例如 `studio-demo`；Region 留空即按 `us-east-1` 签名 |
 | **S3-compatible object storage**, MinIO with a site region (profile `s3-region`) | localhost | 9030 | studio-browse | Browse123pass! | 无；Region 填 `eu-central-1`，该服务器强制要求 |
 | **S3-compatible object storage**, Silo | localhost | 9010 | studio-browse | Browse123pass! | 无，或填一个存储桶，例如 `studio-demo`；Region 留空 |
-| **S3-compatible object storage**, Silo over TLS (profile `s3-tls`) | localhost | 9443 | libredb | Probe123pass! | 无；SSL 模式 `verify-full`，使用夹具的 CA，取出方法见 `docker/s3/README.md` |
-| **S3-compatible object storage**, Garage | localhost | 3900 | GK000000000000000000000002 | `browse` key 的 secret，读取方法见 `docker/s3/README.md` | 无；Region 填 `garage`，Garage 强制要求 |
+| **S3-compatible object storage**, Silo over TLS (profile `s3-tls`) | localhost | 9443 | libredb | Probe123pass! | 无；SSL 模式 `verify-full`，使用夹具的 CA，取出方法见该引擎的夹具 README |
+| **S3-compatible object storage**, Garage | localhost | 3900 | GK000000000000000000000002 | `browse` key 的 secret，读取方法见该引擎的夹具 README | 无；Region 填 `garage`，Garage 强制要求 |
 | **S3-compatible object storage**, RustFS | localhost | 9020 | studio-browse | Browse123pass! | 无，或填一个存储桶，例如 `studio-demo`；Region 留空 |
-| **Kubernetes**, k3s 1.35.5（`docker/kubernetes/README.md`） | 127.0.0.1 | 26443 | 无 | `docker/kubernetes/seed.sh` 生成的 ServiceAccount token | `shop`（默认命名空间） |
+| **Kubernetes**, k3s 1.35.5（见该引擎的夹具 README） | 127.0.0.1 | 26443 | 无 | 夹具的 seed 脚本生成的 ServiceAccount token | `shop`（默认命名空间） |
 
 ### PostgreSQL 示例数据
 
