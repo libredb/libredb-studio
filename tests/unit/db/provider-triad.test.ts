@@ -1,8 +1,9 @@
 /**
  * Every shipped type-id keeps its provider triad (CLAUDE.md, the provider triad under "Rules & patterns"): its code
- * and its integration test, in exactly one layout, the legacy one or a workspace package
- * `packages/provider-<type-id>/`, plus its agent leg when its granted statement language is non-null. The document
- * leg is paused in both layouts until M18b (tests/helpers/provider-layout.ts says why).
+ * and its integration test, in exactly one layout, the legacy one or the workspace package
+ * `packages/provider-<name>/` whose provider manifest declares it, plus its agent leg when its granted statement
+ * language is non-null. The document leg is paused in both layouts until M18b (tests/helpers/provider-layout.ts says
+ * why).
  *
  * `tests/helpers/provider-layout.ts` says where each leg is and why each refusal exists; this test runs it over the
  * whole type-id list, the shipped type-ids and every engine a provider package of the repository declares, so a
