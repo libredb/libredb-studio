@@ -13,7 +13,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { redirectSentence } from "@libredb/provider-sdk/net";
-import { toDatabaseError } from "../../src/errors";
+import { toPrometheusFailure } from "../../src/errors";
 import { authorizationFor, RESPONSE_BYTE_CAP } from "../../src/http-transport";
 import {
   AuthenticationError,
@@ -58,7 +58,7 @@ describe("the class each category becomes (5.5)", () => {
   ])("%s becomes a %s, its message carried verbatim", (category, name, errorClass, kind) => {
     const original = transportFailure(category);
 
-    const mapped = toDatabaseError(original);
+    const mapped = toPrometheusFailure(original);
 
     expect(mapped).toBeInstanceOf(errorClass);
     expect((mapped as PrometheusFailure).name).toBe(name);
@@ -78,7 +78,7 @@ describe("a refused credential (#1085 S3)", () => {
     }
     expect(refusal).toBeInstanceOf(PrometheusTransportError);
 
-    const mapped = toDatabaseError(refusal) as DatabaseConfigError;
+    const mapped = toPrometheusFailure(refusal) as DatabaseConfigError;
 
     expect(mapped).toBeInstanceOf(DatabaseConfigError);
     expect(mapped.message).toBe((refusal as PrometheusTransportError).message);
@@ -94,8 +94,8 @@ describe("anything that is not a transport error", () => {
     const configError = new DatabaseConfigError("The host is not a hostname or an IP literal");
     const queryError = new QueryError("already mapped");
 
-    expect(toDatabaseError(configError)).toBe(configError);
-    expect(toDatabaseError(queryError)).toBe(queryError);
+    expect(toPrometheusFailure(configError)).toBe(configError);
+    expect(toPrometheusFailure(queryError)).toBe(queryError);
   });
 
   test("the ConnectionError the transport's redirect refusal is built as passes through as the same object (#1085 S2)", () => {
@@ -113,7 +113,7 @@ describe("anything that is not a transport error", () => {
     expect(refusal.message).not.toContain("/sso");
     expect(refusal.message).not.toContain("token=abc");
 
-    expect(toDatabaseError(refusal)).toBe(refusal);
+    expect(toPrometheusFailure(refusal)).toBe(refusal);
   });
 
   test("any other value passes through as itself: an egress refusal is Studio's own answer, and a defect is never disguised", () => {
@@ -121,9 +121,9 @@ describe("anything that is not a transport error", () => {
     const defect = new TypeError("a defect in the package");
     const thrown = "a thrown string";
 
-    expect(toDatabaseError(egressRefusal)).toBe(egressRefusal);
-    expect(toDatabaseError(defect)).toBe(defect);
-    expect(toDatabaseError(thrown)).toBe(thrown);
+    expect(toPrometheusFailure(egressRefusal)).toBe(egressRefusal);
+    expect(toPrometheusFailure(defect)).toBe(defect);
+    expect(toPrometheusFailure(thrown)).toBe(thrown);
   });
 });
 
@@ -133,7 +133,7 @@ describe("the messages built here (#1085 S5 and #1085 S8)", () => {
       code: "DEPTH_ZERO_SELF_SIGNED_CERT",
     });
 
-    const mapped = toDatabaseError(tls) as ConnectionError;
+    const mapped = toPrometheusFailure(tls) as ConnectionError;
 
     expect(mapped).toBeInstanceOf(ConnectionError);
     expect(mapped.message).toBe(
@@ -147,7 +147,7 @@ describe("the messages built here (#1085 S5 and #1085 S8)", () => {
       code: "DEPTH_ZERO_SELF_SIGNED_CERT",
     });
 
-    const mapped = toDatabaseError(tls) as ConnectionError;
+    const mapped = toPrometheusFailure(tls) as ConnectionError;
 
     expect(mapped).toBeInstanceOf(ConnectionError);
     expect(mapped.message).toBe(
@@ -156,7 +156,7 @@ describe("the messages built here (#1085 S5 and #1085 S8)", () => {
   });
 
   test("a TLS failure with no code keeps the transport's message", () => {
-    const mapped = toDatabaseError(transportFailure("tls", "the handshake was reset", {})) as ConnectionError;
+    const mapped = toPrometheusFailure(transportFailure("tls", "the handshake was reset", {})) as ConnectionError;
 
     expect(mapped).toBeInstanceOf(ConnectionError);
     expect(mapped.message).toBe(
@@ -166,7 +166,9 @@ describe("the messages built here (#1085 S5 and #1085 S8)", () => {
 
   test("through an SSH tunnel, a certificate that does not name the far end is worded naming it", () => {
     const farEnd = "prometheus.far.test";
-    const mapped = toDatabaseError(transportFailure("tls", tunnelCertificateSentence(farEnd), {})) as ConnectionError;
+    const mapped = toPrometheusFailure(
+      transportFailure("tls", tunnelCertificateSentence(farEnd), {}),
+    ) as ConnectionError;
 
     expect(mapped).toBeInstanceOf(ConnectionError);
     // The legacy provider's sentence, byte for byte.
@@ -179,7 +181,7 @@ describe("the messages built here (#1085 S5 and #1085 S8)", () => {
   test("an answer past the byte cap names the cap and says how to ask for less", () => {
     const tooLarge = transportFailure("too_large", "past the cap", { limitBytes: RESPONSE_BYTE_CAP });
 
-    const mapped = toDatabaseError(tooLarge) as QueryError;
+    const mapped = toPrometheusFailure(tooLarge) as QueryError;
 
     expect(mapped).toBeInstanceOf(QueryError);
     expect(mapped.message).toBe(
@@ -189,7 +191,7 @@ describe("the messages built here (#1085 S5 and #1085 S8)", () => {
   });
 
   test("an answer past a cap it was not told still says how to ask for less", () => {
-    const mapped = toDatabaseError(transportFailure("too_large", "past the cap", {})) as QueryError;
+    const mapped = toPrometheusFailure(transportFailure("too_large", "past the cap", {})) as QueryError;
 
     expect(mapped).toBeInstanceOf(QueryError);
     expect(mapped.message).toBe(

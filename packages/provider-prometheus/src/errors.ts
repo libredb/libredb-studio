@@ -32,7 +32,7 @@ import {
 import { type PrometheusErrorDetail, PrometheusTransportError } from "./transport";
 
 /** A PrometheusTransportError as the class of section 5.5, and anything else as itself. */
-export function toDatabaseError(error: unknown): unknown {
+export function toPrometheusFailure(error: unknown): unknown {
   if (!(error instanceof PrometheusTransportError)) return error;
 
   switch (error.category) {

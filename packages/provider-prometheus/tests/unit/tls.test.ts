@@ -12,7 +12,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { TlsSettings, TunnelFarEnd } from "@libredb/provider-sdk/calls";
 import { prometheusConnection } from "../../src/connection-options";
-import { toDatabaseError } from "../../src/errors";
+import { toPrometheusFailure } from "../../src/errors";
 import { connectionHeaders, createHttpTransport, RESPONSE_BYTE_CAP } from "../../src/http-transport";
 import { createRequestSender, type RequestSender } from "../../src/send";
 import { RequestFailure } from "../../src/transport-failures";
@@ -198,7 +198,7 @@ async function openFailureSentence(listener: Listener, tunnelFarEnd?: TunnelFarE
     () => new Error("expected the read to fail"),
     (error: unknown) => error,
   );
-  return (toDatabaseError(failure) as Error).message;
+  return (toPrometheusFailure(failure) as Error).message;
 }
 
 const THROUGH_TUNNEL = { host: FAR_END_HOST, port: 9090 } as const;

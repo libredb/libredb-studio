@@ -14,7 +14,7 @@ import {
   prometheusAgentFailure,
   prometheusAgentResult,
 } from "../../src/agent-read";
-import { toDatabaseError } from "../../src/errors";
+import { toPrometheusFailure } from "../../src/errors";
 import { RESPONSE_BYTE_CAP } from "../../src/http-transport";
 import {
   AuthenticationError,
@@ -210,7 +210,7 @@ describe("prometheusAgentFailure", () => {
     const refused = new PrometheusTransportError("unauthorized", "The server refused the credentials (HTTP 401)");
     const failure = failureOf(refused, BUDGET);
     expect(failure).toBeInstanceOf(AuthenticationError);
-    expect(failure).toEqual(toDatabaseError(refused) as Error);
+    expect(failure).toEqual(toPrometheusFailure(refused) as Error);
     const own = new ConnectionError("a redirect, refused");
     expect(failureOf(own, BUDGET)).toBe(own);
   });

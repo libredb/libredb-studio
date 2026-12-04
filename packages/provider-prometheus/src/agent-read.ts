@@ -18,7 +18,7 @@
  * expression the model wrote. Every other failure keeps the provider's own classification.
  */
 import type { Warning as QueryWarning } from "@libredb/provider-sdk/calls";
-import { toDatabaseError } from "./errors";
+import { toPrometheusFailure } from "./errors";
 import { RESPONSE_BYTE_CAP } from "./http-transport";
 import { ByteBudgetRefusal, QueryError, RowBudgetRefusal, TimeoutError } from "./kinds";
 import {
@@ -152,5 +152,5 @@ export function prometheusAgentFailure(error: unknown, budget: PrometheusAgentBu
         break;
     }
   }
-  return toDatabaseError(error);
+  return toPrometheusFailure(error);
 }
