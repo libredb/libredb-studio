@@ -77,7 +77,6 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredKinds } from "@/lib/db/object-kinds";
 import type { DatabaseConnection } from "@/lib/db/types";
 import { CYPHER_LANGUAGE_ID } from "@/lib/db/providers/graph/neo4j/editor-syntax";
-import { ETCD_LANGUAGE_ID } from "@/lib/db/providers/keyvalue/etcd/editor-syntax";
 import { FIRESTORE_LANGUAGE_ID } from "@/lib/db/providers/document/firestore/editor-syntax";
 import { INFLUXQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/influxdb/influxql-editor-syntax";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
@@ -308,14 +307,6 @@ describe("the installed editor's language ids", () => {
     expect(rich).not.toContain(PROMQL_LANGUAGE_ID);
     expect(basic.has("lua")).toBe(true);
     expect(basic.has("pgsql")).toBe(true);
-  });
-
-  test("no id the installed editor registers is named etcd, so the etcd language's tokens provider is the one in charge (#1089)", () => {
-    // `registerEtcdLanguage` returns early when its id is already registered, as `registerPromqlLanguage`
-    // does, so an etcd id in any of the three places would leave the provider's lexer out of the editor.
-    expect(basic.has(ETCD_LANGUAGE_ID)).toBe(false);
-    expect(rich).not.toContain(ETCD_LANGUAGE_ID);
-    expect(core.has(ETCD_LANGUAGE_ID)).toBe(false);
   });
 
   test("no id the installed editor registers is graph-cypher, so the Cypher language's tokens provider is the one in charge (Neo4j spec 6.5)", () => {

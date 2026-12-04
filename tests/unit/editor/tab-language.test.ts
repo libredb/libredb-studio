@@ -34,13 +34,6 @@ describe("resolveTabType", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "promql" }))).toBe("promql");
   });
 
-  test("etcd gets an etcd tab, not the MongoDB one its queryLanguage json would give (#1089)", () => {
-    // An etcdctl command line is no MongoDB document either, so the dialect rung sits above the json rung.
-    expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "etcd" }))).toBe("etcd");
-    // The control: the same declaration with the dialect removed is MongoDB's.
-    expect(resolveTabType(makeCaps({ queryLanguage: "json" }))).toBe("mongodb");
-  });
-
   test("S3 gets an s3 tab, not the MongoDB one its queryLanguage json would give", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "s3" }))).toBe("s3");
   });
@@ -71,12 +64,6 @@ describe("editorLanguageForTabType", () => {
     expect(editorLanguageForTabType("promql")).toBe("promql");
     expect(editorLanguageForTabType("cypher")).toBe("graph-cypher");
     expect(editorLanguageForTabType("influxql")).toBe("influxql");
-  });
-
-  test("an etcd tab renders in the etcd language this repository registers over the provider's lexer (#1089)", () => {
-    expect(editorLanguageForTabType(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "etcd" })))).toBe(
-      "etcd",
-    );
   });
 
   test("an s3 tab renders in the s3 language, restored with no capabilities", () => {

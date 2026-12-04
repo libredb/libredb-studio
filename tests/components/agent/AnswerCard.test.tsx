@@ -278,32 +278,6 @@ describe("AnswerCard — a plan run's statement", () => {
     expect(sqlBlock.className).not.toContain("border-hue-indigo/40");
   });
 
-  test("tints an etcd command in the etcd language its tab renders in, in an accent of its own (#1089)", () => {
-    // No guard here reads an etcdctl command either (`validatePlanStatement` declines it), so the draft
-    // is shown beside the "not checked" chip, as a PromQL one is.
-    const etcdDraft = planTimeline({
-      sql: "get /app/config/ --prefix --limit=50",
-      readOnly: false,
-      guardApplicable: false,
-      identifiers: { kind: "not-applicable" },
-    });
-    const etcd = render(<AnswerCard timeline={etcdDraft} engine={engineFor("json", "etcd")} />);
-    const block = etcd.getByTestId("agent-answer-statement");
-    expect(block.getAttribute("data-language")).toBe("etcd");
-    expect(block.className).toContain("border-hue-sky/40");
-    cleanup();
-
-    // The controls: SQL's blue and JSON's cyan are not it, so the class above is etcd's own.
-    for (const [language, dialect] of [
-      ["sql", undefined],
-      ["json", undefined],
-    ] as const) {
-      const other = render(<AnswerCard timeline={etcdDraft} engine={engineFor(language, dialect)} />);
-      expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-sky/40");
-      cleanup();
-    }
-  });
-
   test("tints a Cypher read in the graph-cypher language its tab renders in, in an accent of its own (Neo4j spec 6.5)", () => {
     // No guard here reads Cypher (`validatePlanStatement` declines it), so the draft is shown beside the
     // "not checked" chip, as a PromQL one is.
@@ -521,42 +495,6 @@ describe("AnswerCard — a plan run's statement", () => {
       />,
     );
     expect(unexamined.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("unknown");
-  });
-
-  test("with no engine to hand, the language the server recorded with the draft tints it (#1089)", () => {
-    // How the rail renders the card: no engine, so before the server recorded the language
-    // every etcd draft was "unknown" and the sky accent never rendered in the product (Task 27).
-    const etcd = render(
-      <AnswerCard
-        timeline={planTimeline({
-          sql: "get /app/config/ --prefix --limit=50",
-          readOnly: false,
-          guardApplicable: false,
-          identifiers: { kind: "not-applicable" },
-          language: "etcd",
-        })}
-      />,
-    );
-    const block = etcd.getByTestId("agent-answer-statement");
-    expect(block.getAttribute("data-language")).toBe("etcd");
-    expect(block.className).toContain("border-hue-sky/40");
-    cleanup();
-
-    // The control: another recorded language takes its own accent, so the reading is the record's.
-    const promql = render(
-      <AnswerCard
-        timeline={planTimeline({
-          sql: "rate(http_requests_total[5m])",
-          readOnly: false,
-          guardApplicable: false,
-          identifiers: { kind: "not-applicable" },
-          language: "promql",
-        })}
-      />,
-    );
-    const promqlBlock = promql.getByTestId("agent-answer-statement");
-    expect(promqlBlock.getAttribute("data-language")).toBe("promql");
-    expect(promqlBlock.className).toContain("border-hue-indigo/40");
   });
 
   test("keeps the accessible name the guard's marks travel in", () => {

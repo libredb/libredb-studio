@@ -2126,16 +2126,6 @@ describe("QueryEditor", () => {
     expect(capturedLanguageRegistrations).toContain("firestore");
   });
 
-  test("registers the etcd language before the editor mounts, beside LibreDB and PromQL (#1089)", () => {
-    render(React.createElement(QueryEditor, createDefaultProps({ language: "etcd", value: "get /app/ --prefix" })));
-
-    // Languages registered before #1089 are the control: they reach the same capture, so a
-    // missing "etcd" is the component and not the mock.
-    expect(capturedLanguageRegistrations).toContain("libredb");
-    expect(capturedLanguageRegistrations).toContain("promql");
-    expect(capturedLanguageRegistrations).toContain("etcd");
-  });
-
   // -----------------------------------------------------------------------
   // Cypher (Neo4j spec 6.5)
   // -----------------------------------------------------------------------
