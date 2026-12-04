@@ -627,6 +627,17 @@ describe("the other surfaces of an agent-mode handle", () => {
     });
   }
 
+  test("the withheld sentences name the read-only execute, no method the package lacks, and none is kept for a reading no request reaches", () => {
+    expect(Object.keys(PROMETHEUS_AGENT_WITHHELD).sort()).toEqual(["byteCount", "overview", "query"]);
+    for (const sentence of Object.values(PROMETHEUS_AGENT_WITHHELD)) expect(sentence).not.toContain("queryReadOnly");
+    expect(PROMETHEUS_AGENT_WITHHELD.query).toStartWith(
+      "Agent mode on Prometheus reads PromQL through the read-only execute, and the object tree, health, storage and table readings from the server's own read endpoints.",
+    );
+    expect(PROMETHEUS_AGENT_WITHHELD.query).toEndWith(
+      "so it is refused on an agent-mode handle; agent reads go through the read-only execute.",
+    );
+  });
+
   test("health, storage and table readings are the server's, and never read the flags", async () => {
     const provider = await agentProvider(AGENT_OPERATIONS);
     expect((await provider.getHealth()).activeConnections).toBeUndefined();

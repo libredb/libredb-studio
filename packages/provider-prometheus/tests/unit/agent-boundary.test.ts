@@ -87,6 +87,16 @@ const READ_PATHS: ReadonlySet<string> = new Set([
   "/-/ready",
 ]);
 
+/**
+ * The legacy run recorded the withheld sentences when they named the legacy provider's `queryReadOnly`, a method the
+ * package has no counterpart of: the package says "the read-only execute" instead (an answer change,
+ * prometheus/agentWithheldWording). The capture is the legacy run's evidence and is kept as recorded, so a sentence it
+ * holds is compared with the package's after that one phrase is put in the package's words, and nothing else.
+ */
+function inPackageWords(recorded: string | undefined): string | undefined {
+  return recorded?.replaceAll("through queryReadOnly", "through the read-only execute");
+}
+
 const statusOf = (requests: Capture["prometheus"]["rawRequests"], wanted: string): number | undefined =>
   requests.find((request) => request.path === wanted)?.status;
 
@@ -117,7 +127,8 @@ describe.each([
       if (name !== "console")
         expect(refusal.message).toContain("Agent mode on Prometheus reads with one PromQL expression");
     }
-    expect(server.agent.refusedBeforeSend.console.message).toBe(PROMETHEUS_AGENT_WITHHELD.query);
+    expect(server.agent.refusedBeforeSend.console.message).toContain("through queryReadOnly");
+    expect(inPackageWords(server.agent.refusedBeforeSend.console.message)).toBe(PROMETHEUS_AGENT_WITHHELD.query);
   });
 
   test("a vector, a matrix and an aggregation are answered, and the budgets refuse in Studio's words", () => {
@@ -148,7 +159,8 @@ describe.each([
   });
 
   test("the overview is withheld with its reason", () => {
-    expect(server.agent.surfaces.overview.message).toBe(PROMETHEUS_AGENT_WITHHELD.overview);
+    expect(server.agent.surfaces.overview.message).toContain("through queryReadOnly");
+    expect(inPackageWords(server.agent.surfaces.overview.message)).toBe(PROMETHEUS_AGENT_WITHHELD.overview);
   });
 });
 
