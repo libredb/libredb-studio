@@ -10,13 +10,19 @@
  * The package imports nothing of Studio's core, so the move's every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
+import { NEO4J_FUNCTIONS } from "../../src/functions";
+import { cypherSelectQuery, cypherTableQuery } from "../../src/generators";
 import { neo4jLabels } from "../../src/labels";
+import { readCypherAgentRequest } from "../../src/language";
 import { checkCypherRead } from "../../src/read-policy";
 
 const manifest = manifestJson as unknown as ProviderManifest;
@@ -59,14 +65,24 @@ describe("the manifest", () => {
   });
 
   test("the engine equals its legacy declaration but the listed members", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model,
-    // its presentation, and the editor write path's proof, which names the package's own read policy.
+    // Each difference is a fact the legacy provider stated in code or in the register: the dialect row naming the
+    // request functions the tree click and Generate Query are written by, which Studio's legacy generator row held in
+    // code, the editor's completion and tokenizer, which the legacy completion and tokens providers drew, its grants,
+    // its object model, its presentation, the editor write path's proof, which names the package's own read policy, and
+    // Cypher as data, which the legacy language leg stated in code (language.test.ts holds it to that leg).
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/editor/dialect",
+      "/editor/language/completionData (added)",
+      "/editor/language/tokenizerData (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
+      "/statementLanguageData",
     ]);
+    expect(legacyDeclaration.statementLanguageData).toBeNull();
+    expect(legacyDeclaration.editor.dialect).toBeNull();
+    expect(engine?.editor.dialect?.generators).toBeNull();
     expect(engine?.cautions).toBeUndefined();
     expect(engine?.safeguards.writePaths.editor).toEqual({
       reach: "absent",
@@ -79,11 +95,21 @@ describe("the manifest", () => {
 
   test("each grant equals the legacy register row, the reasons restated over the package's modules", () => {
     const stated = engine?.grants;
-    if (stated === undefined) throw new Error("The manifest states no grants.");
-    expect(stated.grants).toEqual(legacyRow.grants as never);
-    const reasons = stated.reasons as Record<string, string>;
+    if (stated === undefined || engine?.statementLanguageData == null) {
+      throw new Error("The manifest states no grants or no language data.");
+    }
+    // The digest is the SHA-256 of the language data's canonical text, as Studio's register census and its
+    // providers:key command hash an engine that states no console as data; the legacy row reviewed no data.
+    expect(engine.editor.language.consoleData).toBeUndefined();
+    const digest = createHash("sha256")
+      .update(canonicalJsonText(engine.statementLanguageData, "statement language"))
+      .digest("hex");
+    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    expect(legacyRow.grants.languageSha256).toBeNull();
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
     const legacyReasons = legacyRow.reasons as Record<string, string>;
     expect(Object.keys(reasons).sort()).toEqual(Object.keys(legacyReasons).sort());
+    expect(reviewed).toStartWith("Neo4j: the package's Cypher read policy (src/read-policy.ts)");
     // The write reach's reason names no file, so it stays as the legacy row wrote it.
     expect(reasons.writeReach).toBe(legacyReasons.writeReach);
     // The other five named Studio's parked document, its spec sections or a reader Studio held; the package's name its
@@ -101,13 +127,46 @@ describe("the manifest", () => {
     expect(reasons.decidesAlone).toBe(
       "The package reads a Cypher statement with its Cypher lexer and read policy (src/lexer.ts, src/read-policy.ts) and refuses every write before sending it.",
     );
-    for (const reason of Object.values(reasons)) {
+    for (const reason of Object.values(stated.reasons as Record<string, string>)) {
       expect(reason).not.toContain("src/lib");
       expect(reason).not.toContain("docs/");
       expect(reason).not.toContain("spec ");
     }
+    expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
     expect(stated.grants.statementLanguage).toBe("cypher");
     expect(stated.grants.decidesAlone).toBe(true);
+  });
+
+  test("the function table holds the reader the language data names and the dialect's two request functions, and nothing else", () => {
+    const { names, unread } = readFunctionSlots(engine);
+    expect(unread).toEqual([]);
+    expect(names).toEqual([
+      { slot: "/statementLanguageData/agent/request/reader", name: "cypherAgentRequest" },
+      { slot: "/editor/dialect/requestFunctions/table", name: "cypherTableQuery" },
+      { slot: "/editor/dialect/requestFunctions/select", name: "cypherSelectQuery" },
+    ]);
+    expect(Object.keys(NEO4J_FUNCTIONS)).toEqual(["neo4j"]);
+    expect(Object.keys(NEO4J_FUNCTIONS.neo4j).sort()).toEqual([
+      "cypherAgentRequest",
+      "cypherSelectQuery",
+      "cypherTableQuery",
+    ]);
+    expect(NEO4J_FUNCTIONS.neo4j.cypherAgentRequest).toBe(readCypherAgentRequest);
+    expect(NEO4J_FUNCTIONS.neo4j.cypherTableQuery).toBe(cypherTableQuery);
+    expect(NEO4J_FUNCTIONS.neo4j.cypherSelectQuery).toBe(cypherSelectQuery);
+  });
+
+  test("the dialect is cypher, offers no profiling, code generation or count query, and keeps the SQL export the legacy null dialect kept", () => {
+    expect(engine?.editor.dialect).toEqual({
+      name: "cypher",
+      offersColumnProfiling: false,
+      offersCodeGeneration: false,
+      offersCountQuery: false,
+      offersSqlExport: true,
+      historyMask: null,
+      generators: null,
+      requestFunctions: { table: "cypherTableQuery", select: "cypherSelectQuery" },
+    });
   });
 
   test("the object model states the database level and the four graph kinds, as the legacy capabilities did", () => {

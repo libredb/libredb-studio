@@ -1,12 +1,13 @@
 /**
  * Cypher text, read as tokens (spec 3.2).
  *
- * Pure, and shipped to the browser: the editor's tokens provider, the read policy and the
- * statement generators all read Cypher through this module, so a word the editor draws as a word
- * is the word the policy judges. It imports nothing.
+ * Pure: the read policy, the agent's reader and the statement generators all read Cypher through
+ * this module. The editor draws Cypher with the tokenizer the manifest states as data, which
+ * tests/unit/tokenizer.test.ts holds to this lexer, so a word the editor draws as a word is the word
+ * the policy judges but for the classes that test names. It imports nothing.
  *
- * `tokenizeCypherLine` reads one physical line from a state, which is what the tokens provider
- * calls, and never throws: a string, a block comment or a backtick identifier still open at the end
+ * `tokenizeCypherLine` reads one physical line from a state, as an editor reads a line, and never
+ * throws: a string, a block comment or a backtick identifier still open at the end
  * of the line is carried over in the state it returns. `lexCypher` applies the same reading to every
  * line of a text in turn, so the two cannot disagree, joins the pieces of a construct that spans lines
  * into one token holding the newlines, and throws `CypherLexError` for what the line reading lets

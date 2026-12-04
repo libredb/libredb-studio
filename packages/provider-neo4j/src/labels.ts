@@ -1,10 +1,11 @@
 /**
  * The Neo4j provider's labels (Neo4j provider spec 6.3).
  *
- * `statementLanguage` is what plan mode states verbatim after "Write it in" (`src/lib/agent/investigation.ts`),
- * so it carries what the read policy enforces: one statement, no writes, no LOAD CSV, no APOC or GDS, the
- * procedures CALL may name (read from the profile, so the two cannot drift), the SHOW forms, and how a name
- * that is not a plain word is quoted.
+ * `statementLanguage` is the language data's `writtenIn` (libredb-provider.json), what plan mode states verbatim
+ * after "Write it in", so it carries what the read policy enforces: one statement, no writes, no LOAD CSV, no APOC
+ * or GDS, the procedures CALL may name (read from the profile, so the two cannot drift), the SHOW forms, and how a
+ * name that is not a plain word is quoted. The other labels are the manifest's presentation labels
+ * (tests/unit/manifest.test.ts holds the two equal).
  *
  * Neo4j offers none of the operations the legacy analyze and vacuum cards send, and the provider declares no
  * maintenance operation, so those cards are never rendered; they are worded true anyway, as etcd's are.

@@ -1,11 +1,16 @@
 /**
- * Cypher completion for the `graph-cypher` editor language (Neo4j spec 6.5, SR6).
+ * The oracle of Cypher's completion table: Studio's legacy completion for the `graph-cypher` editor language (Neo4j
+ * spec 6.5, SR6), src/lib/db/providers/graph/neo4j/editor-completions.ts at 99045ca7a, moved here with its Monaco
+ * registration removed. What its registered provider answered at a cursor is `legacyCypherCompletions`, the provider's
+ * own item builder over the same context reader, in the SDK completion entry's vocabulary, so the SDK's
+ * `checkDeclaredCompletions` can hold the declared table to it. Each Monaco item kind is named by its own lower-case
+ * name (`Class` as `class`, `Struct` as `struct`, `Function` as `function`), so a kind the SDK's closed list does not
+ * hold stays visible as a difference.
  *
- * Pure utility module (no React). The position a suggestion is for is read through the graph layer's
- * own lexer, so a colon inside a string or a comment opens nothing, and the names offered come from the
- * schema objects the editor already holds, each read through `parseGraphObjectSegment` of its path: a
- * label and a relationship type of one name are told apart by their kind, never by a lowercased table
- * name as the SQL completion cache keeps them.
+ * The position a suggestion is for is read through the package's lexer, so a colon inside a string or a comment opens
+ * nothing, and the names offered come from the schema objects the editor holds, each read through
+ * `parseGraphObjectSegment` of its path: a label and a relationship type of one name are told apart by their kind,
+ * never by a lowercased table name as the SQL completion cache keeps them.
  *
  * What is offered where:
  * - after `:` (or `|`) inside a node pattern, or in a label predicate outside any pattern: node labels;
@@ -16,20 +21,14 @@
  *   the words still to come, so the replaced text never holds a space or a newline for Monaco to filter on;
  * - elsewhere: the lexer's keyword table.
  *
- * The profile is handed in by the caller (`graphPolicyProfileOf` in `src/lib/db/graph-policy-profiles.ts`),
- * so this module imports no provider. Without one, `CALL` and `SHOW` offer nothing rather than a guess.
+ * The profile is handed in by the caller, so this module imports no profile. Without one, `CALL` and `SHOW` offer
+ * nothing rather than a guess.
  */
-import type * as Monaco from "monaco-editor";
-import {
-  CYPHER_INITIAL_STATE,
-  CYPHER_KEYWORDS,
-  type CypherToken,
-  tokenizeCypherLine,
-} from "@/lib/db/graph/cypher/lexer";
-import { CypherNameError, quoteCypherName } from "@/lib/db/graph/cypher/quote";
-import { parseGraphObjectSegment } from "@/lib/db/graph/objects";
-import type { GraphPolicyProfile } from "@/lib/db/graph/profile";
-import { CYPHER_LANGUAGE_ID } from "./editor-syntax";
+import type { CompletionAnswer, CompletionItem } from "@libredb/provider-sdk/completion";
+import { CYPHER_INITIAL_STATE, CYPHER_KEYWORDS, type CypherToken, tokenizeCypherLine } from "../../src/lexer";
+import { parseGraphObjectSegment } from "../../src/objects-model";
+import type { GraphPolicyProfile } from "../../src/policy-profile";
+import { CypherNameError, quoteCypherName } from "../../src/quote";
 
 /** The names Cypher completion offers, each list sorted. */
 export interface CypherCompletionSchema {
@@ -170,82 +169,67 @@ function insertName(name: string, reserved: ReadonlySet<string>): string | undef
   }
 }
 
+/** A legacy item's Monaco kind, by the lower-case name of its Monaco enum member. */
+type LegacyKind = "class" | "struct" | "field" | "function" | "keyword";
+
 /**
- * Registers the Cypher completion item provider with Monaco.
+ * What the legacy provider answered at `offset` of `text`: the context's start and its items, in the provider's order.
+ * The provider read the text up to the cursor, `CompletionItemKind.Class` for a label, `Struct` for a relationship
+ * type, `Field` for a property, `Function` for a procedure and `Keyword` for a SHOW form and a keyword. An item with no
+ * filter text has none here either.
  *
- * @param monaco - The Monaco namespace
  * @param schema - The names of the connection's labels, relationship types and properties
  * @param policy - The engine's policy profile, whose allowlists `CALL` and `SHOW` offer; undefined offers none
- * @returns An `IDisposable` that should be called on cleanup.
  */
-export function registerCypherCompletionProvider(
-  monaco: typeof Monaco,
+export function legacyCypherCompletions(
+  text: string,
+  offset: number,
   schema: CypherCompletionSchema,
   policy: GraphPolicyProfile | undefined,
-): Monaco.IDisposable {
-  const Kind = monaco.languages.CompletionItemKind;
+): CompletionAnswer {
   const reserved = new Set([...CYPHER_KEYWORDS, ...(policy?.readPolicy.deniedWords.flat() ?? [])]);
   const showForms = policy?.readPolicy.allowedShowForms ?? [];
+  const context = cypherCompletionContext(text.slice(0, offset), showForms);
+  if (context === undefined) return { start: offset, items: [] };
+  const item = (label: string, insertText: string, kind: LegacyKind, detail: string): CompletionItem =>
+    ({ label, insertText, kind, detail }) as unknown as CompletionItem;
 
-  return monaco.languages.registerCompletionItemProvider(CYPHER_LANGUAGE_ID, {
-    triggerCharacters: [":", ".", "|"],
-    provideCompletionItems: (model: Monaco.editor.ITextModel, position: Monaco.Position) => {
-      const text = model.getValue().slice(0, model.getOffsetAt(position));
-      const context = cypherCompletionContext(text, showForms);
-      if (context === undefined) return { suggestions: [] };
-      const from = model.getPositionAt(context.start);
-      const range = {
-        startLineNumber: from.lineNumber,
-        startColumn: from.column,
-        endLineNumber: position.lineNumber,
-        endColumn: position.column,
-      };
+  const names = (list: readonly string[], kind: LegacyKind, detail: string) =>
+    list.flatMap((label) => {
+      const insertText = insertName(label, reserved);
+      return insertText === undefined ? [] : [item(label, insertText, kind, detail)];
+    });
+  const words = (list: readonly string[], kind: LegacyKind, detail: string) =>
+    list.map((label) => item(label, label, kind, detail));
 
-      const names = (list: readonly string[], kind: Monaco.languages.CompletionItemKind, detail: string) =>
-        list.flatMap((label) => {
-          const insertText = insertName(label, reserved);
-          return insertText === undefined ? [] : [{ label, kind, insertText, range, detail }];
-        });
-      const words = (list: readonly string[], kind: Monaco.languages.CompletionItemKind, detail: string) =>
-        list.map((label) => ({ label, kind, insertText: label, range, detail }));
-
-      const suggestions: Record<CypherCompletionKind, () => Monaco.languages.CompletionItem[]> = {
-        label: () => names(schema.labels, Kind.Class, "Node label"),
-        "relationship-type": () => names(schema.relationshipTypes, Kind.Struct, "Relationship type"),
-        property: () => names(schema.properties, Kind.Field, "Property"),
-        procedure: () => words(policy?.readPolicy.allowedProcedures ?? [], Kind.Function, "Procedure"),
-        show: () => {
-          // Labelled with the whole form, inserted and filtered on the words after those already typed; the
-          // one being typed is Monaco's to filter on. A form typed in full leaves nothing to offer.
-          const typed = context.showWords ?? [];
-          const items = new Map<string, Monaco.languages.CompletionItem>();
-          for (const form of showForms) {
-            if (!beginsAForm(typed, [form])) continue;
-            const label = form.filter((word) => word !== "*").join(" ");
-            const rest = form
-              .slice(typed.length)
-              .filter((word) => word !== "*")
-              .join(" ");
-            if (rest === "" || items.has(label)) continue;
-            items.set(label, {
-              label,
-              kind: Kind.Keyword,
-              insertText: rest,
-              filterText: rest,
-              range,
-              detail: "SHOW form",
-            });
-          }
-          return [...items.values()];
-        },
-        keyword: () =>
-          words(
-            [...CYPHER_KEYWORDS].sort((a, b) => a.localeCompare(b, "en")),
-            Kind.Keyword,
-            "Keyword",
-          ),
-      };
-      return { suggestions: suggestions[context.kind]() };
+  const suggestions: Record<CypherCompletionKind, () => CompletionItem[]> = {
+    label: () => names(schema.labels, "class", "Node label"),
+    "relationship-type": () => names(schema.relationshipTypes, "struct", "Relationship type"),
+    property: () => names(schema.properties, "field", "Property"),
+    procedure: () => words(policy?.readPolicy.allowedProcedures ?? [], "function", "Procedure"),
+    show: () => {
+      // Labelled with the whole form, inserted and filtered on the words after those already typed; the
+      // one being typed is Monaco's to filter on. A form typed in full leaves nothing to offer.
+      const typed = context.showWords ?? [];
+      const items = new Map<string, CompletionItem>();
+      for (const form of showForms) {
+        if (!beginsAForm(typed, [form])) continue;
+        const label = form.filter((word) => word !== "*").join(" ");
+        const rest = form
+          .slice(typed.length)
+          .filter((word) => word !== "*")
+          .join(" ");
+        if (rest === "" || items.has(label)) continue;
+        items.set(label, { ...item(label, rest, "keyword", "SHOW form"), filterText: rest });
+      }
+      return [...items.values()];
     },
-  });
+    keyword: () =>
+      words(
+        [...CYPHER_KEYWORDS].sort((a, b) => a.localeCompare(b, "en")),
+        "keyword",
+        "Keyword",
+      ),
+  };
+  return { start: context.start, items: suggestions[context.kind]() };
 }
