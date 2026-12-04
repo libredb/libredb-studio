@@ -67,6 +67,7 @@
  * outcome into Studio's own frozen copy, its steps held to the request's text, within the edit's bounds,
  * `EDIT_CHARACTER_LIMIT` and `EDIT_PLAN_EXECUTABLE_LIMIT`, the latter measured by `editUnitExecutableLength`; and a
  * curated reading's call: `checkAgentFacet`, which refuses an agent facet the session does not offer,
+ * `checkAgentReadingSession`, which refuses one asked on a session not opened read-only to be sent statements,
  * `checkAgentReadingRequest`, which refuses a request naming a reading the session's engine does not state or an input
  * outside the reading's fields, and `checkAgentReadingAnswer`, which reads the answer by its closed forms, its columns
  * bounded by `AGENT_READING_COLUMNS_MAX` and its rows past the request's maxRows read as over-ceiling.
@@ -205,6 +206,7 @@ export {
 export {
   checkAgentFacet,
   checkAgentReadingRequest,
+  checkAgentReadingSession,
   checkConsoleFacet,
   checkExecuteRequest,
   checkEditRequest,

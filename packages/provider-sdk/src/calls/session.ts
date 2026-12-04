@@ -14,9 +14,11 @@
  * Test Connection facet call with `checkTestConnectionFacet` and every agent facet call with `checkAgentFacet`, so a
  * package is never called on a facet the session does not offer. The Test Connection and the agent segments are the
  * manifest's alone: no refinement names them, so a session offers their facets exactly where the manifest does. It
- * holds every agent reading request to the readings the session's engine's statement language states with
- * `checkAgentReadingRequest`, so a package is never asked for a reading its engine does not state or handed an input
- * outside the reading's fields. It holds every maintenance run and preview request to
+ * holds every agent reading to a session opened under the read-only policy to be sent statements with
+ * `checkAgentReadingSession`, since the reading's input is the model's and reaches the engine, and every agent reading
+ * request to the readings the session's engine's statement language states with `checkAgentReadingRequest`, so a
+ * package is never asked for a reading its engine does not state or handed an input outside the reading's fields. It
+ * holds every maintenance run and preview request to
  * the session's maintenance with `checkMaintenanceRunRequest` and `checkMaintenancePreviewRequest`, so a package is
  * never sent an operation or a placement its session's maintenance does not offer, and every monitoring panel request
  * to the panels the session's engine offers with `checkMonitoringPanelRequest`, so a package is never asked for a panel
@@ -181,6 +183,17 @@ export function checkTestConnectionFacet(calls: Calls, facet: TestConnectionFace
 export function checkAgentFacet(calls: Calls, facet: AgentFacet): readonly CallRefusal[] {
   if (calls.agent?.[facet] === "offered") return [];
   return [{ rule: "facet-not-offered", pointer: pointerTo("/agent", facet), name: `agent.${facet}` }];
+}
+
+/**
+ * The refusal of an agent reading on a session `readOnlyStatements` says was not opened under the read-only policy to
+ * be sent statements, `policy.readOnly` and `policy.sendsStatements` both true: one
+ * `request-reading-session-not-read-only` at the top level of the request; none on such a session. A reading's input
+ * is the model's and reaches the engine, so it runs only on the engine's read-only statement session.
+ */
+export function checkAgentReadingSession(readOnlyStatements: boolean): readonly CallRefusal[] {
+  if (readOnlyStatements) return [];
+  return [{ rule: "request-reading-session-not-read-only", pointer: "" }];
 }
 
 /** A DNS label (RFC 1123), the form of an input field of kind `dnsLabel`: 1 to 63 characters. */
