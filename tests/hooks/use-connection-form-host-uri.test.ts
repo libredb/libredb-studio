@@ -15,9 +15,8 @@ import { SYNTHETIC_PAIR, SYNTHETIC_PASSWORD } from "../helpers/synthetic-credent
 /**
  * The Host box of an engine that declares `hostAcceptsUri`, and an engine's declared credential warnings, through the
  * real form hook and the real composer: unlike tests/hooks/use-connection-form.test.ts, nothing here mocks
- * `@/lib/db-ui-config`, because the form is composed from the engine's entry in the page's catalog. Both
- * InfluxDB types are among the shipped entries that declare an address; the synthetic cases render in a copy of
- * the bundled catalog whose stand-in (or DuckDB) entry declares it (`withClientConnection`), and no shared table
+ * `@/lib/db-ui-config`, because the form is composed from the engine's entry in the page's catalog. The
+ * synthetic cases render in a copy of the bundled catalog whose stand-in (or DuckDB) entry declares it (`withClientConnection`), and no shared table
  * changes. The stand-in is read at run time by the form the cases need, never named.
  */
 
@@ -402,21 +401,4 @@ describe("useConnectionForm: the declared credential warning", () => {
     act(() => result.current.setPassword(SYNTHETIC_PASSWORD));
     expect(result.current.credentialWarning).toBeUndefined();
   });
-});
-
-describe("useConnectionForm: the real InfluxDB rows (InfluxDB spec A.3)", () => {
-  test.each(["influxdb", "influxdb3"] as const)(
-    "the real %s row splits a pasted InfluxDB Cloud https address in the Host box and keeps 443",
-    (type) => {
-      const { result } = renderForm();
-      act(() => result.current.setType(type));
-      act(() => result.current.setHost("https://us-east-1-1.aws.cloud2.influxdata.com:443", "insertFromPaste"));
-      expect([result.current.type, result.current.host, result.current.port, result.current.sslMode]).toEqual([
-        type,
-        "us-east-1-1.aws.cloud2.influxdata.com",
-        "443",
-        "verify-system",
-      ]);
-    },
-  );
 });
