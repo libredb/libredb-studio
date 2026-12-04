@@ -1,6 +1,6 @@
 /**
  * The object surface (src/objects.ts): the legacy provider suite's "object surface (#789)" titles but the object
- * edit's, which wait for round G's edit call, and its two object-read titles of the connect and reconnect sections, over
+ * edit's, which object-edit.test.ts holds, and its two object-read titles of the connect and reconnect sections, over
  * the stand-in driver (tests/helpers/fake-ioredis.ts) in place of `mock.module("ioredis")`. Every tree answer is read
  * back through the SDK's own check (`checkTreeAnswer`), every Source answer through `checkSourceAnswer`.
  *

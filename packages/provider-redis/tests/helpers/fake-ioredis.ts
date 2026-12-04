@@ -90,7 +90,7 @@ const LEGACY_SLOWLOG: readonly unknown[] = Object.freeze([
  * legacy object fixture: the nested `functions` value is the library's registered functions, present so a parser that
  * walks the top-level list two at a time without reading the keys takes it for a library name.
  */
-function libraryEntry(name: string, functions: readonly string[], code?: string): unknown[] {
+export function libraryEntry(name: string, functions: readonly string[], code?: string): unknown[] {
   return [
     "library_name",
     name,
@@ -116,7 +116,7 @@ export const LEGACY_LIBRARY_CODE = [
 ].join("\n");
 
 /** The fixture's second library, whose name differs from the first only in case. */
-const LEGACY_UPPER_LIBRARY_CODE = [
+export const LEGACY_UPPER_LIBRARY_CODE = [
   "#!lua name=LIBREDB_PROBE",
   "local function upper_ping(keys, args)",
   "  return 'PONG'",
@@ -291,6 +291,11 @@ export class FakeRedisServer {
   functionRefusal: string | null = null;
   /** When set, `FUNCTION` rejects with this value as it is, as a driver rejects on a dropped connection. */
   functionFailure: unknown = null;
+  /**
+   * When set, every `FUNCTION` command is answered by this function of its arguments, or rejected with what it throws:
+   * the object edit's reads and its `FUNCTION LOAD`, each a test's own server (the legacy suite's `mockCall`).
+   */
+  functionCall: ((args: readonly string[]) => unknown) | null = null;
 
   /** How the key walk's `TYPE` batch answers. */
   typePipeline: PipelineMode = "ok";
@@ -519,6 +524,7 @@ class FakeRedis {
       return this.server.configReply ?? ["databases", String(this.server.databases)];
     }
     if (cmd === "FUNCTION") {
+      if (this.server.functionCall !== null) return this.server.functionCall(args);
       if (this.server.functionFailure !== null) throw this.server.functionFailure;
       if (this.server.functionRefusal !== null) throw replyError(this.server.functionRefusal);
       // WITHCODE is the source read and LIST without it the listing; a real server answers them in different shapes.

@@ -4,10 +4,10 @@
  *
  * COMPOSITION AND DELEGATION ONLY. The connection's reading lives in `connection-options.ts`, the open of a client in
  * `client.ts`, the console's command, the end of a `MULTI` and the session's close in `session.ts`, the tree, Source and
- * the key walk in `objects.ts`, the panels, health and the server info in `monitoring.ts`, the agent's proof and reads in
- * `agent-read.ts`, the agent's closed command table in `agent-statement.ts`, the call's time in `time.ts` and the error
- * kinds in `kinds.ts`. What stays here is which read each call makes, within which call, and how its refusals leave the
- * record (`toThrown`).
+ * the key walk in `objects.ts`, a function library's edit in `object-edit.ts`, the panels, health and the server info in
+ * `monitoring.ts`, the agent's proof and reads in `agent-read.ts`, the agent's closed command table in
+ * `agent-statement.ts`, the call's time in `time.ts` and the error kinds in `kinds.ts`. What stays here is which read
+ * each call makes, within which call, and how its refusals leave the record (`toThrown`).
  *
  * THE DRIVER IS REACHED LAZILY. Every call that needs a connection reaches it through one literal `import("./wire")`,
  * the only way the record reaches the client, the session and ioredis, so importing the package's entry loads no
@@ -30,6 +30,8 @@
  */
 import type {
   CallContext,
+  EditAnswer,
+  EditRequest,
   EndScopeAnswer,
   ExecuteAnswer,
   ExecuteRequest,
@@ -206,6 +208,8 @@ export function redisProviderImpl(seams: Partial<RedisSeams> = {}): ProviderImpl
         answered(async () => (await wire()).readRedisObjectSource(handle.session, request, timeOf(built, ctx))),
       keyScan: (handle, request: KeyScanRequest, ctx): Promise<KeyScanAnswer> =>
         answered(async () => (await wire()).redisKeyScanPage(handle.session, request, timeOf(built, ctx))),
+      edit: (handle, request: EditRequest, ctx): Promise<EditAnswer> =>
+        answered(async () => (await wire()).redisObjectEdit(handle.session, request, timeOf(built, ctx))),
     },
     maintenance: {
       run: (handle, request: MaintenanceRunRequest, ctx): Promise<MaintenanceRunAnswer> =>

@@ -152,7 +152,7 @@ describe("the manifest", () => {
     expect(typeof record.impl.objects?.keyScan).toBe("function");
   });
 
-  test("the calls offer console execute with readOnly, endScope, the tree, Source, the key walk, maintenance run and the monitoring panel, and nothing else", () => {
+  test("the calls offer console execute with readOnly, endScope, the tree, Source, the key walk, the object edit, maintenance run and the monitoring panel, and nothing else", () => {
     expect(manifest.calls).toEqual({
       console: {
         execute: { honours: ["readOnly"] },
@@ -160,7 +160,7 @@ describe("the manifest", () => {
         endScope: "offered",
         transaction: "not-offered",
       },
-      objects: { tree: "offered", source: "offered", keyScan: "offered" },
+      objects: { tree: "offered", source: "offered", keyScan: "offered", edit: "offered" },
       maintenance: { run: "offered", preview: "not-offered" },
       monitoring: { panel: "offered", poolStats: "not-offered" },
     });

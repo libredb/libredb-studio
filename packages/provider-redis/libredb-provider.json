@@ -17,7 +17,8 @@
     "objects": {
       "tree": "offered",
       "source": "offered",
-      "keyScan": "offered"
+      "keyScan": "offered",
+      "edit": "offered"
     },
     "maintenance": {
       "run": "offered",

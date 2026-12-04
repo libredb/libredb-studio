@@ -4,7 +4,8 @@
  * Studio's legacy provider (src/lib/db/providers/keyvalue/redis.ts at ee6a8a52f: `listContainers`, `countObjects`,
  * `listObjects`, `describeObject`, `describeObjects`, `readObjectSource`, `withDatabase`, `scanKeyGroups` and the
  * readers beside them) with its readings and sentences, and the key browser's walk (`redisKeyScanPage`, the legacy
- * `scanKeysPage`). The edit of a library is round G's (the object edit call), so no part here offers one yet.
+ * `scanKeysPage`). A library's source part offers its edit where the model's kind accepts one; the edit itself is
+ * object-edit.ts's.
  *
  * THE MODEL IS THE MANIFEST'S. The levels and kinds every read checks a path or a kind against are the manifest's
  * `objects` (`REDIS_OBJECT_MODEL`), handed to each read as a parameter, so a read never takes a database from a fixed
@@ -93,8 +94,8 @@ const KEY_SCAN_SAMPLE_SENTENCE = `the first ${KEY_SCAN_LIMIT.toLocaleString("en-
  */
 const SCAN_BOUND_SENTENCE = `the key walk stopped at ${KEY_SCAN_SAMPLE_SENTENCE}`;
 
-/** The one part id a function library's source document has. */
-const REDIS_SOURCE_PART_ID = "definition";
+/** The one part id a function library's source document has: the read mints it, and the edit refuses any other. */
+export const REDIS_SOURCE_PART_ID = "definition";
 
 /**
  * The sentence a bulk column read cut by its caller's limit says, as every provider says it: a copy of Studio core's
@@ -109,7 +110,7 @@ function declaredLevels(model: RedisObjectModel): readonly RedisContainerLevel[]
   return model.containerLevels.slice(0, Math.min(model.containerLevels.length, 2));
 }
 
-function findKind(model: RedisObjectModel, id: string): RedisObjectKind | undefined {
+export function findKind(model: RedisObjectModel, id: string): RedisObjectKind | undefined {
   return model.objectKinds.find((kind) => kind.id === id);
 }
 
@@ -125,7 +126,7 @@ function assertContainerPathShape(model: RedisObjectModel, container: readonly s
 }
 
 /** Refuses an object path that is not the declared levels and the object's name: no kind is attached to another. */
-function assertObjectPathShape(model: RedisObjectModel, kind: string, path: readonly string[]): void {
+export function assertObjectPathShape(model: RedisObjectModel, kind: string, path: readonly string[]): void {
   const shape = [...declaredLevels(model).map((level) => level.label.toLowerCase()), "name"];
   if (path.length === shape.length) return;
   throw new QueryError(`A Redis "${kind}" path is [${shape.join(", ")}], received ${JSON.stringify(path)}`);
@@ -279,7 +280,7 @@ function isRefusedCommandReply(error: unknown): boolean {
 }
 
 /** The words of a failure, a server refusal or a driver's own. */
-function messageOf(error: unknown): string {
+export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -620,6 +621,11 @@ export async function redisTree(
  * the part's refusal in its own words; a transport failure raises instead, because nobody answering is not the
  * server's "no" (KeyDB, DragonflyDB and Garnet have no `FUNCTION` command and each refuses in its own words, measured
  * 2026-09-11). `limit`, where given, bounds the text as the SDK bounds it.
+ *
+ * The part offers its edit where the model's kind accepts one (`acceptsSourceEdits`), read off the declaration and
+ * never off the kind's id, and on a part the caller's bound cut too: the bound is the request's, the same library read
+ * without one is whole, and the edit's plan refuses a definition over the edit bound itself. A kind that accepts no
+ * edit answers no `edit` member at all, a different fact from an edit not offered.
  */
 export async function readRedisObjectSource(
   session: RedisSession,
@@ -673,6 +679,7 @@ export async function readRedisObjectSource(
         form: "complete",
         origin: "stored",
         ...(bounded.truncated === undefined ? {} : { truncated: bounded.truncated }),
+        ...(spec.acceptsSourceEdits === true ? { edit: { offered: true as const } } : {}),
       },
     ],
   };
