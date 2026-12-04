@@ -274,7 +274,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("libredb")).toBe(agentLanguagePack("libredbkv"));
     expect(agentEnginePack("influxdb")).toBe(agentLanguagePack("influxql"));
     expect(agentEnginePack("neo4j")).toBe(agentLanguagePack("cypher"));
-    expect(agentEnginePack("etcd")).toBe(agentLanguagePack("etcdctl"));
     expect(agentEnginePack("s3")).toBe(agentLanguagePack("s3api"));
     expect(agentEnginePack("firestore")).toBe(agentLanguagePack("fsquery"));
   });
@@ -388,7 +387,6 @@ describe("engineServerDialect", () => {
       "libredb",
       "influxdb",
       "neo4j",
-      "etcd",
       "s3",
       "firestore",
     ] as DatabaseType[]) {
@@ -600,7 +598,7 @@ describe("the client dialect", () => {
       ),
     );
     for (const type of SQL_ENGINES) expect(Object.isFrozen(clientDialect(type))).toBe(true);
-    for (const type of ["mongodb", "kubernetes", "libredb", "influxdb", "neo4j", "etcd", "s3", "firestore"] as const) {
+    for (const type of ["mongodb", "kubernetes", "libredb", "influxdb", "neo4j", "s3", "firestore"] as const) {
       expect(engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS).dialect).toBeUndefined();
     }
   });

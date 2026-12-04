@@ -89,13 +89,13 @@ function denyCode(read: () => unknown): string {
 }
 
 /**
- * The loosest claims, with an agent segment requesting etcdctl, a module language whose arm does not withhold the
+ * The loosest claims, with an agent segment requesting s3api, a module language whose arm does not withhold the
  * database, so a withheld database is the grant's doing and never the requested language's.
  */
 function withModuleLanguageAgent(engine: EditableEngine): void {
   withLoosestClaims(engine);
   (engine as Record<string, unknown>).agent = {
-    statementLanguage: "etcdctl",
+    statementLanguage: "s3api",
     overlay: { dialect: null, grounding: null },
   };
 }
@@ -165,7 +165,7 @@ describe("the MCP readers of a grant", () => {
     // A package engine states no data for a module language, so a row granting it one is refused by name (M-87).
     expect(() =>
       parseGrantRegister(
-        [packageRow(rowed, "acmerowed", { ...granted, statementLanguage: "etcdctl" })],
+        [packageRow(rowed, "acmerowed", { ...granted, statementLanguage: "s3api" })],
         LEGACY_ENGINE_IDS,
       ),
     ).toThrow("package-language-unreviewed at /0/grants/languageSha256");

@@ -245,7 +245,6 @@ describe("the statement-read operations", () => {
     const ids = createCanonicalOperationRegistry().registeredIds();
     expect(ids.filter(isStatementReadOperation).sort()).toEqual([
       "cypher.query.read",
-      "etcdctl.query.read",
       "fsquery.query.read",
       "influxql.query.read",
       "kubectl.query.read",
