@@ -15,7 +15,17 @@
  * answering one statement one way inside its form and its language's declared operations, and staying under a budget
  * linear in the text, `CONFIRMATION_READER_BUDGET_MS_PER_KIB` over `CONFIRMATION_READER_BUDGET_FLOOR_MS`, over the
  * corpus `confirmationReaderCorpus` builds, and `runConfirmationReaderCheck` runs that check in a bounded Node child.
+ * `checkDeclaredCompletions` holds an editor completion table stated as data to the legacy completion function it
+ * replaces, item by item, over the cursors `completionCorpus` builds.
  */
+export {
+  type CompletionCorpusEntry,
+  type CompletionFinding,
+  type CompletionFindingField,
+  checkDeclaredCompletions,
+  completionCorpus,
+  type DeclaredCompletionsCheckOptions,
+} from "./completion-check";
 export {
   CONFIRMATION_READER_BUDGET_FLOOR_MS,
   CONFIRMATION_READER_BUDGET_MS_PER_KIB,

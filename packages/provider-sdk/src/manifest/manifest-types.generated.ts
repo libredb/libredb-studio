@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "ac41c7575443bc71efbe2d7c49da8dd55661b109ac5a9ec237ae23a316661e57";
+export const MANIFEST_SCHEMA_SHA256 = "e8842be972ab160ed63845c8ce01b6c2880821b7412791fb1eac7b944e885c65";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1289,7 +1289,7 @@ export interface RequestTemplateMember {
 /** A member name of a request template: a lower-case letter, then up to 63 letters, digits or underscores, so it is never an array index or __proto__ and a JavaScript object built from the template keeps its order and holds it as its own member. */
 export type RequestMemberName = string;
 
-/** The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages, or the console or tokenizer this engine states as data under an id the installed Monaco does not register itself. accent: that language's accent. console: whether the language is a console dialect, registered under its Monaco id, which is also its dialect id, so no second id is stated. consoleData: the console dialect and its route table, stated as data, only where console is true; Studio then draws, completes and refuses the console's request line from this data alone, and holds no code for the language. tokenizerData: the language's tokenizer, stated as data, only where console is false; Studio registers it under monacoId through Monaco's setTokensProvider, run by the SDK's tokenizer entry, and holds no code for the language. */
+/** The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages, or the console or tokenizer this engine states as data under an id the installed Monaco does not register itself. accent: that language's accent. console: whether the language is a console dialect, registered under its Monaco id, which is also its dialect id, so no second id is stated. consoleData: the console dialect and its route table, stated as data, only where console is true; Studio then draws, completes and refuses the console's request line from this data alone, and holds no code for the language. tokenizerData: the language's tokenizer, stated as data, only where console is false; Studio registers it under monacoId through Monaco's setTokensProvider, run by the SDK's tokenizer entry, and holds no code for the language. completionData: what the editor's completion offers in the language, stated as data, only where tokenizerData is stated; the SDK's completion entry reads the cursor's position through that tokenizer or the SDK's shell word reader, so Studio holds no code for the language. */
 export interface EditorLanguageFacts {
   readonly queryLanguage: QueryLanguage;
   readonly monacoId: MonacoLanguageId;
@@ -1297,6 +1297,7 @@ export interface EditorLanguageFacts {
   readonly console: boolean;
   readonly consoleData?: ConsoleData;
   readonly tokenizerData?: EditorTokenizer;
+  readonly completionData?: EditorCompletion;
 }
 
 /** How an editor language's text is coloured, stated as data in a bounded subset of Monaco's Monarch form, which the tokenizer entry of the SDK (@libredb/provider-sdk/tokenizer) states in full and runs: never as a JavaScript regular expression, so no pattern backtracks, and within a step budget per line, past which the rest of the line is drawn in the editor's foreground. ignoreCase: whether patterns and word lists read letters case-blind; only ASCII letters fold. wordLists: the lists a rule's words read the matched text against, each name and each word once, compared lower-cased under ignoreCase. states: the states a line is read in; the first is where a text starts. A state some rule pushes is a nested state, every other a main state; a main state's rule may push a nested state or switch to a main state, a nested state's rule may pop, and a main state may name the main state the next line starts in. lineComment: the marker the editor's comment command writes, or null for none. autoClosingPairs: the pairs the editor closes as their opening is typed. */
@@ -1356,6 +1357,153 @@ export interface EditorTokenizerWordCase {
 export interface EditorTokenizerPair {
   readonly open: string;
   readonly close: string;
+}
+
+/** What the editor's completion offers in an editor language, stated as data, which the completion entry of the SDK (@libredb/provider-sdk/completion) states in full and runs; nothing a package states runs as code. triggerCharacters: the characters whose typing asks for completion besides a word's. wordLists: the fixed words offered, each list named once. nameLists: how the names of the schema objects of stated kinds are written and offered, each list named once and never as a word list. Exactly one of positions, for a language whose statements its tokenizer reads, and commandLine, for a language whose text is one shell command line read by the SDK's shell word reader. Nothing is offered where no position matches, and the member's canonical JSON text is at most 32,768 UTF-8 bytes. */
+export interface EditorCompletion {
+  readonly triggerCharacters: readonly string[];
+  readonly wordLists: readonly EditorCompletionWordList[];
+  readonly nameLists: readonly EditorCompletionNameList[];
+  readonly positions?: readonly EditorCompletionPosition[];
+  readonly commandLine?: EditorCompletionCommandLine;
+}
+
+/** The name of a completion table's word list or name list: a lower-case letter, then up to 31 letters or digits. */
+export type EditorCompletionName = string;
+
+/** How the editor draws an item a completion offers: a keyword, a property (a flag), a value (a value of a closed set), a class, a field or a folder. */
+export type EditorCompletionItemKind = "keyword" | "property" | "value" | "class" | "field" | "folder";
+
+/** The detail the editor shows beside an item: 1 to 64 printable ASCII characters, spaces included. */
+export type EditorCompletionDetail = string;
+
+/** A list of fixed words a completion offers, in the order stated: its name, the kind the editor draws each word as and the detail it shows, and the words, each 1 to 64 printable ASCII characters with single spaces between parts. */
+export interface EditorCompletionWordList {
+  readonly name: EditorCompletionName;
+  readonly kind: EditorCompletionItemKind;
+  readonly detail?: EditorCompletionDetail;
+  readonly words: readonly string[];
+}
+
+/** How the names of the schema objects of stated kinds are offered, one item for each written name, in the schema's order. objectKinds: the object kinds read, each one the engine's object model declares. segments: which segments of an object's path are written: all of them, joined by join, which is stated exactly then, or the first or the last; an object with no path is written from its name. prefix and suffix: the text written before and after the segments. quote: how a segment is written, between delimiters or, with shell-word, the whole of prefix, segments and suffix as one word of a command line. label: the item's label, the text inserted or the plain text with no quoting. A name no quote writes is not offered. */
+export interface EditorCompletionNameList {
+  readonly name: EditorCompletionName;
+  readonly objectKinds: readonly ObjectKindId[];
+  readonly segments: "all" | "first" | "last";
+  readonly join?: string;
+  readonly prefix?: string;
+  readonly suffix?: string;
+  readonly quote: EditorCompletionQuote;
+  readonly label: "plain" | "inserted";
+  readonly kind: EditorCompletionItemKind;
+  readonly detail?: EditorCompletionDetail;
+}
+
+/** How a name is written: shell-word, as one word of a command line by the SDK's shell word quoting, or between delimiters. */
+export type EditorCompletionQuote = "shell-word" | EditorCompletionDelimiters;
+
+/** A segment written between open and close, each character an escape names written as that escape's text. A segment holding the close character with no escape of it, which would end the quoting there, any other control character, or a lone surrogate, has no spelling, so the name is not offered. */
+export interface EditorCompletionDelimiters {
+  readonly open: string;
+  readonly close: string;
+  readonly escapes: readonly EditorCompletionEscape[];
+}
+
+/** One character a delimited segment writes as two: of, the close character, a character an escape writes with, or a line feed; and as, the two printable ASCII characters written in its place. */
+export interface EditorCompletionEscape {
+  readonly of: string;
+  readonly as: string;
+}
+
+/** A place in a statement where the completion offers items, read through the language's tokenizer. typed: which matches before the cursor are the text being typed. states: the main states, of the tokenizer's, the text being typed must start in, with no nested state above it. offers: what is offered there, in order. The first position that matches answers. */
+export interface EditorCompletionPosition {
+  readonly states: readonly EditorTokenizerName[];
+  readonly typed: EditorCompletionTyped;
+  readonly offers: readonly EditorCompletionOffer[];
+}
+
+/** Which matches of the tokenizer, walking back from the cursor, are the text being typed and replaced: a match drawn as one of tokens or whose text is one of texts, at most one where run is false and every touching one where it is true. Where the cursor is in a nested state, the position matches only if open lists it, and the match that pushed it, with everything after it, is one part of the text. The text may be empty. */
+export interface EditorCompletionTyped {
+  readonly tokens: readonly EditorTokenName[];
+  readonly texts?: readonly string[];
+  readonly run: boolean;
+  readonly open?: readonly EditorTokenizerName[];
+}
+
+/** One thing a position offers: a word list's words, a name list's names, or the columns of the objects a name list reads. */
+export type EditorCompletionOffer =
+  | EditorCompletionWordsOffer
+  | EditorCompletionNamesOffer
+  | EditorCompletionColumnsOffer;
+
+/** The words of a word list. */
+export interface EditorCompletionWordsOffer {
+  readonly words: EditorCompletionName;
+}
+
+/** The names of a name list. */
+export interface EditorCompletionNamesOffer {
+  readonly names: EditorCompletionName;
+}
+
+/** The columns of the objects a name list reads. */
+export interface EditorCompletionColumnsOffer {
+  readonly columns: EditorCompletionColumns;
+}
+
+/** The columns of every object the name list of reads, each column name offered once, in the schema's order, written by quote and labelled by label as a name list's segment is. omitTypes: the column types left out. The detail of a column is the detail typeDetails states for its type, else detail. */
+export interface EditorCompletionColumns {
+  readonly of: EditorCompletionName;
+  readonly quote: EditorCompletionQuote;
+  readonly label: "plain" | "inserted";
+  readonly kind: EditorCompletionItemKind;
+  readonly detail?: EditorCompletionDetail;
+  readonly typeDetails?: readonly EditorCompletionTypeDetail[];
+  readonly omitTypes?: readonly string[];
+}
+
+/** The detail a column of one type shows. */
+export interface EditorCompletionTypeDetail {
+  readonly type: string;
+  readonly detail: EditorCompletionDetail;
+}
+
+/** A command line's completion, read through the SDK's shell word reader. lead: a prompt word and a lead word a pasted line may open with, stripped before the command is read. starts: the word list offered before any command word. commands: each command by its path of plain words, the flags it takes and the name list its positional argument is offered from. globalFlags: the flags every command takes, offered after a command's own where offered is true; a value-taking global flag written without = takes the next word. */
+export interface EditorCompletionCommandLine {
+  readonly lead?: EditorCompletionLead;
+  readonly starts: EditorCompletionName;
+  readonly commands: readonly EditorCompletionCommand[];
+  readonly globalFlags: readonly EditorCompletionGlobalFlag[];
+}
+
+/** The words a pasted command line may open with: one unquoted prompt word among prompts, then the unquoted lead word. */
+export interface EditorCompletionLead {
+  readonly prompts: readonly string[];
+  readonly word: string;
+}
+
+/** One command: its path, the plain words that name it; its flags; and the name list its positional argument is offered from. */
+export interface EditorCompletionCommand {
+  readonly path: readonly string[];
+  readonly flags: readonly EditorCompletionFlag[];
+  readonly positional?: EditorCompletionName;
+}
+
+/** One flag of a command: its name, whether it takes the next word as its value, and for one that does, the closed values or the name list offered as that value. */
+export interface EditorCompletionFlag {
+  readonly name: string;
+  readonly takesValue: boolean;
+  readonly values?: readonly string[];
+  readonly names?: EditorCompletionName;
+}
+
+/** One flag every command takes, as a command's flag is stated, and whether it is offered among a command's flags. */
+export interface EditorCompletionGlobalFlag {
+  readonly name: string;
+  readonly takesValue: boolean;
+  readonly values?: readonly string[];
+  readonly names?: EditorCompletionName;
+  readonly offered: boolean;
 }
 
 /** A console dialect and its route table, stated as data: the request grammar Studio's shared console draws, completes and parses a tab's text by. The dialect's id is the engine's Monaco id, so none is stated here. */

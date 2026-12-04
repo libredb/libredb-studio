@@ -8,6 +8,9 @@
  * - `tokenizeEditorLine(tokenizer, line, state)`: one line's tokens and the state the next line starts in, from
  *   `INITIAL_TOKENIZER_STATE` for a text's first line, compared with `tokenizerStatesEqual`, within a step budget of
  *   `TOKENIZER_STEPS_PER_CHARACTER` per character.
+ * - `traceEditorLine(tokenizer, line, state)`: the same line read match by match, each match with the states before
+ *   and after it, which the completion entry (`@libredb/provider-sdk/completion`) reads the cursor's position from;
+ *   both run one loop, so merging the trace's matches gives the line's tokens.
  *
  * A pattern never reaches `RegExp`: the entry parses it into the subset pattern.ts states and runs it on a matcher that
  * never backtracks (matcher.ts), and a line's budget bounds the attempts together, so nothing a manifest states can run
@@ -26,10 +29,13 @@ export {
   type TokenizedLine,
   TokenizerDataError,
   type TokenizerLineState,
+  type TokenizerMatch,
   type TokenizerRefusal,
   type TokenizerRefusalRule,
   type TokenizerToken,
+  type TracedLine,
   tokenizeEditorLine,
   tokenizerRefusals,
   tokenizerStatesEqual,
+  traceEditorLine,
 } from "./tokenize";

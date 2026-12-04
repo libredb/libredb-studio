@@ -24,6 +24,7 @@ import {
   type MigrationDdlSlot,
   SHARED_MIGRATION_DDL_FUNCTIONS,
 } from "../sql/migration-ddl";
+import { completionRefusals } from "../completion/refusals";
 import { tokenizerRefusals } from "../tokenizer/tokenize";
 import {
   type AgentCredentialForm,
@@ -230,6 +231,18 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "tokenizer-word-list-duplicate",
   "tokenizer-word-list-undeclared",
   "tokenizer-word-twice",
+  "completion-without-tokenizer",
+  "completion-kind-undeclared",
+  "completion-reader-count",
+  "completion-list-duplicate",
+  "completion-list-undeclared",
+  "completion-state-undeclared",
+  "completion-state-shape",
+  "completion-join-shape",
+  "completion-escape-twice",
+  "completion-command-duplicate",
+  "completion-flag-value-shape",
+  "completion-too-large",
   "execute-sessions-honours-mismatch",
   "caution-id-duplicate",
   "caution-value-duplicate",
@@ -933,6 +946,36 @@ function tokenizerDataRuleRefusals(language: EngineDeclaration["editor"]["langua
 }
 
 /**
+ * The rules of an editor completion table an engine states as data that the schema cannot state, at pointers under
+ * `at`, the editor language: the table stands only beside a tokenizer the language states as data, since a statement
+ * language's position is read through that tokenizer, refused at the table with no other rule read; each object kind a
+ * name list reads is one the engine's object model declares, so a declaration stating no model declares none; and
+ * every rule of the completion entry's `completionRefusals` holds, each refused at its pointer under the table. A
+ * refusal names its rule and pointer, never the list, word or path it refuses.
+ */
+function completionDataRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const { completionData, tokenizerData } = engine.editor.language;
+  if (completionData === undefined) return [];
+  const prefix = `${at}/completionData`;
+  if (tokenizerData === undefined) return [schemaRefusal("completion-without-tokenizer", prefix)];
+  const kinds = new Set((engine.objects?.objectKinds ?? []).map(({ id }) => id));
+  const refusals: SchemaRefusal[] = [];
+  completionData.nameLists.forEach((list, index) => {
+    list.objectKinds.forEach((kind, kindIndex) => {
+      if (!kinds.has(kind)) {
+        refusals.push(
+          schemaRefusal("completion-kind-undeclared", `${prefix}/nameLists/${index}/objectKinds/${kindIndex}`),
+        );
+      }
+    });
+  });
+  for (const { rule, pointer } of completionRefusals(completionData, tokenizerData)) {
+    refusals.push(schemaRefusal(rule, `${prefix}${pointer}`));
+  }
+  return refusals;
+}
+
+/**
  * The rules of one engine's editor the schema cannot state, at pointers under `at`: the engine's id, always a fence tag
  * naming it, is never a generic fence tag, which names no engine; a fence alias is never the engine's own id and never
  * a generic fence tag; and a request template of its dialect names no member twice across its object member, its
@@ -940,8 +983,9 @@ function tokenizerDataRuleRefusals(language: EngineDeclaration["editor"]["langua
  * two, and names an object member or states segments, since a template with neither writes no member from the clicked
  * object. A dialect row naming request functions states no request templates, since a dialect's requests have one
  * writer, and offers no count, since a request function writes none; a console its language states as data keeps
- * the rules of `consoleDataRuleRefusals`; and a tokenizer its language states as data keeps the rules of
- * `tokenizerDataRuleRefusals`.
+ * the rules of `consoleDataRuleRefusals`; a tokenizer its language states as data keeps the rules of
+ * `tokenizerDataRuleRefusals`; and a completion table its language states as data keeps the rules of
+ * `completionDataRuleRefusals`.
  */
 function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -978,6 +1022,7 @@ function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   }
   refusals.push(...consoleDataRuleRefusals(engine.editor.language, `${at}/editor/language`));
   refusals.push(...tokenizerDataRuleRefusals(engine.editor.language, `${at}/editor/language`));
+  refusals.push(...completionDataRuleRefusals(engine, `${at}/editor/language`));
   return refusals;
 }
 
@@ -2750,6 +2795,30 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The tokenizer word case at ${at} names no word list the tokenizer declares.`;
     case "tokenizer-word-twice":
       return `The tokenizer word at ${at} repeats an earlier word of the tokenizer's lists, compared lower-cased under ignoreCase.`;
+    case "completion-without-tokenizer":
+      return `The completion data at ${at} is stated for an editor language that states no tokenizer data, through which the completion reads where the cursor stands.`;
+    case "completion-kind-undeclared":
+      return `The completion name list object kind at ${at} names no object kind the engine's object model declares.`;
+    case "completion-reader-count":
+      return `The completion data at ${at} states both or neither of positions and commandLine, and a completion reads where the cursor stands in exactly one of the two ways.`;
+    case "completion-list-duplicate":
+      return `The completion list name at ${at} repeats the name of an earlier word list or name list.`;
+    case "completion-list-undeclared":
+      return `The completion list reference at ${at} names no list of the sort it reads, a word list or a name list.`;
+    case "completion-state-undeclared":
+      return `The completion position state at ${at} names no state the language's tokenizer declares.`;
+    case "completion-state-shape":
+      return `The completion position state at ${at} is of the wrong sort: a position's states are main states of the tokenizer and its open states are nested ones.`;
+    case "completion-join-shape":
+      return `The completion name list at ${at} states a join where it writes one segment, or none where it writes all of them.`;
+    case "completion-escape-twice":
+      return `The completion quote escape at ${at} escapes a character an earlier escape escapes, or one that is neither the close character, a character another escape writes with, nor a line feed.`;
+    case "completion-command-duplicate":
+      return `The completion command or flag at ${at} repeats an earlier command's path or begins or extends it, or repeats an earlier flag's name.`;
+    case "completion-flag-value-shape":
+      return `The completion flag at ${at} states closed values or names where it takes no value, or both closed values and names.`;
+    case "completion-too-large":
+      return `The completion data at ${at} is longer than the 32,768 UTF-8 bytes of canonical JSON text a completion table may hold.`;
     case "execute-sessions-honours-mismatch":
       return `The statement sessions at ${at} disagree with execute's honours: execute serves the read-only statement session exactly where it honours readOnly.`;
     case "caution-id-duplicate":

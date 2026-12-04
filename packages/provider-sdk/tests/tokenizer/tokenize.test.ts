@@ -20,6 +20,7 @@ import {
   type TokenizerLineState,
   tokenizeEditorLine,
   tokenizerStatesEqual,
+  traceEditorLine,
 } from "@libredb/provider-sdk/tokenizer";
 
 function fixture(name: string): EditorTokenizer {
@@ -213,5 +214,58 @@ describe("the tokenizer entry's line tokenizer", () => {
     expect(() => tokenizeEditorLine(words, "x", { main: 1, nested: null })).toThrow(TypeError);
     expect(() => tokenizeEditorLine(words, "x", { main: 0, nested: 0 })).toThrow(TypeError);
     expect(() => tokenizeEditorLine(words, "x", { main: 12, nested: null })).toThrow(TypeError);
+    expect(() => traceEditorLine(words, "x", { main: 0, nested: 0 })).toThrow(TypeError);
+  });
+
+  test("the trace of a line merges to its tokens", () => {
+    const texts: [CompiledTokenizer, readonly string[]][] = [
+      [words, ["SCAN 0 MATCH user:* COUNT 50", "  # note", "SET k v # x", 'SET k "a', '# b" x', "1x", "-2.5 x1", ""]],
+      [words, ["GET 'a\\'b' \"c\\\"d\" \u00e9 ", "scan", "SET user:1 v EX 60 ".repeat(40)]],
+      [positions, ["tool put --ttl 5 k", "get k", 'put "a', 'b" --x', "", "tool"]],
+    ];
+    for (const [tokenizer, lines] of texts) {
+      let state: TokenizerLineState = INITIAL_TOKENIZER_STATE;
+      for (const line of lines) {
+        const tokens = tokenizeEditorLine(tokenizer, line, state);
+        const trace = traceEditorLine(tokenizer, line, state);
+        const merged = trace.matches.flatMap((match, index) =>
+          index > 0 && trace.matches[index - 1]?.token === match.token
+            ? []
+            : [{ start: match.start, token: match.token }],
+        );
+        expect({ line, merged, state: trace.state, steps: trace.steps, exhausted: trace.exhausted }).toEqual({
+          line,
+          merged: [...tokens.tokens],
+          state: tokens.state,
+          steps: tokens.steps,
+          exhausted: tokens.exhausted,
+        });
+        // The matches cover the line in order, each starting in the state the one before it ended in.
+        expect(trace.matches.at(0)?.before ?? state).toEqual(state);
+        trace.matches.forEach((match, index) => {
+          const next = trace.matches[index + 1];
+          expect(match.end).toBeGreaterThan(match.start);
+          if (next !== undefined) expect([next.start, next.before]).toEqual([match.end, match.after]);
+          else expect(match.end).toBe(line.length);
+        });
+        state = tokens.state;
+      }
+    }
+  });
+
+  test("the trace of a line past its budget ends with the rest of the line as one plain match", () => {
+    const quadratic = compileTokenizer({
+      ignoreCase: false,
+      wordLists: [],
+      states: [{ name: "root", rules: [{ pattern: "a*b", token: "keyword" }] }],
+      lineComment: null,
+      autoClosingPairs: [],
+    });
+    const line = `b${"a".repeat(4000)}`;
+    const trace = traceEditorLine(quadratic, line, INITIAL_TOKENIZER_STATE);
+    const tokens = tokenizeEditorLine(quadratic, line, INITIAL_TOKENIZER_STATE);
+    expect([trace.exhausted, trace.steps]).toEqual([true, tokens.steps]);
+    expect(trace.matches.at(-1)).toMatchObject({ end: line.length, token: "plain" });
+    expect(trace.matches[0]).toMatchObject({ start: 0, end: 1, token: "keyword" });
   });
 });

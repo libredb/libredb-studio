@@ -25,6 +25,12 @@ import {
 } from "@libredb/provider-sdk/manifest";
 import { errorsOf, refusalsOf } from "../../src/manifest/validate";
 import { boundedChild } from "../helpers/node-child";
+import {
+  commandCompletion,
+  commandTokenizer,
+  statementCompletion,
+  statementTokenizer,
+} from "../helpers/planted-completions";
 
 const SCHEMA_BYTES = readFileSync(path.join(import.meta.dir, "../../src/manifest/manifest.schema.json"));
 const validator = compileManifestValidator(SCHEMA_BYTES);
@@ -10076,5 +10082,209 @@ describe("declared composite literals and column statements", () => {
         refusal("column-removal-kind-undeclared", "/migrationDdl/modifyColumn/restate/removeDroppedDefault/kinds/2"),
       ],
     });
+  });
+});
+
+describe("an editor language's completion table", () => {
+  const COMPLETION = "/engines/0/editor/language/completionData";
+
+  /** The fixture's one engine writing tabs in a language of its own that states `tokenizer` and `table`, then `change`. */
+  const completing = (table: Json, tokenizer: Json, change: (data: Json) => void = () => {}) =>
+    modelled((m) => {
+      statingKinds(m, ["shelf", "box"]);
+      Object.assign(languageOf(m), {
+        queryLanguage: "json",
+        monacoId: "examplewords",
+        tokenizerData: tokenizer,
+        completionData: table,
+      });
+      change(languageOf(m).completionData);
+    });
+  const statement = (change?: (data: Json) => void) => completing(statementCompletion(), statementTokenizer(), change);
+  const command = (change?: (data: Json) => void) => completing(commandCompletion(), commandTokenizer(), change);
+
+  test("a completion table within its bounds is admitted", () => {
+    expect(refusalsFor(statement())).toEqual([]);
+    expect(refusalsFor(command())).toEqual([]);
+    expect(refusalsFor(modelled())).toEqual([]);
+  });
+
+  test("a completion table past a bound is refused at its pointer", () => {
+    const words = (count: number, stem = "w") => Array.from({ length: count }, (_, index) => `${stem}${index}`);
+    const cases: [string, () => Json, SchemaRefusal][] = [
+      [
+        "nine trigger characters",
+        () => statement((data) => (data.triggerCharacters = [".", ",", ";", ":", "[", "(", "{", "<", "$"])),
+        refusal("too-many", `${COMPLETION}/triggerCharacters`),
+      ],
+      [
+        "a trigger of two characters",
+        () => statement((data) => (data.triggerCharacters[0] = "::")),
+        refusal("pattern-mismatch", `${COMPLETION}/triggerCharacters/0`),
+      ],
+      [
+        "seventeen word lists",
+        () =>
+          statement((data) => {
+            for (let index = 1; index < 17; index++)
+              data.wordLists.push({ name: `list${index}`, kind: "keyword", words: ["x"] });
+          }),
+        refusal("too-many", `${COMPLETION}/wordLists`),
+      ],
+      [
+        "a word list of 257 words",
+        () => statement((data) => (data.wordLists[0].words = words(257))),
+        refusal("too-many", `${COMPLETION}/wordLists/0/words`),
+      ],
+      [
+        "an empty word list",
+        () => statement((data) => (data.wordLists[0].words = [])),
+        refusal("too-few", `${COMPLETION}/wordLists/0/words`),
+      ],
+      [
+        "a word of 65 characters",
+        () => statement((data) => (data.wordLists[0].words[0] = "w".repeat(65))),
+        refusal("out-of-range", `${COMPLETION}/wordLists/0/words/0`),
+      ],
+      [
+        "a word with two spaces in a row",
+        () => statement((data) => (data.wordLists[0].words[0] = "two  words")),
+        refusal("pattern-mismatch", `${COMPLETION}/wordLists/0/words/0`),
+      ],
+      [
+        "a word twice in one list",
+        () => statement((data) => data.wordLists[0].words.push("TAKE")),
+        refusal("duplicate", `${COMPLETION}/wordLists/0/words/5`),
+      ],
+      [
+        "nine name lists",
+        () =>
+          statement((data) => {
+            for (let index = 1; index < 9; index++)
+              data.nameLists.push({ ...data.nameLists[0], name: `names${index}` });
+          }),
+        refusal("too-many", `${COMPLETION}/nameLists`),
+      ],
+      [
+        "nine object kinds on a name list",
+        () => statement((data) => (data.nameLists[0].objectKinds = words(9, "kind"))),
+        refusal("too-many", `${COMPLETION}/nameLists/0/objectKinds`),
+      ],
+      [
+        "a detail of 65 characters",
+        () => statement((data) => (data.wordLists[0].detail = "d".repeat(65))),
+        refusal("pattern-mismatch", `${COMPLETION}/wordLists/0/detail`),
+      ],
+      [
+        "an item kind outside the closed list",
+        () => statement((data) => (data.wordLists[0].kind = "snippet")),
+        refusal("value-not-allowed", `${COMPLETION}/wordLists/0/kind`),
+      ],
+      [
+        "a quote neither shell-word nor delimiters",
+        () => statement((data) => (data.nameLists[0].quote = "backticks")),
+        refusal("no-variant", `${COMPLETION}/nameLists/0/quote`),
+      ],
+      [
+        "five escapes",
+        () => statement((data) => (data.nameLists[0].quote.escapes = words(5, "").map(() => ({ of: "]", as: "]]" })))),
+        // The quote is one of two forms, so a failure inside the delimited form is the quote's failed variant.
+        refusal("no-variant", `${COMPLETION}/nameLists/0/quote`),
+      ],
+      [
+        "seventeen positions",
+        () => statement((data) => (data.positions = Array.from({ length: 17 }, () => data.positions[0]))),
+        refusal("too-many", `${COMPLETION}/positions`),
+      ],
+      ["no position", () => statement((data) => (data.positions = [])), refusal("too-few", `${COMPLETION}/positions`)],
+      [
+        "thirteen states on a position",
+        () => statement((data) => (data.positions[0].states = words(13, "s"))),
+        refusal("too-many", `${COMPLETION}/positions/0/states`),
+      ],
+      [
+        "nine offers on a position",
+        () => statement((data) => (data.positions[0].offers = Array.from({ length: 9 }, () => ({ names: "shelves" })))),
+        refusal("too-many", `${COMPLETION}/positions/0/offers`),
+      ],
+      [
+        "an offer of two kinds",
+        () => statement((data) => (data.positions[0].offers[0] = { names: "shelves", words: "keywords" })),
+        refusal("no-variant", `${COMPLETION}/positions/0/offers/0`),
+      ],
+      [
+        "a token outside the theme's",
+        () => statement((data) => (data.positions[0].typed.tokens = ["type"])),
+        refusal("value-not-allowed", `${COMPLETION}/positions/0/typed/tokens/0`),
+      ],
+      [
+        "sixty-five commands",
+        () =>
+          command((data) => {
+            const [first] = data.commandLine.commands;
+            data.commandLine.commands = Array.from({ length: 65 }, (_, index) => ({ ...first, path: [`c${index}`] }));
+          }),
+        refusal("too-many", `${COMPLETION}/commandLine/commands`),
+      ],
+      [
+        "a command path of five words",
+        () => command((data) => (data.commandLine.commands[0].path = words(5, "p"))),
+        refusal("too-many", `${COMPLETION}/commandLine/commands/0/path`),
+      ],
+      [
+        "thirty-three flags on a command",
+        () =>
+          command(
+            (data) =>
+              (data.commandLine.commands[0].flags = words(33, "--f").map((name) => ({ name, takesValue: false }))),
+          ),
+        refusal("too-many", `${COMPLETION}/commandLine/commands/0/flags`),
+      ],
+      [
+        "thirty-three global flags",
+        () =>
+          command(
+            (data) =>
+              (data.commandLine.globalFlags = words(33, "--g").map((name) => ({
+                name,
+                takesValue: false,
+                offered: true,
+              }))),
+          ),
+        refusal("too-many", `${COMPLETION}/commandLine/globalFlags`),
+      ],
+      [
+        "a flag without its leading dash",
+        () => command((data) => (data.commandLine.commands[0].flags[0].name = "recursive")),
+        refusal("pattern-mismatch", `${COMPLETION}/commandLine/commands/0/flags/0/name`),
+      ],
+      [
+        "thirty-three closed values",
+        () => command((data) => (data.commandLine.commands[1].flags[1].values = words(33, "v"))),
+        refusal("too-many", `${COMPLETION}/commandLine/commands/1/flags/1/values`),
+      ],
+      [
+        "a five character prompt",
+        () => command((data) => (data.commandLine.lead.prompts = [">>>>>"])),
+        refusal("pattern-mismatch", `${COMPLETION}/commandLine/lead/prompts/0`),
+      ],
+      [
+        "a member over 32,768 bytes",
+        () =>
+          statement((data) => {
+            for (let index = 1; index < 16; index++)
+              data.wordLists.push({ name: `list${index}`, kind: "keyword", words: words(256, "word") });
+          }),
+        refusal("completion-too-large", COMPLETION),
+      ],
+      [
+        "an unknown member",
+        () => statement((data) => (data.positions[0].typed.next = true)),
+        { ...refusal("unknown-key", `${COMPLETION}/positions/0/typed`), key: "next" },
+      ],
+    ];
+    expect(cases.map(([name, build]) => [name, refusalsFor(build())])).toEqual(
+      cases.map(([name, , expected]) => [name, [expected]]),
+    );
   });
 });
