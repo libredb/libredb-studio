@@ -7,8 +7,8 @@
  * over its own cases). The machinery is copied from that file: `Case`, `at`, `selected`, `run`, `confirm`, `refuse`,
  * the capabilities read from the real provider, `inputOf`, `WebDecision` and `webDecision`. None of the five targets
  * holds no code and none is name-typed, so the web composition is asserted equal directly, as the shared test does
- * for such cases. The shared table's count dropped to 57. Redis's switch removes tests/unit/db/redis/ whole and names
- * each title here in its case table.
+ * for such cases. Moving them took five cases out of the shared table. Redis's switch removes tests/unit/db/redis/
+ * whole and names each title here in its case table.
  */
 import { beforeAll, describe, expect, test } from "bun:test";
 import { createDatabaseProvider } from "@/lib/db/factory";

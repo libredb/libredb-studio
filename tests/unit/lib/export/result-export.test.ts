@@ -571,7 +571,7 @@ describe("buildResultExport — a binary value in a statement", () => {
     // export can claim only the portable form, as `values.ts` does for their literals. Neo4j writes
     // Cypher, which has no INSERT and no byte literal, so the same holds for it, for InfluxQL, which has no INSERT and no
     // byte literal either, and for S3, whose console words name buckets and keys and never a value.
-    for (const dialect of ["mongodb", "libredb", "prometheus", "etcd", "neo4j", "influxdb", "s3"] as const) {
+    for (const dialect of ["mongodb", "libredb", "prometheus", "neo4j", "influxdb", "s3"] as const) {
       const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect }));
 
       expect(file.content).toContain("VALUES (X'0102deadbeef');");
@@ -1007,11 +1007,11 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
     expect(ddl({ c: "year" }, undefined)).toContain('"c" BIGINT');
   });
 
-  // The twelve dialects no row could be measured for: Druid takes no INSERT without the
+  // The eleven dialects no row could be measured for: Druid takes no INSERT without the
   // MSQ extension, the two search endpoints and Couchbase parse no CREATE TABLE (a SQL++ collection
-  // takes no columns), InfluxDB 3 parses SQL but its 3.12 planner refuses DDL and DML, and MongoDB,
-  // etcd and the embedded store declare `queryLanguage: "json"`, `prometheus` declares `"promql"`,
-  // `neo4j` declares `"cypher"` and `influxdb` declares `"influxql"`, so no SQL statement is ever built for those six
+  // takes no columns), InfluxDB 3 parses SQL but its 3.12 planner refuses DDL and DML, and MongoDB
+  // and the embedded store declare `queryLanguage: "json"`, `prometheus` declares `"promql"`,
+  // `neo4j` declares `"cypher"` and `influxdb` declares `"influxql"`, so no SQL statement is ever built for those five
   // to read.
   // A file for one of those is a file meant to run somewhere else, so it gets the same
   // portable spelling as no dialect at all rather than a guessed row.
@@ -1026,7 +1026,6 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
       "libredb",
       "couchbase",
       "prometheus",
-      "etcd",
       "neo4j",
       "influxdb",
       "influxdb3",

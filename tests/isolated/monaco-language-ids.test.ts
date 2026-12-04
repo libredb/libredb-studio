@@ -21,8 +21,8 @@
  *   `css`, `html` and `typescript` are present and `json` is absent. That single absence is the
  *   whole reason the rich half of this guard is load-bearing, because `json` is the declared
  *   language of twenty-three source-bearing kinds across the two search products, MongoDB, Prometheus,
- *   Kafka, etcd, Milvus, Qdrant and Oxia, and a guard that extracted only the 89 would report all twenty-three as
- *   unregistered.
+ *   and the streaming, key-value and vector stores, and a guard that extracted only the 89 would report all
+ *   twenty-three as unregistered.
  *
  *   CORRECTED IN FIX ROUND 1 AND THE OLD WORDING IS RECORDED HERE ON PURPOSE. This paragraph
  *   previously said all four rich ids were absent from the 89, which is false for three of them.
@@ -35,10 +35,10 @@
  * So both sets are EXTRACTED from their own location, and the extraction is proved non-empty and
  * proved to contain what it should BEFORE any membership assertion runs.
  *
- * A THIRD PLACE, THE EDITOR CORE, FOR ONE ID (etcd spec 4.4, R13 D11). Monaco's core registers
+ * A THIRD PLACE, THE EDITOR CORE, FOR ONE ID (#1089 4.4, R13 D11). Monaco's core registers
  * `plaintext` itself, in `min/vs/editor-*.js`, so neither set above holds it. It is counted because the
  * conformance helper admits it as the one language a source part may carry in place of its kind's
- * declared one (`SOURCE_PART_FALLBACK_LANGUAGE`), which etcd's key uses for a value that is not JSON.
+ * declared one (`SOURCE_PART_FALLBACK_LANGUAGE`), which a key-value store's key uses for a value that is not JSON.
  * It is extracted from the core's own files like the other two sets and never written into a hand
  * list, and the first test below pins it as the only id the core registers that way.
  *
@@ -319,7 +319,7 @@ describe("the installed editor's language ids", () => {
   });
 
   test("no id the installed editor registers is graph-cypher, so the Cypher language's tokens provider is the one in charge (Neo4j spec 6.5)", () => {
-    // `registerCypherLanguage` returns early when its id is already registered, as `registerEtcdLanguage`
+    // `registerCypherLanguage` returns early when its id is already registered, as `registerPromqlLanguage`
     // does. The control is why the id is not `cypher`: the basic contribution ships a `cypher` of its own,
     // and registering under that id would leave Monaco's tokenizer in charge of every Cypher tab.
     expect(basic.has(CYPHER_LANGUAGE_ID)).toBe(false);
@@ -341,7 +341,7 @@ describe("the installed editor's language ids", () => {
 
   test("no id the installed editor registers is a console language an engine's census states, nor named s3, kubectl or firestore, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {
     // registerConsoleLanguage, registerS3Language, registerKubectlLanguage and
-    // registerFirestoreLanguage return early when their id is already registered, as registerEtcdLanguage does, so a built-in id of any of these names would leave
+    // registerFirestoreLanguage return early when their id is already registered, as registerPromqlLanguage does, so a built-in id of any of these names would leave
     // the console lexer out of the editor. The console languages are the ones whose census `editorLanguage` states a console.
     const consoles = legacyEngineIds().flatMap((id) => {
       const language = censusOf(id).editorLanguage;

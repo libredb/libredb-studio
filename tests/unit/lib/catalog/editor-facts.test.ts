@@ -58,7 +58,11 @@ describe("the editor's entry readers", () => {
 
   test("a restored tab of a type no served engine states, or of a value that is not a string, renders in sql and never throws", () => {
     const catalog = bundledClientCatalog();
-    for (const type of ["a-later-engine", "", "constructor", "__proto__", { toString: 0 }, ["etcd"], 42, null]) {
+    const served = catalog.engines[0];
+    if (served === undefined) throw new Error("the bundled client catalog serves no engine");
+    // An array holding a served engine's tab type: an own-key lookup would coerce it to that tab type's key.
+    const servedTabType = [served.client.editor.tabType];
+    for (const type of ["a-later-engine", "", "constructor", "__proto__", { toString: 0 }, servedTabType, 42, null]) {
       expect([type, editorLanguageOfTabType(catalog, type)]).toEqual([type, "sql"]);
     }
   });

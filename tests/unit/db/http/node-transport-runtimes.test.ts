@@ -6,7 +6,7 @@
  * Node lines in one pass. Each child must report the version its binary prints, so a listed Node never passes as another.
  *
  * Both children run one bundle that Bun.build({ target: "node" }) makes of node-transport.ts and endpoint.ts around the
- * text of `runCases`, as tests/unit/db/etcd/tls-handshake.test.ts runs its adapter, against listeners this file starts.
+ * text of `runCases`, as a provider's own handshake tests run its adapter, against listeners this file starts.
  * Each child starts with HTTP_PROXY, HTTPS_PROXY, their lower-case forms, ALL_PROXY and NODE_USE_ENV_PROXY=1 naming a
  * proxy listener, because Node reads NODE_USE_ENV_PROXY only when it starts. After its cases each child sends one
  * control request through the global agent: the proxy listener, which counts HTTP request lines rather than TCP

@@ -981,13 +981,24 @@ describe("maintenanceControl", () => {
 });
 
 describe("MaintenanceOperation", () => {
-  test("every operation a provider may declare can be handed to runMaintenance, the three outside MaintenanceType included", () => {
+  test("every operation a provider may declare can be handed to runMaintenance, every member outside MaintenanceType included", () => {
     // `POST /api/db/maintenance` hands a provider exactly what its `maintenanceOperations` declared, so the
     // interface and the base class both take `MaintenanceOperation`. The two assignments below are the
     // compile-time half of that, checked by `bun run typecheck`: a parameter narrowed back to `MaintenanceType`
     // fails there. `MaintenanceType` keeps its six because `MongoDBProvider.runMaintenance` switches over
     // exactly those, and this stub's own `runMaintenance` above takes the six as every such provider does.
-    const outsideMaintenanceType: readonly MaintenanceOperation[] = ["compact", "defragment", "disarm"];
+    const outsideMaintenanceType = [
+      "compact",
+      "defragment",
+      "disarm",
+      "load",
+      "release",
+    ] as const satisfies readonly Exclude<MaintenanceOperation, MaintenanceType>[];
+    // Exhaustive, checked by `bun run typecheck` too: a member of `MaintenanceOperation` outside `MaintenanceType` that
+    // the list above leaves out makes `Unlisted` that member rather than `never`, and the assignment fails.
+    type Unlisted = Exclude<Exclude<MaintenanceOperation, MaintenanceType>, (typeof outsideMaintenanceType)[number]>;
+    const everyMemberListed: [Unlisted] extends [never] ? true : Unlisted = true;
+    expect(everyMemberListed).toBe(true);
     const toTheInterface: readonly Parameters<DatabaseProvider["runMaintenance"]>[0][] = outsideMaintenanceType;
     const toTheBaseClass: readonly Parameters<BaseDatabaseProvider["runMaintenance"]>[0][] = outsideMaintenanceType;
     expect(toTheInterface).toBe(outsideMaintenanceType);

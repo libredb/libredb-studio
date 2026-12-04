@@ -1313,7 +1313,7 @@ describe("Studio", () => {
   /**
    * A key activated where the engine declares a key kind (spec 4.6).
    *
-   * etcd's `key` kind is `enumeratedBy: "key-browser"`: its value and metadata are read through the
+   * A `key` kind declared `enumeratedBy: "key-browser"` (#1089) has its value and metadata read through the
    * object surface, so activating a key opens that kind's Source tab, addressed by the key alone, and
    * generates and runs nothing. Review Focus 1: every key a path strains reaches the tab as its string.
    */
@@ -3098,19 +3098,6 @@ describe("Studio", () => {
       { id: "tab-1", name: "Query 1", query: "GET k", result: null, isExecuting: false, type: "sql" },
     ]);
     expect(result[0].type).toBe(planted.engine.client.editor.tabType);
-  });
-
-  test("connection-change effect retypes tabs to etcd when the provider declares that dialect (#1089)", () => {
-    // etcd declares queryLanguage "json" too, with a dialect of its own, so the ladder's etcd rung sits
-    // above the json rung and the tab is not retyped to mongodb.
-    connMgrOverride = { activeConnection: { ...pgConn, type: "etcd" } };
-    capabilitiesOverride = { queryLanguage: "json", queryDialect: "etcd" };
-    render(<Studio />);
-    const updater = (mockSetTabs.mock.calls[0] as unknown[])[0] as (prev: unknown[]) => Array<{ type: string }>;
-    const result = updater([
-      { id: "tab-1", name: "Query 1", query: "get /app/ --prefix", result: null, isExecuting: false, type: "sql" },
-    ]);
-    expect(result[0].type).toBe("etcd");
   });
 
   test("a planted package engine's active connection renders Studio, its tabs typed and rendered by its entry", () => {

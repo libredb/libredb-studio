@@ -69,7 +69,6 @@ describe("editorLanguageForTabType", () => {
     expect(editorLanguageForTabType("mongodb")).toBe("json");
     expect(editorLanguageForTabType("libredb")).toBe("libredb");
     expect(editorLanguageForTabType("promql")).toBe("promql");
-    expect(editorLanguageForTabType("etcd")).toBe("etcd");
     expect(editorLanguageForTabType("cypher")).toBe("graph-cypher");
     expect(editorLanguageForTabType("influxql")).toBe("influxql");
   });
@@ -94,8 +93,7 @@ describe("editorLanguageForTabType", () => {
 
 describe("editorLanguageOf", () => {
   test("reads the declared dialect before the query language, as a query tab does", () => {
-    // etcd and LibreDB declare queryLanguage json while speaking neither MongoDB JSON nor SQL.
-    expect(editorLanguageOf(makeCaps({ queryLanguage: "json", queryDialect: "etcd" }))).toBe("etcd");
+    // LibreDB declares queryLanguage json while speaking neither MongoDB JSON nor SQL.
     expect(editorLanguageOf(makeCaps({ queryLanguage: "json", queryDialect: "libredb" }))).toBe("libredb");
     expect(editorLanguageOf(makeCaps({ queryLanguage: "json" }))).toBe("json");
     expect(editorLanguageOf(makeCaps())).toBe("sql");

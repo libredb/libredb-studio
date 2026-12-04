@@ -29,16 +29,18 @@ mock.module("@/lib/db/query-dialects", () => ({
   registeredDialect: () => undefined,
 }));
 
+/** A Monaco language no tab renders in for real. */
+const STAND_IN_LANGUAGE = "acme-stand-in";
+
 mock.module("@/lib/editor/dialect-editors", () => ({
-  // Every tab type renders in `etcd` here, which only the etcd tab does for real.
+  // Every tab type renders in the planted language here, which no tab does for real.
   DIALECT_EDITORS: {
-    sql: { monacoId: "etcd" },
-    mongodb: { monacoId: "etcd" },
-    libredb: { monacoId: "etcd" },
-    redis: { monacoId: "etcd" },
-    promql: { monacoId: "etcd" },
-    kafka: { monacoId: "etcd" },
-    etcd: { monacoId: "etcd" },
+    sql: { monacoId: STAND_IN_LANGUAGE },
+    mongodb: { monacoId: STAND_IN_LANGUAGE },
+    libredb: { monacoId: STAND_IN_LANGUAGE },
+    redis: { monacoId: STAND_IN_LANGUAGE },
+    promql: { monacoId: STAND_IN_LANGUAGE },
+    kafka: { monacoId: STAND_IN_LANGUAGE },
   },
   formatterForLanguage: () => undefined,
 }));
@@ -72,7 +74,7 @@ describe("the tab-type and language readers take their answers from the registri
   });
 
   test("editorLanguageForTabType answers the editor record's monacoId", () => {
-    expect(editorLanguageForTabType("sql")).toBe("etcd");
-    expect(editorLanguageForTabType("mongodb")).toBe("etcd");
+    expect(String(editorLanguageForTabType("sql"))).toBe(STAND_IN_LANGUAGE);
+    expect(String(editorLanguageForTabType("mongodb"))).toBe(STAND_IN_LANGUAGE);
   });
 });

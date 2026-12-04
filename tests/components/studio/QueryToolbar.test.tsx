@@ -24,6 +24,7 @@ import {
   plantedCapabilitiesCatalog,
   plantedRecord,
 } from "../../helpers/package-engine-capabilities";
+import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 // =============================================================================
 // QueryToolbar Tests
@@ -614,14 +615,18 @@ describe("QueryToolbar", () => {
     expect(sql.queryByText("BEGIN")).not.toBeNull();
   });
 
-  test("No transaction, sandbox, edit or import controls for an etcd connection (#1089)", () => {
-    // Correct as is: the group is drawn for `queryLanguage: "sql"` alone, and an etcd txn is one atomic
-    // request the provider sends whole, not a session transaction a BEGIN could open.
-    const etcdMetadata: ProviderMetadata = {
-      capabilities: { ...sqlMetadata.capabilities, queryLanguage: "json", queryDialect: "etcd" },
+  test("No transaction, sandbox, edit or import controls for a connection whose JSON has a dialect of its own", () => {
+    // Correct as is: the group is drawn for `queryLanguage: "sql"` alone, and such a dialect's batch is one request its
+    // provider sends whole, not a session transaction a BEGIN could open.
+    const dialectMetadata: ProviderMetadata = {
+      capabilities: {
+        ...sqlMetadata.capabilities,
+        queryLanguage: "json",
+        queryDialect: plantedEditorEngine().capabilities.queryDialect,
+      },
       labels: { ...sqlLabels, entityName: "Key Prefix", entityNamePlural: "Key Prefixes" },
     };
-    const { queryByText } = render(<QueryToolbar {...createDefaultProps({ metadata: etcdMetadata })} />);
+    const { queryByText } = render(<QueryToolbar {...createDefaultProps({ metadata: dialectMetadata })} />);
 
     expect(queryByText("BEGIN")).toBeNull();
     expect(queryByText("SANDBOX")).toBeNull();

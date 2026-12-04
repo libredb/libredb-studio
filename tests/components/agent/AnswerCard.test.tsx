@@ -306,7 +306,7 @@ describe("AnswerCard — a plan run's statement", () => {
 
   test("tints a Cypher read in the graph-cypher language its tab renders in, in an accent of its own (Neo4j spec 6.5)", () => {
     // No guard here reads Cypher (`validatePlanStatement` declines it), so the draft is shown beside the
-    // "not checked" chip, as a PromQL or etcd one is.
+    // "not checked" chip, as a PromQL one is.
     const cypherDraft = planTimeline({
       sql: "MATCH (n:`Person`) RETURN n LIMIT 100",
       readOnly: false,
@@ -339,7 +339,6 @@ describe("AnswerCard — a plan run's statement", () => {
       ["json", undefined],
       ["promql", undefined],
       ["json", "libredb"],
-      ["json", "etcd"],
     ] as const) {
       const other = render(<AnswerCard timeline={cypherDraft} engine={engineFor(language, dialect)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-purple/40");
@@ -366,7 +365,7 @@ describe("AnswerCard — a plan run's statement", () => {
     cleanup();
 
     // The controls: every other recorded language's accent is not it, so the class above is InfluxQL's own.
-    for (const language of ["sql", "promql", "graph-cypher", "etcd"] as const) {
+    for (const language of ["sql", "promql", "graph-cypher"] as const) {
       const other = render(<AnswerCard timeline={influxqlDraft(language)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-green/40");
       cleanup();
@@ -409,7 +408,6 @@ describe("AnswerCard — a plan run's statement", () => {
       ["promql", undefined],
       ["cypher", undefined],
       ["json", "libredb"],
-      ["json", "etcd"],
       ["influxql", undefined],
     ] as const) {
       const other = render(<AnswerCard timeline={s3Draft} engine={engineFor(language, dialect)} />);

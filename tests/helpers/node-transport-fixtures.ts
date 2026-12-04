@@ -6,8 +6,7 @@
  * measured on the server side, not assumed from the client's side.
  *
  * The certificates are made with openssl into a temporary directory when a test file asks for them, read into memory,
- * and the directory is removed at once: none is committed, as the etcd handshake tests make theirs
- * (tests/unit/db/etcd/tls-handshake.test.ts).
+ * and the directory is removed at once: none is committed, as a provider's own TLS handshake tests make theirs.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http";
