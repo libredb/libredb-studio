@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, it, expect } from "bun:test";
+import { afterEach, beforeEach, describe, it, expect, setSystemTime } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { ENV_ALLOW_LIST } from "../../../docker/discover.mjs";
@@ -569,7 +569,9 @@ describe("mapToSeedConnection: a Redis-family service, by its provider package's
   /**
    * The mapped entry is listed by the projection a seed file's entry of the package's engine takes
    * (`projectPackageSeedConnection` through `filterByRoles`), so the listed record equals the one the same entry
-   * written in a seed file, read in literal mode as a discovered value is, lists.
+   * written in a seed file, read in literal mode as a discovered value is, lists. A listing stamps `createdAt` with
+   * the time it runs, so the clock is held still across both listings: without that, two listings a millisecond
+   * apart differ only in the stamp.
    */
   it("lists a discovered Redis service as the same entry written in a seed file lists", () => {
     const pw = crypto.randomUUID();
@@ -577,8 +579,13 @@ describe("mapToSeedConnection: a Redis-family service, by its provider package's
     const result = mapToSeedConnection(svc, matchOf(svc));
     if (!result.ok) throw new Error(result.reason);
     const file = LiteralSeedConfigSchema.parse({ version: "1", connections: [result.connection] });
-    expect(filterByRoles([result.connection], ["admin"])).toEqual(filterByRoles(file.connections, ["admin"]));
-    expect(filterByRoles([result.connection], ["admin"])[0]).toMatchObject({ type: "redis", password: pw });
+    setSystemTime(new Date());
+    try {
+      expect(filterByRoles([result.connection], ["admin"])).toEqual(filterByRoles(file.connections, ["admin"]));
+      expect(filterByRoles([result.connection], ["admin"])[0]).toMatchObject({ type: "redis", password: pw });
+    } finally {
+      setSystemTime();
+    }
   });
 });
 
