@@ -1,0 +1,255 @@
+/**
+ * The package's manifest, libredb-provider.json: Firestore's declaration, its object model, its grants, the environment
+ * it reads and the calls its record serves, read as the SDK's validator reads it and held to the legacy declaration and
+ * register row it was composed from.
+ *
+ * The two legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (e2f35740b), as
+ * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/firestore.json, byte for byte, and
+ * `legacy-register-row.json` is Firestore's row of packages/grant-register/src/register.json. The legacy provider's
+ * object model, key scan shape, labels and icon were code (`FIRESTORE_OBJECT_KINDS`, `FIRESTORE_KEY_SCAN`,
+ * `FIRESTORE_LABELS` and `FirestoreIcon`), so each is restated here as the legacy code wrote it. The package imports
+ * nothing of Studio's core, so the move's every difference is stated here against those copies.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
+import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
+
+const manifest = manifestJson as unknown as ProviderManifest;
+const [engine] = manifest.engines;
+
+/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
+function differences(a: unknown, b: unknown, at = ""): string[] {
+  const record = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+  if (record(a) && record(b)) {
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
+      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
+      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
+      return differences(a[key], b[key], `${at}/${key}`);
+    });
+  }
+  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
+}
+
+describe("the manifest", () => {
+  test("the manifest validates with the SDK's validator for the one engine firestore", () => {
+    const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
+    const verdict = compileManifestValidator(schema).validate(manifestJson);
+    expect(verdict).toMatchObject({ admitted: true });
+    expect(manifest.engines.map((declared) => declared.id)).toEqual(["firestore"]);
+    expect(manifest.contract).toBe("0.1");
+    expect(manifest.runtime.entry).toBe("dist/index.mjs");
+  });
+
+  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
+    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
+    // and its presentation, and the editor write path's proof, which names the package's own request table. Two are
+    // offers the package does not serve: the Explain button, whose strategy is Studio's code reading the legacy
+    // parser, and Generate Count Query, which a package engine serves only through the generators Firestore lacks.
+    expect(differences(legacyDeclaration, engine)).toEqual([
+      "/editor/dialect/offersCountQuery",
+      "/editor/explainFormat",
+      "/grants (added)",
+      "/objects (added)",
+      "/presentation (added)",
+      "/safeguards/writePaths/editor/proof/module",
+    ]);
+    expect(legacyDeclaration.editor.explainFormat).toBe("firestore-explain");
+    expect(engine?.editor.explainFormat).toBeNull();
+    expect(legacyDeclaration.editor.dialect.offersCountQuery).toBe(true);
+    expect(engine?.editor.dialect?.offersCountQuery).toBe(false);
+    expect(engine?.editor.dialect?.generators).toBeNull();
+    expect(engine?.cautions).toBeUndefined();
+  });
+
+  test("the grants equal the legacy register row, reasons and all", () => {
+    const stated = engine?.grants;
+    if (stated === undefined) throw new Error("The manifest states no grants.");
+    expect(stated.grants).toEqual(legacyRow.grants as never);
+    expect(stated.reasons).toEqual(legacyRow.reasons);
+    expect(legacyRow.engine).toBe("firestore");
+    // No reason names a module of Studio's, so none is restated.
+    for (const reason of Object.values(stated.reasons as Record<string, string>)) {
+      expect([reason, reason.includes("src/")]).toEqual([reason, false]);
+    }
+  });
+
+  test("the editor write path proof names the package's own request table", () => {
+    expect(engine?.safeguards.writePaths.editor).toEqual({
+      reach: "absent",
+      proof: { module: "src/requests.ts", symbol: "buildRequest" },
+    });
+    expect(legacyDeclaration.safeguards.writePaths.editor.proof).toEqual({
+      module: "src/lib/db/providers/document/firestore/requests.ts",
+      symbol: "buildRequest",
+    });
+    for (const writePath of ["objectEdit", "maintenance", "transaction"] as const) {
+      expect(engine?.safeguards.writePaths[writePath]).toEqual({ reach: "absent", proof: null });
+    }
+  });
+
+  test("the object model is the legacy provider's collections and documents, with the Keys panel's walk rooted at a collection", () => {
+    const objects = engine?.objects;
+    if (objects === undefined) throw new Error("The manifest states no object model.");
+    // FIRESTORE_OBJECT_KINDS, each optional member it left out written as the default it read as.
+    expect(objects.objectKinds).toEqual([
+      {
+        id: "collection",
+        role: "relation",
+        label: "Collection",
+        labelPlural: "Collections",
+        hasSource: false,
+        sourceLanguage: null,
+        hasColumns: true,
+        acceptsSourceEdits: false,
+        childKinds: [],
+        attachedTo: null,
+        acceptsRowWrites: false,
+        enumeratedBy: null,
+        countIsListing: true,
+        machineNames: null,
+        group: null,
+      },
+      {
+        id: "document",
+        role: "config",
+        label: "Document",
+        labelPlural: "Documents",
+        hasSource: true,
+        sourceLanguage: "json",
+        hasColumns: false,
+        acceptsSourceEdits: false,
+        childKinds: [],
+        attachedTo: null,
+        acceptsRowWrites: false,
+        enumeratedBy: "key-browser",
+        countIsListing: false,
+        machineNames: null,
+        group: null,
+      },
+    ]);
+    // The legacy capabilities: no container level, no foreign key, and FIRESTORE_KEY_SCAN, whose page sizes are
+    // LIMITS.keysPageDefault and LIMITS.keysPageMax.
+    expect(objects.containerLevels).toEqual([]);
+    expect(objects.containerPathShapes).toBe("exact");
+    expect(objects.declaresForeignKeys).toBe(false);
+    expect(objects.keyScan).toEqual({
+      defaultCount: 100,
+      maxCount: 1000,
+      separator: "/",
+      cursor: "opaque",
+      pattern: "prefix",
+      totalScope: "none",
+      levels: { rootKind: "collection" },
+    });
+    // The members the legacy capabilities left out, each the default an absent member read as.
+    expect({
+      containerNameSpelling: objects.containerNameSpelling,
+      rowActions: objects.rowActions,
+      containersNameKinds: objects.containersNameKinds,
+      tablesNeedContainer: objects.tablesNeedContainer,
+      tablesAreDerivedGroupings: objects.tablesAreDerivedGroupings,
+      agentWalkScope: objects.agentWalkScope,
+      schemaDiffScope: objects.schemaDiffScope,
+      maskedNameKinds: objects.maskedNameKinds,
+    }).toEqual({
+      containerNameSpelling: null,
+      rowActions: [],
+      containersNameKinds: false,
+      tablesNeedContainer: false,
+      tablesAreDerivedGroupings: false,
+      agentWalkScope: null,
+      schemaDiffScope: null,
+      maskedNameKinds: [],
+    });
+    // The agent's metadata-only read is the declaration's, unchanged.
+    expect(engine?.safeguards.metadataOnly?.map((operation) => operation.operation)).toEqual([
+      "list-collections",
+      "count",
+      "document",
+    ]);
+  });
+
+  test("the presentation is the legacy labels less the statement language, the legacy icon's strokes and its lime colour", () => {
+    expect(engine?.presentation).toEqual({
+      labels: {
+        entityName: "Collection",
+        entityNamePlural: "Collections",
+        rowName: "Document",
+        rowNamePlural: "Documents",
+        selectAction: "Preview Documents",
+        generateAction: "Generate Query",
+        analyzeAction: "Statistics",
+        vacuumAction: "Maintenance",
+        searchPlaceholder: "Search collections...",
+        analyzeGlobalLabel: "Statistics",
+        analyzeGlobalTitle: "Not available",
+        analyzeGlobalDesc: "Firestore keeps its own index statistics; Studio has none to update.",
+        vacuumGlobalLabel: "Maintenance",
+        vacuumGlobalTitle: "Not available",
+        vacuumGlobalDesc: "Studio sends Firestore no maintenance: this version only reads.",
+      },
+      icon: {
+        shapes: [
+          { path: { d: "M8 3h6l4 4v10.5a1.5 1.5 0 0 1-1.5 1.5H8a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 8 3z" } },
+          { path: { d: "M14 3v4h4" } },
+          { path: { d: "M9.5 11h5" } },
+          { path: { d: "M9.5 14h3" } },
+          { path: { d: "M4 7v12.5A1.5 1.5 0 0 0 5.5 21H14" } },
+        ],
+      },
+      color: "hue-lime",
+    });
+  });
+
+  test("the record reads the emulator, the server identity's opt-in and the ADC chain's variables, and nothing else", () => {
+    // The legacy provider's ENV pair and the shared Google auth's GOOGLE_ADC_ENV_NAMES, in that order.
+    expect(manifest.runtime.env?.map((variable) => variable.name)).toEqual([
+      "FIRESTORE_EMULATOR_HOST",
+      "FIRESTORE_SERVER_CREDENTIALS",
+      "GOOGLE_APPLICATION_CREDENTIALS",
+      "GCE_METADATA_HOST",
+      "APPDATA",
+      "HOME",
+    ]);
+  });
+
+  test("the calls offer the console with readOnly and cancel, the tree, Source, the Keys panel and the monitoring panel, and nothing else", () => {
+    expect(manifest.calls).toEqual({
+      console: {
+        execute: { honours: ["readOnly"] },
+        cancel: "offered",
+        endScope: "not-offered",
+        transaction: "not-offered",
+      },
+      objects: { tree: "offered", source: "offered", keyScan: "offered" },
+      maintenance: { run: "not-offered", preview: "not-offered" },
+      monitoring: { panel: "offered", poolStats: "not-offered" },
+    });
+    const offered = Object.entries(engine?.facets.monitoring ?? {})
+      .filter(([, offer]) => offer !== "not-offered")
+      .map(([panel]) => panel);
+    expect(offered).toEqual(["overview"]);
+    expect(engine?.facets.maintenance).toEqual([]);
+  });
+
+  test("the compatibility entry names the emulator version the captures were recorded from", () => {
+    expect(manifest.compatibility).toEqual([
+      {
+        engine: "firestore",
+        product: "Firestore",
+        versions: { kind: "list", list: ["1.22.0"] },
+        tested: [{ version: "1.22.0" }],
+        notes: [
+          "1.22.0 is the cloud-firestore-emulator the package's captures were recorded from; Google's hosted Firestore, which has no version of its own, answers the same Native mode REST API.",
+          "A database in Datastore mode is refused on connect.",
+        ],
+      },
+    ]);
+    // The product is the engine's own display name, so the package declares no relative.
+    expect(manifest.compatibility[0]?.product).toBe(engine?.displayName);
+  });
+});

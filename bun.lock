@@ -175,6 +175,14 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-firestore": {
+      "name": "@libredb/provider-firestore",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-influxdb": {
       "name": "@libredb/provider-influxdb",
       "version": "0.1.0",
@@ -764,6 +772,8 @@
     "@libredb/provider-couchbase": ["@libredb/provider-couchbase@workspace:packages/provider-couchbase"],
 
     "@libredb/provider-etcd": ["@libredb/provider-etcd@workspace:packages/provider-etcd"],
+
+    "@libredb/provider-firestore": ["@libredb/provider-firestore@workspace:packages/provider-firestore"],
 
     "@libredb/provider-influxdb": ["@libredb/provider-influxdb@workspace:packages/provider-influxdb"],
 
