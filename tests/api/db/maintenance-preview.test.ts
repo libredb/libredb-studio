@@ -3,10 +3,11 @@ import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import type { DatabaseProvider, MaintenanceOperation, MaintenancePreview } from "@/lib/db/types";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { admittedFor, admittedManifest, withCatalog } from "../../helpers/package-catalog";
+import { admittedFor, admittedManifest, withEngineRecord } from "../../helpers/package-catalog";
+import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
 import {
   QueryError,
@@ -37,6 +38,23 @@ import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/i
 // own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+/** The type id of a planted package engine whose declaration offers no maintenance. */
+const PLANTED_NONE = "acmemaintnone";
+
+// The routes read an engine's maintenance list off its installed record, before the factory, so this file installs a
+// catalog of its own: Studio's, with the planted engine above admitted and the stand-in's record offering the
+// synthetic declaration's `compact`, `defragment` and `disarm`.
+beforeAll(() =>
+  installServerCatalog(
+    withEngineRecord(
+      composeServerCatalog([admittedFor("acme-maint-none", admittedManifest(PLANTED_NONE))], [], STUDIO_GRANT_REGISTER),
+      STAND_IN_TYPE,
+      (engine) => ({ ...engine, maintenance: Object.freeze(["compact", "defragment", "disarm"] as const) }),
+    ),
+  ),
+);
+afterAll(forgetServerCatalog);
 
 /**
  * `POST /api/db/maintenance/preview` (spec 3.11, E36): an admin-only read beside the maintenance route. It makes the
@@ -175,14 +193,14 @@ const { POST } = await import("@/app/api/db/maintenance/preview/route");
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 /**
- * An etcd connection: the route reads the record's maintenance list, the engine facets row of the connection's type,
- * before the factory, so the type is one whose row offers the synthetic declaration's `compact`, `defragment` and `disarm`. Its `analyze` is
+ * A connection on the stand-in type, whose record this file installs with the synthetic declaration's `compact`,
+ * `defragment` and `disarm` as its maintenance list: the route reads that list before the factory. Its `analyze` is
  * offered by PostgreSQL's row, and the test that posts it says so.
  */
 const validConnection = {
   id: "test-1",
   name: "Test DB",
-  type: "etcd",
+  type: STAND_IN_TYPE,
   host: "localhost",
   port: 2379,
 };
@@ -317,8 +335,7 @@ describe("POST /api/db/maintenance/preview", () => {
     expect(
       await parseResponseJSON<{ error: string; code: string; statusCode: number; kind: string; outcome: string }>(res),
     ).toEqual({
-      error:
-        '"optimize" is not a maintenance operation LibreDB Studio offers on etcd, which offers compact, defragment, disarm; no connection was opened and nothing was run.',
+      error: `"optimize" is not a maintenance operation LibreDB Studio offers on ${servedEngineRecord(STAND_IN_TYPE).displayName}, which offers compact, defragment, disarm; no connection was opened and nothing was run.`,
       code: "FACET_NOT_OFFERED",
       statusCode: 400,
       kind: "not-offered",
@@ -329,17 +346,13 @@ describe("POST /api/db/maintenance/preview", () => {
   });
 
   test("an operation the engine does not offer is refused FACET_NOT_OFFERED before any provider is built", async () => {
-    // A planted package engine whose declaration offers no maintenance.
-    const id = "acmemaintnone";
-    const catalog = composeServerCatalog(
-      [admittedFor("acme-maint-none", admittedManifest(id))],
-      [],
-      STUDIO_GRANT_REGISTER,
-    );
-    const displayName = catalog.engines.get(id)?.displayName;
-    const res = await withCatalog(catalog, () =>
-      preview({ type: "compact", target: "orders", connection: { ...validConnection, type: id } }),
-    );
+    // The planted package engine of this file's catalog, whose declaration offers no maintenance.
+    const displayName = servedEngineRecord(PLANTED_NONE).displayName;
+    const res = await preview({
+      type: "compact",
+      target: "orders",
+      connection: { ...validConnection, type: PLANTED_NONE },
+    });
 
     expect(res.status).toBe(400);
     expect(
@@ -363,13 +376,12 @@ describe("POST /api/db/maintenance/preview", () => {
 
     const res = await preview({ type: "compact", target: "orders", connection: validConnection });
 
-    // The row offers compact on etcd, so the refusal comes from the connected server, after connect.
+    // The installed record offers compact, so the refusal comes from the connected server, after connect.
     expect(res.status).toBe(400);
     expect(
       await parseResponseJSON<{ error: string; code: string; statusCode: number; kind: string; outcome: string }>(res),
     ).toEqual({
-      error:
-        '"compact" is not a maintenance operation the etcd server this connection reaches accepts, which accepts none; nothing was run.',
+      error: `"compact" is not a maintenance operation the ${servedEngineRecord(STAND_IN_TYPE).displayName} server this connection reaches accepts, which accepts none; nothing was run.`,
       code: "FACET_NOT_OFFERED",
       statusCode: 400,
       kind: "not-offered",
@@ -409,8 +421,8 @@ describe("POST /api/db/maintenance/preview", () => {
   });
 
   test.each<[string, string, string]>([
-    ["a typed-target operation", "disarm", "etcd"],
-    // etcd's row offers no analyze, so this one posts a connection whose row does.
+    ["a typed-target operation", "disarm", STAND_IN_TYPE],
+    // The installed record offers no analyze, so this one posts a connection whose row does.
     ["an operation with no confirmation", "analyze", "postgres"],
   ])("%s whose spec declares no preview answers 400", async (_label, type, engine) => {
     const res = await preview({ type, target: "orders", connection: { ...validConnection, type: engine } });
@@ -541,17 +553,17 @@ describe("what the preview route answers today, which the host core keeps", () =
     readonly retryable?: true;
     readonly sentence?: string;
   }[] = [
-    { name: "QueryError", raise: (text) => new QueryError(text, "etcd"), status: 400, code: "QUERY_ERROR" },
+    { name: "QueryError", raise: (text) => new QueryError(text, STAND_IN_TYPE), status: 400, code: "QUERY_ERROR" },
     {
       name: "ConnectionError",
-      raise: (text) => new ConnectionError(text, "etcd"),
+      raise: (text) => new ConnectionError(text, STAND_IN_TYPE),
       status: 503,
       code: "CONNECTION_ERROR",
       retryable: true,
     },
     {
       name: "TimeoutError",
-      raise: (text) => new TimeoutError(text, "etcd", 1000),
+      raise: (text) => new TimeoutError(text, STAND_IN_TYPE, 1000),
       status: 504,
       code: "TIMEOUT_ERROR",
       retryable: true,
@@ -559,14 +571,14 @@ describe("what the preview route answers today, which the host core keeps", () =
     },
     {
       name: "PoolExhaustedError",
-      raise: (text) => new PoolExhaustedError(text, "etcd", 10),
+      raise: (text) => new PoolExhaustedError(text, STAND_IN_TYPE, 10),
       status: 503,
       code: "POOL_EXHAUSTED",
       retryable: true,
     },
     {
       name: "PermissionDeniedError",
-      raise: (text) => new PermissionDeniedError(text, "etcd"),
+      raise: (text) => new PermissionDeniedError(text, STAND_IN_TYPE),
       status: 403,
       code: "PERMISSION_DENIED",
     },

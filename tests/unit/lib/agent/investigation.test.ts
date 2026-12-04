@@ -26,7 +26,6 @@ import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
 import { QueryError } from "@/lib/db/errors";
-import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
 import { MongoDBProvider } from "@/lib/db/providers/document/mongodb";
 import { MSSQLProvider } from "@/lib/db/providers/sql/mssql";
 import { MySQLProvider } from "@/lib/db/providers/sql/mysql";
@@ -62,6 +61,7 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { workflowAvailability } from "../../../helpers/bundled-agent-registry";
 import { planDriveRefusingReadOnly, removePlanDriveDataDirs } from "../../../helpers/agent-plan-drive";
+import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -71,9 +71,9 @@ afterAll(forgetHostCore);
  * What a plan run records about the statement it drafted, driven through the real loop.
  *
  * The rail renders the answer card with no capabilities, so the editor language the SERVER resolves
- * from the run's capabilities and records with the draft is the only thing that can tint an etcd draft
- * in etcd's accent (#1089, Task 27): the card answered `"unknown"` for every etcd draft before it was
- * recorded. Each drive is the real `runInvestigation` over a real ledger in a temporary directory and
+ * from the run's capabilities and records with the draft is the only thing that can tint a draft in
+ * its engine's accent (#1089, Task 27): the card answered `"unknown"` for every such draft before it
+ * was recorded. Each drive is the real `runInvestigation` over a real ledger in a temporary directory and
  * the scripted model the isolated suite drives, on the declarations it is handed, with a provider
  * double that lists one object so the run is grounded as a real one is.
  */
@@ -156,52 +156,48 @@ async function planDrive(
 
 describe("the statement a plan run drafted", () => {
   test("is recorded with the editor language the capabilities the drive holds resolve to", async () => {
+    // A connection of the legacy stand-in's type, whose own language is SQL, holding planted capabilities: one listed
+    // kind and no dialect. The record follows the capabilities, so the language is resolved from the one they declare
+    // and is neither written in nor read off the connection's type, which the dialect names.
     const connection: DatabaseConnection = {
-      id: "conn_etcd",
-      name: "etcd",
-      type: "etcd",
+      id: "conn_planted",
+      name: "Planted",
+      type: LEGACY_STAND_IN.type,
       host: "127.0.0.1",
-      port: 2379,
+      port: 5432,
       createdAt: new Date(0),
     };
-    const engine = new EtcdProvider(connection);
-    const etcd: Declarations = { capabilities: engine.getCapabilities(), labels: engine.getLabels() };
-    const statement = "get /app/ --prefix --limit=50";
-
-    const drafted = await planDrive(connection, etcd, statement);
-
-    expect(drafted.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
-      sql: statement,
-      dialect: "etcd",
-      language: "etcd",
+    const planted = (queryLanguage: ProviderCapabilities["queryLanguage"]): Declarations => ({
+      capabilities: {
+        queryLanguage,
+        supportsExplain: false,
+        supportsExternalQueryLimiting: false,
+        supportsInlineRowEdit: false,
+        supportsMaintenance: false,
+        maintenanceOperations: [],
+        supportsConnectionString: false,
+        defaultPort: 5432,
+        schemaRefreshPattern: "manual",
+        objectKinds: [{ id: "acmeseries", role: "relation", label: "Series", labelPlural: "Series" }],
+      },
+      labels: TABLE_LABELS,
     });
+    const statement = `read ${crypto.randomUUID()}`;
 
-    // The control: the same connection and draft on etcd's own declaration, with PromQL declared in
-    // place of its dialect. The record follows the capabilities, so the language is resolved and is
-    // neither written in nor read off the connection's type. Built from etcd's declaration rather than
-    // from another provider, which this provider's change does not import.
-    const promql = await planDrive(
-      connection,
-      { ...etcd, capabilities: { ...etcd.capabilities, queryDialect: undefined, queryLanguage: "promql" } },
-      statement,
-    );
+    const promql = await planDrive(connection, planted("promql"), statement);
 
     expect(promql.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
       sql: statement,
-      dialect: "etcd",
+      dialect: LEGACY_STAND_IN.type,
       language: "promql",
     });
 
     // And with InfluxQL declared (InfluxDB spec 6.7): the record follows its own rung of `resolveTabType`.
-    const influxql = await planDrive(
-      connection,
-      { ...etcd, capabilities: { ...etcd.capabilities, queryDialect: undefined, queryLanguage: "influxql" } },
-      statement,
-    );
+    const influxql = await planDrive(connection, planted("influxql"), statement);
 
     expect(influxql.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
       sql: statement,
-      dialect: "etcd",
+      dialect: LEGACY_STAND_IN.type,
       language: "influxql",
     });
   });

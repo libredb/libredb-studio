@@ -2766,7 +2766,7 @@ describe("OperationsTab", () => {
   // An operation the gate offers globally with a `title` gets one card of its own, in
   // the provider's words, in place of the card worded from ProviderLabels; a card
   // declared with `confirmation: "typed"` sends nothing until the connection's name is
-  // typed exactly. No shipped provider declares a title before etcd, so every existing
+  // typed exactly. No shipped provider declared a title before #1089, so every existing
   // page renders as the tests above pin it.
   // =========================================================================
 
@@ -2779,7 +2779,7 @@ describe("OperationsTab", () => {
   const UNNAMED =
     "This operation is confirmed by typing the connection's name, and this connection has none. Give it a name in its connection settings first.";
 
-  /** etcd's three operations, declared in the words of section 7.2. */
+  /** Three whole-database operations, each declared with a card of its own (#1089 7.2). */
   const declaredCardsMetadata = {
     capabilities: {
       supportsMaintenance: true,
@@ -3105,7 +3105,8 @@ describe("OperationsTab", () => {
   });
 
   test("a read-only connection draws the one line in place of the declared cards, and no card of theirs", async () => {
-    // Declared cards are the section's only global operations here, as they are on etcd (Task 6 beside Task 7).
+    // Declared cards are the section's only global operations here, as they are on a key-value store's declaration
+    // (#1089 Task 6 beside Task 7).
     mockMetadata = declaredCardsMetadata;
     mockConnectionsList = [
       {
