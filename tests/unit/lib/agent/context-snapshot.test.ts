@@ -2067,7 +2067,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
   });
 
   /**
-   * A group's readable ranges (etcd spec 3.4, 4.7, E13). They are the connection's own grants and
+   * A group's readable ranges (#1089 3.4, 4.7, E13). They are the connection's own grants and
    * a piece can be a single key, so they travel with the listed object for the two browser-side
    * generators alone: the walk builds each inventory object from the fields it names, and neither
    * the inventory nor the snapshot a run is grounded on carries a range.
@@ -2208,13 +2208,13 @@ describe("captureContextSnapshot — the object surface that says what each entr
   });
 
   /**
-   * A kind whose count and listing are ONE read (#1089 4.7, R13 A5), which etcd's leases, users and
+   * A kind whose count and listing are ONE read (#1089 4.7, R13 A5), which a key-value store's leases, users and
    * roles are, and which a user who is not root cannot list at all. Its refused count IS a refused
    * listing, so the walk sends no listing for it, which would only meet the same refusal and lose the
    * whole capture, and carries the provider's sentence on the kind instead.
    */
   test("a kind whose count is its listing and whose count was refused is not listed, and carries the sentence", async () => {
-    const refusal = "Listing users needs the etcd root role, which reader does not hold (etcd: permission denied)";
+    const refusal = "Listing users needs the root role, which reader does not hold (permission denied)";
     const harness = objectHarness({
       containerLevels: [],
       kinds: [
@@ -2223,7 +2223,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
       ],
       counts: () => ({ prefix: { count: 1 }, user: { unavailable: refusal } }),
       objects: (container, kind) => {
-        if (kind === "user") throw new QueryError("etcdserver: permission denied");
+        if (kind === "user") throw new QueryError("server: permission denied");
         return [{ path: [...container, "/app/*"], name: "/app/*", kind }];
       },
       describeObjects: async () => ({ details: [] }),
@@ -3318,7 +3318,7 @@ describe("an inventory that knows what its objects ARE", () => {
    * and an absence the model is not told about is read as an absence in the database.
    */
   test("a kind that could not be read is named with its sentence, whether or not anything is shown", () => {
-    const refusal = "Listing users needs the etcd root role, which reader does not hold (etcd: permission denied)";
+    const refusal = "Listing users needs the root role, which reader does not hold (permission denied)";
     const refused = kinded({
       kinds: [
         { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },

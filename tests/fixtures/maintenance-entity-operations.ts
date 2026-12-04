@@ -3,10 +3,10 @@ import type { MaintenancePreview, ProviderCapabilities } from "@/lib/db/types";
 /**
  * A test-only declaration of the per-row maintenance extensions of spec 3.11, which no shipped provider declares.
  *
- * `MaintenanceOperation` is a closed union whose only members outside `MaintenanceType` are etcd's three, so the
- * synthetic per-row operations borrow two of those names: what is tested is the declaration, never the name. The order
- * of `maintenanceOperations` is deliberately not the union's (`disarm` before `compact`), so a surface that sorted by
- * the union instead of following the declaration would fail.
+ * `MaintenanceOperation` is a closed union whose members outside `MaintenanceType` include `compact`, `defragment` and
+ * `disarm`, so the synthetic per-row operations borrow two of those names: what is tested is the declaration, never
+ * the name. The order of `maintenanceOperations` is deliberately not the union's (`disarm` before `compact`), so a
+ * surface that sorted by the union instead of following the declaration would fail.
  *
  * - `disarm`, labelled "Release Object": runs on one row and asks for that row's own name; no preview.
  * - `compact`, labelled "Load Object": runs on one row, asks for its name, and shows a preview first.

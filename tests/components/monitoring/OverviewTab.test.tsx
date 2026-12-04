@@ -504,8 +504,8 @@ describe("Quick Stats publishes no cap-bounded figure as a count", () => {
   });
 });
 
-// etcd spec 7.1 and 4.7: `tableCount` is a required number, so a provider whose count covers
-// only part of the engine, as etcd's does for a user who is not root, says so in
+// #1089 7.1 and 4.7: `tableCount` is a required number, so a provider whose count covers
+// only part of the engine, as a key-value store's does for a user who is not root, says so in
 // `tableCountSampledFrom`. The card then draws the floor the object tree draws for a sampled
 // folder, in the same words: `N+`, and "At least N: counted from <sentence>".
 describe("the Tables card of a count that is a floor", () => {
@@ -513,7 +513,7 @@ describe("the Tables card of a count that is a floor", () => {
     cleanup();
   });
 
-  const SCOPE = "the ranges etcd user reader may read: /app/ (prefix), /config/a";
+  const SCOPE = "the ranges user reader may read: /app/ (prefix), /config/a";
 
   const floorOf = (tableCount: number, tableCountSampledFrom: string): MonitoringData => {
     const base = makeData();

@@ -71,9 +71,9 @@ afterAll(forgetHostCore);
  * What a plan run records about the statement it drafted, driven through the real loop.
  *
  * The rail renders the answer card with no capabilities, so the editor language the SERVER resolves
- * from the run's capabilities and records with the draft is the only thing that can tint an etcd draft
- * in etcd's accent (#1089, Task 27): the card answered `"unknown"` for every etcd draft before it was
- * recorded. Each drive is the real `runInvestigation` over a real ledger in a temporary directory and
+ * from the run's capabilities and records with the draft is the only thing that can tint a draft in
+ * its engine's accent (#1089, Task 27): the card answered `"unknown"` for every such draft before it
+ * was recorded. Each drive is the real `runInvestigation` over a real ledger in a temporary directory and
  * the scripted model the isolated suite drives, on the declarations it is handed, with a provider
  * double that lists one object so the run is grounded as a real one is.
  */
