@@ -125,14 +125,16 @@ const NUMBERED_SHAPE = Object.freeze({
 
 /**
  * A package offering the key scan, granted no words; one granted its words; one offering only the tree; one whose walk
- * states an opaque cursor; one whose opaque walk also answers one level at a time; one whose walk names a numbered
- * database; one whose model states a container level and whose walk names no database.
+ * states an opaque cursor; one whose opaque walk also answers one level at a time; one whose level walk names the kind
+ * whose tree rows are its first segment; one whose walk names a numbered database; one whose model states a container
+ * level and whose walk names no database.
  */
 const WALK = "acmewalkroute";
 const WORDS = "acmewalkwords";
 const TREE = "acmewalktree";
 const OPAQUE = "acmewalkopaque";
 const LEVELS = "acmewalklevels";
+const ROOTED = "acmewalkrooted";
 const NUMBERED = "acmewalknumbered";
 const UNNUMBERED = "acmewalkunnumbered";
 const walking = {
@@ -164,6 +166,22 @@ beforeAll(async () => {
             ...structuredClone(WALK_MODEL),
             keyScan: { ...SHAPE, cursor: "opaque", levels: true },
           } as never),
+      },
+      {
+        name: "acme-walk-rooted",
+        engine: ROOTED,
+        offered: ["objects.keyScan"],
+        edit: (engine: Record<string, unknown>) => {
+          const model = structuredClone(WALK_MODEL);
+          engine.objects = {
+            ...model,
+            objectKinds: [
+              ...model.objectKinds,
+              { ...model.objectKinds[0], id: "shelf", label: "Shelf", labelPlural: "Shelves", enumeratedBy: null },
+            ],
+            keyScan: { ...SHAPE, levels: { rootKind: "shelf" } },
+          } as never;
+        },
       },
       {
         name: "acme-walk-numbered",
@@ -635,6 +653,16 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
       body: { error: '"level" must be true, or absent for a walk of keys only' },
     });
     expect(asked(seen)).toHaveLength(2);
+  });
+
+  test("a level is forwarded to a package whose shape names its level walk's root kind", async () => {
+    const connection = connectionOf(ROOTED);
+    const prefix = `${randomUUID()}/`;
+    const page = { keys: [`${prefix}a`], prefixes: [`${prefix}b/`], types: {}, cursor: "0", total: 0 };
+    const seen = hooksFor(ROOTED, { keyScan: () => Promise.resolve(page) });
+
+    expect(await post({ connection, level: true, pattern: prefix, count: 4 })).toEqual({ status: 200, body: page });
+    expect(asked(seen)).toEqual([{ cursor: "0", pattern: prefix, count: 4, level: true }]);
   });
 
   test("a level page that leaves its level is refused as the package's defect, and a package stating no levels is still refused the level before any call", async () => {

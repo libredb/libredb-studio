@@ -1086,7 +1086,7 @@ describe("record capabilities", () => {
     expect(declaredObjectModel(composed)).toStrictEqual(PLANTED_TREE_MODEL);
   });
 
-  test("a key scan shape that states levels is projected with an empty levels declaration, and one that states none with no levels member", () => {
+  test("a key scan shape that states levels true is projected with an empty levels declaration, and one that states none with no levels member", () => {
     const shape = {
       defaultCount: 200,
       maxCount: 1_000,
@@ -1119,5 +1119,25 @@ describe("record capabilities", () => {
     // The Keys panel draws its database picker from this member alone, so a walk that names no database is handed none.
     expect(capabilityKeyScan({ ...shape, database: "numbered" })).toStrictEqual({ ...shape, database: "numbered" });
     expect(Object.hasOwn(capabilityKeyScan(shape), "database")).toBe(false);
+  });
+
+  test("a key scan shape that names its level walk's root kind is projected as a levels declaration naming it", () => {
+    const declared = { rootKind: "shelf" };
+    const shape = {
+      defaultCount: 200,
+      maxCount: 1_000,
+      separator: "/",
+      cursor: "opaque",
+      pattern: "prefix",
+      totalScope: "none",
+      levels: declared,
+    } as const;
+
+    // The legacy levels declaration naming the same kind, so the row actions offer Browse Keys on its rows.
+    const rooted = capabilityKeyScan(shape);
+    expect(rooted).toStrictEqual({ ...shape, levels: { rootKind: "shelf" } });
+    expect(Object.isFrozen(rooted.levels)).toBe(true);
+    // A new object, never the manifest's own.
+    expect(rooted.levels).not.toBe(declared);
   });
 });

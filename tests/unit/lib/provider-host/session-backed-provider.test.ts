@@ -179,6 +179,11 @@ const BARE = "acmesbbare";
 const OPAQUE = "acmesbopaque";
 /** The full package with its key scan stating that its walk also answers one level at a time. */
 const LEVELS = "acmesblevels";
+/**
+ * The full package with no container level, its key scan's level walk naming its kind `item` as the kind whose tree
+ * rows are the walk's first segment.
+ */
+const ROOTED = "acmesbrooted";
 /** The full package with its key scan walking one numbered database by a glob pattern, counting the database. */
 const NUMBERED = "acmesbnumbered";
 /** A package whose engine takes an SSH tunnel, granted by its register row. */
@@ -274,6 +279,19 @@ beforeAll(async () => {
         edit: (engine: Record<string, Record<string, unknown>>) => {
           offeringEverything.edit(engine);
           engine.objects = { ...structuredClone(MODEL), keyScan: { ...MODEL.keyScan, levels: true } } as never;
+        },
+      },
+      {
+        name: "@acme/provider-sb-rooted",
+        engine: ROOTED,
+        ...offeringEverything,
+        edit: (engine: Record<string, Record<string, unknown>>) => {
+          offeringEverything.edit(engine);
+          engine.objects = {
+            ...structuredClone(MODEL),
+            containerLevels: [],
+            keyScan: { ...MODEL.keyScan, levels: { rootKind: "item" } },
+          } as never;
         },
       },
       {
@@ -1365,6 +1383,18 @@ describe("the published library's session-backed provider", () => {
     expect(notSent(numbered)).toBe(true);
     expect(names(plain)).toEqual(["open"]);
     await walker.disconnect();
+  });
+
+  test("scanKeysPage hands a level to a package whose shape names its level walk's root kind", async () => {
+    const page = { keys: ["a/b"], prefixes: ["a/c/"], cursor: "0", types: {}, total: 0 };
+    const seen = hooksFor(ROOTED, { keyScan: () => Promise.resolve(page) });
+    const provider = await createDatabaseProvider(connectionOf(ROOTED));
+    // Its capabilities name the root kind, as the row actions read it.
+    expect(provider.getCapabilities().keyScan?.levels).toStrictEqual({ rootKind: "item" });
+    await provider.connect();
+    expect(await provider.scanKeysPage?.({ cursor: "0", pattern: "a/", count: 10, level: true })).toEqual(page);
+    expect(requestOf(seen, "keyScan")).toEqual({ cursor: "0", pattern: "a/", count: 10, level: true });
+    await provider.disconnect();
   });
 
   test("scanKeysPage hands a numbered database to a package whose shape states one, and refuses it for one that states none", async () => {

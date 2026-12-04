@@ -39,6 +39,7 @@ import type {
   ContainerLevels,
   ContainerLevelSpec,
   KeyScanCapability,
+  KeyScanLevels,
   KindRowAction,
   ObjectKindSpec,
   ProviderCapabilities,
@@ -329,13 +330,21 @@ function capabilityModel(engine: EngineRecord, model: ObjectModel): Partial<Prov
 }
 
 /**
+ * `levels`, a key scan shape's declared level walk, as a new frozen `KeyScanLevels`: `true`, a walk with no root kind,
+ * is the empty declaration, and an object naming its root kind is the declaration naming the same kind.
+ */
+function capabilityLevelWalk(levels: NonNullable<DeclaredKeyScanShape["levels"]>): KeyScanLevels {
+  return Object.freeze(levels === true ? {} : { rootKind: levels.rootKind });
+}
+
+/**
  * `shape`, an engine's declared key scan shape (clause C-117), in Studio's form: a new frozen `KeyScanCapability` with
  * every member the shape states, so `keyScanShape` (./types) reads no default for it, and, where the shape states
- * `levels`, a frozen empty `levels` declaration, a walk that also answers one level at a time with no root kind, so
- * the Keys panel asks it for levels as it asks a legacy engine that declares them; no `levels` member otherwise; and,
- * where the shape states `database: "numbered"`, that member, from which alone the Keys panel draws its database
- * picker. The key scan route reads a package's walk through it too, so the browser's shape and the route's checks are
- * one reading.
+ * `levels`, a frozen `levels` declaration (`capabilityLevelWalk`), so the Keys panel asks it for levels as it asks a
+ * legacy engine that declares them and the row actions offer Browse Keys on its root kind's rows; no `levels` member
+ * otherwise; and, where the shape states `database: "numbered"`, that member, from which alone the Keys panel draws its
+ * database picker. The key scan route reads a package's walk through it too, so the browser's shape and the route's
+ * checks are one reading.
  */
 export function capabilityKeyScan(shape: DeclaredKeyScanShape): KeyScanCapability {
   return Object.freeze({
@@ -345,7 +354,7 @@ export function capabilityKeyScan(shape: DeclaredKeyScanShape): KeyScanCapabilit
     cursor: shape.cursor,
     pattern: shape.pattern,
     totalScope: shape.totalScope,
-    ...(shape.levels === true ? { levels: Object.freeze({}) } : {}),
+    ...(shape.levels === undefined ? {} : { levels: capabilityLevelWalk(shape.levels) }),
     ...(shape.database === "numbered" ? { database: "numbered" as const } : {}),
   });
 }

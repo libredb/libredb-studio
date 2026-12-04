@@ -855,6 +855,17 @@ describe("checkKeyScanRequest", () => {
     );
   });
 
+  test("a level is asked of a shape that names its root kind as of one that states levels true", () => {
+    const ROOTED: KeyScanShape = { ...SHAPE, levels: { rootKind: "item" } };
+    expect(checkKeyScanRequest(ROOTED, { cursor: "0", count: 10 })).toEqual([]);
+    expect(checkKeyScanRequest(ROOTED, { cursor: "0", count: 10, level: true })).toEqual([]);
+    expect(checkKeyScanRequest(ROOTED, { cursor: "0", pattern: "plant/", count: 10, level: true })).toEqual([]);
+    // Anything but the literal true is still no level.
+    for (const level of [false, 1, "true", null, {}] as unknown as true[]) {
+      expect(checkKeyScanRequest(ROOTED, { cursor: "0", count: 10, level })).toEqual([LEVEL]);
+    }
+  });
+
   test("a request names a numbered database only as a non-negative safe integer, and only to a shape that states one", () => {
     const NUMBERED: KeyScanShape = { ...SHAPE, pattern: "glob", totalScope: "database", database: "numbered" };
     // A database is named to the shape that states one; a request that names none walks the session's, under either.

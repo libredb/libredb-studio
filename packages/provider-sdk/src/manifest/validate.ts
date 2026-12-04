@@ -203,6 +203,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "key-scan-count-inverted",
   "key-scan-levels-separator",
   "key-scan-levels-spelling",
+  "key-scan-root-kind-container",
+  "key-scan-root-kind-unlisted",
   "key-scan-database-level",
   "key-scan-database-field",
   "object-edit-without-source",
@@ -1322,7 +1324,11 @@ const CONTAINER_LEVEL_LISTS: readonly string[] = Object.freeze(["", "schema", "c
  * as `key-scan-count-inverted`, and a shape that states levels nests by a separator of one UTF-16 code unit, refused at
  * the separator as `key-scan-levels-separator`, so a pattern cannot end inside it and cut a folder in two, and reads a
  * prefix pattern with no total, no numbered database and no count hint, refused at its levels as
- * `key-scan-levels-spelling`. A shape that states a numbered database states it under exactly one container level,
+ * `key-scan-levels-spelling`. A level walk that names its root kind names a kind the model states, refused at the root
+ * kind as `object-kind-unstated`, on a model with no container level, whose one key space's first segment the kind's
+ * rows name, refused at the root kind as `key-scan-root-kind-container`, and a kind the object tree lists, whose rows
+ * offer Browse Keys, refused at the root kind as `key-scan-root-kind-unlisted`. A shape that states a numbered database
+ * states it under exactly one container level,
  * refused at its database as `key-scan-database-level`, on an engine whose connection takes the database field, which
  * names the numbered database a session is in, refused at its database as `key-scan-database-field`.
  * An agent walk scope of `none` reads no container, so it states an empty `alsoWalk` and a
@@ -1384,18 +1390,27 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   if (shape !== null && shape.defaultCount > shape.maxCount) {
     refusals.push(schemaRefusal("key-scan-count-inverted", `${base}/keyScan/defaultCount`));
   }
-  if (shape !== null && shape.levels === true && shape.separator.length !== 1) {
+  if (shape !== null && shape.levels !== undefined && shape.separator.length !== 1) {
     refusals.push(schemaRefusal("key-scan-levels-separator", `${base}/keyScan/separator`));
   }
   if (
     shape !== null &&
-    shape.levels === true &&
+    shape.levels !== undefined &&
     (shape.pattern !== "prefix" ||
       shape.totalScope !== "none" ||
       shape.database !== undefined ||
       shape.count !== undefined)
   ) {
     refusals.push(schemaRefusal("key-scan-levels-spelling", `${base}/keyScan/levels`));
+  }
+  if (shape !== null && typeof shape.levels === "object") {
+    const { rootKind } = shape.levels;
+    const pointer = `${base}/keyScan/levels/rootKind`;
+    named(rootKind, pointer);
+    if (model.containerLevels.length > 0) refusals.push(schemaRefusal("key-scan-root-kind-container", pointer));
+    if (model.objectKinds.find(({ id }) => id === rootKind)?.enumeratedBy === "key-browser") {
+      refusals.push(schemaRefusal("key-scan-root-kind-unlisted", pointer));
+    }
   }
   if (shape !== null && shape.database !== undefined && model.containerLevels.length !== 1) {
     refusals.push(schemaRefusal("key-scan-database-level", `${base}/keyScan/database`));
@@ -2773,6 +2788,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The key scan's separator at ${at} is longer than one UTF-16 code unit, and a walk that states levels nests by one, so a pattern cannot end inside it and cut a folder in two.`;
     case "key-scan-levels-spelling":
       return `The key scan's levels at ${at} are stated beside a glob pattern, a total, a numbered database or a count hint, and a walk that answers one level at a time reads a prefix pattern with none of them.`;
+    case "key-scan-root-kind-container":
+      return `The key scan's root kind at ${at} is stated on an engine whose object model has a container level, and a root kind names the first segment of the one key space an engine without container levels walks.`;
+    case "key-scan-root-kind-unlisted":
+      return `The key scan's root kind at ${at} names a kind only the key browser enumerates, which draws no row in the object tree to offer Browse Keys on.`;
     case "key-scan-database-level":
       return `The key scan's numbered database at ${at} is stated on an object model that does not state exactly one container level, the level whose containers are the numbered databases.`;
     case "key-scan-database-field":
