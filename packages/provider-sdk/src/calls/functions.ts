@@ -4,15 +4,18 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the nineteen function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of an
+ * value a function. The table serves exactly the twenty function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of an
  * engine's agent overlay, the reader of its statement language's request form, the two request functions of its
- * editor's dialect row, its connection string's seed check, the reader of its SQL text's command redaction and the
- * confirmation reader of its statement language; every other function name a declaration states (its connection string readers, hints, field rule checks, import, SQL
- * writing and migration DDL, among them) is decided elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names both ways.
+ * editor's dialect row, its connection string's seed check, the reader of its SQL text's command redaction, the
+ * confirmation reader of its statement language and the reader of its connection import; every other function name a
+ * declaration states (its connection string readers, hints, field rule checks, SQL writing and migration DDL, among
+ * them) is decided elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names
+ * both ways.
  *
  * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,
  * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
- * container (a statistics read's estimates, a catalog capture's tables, a seed check's refusals). It reads every value
+ * container (a statistics read's estimates, a catalog capture's tables, a seed check's refusals, a connection import's
+ * entries). It reads every value
  * by its own property descriptors, so a getter is never called but refused, and no refusal carries a value of the
  * answer.
  */
@@ -20,6 +23,7 @@ import type { CapturedTable } from "../agent/catalog-rows";
 import { MAX_CATALOG_SELECTOR_LENGTH } from "../agent/composed-sql";
 import type { AgentColumnEstimate, AgentTableEstimate } from "../agent/types";
 import { ANSWER_LIST_MAX } from "./answers";
+import type { TlsMode } from "../manifest/manifest-types.generated";
 import { fieldsOf, isPlainRecord, readOwn } from "./records";
 import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } from "./types";
 
@@ -29,8 +33,8 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } fro
  * the two profile shape tests, the statistics builder, the capture builder and the grounding derivation of the agent
  * overlay, the reader of a request the statement language's declared form admits, the two functions a dialect row
  * names for its requests, the tree click's and Generate Query's, the seed check its connection string offer names, the
- * reader its SQL text's command redaction names, then the confirmation reader its statement language names. The list
- * grows by capability, each new slot appended.
+ * reader its SQL text's command redaction names, the confirmation reader its statement language names, then the reader
+ * its connection import names. The list grows by capability, each new slot appended.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -52,6 +56,7 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/connection/connectionString/seedCheck",
   "/sqlText/redaction/reader",
   "/statementLanguageData/confirmation/function",
+  "/connection/import/importer",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -270,7 +275,7 @@ export const SEED_REFUSALS_MAX = 64;
  */
 export const SEED_REFUSAL_SENTENCE_MAX_CHARACTERS = 2_000;
 
-/** The pattern of the field a seed check refuses: the form of a connection field's name. */
+/** The pattern of a field a seed check refuses or a connection import fills: a connection field's name. */
 const SEED_REFUSAL_FIELD = /^[a-z][A-Za-z0-9]{0,63}$/;
 
 /**
@@ -383,10 +388,96 @@ export type ConfirmationReading =
 export type ConfirmationReader = (text: string) => ConfirmationReading;
 
 /**
+ * The most UTF-8 bytes of the pasted text Studio hands a connection import's reader: the cap the connection dialog's
+ * browser import has always read, and `CONFIRMATION_TEXT_MAX_BYTES`, the most of a text Studio hands any reader. A
+ * reader runs in Studio's process with no worker and no timeout, so its cost is held by this size.
+ */
+export const CONNECTION_IMPORT_TEXT_MAX_BYTES = 1_048_576;
+
+/** The most entries a connection import's reader may answer for one text. */
+export const CONNECTION_IMPORT_ENTRIES_MAX = 1_024;
+
+/** The most refusal sentences a connection import's reader may answer for one text. */
+export const CONNECTION_IMPORT_REFUSALS_MAX = 1_024;
+
+/** The most notice sentences one entry of a connection import may carry. */
+export const CONNECTION_IMPORT_NOTICES_MAX = 16;
+
+/** The most connection fields one entry of a connection import may fill. */
+export const CONNECTION_IMPORT_FIELDS_MAX = 32;
+
+/**
+ * The most UTF-16 code units of an entry's name, as `String.length` counts them: the name is drawn on the entry's
+ * button and becomes the connection's name where the person typed none.
+ */
+export const CONNECTION_IMPORT_NAME_MAX_CHARACTERS = 512;
+
+/**
+ * The most UTF-16 code units of one value an entry fills, a field's or an SSL setting's, as `String.length` counts
+ * them: a certificate chain or a private key in PEM form fits many times over.
+ */
+export const CONNECTION_IMPORT_VALUE_MAX_CHARACTERS = 262_144;
+
+/**
+ * The most UTF-16 code units of a notice or a refusal sentence, as `String.length` counts them: the bound of a seed
+ * check's refusal sentence, `SEED_REFUSAL_SENTENCE_MAX_CHARACTERS`, since each is shown as one line Studio did not
+ * write.
+ */
+export const CONNECTION_IMPORT_SENTENCE_MAX_CHARACTERS = 2_000;
+
+/**
+ * The most UTF-16 code units of every text a connection import's answer holds, summed: each entry's name, field names
+ * and values, SSL values and notices, and every refusal. Four times `CONNECTION_IMPORT_TEXT_MAX_BYTES`, since an entry
+ * may repeat what several entries of the text share (a cluster's certificate named by many contexts): a bound on each
+ * item alone would let a text of 105 kB answer 3.5 million characters, as a kubeconfig of 2,000 contexts sharing one
+ * certificate authority does (measured 2026-12-04).
+ */
+export const CONNECTION_IMPORT_ANSWER_MAX_CHARACTERS = 4_194_304;
+
+/**
+ * The SSL settings one entry of a connection import may fill: the mode, one of the schema's `tlsMode` values, and the
+ * three PEM texts. Whether the engine takes the mode is its caller's to read, since the reader's engine is not handed
+ * to the check.
+ */
+export interface ConnectionImportSsl {
+  readonly mode?: TlsMode;
+  readonly caCert?: string;
+  readonly clientCert?: string;
+  readonly clientKey?: string;
+}
+
+/**
+ * One entry a connection import's reader found in the pasted text: its name, the connection fields it fills by the
+ * connection field name, the SSL settings it fills, and sentences about it, such as a setting that was not imported and
+ * why, none of which quotes a value of the text.
+ */
+export interface ConnectionImportEntry {
+  readonly name: string;
+  readonly fields: Readonly<Record<string, string>>;
+  readonly ssl?: ConnectionImportSsl;
+  readonly notices: readonly string[];
+}
+
+/**
+ * What a connection import's reader answers for one pasted text: the entries it found, and sentences about the text as
+ * a whole or about an entry it could not read, none of which quotes a value of the text.
+ */
+export interface ConnectionImportAnswer {
+  readonly entries: readonly ConnectionImportEntry[];
+  readonly refusals: readonly string[];
+}
+
+/**
+ * The form of a function at a connection import's slot (`connection.import.importer`): handed the pasted text alone, a
+ * text of at most `CONNECTION_IMPORT_TEXT_MAX_BYTES` UTF-8 bytes, it answers the entries it found.
+ */
+export type ConnectionImportReader = (text: string) => ConnectionImportAnswer;
+
+/**
  * The answer form of each slot whose answer the SDK states: a composed statement, a shape test's fragment, a schema
  * name, the estimates of a statistics read, the tables of a catalog capture, a request reading, a dialect's request,
  * a text or null where the function writes no request for the object it was handed, a seed check's refusals, the
- * text the query event log keeps of a statement, or a confirmation reading.
+ * text the query event log keeps of a statement, a confirmation reading, or a connection import's entries.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -404,6 +495,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/connection/connectionString/seedCheck": "seed-refusals",
   "/sqlText/redaction/reader": "kept-statement",
   "/statementLanguageData/confirmation/function": "confirmation-reading",
+  "/connection/import/importer": "connection-import",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -421,6 +513,7 @@ interface AnswerForms {
   readonly "seed-refusals": readonly SeedRefusal[];
   readonly "kept-statement": string;
   readonly "confirmation-reading": ConfirmationReading;
+  readonly "connection-import": ConnectionImportAnswer;
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -429,8 +522,8 @@ export type FunctionAnswer<Slot extends AnsweredFunctionSlot> = AnswerForms[(typ
 /**
  * Why an answer is refused: a promise, where every slot answers synchronously; a value of another form; an empty text;
  * a text, a list or a map past its bound; a request holding a control character other than a line feed, or a seed
- * refusal's sentence holding any control character; or either holding a format character or a line or paragraph
- * separator.
+ * refusal's sentence, a confirmation refusal or a connection import's name or sentence holding any control character;
+ * or either holding a format character or a line or paragraph separator.
  */
 export type FunctionAnswerRefusal =
   | "thenable"
@@ -913,6 +1006,175 @@ function confirmationReadingOf(answer: unknown): ConfirmationReading | FunctionA
   return typeof typed === "string" ? typed : Object.freeze({ kind: "operations", operations, typed });
 }
 
+/** The schema's TLS modes, keyed so a mode the schema adds fails the typecheck until an import may name it. */
+const IMPORT_TLS_MODES: Readonly<Record<TlsMode, true>> = Object.freeze({
+  disable: true,
+  require: true,
+  "verify-system": true,
+  "verify-ca": true,
+  "verify-full": true,
+});
+
+/** The SSL settings an entry may fill, the keys of `ConnectionImportSsl`. */
+const IMPORT_SSL_KEYS: readonly string[] = Object.freeze(["mode", "caCert", "clientCert", "clientKey"]);
+
+/** What reading a connection import's answer has counted so far: the code units of every text it holds. */
+interface ImportCount {
+  characters: number;
+}
+
+/**
+ * A one-line name or sentence of a connection import, held to its form: a text of 1 to `max` code units holding no
+ * control character, no format character and no line or paragraph separator, counted into `count`.
+ */
+function importLine(value: unknown, max: number, count: ImportCount): CaptureRead<string> {
+  const refusal = textRefusal(value, max, true);
+  if (refusal !== undefined) return refusal;
+  const text = value as string;
+  if (SENTENCE_CONTROL_CHARACTER.test(text)) return "control-character";
+  if (REQUEST_FORMAT_CHARACTER.test(text)) return "format-character";
+  count.characters += text.length;
+  return { value: text };
+}
+
+/**
+ * A value an entry fills, a field's or an SSL setting's, held to form and length alone: a text of 0 to
+ * `CONNECTION_IMPORT_VALUE_MAX_CHARACTERS` code units, counted into `count`. Its content is the dialog's to judge, as
+ * it judges a typed value.
+ */
+function importValue(value: unknown, count: ImportCount): CaptureRead<string> {
+  if (typeof value !== "string") return "wrong-form";
+  if (value.length > CONNECTION_IMPORT_VALUE_MAX_CHARACTERS) return "over-bound";
+  count.characters += value.length;
+  return { value };
+}
+
+/** The one-line sentences of a plain list of at most `most`, as Studio's own frozen copy, counted into `count`. */
+function importLines(value: unknown, most: number, count: ImportCount): CaptureRead<readonly string[]> {
+  if (!isPlainList(value)) return "wrong-form";
+  if (value.length > most) return "over-bound";
+  const copy: string[] = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const item = readOwn(value, String(index));
+    if (item.kind !== "data") return "wrong-form";
+    const line = importLine(item.value, CONNECTION_IMPORT_SENTENCE_MAX_CHARACTERS, count);
+    if (typeof line === "string") return line;
+    copy.push(line.value);
+  }
+  return { value: Object.freeze(copy) };
+}
+
+/**
+ * An entry's fields: a plain record of at most `CONNECTION_IMPORT_FIELDS_MAX` own data members, each keyed by a name of
+ * the connection field name form and holding a value `importValue` reads, as Studio's own frozen copy. Whether each is
+ * a field its engine takes is its caller's to read, since the reader's engine is not handed here.
+ */
+function importFields(value: unknown, count: ImportCount): CaptureRead<Readonly<Record<string, string>>> {
+  if (!isPlainRecord(value)) return "wrong-form";
+  const keys = Reflect.ownKeys(value);
+  if (keys.length > CONNECTION_IMPORT_FIELDS_MAX) return "over-bound";
+  const copy: [string, string][] = [];
+  for (const key of keys) {
+    if (typeof key !== "string" || !SEED_REFUSAL_FIELD.test(key)) return "wrong-form";
+    const member = readOwn(value, key);
+    if (member.kind !== "data") return "wrong-form";
+    const read = importValue(member.value, count);
+    if (typeof read === "string") return read;
+    count.characters += key.length;
+    copy.push([key, read.value]);
+  }
+  return { value: Object.freeze(Object.fromEntries(copy)) };
+}
+
+/**
+ * An entry's SSL settings: a plain record whose own keys are among `mode`, `caCert`, `clientCert` and `clientKey`, each
+ * an own data member, `mode` one of the schema's TLS modes and each other a value `importValue` reads, as Studio's own
+ * frozen copy.
+ */
+function importSsl(value: unknown, count: ImportCount): CaptureRead<ConnectionImportSsl> {
+  if (!isPlainRecord(value)) return "wrong-form";
+  const copy: [string, string][] = [];
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string" || !IMPORT_SSL_KEYS.includes(key)) return "wrong-form";
+    const member = readOwn(value, key);
+    if (member.kind !== "data") return "wrong-form";
+    if (key === "mode" && !(typeof member.value === "string" && Object.hasOwn(IMPORT_TLS_MODES, member.value))) {
+      return "wrong-form";
+    }
+    const read = importValue(member.value, count);
+    if (typeof read === "string") return read;
+    copy.push([key, read.value]);
+  }
+  return { value: Object.freeze(Object.fromEntries(copy)) as ConnectionImportSsl };
+}
+
+/**
+ * One entry of a connection import: a plain record whose own keys are exactly `name`, `fields` and `notices`, and
+ * `ssl` where the entry fills any SSL setting, every member an own data property: `name` a one-line text of 1 to
+ * `CONNECTION_IMPORT_NAME_MAX_CHARACTERS` code units, `fields` as `importFields` reads them, `ssl` as `importSsl` reads
+ * it, and `notices` a plain list of at most `CONNECTION_IMPORT_NOTICES_MAX` one-line sentences.
+ */
+function importEntry(value: unknown, count: ImportCount): CaptureRead<ConnectionImportEntry> {
+  if (!isPlainRecord(value)) return "wrong-form";
+  const sslStated = Reflect.ownKeys(value).includes("ssl");
+  if (!hasExactKeys(value, sslStated ? ["name", "fields", "ssl", "notices"] : ["name", "fields", "notices"])) {
+    return "wrong-form";
+  }
+  const statedName = readOwn(value, "name");
+  const statedFields = readOwn(value, "fields");
+  const statedNotices = readOwn(value, "notices");
+  const statedSsl = sslStated ? readOwn(value, "ssl") : undefined;
+  if (statedName.kind !== "data" || statedFields.kind !== "data" || statedNotices.kind !== "data") return "wrong-form";
+  if (statedSsl !== undefined && statedSsl.kind !== "data") return "wrong-form";
+  const name = importLine(statedName.value, CONNECTION_IMPORT_NAME_MAX_CHARACTERS, count);
+  if (typeof name === "string") return name;
+  const fields = importFields(statedFields.value, count);
+  if (typeof fields === "string") return fields;
+  const ssl = statedSsl === undefined ? undefined : importSsl(statedSsl.value, count);
+  if (typeof ssl === "string") return ssl;
+  const notices = importLines(statedNotices.value, CONNECTION_IMPORT_NOTICES_MAX, count);
+  if (typeof notices === "string") return notices;
+  return {
+    value: Object.freeze({
+      name: name.value,
+      fields: fields.value,
+      ...(ssl === undefined ? {} : { ssl: ssl.value }),
+      notices: notices.value,
+    }),
+  };
+}
+
+/**
+ * A connection import's answer, held to its form and bounds and copied into Studio's own frozen record: a plain record
+ * whose own keys are exactly `entries`, a plain list of at most `CONNECTION_IMPORT_ENTRIES_MAX` entries each as
+ * `importEntry` reads it, and `refusals`, a plain list of at most `CONNECTION_IMPORT_REFUSALS_MAX` one-line sentences;
+ * every list item an own data property, no hole, and every text it holds at most
+ * `CONNECTION_IMPORT_ANSWER_MAX_CHARACTERS` code units in all. A name, a notice and a refusal are one line with no
+ * control or format character, since each is drawn as written; a value is held to form and length only.
+ */
+function connectionImportOf(answer: unknown): ConnectionImportAnswer | FunctionAnswerRefusal {
+  if (!isPlainRecord(answer) || !hasExactKeys(answer, ["entries", "refusals"])) return "wrong-form";
+  const listed = readOwn(answer, "entries");
+  const refused = readOwn(answer, "refusals");
+  if (listed.kind !== "data" || refused.kind !== "data" || !isPlainList(listed.value)) return "wrong-form";
+  const list: unknown[] = listed.value;
+  if (list.length > CONNECTION_IMPORT_ENTRIES_MAX) return "over-bound";
+  const count: ImportCount = { characters: 0 };
+  const entries: ConnectionImportEntry[] = [];
+  for (let index = 0; index < list.length; index += 1) {
+    const item = readOwn(list, String(index));
+    if (item.kind !== "data") return "wrong-form";
+    const entry = importEntry(item.value, count);
+    if (typeof entry === "string") return entry;
+    if (count.characters > CONNECTION_IMPORT_ANSWER_MAX_CHARACTERS) return "over-bound";
+    entries.push(entry.value);
+  }
+  const refusals = importLines(refused.value, CONNECTION_IMPORT_REFUSALS_MAX, count);
+  if (typeof refusals === "string") return refusals;
+  if (count.characters > CONNECTION_IMPORT_ANSWER_MAX_CHARACTERS) return "over-bound";
+  return Object.freeze({ entries: Object.freeze(entries), refusals: refusals.value });
+}
+
 /**
  * `answer`, what the function at `slot` answered when it was called with copies of `args`, held to the slot's form and
  * bound: a composed statement, a text of at least one and at most `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes; a shape
@@ -922,7 +1184,8 @@ function confirmationReadingOf(answer: unknown): ConfirmationReading | FunctionA
  * rows of every kind the builder was called with, `args[0]`, a map of lists; a request reading as `readingOf` reads it;
  * a dialect's request as `requestRefusal` reads it, null read as the function's decline; a seed check's refusals
  * as `seedRefusalsOf` reads them; the text a command redaction reader keeps of a statement, a text of at least one
- * and at most `KEPT_STATEMENT_MAX_BYTES` UTF-8 bytes; and a confirmation reading as `confirmationReadingOf` reads it.
+ * and at most `KEPT_STATEMENT_MAX_BYTES` UTF-8 bytes; a confirmation reading as `confirmationReadingOf` reads it; and a
+ * connection import's entries as `connectionImportOf` reads them.
  * `args` are the caller's own arguments,
  * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
  * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
@@ -955,6 +1218,11 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
     const reading = confirmationReadingOf(answer);
     if (typeof reading === "string") return { kind: "refused", refusal: reading };
     return { kind: "read", answer: reading as FunctionAnswer<Slot> };
+  }
+  if (form === "connection-import") {
+    const read = connectionImportOf(answer);
+    if (typeof read === "string") return { kind: "refused", refusal: read };
+    return { kind: "read", answer: read as FunctionAnswer<Slot> };
   }
   if (form === "seed-refusals") {
     const refusals = seedRefusalsOf(answer);
