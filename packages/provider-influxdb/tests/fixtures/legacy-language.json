@@ -24,6 +24,28 @@
     "planDeliverable": "inherits",
     "canAutoExecute": false
   },
+  "dataAnalysis": {
+    "tools": [
+      "run_read_query",
+      "present_answer",
+      "compose_report"
+    ],
+    "narrowedExtras": [
+      "present_answer"
+    ],
+    "classifierDescription": "a question about the stored data whose answer is a result the user wants to see",
+    "objective": "Your objective is a question about the data in this InfluxDB database. Establish the answer from the series you read and produce something to show for it.",
+    "planDeliverable": {
+      "kind": "statement",
+      "noun": "the InfluxQL statement that produces the answer"
+    },
+    "canAutoExecute": false,
+    "requires": [],
+    "verifier": "agent-data-analysis.1",
+    "toolRule": "Answer from data you have READ with run_read_query: the schema inventory tells you where to look; only a result you ran can be the answer. Every statement runs against the connection's database: name a measurement as \"home\", or as \"db\"..\"home\" to read another database the connection may read. Double-quote a name and single-quote a string. Bound every SELECT by time, as in WHERE time > now() - 1h, and with LIMIT, which counts per series: a read past the row budget is refused, never cut. When you have the answer, call present_answer with the artifact id of the read that IS the answer. \"presentation\" is ONE object: {\"kind\":\"table\"} for a table, or {\"kind\":\"chart\",\"spec\":{\"type\":\"bar\",\"x\":\"<a column of that result>\",\"y\":[\"<a numeric column of that result>\"],\"caption\":\"<what the chart shows, in your own words>\"}} for a chart. \"type\" is one of: bar, line, area, pie, scatter, stacked-bar. For several series, name several y columns: there is no separate series field. Every column a chart names must be a column of THAT result, spelled as the result spells it, and every y column must hold numbers. A chart needs at least two rows; a pie takes exactly one y; a scatter needs a numeric x as well. Present a table when the result is a single number, has one row, or has no numeric column: that is a complete answer, not a lesser one. When the objective asks for a chart and the result can carry one, chart it: the user named the shape of the answer they wanted. Then call compose_report. The presentation shows the result; the claims are what say what it means. At least one of those claims must cite the artifact you presented: a report about other evidence entirely is prose beside a picture, and the run is scored as not having answered.",
+    "close": "\"presentation\" is ONE object: {\"kind\":\"table\"} for a table, or {\"kind\":\"chart\",\"spec\":{\"type\":\"bar\",\"x\":\"<a column of that result>\",\"y\":[\"<a numeric column of that result>\"],\"caption\":\"<what the chart shows, in your own words>\"}} for a chart. \"type\" is one of: bar, line, area, pie, scatter, stacked-bar. For several series, name several y columns: there is no separate series field. Every column a chart names must be a column of THAT result, spelled as the result spells it, and every y column must hold numbers. A chart needs at least two rows; a pie takes exactly one y; a scatter needs a numeric x as well. Present a table when the result is a single number, has one row, or has no numeric column: that is a complete answer, not a lesser one. When the objective asks for a chart and the result can carry one, chart it: the user named the shape of the answer they wanted. Then call compose_report. The presentation shows the result; the claims are what say what it means. At least one of those claims must cite the artifact you presented: a report about other evidence entirely is prose beside a picture, and the run is scored as not having answered.",
+    "readToolIsInvestigations": true
+  },
   "readOperation": "influxql.query.read",
   "posture": {
     "budget": {
