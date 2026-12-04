@@ -77,7 +77,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/engine-facets.ts",
       "embedded/libredb-engine-facets.ts",
       "platform/kubernetes/engine-facets.ts",
-      "sql/bigquery/engine-facets.ts",
       "sql/cassandra/engine-facets.ts",
       "sql/databend/engine-facets.ts",
       "sql/db2/engine-facets.ts",
@@ -97,7 +96,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts",
     modules: [
-      "sql/bigquery/migration-ddl.ts",
       "sql/cassandra/migration-ddl.ts",
       "sql/databend/migration-ddl.ts",
       "sql/db2/migration-ddl.ts",
@@ -117,7 +115,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/index.ts",
       "embedded/libredb.ts",
       "platform/kubernetes/index.ts",
-      "sql/bigquery/index.ts",
       "sql/cassandra/index.ts",
       "sql/databend/index.ts",
       "sql/db2/index.ts",

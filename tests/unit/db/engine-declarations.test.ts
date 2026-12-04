@@ -1172,42 +1172,35 @@ describe("the committed declarations", () => {
       "mcp",
       "safeguards",
     ]);
-    const bigquery = declared("bigquery");
-    expect(authored("bigquery")).toEqual({
-      id: "bigquery",
-      displayName: "BigQuery",
+    const spark = declared("spark");
+    expect(authored("spark")).toEqual({
+      id: "spark",
+      displayName: "Apache Spark",
       location: "external",
       connection: {
-        fields: bigquery.connection.fields,
+        fields: spark.connection.fields,
         declaredFields: [],
-        defaults: {},
+        defaults: { port: 15002 },
         seedOnly: null,
-        refused: [],
-        connectionString: {
-          accepted: false,
-          dialogOffersUri: false,
-          scheme: null,
-          urlTls: null,
-          paste: null,
-          seedCheck: null,
-        },
-        tls: { modes: [] },
+        refused: spark.connection.refused,
+        connectionString: spark.connection.connectionString,
+        tls: { modes: ["disable", "require", "verify-system", "verify-ca", "verify-full"] },
         readsTrustMaterial: false,
-        sshTunnel: bigquery.connection.sshTunnel,
+        sshTunnel: spark.connection.sshTunnel,
         hostPathFields: [],
         opensLocalFile: false,
         serverLevelWithoutDatabase: false,
-        agentCredential: { form: "secret", supersededBy: [] },
-        dialog: bigquery.connection.dialog,
+        agentCredential: spark.connection.agentCredential,
+        dialog: spark.connection.dialog,
         hostUriSchemes: [],
         credentialWarnings: [],
-        fieldRules: [],
+        fieldRules: spark.connection.fieldRules,
         hostHint: null,
         hostIdentity: null,
         import: null,
-        connectBudgetMs: 140_000,
+        connectBudgetMs: null,
       },
-      facets: bigquery.facets,
+      facets: spark.facets,
       agent: { statementLanguage: null, overlay: null },
       statementLanguageData: null,
       editor: {
@@ -1219,13 +1212,13 @@ describe("the committed declarations", () => {
       },
       sqlText: {
         readsSqlText: true,
-        grammar: bigquery.sqlText.grammar,
+        grammar: spark.sqlText.grammar,
         redaction: { kind: "sql", nameQuote: null },
-        updateTarget: bigquery.sqlText.updateTarget,
+        updateTarget: spark.sqlText.updateTarget,
         completion: { formatSegment: null, readQuotedQualifier: null },
       },
-      sqlWriting: bigquery.sqlWriting,
-      migrationDdl: bigquery.migrationDdl,
+      sqlWriting: spark.sqlWriting,
+      migrationDdl: spark.migrationDdl,
       sqlGenerators: null,
       policy: {
         writeReach: "open",
@@ -1233,11 +1226,11 @@ describe("the committed declarations", () => {
         deniedFileAccessRefusal: null,
         singleWriterFile: false,
         readRootsRequired: false,
-        agentCredentialForm: "service-account-key",
+        agentCredentialForm: "pair",
         maskingExemptColumns: null,
       },
-      mcp: bigquery.mcp,
-      safeguards: bigquery.safeguards,
+      mcp: spark.mcp,
+      safeguards: spark.safeguards,
     });
     // The policy and MCP segments are claims an engine requests, authored with the safeguards, the evidence its write
     // reach request summarizes; every gate reads Studio's grant of each claim, never the request.
@@ -1249,7 +1242,7 @@ describe("the committed declarations", () => {
     expect(authoredMembersOf(credentialed, `${PLANTED}.json`).mcp.agentCredentialRequired).toBe(true);
     // The connection claims are requests an engine states in its declaration: every connection gate reads Studio's
     // grant of each, never the request.
-    expect(bigquery.connection.sshTunnel.offered).toBe(false);
+    expect(declared("snowflake").connection.sshTunnel.offered).toBe(false);
     expect(authored("postgres").connection.sshTunnel).toEqual({ offered: true });
     expect(authored("postgres").connection.serverLevelWithoutDatabase).toBe(true);
     expect(plantedAuthored().connection.opensLocalFile).toBe(true);
@@ -1541,19 +1534,19 @@ describe("the committed declarations", () => {
   });
 
   test("a committed declaration lacking an authored member, or naming another id than its file, is refused by name", () => {
-    const committed = declared("bigquery");
+    const committed = declared("spark");
     const without = (value: object, member: string) =>
       Object.fromEntries(Object.entries(value).filter(([key]) => key !== member));
     const withoutLocation = without(committed, "location");
 
-    expect(() => authoredMembersOf({ ...committed, id: undefined }, "bigquery.json")).toThrow(
-      "bigquery.json lacks its authored member id",
+    expect(() => authoredMembersOf({ ...committed, id: undefined }, "spark.json")).toThrow(
+      "spark.json lacks its authored member id",
     );
-    expect(() => authoredMembersOf(withoutLocation, "bigquery.json")).toThrow(
-      "bigquery.json lacks its authored member location",
+    expect(() => authoredMembersOf(withoutLocation, "spark.json")).toThrow(
+      "spark.json lacks its authored member location",
     );
-    expect(() => authoredMembersOf(without(committed, "displayName"), "bigquery.json")).toThrow(
-      "bigquery.json lacks its authored member displayName",
+    expect(() => authoredMembersOf(without(committed, "displayName"), "spark.json")).toThrow(
+      "spark.json lacks its authored member displayName",
     );
     for (const member of [
       "fields",
@@ -1572,73 +1565,73 @@ describe("the committed declarations", () => {
       "connectBudgetMs",
     ] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, connection: without(committed.connection, member) }, "bigquery.json"),
-      ).toThrow(`bigquery.json lacks its authored member connection.${member}`);
+        authoredMembersOf({ ...committed, connection: without(committed.connection, member) }, "spark.json"),
+      ).toThrow(`spark.json lacks its authored member connection.${member}`);
     }
     for (const member of ["accepted", "dialogOffersUri", "scheme", "urlTls", "paste", "seedCheck"] as const) {
       const connectionString = without(committed.connection.connectionString, member);
       expect(() =>
-        authoredMembersOf({ ...committed, connection: { ...committed.connection, connectionString } }, "bigquery.json"),
-      ).toThrow(`bigquery.json lacks its authored member connection.connectionString.${member}`);
+        authoredMembersOf({ ...committed, connection: { ...committed.connection, connectionString } }, "spark.json"),
+      ).toThrow(`spark.json lacks its authored member connection.connectionString.${member}`);
     }
     expect(() =>
       authoredMembersOf(
         { ...committed, connection: { ...committed.connection, connectionString: null } },
-        "bigquery.json",
+        "spark.json",
       ),
-    ).toThrow("bigquery.json lacks its authored member connection.connectionString.accepted");
+    ).toThrow("spark.json lacks its authored member connection.connectionString.accepted");
     for (const member of ["commitKeyword", "consentDeadline", "fenceAliases", "dialect", "language"] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, editor: without(committed.editor, member) }, "bigquery.json"),
-      ).toThrow(`bigquery.json lacks its authored member editor.${member}`);
+        authoredMembersOf({ ...committed, editor: without(committed.editor, member) }, "spark.json"),
+      ).toThrow(`spark.json lacks its authored member editor.${member}`);
     }
     for (const member of ["monitoring", "maintenance", "maintenanceSpecs", "agentReadings"] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, facets: without(committed.facets, member) }, "bigquery.json"),
-      ).toThrow(`bigquery.json lacks its authored member facets.${member}`);
+        authoredMembersOf({ ...committed, facets: without(committed.facets, member) }, "spark.json"),
+      ).toThrow(`spark.json lacks its authored member facets.${member}`);
     }
     expect(() =>
-      authoredMembersOf({ ...committed, agent: without(committed.agent, "statementLanguage") }, "bigquery.json"),
-    ).toThrow("bigquery.json lacks its authored member agent.statementLanguage");
+      authoredMembersOf({ ...committed, agent: without(committed.agent, "statementLanguage") }, "spark.json"),
+    ).toThrow("spark.json lacks its authored member agent.statementLanguage");
     // A statement language stated as null is stated: an engine that speaks none authors null.
-    expect(authoredMembersOf(committed, "bigquery.json").agent.statementLanguage).toBeNull();
-    expect(() => authoredMembersOf(without(committed, "statementLanguageData"), "bigquery.json")).toThrow(
-      "bigquery.json lacks its authored member statementLanguageData",
+    expect(authoredMembersOf(committed, "spark.json").agent.statementLanguage).toBeNull();
+    expect(() => authoredMembersOf(without(committed, "statementLanguageData"), "spark.json")).toThrow(
+      "spark.json lacks its authored member statementLanguageData",
     );
     // Statement language data stated as null is stated: an engine that speaks SQL or no language authors null.
-    expect(authoredMembersOf(committed, "bigquery.json").statementLanguageData).toBeNull();
-    expect(() => authoredMembersOf(without(committed, "editor"), "bigquery.json")).toThrow(
-      "bigquery.json lacks its authored member editor.commitKeyword",
+    expect(authoredMembersOf(committed, "spark.json").statementLanguageData).toBeNull();
+    expect(() => authoredMembersOf(without(committed, "editor"), "spark.json")).toThrow(
+      "spark.json lacks its authored member editor.commitKeyword",
     );
     for (const member of ["readsSqlText", "grammar", "redaction", "updateTarget", "completion"] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, sqlText: without(committed.sqlText, member) }, "bigquery.json"),
-      ).toThrow(`bigquery.json lacks its authored member sqlText.${member}`);
+        authoredMembersOf({ ...committed, sqlText: without(committed.sqlText, member) }, "spark.json"),
+      ).toThrow(`spark.json lacks its authored member sqlText.${member}`);
     }
-    expect(() => authoredMembersOf(without(committed, "sqlWriting"), "bigquery.json")).toThrow(
-      "bigquery.json lacks its authored member sqlWriting",
+    expect(() => authoredMembersOf(without(committed, "sqlWriting"), "spark.json")).toThrow(
+      "spark.json lacks its authored member sqlWriting",
     );
-    expect(() => authoredMembersOf(without(committed, "migrationDdl"), "bigquery.json")).toThrow(
-      "bigquery.json lacks its authored member migrationDdl",
+    expect(() => authoredMembersOf(without(committed, "migrationDdl"), "spark.json")).toThrow(
+      "spark.json lacks its authored member migrationDdl",
     );
     expect(() => authoredMembersOf(without(declared("postgres"), "migrationDdl"), "postgres.json")).toThrow(
       "postgres.json lacks its authored member migrationDdl",
     );
-    expect(() => authoredMembersOf(without(committed, "sqlGenerators"), "bigquery.json")).toThrow(
-      "bigquery.json lacks its authored member sqlGenerators",
+    expect(() => authoredMembersOf(without(committed, "sqlGenerators"), "spark.json")).toThrow(
+      "spark.json lacks its authored member sqlGenerators",
     );
     for (const member of ["policy", "mcp", "safeguards"] as const) {
-      expect(() => authoredMembersOf(without(committed, member), "bigquery.json")).toThrow(
-        `bigquery.json lacks its authored member ${member}`,
+      expect(() => authoredMembersOf(without(committed, member), "spark.json")).toThrow(
+        `spark.json lacks its authored member ${member}`,
       );
     }
     // A segment stated as null is stated: an engine that writes the shared forms authors null.
     expect(authoredMembersOf(declared("postgres"), "postgres.json").sqlGenerators).toBeNull();
-    for (const value of [null, [], "bigquery", { ...committed, connection: null }]) {
-      expect(() => authoredMembersOf(value, "bigquery.json")).toThrow("bigquery.json lacks its authored member");
+    for (const value of [null, [], "spark", { ...committed, connection: null }]) {
+      expect(() => authoredMembersOf(value, "spark.json")).toThrow("spark.json lacks its authored member");
     }
     expect(() => authoredMembersOf(committed, "snowflake.json")).toThrow(
-      'snowflake.json names the engine id "bigquery", not its file name',
+      'snowflake.json names the engine id "spark", not its file name',
     );
   });
 
@@ -1741,9 +1734,9 @@ describe("the committed declarations", () => {
       dialect: { ...dialectOf("mssql"), profileComposition: { ...profile, [member]: /text/g } },
     });
 
-    expect(buildAgentOverlay("bigquery", null)).toBeNull();
-    expect(() => buildAgentOverlay("bigquery", null, postgres)).toThrow(
-      "bigquery: the engine speaks no statement language, so its agent overlay has no place in the engine declaration",
+    expect(buildAgentOverlay("spark", null)).toBeNull();
+    expect(() => buildAgentOverlay("spark", null, postgres)).toThrow(
+      "spark: the engine speaks no statement language, so its agent overlay has no place in the engine declaration",
     );
     // The statement language is the declaration's: one authored as null on an engine whose overlay the registry holds
     // leaves that overlay no place, and the generator refuses it by name.
@@ -2669,9 +2662,9 @@ describe("the census", () => {
     };
 
     expect(differing(matches)).toEqual([]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.dialog.order !== null)).toEqual([
-      "bigquery",
-    ]);
+    // No bundled declaration states a dialog order, so each form reads none; the order a form draws when it has one is
+    // held over a planted form in tests/unit/db/connection-fields/descriptors.test.ts.
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.dialog.order !== null)).toEqual([]);
   });
 
   test("connection.dialog.labels, hints and placeholders are the form's", () => {

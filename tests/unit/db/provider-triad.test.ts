@@ -428,6 +428,10 @@ test("s3 lives in the package layout with its language as data", () => {
 test("couchbase lives in the package layout with no agent leg", () => {
   const manifest = JSON.parse(
     readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-couchbase", "libredb-provider.json"), "utf8"),
+
+test("bigquery lives in its package, with no statement language and no agent leg", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-bigquery", "libredb-provider.json"), "utf8"),
   ) as {
     readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
   };
@@ -444,6 +448,19 @@ test("couchbase lives in the package layout with no agent leg", () => {
   });
   expect(
     existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "couchbase.ts")),
+
+    ["bigquery", null],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("bigquery");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["bigquery"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "bigquery")).toMatchObject({
+    type: "bigquery",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "bigquery"))).toBe(false);
+  expect(
+    existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "bigquery.ts")),
   ).toBe(false);
 });
 

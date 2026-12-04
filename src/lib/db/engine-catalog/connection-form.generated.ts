@@ -5,40 +5,6 @@ import type { ConnectionFormEntry } from "./projection";
 
 /** Each engine's connection form, its display name and connection dialog members, read by `CONNECTION_FORM` (M-72). */
 export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, ConnectionFormEntry>> = Object.freeze({
-  bigquery: Object.freeze({
-    displayName: "BigQuery",
-    defaults: Object.freeze({}),
-    tls: Object.freeze({ modes: Object.freeze([] as const) }),
-    dialog: Object.freeze({
-      order: Object.freeze(["password", "database", "location", "schema"] as const),
-      labels: Object.freeze([
-        Object.freeze({ field: "database", text: "Project ID" }),
-        Object.freeze({ field: "schema", text: "Default dataset" }),
-        Object.freeze({ field: "password", text: "Service-account key JSON or access token" }),
-        Object.freeze({ field: "location", text: "Location" }),
-      ] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "password",
-          text: "The whole key file's JSON, or a bearer token. Empty uses the server's own credentials, where the deployment enables them.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([
-        Object.freeze({ field: "database", text: "my-gcp-project" }),
-        Object.freeze({ field: "password", text: "key JSON, a ya29… token, or empty" }),
-        Object.freeze({ field: "location", text: "detected (e.g. EU, US, europe-west3)" }),
-      ] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   cassandra: Object.freeze({
     displayName: "Apache Cassandra",
     defaults: Object.freeze({ port: 9042 }),

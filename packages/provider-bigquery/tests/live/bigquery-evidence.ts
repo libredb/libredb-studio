@@ -1,22 +1,22 @@
 /**
- * Records the captures tests/integration/db/bigquery-provider.test.ts replays (see tests/fixtures/bigquery/README.md):
- * labelled scratch datasets are created, recorded against over raw REST with the server's ADC, scrubbed, and dropped.
+ * Records the captures tests/integration/bigquery-provider.test.ts replays (see tests/fixtures/bigquery/README.md), both
+ * paths the package's own: labelled scratch datasets are created, recorded against over raw REST with the server's ADC,
+ * scrubbed, and dropped.
  *
- *   bun tests/live/bigquery-evidence.ts --project <project id> [--refuse <name>[,<name>...]]
+ *   bun run live:evidence -- --project <project id> [--refuse <name>[,<name>...]]
  *
  * The project id, and every --refuse name (an organisation, a domain), stops the run if a scrubbed capture still holds it.
  */
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { importPKCS8, SignJWT } from "jose";
-import { createGoogleTokenSource } from "@/lib/db/auth/google/token-source";
-import { egressDecision } from "@/lib/db/egress-decision";
 import {
   bigQueryCredentialIo,
+  bigQueryEnvironment,
   bigQueryTokenSourceDeps,
   resolveBigQueryCredential,
-} from "@/lib/db/providers/sql/bigquery/credential-policy";
+} from "../../src/credential-policy";
+import { createGoogleTokenSource } from "../../src/google-token-source";
 
 /** Region INFORMATION_SCHEMA keeps listing a dropped dataset's tables for a while, so names are per run. */
 const RUN = Date.now().toString(36);
@@ -39,11 +39,18 @@ if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project)) {
 }
 
 // The server's ADC, as an operator seed with the opt-in set reads it.
+// This script is no Studio call: the environment is the process's, and every lane dials through the runtime's resolver.
+const serverEnv = bigQueryEnvironment({
+  get: (name) => (name === "BIGQUERY_SERVER_CREDENTIALS" ? "true" : process.env[name]),
+});
 const creds = resolveBigQueryCredential(
-  { password: undefined, managed: true },
-  { ...bigQueryCredentialIo(), env: { ...process.env, BIGQUERY_SERVER_CREDENTIALS: "true" } },
+  { password: undefined, managed: true, literalSeedFile: false },
+  bigQueryCredentialIo(serverEnv),
 );
-const tokens = createGoogleTokenSource(creds, bigQueryTokenSourceDeps(egressDecision()));
+const tokens = createGoogleTokenSource(
+  creds,
+  bigQueryTokenSourceDeps(() => null),
+);
 const token = (signal: AbortSignal) => tokens.token(signal);
 
 type Wire = Record<string, unknown>;
@@ -294,13 +301,15 @@ async function record(): Promise<void> {
       publicKeyEncoding: { type: "spki", format: "pem" },
     });
     const iat = Math.floor(Date.now() / 1000);
-    const assertion = await new SignJWT({ scope: "https://www.googleapis.com/auth/bigquery" })
-      .setProtectedHeader({ alg: "RS256", typ: "JWT" })
-      .setIssuer("libredb-capture@example.iam.gserviceaccount.com")
-      .setAudience(TOKEN_URL)
-      .setIssuedAt(iat)
-      .setExpirationTime(iat + 3600)
-      .sign(await importPKCS8(privateKey, "RS256"));
+    const segment = (value: Record<string, unknown>) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const signed = `${segment({ alg: "RS256", typ: "JWT" })}.${segment({
+      scope: "https://www.googleapis.com/auth/bigquery",
+      iss: "libredb-capture@example.iam.gserviceaccount.com",
+      aud: TOKEN_URL,
+      iat,
+      exp: iat + 3600,
+    })}`;
+    const assertion = `${signed}.${sign("sha256", Buffer.from(signed), privateKey).toString("base64url")}`;
     const grant = "urn:ietf:params:oauth:grant-type:jwt-bearer";
     const response = await fetch(TOKEN_URL, {
       method: "POST",

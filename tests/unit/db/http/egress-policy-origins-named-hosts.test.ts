@@ -1,16 +1,15 @@
 /**
- * BigQuery and Snowflake build their origins with the egress decision they were built with, and refuse to connect by
- * name without one (FND-2 slice 2b-3b, docs/SECURITY.md row 0.6).
+ * Snowflake builds its origins with the egress decision it was built with, and refuses to connect by name without one
+ * (FND-2 slice 2b-3b, docs/SECURITY.md row 0.6).
  *
- * Neither origin admits an address literal: Snowflake's account rule refuses one, and the Google token host is a fixed
- * name, so a blocking decision never refuses either (`snowflake/account.test.ts` and `auth/google/token-source.test.ts`
- * pin that). What this file shows is the other half: a provider built directly, as a test or a live script builds it
- * outside Studio's factory, with no decision, is built and answers its capabilities, and `connect()` refuses with
- * `EGRESS_DECISION_MISSING` before any transport is built.
+ * Its origin admits no address literal: Snowflake's account rule refuses one, so a blocking decision never refuses it
+ * (`snowflake/account.test.ts` pins that). What this file shows is the other half: a provider built directly, as a test
+ * or a live script builds it outside Studio's factory, with no decision, is built and answers its capabilities, and
+ * `connect()` refuses with `EGRESS_DECISION_MISSING` before any transport is built.
  *
  * The node transport module is replaced for this process, keeping every other export of the real module: each fake
- * transport records that it was built and answers 401, which neither engine retries. So no case, on any tree, can open
- * a socket to Google or Snowflake, and a regression fails by the count of built transports instead of dialling out.
+ * transport records that it was built and answers 401, which the engine does not retry. So no case, on any tree, can
+ * open a socket to Snowflake, and a regression fails by the count of built transports instead of dialling out.
  * `mock.module()` is process-wide, so the runner gives this file its own process.
  */
 import { afterEach, describe, expect, mock, test } from "bun:test";
@@ -61,7 +60,6 @@ mock.module("@/lib/db/http/node-transport", () => ({
 
 const { DatabaseConfigError } = await import("@/lib/db/errors");
 const { EGRESS_DECISION_MISSING } = await import("@/lib/db/http/egress-policy");
-const { BigQueryProvider } = await import("@/lib/db/providers/sql/bigquery/index");
 const { SnowflakeProvider } = await import("@/lib/db/providers/sql/snowflake/index");
 
 afterEach(() => {
@@ -75,23 +73,6 @@ afterEach(() => {
 const OPTIONS = { queryTimeout: 1500 };
 
 const BUILDS: readonly [string, () => DatabaseProvider][] = [
-  [
-    "BigQuery",
-    // A pasted access token, so no credential file is read and no token is minted.
-    () =>
-      new BigQueryProvider(
-        {
-          id: "named-bigquery",
-          name: "named bigquery",
-          type: "bigquery",
-          database: "demo-project",
-          password: crypto.randomUUID(),
-          createdAt: new Date(),
-        },
-        OPTIONS,
-        {},
-      ),
-  ],
   [
     "Snowflake",
     // A programmatic access token, so the connect statement would be the first request.

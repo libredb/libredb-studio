@@ -5,48 +5,6 @@ import type { SqlTextEntry } from "./projection";
 
 /** Each engine's SQL text but its redaction, a claim, read by `SQL_GRAMMAR` (docs/providers/CONTRACT.md, M-78). */
 export const BUNDLED_SQL_TEXT: Readonly<Record<BundledEngineId, SqlTextEntry>> = Object.freeze({
-  bigquery: Object.freeze({
-    readsSqlText: true,
-    grammar: Object.freeze({
-      hash: "comment",
-      bracket: "subscript",
-      blockComment: "flat",
-      alternateQuoting: false,
-      doubleSlashComment: false,
-      backslashAlwaysEscapes: true,
-      tripleQuotedStrings: true,
-      backtickBackslashEscapes: true,
-      dollarTags: true,
-      doubleQuoteBackslashEscapes: null,
-      singleQuoteBackslashEscapes: null,
-      rawStrings: false,
-      hintsAreCode: false,
-      lineCommentBackslashContinues: false,
-      lineCommentEndsAtCarriageReturn: false,
-      script: Object.freeze({
-        blocks: "none",
-        separatorLine: null,
-        unit: "statement",
-        terminatedStatements: Object.freeze([] as const),
-      }),
-      trailingLimitClauses: Object.freeze([] as const),
-      nonNumericRowBounds: Object.freeze([] as const),
-      confirmForms: Object.freeze([] as const),
-      confirmCodeForms: Object.freeze([] as const),
-      confirmFormsWhen: Object.freeze([] as const),
-      confirmExemptForms: Object.freeze([] as const),
-      formatterLanguage: "postgresql",
-      completionWords: Object.freeze({ keywords: Object.freeze([] as const), functions: Object.freeze([] as const) }),
-      confirmConfigKeys: null,
-      explainExecutesWithAnalyze: false,
-    }),
-    updateTarget: Object.freeze({
-      dashCommentNeedsSeparator: false,
-      extraQueryOpeners: Object.freeze([] as const),
-      extraSetOperators: Object.freeze([] as const),
-    }),
-    completion: Object.freeze({ formatSegment: null, readQuotedQualifier: null }),
-  }),
   cassandra: Object.freeze({
     readsSqlText: true,
     grammar: Object.freeze({

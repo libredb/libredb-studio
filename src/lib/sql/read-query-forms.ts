@@ -80,7 +80,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     paging: LIMIT_OFFSET,
     pagesWithOffset: true,
   },
-  bigquery: null,
   snowflake: null,
   spark: null,
   // MariaDB has no TABLE statement; MySQL's VALUES is VALUES ROW(...), MariaDB's a bare VALUES list.
