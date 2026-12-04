@@ -1,9 +1,4 @@
 /**
- * docs/SECURITY.md names the Snowflake provider's HTTP controls: row 0.6 gains the account reader, which builds the
- * one origin Studio connects to from the Account field, and the transport, with the tests that drive them. This test
- * holds that every file and test the row cites is linked by its full repository path and exists;
- * scripts/security-check.mjs, run by tests/unit/security-check.test.ts, then proves every linked test runs.
- *
  * The address policy is proven here on the provider's own connect path rather than in
  * `tests/unit/db/http/egress-policy-providers.test.ts`: that census connects each provider to a loopback listener by
  * the host `localhost`, while a Snowflake Account is always read into a Snowflake host, so a private address can
@@ -14,8 +9,6 @@
  */
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import type { LookupAddress } from "node:dns";
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
 import { BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { setEgressFlag } from "../../../helpers/egress-flag";
 
@@ -39,49 +32,6 @@ mock.module("node:dns", () => ({ ...realDns, lookup: stubLookup, default: { ...r
 const { DatabaseConfigError } = await import("@/lib/db/errors");
 const { BLOCKED_HOST } = await import("@/lib/db/http/egress-policy");
 const { SnowflakeProvider } = await import("@/lib/db/providers/sql/snowflake/index");
-
-const ROOT = path.resolve(import.meta.dir, "../../../..");
-const SECURITY = readFileSync(path.join(ROOT, "docs/SECURITY.md"), "utf8");
-const DIRECTORY = "src/lib/db/providers/sql/snowflake";
-const TESTS = "tests/unit/db/snowflake";
-
-function controlRow(id: string): { status: string; control: string; enforcedIn: string; verifiedBy: string } {
-  const row = SECURITY.split("\n").find((line) => line.startsWith(`| ${id} |`)) ?? "";
-  const [, control = "", status = "", enforcedIn = "", verifiedBy = ""] = row.split(" | ");
-  return { status, control, enforcedIn, verifiedBy };
-}
-
-function link(file: string): string {
-  return `[\`${file}\`](../${file})`;
-}
-
-const ENFORCED_IN = [`${DIRECTORY}/account.ts`, `${DIRECTORY}/transport.ts`];
-
-const VERIFIED_BY = [
-  `${TESTS}/account.test.ts`,
-  `${TESTS}/transport.test.ts`,
-  `${TESTS}/wire.test.ts`,
-  `${TESTS}/seam-guard.test.ts`,
-  `${TESTS}/security-control.test.ts`,
-];
-
-describe("row 0.6 names the Snowflake transport", () => {
-  const row = controlRow("0.6");
-
-  test("is an implemented control", () => {
-    expect(row.status).toBe("Implemented");
-  });
-
-  test.each(ENFORCED_IN)("is enforced in %s, which exists", (file) => {
-    expect(row.enforcedIn).toContain(link(file));
-    expect(existsSync(path.join(ROOT, file))).toBe(true);
-  });
-
-  test.each(VERIFIED_BY)("is verified by %s, which exists", (file) => {
-    expect(row.verifiedBy).toContain(link(file));
-    expect(existsSync(path.join(ROOT, file))).toBe(true);
-  });
-});
 
 describe("the address policy on the Snowflake connect path", () => {
   const flag = "DB_HTTP_BLOCK_PRIVATE_HOSTS";

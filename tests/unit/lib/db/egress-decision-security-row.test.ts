@@ -15,7 +15,7 @@ const [, control, , enforcedIn, verifiedBy] = ROW.split(" | ");
 const LIMITS = SECURITY.slice(SECURITY.indexOf("## Known limits"));
 const GUARD_BULLET = LIMITS.slice(
   LIMITS.indexOf("- **The HTTP destination guard is opt-in and address-based.**"),
-  LIMITS.indexOf("- **A PostgreSQL-wire cancel"),
+  LIMITS.indexOf("- **Browser `localStorage` holds"),
 );
 
 describe("control 0.6 names the egress decision", () => {
@@ -25,38 +25,20 @@ describe("control 0.6 names the egress decision", () => {
     "src/instrumentation.ts",
     "src/lib/db/factory.ts",
     "src/lib/provider-host/legacy-adapter/open.ts",
-    "packages/provider-snmp/src/egress.ts",
-    "packages/provider-modbus/src/client.ts",
-    "packages/provider-opcua/src/egress.ts",
-    "packages/provider-opcua/src/transport.ts",
-    "packages/provider-netconf/src/egress.ts",
-    "packages/provider-sparkplug/src/session.ts",
-    "packages/provider-mtconnect/src/egress.ts",
-    "packages/provider-qdrant/src/egress.ts",
-    "packages/provider-weaviate/src/egress.ts",
-    "src/lib/db/providers/objectstore/s3/connection-options.ts",
-    "packages/provider-rabbitmq/src/egress.ts",
     "src/lib/db/auth/google/token-source.ts",
     "src/lib/db/auth/lanes.ts",
-    "src/lib/db/providers/document/firestore/transport.ts",
-    "src/lib/db/providers/timeseries/influxdb/connection-options.ts",
-    "src/lib/db/providers/platform/kubernetes/connection-options.ts",
   ])("enforced in %s", (file) => {
     expect(enforcedIn).toContain(`[\`${file}\`](../${file})`);
   });
 
   test.each([
     "tests/unit/lib/db/egress-decision.test.ts",
-    "packages/provider-opcua/tests/unit/transport.test.ts",
-    "packages/provider-opcua/tests/integration/opcua-server.test.ts",
-    "packages/provider-snmp/tests/unit/egress.test.ts",
     "tests/unit/lib/config/egress-preflight.test.ts",
     "tests/unit/instrumentation.test.ts",
     "tests/isolated/factory.test.ts",
     "tests/unit/lib/db/egress-decision-security-row.test.ts",
     "tests/unit/lib/db/provider-environment-scan.test.ts",
     "tests/security/provider-egress-decision.test.ts",
-    "packages/provider-netconf/tests/unit/egress.test.ts",
     "tests/unit/db/http/egress-policy-origins.test.ts",
     "tests/unit/db/http/egress-policy-origins-named-hosts.test.ts",
   ])("verified by %s", (file) => {
@@ -73,9 +55,9 @@ describe("control 0.6 names the egress decision", () => {
     expect(control).toContain("logs the decision once, at info level,");
   });
 
-  test("the control says the factory hands the decision to every provider but Spark, core's gRPC binding reads it for the gRPC dials, and which origins and requests are checked against it", () => {
+  test("the control says the factory hands the decision to the providers it builds, core's gRPC binding reads it, and which origins and requests are checked against it", () => {
     expect(control).toContain(
-      "refuses such a value by name, and the factory hands the decision to every provider but Spark, and core's gRPC binding reads it at each channel open for the gRPC dials of etcd and Apache Spark, so every guarded connection is checked against the process's decision: the address literal of each origin it builds, its HTTP requests and node transports, the AMQP, MQTT, Modbus, NETCONF, OPC UA and Sparkplug B dials, the gRPC dials and SNMP's name lookup",
+      "refuses such a value by name, and the factory hands the decision to the providers it builds, and core's gRPC binding reads it at each channel open, so every guarded connection is checked against the process's decision: the address literal of each origin it builds, its HTTP requests and node transports, its socket dials, its gRPC dials and the name lookups of the socket egress service",
     );
     expect(control).not.toContain("on the provider's behalf");
   });
@@ -87,21 +69,15 @@ describe("control 0.6 names the egress decision", () => {
     expect(GUARD_BULLET).toContain("A change to the variable takes effect when the process restarts.");
   });
 
-  test("Known limits names SNMP's agent lookup as covered, as row 0.6 does", () => {
-    expect(GUARD_BULLET).toContain("SNMP's agent lookup is covered too");
-  });
-
-  test("Known limits names OPC UA's dial as covered, as row 0.6 does", () => {
+  test("Known limits says the guard covers core's transports and the egress service, as row 0.6 does", () => {
     expect(GUARD_BULLET).toContain(
-      "OPC UA's dial is covered too: every socket its library opens goes through the open's egress service, a link-local address or AWS's IPv6 instance metadata address is refused whether or not the flag is on, and through an SSH tunnel it checks the local forward it dials.",
+      "When enabled, it covers every dial made through core's HTTP, byte and node transports, the SDK's net and gRPC entries, core's gRPC binding and the socket egress service a provider package's open receives,",
     );
-  });
-
-  test("Known limits lists every engine whose connections pass the guard, and row 0.6 points to it", () => {
     expect(GUARD_BULLET).toContain(
-      "When enabled, it covers ClickHouse, Druid, Elasticsearch, OpenSearch, Trino, libSQL, Databend, BigQuery, Snowflake, Couchbase, Firestore, Prometheus, MTConnect, RabbitMQ's management API, Qdrant, Weaviate, InfluxDB (InfluxQL), InfluxDB 3 (SQL), S3-compatible object storage and Kubernetes HTTP requests, the dials of RabbitMQ's AMQP, MQTT, Modbus, NETCONF, OPC UA and Sparkplug B, the gRPC dials of etcd, Milvus, Oxia and Apache Spark, and SNMP's agent lookup,",
+      "A provider whose driver dials on its own, and the SSH tunnel host, are outside this guard;",
     );
-    expect(GUARD_BULLET).toContain("That list is complete: an engine it does not name, Kafka included,");
-    expect(control).toContain("the engines that Known limits lists under the HTTP destination guard");
+    expect(control).toContain(
+      "every dial made through core's HTTP, byte and node transports, the SDK's net and gRPC entries, core's gRPC binding and the socket egress service a provider package's open receives (Known limits, under the HTTP destination guard)",
+    );
   });
 });

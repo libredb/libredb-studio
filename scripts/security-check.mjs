@@ -41,7 +41,9 @@ const CONTROL_HEADER = ["ID", "Control", "Status", "Enforced in", "Verified by"]
 /**
  * The programme's control set, written here as a SECOND witness. The page is one statement of what
  * exists; this list is another, and the check is that they agree. Adding a control means editing
- * both - deliberate friction, which is what an inventory is for.
+ * both - deliberate friction, which is what an inventory is for. A control that leaves the page,
+ * as an engine's own control did when the page became provider-neutral, leaves this list too, and
+ * its number is not reused.
  */
 export const PROGRAMME_CONTROL_IDS = [
   "0.1",
@@ -79,23 +81,9 @@ export const PROGRAMME_CONTROL_IDS = [
   "3.6",
   "3.7",
   "3.8",
-  "3.9",
-  "3.10",
-  "3.11",
-  "3.12",
-  "3.13",
-  "3.14",
-  "3.15",
-  "3.16",
   "3.17",
-  "3.18",
-  "3.19",
-  "3.20",
-  "3.21",
-  "3.22",
   "3.23",
   "3.24",
-  "3.25",
   "3.26",
   "3.27",
   "3.28",
