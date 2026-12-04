@@ -128,6 +128,19 @@ describe("the manifest", () => {
     });
   });
 
+  test("the editor write path's proof is the package's command table, so the grants state no write reach", async () => {
+    const proof = (engine?.safeguards.writePaths.editor as { proof?: { module: string; symbol: string } } | undefined)
+      ?.proof;
+    if (proof === undefined) throw new Error("The manifest states no proof for the editor's write path.");
+    const exported = (await import(`../../${proof.module}`)) as Record<string, unknown>;
+    const { S3_COMMAND_TABLE } = await import("../../src/console/commands");
+    // The proof names the very table the parser reads, and every row of it is a read (console-commands.test.ts,
+    // "the read-only reach"), so the grants' and the policy's write reach are none.
+    expect(exported[proof.symbol]).toBe(S3_COMMAND_TABLE);
+    expect(engine?.grants?.grants.writeReach).toBe("none");
+    expect(engine?.policy.writeReach).toBe("none");
+  });
+
   test("the calls offer the console with readOnly and cancel, the tree, the source and the key scan, and nothing else", () => {
     expect(manifest.calls).toEqual({
       console: {
