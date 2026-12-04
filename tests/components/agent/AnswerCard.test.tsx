@@ -258,26 +258,6 @@ describe("AnswerCard — a plan run's statement", () => {
     expect(libredb.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("libredb");
   });
 
-  test("tints a PromQL block as PromQL, in an accent that is neither SQL's nor a verdict's (#1085)", () => {
-    const promqlDraft = planTimeline({
-      sql: "sum by (job) (rate(prometheus_http_requests_total[5m]))",
-      readOnly: false,
-      guardApplicable: false,
-      identifiers: { kind: "not-applicable" },
-    });
-    const promql = render(<AnswerCard timeline={promqlDraft} engine={engineFor("promql")} />);
-    const block = promql.getByTestId("agent-answer-statement");
-    expect(block.getAttribute("data-language")).toBe("promql");
-    expect(block.className).toContain("border-hue-indigo/40");
-    cleanup();
-
-    // The control: SQL keeps its own accent, so the class above is the language's and not a default.
-    const sql = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("sql")} />);
-    const sqlBlock = sql.getByTestId("agent-answer-statement");
-    expect(sqlBlock.className).toContain("border-hue-blue/40");
-    expect(sqlBlock.className).not.toContain("border-hue-indigo/40");
-  });
-
   test("tints a Cypher read in the graph-cypher language its tab renders in, in an accent of its own (Neo4j spec 6.5)", () => {
     // No guard here reads Cypher (`validatePlanStatement` declines it), so the draft is shown beside the
     // "not checked" chip, as an S3 one is.

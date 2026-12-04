@@ -2089,17 +2089,8 @@ describe("QueryEditor", () => {
   });
 
   // -----------------------------------------------------------------------
-  // PromQL (#1085)
+  // Command languages registered before the editor mounts (#1085)
   // -----------------------------------------------------------------------
-
-  test("registers the PromQL language before the editor mounts, beside LibreDB (#1085)", () => {
-    render(React.createElement(QueryEditor, createDefaultProps({ language: "promql", value: "up" })));
-
-    // A command language this mount registered before #1085 is the control: it reaches the
-    // same capture, so a missing "promql" is the component and not the mock.
-    expect(capturedLanguageRegistrations).toContain("libredb");
-    expect(capturedLanguageRegistrations).toContain("promql");
-  });
 
   test("registers the s3 language before the editor mounts, beside LibreDB", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "s3", value: "aws s3 ls s3://sales/" })));

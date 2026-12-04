@@ -285,46 +285,6 @@ describe("the drafted statement is read out of the closing prose", () => {
   });
 
   /*
-    #1085. `promql` is a language tag, and it still names one engine: every PromQL server this
-    product reaches, VictoriaMetrics included, connects through the `prometheus` type-id. So a
-    PromQL block on any other connection is the `mysql` case above, and a monitoring question
-    invites exactly that shape: the exporter metric first, then the SQL that answers the question.
-    Read as naming no engine, the PromQL was filed as this run's PostgreSQL statement.
-  */
-  test("a PromQL block is not the deliverable of a run on another engine", () => {
-    const promql = ["```promql", "pg_replication_lag_seconds > 30", "```"].join("\n");
-    const sql = ["```postgres", "SELECT client_addr, replay_lag FROM pg_stat_replication;", "```"].join("\n");
-
-    expect(readPlanStatement(promql, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
-      kind: "absent",
-    });
-    expect(
-      readPlanStatement([promql, "", sql].join("\n"), BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres")),
-    ).toEqual({
-      kind: "statement",
-      sql: "SELECT client_addr, replay_lag FROM pg_stat_replication;",
-      tag: "postgres",
-    });
-  });
-
-  test("a PromQL block is still the deliverable of a Prometheus run", () => {
-    const expression = "sum by (job) (rate(prometheus_http_requests_total[5m]))";
-    const promql = ["```promql", expression, "```"].join("\n");
-
-    expect(readPlanStatement(promql, BUNDLED_FENCE_TAGS, bundledDraftConnection("prometheus"))).toEqual({
-      kind: "statement",
-      sql: expression,
-      tag: "promql",
-    });
-    // With no connection to contradict, a named engine rejects nothing, the rule every tag follows.
-    expect(readPlanStatement(promql, BUNDLED_FENCE_TAGS)).toEqual({
-      kind: "statement",
-      sql: expression,
-      tag: "promql",
-    });
-  });
-
-  /*
     Neo4j spec 6.4. `cypher` is a language tag, and it still names one engine while `neo4j` is the only
     type-id that runs Cypher: the case of a language tag one type-id runs. Read as naming no engine, a
     Cypher block on a PostgreSQL run was filed as that run's statement.
@@ -714,19 +674,6 @@ describe("an engine whose statements are not SQL is not judged by a SQL reader (
     expect(validation.guardApplicable).toBe(true);
     expect(validation.readOnly).toBe(false);
     expect(validation.guardViolation).toBe("NON_READ_STATEMENT");
-  });
-
-  test("a PromQL draft is declined the same way: the reader speaks SQL and nothing else (#1085)", () => {
-    const PROMQL = "sum by (job) (rate(prometheus_http_requests_total[5m]))";
-
-    expect(validatePlanStatement(PROMQL, INVENTORY, "promql")).toEqual({
-      readOnly: false,
-      guardApplicable: false,
-      identifiers: { kind: "not-applicable" },
-    });
-    expect(validatePlanStatement(PROMQL, null, "promql").identifiers).toEqual({ kind: "not-applicable" });
-    // The control: the same text on a SQL engine is judged, and the guard objects to it.
-    expect(validatePlanStatement(PROMQL, INVENTORY, "sql").guardViolation).toBe("NON_READ_STATEMENT");
   });
 
   test("a Cypher draft is declined the same way: the reader speaks SQL and nothing else (Neo4j spec 6.5)", () => {

@@ -169,24 +169,6 @@ describe("a code row's named operations (rowNamesAsked)", () => {
     }
   });
 
-  // ── Prometheus ───────────────────────────────────────────────────────────
-
-  test.each<[string, string]>([
-    ["a metric named like a SQL write", "update"],
-    ["the same name uppercased", "DELETE"],
-    ["a selector with a matcher", 'drop{job="x"}'],
-    ["a range function", "rate(http_requests_total[5m])"],
-    ["a selector behind a comment", "# nightly\nalter"],
-    ["SQL, which the server refuses to parse", "DROP TABLE users"],
-    ["an expression that never closes", "sum(("],
-    ["nothing at all", ""],
-  ])("names nothing for %s, because PromQL text can only be evaluated", (_label, query) => {
-    // Not "unreadable, so ask": whatever the text, the one request it becomes is an
-    // evaluation on the query endpoint, which cannot write (#1085, section 2). Text the
-    // server cannot parse is refused there, with nothing changed.
-    expect(rowAsks(query, "prometheus")).toBe(false);
-  });
-
   // ── Neo4j ────────────────────────────────────────────────────────────────
 
   test.each<[string, string]>([

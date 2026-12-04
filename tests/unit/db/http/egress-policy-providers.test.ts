@@ -8,7 +8,6 @@ import { ElasticsearchProvider, OpenSearchProvider } from "@/lib/db/providers/sq
 import { TrinoProvider } from "@/lib/db/providers/sql/trino";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend";
 import { CouchbaseProvider } from "@/lib/db/providers/document/couchbase";
-import { PrometheusProvider } from "@/lib/db/providers/timeseries/prometheus";
 import { InfluxDB3Provider, InfluxDBProvider } from "@/lib/db/providers/timeseries/influxdb/index";
 import { S3Provider } from "@/lib/db/providers/objectstore/s3/index";
 import type { DatabaseConnection, ProviderBuildContext } from "@/lib/db/types";
@@ -34,7 +33,6 @@ const handedDecision = [
   ["OpenSearch", "opensearch", OpenSearchProvider],
   ["Trino", "trino", TrinoProvider],
   ["Couchbase", "couchbase", CouchbaseProvider],
-  ["Prometheus", "prometheus", PrometheusProvider],
 ] as const;
 
 /**

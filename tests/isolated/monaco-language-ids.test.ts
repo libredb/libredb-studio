@@ -81,7 +81,6 @@ import { FIRESTORE_LANGUAGE_ID } from "@/lib/db/providers/document/firestore/edi
 import { INFLUXQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/influxdb/influxql-editor-syntax";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import { KUBECTL_LANGUAGE_ID } from "@/lib/db/providers/platform/kubernetes/editor-syntax";
-import { PROMQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/prometheus/editor-syntax";
 import type { DatabaseType } from "@/lib/types";
 import { censusOf } from "../helpers/engine-census";
 import { SOURCE_PART_FALLBACK_LANGUAGE } from "../helpers/object-surface-conformance";
@@ -296,17 +295,6 @@ describe("the installed editor's language ids", () => {
     // The helper admits this one id beside a kind's declared language, so it has to be one the editor
     // renders: read from the core's own files, never from the constant it is checked against.
     expect(core.has(SOURCE_PART_FALLBACK_LANGUAGE)).toBe(true);
-  });
-
-  test("a language id this repository registers itself is not one the installed editor registers (#1085)", () => {
-    // `registerPromqlLanguage` returns early when its id is already registered, and the basic
-    // contribution registers every id it ships at load time, before any `beforeMount` runs. An id
-    // the bundle already had would leave Monaco's own tokenizer in charge, or none, and nothing on
-    // screen would say so. The control is an id the bundle does ship, read through the same set.
-    expect(basic.has(PROMQL_LANGUAGE_ID)).toBe(false);
-    expect(rich).not.toContain(PROMQL_LANGUAGE_ID);
-    expect(basic.has("lua")).toBe(true);
-    expect(basic.has("pgsql")).toBe(true);
   });
 
   test("no id the installed editor registers is graph-cypher, so the Cypher language's tokens provider is the one in charge (Neo4j spec 6.5)", () => {

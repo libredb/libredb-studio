@@ -174,10 +174,6 @@ describe("a text-not-sql claim its register row does not grant", () => {
 });
 
 describe("a listed claim", () => {
-  test("the prometheus row is the whole answer", () => {
-    expect(isDangerousQuery("update", "prometheus")).toBe(false);
-  });
-
   test("a row its register row grants decides alone is the whole answer, and a write asks where the grant is withheld", () => {
     const granted = confirmationCatalog(plantedEngineId(), namingDrop);
     expect(granted.record.grants.decidesAlone).toBe(true);
