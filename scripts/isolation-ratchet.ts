@@ -776,28 +776,22 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
       "Trino's legacy typed literal writer writes a row's values by position inside ROW( ): trinoValue in src/lib/db/providers/sql/trino/typed-literals.ts, bound through trinoLiteral",
   },
   {
-    member: "engines[].migrationDdl.createTable.foreignKey|migrationDecline",
-    engines: ["bigquery", "databend", "spark", "trino"],
+    member: "engines[].migrationDdl.createTable.primaryKey|migrationDecline",
+    engines: ["databend", "spark", "trino"],
     reason:
-      "each legacy migration DDL writer declines a CREATE TABLE foreign key in one comment line after the statement: BIGQUERY_CREATE_TABLE_FOREIGN_KEY, DATABEND_CREATE_TABLE_FOREIGN_KEY, SPARK_CREATE_TABLE_FOREIGN_KEY and TRINO_CREATE_TABLE_FOREIGN_KEY, each in its engine's migration-ddl.ts",
-  },
-  {
-    member: "engines[].migrationDdl.createIndex|migrationDecline",
-    engines: ["bigquery", "databend", "snowflake", "spark", "trino"],
-    reason:
-      "each legacy migration DDL writer declines index DDL in one comment line in the statement's place: TRINO_CREATE_INDEX and TRINO_DROP_INDEX, BIGQUERY_CREATE_INDEX and BIGQUERY_DROP_INDEX, DATABEND_CREATE_INDEX and DATABEND_DROP_INDEX, SNOWFLAKE_CREATE_INDEX and SNOWFLAKE_DROP_INDEX, and SPARK_CREATE_INDEX and SPARK_DROP_INDEX, each in its engine's migration-ddl.ts",
-  },
-  {
-    member: "engines[].migrationDdl.dropIndex|migrationDecline",
-    engines: ["bigquery", "databend", "snowflake", "spark", "trino"],
-    reason:
-      "each legacy migration DDL writer declines index DDL in one comment line in the statement's place: TRINO_CREATE_INDEX and TRINO_DROP_INDEX, BIGQUERY_CREATE_INDEX and BIGQUERY_DROP_INDEX, DATABEND_CREATE_INDEX and DATABEND_DROP_INDEX, SNOWFLAKE_CREATE_INDEX and SNOWFLAKE_DROP_INDEX, and SPARK_CREATE_INDEX and SPARK_DROP_INDEX, each in its engine's migration-ddl.ts",
+      "each legacy migration DDL writer declines a CREATE TABLE primary key in one comment line after the statement: DATABEND_CREATE_TABLE_PRIMARY_KEY, SPARK_CREATE_TABLE_PRIMARY_KEY and TRINO_CREATE_TABLE_PRIMARY_KEY, each in its engine's migration-ddl.ts",
   },
   {
     member: "engines[].migrationDdl.modifyColumn|columnRestatement",
     engines: ["mysql"],
     reason:
       "MySQL's legacy migration DDL writer writes a column change as one restated statement, MODIFY COLUMN with the column's type, its nullability and its default: MYSQL_MODIFY_COLUMN in src/lib/db/providers/sql/mysql-migration-ddl.ts",
+  },
+  {
+    member: "compatibility[].versions|service",
+    engines: ["firestore", "snowflake"],
+    reason:
+      "each legacy provider reaches a managed service at a host the service fixes, with no server release of the operator's own to name, the fact this member states as data: FIRESTORE_API_ORIGIN in src/lib/db/providers/document/firestore/constants.ts and the account host suffixes in src/lib/db/providers/sql/snowflake/account-host.ts",
   },
   {
     member: "calls.testConnection",

@@ -30,7 +30,9 @@
     "completionOffers": "The names and words the editor's completion offers at a cursor in the engine's language, from the connection's schema; legacy: the provider's editor completion module.",
     "groundingLoneSurrogate": "The address an agent or plan run is grounded on for an object whose name holds a lone surrogate; legacy: qualifiedName in src/lib/agent/context-snapshot.ts.",
     "mcpReadPast": "The text MCP's statement tool answers past a cut result, by cut reason and count; legacy: the language's MCP facet in src/lib/agent/languages/<language>/mcp.ts.",
-    "agentPlanningRules": "What a plan run on the engine is told on top of the SQL contract about how its statements name what they read, and whether it is handed a relations block; legacy: the engine's grounding derivation in src/lib/agent/languages/sql/engines/<id>.ts."
+    "agentPlanningRules": "What a plan run on the engine is told on top of the SQL contract about how its statements name what they read, and whether it is handed a relations block; legacy: the engine's grounding derivation in src/lib/agent/languages/sql/engines/<id>.ts.",
+    "explainPlan": "The editor's Explain of a statement and the plan or estimate Studio draws for it, the live dry-run estimate included; legacy: the provider's getCapabilities supportsExplain and explainFormat, answered by POST /api/db/provider-meta, and the provider's answer to the statement the explain strategy of src/lib/explain/ wrote.",
+    "serverIdentity": "The server's own credentials a connection signs in with when its seed or the operator names no credential of its own; legacy: the provider's credential chain, such as the Google application default credentials of src/lib/db/auth/google/credentials.ts."
   },
   "gaps": [
     {
@@ -714,6 +716,34 @@
       "legacy": "qualifiedName in src/lib/agent/context-snapshot.ts@0e59cecd0 grounded an agent or plan run on an InfluxQL measurement whose name holds a lone surrogate with the address the InfluxQL generators' quotePath wrote.",
       "now": "InfluxDB's object model names its measurements name list as its address name list, which has no spelling of a lone surrogate, so qualifiedName refuses the grounding of such a measurement with Studio's named error where legacy wrote an address: agent mode. No server is measured to answer such a name: both servers' JSON encoders write valid UTF-8 by their documentation, and #3078 stage 4's live leg writes such names on each server and measures it.",
       "closingItem": "m13-10 stage 4 (#3078)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "bigquery/explainPlan",
+      "engine": "bigquery",
+      "surface": "explainPlan",
+      "kind": "switch",
+      "openedBy": "#3144",
+      "foundIn": null,
+      "legacy": "BigQueryProvider.query in src/lib/db/providers/sql/bigquery/index.ts@99045ca7a ran a statement Studio marked with BIGQUERY_DRY_RUN_MARKER (src/lib/explain/bigquery-dryrun.ts@99045ca7a) as a dry-run job, executing nothing, and answered one row of the bytes it would process; its getCapabilities answered supportsExplain true and explainFormat bigquery-dryrun, so the editor's Explain showed the estimate and the live dry-run badge (useDryRunEstimate in src/components/Studio.tsx@99045ca7a) showed it before a run.",
+      "now": "recordCapabilities in src/lib/db/client-capabilities.ts answers supportsExplain false and no explainFormat (measured), since packagePlanOffer in src/lib/db/server-catalog-compose.ts withholds the plan of a package engine whose grammar no register row reviewed, logged as A provider package's engine states editor.explainFormat, and Studio offers it no plan with the reason no register row reviewed the grammar it declares; and a bigquery-dryrun plan is a provider marker no package is sent, so the package reads no marker: the editor offers no Explain and shows no dry-run byte estimate for BigQuery.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "bigquery/serverIdentity",
+      "engine": "bigquery",
+      "surface": "serverIdentity",
+      "kind": "switch",
+      "openedBy": "#3144",
+      "foundIn": null,
+      "legacy": "The Google credential chain of the legacy provider (src/lib/db/auth/google/credentials.ts@99045ca7a) ended at the metadata server, metadata.google.internal or GCE_METADATA_HOST, dialled on the one auth lane that allowed a link-local address (linkLocalEndpoint in src/lib/db/auth/lanes.ts@99045ca7a), so a server identity with no key of its own (BIGQUERY_SERVER_CREDENTIALS on GKE Workload Identity, GCE or Cloud Run) signed in with the workload's Google service account.",
+      "now": "The package's copy of the chain (packages/provider-bigquery/src/google-credentials.ts) still reads GOOGLE_APPLICATION_CREDENTIALS and gcloud's well-known file, and its last step dials the metadata server through the call's socket egress service, which refuses a link-local or metadata address on every package call (packageSocketEgress in src/lib/provider-host/open-context.ts) with the sentence Invalid host: this connection never reaches a link-local address or AWS's IPv6 instance metadata address, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says (measured on socketEgress with an allowing decision): a server identity that relies on the metadata server at its link-local address does not sign in, on the connection dialog, seeds and API callers alike.",
+      "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
       "heldBy": null
@@ -4983,6 +5013,78 @@
       "legacy": "Governance mode admitted no InfluxDB 3 row by default: influxdb3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0e59cecd0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming influxdb3 in GOVERNANCE_ALLOWED_ENGINES skips a governed InfluxDB 3 row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so InfluxDB 3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "bigquery/governance",
+      "engine": "bigquery",
+      "surface": "governance",
+      "openedBy": "#3144",
+      "legacy": "Governance mode admitted no BigQuery row by default: bigquery was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming bigquery in GOVERNANCE_ALLOWED_ENGINES skips a governed BigQuery row as PROVIDER_UNKNOWN (admitRow in src/lib/governance/admission.ts, since isDatabaseType no longer holds bigquery): governance installs. Governance preflight's check of BIGQUERY_SERVER_CREDENTIALS stays as it was.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so BigQuery leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "bigquery/hostTypedOptions",
+      "engine": "bigquery",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3144",
+      "legacy": "The provider answered bound parameters (BigQuery parameters are not supported yet; inline the values), an undeclared kind (BigQuery declares no object kind ...) and a container path of the wrong shape in its own words, as QueryErrors (BigQueryProvider.query, requireKind and dataset in src/lib/db/providers/sql/bigquery/index.ts@99045ca7a).",
+      "now": "Bound parameters, an undeclared kind and a container path of the wrong shape are refused by the provider host in its call refusal sentences, a CallRefusalError, nothing sent (measured by the package's integration titles refuses parameters before anything is sent and refuses an undeclared kind and a malformed container path): the console, the tree and API callers.",
+      "why": "The manifest's console execute honours no optional field and its object model states the kinds and the path shape, so the host checks each call against them before the package is called."
+    },
+    {
+      "id": "bigquery/egressLiteral",
+      "engine": "bigquery",
+      "surface": "egressLiteral",
+      "openedBy": "#3144",
+      "legacy": "BIGQUERY_EMULATOR_HOST naming a link-local address was dialled under a decision that allows private destinations: the API lane was built by createNodeTransport with no refusesLinkLocal (createBigQueryTransport in src/lib/db/providers/sql/bigquery/transport.ts@99045ca7a).",
+      "now": "The API lane dials through the call's socket egress service, which refuses a link-local or metadata literal whatever the decision says, before any socket, with Invalid host: this connection never reaches a link-local address or AWS's IPv6 instance metadata address, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says (measured on socketEgress for 169.254.10.10); a loopback or private emulator address is answered as before, refused only by a blocking decision with the same DB_HTTP_BLOCK_PRIVATE_HOSTS sentence: emulator installs.",
+      "why": "Every socket of a package dials through core's socket egress service, which the host hands each call with link-local refusal on."
+    },
+    {
+      "id": "bigquery/enginesCatalog",
+      "engine": "bigquery",
+      "surface": "enginesCatalog",
+      "openedBy": "#3144",
+      "legacy": "BigQuery's row of GET /api/engines from src/lib/db/engine-declarations/bigquery.json@99045ca7a, which declares no object model and no presentation, carried its SQL text, the grammar its register row reviewed by digest, which the browser's confirmation gate, completions, Format and inline edit target read (the unsafe-statement titles of tests/unit/sql/bigquery-grammar.test.ts@99045ca7a read it over the bundled catalog).",
+      "now": "The row carries the object model (one Dataset level, Table, View and Materialized View) and the presentation (the icon and hue-cyan-alt) the package declares, and its sqlText is null, since no register row reviews a package's grammar (servesSqlText in src/lib/catalog/client-catalog-of.ts, measured on the served client catalog).",
+      "why": "The package states its object model and presentation as manifest data; the grant register holds rows for legacy engines only, so a package grammar is reviewed by none and the browser is served no SQL text of it."
+    },
+    {
+      "id": "bigquery/providerMetaCapabilities",
+      "engine": "bigquery",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3144",
+      "legacy": "BigQueryProvider.getCapabilities in src/lib/db/providers/sql/bigquery/index.ts@99045ca7a: supportsExplain true with explainFormat bigquery-dryrun, supportsExternalQueryLimiting true, supportsResultPagination true, containerPathShapes exact and agentCredential service-account-key, no supportsSqlFormat, answered by POST /api/db/provider-meta as its capabilities alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts (measured): supportsExplain false and no explainFormat (gap bigquery/explainPlan), supportsExternalQueryLimiting false, no supportsResultPagination, so the grid offers no Load More, supportsSqlFormat false, so the editor draws no Format for BigQuery's SQL tab, containerPathShapes and agentCredential left out; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls.",
+      "why": "A package engine's capabilities are its record's: Studio writes no page into, and serves no SQL text of, a grammar no register row reviewed, the container facts are the body's objectModel and the agent credential form is the record's grant."
+    },
+    {
+      "id": "bigquery/consolePageLimit",
+      "engine": "bigquery",
+      "surface": "consolePageLimit",
+      "openedBy": "#3144",
+      "legacy": "SQLBaseProvider wrote Studio's page, LIMIT and OFFSET, into a BigQuery read (src/lib/db/providers/sql/sql-base.ts@99045ca7a), so a read longer than a page answered hasMore and Load More fetched the next page.",
+      "now": "Studio writes no page into a BigQuery read, logged at composition as A provider package's engine states sqlText.paging, and Studio does not write its pages: no register row reviewed the grammar it declares, so its session is sent bounded pages to apply or refuse (measured); the package applies none (pageApplied false) and honours no offset, so the host cuts the answer at the request's page, 500 rows from the console, and offers no next page: the console.",
+      "why": "The host pages every package engine's rows (core's console run in src/lib/provider-host/core/console.ts), as the consolePageLimit rows of the earlier package engines record; backlog PP275 brings the rows back by honouring offset."
+    },
+    {
+      "id": "bigquery/engineListOrder",
+      "engine": "bigquery",
+      "surface": "engineListOrder",
+      "openedBy": "#3144",
+      "legacy": "BigQuery was listed first of 43 in GET /api/engines, before Apache Cassandra, in the bundled catalog's order (src/lib/db/engine-catalog/catalog.generated.ts@99045ca7a).",
+      "now": "BigQuery is listed among the provider package engines, 22nd of 43 on this branch, after Trino and before ClickHouse (measured over the shipped engines list); agent mode's executing engines are unchanged, since BigQuery's grants never let agent mode execute on it.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order; its consumers are the connection dialog's engine list and GET /api/engines' readers, which read the list by id."
+    },
+    {
+      "id": "bigquery/mcpProvenance",
+      "engine": "bigquery",
+      "surface": "mcpProvenance",
+      "openedBy": "#3144",
+      "legacy": "MCP's untrusted-data notice and agent mode's untrusted-content marker named the BigQuery provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@99045ca7a for the legacy provider.",
+      "now": "Both name the BigQuery provider, from the provider package @libredb/provider-bigquery 0.1.0 (measured on engineAuthor over the served record): MCP clients and the agent's model.",
+      "why": "The answer comes from the package."
     },
     {
       "id": "couchbase/pasteFormats",

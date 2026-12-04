@@ -474,13 +474,12 @@ describe("backslashAlwaysEscapes", () => {
     expect(resolveSqlGrammar(type).backslashAlwaysEscapes).toBe(true);
   });
 
-  test.each(
-    LEGACY_TYPES.filter(
-      (type) => type !== "databend" && type !== "snowflake" && type !== "spark",
-    ),
-  )("%s declares false", (type) => {
-    expect(resolveSqlGrammar(type).backslashAlwaysEscapes).toBe(false);
-  });
+  test.each(LEGACY_TYPES.filter((type) => type !== "databend" && type !== "snowflake" && type !== "spark"))(
+    "%s declares false",
+    (type) => {
+      expect(resolveSqlGrammar(type).backslashAlwaysEscapes).toBe(false);
+    },
+  );
 });
 
 // Two opt-outs from readings every other row shares: whether `$tag$ … $tag$` is a string (`dollarTags`, absent means
