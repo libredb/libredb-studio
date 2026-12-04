@@ -4645,6 +4645,78 @@
       "legacy": "Governance mode admitted no etcd row: etcd was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@19b49e9c9), and an install naming it opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming etcd in GOVERNANCE_ALLOWED_ENGINES skips a governed etcd row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule the earlier package engines' governance rows state."
+    },
+    {
+      "id": "etcd/enginesCatalog",
+      "engine": "etcd",
+      "surface": "enginesCatalog",
+      "openedBy": "#2937",
+      "legacy": "etcd's row of GET /api/engines from src/lib/db/engine-declarations/etcd.json@656807315, which declares no object model, no tokenizer data, no request functions and no presentation, so the row's objectModel, languageConfirmation, agentRail and presentation were null, its editor's dialect named no requestFunctions and its language held no tokenizerData, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model with its key scan (cursor opaque, prefix pattern, 500 and 1,000 keys, separator /, the walk's total), the tokenizer data, the request functions (etcdTableQuery, etcdSelectQuery), the language confirmation row (etcdctl, reader package-function etcdConfirmation, operations put, del and lease revoke, maxTextBytes null, deciding alone), the agent rail and the presentation the package declares, and explainReading either, a package record's (measured on the pinned servers' run).",
+      "why": "The package states each as manifest data. Its consumers are the browser's served catalog (the tree, the Keys panel and Generate Command read the object model and the request functions, the editor the tokenizer data, the agent rail and presentation the rail and the engine's labels) and the package's live checks, whose served engine item reads the object kinds and panels from this row; the confirmation gate reads etcd's commands by its statement language row, which decides alone, so the explain claim's reading reaches no etcd command."
+    },
+    {
+      "id": "etcd/engineListOrder",
+      "engine": "etcd",
+      "surface": "engineListOrder",
+      "openedBy": "#2937",
+      "legacy": "etcd was listed in the bundled catalog's order, 9th of 43, after Elasticsearch and before Firestore, in GET /api/engines, from src/lib/db/engine-declarations/etcd.json@656807315 among the bundled declarations.",
+      "now": "etcd is listed among the provider package engines, 27th of 43 on this branch's base, after ClickHouse and before Kafka; MCP's tools/list and list_connections' read_tool enum are unchanged (measured).",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order; its consumers are the connection dialog's engine list and GET /api/engines' readers, which read the list by id."
+    },
+    {
+      "id": "etcd/providerMetaCapabilities",
+      "engine": "etcd",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#2937",
+      "legacy": "EtcdProvider.getCapabilities and getLabels in src/lib/db/providers/keyvalue/etcd/index.ts@656807315: supportsInlineRowEdit, supportsTestDataGeneration and supportsResultPagination false, statementTerminator none, containerLevels empty, writeReach naming the legacy write-policy module's gates, metadataOnly with the agent's metadata reads and getLabels' statementLanguage, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: the false members, statementTerminator, containerLevels, writeReach, metadataOnly and the statementLanguage label left out, and supportsColumnProfiling false added; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls session; the VS Code backend's connection/open description carries the same capabilities (measured on the pinned servers' run, through the built backend child).",
+      "why": "Every reader of the false members asks === true; the object model and the metadata-only columns are the record's object model and safeguards, which the browser reads from GET /api/engines, the write reach is the register row's, and the agent's statement sentence is the statement language data's."
+    },
+    {
+      "id": "etcd/providerMetaDefaultPort",
+      "engine": "etcd",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2937",
+      "legacy": "EtcdProvider.getCapabilities defaultPort 2379 in src/lib/db/providers/keyvalue/etcd/index.ts@656807315, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts, in POST /api/db/provider-meta and in the VS Code backend's connection/open description (measured).",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 2379, not from provider-meta."
+    },
+    {
+      "id": "etcd/serverGateRefusal",
+      "engine": "etcd",
+      "surface": "serverGateRefusal",
+      "openedBy": "#2937",
+      "legacy": "A text etcdctl's parser refuses passed POST /api/db/statement/analyze as decision run, route query, and POST /api/db/transaction's query action answered it 400 \"Transaction control is not supported for this database type\" before any reading of the text (src/app/api/db/transaction/route.ts@656807315, with the legacy reader of src/lib/db/providers/keyvalue/etcd/guard.ts@656807315) (measured on 35 of the corpus's 36 refused texts, asked and on a production connection).",
+      "now": "Studio's gate reads the text with the package's confirmation reader on the server and refuses it first: analyze answers decision refuse with the parser's sentence and no route, and the transaction's query action 400 STATEMENT_REFUSED with the same sentence; every other text answers on both paths as before (measured; the empty text answers decision nothing on both): the consumers are the editor's statement analysis before a run (src/lib/editor/statement-analysis.ts), POST /api/db/transaction's query action and the VS Code extension's query/run, which calls the same gate (gateRun in src/lib/api/run-confirmation.ts) and answered the 36 refused texts 400 STATEMENT_REFUSED where the legacy child answered QUERY_ERROR, kind query, outcome unknown, with the same sentence, asked, asked on production and unasked on production (measured through the built backend child); POST /api/db/query is etcd/consolePreSendRefusal.",
+      "why": "A confirmation reader that is its package's function runs on the server only, so the server gate refuses what it refuses rather than passing the text on (refusesOnServer in src/lib/db/statement-language-row.ts)."
+    },
+    {
+      "id": "etcd/editPlanReadOnlyConnection",
+      "engine": "etcd",
+      "surface": "editPlanReadOnlyConnection",
+      "openedBy": "#2937",
+      "legacy": "POST /api/db/objects/edit-plan of a key's value on a connection carrying readOnly: true answered 200 with built false and the provider's refusal, privilege, This connection is read-only: turn off Read-only in its settings to write. (src/lib/db/providers/keyvalue/etcd/write-policy.ts@656807315).",
+      "now": "The route answers 200 with built false and Studio's refusal before any open, privilege, This connection is in read-only mode, so Studio refused this edit and sent nothing to the database.; nothing is sent either way and no plan token is minted, so no apply follows (measured): the edit dialog and API callers.",
+      "why": "The edit-plan route's package arm answers a read-only connection with READ_ONLY_EDIT_REFUSAL before it opens the package (packagePlan in src/app/api/db/objects/edit-plan/route.ts)."
+    },
+    {
+      "id": "etcd/mcpProvenance",
+      "engine": "etcd",
+      "surface": "mcpProvenance",
+      "openedBy": "#2937",
+      "legacy": "MCP's untrusted-data notice and agent mode's untrusted-content marker named the etcd provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@656807315 for the legacy provider.",
+      "now": "Both name the etcd provider, from the provider package @libredb/provider-etcd and its version, so each answer's byte_size grows by the longer notice (35 bytes at 0.1.0, measured on run_etcd_read and inspect_schema as reader by password and by certificate, and on the agent runs' tool results and schema inventory): MCP clients and the agent's model.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "etcd/connectWaitBudget",
+      "engine": "etcd",
+      "surface": "connectWaitBudget",
+      "openedBy": "#2937",
+      "legacy": "Every step of the legacy provider's connect waited the connection's query timeout (src/lib/db/providers/keyvalue/etcd/index.ts@656807315), so a console read on an address that never answers failed after 60 s with \"(Deadline exceeded after 60.000s,Waiting for LB pick)\", and Test Connection, built with its 10 s statement timeout, after 10 s with \"(Deadline exceeded after 10.015s,name resolution: 0.002s,Waiting for LB pick)\" (measured).",
+      "now": "Every open bounds each connect step by the shorter of the statement timeout it is handed and the open's time left, in whole seconds: Test Connection still answers at 10 s in the same sentence, with the stop's detail \"(Cancelled on client)\" (measured), since the package's own timer of D ends the call; every other route hands the connection's query timeout or Studio's 60 s default, so a console read on an address that never answers ends at that timeout, as the legacy connect did (derived from the open's bound and its test, packages/provider-etcd/tests/unit/provider.test.ts; not re-measured against a server).",
+      "why": "Studio hands every package open the connection's statement timeout (EngineOpen.statementTimeoutMs, #3109) and Test Connection its own 10 s, and the package caps its open's D by it."
     }
   ]
 }
