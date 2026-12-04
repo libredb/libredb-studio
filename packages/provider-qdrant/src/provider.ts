@@ -24,8 +24,9 @@
  * transport is built. A refusal of the service reaches the caller as the very object.
  *
  * TIME IS THE CALL'S DEADLINE, in whole seconds, floored (`time.ts`): the open, a surface call and a metadata route take
- * at most 10 s of it, a point read or query at most 30 s, and the agent's read all of it; a call with under a second
- * left answers its timeout before anything is queued or sent. A stop at the deadline answers the timeout naming it, a
+ * at most 10 s of it, a point read or query at most 30 s, and the agent's read all of it; the open never more than the
+ * statement timeout it is handed, in milliseconds as handed (`openCapMs`). A call with under a second left answers its
+ * timeout before anything is queued or sent. A stop at the deadline answers the timeout naming it, a
  * caller's stop before it a cancel, and a permit wait stopped either way the same words.
  *
  * A session opened to be sent statements under a read-only policy is the agent's: its open refuses a connection with no
@@ -280,13 +281,23 @@ function proofWire(site: SendSite): QdrantProofWire {
 }
 
 /**
+ * The open's cap on its requests' time: the surface's 10 s, never past the statement timeout the open is handed
+ * (`ctx.statementTimeoutMs`, in milliseconds as handed), as the legacy connect took min(10 s, queryTimeout). Not the
+ * agent read's `QdrantAgentBudget.statementTimeoutMs`, which is a later read's own budget.
+ */
+function openCapMs(ctx: OpenContext): number {
+  return Math.min(QDRANT_SURFACE_TIMEOUT_MS, ctx.statementTimeoutMs ?? QDRANT_SURFACE_TIMEOUT_MS);
+}
+
+/**
  * The open (spec 6.2): after the connection's rules, exactly two requests: `GET /` for the version the gates read,
  * which proves reachability only, then `GET /collections`, the authenticated read every credential may make. A 2xx
  * body of the second is dropped; nothing is retried, and a client that was built is closed on a failure.
  *
  * A session that will be sent statements under a read-only policy is refused with no key before any transport is
  * built, and after those two reads the server is asked to refuse an empty alias update and an empty point delete on
- * every collection the key lists (`metadata-read.ts`).
+ * every collection the key lists (`metadata-read.ts`). Every request of the open runs under one deadline D, the call's
+ * time capped at `openCapMs`, and a failure at that deadline names D.
  */
 async function open(built: Built, ctx: OpenContext): Promise<OpenAnswer<QdrantSessionHandle>> {
   const proves = ctx.policy.readOnly && ctx.policy.sendsStatements;
@@ -300,7 +311,7 @@ async function open(built: Built, ctx: OpenContext): Promise<OpenAnswer<QdrantSe
       refuseWrites: ctx.policy.refuseWrites,
     });
     if (proves && !Object.hasOwn(options.headers, "api-key")) throw keylessAgentRefusal();
-    const budget = callBudget(ctx, QDRANT_SURFACE_TIMEOUT_MS, built.now);
+    const budget = callBudget(ctx, openCapMs(ctx), built.now);
     if (budget.ms === 0) throw deadlineSentence(budget.ms);
     client = createRestQdrantClient(options, QDRANT_ROUTE_TEMPLATES, ctx.socketEgress, built.createTransport);
     const limiter = providerLimiter(built.table);

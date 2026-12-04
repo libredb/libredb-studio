@@ -22,7 +22,8 @@
  * the order verdict, and its lifetime, which `close` aborts.
  *
  * TIME IS THE CALL'S DEADLINE, in whole seconds, floored (`time.ts`): D for the open and a tree, Source or Keys panel
- * call is at most 10 s of it, health's at most 5 s, and a console run's and the agent's read's all of it. D is every
+ * call is at most 10 s of it, health's at most 5 s, and a console run's and the agent's read's all of it; the open's
+ * never more than the statement timeout it is handed, in milliseconds as handed (`openCapMs`). D is every
  * request's one absolute deadline, never a signal: the gRPC client ends a call past it as deadline-exceeded and the
  * permit wait ends at it, so the deadline's sentence names D. The signal every request takes is the call's own joined
  * with the session's lifetime, so a caller's stop or the session's close is a cancel. A call with under a second left
@@ -192,6 +193,15 @@ function deadlineOf(built: Built, ctx: CallContext, capMs: number): Deadline {
   return { ms, end: at + ms };
 }
 
+/**
+ * The open's cap on its snapshot read: the surface deadline, never past the statement timeout the open is handed
+ * (`ctx.statementTimeoutMs`, in milliseconds as handed), as the legacy connect took min(10 s, queryTimeout). Not the
+ * agent read's `OxiaAgentBudget.statementTimeoutMs`, which is a later read's own budget.
+ */
+function openCapMs(ctx: OpenContext): number {
+  return Math.min(OXIA_SURFACE_DEADLINE_MS, ctx.statementTimeoutMs ?? OXIA_SURFACE_DEADLINE_MS);
+}
+
 /** The signal every request of a call takes: the call's own joined with the session's lifetime. */
 function stopOf(ctx: CallContext, session: OxiaSessionHandle): AbortSignal {
   return AbortSignal.any([ctx.signal, session.lifetime.signal]);
@@ -278,8 +288,8 @@ async function rereadAfterDeadline(
 
 /**
  * The open: the connection's rules, which refuse before any channel exists, then the client and one snapshot read
- * under D, which runs the dial policy over every leader; no order probe. A client that was built holds channels, so
- * an open that fails after it closes it.
+ * under D, the call's time capped at `openCapMs`, which runs the dial policy over every leader; no order probe. A
+ * client that was built holds channels, so an open that fails after it closes it.
  */
 async function open(built: Built, ctx: OpenContext): Promise<OpenAnswer<OxiaSessionHandle>> {
   let session: OxiaSessionHandle | undefined;
@@ -295,7 +305,7 @@ async function open(built: Built, ctx: OpenContext): Promise<OpenAnswer<OxiaSess
       socketEgress: ctx.socketEgress,
     });
     const errors = wire.oxiaErrorConnection(options, 0);
-    const deadline = deadlineOf(built, ctx, OXIA_SURFACE_DEADLINE_MS);
+    const deadline = deadlineOf(built, ctx, openCapMs(ctx));
     if (deadline.ms === 0) throw noTimeLeft(errors, "connection test");
     const client = wire.createGrpcOxiaClient(options, built.transport, built.now);
     const limiter = providerLimiter(built.table);

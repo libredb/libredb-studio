@@ -1709,7 +1709,7 @@
       "surface": "zeroDeadlineSentence",
       "openedBy": "#2933",
       "legacy": "A request that met its deadline was refused naming the deadline in exact seconds, such as 0.03 s (src/lib/db/providers/vector/weaviate/execute.ts@31403c4a4).",
-      "now": "The deadline is named in whole seconds, so a call with less than half a second left names 0 s; an agent read so left (run_weaviate_read with a timeout_ms that leaves under half a second) is refused before sending, outcome not-sent, saying the read was not sent and why.",
+      "now": "The deadline is named in whole seconds, so a call with less than half a second left names 0 s; an agent read so left (run_weaviate_read with a timeout_ms that leaves under half a second) is refused before sending, outcome not-sent, saying the read was not sent and why. The open's deadline is also never more than the statement timeout the open is handed, in milliseconds as handed, so an open handed 2,500 ms names 2500 ms, as the legacy connect took min(10 s, queryTimeout).",
       "why": "The package reads its time from the call's deadline, which the host hands it in whole milliseconds and the package words in whole seconds."
     },
     {
@@ -1880,7 +1880,7 @@
       "surface": "zeroDeadlineSentence",
       "openedBy": "#2934",
       "legacy": "A request's deadline was measured in milliseconds from the connection's query timeout (qdrantDeadlineMs and qdrantServerTimeout in src/lib/db/providers/vector/qdrant/execute.ts@3752206fa), the server timeout written as max(1, floor(D) - 1) whole seconds of the time D left, so it never named less than one second.",
-      "now": "Deadlines are whole seconds floored from the call's time left, so a budget of 10.9 s names 10 s, and a call with under a second left names 0 and sends nothing: an agent read so left (run_qdrant_read with a timeout_ms under about a second) is refused before sending, outcome not-sent, saying the read was not sent and why, and any other call answers its timeout.",
+      "now": "Deadlines are whole seconds floored from the call's time left, so a budget of 10.9 s names 10 s, and a call with under a second left names 0 and sends nothing: an agent read so left (run_qdrant_read with a timeout_ms under about a second) is refused before sending, outcome not-sent, saying the read was not sent and why, and any other call answers its timeout. The open's deadline is also never more than the statement timeout the open is handed, in milliseconds as handed, so an open handed 2,500 ms names 2500 ms, as the legacy connect took min(10 s, queryTimeout).",
       "why": "The package reads its time from the call's deadline, which the host hands it, and never sends a request whose server timeout would be under one second."
     },
     {
@@ -2429,7 +2429,7 @@
       "surface": "zeroDeadlineSentence",
       "openedBy": "#2935",
       "legacy": "A request's deadline was measured in milliseconds: each gRPC call took its class's deadline at its send, 30 s for Query, Search and HybridSearch and 10 s for every other, capped by the connection's query timeout (deadlineMs in src/lib/db/providers/vector/milvus/grpc-client.ts@242a431e9), so no call was refused for having less than a second left.",
-      "now": "Deadlines are whole seconds floored from the call's time left, and each RPC's gRPC deadline is its class's capped by what is left of the call; a call with under a second left names 0 and sends nothing: an agent read so left (run_milvus_read with a timeout_ms under about a second) is refused before sending, outcome not-sent, saying the read was not sent and why, and any other call answers its timeout.",
+      "now": "Deadlines are whole seconds floored from the call's time left, and each RPC's gRPC deadline is its class's capped by what is left of the call; a call with under a second left names 0 and sends nothing: an agent read so left (run_milvus_read with a timeout_ms under about a second) is refused before sending, outcome not-sent, saying the read was not sent and why, and any other call answers its timeout. The open's deadline is also never more than the statement timeout the open is handed, in milliseconds as handed, so an open handed 2,500 ms names 2,500 ms, as the legacy connect took min(10 s, queryTimeout).",
       "why": "The package reads its time from the call's deadline, which the host hands it, in Milvus's whole seconds."
     },
     {
@@ -2798,7 +2798,7 @@
       "surface": "zeroDeadlineSentence",
       "openedBy": "#2936",
       "legacy": "A call's deadline was measured in milliseconds from the connection's call timeout (callTimeoutMs in src/lib/db/providers/keyvalue/oxia/connection-options.ts@56e22a764), so no call was refused for having less than a second left.",
-      "now": "Deadlines are whole seconds floored from the call's time left; a call with under a second left names 0 and sends nothing: the console, the tree, the Keys panel and Test Connection answer their timeout naming 0 s, and an agent read so left is refused before sending, outcome not-sent, saying the read was not sent and why.",
+      "now": "Deadlines are whole seconds floored from the call's time left; a call with under a second left names 0 and sends nothing: the console, the tree, the Keys panel and Test Connection answer their timeout naming 0 s, and an agent read so left is refused before sending, outcome not-sent, saying the read was not sent and why. The open's deadline is also never more than the statement timeout the open is handed, in milliseconds as handed, so an open handed 2,500 ms names 2,500 ms, as the legacy connect took min(10 s, the query timeout).",
       "why": "The package reads its time from the call's deadline, which the host hands it, in whole seconds, as Milvus's."
     },
     {

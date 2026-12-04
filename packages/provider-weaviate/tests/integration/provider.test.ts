@@ -180,6 +180,49 @@ describe("connect", () => {
     expect(clients.closed).toBe(1);
   });
 
+  // The legacy connect waited min(10 s, queryTimeout) in exact milliseconds; the time left stays whole seconds.
+  test.each([
+    { handed: 4_000, left: 60_000, named: 4_000 },
+    { handed: 2_500, left: 60_000, named: 2_500 },
+    { handed: 400, left: 60_000, named: 400 },
+    { handed: 60_000, left: 60_000, named: 10_000 },
+    { handed: 5_000, left: 3_400, named: 3_000 },
+  ])(
+    "the open waits the statement timeout it is handed, under the surface's 10 s and the time left: $handed ms handed, $left ms left",
+    async ({ handed, left, named }) => {
+      const clients = fakeClients(() => Promise.reject(new WeaviateTransportFailure("timeout", "timed out")));
+      const record = served(weaviateProviderImpl({ createTransport: clients.factory }) as ProviderImpl<unknown>);
+      const error = await rejection(
+        record.open({ ...openContext({ queryTimeout: left }), statementTimeoutMs: handed }),
+      );
+      expect(refusalOf(error)).toEqual({
+        kind: "timeout",
+        message: `The request to Weaviate did not finish within ${named} ms, so Studio stopped waiting.`,
+      });
+      // Sent, never refused as no time left: a sub-second statement timeout bounds the request, as legacy's did.
+      expect(clients.calls.map((call) => call.method)).toEqual(["meta"]);
+    },
+  );
+
+  test("the open's requests stop at the statement timeout it is handed, never only at the deadline", async () => {
+    const clients = fakeClients(
+      (_request, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new WeaviateTransportFailure("timeout", "timed out")), {
+            once: true,
+          });
+        }),
+    );
+    const record = served(weaviateProviderImpl({ createTransport: clients.factory }) as ProviderImpl<unknown>);
+    const context = { ...openContext(), statementTimeoutMs: 1 };
+    const error = await rejection(record.open(context));
+    expect(refusalOf(error)).toEqual({
+      kind: "timeout",
+      message: "The request to Weaviate did not finish within 1 ms, so Studio stopped waiting.",
+    });
+    expect(context.signal.aborted).toBe(false);
+  });
+
   test("a server older than 1.37 connects with one warning; a supported or unread version with none", async () => {
     const old = providerOf(overriding(SURFACE, { meta: () => json({ version: "1.36.9" }) })).provider;
     expect(old.connectWarnings()).toEqual([]);
