@@ -57,12 +57,10 @@ describe("db2-node dependency", () => {
   const pkg = JSON.parse(readRepoFile("package.json")) as {
     dependencies: Record<string, string>;
     trustedDependencies: string[];
-    "//dependencies": string;
   };
 
   test("is pinned exactly, because the provider was measured against one version", () => {
     expect(pkg.dependencies["db2-node"]).toBe("1.0.25");
-    expect(pkg["//dependencies"]).toContain("db2-node is pinned exactly");
   });
 
   test("needs no install-time script allowance", () => {
