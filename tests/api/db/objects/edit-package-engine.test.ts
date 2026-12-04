@@ -14,7 +14,8 @@
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets, and every planted value is
  * generated at run time. Only `@/lib/auth` is mocked, its session read from a variable a case may change. Paths are
  * built with `path.join` by the fixture, no file mode, link or line ending is read, and nothing awaits a timer, so
- * every platform reaches the same step.
+ * every platform reaches the same step. The one case of a real deadline waits on the route's answer alone, which the
+ * deadline ends, and settles the package's late answer with a plain value after it.
  */
 // oxlint-disable no-await-in-loop -- each post runs after the one before, on one rate limiter cleared per post.
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
@@ -38,8 +39,8 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
 import { SeedConnectionError } from "@/lib/seed/resolve-connection";
 import type { ObjectEditPlan } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
-import { createHostCore } from "@/lib/provider-host/core/host-core";
-import { installHostCore } from "@/lib/provider-host/instance";
+import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import * as admission from "@/lib/query-events/admission";
 import * as querySink from "@/lib/query-events/sink";
 import type { QueryEventInput } from "@/lib/query-events/types";
@@ -878,4 +879,192 @@ describe("POST /api/db/objects/edit-apply on a provider package's engine", () =>
       events.mockRestore();
     }
   });
+
+  test("an apply core refuses before the call answers that nothing was sent, and the package is never called", async () => {
+    // The apply's deadline already passed when it starts, and a path one level deeper than the model admits: each is
+    // refused by the real edit call before any call, outcome not-sent.
+    const beforeTheCall: ((real: HostCore) => HostCore["editCall"])[] = [
+      (real) => (session, request, ctx, ports) =>
+        real.editCall(session, request, request.action === "apply" ? { ...ctx, deadline: Date.now() - 1 } : ctx, ports),
+      (real) => (session, request, ctx, ports) =>
+        real.editCall(
+          session,
+          request.action === "apply" ? { ...request, path: [...request.path, "deeper"] } : request,
+          ctx,
+          ports,
+        ),
+    ];
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    const events = spyOn(querySink, "recordQueryEvent").mockImplementation(() => undefined);
+    try {
+      for (const editCall of beforeTheCall) {
+        const connection = connectionOf(EDIT);
+        const built = await sealedPlan(EDIT, connection);
+        getServerAuditBuffer().clear();
+        events.mockClear();
+        const seen = applyHooks(EDIT, built.stored);
+        const answered = await withCore(
+          (real) => ({ ...real, editCall: editCall(real) as HostCore["editCall"] }),
+          () => post(applyRoute, applyBody(connection, built)),
+        );
+        expect(answered).toEqual({
+          status: 200,
+          body: {
+            outcome: "refused",
+            refusal: {
+              refusal: "guard",
+              sentence:
+                "Studio refused this apply before calling the provider package, so it sent nothing to the database and nothing changed.",
+              at: { within: "none" },
+            },
+            duration: expect.any(Number),
+          },
+        });
+        expect(asked(seen).map(({ action }) => action)).toEqual(["current"]);
+        expect(editEvents().map(({ action, result, reason }) => [action, result, reason])).toEqual([
+          ["PLAN", "success", undefined],
+          [built.plan.strategy, "failure", "object_edit_guard_refused"],
+        ]);
+        expect(
+          events.mock.calls.map(([input]) => [(input as QueryEventInput).status, (input as QueryEventInput).errorCode]),
+        ).toEqual([["error", undefined]]);
+      }
+    } finally {
+      events.mockRestore();
+      error.mockRestore();
+    }
+
+    // The control: an apply the package itself fails was sent, so whether it was applied is unknown.
+    const connection = connectionOf(EDIT);
+    const built = await sealedPlan(EDIT, connection);
+    const failed = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      applyHooks(EDIT, built.stored, { apply: () => Promise.reject(new Error(randomUUID())) });
+      expect((await post(applyRoute, applyBody(connection, built))).body).toMatchObject({
+        outcome: "interrupted",
+        committed: "unknown",
+      });
+    } finally {
+      failed.mockRestore();
+    }
+  });
+
+  test("an unavailable revision reaches the package's apply without a reason, whatever the record grants", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      for (const engine of [EDIT, WORDS]) {
+        const connection = connectionOf(engine);
+        const text = `value ${randomUUID()}`;
+        const stored = `stored ${randomUUID()}`;
+        const reason = `no token here ${randomUUID()}`;
+        hooksFor(engine, async () => ({ ...planOf(text, stored), revision: { check: "unavailable", reason } }));
+        const planned = await post(planRoute, planBody(connection, `key-${randomUUID()}`, text));
+        expect([engine, planned.status]).toEqual([engine, 200]);
+        const seen = applyHooks(engine, stored, {
+          apply: async () => ({ outcome: "applied", revision: { check: "unavailable", reason } }),
+        });
+        expect((await post(applyRoute, applyBody(connection, planned.body as Built))).status).toBe(200);
+        expect([engine, (asked(seen)[1] as { revision: unknown }).revision]).toEqual([
+          engine,
+          { check: "unavailable" },
+        ]);
+      }
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("Studio's withheld sentence is never logged as the package's reason", async () => {
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const connection = connectionOf(EDIT);
+      const text = `value ${randomUUID()}`;
+      const stored = `stored ${randomUUID()}`;
+      const reason = `no token here ${randomUUID()}`;
+      hooksFor(EDIT, async () => ({ ...planOf(text, stored), revision: { check: "unavailable", reason } }));
+      const planned = await post(planRoute, planBody(connection, `key-${randomUUID()}`, text));
+      // The client reads Studio's sentence in the package's place, and the log holds the package's own reason.
+      expect((planned.body as Built).plan.revision).toEqual({
+        check: "unavailable",
+        reason: PACKAGE_SENTENCE_WITHHELD,
+      });
+      expect(warn.mock.calls).toEqual([
+        ["A provider package's answer gave a reason", { route: "api/db/objects/edit-plan", reason }],
+      ]);
+
+      // The package answers the revision it was handed.
+      applyHooks(EDIT, stored);
+      const applied = await post(applyRoute, applyBody(connection, planned.body as Built));
+      expect(applied.status).toBe(200);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(PACKAGE_SENTENCE_WITHHELD);
+      // The revision it was handed carries no reason, which is not an applied answer's form.
+      expect(applied.body).toMatchObject({ outcome: "interrupted", committed: "unknown" });
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
+  // The route waits for the real deadline: the connection's statement timeout of 1 ms, which the facade reads as its
+  // floor, plus the 10 s slack every facade call adds (`EXECUTE_SLACK_MS`), so this case takes about 10 s and states
+  // its own bound of 30 s, past bun's 5 s default, for a slow runner.
+  test("an apply whose deadline passes is answered as the deadline, end to end", async () => {
+    const connection = connectionOf(EDIT, { queryTimeout: 1 });
+    const built = await sealedPlan(EDIT, connection);
+    getServerAuditBuffer().clear();
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    let reached: () => void = () => undefined;
+    const atApply = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    let finish: (answer: unknown) => void = () => undefined;
+    const late = new Promise<unknown>((resolve) => {
+      finish = resolve;
+    });
+    try {
+      applyHooks(EDIT, built.stored, {
+        apply: () => {
+          reached();
+          return late;
+        },
+      });
+      const answered = await post(applyRoute, applyBody(connection, built));
+      await atApply;
+      expect(answered).toEqual({
+        status: 200,
+        body: {
+          outcome: "interrupted",
+          committed: "unknown",
+          sentence:
+            "The object edit apply did not answer within the statement timeout of 0.1 seconds and 10 seconds more " +
+            "for the engine's own answer, so Studio stopped waiting for it. Whether it was applied is unknown. " +
+            "Re-read the object before trying again: a retry would be a second apply.",
+          duration: expect.any(Number),
+        },
+      });
+      expect((answered.body as { duration: number }).duration).toBeGreaterThanOrEqual(10_000);
+      expect(editEvents().map(({ result, reason }) => [result, reason])).toEqual([
+        ["success", undefined],
+        ["failure", "object_edit_interrupted"],
+      ]);
+    } finally {
+      // The package's late answer, settled with a plain value once the route answered; the core drops it.
+      finish({ outcome: "applied", revision: built.plan.revision });
+      error.mockRestore();
+    }
+  }, 30_000);
 });
+
+/** Runs `body` with a core `make` builds around the real one installed, then puts the real one back. */
+async function withCore<T>(make: (real: HostCore) => HostCore, body: () => Promise<T>): Promise<T> {
+  const real = hostCore();
+  forgetHostCore();
+  installHostCore(make(real), "test");
+  try {
+    return await body();
+  } finally {
+    forgetHostCore();
+    installHostCore(real, "test");
+  }
+}

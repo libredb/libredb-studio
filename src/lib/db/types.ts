@@ -4468,7 +4468,10 @@ export type ObjectEditOutcome =
       readonly code?: string;
       readonly duration: number;
     }
-  /** The engine refused the write. Nothing changed. */
+  /**
+   * The engine refused the write, or Studio did before sending anything, in Studio's own sentence (a `guard` or
+   * `privilege` refusal). Nothing changed.
+   */
   | { readonly outcome: "refused"; readonly refusal: ObjectEditRefusal; readonly duration: number }
   /**
    * The statement was SENT and the engine's answer never arrived: a timeout, a cancellation, a
