@@ -369,6 +369,8 @@ describe("beneath a declared root", () => {
     expect(answer).toContain('"units":"no units published"');
   });
 
+  // Twenty-two reads through the in-process server: about one second alone on a developer machine, past bun's default
+  // 5 s in a four-job shard on a CI runner (main's run 47312621040), so the title states the time it needs.
   test("the identity, session, credential, pruned and refused nodes and the folder outside answer as a missing id", async () => {
     for (const kind of KINDS) {
       const missing = await read(kind(ids.missing), ids.missing);
@@ -385,7 +387,7 @@ describe("beneath a declared root", () => {
     }
     const history = await read({ history: ids.outside }, ids.outside);
     expect(history.answer).toBe(`OpcuaAgentError: ${OPCUA_AGENT_FAILURE_SENTENCES.status("BadNodeIdUnknown")}`);
-  });
+  }, 30_000);
 
   test("a value whose units property the walk pruned answers that its units were not read, and never reads it", async () => {
     const { answer, requests: sent } = await read({ read: [ids.temp] }, ids.temp);
