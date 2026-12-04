@@ -305,6 +305,7 @@
         "hyparquet-compressors": "1.1.3",
       },
       "devDependencies": {
+        "@duckdb/node-api": "1.5.5-r.5",
         "esbuild": "0.28.2",
         "typescript": "^6.0.3",
       },

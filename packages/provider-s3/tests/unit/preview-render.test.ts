@@ -2,12 +2,15 @@
  * The preview's sentences: each is one literal in this module, filled from the
  * limits in force, never carrying stored bytes or a parser's message; names are spelled the way a
  * command line reads them, or by a fixed phrase when no command line can. Then the Source tab parts and the
- * console result built from a preview. Every fixture's preview end to end comes with previewObject.
+ * console result built from a preview, then every fixture's preview end to end: its Source document passes the SDK's
+ * source answer check, the check the host applies to a Source answer, and its console result keeps the QueryResult
+ * shape.
  */
 import { describe, expect, spyOn, test } from "bun:test";
-import { SOURCE_CHARACTER_LIMIT, sourceBoundTruncationReason } from "@libredb/provider-sdk/calls";
+import { readdirSync } from "node:fs";
+import { checkSourceAnswer, SOURCE_CHARACTER_LIMIT, sourceBoundTruncationReason } from "@libredb/provider-sdk/calls";
 import * as shellWords from "@libredb/provider-sdk/console";
-import type { S3Preview } from "../../src/preview";
+import { previewObject, type S3Preview } from "../../src/preview";
 import {
   EMPTY_OBJECT_SENTENCE,
   FOOTER_BAD_BARE,
@@ -22,6 +25,7 @@ import {
   spellName,
   UNSPELLABLE_NAME,
 } from "../../src/preview-render";
+import { fakeReader, fixture, headOf, PREVIEW_FIXTURES } from "../helpers/preview-reader";
 
 describe("the preview's sentences, verbatim", () => {
   test("every sentence, exactly once, under its id", () => {
@@ -575,5 +579,63 @@ describe("previewQueryResult", () => {
       previewQueryResult({ kind: "refused", sentence: "The Parquet data could not be decoded.", notices: [] }, 1)
         .warnings,
     ).toEqual([{ message: "The Parquet data could not be decoded." }]);
+  });
+});
+
+describe("every fixture, end to end", () => {
+  const names = readdirSync(PREVIEW_FIXTURES).sort();
+  const metadata = {
+    id: "metadata",
+    label: "Metadata",
+    text: "{}",
+    language: "json",
+    form: "complete",
+    origin: "rendered",
+  } as const;
+
+  test("every Source document passes the SDK's source answer check, with and without a caller limit", async () => {
+    for (const name of names) {
+      const object = fixture(name);
+      // oxlint-disable-next-line no-await-in-loop -- each fixture is previewed in turn, as the decode slot allows.
+      const preview = await previewObject({
+        head: headOf(object, name),
+        reader: fakeReader(object),
+        request: {},
+        purpose: "source",
+        signal: new AbortController().signal,
+      });
+      for (const limit of [undefined, 100]) {
+        const request = { path: [`studio-demo/${name}`], kind: "object" };
+        const document = {
+          ...request,
+          parts: [metadata, ...previewSourceParts(preview, { bucket: "studio-demo", key: name, limit })],
+        };
+        expect(checkSourceAnswer(request, document), `${name} with limit ${limit}`).toMatchObject({ kind: "read" });
+      }
+    }
+  });
+
+  test("every console result keeps the QueryResult contract", async () => {
+    for (const name of names) {
+      const object = fixture(name);
+      // oxlint-disable-next-line no-await-in-loop -- each fixture is previewed in turn, as the decode slot allows.
+      const preview = await previewObject({
+        head: headOf(object, name),
+        reader: fakeReader(object),
+        request: {},
+        purpose: "console",
+        signal: new AbortController().signal,
+      });
+      const result = previewQueryResult(preview, 1);
+      expect(new Set(result.fields).size, name).toBe(result.fields.length);
+      expect(
+        result.fields.every((field) => field !== ""),
+        name,
+      ).toBe(true);
+      for (const row of result.rows) expect(Object.keys(row).sort(), name).toEqual([...result.fields].sort());
+      if (result.columnTypes !== undefined)
+        expect(Object.keys(result.columnTypes).sort(), name).toEqual([...result.fields].sort());
+      if (result.warnings !== undefined) expect(result.warnings.length, name).toBeGreaterThan(0);
+    }
   });
 });
