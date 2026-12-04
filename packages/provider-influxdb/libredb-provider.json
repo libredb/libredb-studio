@@ -1596,7 +1596,8 @@
         "agentWalkScope": null,
         "schemaDiffScope": null,
         "maskedNameKinds": [],
-        "declaresForeignKeys": false
+        "declaresForeignKeys": false,
+        "addressNameList": "measurements"
       },
       "grants": {
         "grants": {
@@ -2040,6 +2041,21 @@
         ]
       },
       "sqlGenerators": null,
+      "sqlStatements": {
+        "identifierQuoting": "double-always",
+        "terminator": "none",
+        "previewTimeWindow": {
+          "column": "time",
+          "since": "now() - INTERVAL '1 hour'",
+          "note": "Newest rows of the last hour. No row means no row is newer: widen INTERVAL '1 hour' below.",
+          "examples": [
+            "A wider window: WHERE \"time\" >= now() - INTERVAL '1 day'",
+            "One row per minute: SELECT date_bin(INTERVAL '1 minute', \"time\") AS minute, avg({column}) FROM {table} WHERE \"time\" >= now() - INTERVAL '1 hour' GROUP BY 1 ORDER BY 1",
+            "Timestamps are UTC with no zone suffix; time AT TIME ZONE 'UTC' shows a Z."
+          ]
+        },
+        "writtenIn": "Apache DataFusion SQL as InfluxDB 3 runs it, not InfluxQL and not Flux: one SELECT, WITH, VALUES, SHOW, EXPLAIN or DESCRIBE statement; unquoted names fold to lower case; the time column is \"time\"; filter time with now() - INTERVAL '1 hour'."
+      },
       "policy": {
         "writeReach": "none",
         "readsFileAccessPosture": false,

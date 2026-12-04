@@ -17,10 +17,12 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { readFunctionSlots } from "@libredb/provider-sdk/calls";
+import { spelledName } from "@libredb/provider-sdk/completion";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { influxqlSelectQuery, influxqlTableQuery } from "../../src/influxql-generators";
+import { InfluxqlQuoteError, influxqlSource } from "../../src/influxql-quote";
 import record from "../../src/index";
 import { influxqlConfirmation, readInfluxqlAgentRequest } from "../../src/language";
 import legacyCapabilitiesInfluxdb from "../fixtures/legacy-capabilities-influxdb.json" with { type: "json" };
@@ -86,7 +88,8 @@ describe("the manifest", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model
     // and its presentation, and the editor write path's proof, which names the package's own read policy. InfluxDB 3
     // also states the paging Studio writes and the statements run_read_query names, which the legacy row of
-    // src/lib/sql/read-query-forms.ts held.
+    // src/lib/sql/read-query-forms.ts held, and its SQL statement facts, which its legacy provider answered as three
+    // capabilities and a label.
     expect(differences(LEGACY.influxdb.declaration, engineOf("influxdb"))).toEqual([
       "/editor/dialect",
       "/editor/language/completionData (added)",
@@ -102,6 +105,7 @@ describe("the manifest", () => {
       "/objects (added)",
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
+      "/sqlStatements (added)",
       "/sqlText/paging (added)",
       "/sqlText/readQueryForms (added)",
     ]);
@@ -322,6 +326,81 @@ describe("the manifest", () => {
     expect(engineOf("influxdb").sqlText?.readQueryForms).toBeUndefined();
     expect(LEGACY.influxdb.capabilities.supportsResultPagination).toBe(false);
     expect(engineOf("influxdb").mcp.statementRead).toBe(false);
+  });
+
+  test("InfluxDB 3's SQL statement facts are its legacy provider's quoting, terminator and preview window, and its legacy written-in words", () => {
+    // The legacy InfluxDB 3 provider answered the first three as capabilities and the words as its statementLanguage
+    // label; Studio composes the facts back into the same capabilities and says the words as the same label.
+    const legacy = legacyCapabilitiesInfluxdb3;
+    const facts = engineOf("influxdb3").sqlStatements;
+    expect(facts).toEqual({
+      identifierQuoting: legacy.capabilities.identifierQuoting,
+      terminator: legacy.capabilities.statementTerminator,
+      previewTimeWindow: legacy.capabilities.previewTimeWindow,
+      writtenIn: legacy.labels.statementLanguage,
+    } as never);
+    // Each also as written, so a stale capture cannot pass on both sides of the comparison above.
+    expect(facts?.identifierQuoting).toBe("double-always");
+    expect(facts?.terminator).toBe("none");
+    expect(facts?.previewTimeWindow?.column).toBe("time");
+    expect(facts?.previewTimeWindow?.since).toBe("now() - INTERVAL '1 hour'");
+    expect(facts?.writtenIn).toStartWith("Apache DataFusion SQL as InfluxDB 3 runs it, not InfluxQL and not Flux:");
+    // The words are said only under the engine's grant of its statement language, which its row gives.
+    expect(engineOf("influxdb3").grants?.grants.statementLanguage).toBe("sql");
+    // InfluxQL states none: its query language is not SQL, so no reader reads such facts for it, and its words are its
+    // statement language data's writtenIn. Its legacy terminator, none, was read by Studio's SQL forms and the SQL
+    // run target only, and InfluxQL's tree click and Generate Query are its own request functions, which write none.
+    expect(engineOf("influxdb").sqlStatements).toBeUndefined();
+    expect(LEGACY.influxdb.capabilities.statementTerminator).toBe("none");
+    expect(engineOf("influxdb").statementLanguageData?.agent?.text.writtenIn).toBe(
+      legacyCapabilitiesInfluxdb.labels.statementLanguage,
+    );
+  });
+
+  test("InfluxQL's object model names its measurements name list as its address name list, which writes every address the legacy grounding wrote", () => {
+    const influxdb = engineOf("influxdb");
+    expect(influxdb.objects?.addressNameList).toBe("measurements");
+    const list = influxdb.editor.language.completionData?.nameLists.find(
+      (candidate) => candidate.name === influxdb.objects?.addressNameList,
+    );
+    if (list === undefined) throw new Error("The completion table holds no list the address name list names.");
+    expect(list.objectKinds).toEqual(["measurement"]);
+    expect(list.segments).toBe("all");
+    // InfluxDB 3's tables are addressed by their one segment, SQL's own qualification.
+    expect(engineOf("influxdb3").objects?.addressNameList).toBeUndefined();
+    // The legacy grounding wrote a measurement's [database, measurement] path with influxqlSource (the InfluxQL
+    // generators' quotePath), and threw where it holds a control character the scanner has no escape for.
+    const legacyAddress = (at: readonly [string, string]): string | undefined => {
+      try {
+        return influxqlSource(...at);
+      } catch (error) {
+        expect(error).toBeInstanceOf(InfluxqlQuoteError);
+        return undefined;
+      }
+    };
+    const paths: readonly (readonly [string, string])[] = [
+      ["home", "home"],
+      ["db", "cpu.load"],
+      ["my db", 'say "hi"'],
+      ["back\\slash", "m"],
+      ["line\nbreak", "m"],
+      ["d", "été"],
+      ["d", "emoji\u{1F600}"],
+      ["", "m"],
+      ["d", ".."],
+      ["d", "rp.m"],
+      ["d", "a$b"],
+      ["d", "'; DROP DATABASE x"],
+      ["d", "tab\there"],
+      ["d", "f\rx"],
+      ["d", "t\u007f"],
+      ["d", "nul\u0000"],
+    ];
+    for (const at of paths) expect([at, spelledName(list, at)]).toEqual([at, legacyAddress(at)]);
+    // One difference, a name legacy wrote and the list has no spelling of: a lone surrogate, which InfluxDB's UTF-8
+    // wire cannot answer; Studio refuses the grounding of such a path by its named error instead.
+    expect(legacyAddress(["d", "lone\ud800"])).toBe('"d".."lone\ud800"');
+    expect(spelledName(list, ["d", "lone\ud800"])).toBeUndefined();
   });
 
   test("the compatibility entries name InfluxDB 1.13.1, 2.9.1 and 3.12.0 Core at the image digests their captures name", () => {

@@ -26,7 +26,7 @@ describe("the presentation", () => {
     const engines = manifestJson.engines as { id: string; presentation?: unknown }[];
     expect(engines.map((engine) => engine.id)).toEqual(["influxdb", "influxdb3"]);
     // `statementLanguage` is plan mode's "written in" text, which InfluxQL's statement language data states as its
-    // `writtenIn`, and InfluxDB 3's SQL text states with the member its own item defines; it is no presentation label.
+    // `writtenIn`, and InfluxDB 3's SQL statement facts as theirs (manifest.test.ts); it is no presentation label.
     for (const [engine, legacy, color] of [
       [engines[0], legacyCapabilitiesInfluxdb, "hue-purple-alt"],
       [engines[1], legacyCapabilitiesInfluxdb3, "hue-violet-alt"],

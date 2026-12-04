@@ -16,8 +16,9 @@
  * ones `table_schema = 'iox'` keeps, are what the record's listing answers), and the column listings of the tables
  * other than `home` and the hostile one, answered with `home`'s. The token is made at run time.
  *
- * Studio's own tools over the engine (MCP's `run_read_query`, the generators' windowed preview) are not the
- * package's: they stay with Studio's tests until the engine's switch.
+ * Studio's own tools over the engine (MCP's `run_read_query`, the generators) are not the package's: they stay with
+ * Studio's tests until the engine's switch. The windowed preview those generators write from the manifest's SQL
+ * statement facts is composed here by the forms the SDK documents for them (tests/helpers/sql-statements.ts).
  */
 import { describe, expect, test } from "bun:test";
 import { buildInfluxConnectionOptions } from "../../src/connection-options";
@@ -35,6 +36,7 @@ import {
 } from "../helpers/fixtures";
 import { assertObjectSurface } from "../helpers/object-surface";
 import { AGENT_STATEMENTS, implOver, type Opening, served, servedProvider } from "../helpers/served";
+import { windowedPreview } from "../helpers/sql-statements";
 import { type RecordedInfluxRequest, recordingInfluxTransport } from "../helpers/transport";
 
 const S = INFLUX_ERROR_SENTENCES as unknown as Record<string, string & ((...parts: string[]) => string)>;
@@ -135,6 +137,22 @@ describe("InfluxDB 3.12.0 Core, replayed", () => {
     await provider.connect();
     const detail = await provider.describeObject(['we"ird name;x'], "table");
     expect(detail.columns.map((column) => column.name)).toEqual(["time", "room", "v"]);
+    await provider.disconnect();
+  });
+
+  test("the windowed preview of home the stated facts write, with Studio's LIMIT 50, is the text the capture ran, and the record answers its rows", async () => {
+    const preview = capture("sql-preview-home");
+    const q = (preview.request.body as { q: string }).q;
+    // Studio pages the preview by the engine's stated paging, LIMIT n OFFSET m, the first page with no OFFSET.
+    expect(`${windowedPreview("home")} LIMIT 50`).toBe(q);
+    const { provider, wire } = recordedServer({ [q]: preview });
+    await provider.connect();
+    const result = await provider.query(q);
+    expect(body(wire.requests.at(-1) as RecordedInfluxRequest)).toEqual(
+      preview.request.body as { db: string; q: string; format: string },
+    );
+    expect(result.fields).toEqual(["co", "hum", "room", "temp", "time"]);
+    expect(result.rows.length).toBeGreaterThan(0);
     await provider.disconnect();
   });
 
