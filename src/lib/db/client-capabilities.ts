@@ -27,6 +27,7 @@ import type {
   KindRowAction as DeclaredRowAction,
   ObjectKind,
   ObjectModel,
+  SqlStatements,
   WritingForms,
 } from "@libredb/provider-sdk/manifest";
 import { servesSqlText } from "@/lib/catalog/client-catalog-of";
@@ -135,6 +136,12 @@ const NOT_OFFERED = Object.freeze({
  *   the two offers as booleans (`writingFormMembers`); absent where the record states no forms or no SQL writing, which
  *   their readers read as no Create action, no inline edit and no test data. A legacy record states none: provider-meta
  *   answers a legacy engine its provider's own.
+ * - `identifierQuoting`, `statementTerminator` and `previewTimeWindow`: the SQL statement facts the record states
+ *   (`EngineRecord.sqlStatements`, `sqlStatementMembers`), the quoting where it states one, `"none"` where its
+ *   terminator is none, and the window by reference where it states one; each absent otherwise, which the generators
+ *   and the run target read as Studio's default quoting, a statement ending with `;` and an unwindowed preview. A
+ *   legacy record states none: provider-meta answers a legacy engine its provider's own. The written-in words are no
+ *   capability: the agent reads them as a label (`agentEngineDeclarations` in src/lib/agent/engine-view.ts).
  * - `schemaRefreshPattern`: the record's declared pattern (`EngineRecord.schemaRefreshPattern`, clause M-96), or
  *   `NO_SCHEMA_REFRESH_PATTERN` where it states none, so no tree is refreshed on a statement.
  * - `supportsResultPagination`: true where the record states the paging Studio writes (`EngineRecord.paging`,
@@ -181,6 +188,7 @@ export function recordCapabilities(
     ...(engine.offers.columnProfile ? {} : { supportsColumnProfiling: false as const }),
     schemaRefreshPattern: engine.schemaRefreshPattern ?? NO_SCHEMA_REFRESH_PATTERN,
     ...writingFormMembers(engine, engine.client.sqlWriting?.forms),
+    ...sqlStatementMembers(engine.sqlStatements),
     ...(queryLanguage === "sql" && !servesSqlText(engine) ? { supportsSqlFormat: false } : {}),
     ...maintenanceMembers(session),
     supportsQueryCancel: calls.console.cancel === "offered",
@@ -230,6 +238,22 @@ function maintenanceMembers(
     supportsMaintenance,
     maintenanceOperations,
     ...(Object.keys(maintenanceOperationSpecs ?? {}).length === 0 ? {} : { maintenanceOperationSpecs }),
+  };
+}
+
+/**
+ * The members `facts`, the SQL statement facts a record states, answers, each under the capability a legacy provider
+ * answers it with; none where the record states none. See `recordCapabilities`.
+ */
+function sqlStatementMembers(
+  facts: SqlStatements | null,
+): Pick<ProviderCapabilities, "identifierQuoting" | "statementTerminator" | "previewTimeWindow"> {
+  if (facts === null) return {};
+  const { identifierQuoting, terminator, previewTimeWindow } = facts;
+  return {
+    ...(identifierQuoting === null ? {} : { identifierQuoting }),
+    ...(terminator === "none" ? { statementTerminator: "none" as const } : {}),
+    ...(previewTimeWindow === null ? {} : { previewTimeWindow }),
   };
 }
 

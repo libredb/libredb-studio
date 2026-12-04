@@ -4,8 +4,9 @@
  * package's engine's is read from its admitted declaration in a crafted catalog, no package imported and no session
  * opened. Every catalog is composed in memory (tests/helpers/package-catalog.ts), so no file, mode or line ending is read.
  */
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import { renderErDiagram } from "@/lib/agent/er-diagram";
@@ -15,12 +16,20 @@ import * as factory from "@/lib/db/factory";
 import { type EngineRecord, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { DatabaseConnection, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import { planDriveRefusingReadOnly, removePlanDriveDataDirs } from "../../../helpers/agent-plan-drive";
+import { plantedEngineId } from "../../../helpers/generator-engine";
 import {
   admittedFor,
   admittedManifest,
   type EditableEngine,
+  packageRow,
   plantedPresentation,
   withEngineRecord,
+  withLoosestClaims,
+  withSqlStatements,
 } from "../../../helpers/package-catalog";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 import {
@@ -346,3 +355,94 @@ function stateCompletionTable(declared: EditableEngine): void {
     completionData: statementCompletion(),
   });
 }
+
+describe("a package SQL engine's written-in words", () => {
+  beforeAll(() => installHostCore(createHostCore(), "test"));
+  afterAll(() => {
+    forgetHostCore();
+    removePlanDriveDataDirs();
+  });
+
+  /** Words a model is told its statements are written in, generated at run time so no engine's own words match. */
+  const generatedWords = () => `Acme SQL ${randomUUID().slice(0, 8)}, never its native requests`;
+
+  /**
+   * The record of a package SQL engine that requests the sql statement language and states `writtenIn` among its SQL
+   * statement facts, composed beside a register row granting `rowGrants`, or beside no row where it is null.
+   */
+  function writing(writtenIn: string | null, rowGrants: Partial<RegisterGrants> | null): EngineRecord {
+    const id = plantedEngineId();
+    const pkg = admittedFor(
+      `acme-written-${randomUUID()}`,
+      admittedManifest(id, (engine) => {
+        withLoosestClaims(engine);
+        withSqlStatements({ identifierQuoting: null, terminator: "none", previewTimeWindow: null, writtenIn })(engine);
+      }),
+    );
+    const rows = rowGrants === null ? [] : [packageRow(pkg, id, rowGrants)];
+    const record = composeServerCatalog([pkg], [], parseGrantRegister(rows, LEGACY_ENGINE_IDS)).engines.get(id);
+    if (record === undefined) throw new Error(`the planted catalog serves no ${id}`);
+    return record;
+  }
+
+  /** The labels `agentEngineDeclarations` answers `record`. */
+  async function labelsOf(record: EngineRecord) {
+    return (await agentEngineDeclarations(record, connectionOf(record.id), {})).labels;
+  }
+
+  test("a package SQL engine's written-in words are its statement language label only under its register row's grant", async () => {
+    const words = generatedWords();
+    const granted = writing(words, { statementLanguage: "sql" });
+    expect(granted.grants.statementLanguage).toBe("sql");
+    const labels = await labelsOf(granted);
+    expect(labels.statementLanguage).toBe(words);
+
+    // No row, or a row granting no statement language: no label, the labels of an engine stating no words.
+    const bare = writing(words, null);
+    const ungranted = writing(words, {});
+    const silent = writing(null, { statementLanguage: "sql" });
+    expect([bare.grants.statementLanguage, ungranted.grants.statementLanguage]).toEqual([null, null]);
+    expect(silent.grants.statementLanguage).toBe("sql");
+    for (const record of [bare, ungranted, silent]) {
+      const answered = await labelsOf(record);
+      expect(Object.hasOwn(answered, "statementLanguage")).toBe(false);
+      expect(answered).toEqual(await labelsOf(silent));
+    }
+    // The words are the one member the grant adds.
+    const unsaid = Object.fromEntries(Object.entries(labels).filter(([member]) => member !== "statementLanguage"));
+    expect(unsaid).toEqual(await labelsOf(silent));
+  });
+
+  test("plan mode tells a package SQL engine's written-in words as it tells a legacy label's", async () => {
+    const words = generatedWords();
+    const granted = await labelsOf(writing(words, { statementLanguage: "sql" }));
+    const ungranted = await labelsOf(writing(words, null));
+    // A plan drive on one connection whose engine grounds under the operations profile, its labels the legacy
+    // provider's own but the statement language: a legacy label of the words, then the package engine's answer.
+    const connection = { ...connectionOf("mssql"), id: `conn_${randomUUID()}`, database: "app" } as DatabaseConnection;
+    const legacy = await factory.readProviderDeclarations(
+      connection,
+      factory.executionContextFor("agent-operations", {}),
+    );
+    expect(legacy.labels.statementLanguage).toBeUndefined();
+    const statistics = [{ table_schema: "dbo", table_name: "orders", estimated_rows: 1234 }];
+    const opening = async (statementLanguage: string | undefined) => {
+      const labels = { ...legacy.labels, ...(statementLanguage === undefined ? {} : { statementLanguage }) };
+      const drive = await planDriveRefusingReadOnly(
+        connection,
+        { capabilities: legacy.capabilities, labels },
+        statistics,
+      );
+      expect(drive.status).toBe("succeeded");
+      // The inventory line names the time it was read, the one part two drives differ in.
+      return drive.opening.replace(/read at epoch \d+ms/, "read at epoch <time>ms");
+    };
+    const legacyWords = await opening(words);
+    expect(legacyWords).toContain(`Write it in ${words}.`);
+    expect(await opening(granted.statementLanguage)).toBe(legacyWords);
+    // Ungranted, the plan is the one of an engine stating no words.
+    const unsaid = await opening(undefined);
+    expect(unsaid).not.toContain("Write it in");
+    expect(await opening(ungranted.statementLanguage)).toBe(unsaid);
+  });
+});

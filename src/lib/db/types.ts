@@ -1999,7 +1999,8 @@ export interface ProviderLabels {
    *
    * Said by agent mode's rules and by the agent's plan contract (`PlanningEngine.statementLanguage` in
    * `src/lib/agent/investigation.ts`); a provider package states it as its declared language's
-   * `agent.text.writtenIn` instead, said only under its register row's grant. An engine
+   * `agent.text.writtenIn` instead, or, for an SQL engine, as its `sqlStatements.writtenIn`, each
+   * said only under its register row's grant. An engine
    * whose statements a model would write correctly unprompted leaves it absent: a
    * connection stamped `postgres` needs nobody to add that its statements are PostgreSQL
    * SQL, and a sentence saying so would spend

@@ -17,6 +17,7 @@ import type {
   DeclaredFieldDialog,
   Presentation,
   ProviderManifest,
+  SqlStatements,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 import {
@@ -181,6 +182,20 @@ export function withHostPaging(endings: readonly PlantedEnding[] = []): (engine:
 export function withReadQueryForms(statements: string): (engine: EditableEngine) => void {
   return (engine) => {
     engine.sqlText.readQueryForms = { statements };
+  };
+}
+
+/**
+ * An engine edit that states `sqlStatements`, the SQL statement facts `facts` (a copy), and no SQL generator forms, so
+ * the engine writes Studio's shared forms under the facts it states: the minimal manifest's forms name functions Studio
+ * holds none for, which would refuse every generator before a fact is read. Stating no forms also switches on the
+ * engine's column profile where its execute serves the editor's session (`packageProfileOffer` in
+ * src/lib/db/server-catalog-compose.ts), so a test that reads the record's offers reads that one as offered.
+ */
+export function withSqlStatements(facts: SqlStatements): (engine: EditableEngine) => void {
+  return (engine) => {
+    (engine as Record<string, unknown>).sqlStatements = structuredClone(facts);
+    (engine as Record<string, unknown>).sqlGenerators = null;
   };
 }
 

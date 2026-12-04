@@ -404,11 +404,14 @@ interface PlanningEngine {
    */
   readonly derivedGroupings: boolean;
   /**
-   * The words the engine's statements are written in: a legacy engine's `ProviderLabels.statementLanguage`, or the
-   * `writtenIn` of a package engine's declared language, carried by the run's own server pack only under the register
-   * row's grant of that language. The two never meet: no legacy declaration states statement language data, and a
-   * package engine's labels state no statement language. Absent on every engine that states neither. Said by agent
-   * mode's rules and by `planningStatementContract`.
+   * The words the engine's statements are written in: the run's `statementLanguage` label, a legacy engine's
+   * `ProviderLabels.statementLanguage` or the written-in words a package SQL engine's SQL statement facts state, which
+   * its labels carry only under the register row's grant of its statement language (`agentEngineDeclarations` in
+   * ./engine-view); else the `writtenIn` of a package engine's declared language, carried by the run's own server pack
+   * only under the register row's grant of that language. The two never meet: no legacy declaration states statement
+   * language data, and a package engine stating that data states no words among its SQL statement facts, which
+   * admission refuses. Absent on every engine that states neither. Said by agent mode's rules and by
+   * `planningStatementContract`.
    */
   readonly statementLanguage?: string;
   /**
@@ -1718,8 +1721,8 @@ function systemPrompt(record: AgentRunRecord, grounding: PlanningGrounding, engi
           : [...engine.ungroundedPlanning, planningStatementContract(deliverable, engine, false)].join(" ");
   const planningRules = `${PLANNING_TOOLLESS_RULE} ${planningDeliverableRules}`;
   // The language sentence is said only where the engine states the words its statements are
-  // written in (`PlanningEngine.statementLanguage`); no SQL agent engine does, so the SQL
-  // prompt is unchanged.
+  // written in (`PlanningEngine.statementLanguage`), so the prompt of an engine stating none is
+  // unchanged.
   const languageSentence =
     engine.statementLanguage === undefined ? "" : ` Write every statement in ${engine.statementLanguage}.`;
   const rules =

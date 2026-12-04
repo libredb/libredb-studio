@@ -48,7 +48,7 @@ import { censusConnection } from "../../helpers/census-connection";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { admittedManifest } from "../../helpers/package-catalog";
 import { TRIGGER_BODY_SCRIPT } from "../../helpers/planted-sql-grammar";
-import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
+import { plantedSqlEngine, type PlantedSqlEngineOptions } from "../../helpers/planted-sql-engine";
 import { confirmationCatalog, DROP_CONFIRMATION, namingDrop } from "../../helpers/planted-confirmation-readers";
 import { answering } from "../../helpers/planted-redaction-readers";
 import { counting } from "../../helpers/planted-request-readers";
@@ -941,6 +941,39 @@ describe("analyzeStatement of a package engine's reading", () => {
         connectionName: "census",
       }),
     ).toStrictEqual(run("CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM u; END", 0, 60));
+  });
+
+  test("a package engine's stated terminator has a one-statement selection read through the splitter", () => {
+    const analysed = (edit: PlantedSqlEngineOptions["edit"]) => {
+      const { engine, capabilities } = plantedSqlEngine({ edit });
+      const text = "SELECT 1;";
+      // The selection rule the web editor applies first (`getEffectiveQuery` in QueryEditor.tsx), then the gate.
+      const rule = {
+        editorLanguage: editorLanguageOf(capabilities),
+        statementTerminator: capabilities.statementTerminator,
+        grammar: readingOfEngine(engine).grammar,
+      };
+      return {
+        selected: selectionTarget(text, rule),
+        analysis: analyzeStatement({
+          text,
+          ...selected(0, text.length),
+          reading: readingOfEngine(engine),
+          capabilities,
+          editorLanguage: editorLanguageOf(capabilities),
+          connectionName: "census",
+        }),
+      };
+    };
+    const unterminated = analysed((engine) => {
+      engine.sqlStatements = { identifierQuoting: null, terminator: "none", previewTimeWindow: null, writtenIn: null };
+    });
+    expect(unterminated.selected).toBe("SELECT 1");
+    expect(unterminated.analysis).toStrictEqual(run("SELECT 1", 0, 9));
+    // An engine stating none sends the selection as selected.
+    const stating = analysed(undefined);
+    expect(stating.selected).toBe("SELECT 1;");
+    expect(stating.analysis).toStrictEqual(run("SELECT 1;", 0, 9));
   });
 });
 

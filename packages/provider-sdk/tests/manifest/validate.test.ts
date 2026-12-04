@@ -2264,6 +2264,186 @@ describe("schema refusals", () => {
     );
   });
 
+  describe("sqlStatements", () => {
+    const STATEMENTS = "/engines/0/sqlStatements";
+    const WINDOW = `${STATEMENTS}/previewTimeWindow`;
+    /** Every fact stated, in neutral words no engine of Studio's writes. */
+    const every = (): Json => ({
+      identifierQuoting: "double-always",
+      terminator: "none",
+      previewTimeWindow: {
+        column: "acme_at",
+        since: "acme_now() - 7",
+        note: "Reads the newest window of the table.",
+        examples: ["SELECT {column} FROM {table}", "Narrow the window to read less."],
+      },
+      writtenIn: "Acme SQL, never its native requests",
+    });
+    /** Every fact at its none value, which the member left out reads as. */
+    const none = (): Json => ({
+      identifierQuoting: null,
+      terminator: "semicolon",
+      previewTimeWindow: null,
+      writtenIn: null,
+    });
+    const stating = (facts: unknown, change: (draft: Json) => void = () => {}) =>
+      manifest((m) => {
+        m.engines[0].sqlStatements = facts;
+        change(m);
+      });
+
+    test("an engine's SQL statement facts are admitted with each fact stated or at its none value", () => {
+      expect("sqlStatements" in manifest().engines[0]).toBe(false);
+      expect(refusalsFor(manifest())).toEqual([]);
+      expect(refusalsFor(stating(every()))).toEqual([]);
+      expect(validator.validateEngine(stating(every()).engines[0]).admitted).toBe(true);
+      // Each fact stated alone, the others at their none values.
+      for (const quoting of ["double", "backtick", "double-always", "backtick-always"]) {
+        expect([quoting, refusalsFor(stating({ ...none(), identifierQuoting: quoting }))]).toEqual([quoting, []]);
+      }
+      expect(refusalsFor(stating({ ...none(), terminator: "none" }))).toEqual([]);
+      expect(refusalsFor(stating({ ...none(), previewTimeWindow: every().previewTimeWindow }))).toEqual([]);
+      expect(refusalsFor(stating({ ...none(), writtenIn: every().writtenIn }))).toEqual([]);
+      // A window with no example lines, and at each bound's longest.
+      const longest = { column: "c".repeat(128), since: "s".repeat(256), note: "n".repeat(512), examples: [] };
+      expect(refusalsFor(stating({ ...none(), previewTimeWindow: longest }))).toEqual([]);
+      const eight = Array.from({ length: 8 }, () => "e".repeat(512));
+      expect(refusalsFor(stating({ ...none(), previewTimeWindow: { ...longest, examples: eight } }))).toEqual([]);
+    });
+
+    test("an engine's SQL statement facts outside their forms are refused by the schema's rules, at their pointer", () => {
+      const window = (change: Json): Json => ({
+        ...every(),
+        previewTimeWindow: { ...every().previewTimeWindow, ...change },
+      });
+      const cases: readonly (readonly [Json, SchemaRefusal])[] = [
+        [{ ...every(), identifierQuoting: "bracket" }, refusal("value-not-allowed", `${STATEMENTS}/identifierQuoting`)],
+        [{ ...every(), terminator: "semicolon-always" }, refusal("value-not-allowed", `${STATEMENTS}/terminator`)],
+        // The words are the agent text's written-in form or null, so words outside that form match neither variant.
+        [{ ...every(), writtenIn: "" }, refusal("no-variant", `${STATEMENTS}/writtenIn`)],
+        [{ ...every(), writtenIn: "w".repeat(2049) }, refusal("no-variant", `${STATEMENTS}/writtenIn`)],
+        [{ ...every(), dialect: "acme" }, refusal("unknown-key", STATEMENTS, "dialect")],
+        [window({ column: "" }), refusal("out-of-range", `${WINDOW}/column`)],
+        [window({ column: "c".repeat(129) }), refusal("out-of-range", `${WINDOW}/column`)],
+        [window({ since: "s".repeat(257) }), refusal("out-of-range", `${WINDOW}/since`)],
+        [window({ note: "n".repeat(513) }), refusal("out-of-range", `${WINDOW}/note`)],
+        [window({ examples: [""] }), refusal("out-of-range", `${WINDOW}/examples/0`)],
+        [
+          window({ examples: Array.from({ length: 9 }, (_, index) => `e${index}`) }),
+          refusal("too-many", `${WINDOW}/examples`),
+        ],
+        [window({ bound: "x" }), refusal("unknown-key", WINDOW, "bound")],
+      ];
+      for (const [facts, expected] of cases) {
+        expect([facts, refusalsFor(stating(facts))]).toEqual([facts, [expected]]);
+      }
+      for (const member of ["identifierQuoting", "terminator", "previewTimeWindow", "writtenIn"]) {
+        const facts = every();
+        delete facts[member];
+        expect(refusalsFor(stating(facts))).toEqual([refusal("missing-key", STATEMENTS, member)]);
+      }
+      for (const member of ["column", "since", "note", "examples"]) {
+        const facts = every();
+        delete facts.previewTimeWindow[member];
+        expect(refusalsFor(stating(facts))).toEqual([refusal("missing-key", WINDOW, member)]);
+      }
+    });
+
+    test("a preview window's bound holding a semicolon or a comment opener, and a line break or a direction character in any of its texts, is refused as pattern-mismatch, and in the written-in words as no-variant", () => {
+      const window = (change: Json): Json => ({
+        ...every(),
+        previewTimeWindow: { ...every().previewTimeWindow, ...change },
+      });
+      for (const since of ["acme_now(); DROP TABLE t", ";", "acme_now() - 7;"]) {
+        expect(refusalsFor(stating(window({ since })))).toEqual([refusal("pattern-mismatch", `${WINDOW}/since`)]);
+      }
+      // A comment opener would comment out the rest of the one statement, its ORDER BY with it.
+      for (const since of [
+        "acme_now() -- 7",
+        "--",
+        "acme_now()--",
+        "acme_now() /* 7 */",
+        "/*",
+        "acme_now()/*",
+        "acme_now() # 7",
+        "#",
+        "acme_now()#",
+      ]) {
+        expect([since, refusalsFor(stating(window({ since })))]).toEqual([
+          since,
+          [refusal("pattern-mismatch", `${WINDOW}/since`)],
+        ]);
+      }
+      // A lone minus, slash or star, and a comment closer, open nothing.
+      for (const since of ["acme_now() - 7", "acme_now() / 7 * 2", "acme_now() - -7", "a */ b", "a - / b", "-/-*"]) {
+        expect([since, refusalsFor(stating(window({ since })))]).toEqual([since, []]);
+      }
+      // A line break, a C1 control, a line separator, a bidi override, a bidi isolate and a direction mark.
+      for (const character of ["\u000a", "\u0085", "\u2028", "\u202e", "\u2066", "\u200f"]) {
+        const text = `acme${character}text`;
+        expect(refusalsFor(stating(window({ column: text })))).toEqual([
+          refusal("pattern-mismatch", `${WINDOW}/column`),
+        ]);
+        expect(refusalsFor(stating(window({ since: text })))).toEqual([refusal("pattern-mismatch", `${WINDOW}/since`)]);
+        expect(refusalsFor(stating(window({ note: text })))).toEqual([refusal("pattern-mismatch", `${WINDOW}/note`)]);
+        expect(refusalsFor(stating(window({ examples: ["fine", text] })))).toEqual([
+          refusal("pattern-mismatch", `${WINDOW}/examples/1`),
+        ]);
+        expect(refusalsFor(stating({ ...every(), writtenIn: text }))).toEqual([
+          refusal("no-variant", `${STATEMENTS}/writtenIn`),
+        ]);
+      }
+      // A semicolon is the bound's alone: the note and the examples are comment lines, where it ends nothing.
+      expect(
+        refusalsFor(stating(window({ note: "Reads a window; widen it to read more.", examples: ["a; b"] }))),
+      ).toEqual([]);
+    });
+
+    test("SQL statement facts stated for an engine whose query language is not SQL are refused as sql-statements-without-sql, at their pointer", () => {
+      const other = stating(every(), (m) => (languageOf(m).queryLanguage = "acmeql"));
+
+      expect(refusalsFor(other)).toEqual([refusal("sql-statements-without-sql", STATEMENTS)]);
+      expect(validator.validateEngine(other.engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("sql-statements-without-sql", "/sqlStatements")],
+      });
+      // Vacuity: the same engine stating none is admitted.
+      expect(refusalsFor(manifest((m) => (languageOf(m).queryLanguage = "acmeql")))).toEqual([]);
+      expect(refusalSentence(refusal("sql-statements-without-sql", STATEMENTS))).toBe(
+        `The SQL statement facts at ${STATEMENTS} are stated for an engine whose query language is not SQL, which no reader reads them for.`,
+      );
+    });
+
+    test("written-in words stated beside statement language data are refused as written-in-beside-language-data, at their pointer", () => {
+      const beside = (facts: Json) =>
+        stating(facts, (m) => (m.engines[0].statementLanguageData = languageData("acmeql")));
+
+      expect(refusalsFor(beside(every()))).toEqual([
+        refusal("written-in-beside-language-data", `${STATEMENTS}/writtenIn`),
+      ]);
+      expect(validator.validateEngine(beside(every()).engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("written-in-beside-language-data", "/sqlStatements/writtenIn")],
+      });
+      // The other three facts stand beside such data: only the words have another home.
+      expect(refusalsFor(beside({ ...every(), writtenIn: null }))).toEqual([]);
+      expect(refusalSentence(refusal("written-in-beside-language-data", `${STATEMENTS}/writtenIn`))).toBe(
+        `The written-in words at ${STATEMENTS}/writtenIn are stated beside statement language data, whose agent text states them.`,
+      );
+    });
+
+    test("SQL statement facts that state nothing are refused as sql-statements-empty, at their pointer", () => {
+      expect(refusalsFor(stating(none()))).toEqual([refusal("sql-statements-empty", STATEMENTS)]);
+      expect(validator.validateEngine(stating(none()).engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("sql-statements-empty", "/sqlStatements")],
+      });
+      expect(refusalSentence(refusal("sql-statements-empty", STATEMENTS))).toBe(
+        `The SQL statement facts at ${STATEMENTS} state nothing: an engine that states none leaves the member out.`,
+      );
+    });
+  });
+
   test("an engine's forms are optional: a Create Table form or null, and its inline row edit and test data each offered or not", () => {
     const FORMS = `${SQL_WRITING}/forms`;
     const stating = (forms: Json) => manifest((m) => (sqlWritingOf(m).forms = forms));
