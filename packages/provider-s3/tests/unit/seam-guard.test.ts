@@ -13,9 +13,10 @@
  *   opens no local file and reads no ambient credential, region or profile.
  * - No module names `plaintextSecretRefusal`, whose sentence says a password would cross the network, which is false
  *   under SigV4, and none defines a byte-size formatter, because the SDK's `formatBytes` exists.
- * - The agent's modules (agent-metadata-read.ts, agent-surface.ts, agent-statement.ts) import a value only from the
- *   modules and names `AGENT_VALUE_IMPORTS` lists, so none reaches the editor's client, its object readers, the
- *   preview, the key scan or the console's run; a type from any module of the package is no reach.
+ * - The agent's modules (agent-metadata-read.ts, agent-surface.ts, agent-statement.ts, and language.ts, the readers of
+ *   the language data Studio calls on its server) import a value only from the modules and names
+ *   `AGENT_VALUE_IMPORTS` lists, so none reaches the editor's client, its object readers, the preview, the key scan or
+ *   the console's run; a type from any module of the package is no reach.
  *
  * Proven both ways: the real sources pass, and each planted line fails by name.
  */
@@ -35,7 +36,7 @@ const LIBRARY = /^(?:@aws-sdk\/|aws-sdk$|aws4|minio$|fast-xml-parser$)/;
 const DRIVER = /^hyparquet(?:-compressors)?(?:\/|$)/;
 const FILE_SYSTEM = new Set(["fs", "fs/promises", "node:fs", "node:fs/promises"]);
 const BYTE_FORMATTER = new Set(["humanSize", "formatBytes", "formatSize"]);
-const AGENT_MODULES = new Set(["agent-metadata-read.ts", "agent-surface.ts", "agent-statement.ts"]);
+const AGENT_MODULES = new Set(["agent-metadata-read.ts", "agent-surface.ts", "agent-statement.ts", "language.ts"]);
 
 /**
  * The value imports an agent module may make, by specifier: `"*"` for every name, or the names allowed. The objects
@@ -48,6 +49,7 @@ const AGENT_VALUE_IMPORTS: Readonly<Record<string, "*" | readonly string[]>> = {
   "./constants": "*",
   "./kinds": "*",
   "./read-only-budget": "*",
+  "./shown": "*",
   "./transport-failures": "*",
   "./errors": ["S3ServerError"],
   "./objects": ["S3_OBJECT_KIND_IDS"],
@@ -285,6 +287,11 @@ describe("the S3 package's seams", () => {
       'import { createS3Client } from "./client";\n',
       "agent-surface.ts",
       "agent-surface.ts takes createS3Client from ./client, outside the agent's reach",
+    ],
+    [
+      'import { executeS3Command } from "./console/execute";\n',
+      "language.ts",
+      "language.ts takes executeS3Command from ./console/execute, outside the agent's reach",
     ],
     [
       'import "./key-scan";\n',

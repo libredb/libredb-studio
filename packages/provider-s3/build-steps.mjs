@@ -12,7 +12,7 @@
  * imported by its `./src/*.js` export, `hyparquet/src/index.js`, never its root: under Node.js the root export resolves
  * to src/node.js, which imports `fs` for a file reader the package never calls.
  *
- * The boot budget rule (G10): the entry holds the record and the manifest, and the driver is
+ * The boot budget rule (G10): the entry holds the record, the manifest and the function table, and the driver is
  * imported on the first Parquet preview. src/preview-parquet.ts is the only module that value-imports the driver, by
  * two literal dynamic imports, so esbuild writes hyparquet into one chunk and hyparquet-compressors with fzstd and
  * hysnappy into another, each reached only through a dynamic import. Five checks read the metafile after the build and

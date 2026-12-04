@@ -10,8 +10,10 @@
  * core, so the move's every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
@@ -48,17 +50,19 @@ describe("the manifest", () => {
 
   test("the engine equals its legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model,
-    // its presentation, the no-bucket notice its probe answered, and the editor write path's proof, which names the
-    // package's own command table.
+    // its presentation, the no-bucket notice its probe answered, the editor write path's proof, which names the
+    // package's own command table, and the s3api language, which Studio's language leg stated in code
+    // (language.test.ts and confirmation.test.ts hold it to that leg).
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
+      "/statementLanguageData",
     ]);
     expect(legacyDeclaration.statementLanguageData).toBeNull();
-    expect(engine?.statementLanguageData).toBeNull();
+    expect(engine?.statementLanguageData?.name).toBe("s3api");
     // The metadata-only projections the agent's reads answer are the legacy capability's, operation by operation.
     const projections = Object.fromEntries(
       (engine?.safeguards.metadataOnly ?? []).map(({ operation, columns }) => [operation, columns]),
@@ -66,13 +70,20 @@ describe("the manifest", () => {
     expect(projections).toEqual(legacyCapabilities.metadataOnly as never);
   });
 
-  test("the grants equal the legacy register row, reasons and all", () => {
+  test("the grants equal the legacy register row, reasons and all, but the digest of the language data they review", () => {
     const stated = engine?.grants;
     if (stated === undefined) throw new Error("The manifest states no grants.");
-    expect(stated.grants).toEqual(legacyRow.grants as never);
-    expect(stated.reasons).toEqual(legacyRow.reasons);
-    // The language is still stated in code here, so no digest of language data is reviewed yet.
-    expect(stated.grants.languageSha256).toBeNull();
+    // The digest of the language data, as Studio's language digest hashes an engine that states no console as data;
+    // providers:key printed the same over a built artifact.
+    const digest = createHash("sha256")
+      .update(canonicalJsonText(engine?.statementLanguageData, "statement language"))
+      .digest("hex");
+    expect(legacyRow.grants.languageSha256).toBeNull();
+    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons);
+    expect(reviewed).toStartWith("Agent mode reads one AWS CLI command");
+    expect(reviewed).toContain("src/language.ts");
     expect(stated.grants.statementLanguage).toBe("s3api");
   });
 

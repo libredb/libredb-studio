@@ -1,5 +1,5 @@
 /**
- * The package's build, `node build.mjs`: an entry that holds the record and the manifest and loads
+ * The package's build, `node build.mjs`: an entry that holds the record, the manifest and the function table and loads
  * no driver, and the Parquet driver in chunks only the first Parquet preview imports, hyparquet 1.33.0 in one and
  * hyparquet-compressors 1.1.3 with fzstd and hysnappy in the other, with the notices of every bundled package, and no
  * output that imports the file system.

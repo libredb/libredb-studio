@@ -5,8 +5,10 @@
  * methods are the manifest's data, held by tests/unit/manifest.test.ts and tests/unit/presentation.test.ts.
  */
 import { describe, expect, test } from "bun:test";
-import { defineProvider } from "@libredb/provider-sdk/calls";
+import { defineProvider, readFunctionSlots } from "@libredb/provider-sdk/calls";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifest from "../../libredb-provider.json" with { type: "json" };
+import { S3_FUNCTIONS } from "../../src/functions";
 import record from "../../src/index";
 import { s3ProviderImpl } from "../../src/provider";
 import { bucketsXml, fakeS3Transport, xmlAnswer } from "../helpers/fake-transport";
@@ -21,14 +23,19 @@ describe("declarations", () => {
         throw new Error("a declaration asked for a transport");
       },
     });
-    const built = defineProvider(manifest, impl);
+    const built = defineProvider(manifest, impl, S3_FUNCTIONS);
     expect(built.manifest).toEqual(manifest);
     expect(asked).toBe(0);
   });
 
-  test("the entry's record serves the package's manifest with no function table yet", () => {
+  test("the entry's record serves the package's manifest and exactly the functions its slots name", () => {
     expect(record.manifest).toEqual(manifest);
-    expect(record.functions).toBeUndefined();
+    const [engine] = (manifest as unknown as ProviderManifest).engines;
+    if (engine === undefined) throw new Error("The manifest declares no engine.");
+    const named = readFunctionSlots(engine).names.map(({ name }) => name);
+    expect(Object.keys(record.functions ?? {})).toEqual(["s3"]);
+    expect(Object.keys(record.functions?.s3 ?? {}).sort()).toEqual([...new Set(named)].sort());
+    expect(named.length).toBeGreaterThan(0);
   });
 
   test("the record offers exactly the calls the manifest states, and nothing it does not", () => {

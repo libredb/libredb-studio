@@ -23,7 +23,7 @@ describe("the presentation", () => {
     const [engine] = manifestJson.engines as { id: string; presentation?: unknown }[];
     expect(engine?.id).toBe("s3");
     // `statementLanguage` is plan mode's "written in" text, which the engine's statement language data states as its
-    // `writtenIn` once the language moves into data; it is no presentation label.
+    // `writtenIn` (language.test.ts); it is no presentation label.
     const { statementLanguage, ...labels } = legacyLabels;
     expect(statementLanguage).toStartWith("the AWS CLI read command this editor runs");
     // The legacy row's class, `text-hue-green-alt`, less its `text-` prefix.

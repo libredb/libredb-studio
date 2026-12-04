@@ -51,6 +51,7 @@ import type { ByteTransport, ByteTransportOptions } from "@libredb/provider-sdk/
 import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { s3TransportOptions } from "../../src/client";
+import { S3_FUNCTIONS } from "../../src/functions";
 import { S3Failure } from "../../src/kinds";
 import { type S3Seams, s3ProviderImpl } from "../../src/provider";
 import type { S3AgentBudget } from "../../src/read-only-budget";
@@ -145,9 +146,14 @@ export function openContext(opening: Opening = {}, egress: SocketEgress | null =
   };
 }
 
-/** The served record over `seams`, on the helper's deadline clock unless the seams name another. */
+/**
+ * The served record over `seams` and the package's function table, on the helper's deadline clock unless the seams
+ * name another.
+ */
 export function served(seams: S3Seams = {}) {
-  return serve(defineProvider(manifest, s3ProviderImpl({ now: CLOCK.now, ...seams }) as ProviderImpl<unknown>));
+  return serve(
+    defineProvider(manifest, s3ProviderImpl({ now: CLOCK.now, ...seams }) as ProviderImpl<unknown>, S3_FUNCTIONS),
+  );
 }
 
 /**
