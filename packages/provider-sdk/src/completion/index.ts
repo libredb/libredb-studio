@@ -10,6 +10,9 @@
  * - `compileCompletions(data, tokenizerData)`: the table compiled, or a `CompletionDataError` naming every refusal.
  * - `completionItemsAt(compiled, text, offset, objects)`: the items offered at `offset` of `text` with the editor's
  *   schema objects, and the offset the replaced text starts at.
+ * - `spelledName(list, segments)`: the text a name list's offered name inserts for an object of the path `segments`,
+ *   written by the one writer the items are written by, or undefined where the list has no spelling of it; the agent's
+ *   grounding writes an object's address by it where the engine's object model names the list (`addressNameList`).
  *
  * Only the text before the cursor is read, and nothing where it is longer than `COMPLETION_MAX_TEXT` code units; a
  * table is at most `COMPLETION_MAX_BYTES` bytes of canonical JSON. Items scale with the schema objects the editor holds.
@@ -73,7 +76,7 @@
 export type { CompiledCompletions } from "./compile";
 export { compileCompletions } from "./compile";
 export { type CompletionAnswer, COMPLETION_MAX_TEXT, completionItemsAt } from "./items";
-export type { CompletionItem, CompletionSchemaObject } from "./names";
+export { type CompletionItem, type CompletionSchemaObject, spelledName } from "./names";
 export {
   COMPLETION_MAX_BYTES,
   CompletionDataError,

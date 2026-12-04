@@ -123,6 +123,27 @@ const objectsOf = (list: EditorCompletionNameList, objects: readonly CompletionS
 const segmentsOf = (object: CompletionSchemaObject): readonly string[] =>
   object.path !== undefined && object.path.length > 0 ? object.path : [object.name];
 
+/**
+ * The name `list` writes for an object of `segments`: the segments it chooses, written by its quote; undefined where it
+ * has no spelling.
+ */
+function listName(list: EditorCompletionNameList, segments: readonly string[]): Written | undefined {
+  const chosen = list.segments === "all" ? segments : [list.segments === "first" ? segments[0] : segments.at(-1)];
+  return written(chosen as string[], list.quote, list.join, list.prefix, list.suffix);
+}
+
+/**
+ * The text a completion inserts for an object of the path `segments` under `list`, written as `nameItems` writes it:
+ * the segments the list chooses (all of them joined by its join, the first or the last), each written by its quote,
+ * between its prefix and its suffix. Undefined where the list has no spelling of them, which `nameItems` answers by
+ * offering no item for the object: a delimited quote's segment holding the close character with no escape of it,
+ * another C0 control character or DEL, or a lone surrogate; a shell word holding a carriage return, a NUL or a lone
+ * surrogate. `segments` is a path of at least one segment.
+ */
+export function spelledName(list: EditorCompletionNameList, segments: readonly string[]): string | undefined {
+  return listName(list, segments)?.insertText;
+}
+
 /** A word list's words, each label and insert the word itself. */
 export function wordItems(list: EditorCompletionWordList): CompletionItem[] {
   return list.words.map((word) => ({
@@ -142,9 +163,7 @@ export function nameItems(
   const seen = new Set<string>();
   const items: CompletionItem[] = [];
   for (const object of objectsOf(list, objects)) {
-    const segments = segmentsOf(object);
-    const chosen = list.segments === "all" ? segments : [list.segments === "first" ? segments[0] : segments.at(-1)];
-    const name = written(chosen as string[], list.quote, list.join, list.prefix, list.suffix);
+    const name = listName(list, segmentsOf(object));
     if (name === undefined || seen.has(name.insertText)) continue;
     seen.add(name.insertText);
     items.push(nameItem(name, list.quote, list.label, list.kind, list.detail, typed));

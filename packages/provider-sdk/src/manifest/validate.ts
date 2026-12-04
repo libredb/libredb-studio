@@ -246,6 +246,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "completion-command-duplicate",
   "completion-flag-value-shape",
   "completion-too-large",
+  "address-list-undeclared",
+  "address-list-segments",
   "execute-sessions-honours-mismatch",
   "caution-id-duplicate",
   "caution-value-duplicate",
@@ -976,6 +978,22 @@ function completionDataRuleRefusals(engine: EngineDeclaration, at: string): Sche
     refusals.push(schemaRefusal(rule, `${prefix}${pointer}`));
   }
   return refusals;
+}
+
+/**
+ * The rules of an engine's object model address name list the schema cannot state, at the member under `at`, the
+ * engine: it names a name list of the completion table the engine's editor language states, so a language stating no
+ * table names none; and that list writes every segment of a path, since a list writing the first or the last alone
+ * would give two objects of one kind in two containers one address. A refusal names its rule and pointer, never the
+ * list it names. The list's object kinds are held to the model by `completionDataRuleRefusals`.
+ */
+function addressNameListRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const name = engine.objects?.addressNameList;
+  if (name === undefined) return [];
+  const pointer = `${at}/objects/addressNameList`;
+  const list = engine.editor.language.completionData?.nameLists.find((candidate) => candidate.name === name);
+  if (list === undefined) return [schemaRefusal("address-list-undeclared", pointer)];
+  return list.segments === "all" ? [] : [schemaRefusal("address-list-segments", pointer)];
 }
 
 /**
@@ -2192,6 +2210,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...connectionStringRuleRefusals(connection, at));
   refusals.push(...tlsModeRuleRefusals(connection, at, vocabularies.tlsModes));
   refusals.push(...editorRuleRefusals(engine, at, vocabularies));
+  refusals.push(...addressNameListRefusals(engine, at));
   refusals.push(...clausePatternRefusals(engine, at));
   refusals.push(...readQueryFormsRefusals(engine, at));
   refusals.push(...sqlWritingRuleRefusals(engine, at, vocabularies));
@@ -2868,6 +2887,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The completion flag at ${at} states closed values or names where it takes no value, or both closed values and names.`;
     case "completion-too-large":
       return `The completion data at ${at} is longer than the 32,768 UTF-8 bytes of canonical JSON text a completion table may hold.`;
+    case "address-list-undeclared":
+      return `The object model address name list at ${at} names no name list of the completion table the engine's editor language states.`;
+    case "address-list-segments":
+      return `The object model address name list at ${at} names a name list that writes one segment of a path, so two objects of one kind in two containers would share one address.`;
     case "execute-sessions-honours-mismatch":
       return `The statement sessions at ${at} disagree with execute's honours: execute serves the read-only statement session exactly where it honours readOnly.`;
     case "caution-id-duplicate":

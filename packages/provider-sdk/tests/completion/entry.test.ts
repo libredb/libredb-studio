@@ -1,9 +1,9 @@
 /**
- * The completion entry, `@libredb/provider-sdk/completion`: its refusals, its compiler and its reader of the items at
- * a cursor, each value also exported by the package root; no name it exports holds an engine id, as the isolation
- * ratchet defines one; and its files import nothing but each other, the tokenizer entry, the shell word reader, the
- * canonical JSON text, the UTF-8 byte count and the manifest's generated types, so the entry loads in a browser as on
- * a server and a package's own tests run the completion the browser runs.
+ * The completion entry, `@libredb/provider-sdk/completion`: its refusals, its compiler, its reader of the items at a
+ * cursor and its writer of one name list's name of a path, each value also exported by the package root; no name it
+ * exports holds an engine id, as the isolation ratchet defines one; and its files import nothing but each other, the
+ * tokenizer entry, the shell word reader, the canonical JSON text, the UTF-8 byte count and the manifest's generated
+ * types, so the entry loads in a browser as on a server and a package's own tests run the completion the browser runs.
  * The entry's names are read from its source text with the TypeScript parser, so its type names count beside its
  * run-time ones. The test lists a directory and reads specifiers; it compares no path, so it reaches the same step on
  * Linux, macOS and Windows.
@@ -40,7 +40,7 @@ function entryExports(): string[] {
 }
 
 describe("the completion entry", () => {
-  test("the completion entry exports the refusals, the compiler and the items at a cursor, and imports nothing outside the SDK", () => {
+  test("the completion entry exports the refusals, the compiler, the items at a cursor and a spelled name, and imports nothing outside the SDK", () => {
     const values = Object.keys(completion).sort();
     expect(values).toEqual([
       "COMPLETION_MAX_BYTES",
@@ -49,6 +49,7 @@ describe("the completion entry", () => {
       "compileCompletions",
       "completionItemsAt",
       "completionRefusals",
+      "spelledName",
     ]);
     for (const name of values) {
       expect({
@@ -72,6 +73,7 @@ describe("the completion entry", () => {
       "compileCompletions",
       "completionItemsAt",
       "completionRefusals",
+      "spelledName",
     ]);
     const ids = engineIds();
     expect(ids.size).toBeGreaterThan(40);
