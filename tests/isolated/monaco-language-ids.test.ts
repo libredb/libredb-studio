@@ -81,7 +81,6 @@ import { FIRESTORE_LANGUAGE_ID } from "@/lib/db/providers/document/firestore/edi
 import { INFLUXQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/influxdb/influxql-editor-syntax";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import { KUBECTL_LANGUAGE_ID } from "@/lib/db/providers/platform/kubernetes/editor-syntax";
-import { PROMQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/prometheus/editor-syntax";
 import type { DatabaseType } from "@/lib/types";
 import { censusOf } from "../helpers/engine-census";
 import { SOURCE_PART_FALLBACK_LANGUAGE } from "../helpers/object-surface-conformance";
@@ -298,20 +297,9 @@ describe("the installed editor's language ids", () => {
     expect(core.has(SOURCE_PART_FALLBACK_LANGUAGE)).toBe(true);
   });
 
-  test("a language id this repository registers itself is not one the installed editor registers (#1085)", () => {
-    // `registerPromqlLanguage` returns early when its id is already registered, and the basic
-    // contribution registers every id it ships at load time, before any `beforeMount` runs. An id
-    // the bundle already had would leave Monaco's own tokenizer in charge, or none, and nothing on
-    // screen would say so. The control is an id the bundle does ship, read through the same set.
-    expect(basic.has(PROMQL_LANGUAGE_ID)).toBe(false);
-    expect(rich).not.toContain(PROMQL_LANGUAGE_ID);
-    expect(basic.has("lua")).toBe(true);
-    expect(basic.has("pgsql")).toBe(true);
-  });
-
   test("no id the installed editor registers is graph-cypher, so the Cypher language's tokens provider is the one in charge (Neo4j spec 6.5)", () => {
-    // `registerCypherLanguage` returns early when its id is already registered, as `registerPromqlLanguage`
-    // does. The control is why the id is not `cypher`: the basic contribution ships a `cypher` of its own,
+    // `registerCypherLanguage` returns early when its id is already registered, as every registration this
+    // repository makes does. The control is why the id is not `cypher`: the basic contribution ships a `cypher` of its own,
     // and registering under that id would leave Monaco's tokenizer in charge of every Cypher tab.
     expect(basic.has(CYPHER_LANGUAGE_ID)).toBe(false);
     expect(rich).not.toContain(CYPHER_LANGUAGE_ID);
@@ -332,7 +320,7 @@ describe("the installed editor's language ids", () => {
 
   test("no id the installed editor registers is a console language an engine's census states, nor named s3, kubectl or firestore, so each console's tokens provider is the one in charge (vector-family spec 3.5, SB2-4.5)", () => {
     // registerConsoleLanguage, registerS3Language, registerKubectlLanguage and
-    // registerFirestoreLanguage return early when their id is already registered, as registerPromqlLanguage does, so a built-in id of any of these names would leave
+    // registerFirestoreLanguage return early when their id is already registered, as every registration does, so a built-in id of any of these names would leave
     // the console lexer out of the editor. The console languages are the ones whose census `editorLanguage` states a console.
     const consoles = legacyEngineIds().flatMap((id) => {
       const language = censusOf(id).editorLanguage;

@@ -4,8 +4,8 @@
  * tests/unit/lib/agent/investigation.test.ts with its title, describe path, inputs, assertions and comments kept. The
  * parts of that file the case reads are copied as it writes them: the host core install, the describe's docblock,
  * `dataDirs` and its cleanup, `Declarations` and `planDrive`. The shared file keeps the same title on a connection of
- * the legacy stand-in's type with planted capabilities, which holds the PromQL and InfluxQL rungs of the draft's
- * language; the dialect rung, etcd's own `"etcd"` dialect resolving to its editor language, is held in the plan draft
+ * the legacy stand-in's type with planted capabilities, which holds a declared language's rung and the InfluxQL rung of
+ * the draft's language; the dialect rung, etcd's own `"etcd"` dialect resolving to its editor language, is held in the plan draft
  * only here until etcd's switch, and per engine in each engine's own tab language tests. etcd's switch removes
  * tests/unit/db/etcd/ whole and names each title here in its case table.
  */
@@ -28,6 +28,9 @@ import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptor
 import { createTargetScope } from "@/lib/db/operations/policy";
 import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
 import type { DatabaseProvider, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
+import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
+import { editorLanguageForTabType } from "@/lib/editor/tab-language";
+import type { QueryTab } from "@/lib/types";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { answersProse, modelOver, scriptedModel } from "../../../isolated/fixtures/agent-scripted-model";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -146,20 +149,29 @@ describe("the statement a plan run drafted", () => {
       language: "etcd",
     });
 
-    // The control: the same connection and draft on etcd's own declaration, with PromQL declared in
-    // place of its dialect. The record follows the capabilities, so the language is resolved and is
-    // neither written in nor read off the connection's type. Built from etcd's declaration rather than
-    // from another provider, which this provider's change does not import.
-    const promql = await planDrive(
+    // The control: the same connection and draft on etcd's own declaration, with another query language declared in
+    // place of its dialect: one Studio holds other than SQL and JSON whose tab renders in an editor language of its
+    // own, read at run time from Studio's table. The record follows the capabilities, so the language is resolved and
+    // is neither written in nor read off the connection's type. Built from etcd's declaration rather than from another
+    // provider, which this provider's change does not import.
+    const tabEditorOf = (language: ProviderCapabilities["queryLanguage"]) =>
+      editorLanguageForTabType(QUERY_LANGUAGE_TAB_TYPES[language] as QueryTab["type"]);
+    const declared = (Object.keys(QUERY_LANGUAGE_TAB_TYPES) as ProviderCapabilities["queryLanguage"][]).find(
+      (language) => language !== "sql" && language !== "json" && tabEditorOf(language) !== "sql",
+    );
+    if (declared === undefined) {
+      throw new Error("no query language Studio holds besides sql and json renders in an editor language of its own");
+    }
+    const other = await planDrive(
       connection,
-      { ...etcd, capabilities: { ...etcd.capabilities, queryDialect: undefined, queryLanguage: "promql" } },
+      { ...etcd, capabilities: { ...etcd.capabilities, queryDialect: undefined, queryLanguage: declared } },
       statement,
     );
 
-    expect(promql.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
+    expect(other.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
       sql: statement,
       dialect: "etcd",
-      language: "promql",
+      language: tabEditorOf(declared),
     });
 
     // And with InfluxQL declared (InfluxDB spec 6.7): the record follows its own rung of `resolveTabType`.

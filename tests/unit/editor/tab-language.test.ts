@@ -30,10 +30,6 @@ describe("resolveTabType", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "libredb" }))).toBe("libredb");
   });
 
-  test("Prometheus (queryLanguage promql, no dialect) gets a promql tab, not the SQL fallback (#1085)", () => {
-    expect(resolveTabType(makeCaps({ queryLanguage: "promql" }))).toBe("promql");
-  });
-
   test("S3 gets an s3 tab, not the MongoDB one its queryLanguage json would give", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "s3" }))).toBe("s3");
   });
@@ -61,7 +57,6 @@ describe("editorLanguageForTabType", () => {
     expect(editorLanguageForTabType("sql")).toBe("sql");
     expect(editorLanguageForTabType("mongodb")).toBe("json");
     expect(editorLanguageForTabType("libredb")).toBe("libredb");
-    expect(editorLanguageForTabType("promql")).toBe("promql");
     expect(editorLanguageForTabType("cypher")).toBe("graph-cypher");
     expect(editorLanguageForTabType("influxql")).toBe("influxql");
   });

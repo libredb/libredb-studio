@@ -41,7 +41,9 @@ import type {
   ProviderLabels,
   WorkloadProfileReading,
 } from "@/lib/db/types";
-import type { DatabaseConnection, QueryResult } from "@/lib/types";
+import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
+import { editorLanguageForTabType } from "@/lib/editor/tab-language";
+import type { DatabaseConnection, QueryResult, QueryTab } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { kubernetesConnection } from "../../../helpers/kubernetes-connection";
 import {
@@ -183,13 +185,23 @@ describe("the statement a plan run drafted", () => {
       labels: TABLE_LABELS,
     });
     const statement = `read ${crypto.randomUUID()}`;
+    // A query language Studio holds other than SQL and JSON whose tab renders in an editor language of its own, read
+    // at run time from Studio's table, so the case holds on whichever such language is left.
+    const tabEditorOf = (language: ProviderCapabilities["queryLanguage"]) =>
+      editorLanguageForTabType(QUERY_LANGUAGE_TAB_TYPES[language] as QueryTab["type"]);
+    const declared = (Object.keys(QUERY_LANGUAGE_TAB_TYPES) as ProviderCapabilities["queryLanguage"][]).find(
+      (language) => language !== "sql" && language !== "json" && tabEditorOf(language) !== "sql",
+    );
+    if (declared === undefined) {
+      throw new Error("no query language Studio holds besides sql and json renders in an editor language of its own");
+    }
 
-    const promql = await planDrive(connection, planted("promql"), statement);
+    const drafted = await planDrive(connection, planted(declared), statement);
 
-    expect(promql.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
+    expect(drafted.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
       sql: statement,
       dialect: LEGACY_STAND_IN.type,
-      language: "promql",
+      language: tabEditorOf(declared),
     });
 
     // And with InfluxQL declared (InfluxDB spec 6.7): the record follows its own rung of `resolveTabType`.

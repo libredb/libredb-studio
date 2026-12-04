@@ -24,7 +24,7 @@ import type * as Monaco from "monaco-editor";
  *
  * The id must not be one the installed editor already registers: the guard below returns early
  * when it exists, which would leave Monaco's own tokenizer in charge.
- * `tests/isolated/monaco-language-ids.test.ts` pins that against the installed bundle.
+ * `tests/unit/db/prometheus/monaco-language-id.test.ts` pins that against the installed editor's own languages.
  */
 export const PROMQL_LANGUAGE_ID = "promql";
 

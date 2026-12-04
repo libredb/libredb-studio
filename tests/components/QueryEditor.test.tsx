@@ -2089,17 +2089,8 @@ describe("QueryEditor", () => {
   });
 
   // -----------------------------------------------------------------------
-  // PromQL (#1085)
+  // Command languages registered before the editor mounts (#1085)
   // -----------------------------------------------------------------------
-
-  test("registers the PromQL language before the editor mounts, beside LibreDB (#1085)", () => {
-    render(React.createElement(QueryEditor, createDefaultProps({ language: "promql", value: "up" })));
-
-    // A command language this mount registered before #1085 is the control: it reaches the
-    // same capture, so a missing "promql" is the component and not the mock.
-    expect(capturedLanguageRegistrations).toContain("libredb");
-    expect(capturedLanguageRegistrations).toContain("promql");
-  });
 
   test("registers the s3 language before the editor mounts, beside LibreDB", () => {
     render(React.createElement(QueryEditor, createDefaultProps({ language: "s3", value: "aws s3 ls s3://sales/" })));
@@ -2462,9 +2453,10 @@ describe("QueryEditor", () => {
     });
   });
 
-  test("a PromQL buffer runs whole, and draws no Format control and no SQL completions (#1085)", () => {
-    // A PromQL text is one expression and `#` starts a comment in it. Under a SQL grammar the `;`
-    // inside the comment below is a statement separator, which is what the control next door shows.
+  test("a buffer in an editor language other than sql runs whole, and draws no Format control and no SQL completions", () => {
+    // LibreDB's language is one Studio registers itself, with no formatter and no statement splitter, so its text is
+    // sent as it stands. Under a SQL grammar the `;` below is a statement separator, which is what the control next
+    // door shows.
     mockUseMonacoReturn = {
       Range: class {
         constructor(
@@ -2481,12 +2473,12 @@ describe("QueryEditor", () => {
       eventDetail = e.detail;
     }) as EventListener;
     window.addEventListener("execute-query", handler);
-    const buffer = "# rate over five minutes; per second\nrate(prometheus_http_requests_total[5m])";
+    const buffer = "# first note; second note\nlist everything";
 
     const { queryByText } = render(
       React.createElement(
         QueryEditor,
-        createDefaultProps({ value: buffer, language: "promql", databaseType: "postgres" }),
+        createDefaultProps({ value: buffer, language: "libredb", databaseType: "postgres" }),
       ),
     );
     act(() => {
@@ -2516,7 +2508,7 @@ describe("QueryEditor", () => {
       eventDetail = e.detail;
     }) as EventListener;
     window.addEventListener("execute-query", handler);
-    const buffer = "# rate over five minutes; per second\nrate(prometheus_http_requests_total[5m])";
+    const buffer = "# first note; second note\nlist everything";
 
     const { queryByText } = render(
       React.createElement(
@@ -2531,7 +2523,7 @@ describe("QueryEditor", () => {
 
     // Measured with the shared splitter under the postgres grammar: the first statement is the
     // comment's first half, and the caret at offset 0 is inside it.
-    expect(eventDetail!.query).toBe("# rate over five minutes");
+    expect(eventDetail!.query).toBe("# first note");
     expect(queryByText("Format")).not.toBeNull();
     expect(mockRegisterSQLCompletionProvider).toHaveBeenCalled();
   });
@@ -2542,8 +2534,8 @@ describe("QueryEditor", () => {
   // @monaco-editor/react 4.7.0 keeps `onMount` in `useRef(onMount)` and calls that first copy
   // once, and the mock above does the same, so a command or an action registered there has to
   // read the render in which it is INVOKED. Both shells render a connection's first tab as SQL
-  // and retype it in an effect, so the render the editor mounted in is the wrong one for a PromQL
-  // tab on every page load.
+  // and retype it in an effect, so the render the editor mounted in is the wrong one for a tab in
+  // another language on every page load.
   // -----------------------------------------------------------------------
 
   /** Monaco's `Range`, the one member of the namespace these paths read. */
@@ -2571,13 +2563,13 @@ describe("QueryEditor", () => {
     return queries;
   }
 
-  test("the format shortcut and Format SQL leave a tab retyped from SQL to PromQL as written (#1085)", () => {
-    // `up == 0` is valid PromQL that the SQL formatter rewrites as `up = = 0`, a parse error, and
-    // Monaco's setValue clears the undo history, so the rewrite could not be taken back.
+  test("the format shortcut and Format SQL leave a tab retyped from SQL to another language as written", () => {
+    // The SQL formatter rewrites `up == 0` as `up = = 0`, and Monaco's setValue clears the undo history, so on a tab in
+    // a language other than SQL the rewrite would damage the text and could not be taken back.
     mockSqlFormat.mockClear();
     const props = createDefaultProps({ value: "up == 0", language: "sql", databaseType: "postgres" });
     const { rerender, queryByTestId } = render(React.createElement(QueryEditor, props));
-    rerender(React.createElement(QueryEditor, { ...props, language: "promql", databaseType: "prometheus" }));
+    rerender(React.createElement(QueryEditor, { ...props, language: "libredb", databaseType: "libredb" }));
     capturedSetValues = [];
 
     act(() => {
@@ -2620,7 +2612,6 @@ describe("QueryEditor", () => {
     expect(capturedContextKeys["libredbCanFormatSql"]).toBe(true);
 
     const steps = [
-      ["promql", false],
       ["json", false],
       ["libredb", false],
       ["s3", false],
@@ -2636,20 +2627,20 @@ describe("QueryEditor", () => {
     }
   });
 
-  test("a tab that mounts as PromQL is never offered Format SQL (#1085)", () => {
-    render(React.createElement(QueryEditor, createDefaultProps({ language: "promql", value: "up" })));
+  test("a tab that mounts in another language is never offered Format SQL", () => {
+    render(React.createElement(QueryEditor, createDefaultProps({ language: "libredb", value: "up" })));
     expect(capturedContextKeys["libredbCanFormatSql"]).toBe(false);
   });
 
-  test("an editor that mounts after its tab was retyped to PromQL offers no Format SQL and formats nothing (#1085)", () => {
+  test("an editor that mounts after its tab was retyped to another language offers no Format SQL and formats nothing", () => {
     // The order a fresh page load takes when the connection's capabilities answer before Monaco
-    // has loaded: the tab is PromQL by the time the editor mounts, and the onMount that runs is
+    // has loaded: the tab is in its own language by the time the editor mounts, and the onMount that runs is
     // the one from the render in which the tab was still SQL.
     deferEditorMount = true;
     mockSqlFormat.mockClear();
     const props = createDefaultProps({ value: "# alert when a target is down\nup == 0", language: "sql" });
     const { rerender, queryByTestId } = render(React.createElement(QueryEditor, props));
-    rerender(React.createElement(QueryEditor, { ...props, language: "promql" }));
+    rerender(React.createElement(QueryEditor, { ...props, language: "libredb" }));
     act(() => {
       mountDeferredEditor!();
     });
@@ -2710,11 +2701,11 @@ describe("QueryEditor", () => {
     expect((queryByTestId("mock-monaco-editor") as HTMLTextAreaElement).value).toBe('{\n  "collection": "users"\n}');
   });
 
-  test("Cmd+Enter and Run Query send a tab retyped from SQL to PromQL whole (#1085)", () => {
-    // Under the PostgreSQL grammar the `;` inside the `#` comment ends a statement, which is what
-    // the first dispatch shows while the tab is still SQL. As PromQL the text is one expression.
+  test("Cmd+Enter and Run Query send a tab retyped from SQL to another language whole", () => {
+    // Under the PostgreSQL grammar the `;` ends a statement, which is what the first dispatch shows while the tab is
+    // still SQL. In LibreDB's language, which splits no statements, the text is sent whole.
     mockUseMonacoReturn = { Range: MonacoRange };
-    const buffer = "# rate over five minutes; per second\nrate(prometheus_http_requests_total[5m])";
+    const buffer = "# first note; second note\nlist everything";
     const props = createDefaultProps({ value: buffer, language: "sql", databaseType: "postgres" });
     const { rerender } = render(React.createElement(QueryEditor, props));
 
@@ -2722,7 +2713,7 @@ describe("QueryEditor", () => {
       act(() => {
         capturedCommands[0].handler();
       });
-      rerender(React.createElement(QueryEditor, { ...props, language: "promql", databaseType: "prometheus" }));
+      rerender(React.createElement(QueryEditor, { ...props, language: "libredb", databaseType: "libredb" }));
       act(() => {
         capturedCommands[0].handler();
       });
@@ -2731,7 +2722,7 @@ describe("QueryEditor", () => {
       });
     });
 
-    expect(sent).toEqual(["# rate over five minutes", buffer, buffer]);
+    expect(sent).toEqual(["# first note", buffer, buffer]);
   });
 
   test("Cmd+Enter cuts statements under the grammar of the connection the editor is on now", () => {

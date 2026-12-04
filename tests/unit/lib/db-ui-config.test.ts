@@ -264,22 +264,6 @@ describe("db-ui-config", () => {
       expect(getDBConfig("duckdb").showConnectionStringToggle).toBe(false);
     });
 
-    test("prometheus exposes its label, the API port and the four fields its HTTP API reads", () => {
-      expect(getDBConfig("prometheus").label).toBe("Prometheus");
-      expect(getDBConfig("prometheus").defaultPort).toBe("9090");
-      expect(getDBConfig("prometheus").connectionFields).toEqual(["host", "port", "user", "password"]);
-    });
-
-    test("prometheus offers no Database box, because the server holds one TSDB and nothing to select", () => {
-      // Every read of the HTTP API is addressed to the one TSDB the server holds (#1085 6.1), the
-      // Druid and OpenSearch shape: a selector would be a control with no effect.
-      expect(getDBConfig("prometheus").connectionFields).not.toContain("database");
-      expect(takesConnectionField("prometheus", "database")).toBe(false);
-      // The control: the same entry takes the credential boxes its transport reads.
-      expect(takesConnectionField("prometheus", "user")).toBe(true);
-      expect(takesConnectionField("prometheus", "password")).toBe(true);
-    });
-
     test("an engine that declares the SASL mechanism field draws it as a select of the three mechanisms under its declared label and hint", () => {
       // A field a planted package engine declares for itself, as Kafka's manifest does, its row granting it identity.
       const copy = { label: `SASL ${crypto.randomUUID()}`, hint: `Hint ${crypto.randomUUID()}` };
@@ -393,7 +377,6 @@ describe("db-ui-config", () => {
       expect(isFileBased(getDBConfig("mssql"))).toBe(false);
       expect(isFileBased(getDBConfig("couchbase"))).toBe(false);
       expect(isFileBased(getDBConfig("druid"))).toBe(false);
-      expect(isFileBased(getDBConfig("prometheus"))).toBe(false);
       expect(isFileBased(getDBConfig("influxdb"))).toBe(false);
       expect(isFileBased(getDBConfig("influxdb3"))).toBe(false);
       expect(isFileBased(getDBConfig("databend"))).toBe(false);
@@ -801,20 +784,6 @@ describe("declared connection-field copy (#1085)", () => {
         expect(connectionFieldLabel(getDBConfig(type), field, "the dialog's own word")).toBe("the dialog's own word");
         expect(connectionFieldHint(getDBConfig(type), field)).toBeUndefined();
       }
-    }
-  });
-
-  test("prometheus declares the password label and hint, because its one password box also carries a bearer token", () => {
-    const config = getDBConfig("prometheus");
-    expect(connectionFieldLabel(config, "password", "Password")).toBe("Password or token");
-    expect(connectionFieldHint(config, "password")).toBe("Leave User empty to send this as a bearer token.");
-    // The hint and the credential refusal both name the field "User", so the label says it too.
-    expect(connectionFieldLabel(config, "user", "Username")).toBe("User");
-    expect(connectionFieldHint(config, "user")).toBeUndefined();
-    // The control: every other field keeps the dialog's own word and draws no hint.
-    for (const field of EVERY_FIELD.filter((candidate) => candidate !== "password" && candidate !== "user")) {
-      expect(connectionFieldLabel(config, field, "the dialog's own word")).toBe("the dialog's own word");
-      expect(connectionFieldHint(config, field)).toBeUndefined();
     }
   });
 });

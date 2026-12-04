@@ -1393,13 +1393,16 @@ describe("StudioWorkspace", () => {
   // =========================================================================
   //
   // The tab manager starts from one SQL tab and types only the tabs it creates afterwards, so a
-  // host connection declaring `queryLanguage: "promql"` opened Query 1 as an SQL tab: SQL
-  // highlighting and completions, and a Format button whose SQL formatter rewrote `up == 0` as
-  // `up = = 0`. The standalone shell retypes the open tabs when the connection changes, to the tab type its
-  // engine's catalog entry states, and this shell does the same.
+  // host connection whose engine states a tab type other than sql opened Query 1 as an SQL tab: SQL
+  // highlighting and completions, and a Format button whose SQL formatter rewrote a text of another
+  // language. The standalone shell retypes the open tabs when the connection changes, to the tab type its
+  // engine's catalog entry states, and this shell does the same. The engine is the planted one, whose tab type is
+  // generated at run time.
   describe("tab type from the declared language (#1085)", () => {
-    const promqlConnection = { ...dbConn, type: "prometheus" as const };
-    const promqlMetadata = { capabilities: { queryLanguage: "promql" } } as unknown as ProviderMetadata;
+    const ownTab = PLANTED.engine.client.editor.tabType as QueryTab["type"];
+    if (ownTab === "sql") throw new Error("the planted engine states sql tabs, so it holds no rule of this section");
+    const ownTabConnection = { ...dbConn, type: PLANTED.engine.id as QueryTab["type"] };
+    const ownTabMetadata = { capabilities: PLANTED.capabilities } as unknown as ProviderMetadata;
 
     /** The updater of every `setTabs` call this shell made, in order. */
     function tabWrites(): Array<(previous: QueryTab[]) => QueryTab[]> {
@@ -1419,11 +1422,11 @@ describe("StudioWorkspace", () => {
       );
     }
 
-    test("Query 1 of a host declaring PromQL reaches the editor as a PromQL tab", () => {
+    test("Query 1 of a host whose engine states a tab type of its own reaches the editor in that tab's language", () => {
       tabManagerHoldsState = true;
-      connAdapterOverride = { activeConnection: promqlConnection, metadata: promqlMetadata };
+      connAdapterOverride = { activeConnection: ownTabConnection, metadata: ownTabMetadata };
       renderWorkspace();
-      expect(capturedQueryEditorProps.language).toBe("promql");
+      expect(capturedQueryEditorProps.language).toBe(PLANTED.engine.client.editor.tabEditor.monacoId);
     });
 
     test("Query 1 of a host declaring InfluxQL reaches the editor as an InfluxQL tab (InfluxDB spec 6.7)", () => {
@@ -1439,21 +1442,16 @@ describe("StudioWorkspace", () => {
     });
 
     test("every open tab takes the type, and a list that already carries it is handed back as it is", () => {
-      connAdapterOverride = { activeConnection: promqlConnection, metadata: promqlMetadata };
+      connAdapterOverride = { activeConnection: ownTabConnection, metadata: ownTabMetadata };
       renderWorkspace();
       expect(tabWrites()).toHaveLength(1);
       const [retype] = tabWrites();
 
-      const otherTab = {
-        ...baseTab,
-        id: "tab-2",
-        name: "Query 2",
-        type: PLANTED.engine.client.editor.tabType as QueryTab["type"],
-      };
-      const typedTab = { ...baseTab, id: "tab-3", name: "Query 3", type: "promql" as const };
+      const otherTab = { ...baseTab, id: "tab-2", name: "Query 2", type: "libredb" as const };
+      const typedTab = { ...baseTab, id: "tab-3", name: "Query 3", type: ownTab };
       const sourceTab = { ...baseTab, id: "tab-4", name: "Source: up", source: { path: ["up"], kind: "metric" } };
       const written = retype([baseTab, otherTab, typedTab, sourceTab]);
-      expect(written.map((tab) => tab.type)).toEqual(["promql", "promql", "promql", "promql"]);
+      expect(written.map((tab) => tab.type)).toEqual([ownTab, ownTab, ownTab, ownTab]);
       expect(written[0].query).toBe(baseTab.query);
       expect(written[2]).toBe(typedTab);
       expect(written[3].source).toBe(sourceTab.source);
@@ -1465,46 +1463,46 @@ describe("StudioWorkspace", () => {
     });
 
     test("fresh host objects of the same engine write no tab again, and another engine does", () => {
-      connAdapterOverride = { activeConnection: promqlConnection, metadata: promqlMetadata };
+      connAdapterOverride = { activeConnection: ownTabConnection, metadata: ownTabMetadata };
       const { rerender } = renderWorkspace();
       expect(tabWrites()).toHaveLength(1);
 
       // The adapter rebuilds both objects from the host's list, so their identity says nothing; and the tab type is
       // its engine's entry's, so a host declaring another language for the same engine writes no tab either.
       connAdapterOverride = {
-        activeConnection: { ...promqlConnection },
+        activeConnection: { ...ownTabConnection },
         metadata: { capabilities: { queryLanguage: "sql" } } as unknown as ProviderMetadata,
       };
       rerenderWorkspace(rerender);
       expect(tabWrites()).toHaveLength(1);
 
       // The control: the same connection id under an engine whose entry states SQL tabs is written.
-      connAdapterOverride = { activeConnection: { ...promqlConnection, type: "postgres" as const }, metadata: null };
+      connAdapterOverride = { activeConnection: { ...ownTabConnection, type: "postgres" as const }, metadata: null };
       rerenderWorkspace(rerender);
       expect(tabWrites()).toHaveLength(2);
-      expect(tabWrites()[1]([{ ...baseTab, type: "promql" }]).map((tab) => tab.type)).toEqual(["sql"]);
+      expect(tabWrites()[1]([{ ...baseTab, type: ownTab }]).map((tab) => tab.type)).toEqual(["sql"]);
     });
 
     test("the host's connection types its tabs by its engine's entry", () => {
       // The tab type is the engine's catalog entry's, read before any capabilities and whatever the host declares:
-      // a Prometheus connection with no capabilities, and one declaring SQL, both open PromQL tabs.
+      // the planted engine's connection with no capabilities, and one declaring SQL, both open its entry's tabs.
       for (const metadata of [null, { capabilities: { queryLanguage: "sql" } } as unknown as ProviderMetadata]) {
         mockSetTabs.mockClear();
-        connAdapterOverride = { activeConnection: promqlConnection, metadata };
+        connAdapterOverride = { activeConnection: ownTabConnection, metadata };
         const { unmount } = renderWorkspace();
         expect(tabWrites()).toHaveLength(1);
-        expect(tabWrites()[0]([baseTab]).map((tab) => tab.type)).toEqual(["promql"]);
+        expect(tabWrites()[0]([baseTab]).map((tab) => tab.type)).toEqual([ownTab]);
         unmount();
       }
     });
 
     test("switching to another connection of the same language types the tabs it opens with", () => {
       // The tab manager restores each connection's own tabs, so the switch is what they are typed on.
-      connAdapterOverride = { activeConnection: promqlConnection, metadata: promqlMetadata };
+      connAdapterOverride = { activeConnection: ownTabConnection, metadata: ownTabMetadata };
       const { rerender } = renderWorkspace();
       expect(tabWrites()).toHaveLength(1);
 
-      connAdapterOverride = { activeConnection: { ...promqlConnection, id: "c2" }, metadata: promqlMetadata };
+      connAdapterOverride = { activeConnection: { ...ownTabConnection, id: "c2" }, metadata: ownTabMetadata };
       rerenderWorkspace(rerender);
       expect(tabWrites()).toHaveLength(2);
     });

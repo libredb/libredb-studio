@@ -43,12 +43,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("firestore", BUNDLED_FENCE_TAGS)).toBe("firestore");
   });
 
-  test("promql names prometheus, the agent's name for the PromQL language Prometheus runs", () => {
-    expect(fenceTagEngine("promql", BUNDLED_FENCE_TAGS)).toBe("prometheus");
-    expect(isQueryFenceTag("promql", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("prometheus", BUNDLED_FENCE_TAGS)).toBe("prometheus");
-  });
-
   test("db2 has no alias: `sqlpl` and `ibmdb2` name no engine (#786)", () => {
     // Only the type-id itself is read as naming Db2; `sqlpl` is a language, not the product.
     expect(fenceTagEngine("db2", BUNDLED_FENCE_TAGS)).toBe("db2");
@@ -124,10 +118,10 @@ describe("fenceTagEngine", () => {
   });
 
   test("cypher is a language tag that still names one engine, because one type-id runs Cypher", () => {
-    // The `promql` rule (Neo4j spec 6.4): Cypher is a language, and while `neo4j` is the only type-id
-    // that runs it, a ```cypher block on any other connection was written for another engine. Naming
-    // none would let it pass on PostgreSQL as the run's deliverable. A second graph type-id is the
-    // moment to revisit this.
+    // The rule of a language tag one type-id runs (Neo4j spec 6.4): Cypher is a language, and while
+    // `neo4j` is the only type-id that runs it, a ```cypher block on any other connection was written
+    // for another engine. Naming none would let it pass on PostgreSQL as the run's deliverable. A
+    // second graph type-id is the moment to revisit this.
     expect(fenceTagEngine("cypher", BUNDLED_FENCE_TAGS)).toBe("neo4j");
     // Naming an engine does not stop the block holding a query, so the editor is still offered it.
     expect(isQueryFenceTag("cypher", BUNDLED_FENCE_TAGS)).toBe(true);
@@ -137,8 +131,8 @@ describe("fenceTagEngine", () => {
   });
 
   test("influxql names influxdb, the only type-id that runs InfluxQL; flux names nothing and is no query tag", () => {
-    // The `promql` rule: InfluxQL is a language, and `influxdb3` runs SQL, so a ```influxql block on
-    // any other connection was written for another engine.
+    // The rule of a language tag one type-id runs: InfluxQL is a language, and `influxdb3` runs SQL, so a
+    // ```influxql block on any other connection was written for another engine.
     expect(fenceTagEngine("influxql", BUNDLED_FENCE_TAGS)).toBe("influxdb");
     expect(isQueryFenceTag("influxql", BUNDLED_FENCE_TAGS)).toBe(true);
     // No type-id runs Flux (I3): an alias would make a Flux block look runnable on `influxdb`.
@@ -162,20 +156,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("databend", BUNDLED_FENCE_TAGS)).toBe("databend");
     expect(isQueryFenceTag("databend", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("sql", BUNDLED_FENCE_TAGS)).toBeNull();
-  });
-
-  test("promql is a language tag that still names one engine, because one type-id runs PromQL", () => {
-    // An alias names the type-id a block's text runs on, not a product: `mariadb` names `mysql`.
-    // Every PromQL server this product reaches, VictoriaMetrics
-    // included, connects through `prometheus` (#1085), so a ```promql block on any other
-    // connection was written for another engine. Naming none would let it pass there as the run's
-    // deliverable, the `mysql`-on-PostgreSQL case `fenceTagEngine` exists to catch.
-    expect(fenceTagEngine("promql", BUNDLED_FENCE_TAGS)).toBe("prometheus");
-    // Naming an engine does not stop the block holding a query, so the editor is still offered it.
-    expect(isQueryFenceTag("promql", BUNDLED_FENCE_TAGS)).toBe(true);
-    // The control: the canonical tag names the same engine, so the two spellings cannot disagree.
-    expect(isQueryFenceTag("prometheus", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("prometheus", BUNDLED_FENCE_TAGS)).toBe("prometheus");
   });
 });
 

@@ -258,29 +258,9 @@ describe("AnswerCard — a plan run's statement", () => {
     expect(libredb.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("libredb");
   });
 
-  test("tints a PromQL block as PromQL, in an accent that is neither SQL's nor a verdict's (#1085)", () => {
-    const promqlDraft = planTimeline({
-      sql: "sum by (job) (rate(prometheus_http_requests_total[5m]))",
-      readOnly: false,
-      guardApplicable: false,
-      identifiers: { kind: "not-applicable" },
-    });
-    const promql = render(<AnswerCard timeline={promqlDraft} engine={engineFor("promql")} />);
-    const block = promql.getByTestId("agent-answer-statement");
-    expect(block.getAttribute("data-language")).toBe("promql");
-    expect(block.className).toContain("border-hue-indigo/40");
-    cleanup();
-
-    // The control: SQL keeps its own accent, so the class above is the language's and not a default.
-    const sql = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("sql")} />);
-    const sqlBlock = sql.getByTestId("agent-answer-statement");
-    expect(sqlBlock.className).toContain("border-hue-blue/40");
-    expect(sqlBlock.className).not.toContain("border-hue-indigo/40");
-  });
-
   test("tints a Cypher read in the graph-cypher language its tab renders in, in an accent of its own (Neo4j spec 6.5)", () => {
     // No guard here reads Cypher (`validatePlanStatement` declines it), so the draft is shown beside the
-    // "not checked" chip, as a PromQL one is.
+    // "not checked" chip, as an S3 one is.
     const cypherDraft = planTimeline({
       sql: "MATCH (n:`Person`) RETURN n LIMIT 100",
       readOnly: false,
@@ -311,7 +291,6 @@ describe("AnswerCard — a plan run's statement", () => {
     for (const [language, dialect] of [
       ["sql", undefined],
       ["json", undefined],
-      ["promql", undefined],
       ["json", "libredb"],
     ] as const) {
       const other = render(<AnswerCard timeline={cypherDraft} engine={engineFor(language, dialect)} />);
@@ -339,7 +318,7 @@ describe("AnswerCard — a plan run's statement", () => {
     cleanup();
 
     // The controls: every other recorded language's accent is not it, so the class above is InfluxQL's own.
-    for (const language of ["sql", "promql", "graph-cypher"] as const) {
+    for (const language of ["sql", "graph-cypher"] as const) {
       const other = render(<AnswerCard timeline={influxqlDraft(language)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-green/40");
       cleanup();
@@ -347,7 +326,7 @@ describe("AnswerCard — a plan run's statement", () => {
   });
 
   test("tints an S3 command in the s3 language its tab renders in, in indigo's -alt step", () => {
-    // No guard here reads an S3 command, so the draft is shown beside the "not checked" chip, as a PromQL one is.
+    // No guard here reads an S3 command, so the draft is shown beside the "not checked" chip, as a Cypher one is.
     const s3Draft = planTimeline({
       sql: "aws s3 ls s3://sales/2026/",
       readOnly: false,
@@ -375,11 +354,10 @@ describe("AnswerCard — a plan run's statement", () => {
     expect(recorded.getByTestId("agent-answer-statement").className).toContain("border-hue-indigo-alt/40");
     cleanup();
 
-    // The controls: no other language's block carries it, PromQL's indigo base included.
+    // The controls: no other language's block carries it.
     for (const [language, dialect] of [
       ["sql", undefined],
       ["json", undefined],
-      ["promql", undefined],
       ["cypher", undefined],
       ["json", "libredb"],
       ["influxql", undefined],
@@ -388,6 +366,23 @@ describe("AnswerCard — a plan run's statement", () => {
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-indigo-alt/40");
       cleanup();
     }
+
+    // And indigo's base step is told from it: a planted package engine whose entry states the base step is drawn in
+    // the base, never in the -alt step.
+    const planted = plantedEditorEngine();
+    const { monacoId } = planted.engine.client.editor.tabEditor;
+    const indigoBase = "border-hue-indigo/40";
+    const crafted = craftedCatalog(planted.catalog, (copy) => {
+      for (const engine of copy.engines) {
+        if (engine.client.editor.tabEditor.monacoId === monacoId) engine.client.editor.language.accent = indigoBase;
+      }
+    });
+    const stating = crafted.engines.find((engine) => engine.id === planted.engine.id);
+    const base = render(<AnswerCard timeline={s3Draft} engine={stating} />, { catalog: crafted }).getByTestId(
+      "agent-answer-statement",
+    );
+    expect(base.className).toContain(indigoBase);
+    expect(base.className).not.toContain("border-hue-indigo-alt/40");
   });
 
   test("tints a Firestore statement in the firestore language its tab renders in, in pink's -alt step", () => {
@@ -422,7 +417,6 @@ describe("AnswerCard — a plan run's statement", () => {
     for (const [language, dialect] of [
       ["sql", undefined],
       ["json", undefined],
-      ["promql", undefined],
       ["cypher", undefined],
       ["json", "s3"],
       ["json", "kubectl"],

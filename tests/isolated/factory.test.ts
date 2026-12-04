@@ -1103,17 +1103,6 @@ describe("createDatabaseProvider", () => {
     expect(provider.type).toBe("cassandra");
   });
 
-  test('creates provider for type "prometheus"', async () => {
-    // No `database`: the server holds one TSDB and every API read is addressed to it, so the
-    // helper's default database is cleared. Building the provider reads nothing from the network,
-    // so it is built, and declares its language, with no server running.
-    const conn = makeConnection("prometheus", { port: 9090, database: undefined });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("prometheus");
-    expect(provider.getCapabilities().queryLanguage).toBe("promql");
-  });
-
   test('creates provider for type "influxdb"', async () => {
     // No `database`: an empty one lists every database the credential reads, resolved in connect(). The
     // constructor validates nothing and opens nothing, so the provider is built, and declares its language with no
