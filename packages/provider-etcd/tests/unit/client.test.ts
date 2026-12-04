@@ -111,12 +111,12 @@ describe("createFakeEtcdClient (plan Contract C12)", () => {
   test("runs an override with the caller's arguments and answers its result as the same object", async () => {
     const answer = { enabled: true, authRevision: "7" };
     const fake = createFakeEtcdClient({ authStatus: async () => answer });
-    expect(await fake.authStatus({ signal })).toBe(answer);
+    expect(await fake.authStatus({ signal, deadline: Date.now() })).toBe(answer);
   });
 
   test("records every call in order, the stubbed and the unstubbed, with its arguments by identity", async () => {
     const request = { key: new Uint8Array([0x61]), limit: 1 };
-    const options = { signal };
+    const options = { signal, deadline: Date.now() };
     const fake = createFakeEtcdClient({
       range: async () => ({
         header: { clusterId: "1", memberId: "2", revision: "3", raftTerm: "4" },
@@ -142,7 +142,7 @@ describe("createFakeEtcdClient (plan Contract C12)", () => {
         throw new EtcdError("permission-denied", "etcdserver: permission denied", 7);
       },
     });
-    const txn = fake.txn({ compare: [], success: [], failure: [] }, { signal });
+    const txn = fake.txn({ compare: [], success: [], failure: [] }, { signal, deadline: Date.now() });
     await expect(txn).rejects.toBeInstanceOf(EtcdError);
     expect(seen).toBe(1);
     expect(fake.calls).toHaveLength(1);

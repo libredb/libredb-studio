@@ -214,9 +214,15 @@ export interface EtcdAuthStatus {
   readonly authRevision: EtcdInt64;
 }
 
-/** Every call takes its own signal; the adapter adds the deadline, the token and `hasleader`. */
+/** Every call takes its own signal and its own deadline; the adapter adds the token and `hasleader`. */
 export interface EtcdCallOptions {
   readonly signal: AbortSignal;
+  /**
+   * When the call must have answered, in epoch milliseconds on the clock `Date.now()` reads: each RPC it sends carries
+   * it as its gRPC deadline (spec 5.3), a token renewal it starts included, and so does the one more renewal a call
+   * starts when the renewal it joined failed past the earlier deadline of the call that started that one.
+   */
+  readonly deadline: number;
 }
 
 /**

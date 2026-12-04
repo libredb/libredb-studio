@@ -5,16 +5,20 @@
  * it answered, reaches the caller as the very object, never reworded by the error table. The resolver's own failure,
  * a name no resolver answers, is no refusal of the service: the table words it as a server it could not reach.
  *
- * These cases read the options and the error table alone; grpc-client.test.ts dials a local grpc-js server through
- * each service over the SDK's real channel.
+ * The first cases read the options and the error table alone; the last dial a local grpc-js server through each
+ * service over the SDK's real channel, under a name no resolver knows, which reaches the server only through the
+ * service's lookup.
  */
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { Server, ServerCredentials, type ServiceDefinition } from "@grpc/grpc-js";
 import type { SocketEgress } from "@libredb/provider-sdk/calls";
+import type { EtcdClient } from "../../src/client";
 import { buildEtcdConnectionOptions, type EtcdConnectionInput } from "../../src/connection-options";
 import { ETCD_NO_EGRESS_SERVICE } from "../../src/egress";
 import { type EtcdErrorContext, toEtcdError, toProviderError } from "../../src/errors";
+import { createGrpcEtcdClient, etcdDefinition } from "../../src/grpc-client";
 import { ConnectionError, DatabaseConfigError } from "../../src/kinds";
-import { handingEgress, passThroughEgress, throwingEgress } from "../helpers/egress";
+import { handingEgress, loopbackEgress, passThroughEgress, throwingEgress } from "../helpers/egress";
 
 const input = (socketEgress: SocketEgress | undefined, host: unknown = "etcd.test"): EtcdConnectionInput => ({
   connection: { host: host as string, port: 2379 },
@@ -101,5 +105,78 @@ describe("the call's egress service", () => {
     expect(mapped.message).toBe(
       "No etcd answered a plaintext connection at etcd.test:2379. If this etcd serves TLS (kubeadm and k3s always do), choose an SSL mode under SSL / TLS; otherwise check the host, the port and the tunnel. (ENOTFOUND)",
     );
+  });
+});
+
+describe("every channel dials through the call's egress service", () => {
+  const servers: Server[] = [];
+  const clients: EtcdClient[] = [];
+  afterEach(async () => {
+    // oxlint-disable-next-line no-await-in-loop -- each client closes before the servers stop.
+    for (const client of clients.splice(0)) await client.close();
+    for (const server of servers.splice(0)) server.forceShutdown();
+  });
+
+  /** A local grpc-js server answering Maintenance/Status, counting the calls it received. */
+  async function etcdServer(): Promise<{ port: number; hits: () => number }> {
+    let hits = 0;
+    const server = new Server();
+    server.addService(etcdDefinition()["etcdserverpb.Maintenance"] as unknown as ServiceDefinition, {
+      Status: (_call: unknown, callback: (error: null, answer: object) => void) => {
+        hits += 1;
+        callback(null, {
+          header: { cluster_id: "1", member_id: "2", revision: "3", raft_term: "4" },
+          version: "3.7.2",
+        });
+      },
+    });
+    const port = await new Promise<number>((resolve, reject) =>
+      server.bindAsync("127.0.0.1:0", ServerCredentials.createInsecure(), (error, bound) =>
+        error ? reject(error) : resolve(bound),
+      ),
+    );
+    servers.push(server);
+    return { port, hits: () => hits };
+  }
+
+  /** The client of an open whose host is a name no resolver knows, under `socketEgress`. */
+  async function open(socketEgress: SocketEgress, port: number): Promise<EtcdClient> {
+    const options = buildEtcdConnectionOptions({
+      ...input(socketEgress, "etcd-egress.invalid"),
+      connection: { host: "etcd-egress.invalid", port },
+    });
+    const client = await createGrpcEtcdClient(options);
+    clients.push(client);
+    return client;
+  }
+
+  const call = () => ({ signal: new AbortController().signal, deadline: Date.now() + 5000 });
+
+  test("a name no resolver knows reaches the server only through the service's lookup, which the channel asked", async () => {
+    const served = await etcdServer();
+    const egress = loopbackEgress();
+    const client = await open(egress, served.port);
+    expect((await client.status(call())).version).toBe("3.7.2");
+    expect(egress.asked).toEqual(["etcd-egress.invalid"]);
+    expect(egress.resolved).toContain("etcd-egress.invalid");
+    expect(served.hits()).toBe(1);
+  });
+
+  test("a refusal the service throws or hands the channel reaches the caller as the very object, and nothing is sent", async () => {
+    const served = await etcdServer();
+    for (const egress of [throwingEgress, handingEgress]) {
+      const refusal = new Error(crypto.randomUUID());
+      let thrown: unknown;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one service after the other, each on its own channel.
+        const client = await open(egress(refusal), served.port);
+        // oxlint-disable-next-line no-await-in-loop -- the one call on that channel.
+        await client.status(call());
+      } catch (error) {
+        thrown = error;
+      }
+      expect(toProviderError(thrown, CONTEXT)).toBe(refusal);
+    }
+    expect(served.hits()).toBe(0);
   });
 });
