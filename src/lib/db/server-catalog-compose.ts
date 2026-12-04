@@ -74,8 +74,10 @@
  * ./claim-grants), the key scan exactly where its package offers `objects.keyScan`, Test Connection's cautions exactly
  * where its declaration states `cautions`, the unbounded page exactly where Studio writes its pages for the editor, a
  * plan exactly where `packagePlanOffer` offers one, the column profile exactly where `packageProfileOffer` offers it,
- * `PACKAGE_OFFERS` otherwise), logging once that a declared
- * explain format is withheld a plan for a reason an operator can read (`PLAN_NOT_OFFERED`), and composes once whether Studio
+ * a key tab's `database` exactly where `packageDatabaseOffer` offers it, `PACKAGE_OFFERS` otherwise), logging once that a
+ * declared explain format is withheld a plan for a reason an operator can read (`PLAN_NOT_OFFERED`) and that a walk's
+ * numbered database is withheld from editor statements where the grant opens a local file (`DATABASE_NOT_OFFERED`), and
+ * composes once whether Studio
  * writes its pages (`composeHostPaging` in ./host-paging: where its declaration states `sqlText.paging`, its row reviewed
  * the grammar it declares and its grants read its text as SQL), logging once that it does not where the engine states
  * paging under a grammar no register row reviewed (`PAGING_NOT_HONOURED`), and composes once the read query forms
@@ -139,7 +141,8 @@ import type {
 
 /**
  * What an engine an admitted package serves offers where its package takes no read-only execute, offers no key scan and
- * no object edit and runs no editor statement, its composed grant takes no SSH tunnel, its register row grants it no host file, its
+ * no object edit and runs no editor statement, its walk names no numbered database a key tab's statement runs in, its
+ * composed grant takes no SSH tunnel, its register row grants it no host file, its
  * declaration states no caution and its package offers no Test Connection check, Studio writes none of its pages and
  * offers it no plan and no column profile: nothing beyond the provider contract's own calls.
  */
@@ -166,10 +169,11 @@ const PACKAGE_OFFERS: EngineOffers = Object.freeze({
  * grant takes an SSH tunnel, whether its package offers `objects.keyScan`, whether it offers `objects.edit`, whether its
  * console execute serves the
  * editor's session, whether its declaration states cautions or its package offers a Test Connection check, whether
- * Studio writes its pages for the editor, whether Studio offers it a plan, whether Studio offers it the column profile
- * and whether its register row grants it host files: `PACKAGE_OFFERS` with a read-only statement session, an SSH
- * tunnel, the key scan, the object edit, the editor statement, Test Connection's cautions, the unbounded page, the plan, the column
- * profile and host files where each holds, each frozen once.
+ * Studio writes its pages for the editor, whether Studio offers it a plan, whether Studio offers it the column profile,
+ * whether its register row grants it host files and whether a key tab's statement runs in the numbered database its
+ * walk names: `PACKAGE_OFFERS` with a read-only statement session, an SSH tunnel, the key scan, the object edit, the
+ * editor statement, Test Connection's cautions, the unbounded page, the plan, the column profile, host files and the
+ * `database` field where each holds, each frozen once.
  */
 const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
   [false, true].flatMap((readOnlyStatements) =>
@@ -181,22 +185,25 @@ const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
               [false, true].flatMap((unboundedPage) =>
                 [false, true].flatMap((explain) =>
                   [false, true].flatMap((columnProfile) =>
-                    [false, true].map((hostFiles): [string, EngineOffers] => [
-                      `${readOnlyStatements}/${sshTunnel}/${keyScan}/${objectEdit}/${editorStatements}/${testCautions}/${unboundedPage}/${explain}/${columnProfile}/${hostFiles}`,
-                      Object.freeze({
-                        ...PACKAGE_OFFERS,
-                        readOnlyStatements,
-                        sshTunnel,
-                        keyScan,
-                        objectEdit,
-                        editorStatements,
-                        testCautions,
-                        unboundedPage,
-                        explain,
-                        columnProfile,
-                        hostFiles,
-                      }),
-                    ]),
+                    [false, true].flatMap((hostFiles) =>
+                      [false, true].map((database): [string, EngineOffers] => [
+                        `${readOnlyStatements}/${sshTunnel}/${keyScan}/${objectEdit}/${editorStatements}/${testCautions}/${unboundedPage}/${explain}/${columnProfile}/${hostFiles}/${database}`,
+                        Object.freeze({
+                          ...PACKAGE_OFFERS,
+                          readOnlyStatements,
+                          sshTunnel,
+                          keyScan,
+                          objectEdit,
+                          editorStatements,
+                          testCautions,
+                          unboundedPage,
+                          explain,
+                          columnProfile,
+                          hostFiles,
+                          database,
+                        }),
+                      ]),
+                    ),
                   ),
                 ),
               ),
@@ -288,8 +295,9 @@ function packageProfileOffer(
  * (`packagePlanOffer`), the column profile where `profileOffered` (`packageProfileOffer`), and host files where
  * `hostFiles`, its declaration naming a host path field and its register row every one its grant holds
  * (`hostFilesGranted` in ./claim-grants), so core admits each file a connection's host path field names as it admits a
- * legacy engine's. Each answer is one of one thousand and twenty-four frozen objects, so the engines with the same facets
- * share one offers object.
+ * legacy engine's, and the `database` field of an editor statement where `database` (`packageDatabaseOffer`). Each
+ * answer is one of two thousand and forty-eight frozen objects, so the engines with the same facets share one offers
+ * object.
  */
 function packageOffers(
   calls: Calls,
@@ -299,6 +307,7 @@ function packageOffers(
   planOffered: boolean,
   profileOffered: boolean,
   hostFiles: boolean,
+  database: boolean,
 ): EngineOffers {
   const { honours } = calls.console.execute;
   const readOnly = honours.includes("readOnly");
@@ -307,10 +316,32 @@ function packageOffers(
   const editorStatements = executeServesEditor(calls);
   const unboundedPage = hostPaged && editorStatements;
   const offers = PACKAGE_OFFERS_BY_FACET.get(
-    `${readOnly}/${tunnelGranted}/${keyScan}/${objectEdit}/${editorStatements}/${testCautions}/${unboundedPage}/${planOffered}/${profileOffered}/${hostFiles}`,
+    `${readOnly}/${tunnelGranted}/${keyScan}/${objectEdit}/${editorStatements}/${testCautions}/${unboundedPage}/${planOffered}/${profileOffered}/${hostFiles}/${database}`,
   );
   if (offers === undefined) throw new Error("every facet combination has a package offers object");
   return offers;
+}
+
+/**
+ * Whether Studio offers a package engine's editor statement the `database` field (`POST /api/db/query`), the numbered
+ * database a key tab's statement runs in, applied to the resolved connection after the seed resolve and before the
+ * confirmation gate and the open, and where an engine that states one is withheld it, whether it is: offered exactly
+ * where `calls` offers `objects.keyScan`, `objectModel`'s walk states `database: "numbered"`, so the number names a
+ * database the engine walks, and `grants` say the connection opens no local file. Where the grant opens one, the
+ * connection's `database` names the file the open check admits (`admittedFile` in ./provider-files), so a number in
+ * it would name another file: the field is withheld whatever the manifest states, and the composition logs it once
+ * (`DATABASE_NOT_OFFERED`). The grant reads that the connection opens a local file for an engine no register row
+ * names, so such an engine is withheld the field until an operator's row grants otherwise.
+ */
+function packageDatabaseOffer(
+  calls: Calls,
+  objectModel: EngineDeclaration["objects"],
+  grants: EngineGrants,
+): { readonly offered: boolean; readonly withheld: boolean } {
+  const stated = calls.objects.keyScan === "offered" && objectModel?.keyScan?.database === "numbered";
+  if (!stated) return { offered: false, withheld: false };
+  if (grants.opensLocalFile) return { offered: false, withheld: true };
+  return { offered: true, withheld: false };
 }
 
 /** Whether a package's console execute serves the editor's session: one that states no statement sessions does (C-118). */
@@ -745,6 +776,14 @@ const READ_QUERY_FORMS_NOT_SERVED =
 const PLAN_NOT_OFFERED = "A provider package's engine states editor.explainFormat, and Studio offers it no plan";
 
 /**
+ * The line an engine whose walk states `objects.keyScan.database` and whose grant opens a local file is logged with,
+ * once per engine record, when its record is composed (`packageDatabaseOffer`): a key tab's `database` is refused by
+ * name on its editor statements. It names the package and the engine, never a text the package declares.
+ */
+const DATABASE_NOT_OFFERED =
+  "A provider package's engine states objects.keyScan.database, and Studio offers its editor statements no database: its grant opens a local file, which a connection's database names";
+
+/**
  * The server's engine catalog of the admitted packages `admitted` and the refused packages `refused`, each admitted
  * engine granted its row of `register`.
  *
@@ -807,6 +846,12 @@ export function composeServerCatalog(
         engine: id,
         reason: plan.withheld,
       });
+    }
+    // Read once: whether a key tab's statement runs in the numbered database its walk names, and whether a stated one
+    // is withheld for the connection's local file.
+    const database = packageDatabaseOffer(pkg.manifest.calls, engine.objects, grants);
+    if (database.withheld) {
+      logger.warn(DATABASE_NOT_OFFERED, { route: COMPOSE_ROUTE, package: `${pkg.name} ${pkg.version}`, engine: id });
     }
     const source: EngineRecord["source"] = Object.freeze({
       name: pkg.name,
@@ -927,6 +972,7 @@ export function composeServerCatalog(
             engine.sqlGenerators,
           ),
           hostFilesGranted(engine.connection.hostPathFields, grants.hostPathFields, row),
+          database.offered,
         ),
       }) as EngineRecord,
     );
