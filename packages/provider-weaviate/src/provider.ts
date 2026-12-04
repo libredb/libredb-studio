@@ -23,9 +23,10 @@
  * lookup the open's service answered (`egress.ts`), and an open without the service is refused by name before any
  * transport is built. A refusal of the service reaches the caller as the very object.
  *
- * TIME IS THE CALL'S DEADLINE, in whole seconds: a surface call and a metadata route take at most 10 s of it, a read
- * or a search at most 30 s, and the agent's read all of it; a call with under half a second left answers its timeout
- * before anything is sent. Each call's own signal still ends it at its exact deadline.
+ * TIME IS THE CALL'S DEADLINE, in whole seconds: the open, a surface call and a metadata route take at most 10 s of it,
+ * a read or a search at most 30 s, and the agent's read all of it; the open never more than the statement timeout it is
+ * handed, in milliseconds as handed (`openTimeMs`). A call with under half a second left answers its timeout before
+ * anything is sent. Each call's own signal still ends it at its exact deadline.
  *
  * A session opened under a read-only policy withholds the server's words from every failure, which name the key's
  * user, and reads no stored object to describe a collection. One opened to be sent statements under it is the agent's:
@@ -154,6 +155,15 @@ function surfaceTimeMs(ctx: CallContext): number {
   return Math.min(WEAVIATE_SURFACE_TIMEOUT_MS, callTimeMs(ctx));
 }
 
+/**
+ * The open's time: a surface call's, and never past the statement timeout the open is handed
+ * (`ctx.statementTimeoutMs`, in milliseconds as handed), as the legacy connect took min(10 s, queryTimeout). Not the
+ * agent read's `WeaviateAgentBudget.statementTimeoutMs`, which is a later read's own budget.
+ */
+function openTimeMs(ctx: OpenContext): number {
+  return Math.min(surfaceTimeMs(ctx), ctx.statementTimeoutMs ?? WEAVIATE_SURFACE_TIMEOUT_MS);
+}
+
 /** The timeout of a call that has no time left, raised before anything is sent. */
 function noTimeLeft(timeoutMs: number): TimeoutError {
   return new TimeoutError(`The request to Weaviate did not finish within ${timeoutMs} ms, so Studio stopped waiting.`);
@@ -232,7 +242,8 @@ function sendFor(site: SendSite): WeaviateSend<WeaviateOp> {
  * off answers 401 without a key) and gives the version the path table reads. A session that will be sent statements
  * under a read-only policy is refused with no key before any transport is built, and after the meta read the server is
  * asked who the key is, `GET /v1/users/own-info`, which must name a viewer. Nothing is retried, and a client that was
- * built is closed on a failure. A server older than the supported floor opens, with the below-floor caution.
+ * built is closed on a failure. A server older than the supported floor opens, with the below-floor caution. Both
+ * requests run under `openTimeMs`, and a failure at that deadline names it.
  */
 async function open(
   seams: WeaviateSeams,
@@ -252,7 +263,7 @@ async function open(
     });
     if (proves && !Object.hasOwn(options.headers, "authorization")) throw keylessAgentRefusal();
     client = createRestWeaviateClient(options, WEAVIATE_CLIENT_ROUTES, ctx.socketEgress, seams.createTransport);
-    const timeoutMs = surfaceTimeMs(ctx);
+    const timeoutMs = openTimeMs(ctx);
     if (timeoutMs === 0) throw noTimeLeft(timeoutMs);
     const limiter = providerLimiter(table);
     const site: SendSite = { client, options, limiter, phase: "connect", timeoutMs, withholdServerWords };
