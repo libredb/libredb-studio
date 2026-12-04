@@ -13,6 +13,7 @@
  *
  * This file is purely structural: no I/O, no wire-format vocabulary.
  */
+import type { TransportFailureKind } from "@libredb/provider-sdk/net";
 
 /** A single result row. Couchbase documents are JSON objects. */
 export type CouchbaseRow = Record<string, unknown>;
@@ -69,8 +70,16 @@ export interface CouchbaseQueryResult {
  */
 export type CouchbaseScanConsistency = "not_bounded" | "request_plus";
 
+/**
+ * The bound every request carries: the caller's signal, which carries the call's deadline and any cancel and ends the
+ * wait the moment it fires.
+ */
+export interface RequestOpts {
+  readonly signal: AbortSignal;
+}
+
 /** Per-statement options. */
-export interface QueryOpts {
+export interface QueryOpts extends RequestOpts {
   /** Positional parameters for `$1`-style placeholders. */
   args?: unknown[];
   /** Server-side statement timeout in milliseconds. */
@@ -84,12 +93,10 @@ export interface QueryOpts {
 }
 
 /**
- * The bounds of one request on the agent path: the caller's signal, which carries the deadline and any cancel and ends
- * the wait the moment it fires, and the most bytes the answer may hold, past which the request fails rather than
- * reading on.
+ * The bounds of one request on the agent path: the caller's signal, and the most bytes the answer may hold, past which
+ * the request fails rather than reading on.
  */
-export interface AgentRequestOpts {
-  readonly signal: AbortSignal;
+export interface AgentRequestOpts extends RequestOpts {
   readonly maxResponseBytes: number;
 }
 
@@ -108,8 +115,8 @@ export interface AgentQueryOpts extends AgentRequestOpts {
  */
 export interface CouchbaseTransport {
   readonly kind: "http";
-  query(stmt: string, o?: QueryOpts): Promise<CouchbaseQueryResult>;
-  manage<T>(path: string): Promise<T>;
+  query(stmt: string, o: QueryOpts): Promise<CouchbaseQueryResult>;
+  manage<T>(path: string, o: RequestOpts): Promise<T>;
   /** SDK extension point: KV range scan. Not available over HTTP. */
   scanDocuments?(ks: Keyspace, limit: number, skip: number): Promise<CouchbaseRow[]>;
   /**
@@ -131,12 +138,17 @@ export interface CouchbaseTransport {
  * land here, so provider-level mapping has one thing to switch on. `retriable`
  * marks failures that are worth repeating (timeouts, CAS conflicts, a query
  * node that is not ready yet) as opposed to ones that need a user fix.
+ * `failure` is set only on a request that got no answer to read: how it failed
+ * (a deadline, a cancel, an answer past its bound, a redirect, a connection
+ * fault), as the SDK's transport names it, so the provider tells them apart
+ * without reading the sentence.
  */
 export class CouchbaseError extends Error {
   constructor(
     message: string,
     public readonly code: number,
     public readonly retriable: boolean = false,
+    public readonly failure?: TransportFailureKind,
   ) {
     super(message);
     this.name = "CouchbaseError";

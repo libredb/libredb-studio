@@ -29,8 +29,11 @@ import {
 
 interface RecordedCall {
   statement: string;
-  opts: QueryOpts | undefined;
+  opts: QueryOpts;
 }
+
+/** The call's signal every INFER is sent under. */
+const SIGNAL = new AbortController().signal;
 
 interface FakeTransportOptions {
   /** Rows the system:keyspaces catalog query returns. */
@@ -59,7 +62,7 @@ function createTransport(options: FakeTransportOptions = {}) {
     whoami: async () => {
       throw new Error("introspection never reads the user's roles");
     },
-    query: async (statement: string, opts?: QueryOpts) => {
+    query: async (statement: string, opts: QueryOpts) => {
       calls.push({ statement, opts });
       if (statement.startsWith("INFER")) {
         const respond = options.infer ?? (() => []);
@@ -127,13 +130,14 @@ function columnNames(columns: { name: string }[]): string[] {
 // ============================================================================
 
 describe("inferColumns", () => {
-  test("samples 100 documents from the quoted keyspace path under a per-query timeout", async () => {
+  test("samples 100 documents from the quoted keyspace path under a per-query timeout and the call's signal", async () => {
     const { transport, calls } = createTransport({ infer: () => inferRows(flavour({ "~meta": META_PROPERTY })) });
 
-    await inferColumns(transport, HOTEL);
+    await inferColumns(transport, HOTEL, SIGNAL);
 
     expect(calls[0].statement).toBe('INFER `travel`.`inventory`.`hotel` WITH {"sample_size": 100}');
-    expect(calls[0].opts?.timeoutMs).toBe(INFER_TIMEOUT_MS);
+    expect(calls[0].opts.timeoutMs).toBe(INFER_TIMEOUT_MS);
+    expect(calls[0].opts.signal).toBe(SIGNAL);
   });
 
   test("flattens a flavour into columns, document key first then alphabetical", async () => {
@@ -148,7 +152,7 @@ describe("inferColumns", () => {
         ),
     });
 
-    const columns = await inferColumns(transport, HOTEL);
+    const columns = await inferColumns(transport, HOTEL, SIGNAL);
 
     expect(columns).toEqual([
       { name: COUCHBASE_DOCUMENT_KEY_COLUMN, type: "string", nullable: false, isPrimary: true },
@@ -168,7 +172,7 @@ describe("inferColumns", () => {
         ),
     });
 
-    const columns = await inferColumns(transport, HOTEL);
+    const columns = await inferColumns(transport, HOTEL, SIGNAL);
 
     expect(columnNames(columns)).toEqual([COUCHBASE_DOCUMENT_KEY_COLUMN, "n", "note", "other"]);
     expect(columns[1]).toEqual({ name: "n", type: "mixed(number|string)", nullable: false, isPrimary: false });
@@ -182,7 +186,7 @@ describe("inferColumns", () => {
       infer: () => inferRows(flavour({ city: property("string", 60), "~meta": META_PROPERTY })),
     });
 
-    const columns = await inferColumns(transport, HOTEL);
+    const columns = await inferColumns(transport, HOTEL, SIGNAL);
 
     expect(columns[1]).toEqual({ name: "city", type: "string", nullable: true, isPrimary: false });
   });
@@ -192,7 +196,7 @@ describe("inferColumns", () => {
       infer: () => inferRows(flavour({ city: property("string", undefined) })),
     });
 
-    const columns = await inferColumns(transport, HOTEL);
+    const columns = await inferColumns(transport, HOTEL, SIGNAL);
 
     expect(columns).toEqual([{ name: "city", type: "string", nullable: false, isPrimary: false }]);
   });
@@ -202,7 +206,7 @@ describe("inferColumns", () => {
       infer: () => inferRows(flavour({ city: property(["string", "null"]) })),
     });
 
-    const columns = await inferColumns(transport, HOTEL);
+    const columns = await inferColumns(transport, HOTEL, SIGNAL);
 
     expect(columns[0]).toEqual({ name: "city", type: "mixed(null|string)", nullable: true, isPrimary: false });
   });
@@ -212,7 +216,7 @@ describe("inferColumns", () => {
       infer: () => inferRows(flavour({ city: { "%docs": 100 }, zone: property([7]) })),
     });
 
-    const columns = await inferColumns(transport, HOTEL);
+    const columns = await inferColumns(transport, HOTEL, SIGNAL);
 
     expect(columns).toEqual([
       { name: "city", type: "unknown", nullable: false, isPrimary: false },
@@ -226,7 +230,7 @@ describe("inferColumns", () => {
         inferRows("not-a-flavour" as unknown as Record<string, unknown>, flavour({ city: property("string") })),
     });
 
-    const columns = await inferColumns(transport, HOTEL);
+    const columns = await inferColumns(transport, HOTEL, SIGNAL);
 
     // The unusable flavour must not count towards the flavour total either, or
     // every real field would be reported as nullable.
@@ -238,7 +242,7 @@ describe("inferColumns", () => {
       infer: () => inferRows({ "#docs": 1, Flavor: "" }, flavour({ city: property("string") })),
     });
 
-    const columns = await inferColumns(transport, HOTEL);
+    const columns = await inferColumns(transport, HOTEL, SIGNAL);
 
     expect(columns).toEqual([{ name: "city", type: "string", nullable: false, isPrimary: false }]);
   });
@@ -248,7 +252,7 @@ describe("inferColumns", () => {
       infer: () => inferRows(flavour({ city: property("string"), broken: "not-a-property" })),
     });
 
-    const columns = await inferColumns(transport, HOTEL);
+    const columns = await inferColumns(transport, HOTEL, SIGNAL);
 
     expect(columnNames(columns)).toEqual(["city"]);
   });
@@ -256,7 +260,7 @@ describe("inferColumns", () => {
   test("emits no document key column when the sample carries no ~meta", async () => {
     const { transport } = createTransport({ infer: () => inferRows(flavour({ city: property("string") })) });
 
-    const columns = await inferColumns(transport, HOTEL);
+    const columns = await inferColumns(transport, HOTEL, SIGNAL);
 
     expect(columnNames(columns)).toEqual(["city"]);
   });
@@ -266,7 +270,7 @@ describe("inferColumns", () => {
       infer: () => inferRows(flavour({ "~meta": { type: "object", "%docs": 100 } })),
     });
 
-    const columns = await inferColumns(transport, HOTEL);
+    const columns = await inferColumns(transport, HOTEL, SIGNAL);
 
     expect(columns).toEqual([
       { name: COUCHBASE_DOCUMENT_KEY_COLUMN, type: "string", nullable: false, isPrimary: true },
@@ -276,7 +280,7 @@ describe("inferColumns", () => {
   test("returns no columns when the payload is not a flavour array", async () => {
     const { transport } = createTransport({ infer: () => [] });
 
-    expect(await inferColumns(transport, HOTEL)).toEqual([]);
+    expect(await inferColumns(transport, HOTEL, SIGNAL)).toEqual([]);
   });
 
   test("returns no columns when the collection is empty (error 7014)", async () => {
@@ -289,7 +293,7 @@ describe("inferColumns", () => {
       },
     });
 
-    expect(await inferColumns(transport, HOTEL)).toEqual([]);
+    expect(await inferColumns(transport, HOTEL, SIGNAL)).toEqual([]);
   });
 
   test("returns no columns when the user may not read the collection", async () => {
@@ -299,7 +303,7 @@ describe("inferColumns", () => {
       },
     });
 
-    expect(await inferColumns(transport, HOTEL)).toEqual([]);
+    expect(await inferColumns(transport, HOTEL, SIGNAL)).toEqual([]);
   });
 });
 

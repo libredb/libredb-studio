@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-sdk/errors";
-import { CouchbaseProfileError, CouchbaseQueryError, toThrown } from "../../src/errors";
+import { CouchbaseConfigError, CouchbaseProfileError, CouchbaseQueryError, toThrown } from "../../src/errors";
 import { CouchbaseError } from "../../src/transport";
 
 type Thrown = Error & { [PROVIDER_ERROR_KEY]?: ProviderErrorRecord };
@@ -15,6 +15,15 @@ describe("Couchbase failures as the record throws them", () => {
     const thrown = toThrown(error) as Thrown;
 
     expect(thrown[PROVIDER_ERROR_KEY]).toEqual({ kind: "query" });
+    expect(thrown.message).toBe(error.message);
+    expect(thrown.cause).toBe(error);
+  });
+
+  test("a configuration the transport refuses is thrown as a config error in its own words", () => {
+    const error = new CouchbaseConfigError("Invalid host: expected a hostname or an IP address");
+    const thrown = toThrown(error) as Thrown;
+
+    expect(thrown[PROVIDER_ERROR_KEY]).toEqual({ kind: "config" });
     expect(thrown.message).toBe(error.message);
     expect(thrown.cause).toBe(error);
   });

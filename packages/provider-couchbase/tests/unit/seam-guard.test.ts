@@ -20,8 +20,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 
-const ROOT = join(import.meta.dir, "..", "..", "..", "..");
-const PROVIDER_DIR = join(ROOT, "src", "lib", "db", "providers", "document", "couchbase");
+/** The package's own sources: every module of the provider. */
+const PROVIDER_DIR = join(import.meta.dir, "..", "..", "src");
 
 /** The fields the Query Service wraps every response in. */
 const ENVELOPE_FIELDS = new Set(["results", "signature", "requestID", "status"]);

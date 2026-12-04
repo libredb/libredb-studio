@@ -2,7 +2,8 @@
  * The Couchbase provider's failures, each a class of the contract kind it is raised to Studio as.
  *
  * The package's modules throw these, and the record turns each into the SDK's `providerError` of its kind at the
- * contract's edge (`toThrown`): a path or a request the package refuses is a query error, and the agent read-only
+ * contract's edge (`toThrown`): a host, a port or a transport option the package refuses before any socket is a
+ * configuration error, a path or a request the package refuses is a query error, and the agent read-only
  * boundary's refusals are the execution profile's kind with its deny code. The words are the legacy provider's
  * sentences unchanged, and none holds the connection's credential. The transport's own failure, `CouchbaseError` in
  * `transport.ts`, is the seam's and not one of these: it carries the server's numeric code for the mapping to read.
@@ -10,7 +11,7 @@
 import { type ProviderErrorKind, type ProviderProfileDenyCode, providerError } from "@libredb/provider-sdk/errors";
 
 /** The contract kinds the package raises. */
-export type CouchbaseErrorKind = Extract<ProviderErrorKind, "query" | "execution-profile">;
+export type CouchbaseErrorKind = Extract<ProviderErrorKind, "config" | "query" | "execution-profile">;
 
 /** A failure of this package, carrying the contract kind Studio answers it as. */
 export class CouchbaseProviderError extends Error {
@@ -20,6 +21,18 @@ export class CouchbaseProviderError extends Error {
   ) {
     super(message);
     this.name = "CouchbaseProviderError";
+  }
+}
+
+/**
+ * A host, a port, a TLS setting or a lookup source the package refuses before any request is sent: the contract's
+ * `config` kind. The transport's refusals are built as this (`http-transport.ts`), each naming the rule it breaks and
+ * never the value.
+ */
+export class CouchbaseConfigError extends CouchbaseProviderError {
+  constructor(message: string) {
+    super(message, "config");
+    this.name = "CouchbaseConfigError";
   }
 }
 

@@ -202,11 +202,16 @@ function inferStatement(keyspace: Keyspace): string {
  * A rejected INFER yields no columns rather than an error: the two common
  * causes - the user lacks SELECT on the collection, and the collection is empty
  * (error 7014) - are both states the explorer should render, not fail on.
+ * The statement is sent under the call's `signal`.
  */
-export async function inferColumns(transport: CouchbaseTransport, keyspace: Keyspace): Promise<ColumnSchema[]> {
+export async function inferColumns(
+  transport: CouchbaseTransport,
+  keyspace: Keyspace,
+  signal: AbortSignal,
+): Promise<ColumnSchema[]> {
   let flavours: unknown;
   try {
-    const result = await transport.query(inferStatement(keyspace), { timeoutMs: INFER_TIMEOUT_MS });
+    const result = await transport.query(inferStatement(keyspace), { signal, timeoutMs: INFER_TIMEOUT_MS });
     flavours = result.rows[0];
   } catch {
     return [];
@@ -231,6 +236,9 @@ export async function inferColumns(transport: CouchbaseTransport, keyspace: Keys
 export async function inferColumnsEach(
   transport: CouchbaseTransport,
   keyspaces: readonly Keyspace[],
+  signal: AbortSignal,
 ): Promise<ColumnSchema[][]> {
-  return await mapWithConcurrency([...keyspaces], INFER_CONCURRENCY, (keyspace) => inferColumns(transport, keyspace));
+  return await mapWithConcurrency([...keyspaces], INFER_CONCURRENCY, (keyspace) =>
+    inferColumns(transport, keyspace, signal),
+  );
 }
