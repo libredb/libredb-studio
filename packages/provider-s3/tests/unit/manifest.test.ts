@@ -51,10 +51,12 @@ describe("the manifest", () => {
   test("the engine equals its legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model,
     // its presentation, the no-bucket notice its probe answered, the editor write path's proof, which names the
-    // package's own command table, and the s3api language, which Studio's language leg stated in code
-    // (language.test.ts and confirmation.test.ts hold it to that leg).
+    // package's own command table, the s3api language, which Studio's language leg stated in code (language.test.ts
+    // and confirmation.test.ts hold it to that leg), and the dialect's request functions, which Studio's generator row
+    // held (generators-binding.test.ts).
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/cautions (added)",
+      "/editor/dialect/requestFunctions (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",

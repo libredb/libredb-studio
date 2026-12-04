@@ -410,7 +410,11 @@
           "offersCountQuery": false,
           "offersSqlExport": false,
           "historyMask": null,
-          "generators": null
+          "generators": null,
+          "requestFunctions": {
+            "table": "s3TableQuery",
+            "select": "s3SelectQuery"
+          }
         },
         "language": {
           "queryLanguage": "json",
