@@ -142,6 +142,8 @@ export interface Opening {
   readonly socketEgress?: SocketEgress | null;
   /** The legacy connection's query timeout: every call's deadline from its start. */
   readonly queryTimeout?: number;
+  /** The statement timeout the open's caller runs under (`OpenContext.statementTimeoutMs`); absent for none. */
+  readonly statementTimeoutMs?: number;
 }
 
 /** The open context of `opening`, as Studio's host builds it for a package engine. */
@@ -154,6 +156,7 @@ export function openContext(opening: Opening = {}, egress: SocketEgress | null =
     ...(opening.tls === undefined ? {} : { tls: opening.tls }),
     ...(opening.tunnelFarEnd === undefined ? {} : { tunnelFarEnd: opening.tunnelFarEnd }),
     ...(opening.seedId === undefined ? {} : { seedId: opening.seedId }),
+    ...(opening.statementTimeoutMs === undefined ? {} : { statementTimeoutMs: opening.statementTimeoutMs }),
     egress: { blocksPrivateHosts: false, source: "default" },
     trust: { certificates: [] },
     policy: opening.policy ?? EDITOR,

@@ -23,7 +23,7 @@
  *
  * TIME IS THE CALL'S DEADLINE, in whole seconds, floored (`time.ts`): D is all of the call's time left, for the open,
  * every surface, a console command and the agent's read alike, as the legacy provider gave each of them the
- * connection's query timeout. D is every request's gRPC deadline (`EtcdCallOptions.deadline`), and its signal is the
+ * connection's query timeout; an open handed a statement timeout caps its D by it (`openCapMs`). D is every request's gRPC deadline (`EtcdCallOptions.deadline`), and its signal is the
  * call's own joined with a timer of D and the session's lifetime, so a caller's stop or the session's close is a
  * cancel and the timer the deadline. A console command's D is also the time a watch's window is capped by, so the
  * window always closes before the call's deadline, and the sentences that name the cap name the time Studio gives the
@@ -262,12 +262,19 @@ interface SurfaceCall {
  * The time of one call: D is all of the call's time left (`callBudget` with no cap of its own), and its signal is the
  * call's joined with the session's lifetime, so the session's close ends whatever the call waits on.
  */
-function budgetOf(built: Built, ctx: CallContext, lifetime: AbortSignal): CallBudget {
-  return callBudget(
-    { deadline: ctx.deadline, signal: AbortSignal.any([ctx.signal, lifetime]) },
-    Number.POSITIVE_INFINITY,
-    built.now,
-  );
+function budgetOf(built: Built, ctx: CallContext, lifetime: AbortSignal, capMs = Number.POSITIVE_INFINITY): CallBudget {
+  return callBudget({ deadline: ctx.deadline, signal: AbortSignal.any([ctx.signal, lifetime]) }, capMs, built.now);
+}
+
+/**
+ * The cap an open's D takes from the statement timeout its caller runs under (`OpenContext.statementTimeoutMs`, which
+ * Test Connection hands), as the legacy provider bounded its connect sequence by its query timeout: that timeout in
+ * whole seconds, floored as every D is (`time.ts`), and at least one second, since the timeout is no deadline and an
+ * open with time left is never refused for it. Handed none, the open's D is its time left alone.
+ */
+function openCapMs(ctx: OpenContext): number {
+  if (ctx.statementTimeoutMs === undefined) return Number.POSITIVE_INFINITY;
+  return Math.max(1_000, Math.floor(ctx.statementTimeoutMs / 1_000) * 1_000);
 }
 
 /** The options every request of a call carries: the budget's signal and its end, the gRPC deadline (spec 5.3). */
@@ -440,7 +447,7 @@ async function open(built: Built, ctx: OpenContext): Promise<OpenAnswer<EtcdSess
     // any client.
     const agentUser = proves ? etcdAgentUser(options.principal) : undefined;
     const errors = wire.etcdErrorConnection(options, 0);
-    const budget = budgetOf(built, ctx, lifetime.signal);
+    const budget = budgetOf(built, ctx, lifetime.signal, openCapMs(ctx));
     if (budget.ms === 0) throw noTimeLeft(errors, "connection");
     const callErrors: EtcdErrorConnection = { ...errors, timeoutMs: budget.ms };
     // The client's hook reports to it from the first call on, the connect sequence's included.

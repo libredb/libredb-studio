@@ -381,6 +381,29 @@ describe("the connect sequence (spec 6.1)", () => {
     ]);
   });
 
+  test("an open handed a statement timeout gives every connect step the shorter of it and the open's time left, in whole seconds, as the legacy provider's query timeout bounded its connect", async () => {
+    const deadlinesOf = async (opening: Opening): Promise<number[]> => {
+      const client = readerClient();
+      await connected(opening, client);
+      const mark = CLOCK.now();
+      return client.calls.map((call) => optionsOf(call.args).deadline - mark);
+    };
+    const steps = ["authenticate", "status", "authStatus", "userGet", "roleGet"].length;
+    expect(await deadlinesOf({ ...PASSWORD_CONNECTION, queryTimeout: 60_000, statementTimeoutMs: 10_000 })).toEqual(
+      Array(steps).fill(10_000),
+    );
+    expect(await deadlinesOf({ ...PASSWORD_CONNECTION, queryTimeout: 60_000, statementTimeoutMs: 10_900 })).toEqual(
+      Array(steps).fill(10_000),
+    );
+    expect(await deadlinesOf({ ...PASSWORD_CONNECTION, queryTimeout: 60_000, statementTimeoutMs: 400 })).toEqual(
+      Array(steps).fill(1_000),
+    );
+    expect(await deadlinesOf({ ...PASSWORD_CONNECTION, queryTimeout: 20_000, statementTimeoutMs: 50_000 })).toEqual(
+      Array(steps).fill(20_000),
+    );
+    expect(await deadlinesOf({ ...PASSWORD_CONNECTION, queryTimeout: 60_000 })).toEqual(Array(steps).fill(60_000));
+  });
+
   test("the open names the user the session acts as, never its password", async () => {
     const { provider } = await connected(PASSWORD_CONNECTION, readerClient());
     expect(provider.opened().engineUser).toBe("reader");
