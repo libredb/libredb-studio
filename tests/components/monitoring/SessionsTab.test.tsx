@@ -9,7 +9,6 @@ import { SessionsTab } from "@/components/monitoring/tabs/SessionsTab";
 import type { MonitoringData, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
 import { CassandraProvider } from "@/lib/db/providers/sql/cassandra/index";
-import { DruidProvider } from "@/lib/db/providers/sql/druid/index";
 import { SNOWFLAKE_MONITORING_LABELS } from "@/lib/db/providers/sql/snowflake/monitoring";
 import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
 
@@ -30,7 +29,6 @@ const enginesWithoutKill: [string, ProviderCapabilities][] = [
     "Cassandra",
     new CassandraProvider({ ...config, id: "cassandra", type: "cassandra", localDataCenter: "dc1" }).getCapabilities(),
   ],
-  ["Druid", new DruidProvider({ ...config, id: "druid", type: "druid" }).getCapabilities()],
 ];
 
 function makeData(): MonitoringData {

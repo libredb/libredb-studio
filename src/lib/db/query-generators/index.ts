@@ -3,7 +3,6 @@ import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.gen
 import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, holdsFunction, slotFunctionTable } from "@/lib/db/function-table";
 import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generators";
-import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
 import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
 import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
 import { JSON_NAMING } from "@/lib/db/query-generators/json-naming";
@@ -140,7 +139,6 @@ export interface SqlGeneratorFunctions {
  */
 export const SQL_GENERATOR_FUNCTIONS: SqlGeneratorFunctions = Object.freeze({
   quotes: slotFunctionTable("generatorQuote", {
-    druid: DRUID_GENERATOR_QUOTE,
     mysql: MYSQL_GENERATOR_QUOTE,
     oracle: ORACLE_GENERATOR_QUOTE,
   }),

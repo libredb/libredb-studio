@@ -85,7 +85,7 @@ export const TRINO_UNKNOWN_TEXT = "unknown";
  * Both fields are STRINGS, so they can say "not measured" - which is the truth
  * rather than a hedge. Trino caches nothing at this layer (a connector may cache,
  * and publishes no ratio for it), and it stores nothing at all. `sqlite.ts`,
- * `oracle/index.ts` and `druid/introspect.ts` already spell an unavailable reading this
+ * `oracle/index.ts` and `packages/provider-druid/src/introspect.ts` already spell an unavailable reading this
  * way, so this is the repo's existing word for it.
  */
 export const TRINO_UNAVAILABLE_TEXT = "N/A";
@@ -147,7 +147,7 @@ const UNAVAILABLE_CATEGORIES = new Set(["unknown-object", "auth"]);
 // literals: bun's coverage instruments the interior lines of a template literal
 // in a function body as 0-hit in any process that imports this file without
 // calling that function, which the merged lcov then reports as uncovered SQL.
-// `druid/introspect.ts` and `clickhouse/introspect.ts` do the same.
+// `packages/provider-druid/src/introspect.ts` and `clickhouse/introspect.ts` do the same.
 //
 // Builders rather than constants wherever the catalog appears, because the
 // catalog is the connection's and not the module's. They are exported so a test

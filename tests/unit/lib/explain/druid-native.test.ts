@@ -760,3 +760,83 @@ describe("druidNativeStrategy", () => {
     expect(druidNativeStrategy.toRenderModel({ plan: { plan: { plan: { plan: LIVE_SCAN_PLAN } } } })).toBeNull();
   });
 });
+
+// ============================================================================
+// The round trip Druid's explain format promises
+// ----------------------------------------------------------------------------
+// Held here since Druid moved into its provider package (packages/provider-druid): the package's integration test
+// holds the answer's shape, the three upper-case columns each holding JSON TEXT, and these hold Studio's strategy over
+// that answer, as the legacy provider's suite held them over its own query.
+// ============================================================================
+
+function walk(node: ExplainTreeNode, seen: ExplainTreeNode[] = []): ExplainTreeNode[] {
+  seen.push(node);
+  for (const child of node.children) walk(child, seen);
+  return seen;
+}
+
+/**
+ * `EXPLAIN PLAN FOR SELECT * FROM libredb_demo LIMIT 500` verbatim, minus the
+ * per-request `context` (a fresh UUID pair that describes the request rather than
+ * the plan) and with `signature`/`columnMappings` trimmed to one entry each -
+ * neither is walked by the tree.
+ */
+const SCAN_500_PLAN = [
+  {
+    query: {
+      queryType: "scan",
+      dataSource: { type: "table", name: "libredb_demo" },
+      intervals: INTERVALS,
+      resultFormat: "compactedList",
+      limit: 500,
+      columns: ["__time", "snowflake_id", "id", "name", "region", "qty", "amount", "row_count"],
+      columnTypes: ["LONG", "LONG", "LONG", "STRING", "STRING", "LONG", "DOUBLE", "LONG"],
+      granularity: { type: "all" },
+      legacy: false,
+    },
+    signature: [{ name: "id", type: "LONG" }],
+    columnMappings: [{ queryColumn: "id", outputColumn: "id" }],
+  },
+];
+const SCAN_500_RESOURCES = [{ name: "libredb_demo", type: "DATASOURCE" }];
+const SCAN_500_ATTRIBUTES = { statementType: "SELECT" };
+
+describe("DruidProvider explain", () => {
+  test("runs the strategy's statement and renders the plan Druid answered with", () => {
+    const strategy = getExplainStrategy("druid-native");
+    const sql = strategy?.buildSql('SELECT * FROM "libredb_demo" LIMIT 500', "analyze", HANDED_GRAMMAR);
+    // The answer's one row as the package answers it: every cell JSON TEXT under its upper-case column.
+    const rows = [
+      {
+        PLAN: JSON.stringify(SCAN_500_PLAN),
+        RESOURCES: JSON.stringify(SCAN_500_RESOURCES),
+        ATTRIBUTES: JSON.stringify(SCAN_500_ATTRIBUTES),
+      },
+    ];
+
+    const stored = strategy?.extractPlan({ rows });
+    const model = strategy?.toRenderModel(stored);
+
+    expect(sql).toBe('EXPLAIN PLAN FOR SELECT * FROM "libredb_demo" LIMIT 500');
+    // The three columns arrive as JSON TEXT, so the envelope parse leaves three
+    // escaped blobs behind; parsing them here is what gives the raw-JSON and AI
+    // tabs a structure rather than one long escaped string.
+    expect(stored).toEqual({ plan: SCAN_500_PLAN, resources: SCAN_500_RESOURCES, attributes: SCAN_500_ATTRIBUTES });
+    expect(model?.kind).toBe("tree");
+
+    const root = (model as { root: ExplainTreeNode }).root;
+    expect(root.label).toBe("scan");
+    expect(root.children.map((child) => child.label)).toEqual(["table libredb_demo", "granularity: all"]);
+    // No cost and no row estimate on any node: Druid's planner emits neither, and
+    // an empty metrics column is the honest render rather than a fabricated zero.
+    expect(walk(root).every((node) => node.metrics === undefined)).toBe(true);
+  });
+
+  test("an EXPLAIN of a statement Druid cannot run is never built", () => {
+    // UPDATE and DELETE are not in the grammar and INSERT/REPLACE need the MSQ
+    // task engine, so none of them is explainable through this endpoint.
+    const strategy = getExplainStrategy("druid-native");
+
+    expect(strategy?.buildSql("UPDATE libredb_demo SET qty = 1", "analyze", HANDED_GRAMMAR)).toBeNull();
+  });
+});

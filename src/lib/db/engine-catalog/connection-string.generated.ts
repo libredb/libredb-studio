@@ -18,7 +18,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["db2://"] as const) }),
     seedCheck: null,
   }),
-  druid: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   duckdb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   elasticsearch: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   libredb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),

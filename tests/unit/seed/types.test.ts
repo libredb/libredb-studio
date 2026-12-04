@@ -260,7 +260,7 @@ describe("SeedConnectionSchema", () => {
   });
 
   it("accepts every valid database type", () => {
-    const allTypes = ["postgres", "mysql", "oracle", "db2", "libredb", "druid", "trino", "cassandra"];
+    const allTypes = ["postgres", "mysql", "oracle", "db2", "libredb", "trino", "cassandra"];
     for (const type of allTypes) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type });
       expect(result.success).toBe(true);

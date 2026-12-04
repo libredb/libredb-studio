@@ -28,8 +28,8 @@ export const SIGNER_FAILED = "The request signer failed, so the request was not 
  * payload; neither is in `headers` and neither must be signed.
  */
 export interface SigningInput {
-  /** GET or HEAD on the byte transport, GET or POST on the text transport. */
-  readonly method: "GET" | "HEAD" | "POST";
+  /** GET or HEAD on the byte transport, GET, POST or DELETE on the text transport. */
+  readonly method: "GET" | "HEAD" | "POST" | "DELETE";
   /** The Host header value the transport sends, from originHost(origin). */
   readonly host: string;
   /**

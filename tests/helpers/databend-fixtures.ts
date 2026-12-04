@@ -115,7 +115,7 @@ export type ReplayAnswer =
   | { readonly built: Readonly<Record<string, unknown>> };
 
 export interface ReplayedRequest {
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "DELETE";
   /** The path as sent. */
   readonly path: string;
   /** The path with the statement's capture placeholder in place of Studio's query id. */

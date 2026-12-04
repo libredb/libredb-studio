@@ -23,7 +23,7 @@ import type { TextRequest, TextResponse, TextTransport, TextTransportOptions } f
 /** One recorded exchange: the request's method, path and query, Accept and body, and the answer the client read. */
 export interface KubernetesExchange {
   readonly request: {
-    readonly method: "GET" | "POST";
+    readonly method: "GET" | "POST" | "DELETE";
     /** The path and query, without the origin. */
     readonly path: string;
     readonly accept?: string;

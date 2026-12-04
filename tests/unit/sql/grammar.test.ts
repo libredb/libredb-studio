@@ -254,9 +254,6 @@ describe("resolveSqlGrammar", () => {
   //  - `trino` (476, `POST /v1/statement`): "line 1:15: mismatched input '/'".
   test.each<[DatabaseType, boolean]>([
     ["cassandra", true],
-    // Druid (37.0.0, `POST /druid/v2/sql`): `SELECT 4 // 2 AS a` answers 4, so the rest
-    // of the line is hidden, and Calcite's line comment token is `("//"|"--")…`.
-    ["druid", true],
     ["postgres", false],
     ["mysql", false],
     ["oracle", false],
@@ -466,7 +463,7 @@ describe("dollarTags and doubleQuoteBackslashEscapes", () => {
     expect(DEFAULT_SQL_GRAMMAR.doubleQuoteBackslashEscapes).toBeUndefined();
   });
 
-  test.each(["snowflake", "druid"] as const)("%s declares both false", (type) => {
+  test.each(["snowflake"] as const)("%s declares both false", (type) => {
     expect(resolveSqlGrammar(type).dollarTags).toBe(false);
     expect(resolveSqlGrammar(type).doubleQuoteBackslashEscapes).toBe(false);
   });
@@ -478,7 +475,7 @@ describe("dollarTags and doubleQuoteBackslashEscapes", () => {
     expect(resolveSqlGrammar("elasticsearch").singleQuoteBackslashEscapes).toBe(false);
   });
 
-  test.each(LEGACY_TYPES.filter((type) => type !== "snowflake" && type !== "druid" && type !== "elasticsearch"))(
+  test.each(LEGACY_TYPES.filter((type) => type !== "snowflake" && type !== "elasticsearch"))(
     "%s declares neither",
     (type) => {
       expect(resolveSqlGrammar(type).dollarTags).toBeUndefined();
@@ -494,8 +491,7 @@ describe("dollarTags and doubleQuoteBackslashEscapes", () => {
 
 // Four facts Spark's lexer has, each absent (false) on every other row but one: raw strings (`rawStrings`), optimizer
 // hints lexed as code (`hintsAreCode`), a `--` comment a backslash continues (`lineCommentBackslashContinues`) and one
-// a lone carriage return ends (`lineCommentEndsAtCarriageReturn`). CQL's lexer shares the fourth; Druid's
-// Calcite lexer shares the second and fourth.
+// a lone carriage return ends (`lineCommentEndsAtCarriageReturn`). CQL's lexer shares the fourth.
 describe("the reader facts Spark's row declares", () => {
   test("the compatibility default declares none of the four", () => {
     expect(DEFAULT_SQL_GRAMMAR.rawStrings).toBeUndefined();
@@ -504,7 +500,7 @@ describe("the reader facts Spark's row declares", () => {
     expect(DEFAULT_SQL_GRAMMAR.lineCommentEndsAtCarriageReturn).toBeUndefined();
   });
 
-  test.each(LEGACY_TYPES.filter((type) => type !== "spark" && type !== "druid" && type !== "cassandra"))(
+  test.each(LEGACY_TYPES.filter((type) => type !== "spark" && type !== "cassandra"))(
     "%s declares none of the four",
     (type) => {
       expect(resolveSqlGrammar(type).rawStrings).toBeUndefined();
@@ -521,14 +517,6 @@ describe("the reader facts Spark's row declares", () => {
     expect(resolveSqlGrammar("cassandra").hintsAreCode).toBeUndefined();
     expect(resolveSqlGrammar("cassandra").lineCommentBackslashContinues).toBeUndefined();
     expect(resolveSqlGrammar("cassandra").lineCommentEndsAtCarriageReturn).toBe(true);
-  });
-
-  test("druid declares that a hint is code and that a carriage return ends a line comment", () => {
-    // `/*+` is Calcite's `HINT_BEG` token, and its line comment is `("//"|"--")(~["\n","\r"])*`.
-    expect(resolveSqlGrammar("druid").rawStrings).toBeUndefined();
-    expect(resolveSqlGrammar("druid").hintsAreCode).toBe(true);
-    expect(resolveSqlGrammar("druid").lineCommentBackslashContinues).toBeUndefined();
-    expect(resolveSqlGrammar("druid").lineCommentEndsAtCarriageReturn).toBe(true);
   });
 
   test("spark declares all four", () => {

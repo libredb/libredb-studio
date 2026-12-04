@@ -109,7 +109,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     pagesWithOffset: true,
     rowLimit: { own: "FETCH FIRST, OFFSET ... FETCH or LIMIT", add: "FETCH FIRST n ROWS ONLY" },
   },
-  druid: null,
   trino: null,
   // CQL: no WITH, VALUES, TABLE or EXPLAIN, and no OFFSET (each a syntax error), so the next page is asked for by token
   // across partitions and by clustering key within one; the agent path reads the connection's keyspace and

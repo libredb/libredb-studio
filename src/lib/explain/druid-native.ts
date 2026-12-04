@@ -1,5 +1,5 @@
-// db/utils, not the Druid provider directory: an explain strategy that imported from
-// a provider would tie the registry to it (the rule clickhouse-json.ts records).
+// From the provider SDK, not the Druid provider package: an explain strategy that imported
+// from a provider would tie the registry to it (the rule clickhouse-json.ts records).
 import { quoteUnsafeIntegers } from "@libredb/provider-sdk/values";
 import { classifySelectPrefix } from "./select-prefix";
 import type { ExplainStrategy, ExplainTreeNode } from "./types";

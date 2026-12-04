@@ -42,7 +42,7 @@ export interface KubernetesEvidenceSecrets {
 /** One request and its answer, as the provider's transport saw them. */
 export interface KubernetesExchange {
   readonly request: {
-    readonly method: "GET" | "POST";
+    readonly method: "GET" | "POST" | "DELETE";
     /** The path and query, without the origin. */
     readonly path: string;
     readonly accept?: string;

@@ -122,19 +122,6 @@ describe("db-ui-config", () => {
       }
     });
 
-    test("druid exposes its label, Router port and connection fields", () => {
-      expect(getDBConfig("druid").label).toBe("Apache Druid");
-      expect(getDBConfig("druid").defaultPort).toBe("8888");
-      expect(getDBConfig("druid").connectionFields).toEqual(["host", "port", "user", "password"]);
-    });
-
-    test("druid offers no database field, because Druid has exactly one catalog", () => {
-      // INFORMATION_SCHEMA.SCHEMATA reports exactly one catalog, always named `druid`
-      // (issue #265, live-verified against Druid 37.0.0). A database selector would be
-      // a control with no effect, so the field is absent rather than ignored.
-      expect(getDBConfig("druid").connectionFields).not.toContain("database");
-    });
-
     test("trino exposes its label, coordinator port and connection fields", () => {
       expect(getDBConfig("trino").label).toBe("Trino");
       expect(getDBConfig("trino").defaultPort).toBe("8080");
@@ -142,8 +129,8 @@ describe("db-ui-config", () => {
     });
 
     test("trino keeps the database field, because it selects the catalog", () => {
-      // The opposite of Druid, and the reason the two HTTP engines differ here: a Trino
-      // coordinator fronts MANY catalogs (measured on 476: `SHOW CATALOGS` answers
+      // Unlike an engine with exactly one catalog, a Trino coordinator fronts MANY
+      // catalogs (measured on 476: `SHOW CATALOGS` answers
       // jmx, memory, system, tpcds, tpch), and a connection pins one the way a
       // PostgreSQL connection pins a database. Without the field every connection would
       // open on whatever the coordinator defaults to, which is nothing.
@@ -315,7 +302,6 @@ describe("db-ui-config", () => {
       expect(isFileBased(getDBConfig("postgres"))).toBe(false);
       expect(isFileBased(getDBConfig("mysql"))).toBe(false);
       expect(isFileBased(getDBConfig("oracle"))).toBe(false);
-      expect(isFileBased(getDBConfig("druid"))).toBe(false);
       expect(isFileBased(getDBConfig("databend"))).toBe(false);
     });
   });
@@ -410,9 +396,9 @@ describe("db-ui-config", () => {
     */
     describe("takesConnectionField", () => {
       test("answers for the engines whose field set is not the networked default", () => {
-        // The three HTTP-Basic engines take a credential but name their datasource or
-        // index in the statement.
-        for (const type of ["druid", "elasticsearch", "opensearch"] as const) {
+        // The two HTTP-Basic search engines take a credential but name their index in
+        // the statement.
+        for (const type of ["elasticsearch", "opensearch"] as const) {
           expect(takesConnectionField(type, "user")).toBe(true);
           expect(takesConnectionField(type, "database")).toBe(false);
         }

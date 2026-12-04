@@ -47,7 +47,7 @@ const ROW_PORTS: readonly number[] = [3306, 1433, 1521, 8888];
 const ID: ColumnSchema = { name: "id", type: "NUMBER", nullable: false, isPrimary: true };
 
 describe("sqlFormsOf", () => {
-  test.each(["druid", "mysql", "oracle"] as const)("answers the %s row its entry states, once", (type) => {
+  test.each(["mysql", "oracle"] as const)("answers the %s row its entry states, once", (type) => {
     const row = sqlFormsOf(generatorEngine(type));
     expect(row).toBeDefined();
     expect(sqlFormsOf(generatorEngine(type))).toBe(row as NonNullable<typeof row>);
@@ -66,7 +66,6 @@ describe("the SQL engine rows follow the engine's entry, never the port", () => 
   const ROWS: readonly (readonly [DatabaseType, string, string])[] = [
     ["mysql", "Order Items", "`Order Items`"],
     ["oracle", "orders", '"orders"'],
-    ["druid", "count", '"count"'],
   ];
 
   test.each(ROWS)("%s quotes with its own row whatever port its declaration names", (type, name, quoted) => {

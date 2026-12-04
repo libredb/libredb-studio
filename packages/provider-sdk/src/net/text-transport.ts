@@ -1,6 +1,6 @@
 /**
- * The request a provider dials HTTP with: one connection's text transport, GET and POST to a URL on the connection's
- * origin, the answer decoded as UTF-8.
+ * The request a provider dials HTTP with: one connection's text transport, GET, POST and DELETE to a URL on the
+ * connection's origin, the answer decoded as UTF-8.
  *
  * - A request carries a JSON body under the transport's JSON content type, form fields, or a text body under the
  *   `text/*` content type the caller states, each sent with its byte length; a request with two of them is refused
@@ -65,7 +65,7 @@ const BODY_AND_FORM = "Invalid request: give a body or form fields, not both";
 const TWO_BODIES = "Invalid request: give a text body, a JSON body or form fields, not two";
 const INVALID_TEXT_BODY =
   "Invalid text body: expected a string text and a content type text/<subtype> of visible ASCII and space, at most 1024 bytes";
-const INVALID_TEXT_METHOD = "Invalid method: this transport sends GET and POST only";
+const INVALID_TEXT_METHOD = "Invalid method: this transport sends GET, POST and DELETE only";
 const INVALID_JSON_CONTENT_TYPE =
   "Invalid jsonContentType: expected application/json, application/x-amz-json-1.0 or application/x-amz-json-1.1";
 const JSON_CONTENT_TYPES: readonly unknown[] = Object.freeze([
@@ -99,7 +99,7 @@ export interface TextTransportOptions extends TransportConnectionOptions {
 export type JsonContentType = "application/json" | "application/x-amz-json-1.0" | "application/x-amz-json-1.1";
 
 export interface TextRequest {
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "DELETE";
   /** From endpointUrl(); a URL whose origin is not the connection's is refused. */
   readonly url: string;
   /** UTF-8 JSON text, already serialised. */
@@ -239,7 +239,8 @@ export function createTextTransport<const Name extends string>(
   options: TextTransportOptions & { readonly responseHeaderNames: readonly Name[] },
 ): TextTransport<TextResponseWithHeaders<Name>>;
 /**
- * One connection's text transport: GET and POST to a URL on the connection's origin, the answer decoded as UTF-8.
+ * One connection's text transport: GET, POST and DELETE to a URL on the connection's origin, the answer decoded as
+ * UTF-8.
  * Any other method is refused before any socket.
  * The constructor opens nothing; the first request opens the first socket.
  * Options typed as TextTransportOptions take this signature even when they hold `responseHeaderNames` at run time; the
@@ -279,7 +280,7 @@ export function createTextTransport(
 
   const exchange = (
     request: TextRequest,
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "DELETE",
     target: URL,
     perRequest: Readonly<Record<string, string>>,
     textBody: Payload | undefined,
@@ -381,9 +382,10 @@ export function createTextTransport(
   return {
     async request(request) {
       admit(core, request.signal);
-      // The type allows GET and POST only; read once and sent as read, so neither a cast nor a getter carries another.
+      // The type allows GET, POST and DELETE only; read once and sent as read, so neither a cast nor a getter carries
+      // another.
       const { method } = request;
-      if (method !== "GET" && method !== "POST") throw failures.refusal(INVALID_TEXT_METHOD);
+      if (method !== "GET" && method !== "POST" && method !== "DELETE") throw failures.refusal(INVALID_TEXT_METHOD);
       if (!isPositiveInteger(request.maxResponseBytes)) throw failures.refusal(INVALID_MAX_RESPONSE_BYTES);
       // Neither is dropped silently: a request naming both is refused before any socket.
       if (request.body !== undefined && request.form !== undefined) throw failures.refusal(BODY_AND_FORM);

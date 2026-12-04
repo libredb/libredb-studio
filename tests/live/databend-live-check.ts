@@ -55,7 +55,12 @@ import {
 } from "@/lib/db/errors";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { createDatabaseProvider } from "@/lib/db/factory";
-import { createNodeTransport, type NodeTransport, type NodeTransportOptions } from "@/lib/db/http/node-transport";
+import {
+  createNodeTransport,
+  type NodeRequest,
+  type NodeTransport,
+  type NodeTransportOptions,
+} from "@/lib/db/http/node-transport";
 import { DATABEND_STATEMENT_BYTES } from "@/lib/db/providers/sql/databend/connection-options";
 import { DATABEND_ERROR_SENTENCES } from "@/lib/db/providers/sql/databend/errors";
 import { DATABEND_PROVIDER_SENTENCES, DatabendProvider } from "@/lib/db/providers/sql/databend/index";
@@ -200,7 +205,7 @@ function connection(overrides: Partial<DatabaseConnection> = {}): DatabaseConnec
 
 /** One request as the recorder saw it. */
 interface Recorded {
-  readonly method: "GET" | "POST";
+  readonly method: NodeRequest["method"];
   readonly path: string;
   readonly body: Record<string, unknown> | undefined;
   status?: number;

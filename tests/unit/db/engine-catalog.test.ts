@@ -481,11 +481,11 @@ function editOracleDeclaration(
 
 describe("the engine catalog, projected from the admitted declarations", () => {
   test("the catalog holds one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const catalog = projectCatalog([admitted("snowflake"), admitted("libredb"), admitted("druid")]);
+    const catalog = projectCatalog([admitted("snowflake"), admitted("libredb"), admitted("duckdb")]);
 
-    expect(Object.keys(catalog)).toEqual(["druid", "libredb", "snowflake"]);
+    expect(Object.keys(catalog)).toEqual(["duckdb", "libredb", "snowflake"]);
     expect(catalog).toEqual({
-      druid: { location: "external", connectBudgetMs: null },
+      duckdb: { location: "external", connectBudgetMs: null },
       libredb: { location: "embedded", connectBudgetMs: null },
       snowflake: { location: "external", connectBudgetMs: 80_000 },
     });
@@ -530,22 +530,22 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection tables hold one row per declaration, keyed in ascending id order whatever order they come in", () => {
-    const tables = projectConnectionTables([admitted("snowflake"), admitted("libredb"), admitted("druid")]);
-    const ids = ["druid", "libredb", "snowflake"];
+    const tables = projectConnectionTables([admitted("snowflake"), admitted("libredb"), admitted("duckdb")]);
+    const ids = ["duckdb", "libredb", "snowflake"];
 
     for (const table of Object.values(tables)) {
       expect(Object.keys(table)).toEqual(table === tables.credentialWarnings ? [] : ids);
     }
     expect(tables.fields).toEqual({
-      druid: admitted("druid").connection.fields,
+      duckdb: admitted("duckdb").connection.fields,
       libredb: ["database"],
       snowflake: admitted("snowflake").connection.fields,
     });
-    expect(tables.seedOnly).toEqual({ druid: null, libredb: null, snowflake: null });
-    expect(tables.refused).toEqual({ druid: {}, libredb: {}, snowflake: {} });
-    expect(tables.readsTrustMaterial).toEqual({ druid: false, libredb: false, snowflake: false });
-    expect(tables.connectionStringAccepted).toEqual({ druid: false, libredb: false, snowflake: false });
-    expect(tables.dialogOffersUri).toEqual({ druid: false, libredb: false, snowflake: false });
+    expect(tables.seedOnly).toEqual({ duckdb: null, libredb: null, snowflake: null });
+    expect(tables.refused).toEqual({ duckdb: {}, libredb: {}, snowflake: {} });
+    expect(tables.readsTrustMaterial).toEqual({ duckdb: false, libredb: false, snowflake: false });
+    expect(tables.connectionStringAccepted).toEqual({ duckdb: false, libredb: false, snowflake: false });
+    expect(tables.dialogOffersUri).toEqual({ duckdb: false, libredb: false, snowflake: false });
     // An id sorts after the id it begins with, given in either order.
     const prefixed = projectConnectionTables(prefixPair());
     expect(Object.keys(prefixed.fields)).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
@@ -729,9 +729,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection strings hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const strings = projectConnectionStrings([admitted("snowflake"), admitted("mysql"), admitted("druid")]);
+    const strings = projectConnectionStrings([admitted("snowflake"), admitted("mysql"), admitted("duckdb")]);
 
-    expect(Object.keys(strings)).toEqual(["druid", "mysql", "snowflake"]);
+    expect(Object.keys(strings)).toEqual(["duckdb", "mysql", "snowflake"]);
     // Each entry holds the four connection string members a declaration authors, in one order, as it states them.
     const entryOf = ({ connection: { connectionString } }: BundledDeclaration): ConnectionStringEntry => ({
       scheme: connectionString.scheme,
@@ -743,7 +743,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       expect(strings[id]).toEqual(entryOf(admitted(id)));
       expect(Object.keys(strings[id] ?? {})).toEqual(["scheme", "urlTls", "paste", "seedCheck"]);
     }
-    expect(strings.druid).toEqual({ scheme: null, urlTls: null, paste: null, seedCheck: null });
+    expect(strings.duckdb).toEqual({ scheme: null, urlTls: null, paste: null, seedCheck: null });
     // Functions stay names, and a paste keeps its reader's name, its catch-all flag and its formats in order.
     expect(strings.mysql).toEqual({
       scheme: "mysql",
@@ -810,12 +810,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     });
     // The fixture engine commits with a keyword of its own and states one fence alias of its own.
     const fixture = fixtureEngineDeclaration(admitted("postgres"));
-    const given = [fixture, stated, admitted("postgres"), admitted("druid")];
+    const given = [fixture, stated, admitted("postgres"), admitted("duckdb")];
     const declarationOf = (id: string) => given.find((d) => d.id === id) ?? admitted(id);
     const facts = projectEditorFacts(given);
 
     expect(Object.keys(facts)).toEqual(["executionUi", "fenceAliases"]);
-    expect(Object.keys(facts.executionUi)).toEqual(["acmeeditorfacts", "acmefoo", "druid", "postgres"]);
+    expect(Object.keys(facts.executionUi)).toEqual(["acmeeditorfacts", "acmefoo", "duckdb", "postgres"]);
     // Each entry holds the two execution UI members a declaration authors, in one order, as it states them.
     for (const id of Object.keys(facts.executionUi)) {
       const { editor } = declarationOf(id);
@@ -825,7 +825,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       });
       expect(Object.keys(facts.executionUi[id] ?? {})).toEqual(["commitKeyword", "consentDeadline"]);
     }
-    expect(facts.executionUi.druid).toEqual({ commitKeyword: "COMMIT", consentDeadline: null });
+    expect(facts.executionUi.duckdb).toEqual({ commitKeyword: "COMMIT", consentDeadline: null });
     expect(facts.executionUi.acmefoo?.commitKeyword).toBe("APPLY");
     expect(facts.executionUi.acmeeditorfacts?.consentDeadline).toEqual(stated.editor.consentDeadline);
     expect(Object.keys(facts.executionUi.acmeeditorfacts?.consentDeadline ?? {})).toEqual(["chip", "sentence"]);
@@ -1050,7 +1050,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
   test("two declarations stating one dialect with different rows, one tab type in different editor languages, or one editor language with a different accent or console are refused by name", () => {
     const acmedial = plantedDialect();
-    const druid = admitted("druid");
+    const duckdb = admitted("duckdb");
     const restated = (
       base: BundledDeclaration,
       editor: (committed: BundledDeclaration["editor"]) => Partial<BundledDeclaration["editor"]>,
@@ -1079,19 +1079,19 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       'The dialect "acmemasked" is stated with different rows by acmefoo and acmemasked.',
     );
     // One tab type in different editor languages: a dialect-less SQL engine rendered in json, json's own facts kept.
-    const inJson = restated(druid, (editor) => ({
+    const inJson = restated(duckdb, (editor) => ({
       language: { ...json, queryLanguage: editor.language.queryLanguage },
     }));
-    expect(() => projectQueryEditorFacts([druid, inJson])).toThrow(
-      'The tab type "sql" is stated in different editor languages by acmefoo and druid.',
+    expect(() => projectQueryEditorFacts([duckdb, inJson])).toThrow(
+      'The tab type "sql" is stated in different editor languages by acmefoo and duckdb.',
     );
     // One editor language with a different accent or console: a package restating Studio's sql or json is refused
     // while a Studio engine states it.
-    const orange = restated(druid, (editor) => ({
+    const orange = restated(duckdb, (editor) => ({
       language: { ...editor.language, accent: "border-hue-orange/40" },
     }));
-    expect(() => projectQueryEditorFacts([druid, orange])).toThrow(
-      'The editor language "sql" is stated with a different accent, console, tokenizer or completion table by acmefoo and druid.',
+    expect(() => projectQueryEditorFacts([duckdb, orange])).toThrow(
+      'The editor language "sql" is stated with a different accent, console, tokenizer or completion table by acmefoo and duckdb.',
     );
     const document = plantedJsonDocument();
     const jsonConsole = restated(document, (editor) => ({ language: { ...editor.language, console: true } }));
@@ -1106,11 +1106,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the query editor facts refuse, by engine and name, a query language with no tab type", () => {
-    const druid = admitted("druid");
+    const duckdb = admitted("duckdb");
     const stating = (queryLanguage: string): BundledDeclaration => ({
-      ...druid,
+      ...duckdb,
       id: "acmefoo",
-      editor: { ...druid.editor, language: { ...druid.editor.language, queryLanguage } },
+      editor: { ...duckdb.editor, language: { ...duckdb.editor.language, queryLanguage } },
     });
 
     for (const queryLanguage of ["exampleql", "constructor"]) {
@@ -1290,10 +1290,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlGenerators answers each declaration's SQL generator forms, null where it states none, frozen, in ascending id order", () => {
-    const set = ["postgres", "oracle", "druid", "mysql"].map(admitted);
+    const set = ["postgres", "oracle", "duckdb", "mysql"].map(admitted);
     const forms = projectSqlGenerators(set);
 
-    expect(Object.keys(forms)).toEqual(["druid", "mysql", "oracle", "postgres"]);
+    expect(Object.keys(forms)).toEqual(["duckdb", "mysql", "oracle", "postgres"]);
     for (const declaration of set) {
       expect(forms[declaration.id]).toEqual(declaration.sqlGenerators);
       // Each member in the declaration's order.

@@ -205,7 +205,7 @@ describe("the answer", () => {
     // The expected tool of each row comes from the served-engine resolver, which list_connections also answers from,
     // so the two independent pins are the wire's own tools/list and the records read directly, in both directions:
     // a row names a tool exactly when agent mode executes on the engine, MCP offers it, its statement read is open
-    // and its language declares a facet, and then the facet's own tool. Druid is the control seed that only its
+    // and its language declares a facet, and then the facet's own tool. Trino is the control seed that only its
     // statement-read record keeps closed; Snowflake is closed by its other records.
     const WAREHOUSE = {
       id: "warehouse",
@@ -223,7 +223,7 @@ describe("the answer", () => {
       { id: "mainframe", type: "db2", host: "127.0.0.1", port: 50000, database: "SAMPLE" },
       { id: "ring", type: "cassandra", host: "127.0.0.1", port: 9042, database: "shop" },
       { id: "kv", type: "libredb", database: join(dir, "kv.libredb") },
-      { id: "olap", type: "druid", host: "127.0.0.1", port: 8888 },
+      { id: "olap", type: "trino", host: "127.0.0.1", port: 8080 },
       WAREHOUSE,
     ];
     writeSeedFile(dir, seeds);
@@ -250,7 +250,7 @@ describe("the answer", () => {
         ["seed:olap", null],
         ["seed:warehouse", null],
       ]);
-      expect([AGENT_EXECUTION.includes("druid"), exposable.druid, statementRead.druid]).toEqual([true, true, false]);
+      expect([AGENT_EXECUTION.includes("trino"), exposable.trino, statementRead.trino]).toEqual([true, true, false]);
     } finally {
       await session.close();
     }

@@ -28,7 +28,7 @@ export function firestoreConnection(overrides: Partial<ConnectionFieldValues> = 
 
 export interface WireRequest {
   readonly lane: LaneKind;
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "DELETE";
   readonly path: string;
   readonly query: URLSearchParams;
   readonly body: unknown;

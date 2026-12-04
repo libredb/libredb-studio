@@ -5,7 +5,6 @@ import type { BundledEngineId } from "./catalog.generated";
 import { CASSANDRA_ENGINE_FACETS } from "@/lib/db/providers/sql/cassandra/engine-facets";
 import { DATABEND_ENGINE_FACETS } from "@/lib/db/providers/sql/databend/engine-facets";
 import { DB2_ENGINE_FACETS } from "@/lib/db/providers/sql/db2/engine-facets";
-import { DRUID_ENGINE_FACETS } from "@/lib/db/providers/sql/druid/engine-facets";
 import { DUCKDB_ENGINE_FACETS } from "@/lib/db/providers/sql/duckdb/engine-facets";
 import { ELASTICSEARCH_ENGINE_FACETS } from "@/lib/db/providers/sql/search/elasticsearch-engine-facets";
 import { LIBREDB_ENGINE_FACETS } from "@/lib/db/providers/embedded/libredb-engine-facets";
@@ -22,7 +21,6 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   cassandra: CASSANDRA_ENGINE_FACETS,
   databend: DATABEND_ENGINE_FACETS,
   db2: DB2_ENGINE_FACETS,
-  druid: DRUID_ENGINE_FACETS,
   duckdb: DUCKDB_ENGINE_FACETS,
   elasticsearch: ELASTICSEARCH_ENGINE_FACETS,
   libredb: LIBREDB_ENGINE_FACETS,

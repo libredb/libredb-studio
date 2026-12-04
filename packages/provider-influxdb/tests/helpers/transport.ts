@@ -17,7 +17,7 @@ import type { InfluxTransportFactory } from "../../src/client";
 import type { InfluxCapture } from "./fixtures";
 
 export interface RecordedInfluxRequest {
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "DELETE";
   readonly url: string;
   readonly form?: Readonly<Record<string, string>>;
   readonly body?: string;

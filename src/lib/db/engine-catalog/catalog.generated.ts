@@ -7,7 +7,6 @@ export const BUNDLED_CATALOG = Object.freeze({
   cassandra: Object.freeze({ location: "external", connectBudgetMs: null }),
   databend: Object.freeze({ location: "external", connectBudgetMs: null }),
   db2: Object.freeze({ location: "external", connectBudgetMs: null }),
-  druid: Object.freeze({ location: "external", connectBudgetMs: null }),
   duckdb: Object.freeze({ location: "external", connectBudgetMs: null }),
   elasticsearch: Object.freeze({ location: "external", connectBudgetMs: null }),
   libredb: Object.freeze({ location: "embedded", connectBudgetMs: null }),

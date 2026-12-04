@@ -67,27 +67,6 @@ export const OracleIcon: React.FC<IconProps> = ({ className, ...props }) => (
 );
 
 /**
- * Apache Druid five-pointed angular mark, reduced to its outline. The brand mark's
- * interior is segmented; those segments collapse into mush at the 14px (`w-3.5`)
- * size the sidebar renders a DB icon at, so only the silhouette survives — the
- * five points are what makes it identifiable at that size.
- */
-export const DruidIcon: React.FC<IconProps> = ({ className, ...props }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    {...props}
-  >
-    <path d="M12 3L14.65 8.36L20.56 9.22L16.28 13.39L17.29 19.28L12 16.5L6.71 19.28L7.72 13.39L3.44 9.22L9.35 8.36Z" />
-  </svg>
-);
-
-/**
  * Trino's rabbit, reduced to a head and two ears.
  *
  * The brand mark is a full rabbit in three-quarter view with a shaded body; at the
@@ -95,9 +74,9 @@ export const DruidIcon: React.FC<IconProps> = ({ className, ...props }) => (
  * the ears, so only the head survives - the two long upright ears are what makes it
  * identifiable, and nothing else in this set has a pair of vertical lobes.
  *
- * Drawn as three closed outlines (two ears, one head) rather than one silhouette, for
- * the reason `DruidIcon` records: a single path joining the ears to the head loses the
- * notch between them at icon size, and the notch is the whole read.
+ * Drawn as three closed outlines (two ears, one head) rather than one silhouette,
+ * because a single path joining the ears to the head loses the notch between them at
+ * icon size, and the notch is the whole read.
  */
 export const TrinoIcon: React.FC<IconProps> = ({ className, ...props }) => (
   <svg
@@ -128,9 +107,9 @@ export const TrinoIcon: React.FC<IconProps> = ({ className, ...props }) => (
  * Those three bands and the lobe are the mark; the colours that distinguish them in
  * the brand version cannot survive a `currentColor` icon.
  *
- * Drawn as an outline plus two seam lines rather than three closed segments, for the
- * reason `DruidIcon` records: at the 14px (`w-3.5`) size the sidebar renders a DB
- * icon at, six stacked horizontal strokes collapse into a solid blob, while a disc
+ * Drawn as an outline plus two seam lines rather than three closed segments, because
+ * at the 14px (`w-3.5`) size the sidebar renders a DB icon at, six stacked
+ * horizontal strokes collapse into a solid blob, while a disc
  * with two seams and a lobe still reads (rasterized and inspected at 16px and 140px
  * before it was committed).
  */

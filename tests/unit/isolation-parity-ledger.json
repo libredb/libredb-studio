@@ -5382,6 +5382,159 @@
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so InfluxDB 3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
     },
     {
+      "id": "druid/governance",
+      "engine": "druid",
+      "surface": "governance",
+      "openedBy": "#3152",
+      "legacy": "Governance mode admitted no Druid row by default: druid was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0ebdf19d0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine: a governed Druid row is skipped as PROVIDER_UNKNOWN (admitRow in src/lib/governance/admission.ts, since isDatabaseType no longer holds druid, measured), and a deployment whose GOVERNANCE_ALLOWED_ENGINES names druid does not start, refused in the sentence No provider for the connection type \"druid\" is installed in this LibreDB Studio. (typeIdRefusal, measured): governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Druid leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "druid/proxyEnvironment",
+      "engine": "druid",
+      "surface": "proxyEnvironment",
+      "openedBy": "#3152",
+      "legacy": "DruidHttpTransport in src/lib/db/providers/sql/druid/http-transport.ts@0ebdf19d0 sent each request through httpTransportFetch (src/lib/db/http/egress-policy.ts@0ebdf19d0), which with DB_HTTP_BLOCK_PRIVATE_HOSTS off and no TLS identity used the runtime's fetch, so a server under Bun sent it to the proxy HTTP_PROXY or HTTPS_PROXY names (measured: Bun's fetch of a plain http URL with HTTP_PROXY set reached the proxy, not the target).",
+      "now": "The package dials every request itself through the SDK's text transport on an agent of its own, so no request reaches a proxy the environment names, under any runtime (measured: with HTTP_PROXY and HTTPS_PROXY naming a listener, the package's statement reached the target and the proxy received nothing): every surface.",
+      "why": "A provider package reads no proxy variable and never uses the runtime's fetch or global agent: the destination is the connection's host, checked by the egress decision, not a proxy's."
+    },
+    {
+      "id": "druid/egressLinkLocal",
+      "engine": "druid",
+      "surface": "egressLinkLocal",
+      "openedBy": "#3152",
+      "legacy": "DruidHttpTransport in src/lib/db/providers/sql/druid/http-transport.ts@0ebdf19d0 sent each request through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch with no address check, so a host that is or resolves to a link-local or instance metadata address was reached.",
+      "now": "Such a host is refused before any request, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says: Invalid host: this connection never reaches a link-local address or AWS's IPv6 instance metadata address, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says (measured on socketEgress for 169.254.10.10 under an allowing decision); a loopback or private host is answered as before: every surface.",
+      "why": "Every socket of a package dials through core's socket egress service, which the host hands each call with link-local refusal on (packageSocketEgress in src/lib/provider-host/open-context.ts)."
+    },
+    {
+      "id": "druid/mcpProvenance",
+      "engine": "druid",
+      "surface": "mcpProvenance",
+      "openedBy": "#3152",
+      "legacy": "MCP's untrusted-data notice and agent mode's untrusted-content marker named the Apache Druid provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@0ebdf19d0 for the legacy provider.",
+      "now": "Both name the Apache Druid provider, from the provider package @libredb/provider-druid 0.1.0 (measured on engineAuthor over the served record): MCP clients and the agent's model.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "druid/enginesCatalog",
+      "engine": "druid",
+      "surface": "enginesCatalog",
+      "openedBy": "#3152",
+      "legacy": "Druid's row of GET /api/engines from src/lib/db/engine-declarations/druid.json@0ebdf19d0, which declares no object model and no presentation, so the row's objectModel was null and its icon and colour were Studio's own (DruidIcon in src/components/icons/db-icons.tsx@0ebdf19d0).",
+      "now": "The row carries the object model (one Schema level; Datasource, Lookup and System Table) and the presentation (the icon's path and hue-teal) the package declares; its SQL text is still served, since the package's grants review its grammar by the same digest (measured on the served client catalog): GET /api/engines' readers and the browser's served catalog.",
+      "why": "The package states its object model and presentation as manifest data."
+    },
+    {
+      "id": "druid/providerMetaCapabilities",
+      "engine": "druid",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3152",
+      "legacy": "DruidProvider.getCapabilities in src/lib/db/providers/sql/druid/index.ts@0ebdf19d0: defaultPort 8888, supportsExternalQueryLimiting true and containerPathShapes exact, no identifierQuoting, answered by POST /api/db/provider-meta as its capabilities alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts (measured): defaultPort null, supportsExternalQueryLimiting false, containerPathShapes left out and identifierQuoting double-always, with supportsExplain, explainFormat druid-native and supportsResultPagination as before; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls.",
+      "why": "The connection dialog fills the port from the catalog, not from provider-meta, and no Studio code reads supportsExternalQueryLimiting; the container facts are the body's objectModel, and the quoting the generators read is the manifest's sqlStatements."
+    },
+    {
+      "id": "druid/engineListOrder",
+      "engine": "druid",
+      "surface": "engineListOrder",
+      "openedBy": "#3152",
+      "legacy": "Druid was listed 6th of 43 in GET /api/engines, after Db2 LUW and before DuckDB, in the bundled catalog's order (src/lib/db/engine-catalog/catalog.generated.ts@0ebdf19d0), and so in the agent posture's list of the engines agent mode executes on (agentExecutionEngineNames in src/lib/agent/posture.ts@0ebdf19d0): Apache Cassandra, Couchbase, Db2 LUW, Apache Druid, DuckDB, ...",
+      "now": "Druid is listed among the provider package engines, 23rd of 43 on this branch, after ClickHouse and before etcd, in GET /api/engines and in the posture's list: ..., Trino, ClickHouse, Apache Druid, etcd, ... (measured over the served catalog composed from the distribution's bundled packages with their manifest grants): the connection dialog's engine list, the agent posture popover and GET /api/engines' readers.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order, and the posture reads the engines agent mode executes on from it."
+    },
+    {
+      "id": "druid/refusalLogLevel",
+      "engine": "druid",
+      "surface": "refusalLogLevel",
+      "openedBy": "#3152",
+      "legacy": "A Druid statement the server refused was a QueryError, logged at WARN as Query error, and a failed open at ERROR as Connection error, by the arms of src/lib/api/error-body.ts@0ebdf19d0.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts): operators reading Studio's log.",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "druid/connectionFailureSentence",
+      "engine": "druid",
+      "surface": "connectionFailureSentence",
+      "openedBy": "#3152",
+      "legacy": "A connection failure was mapped twice (DruidProvider's describeConnectFailure over the shared message-based mapping, mapError in src/lib/db/map-database-error.ts@0ebdf19d0), so an unreachable cluster read Failed to connect to Druid: Failed to connect to druid database: Druid request failed: <the runtime fetch's failure>, and an agent probe or planner that could not reach the cluster carried the same Failed to connect to druid database: prefix (src/lib/db/providers/sql/druid/index.ts@0ebdf19d0).",
+      "now": "Failed to connect to Druid: Druid request failed: connection refused at 127.0.0.1:<port> (measured over a closed loopback port), with the SDK's request naming the socket's code; an agent probe or planner the package cannot reach is kind connection with the transport's sentence and no prefix: the connection dialog, Test Connection and agent runs.",
+      "why": "The package dials through the SDK's request, not the runtime's fetch, and its connection error crosses the host once."
+    },
+    {
+      "id": "druid/connectionErrorFields",
+      "engine": "druid",
+      "surface": "connectionErrorFields",
+      "openedBy": "#3152",
+      "legacy": "ConnectionError raised by DruidProvider's describeConnectFailure and mapDruidError in src/lib/db/providers/sql/druid/index.ts@0ebdf19d0 carried the connection's host and port as fields.",
+      "now": "The package's connection error kind carries its sentence alone (measured: the error record's kind connection): API callers reading the error.",
+      "why": "A provider error record states a kind and a sentence, not engine fields."
+    },
+    {
+      "id": "druid/stringPort",
+      "engine": "druid",
+      "surface": "stringPort",
+      "openedBy": "#3152",
+      "legacy": "The transport read the port through httpOrigin and validatePort in src/lib/db/http/endpoint.ts@0ebdf19d0, which take a string of digits, so a string port such as \"8888\" connected.",
+      "now": "Core's open check still accepts \"8888\" (validatePort, measured), and the package then refuses a wrong-typed field by name before any request: The Druid connection's port is not a number, and for host, user and password The Druid connection's <field> is not text (measured on resolveConnection): API callers and hand-written seeds.",
+      "why": "The package reads the declared connection fields by type (textField and portField in the package's connection.ts); the connection form always sends a number."
+    },
+    {
+      "id": "druid/libraryCachedProviderIdentity",
+      "engine": "druid",
+      "surface": "libraryCachedProviderIdentity",
+      "openedBy": "#3152",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@0ebdf19d0 answered Druid's cached provider as the same object to every call while its cache entry lived.",
+      "now": "Each call answers a provider object of its own over the one cached session of the key, holding its caller's connection (measured for every bundled package, Druid's included, by the session-backed provider's tests): library callers.",
+      "why": "A caller's statement timeout reaches its own statements on the shared session, and no caller is handed another caller's record as config."
+    },
+    {
+      "id": "druid/libraryCachedProviderDisconnect",
+      "engine": "druid",
+      "surface": "libraryCachedProviderDisconnect",
+      "openedBy": "#3152",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@0ebdf19d0: disconnect() on Druid's cached provider left its entry cached until the next call replaced it, so getProviderCacheStats still counted the connection.",
+      "now": "disconnect() takes the session out of the cache, so getProviderCacheStats no longer counts the connection: library callers.",
+      "why": "A closed package session cannot stay cached: the cache hands its entry to the next caller without asking whether it is connected."
+    },
+    {
+      "id": "druid/libraryCachedProviderContext",
+      "engine": "druid",
+      "surface": "libraryCachedProviderContext",
+      "openedBy": "#3152",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@0ebdf19d0 read only the execution context's fields for Druid, so a class instance as the context was accepted.",
+      "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent: The execution context must be a plain object of data fields; no provider was built: library callers.",
+      "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
+    },
+    {
+      "id": "druid/libraryMaintenanceRefusal",
+      "engine": "druid",
+      "surface": "libraryMaintenanceRefusal",
+      "openedBy": "#3152",
+      "legacy": "DruidProvider.runMaintenance in src/lib/db/providers/sql/druid/index.ts@0ebdf19d0 refused every maintenance type, called through the library's provider, with a QueryError: Druid has no SQL-reachable maintenance operation, so \"<type>\" cannot run here. Compaction and retention are Coordinator and task concerns, and Druid publishes no catalog of running queries to cancel one from.",
+      "now": "The library's provider refuses it with a FacetNotOfferedError (FACET_NOT_OFFERED), not-sent, before the package is called, since Druid's record offers no maintenance run (measured: the session-backed provider's maintenance run reaches no package call for Druid): library callers.",
+      "why": "The session-backed provider refuses an operation the engine's record does not offer, as POST /api/db/maintenance does (assertMaintenanceOffered in src/lib/db/engine-facets/maintenance.ts)."
+    },
+    {
+      "id": "druid/statementDeadline",
+      "engine": "druid",
+      "surface": "statementDeadline",
+      "openedBy": "#3152",
+      "legacy": "DruidProvider in src/lib/db/providers/sql/druid/index.ts@0ebdf19d0 sent an editor statement under its query timeout, timeoutMs the configured queryTimeout (60000 by default) and a client deadline 5000 ms above it, and an agent read under the budget's statementTimeoutMs, so a time budget refusal named that number.",
+      "now": "An editor statement is sent with the call's time left as its client deadline and that time less the 5000 ms grace, never below 1 ms, as the server's timeout; an open handed 60000 ms sends the legacy 60000 and 65000 exactly, and an agent read's time is the call's time left, so its time budget refusal names that number (measured by the package's integration tests): the editor and agent runs.",
+      "why": "A provider package's call is handed its deadline, not the connection's query timeout or the budget, so the time it can name is its own."
+    },
+    {
+      "id": "druid/transportSentences",
+      "engine": "druid",
+      "surface": "transportSentences",
+      "openedBy": "#3152",
+      "legacy": "The legacy transport (src/lib/db/providers/sql/druid/http-transport.ts@0ebdf19d0) read through the runtime's fetch: an aborted request read Druid request failed: The operation was aborted., a client deadline read the runtime's timed out sentence, an agent answer past its cap read Druid's answer passed <n> bytes, so it was not read further, and a response context header was read at any length.",
+      "now": "They answer the SDK text transport's sentences: Druid request failed: The request was cancelled, Druid request failed: The request did not finish within its time limit, Druid request failed: The response exceeded the <n>-byte limit for one response, so it was not read to the end, and an X-Druid-Response-Context header past 8192 bytes refuses the answer unread, Druid request failed: The response header x-druid-response-context exceeded the 8192-byte limit for one header value, so the response was not read (measured by the package's transport tests over a loopback listener): every surface.",
+      "why": "Every request goes through the SDK's text transport, whose failures carry its sentences."
+    },
+    {
       "id": "mongodb/agentReadRequest",
       "engine": "mongodb",
       "surface": "agentReadRequest",

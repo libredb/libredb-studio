@@ -8,7 +8,6 @@ export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<Le
   cassandra: () => import("@/lib/db/providers/sql/cassandra/index").then((loaded) => loaded.CASSANDRA_LEGACY_PROVIDER),
   databend: () => import("@/lib/db/providers/sql/databend/index").then((loaded) => loaded.DATABEND_LEGACY_PROVIDER),
   db2: () => import("@/lib/db/providers/sql/db2/index").then((loaded) => loaded.DB2_LEGACY_PROVIDER),
-  druid: () => import("@/lib/db/providers/sql/druid/index").then((loaded) => loaded.DRUID_LEGACY_PROVIDER),
   duckdb: () => import("@/lib/db/providers/sql/duckdb/index").then((loaded) => loaded.DUCKDB_LEGACY_PROVIDER),
   elasticsearch: () =>
     import("@/lib/db/providers/sql/search/index").then((loaded) => loaded.ELASTICSEARCH_LEGACY_PROVIDER),

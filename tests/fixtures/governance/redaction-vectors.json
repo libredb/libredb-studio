@@ -314,8 +314,8 @@
       "statement_fingerprint": "40f9f12c1aeb2398fbd303885046f95d60f443539165fe93a49433965536521a"
     },
     {
-      "name": "druid: a SQL engine whose register row grants no redaction keeps nothing",
-      "engine": "druid",
+      "name": "libredb: an engine whose register row grants no redaction keeps nothing",
+      "engine": "libredb",
       "form": "opaque",
       "input": "SELECT * FROM datasource WHERE email = 'ann@example.com'",
       "statement": "?",
