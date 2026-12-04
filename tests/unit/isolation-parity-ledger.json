@@ -28,7 +28,8 @@
     "agentUngroundedGuidance": "What an agent or plan run on a read-only session whose inventory the engine withholds is told about reading named ids; legacy: the statement language's grounding.ungrounded text, said after the capture's no-inventory sentence.",
     "confirmationOnServer": "Where the console's confirmation gate decides a statement of the engine's language: in the browser, before the person is asked and before anything is sent, or on Studio's server after the person confirmed; legacy: the language's DestructiveVocabulary row read in the browser, listed in src/lib/db/destructive-commands.ts.",
     "completionOffers": "The names and words the editor's completion offers at a cursor in the engine's language, from the connection's schema; legacy: the provider's editor completion module.",
-    "groundingLoneSurrogate": "The address an agent or plan run is grounded on for an object whose name holds a lone surrogate; legacy: qualifiedName in src/lib/agent/context-snapshot.ts."
+    "groundingLoneSurrogate": "The address an agent or plan run is grounded on for an object whose name holds a lone surrogate; legacy: qualifiedName in src/lib/agent/context-snapshot.ts.",
+    "mcpReadPast": "The text MCP's statement tool answers past a cut result, by cut reason and count; legacy: the language's MCP facet in src/lib/agent/languages/<language>/mcp.ts."
   },
   "gaps": [
     {
@@ -712,6 +713,34 @@
       "legacy": "qualifiedName in src/lib/agent/context-snapshot.ts@0e59cecd0 grounded an agent or plan run on an InfluxQL measurement whose name holds a lone surrogate with the address the InfluxQL generators' quotePath wrote.",
       "now": "InfluxDB's object model names its measurements name list as its address name list, which has no spelling of a lone surrogate, so qualifiedName refuses the grounding of such a measurement with Studio's named error where legacy wrote an address: agent mode. No server is measured to answer such a name: both servers' JSON encoders write valid UTF-8 by their documentation, and #3078 stage 4's live leg writes such names on each server and measures it.",
       "closingItem": "m13-10 stage 4 (#3078)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "s3/confirmationOnServer",
+      "engine": "s3",
+      "surface": "confirmationOnServer",
+      "kind": "switch",
+      "openedBy": "#3079",
+      "foundIn": null,
+      "legacy": "S3_DESTRUCTIVE_VOCABULARY in src/lib/db/providers/objectstore/s3/destructive.ts@99045ca7a, read in the browser (decidesAlone, refuse: s3Refusal): a command the console parser refuses (a write command, an unknown flag, a bucket or key the console cannot address) was refused in the editor with the parser's sentence before anything was sent, and nothing asked the person to confirm it.",
+      "now": "S3's confirmation reader is a package function read on Studio's server, so the browser's dialog asks the person to confirm a command the parser refuses, and the server's run gate then refuses it, 400 STATEMENT_REFUSED with the parser's sentence, after the person confirmed: the console.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "s3/mcpReadPast",
+      "engine": "s3",
+      "surface": "mcpReadPast",
+      "kind": "switch",
+      "openedBy": "#3079",
+      "foundIn": null,
+      "legacy": "run_s3_read's answer cut short offered raising max_rows (at most 500) only where max_rows made the cut, and named a single row as 1 row (readPast in src/lib/agent/languages/s3api/mcp.ts@99045ca7a).",
+      "now": "A cut answer carries one declared text for either cut, read past the rows returned, read one bucket you name with head-bucket, since an S3 read is never paged, or, where max_rows made the cut rather than the result's size, raise it (at most 500), and a single row reads 1 rows: MCP clients.",
+      "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
       "heldBy": null
@@ -4911,6 +4940,105 @@
       "legacy": "Governance mode admitted no InfluxDB 3 row by default: influxdb3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0e59cecd0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming influxdb3 in GOVERNANCE_ALLOWED_ENGINES skips a governed InfluxDB 3 row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so InfluxDB 3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "s3/confirmationSentenceShown",
+      "engine": "s3",
+      "surface": "confirmationSentenceShown",
+      "openedBy": "#3079",
+      "legacy": "The browser's guard showed the parser's refusal sentence as the parser wrote it, a control, format or separator character it echoed from the command included (s3Refusal in src/lib/db/providers/objectstore/s3/console/guard.ts@99045ca7a).",
+      "now": "A confirmation refusal sentence that echoes such a character shows it as its \\u escape (330 of the 15,825 texts of the confirmation corpus): the console.",
+      "why": "Studio checks a confirmation reader's sentence for such characters, so the package's reader writes each as its escape."
+    },
+    {
+      "id": "s3/consoleRefusalShown",
+      "engine": "s3",
+      "surface": "consoleRefusalShown",
+      "openedBy": "#3079",
+      "legacy": "The console's refusal of a command echoed a control, format or separator character of the command as itself (the provider's console execute in src/lib/db/providers/objectstore/s3/index.ts@99045ca7a).",
+      "now": "It shows each such character as its \\u escape, the read-only path unchanged since it echoes none (measured over the same corpus): the console and API callers.",
+      "why": "One rule for every echo of the package, the one its confirmation reader follows."
+    },
+    {
+      "id": "s3/agentRefusalCode",
+      "engine": "s3",
+      "surface": "agentRefusalCode",
+      "openedBy": "#3079",
+      "legacy": "The agent's reader answered a refused command with the console parser's sentence under the code request, a blank command and a NUL under request, and the filter and listing commands under metadata-only (src/lib/db/providers/objectstore/s3/agent-statement.ts@99045ca7a).",
+      "now": "A command refused for a forwarded parser sentence answers code request with a fixed sentence naming the rule (2,983 of the 9,345 corpus requests); the blank, filter, listing and NUL refusals keep their legacy sentences under codes of their own (empty, filter, listing, nul): agent mode and the repair ledger.",
+      "why": "A statement language stated as data declares one fixed sentence per refusal code (statementLanguageData.agent.request), so no admission answer quotes the request."
+    },
+    {
+      "id": "s3/mcpDescription",
+      "engine": "s3",
+      "surface": "mcpDescription",
+      "openedBy": "#3079",
+      "legacy": "The run_s3_read description of src/lib/agent/languages/s3api/mcp.ts@99045ca7a, 1,897 code units at its longest fills.",
+      "now": "The description rendered from the package's statement language data, every fact kept in fewer words, 1,791 code units: MCP clients.",
+      "why": "A declared MCP description is bounded at 1,800 code units."
+    },
+    {
+      "id": "s3/transportSentences",
+      "engine": "s3",
+      "surface": "transportSentences",
+      "openedBy": "#3079",
+      "legacy": "The legacy client answered a 101 and a body cut short in the words of the shared node transport (src/lib/db/http/node-transport.ts@99045ca7a, read by src/lib/db/providers/objectstore/s3/client.ts@99045ca7a).",
+      "now": "They answer the SDK byte transport's sentences: every surface.",
+      "why": "Every request goes through the SDK's byte transport."
+    },
+    {
+      "id": "s3/egressLiteral",
+      "engine": "s3",
+      "surface": "egressLiteral",
+      "openedBy": "#3079",
+      "legacy": "A link-local address literal was refused by the connection options before any transport was built (src/lib/db/providers/objectstore/s3/connection-options.ts@99045ca7a).",
+      "now": "An address literal is refused by the call's egress service at the dial, with core's link-local sentence for 169.254.169.254, after the package's plaintext rule admitted the consent (measured in process over Test Connection): every surface.",
+      "why": "Every socket dials through core's socket egress service, which the host hands each call."
+    },
+    {
+      "id": "s3/hostTypedOptions",
+      "engine": "s3",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3079",
+      "legacy": "The provider checked readOnly, seedId and the query timeout itself (src/lib/db/providers/objectstore/s3/connection-options.ts@99045ca7a), answered bound parameters with S3 commands take no parameters: write the values in the command. (src/lib/db/providers/objectstore/s3/index.ts@99045ca7a), and held its host to validateHost as it built its options at connect.",
+      "now": "readOnly, seedId and the query timeout are checked by Studio in its words, bound parameters are refused by Studio's host in its call refusal sentence, nothing sent either way, and a Host holding a scheme or a port, or an empty Host, is refused by core's open check with validateHost's sentence before the package is called, where the legacy provider refused it with the same sentence at connect; Test Connection answers every Host form as legacy did, and with an SSH tunnel on both open checks answer as legacy's (measured): the connection dialog, API callers and seeds.",
+      "why": "Core holds a package engine's open policy, deadline and calls to its own rules before the package is called."
+    },
+    {
+      "id": "s3/editorGrammar",
+      "engine": "s3",
+      "surface": "editorGrammar",
+      "openedBy": "#3079",
+      "legacy": "The editor drew the S3 command line through the provider's Monarch grammar over the lexer (editor-language.ts and editor-syntax.ts in src/lib/db/providers/objectstore/s3/@99045ca7a).",
+      "now": "It is drawn by the tokenizer the package states as data, which differs in six classes counted over the grammar corpus: a blank after a prompt, aws, s3, s3api or a data $ drawn in that word's token (1,021 runs, blanks only), a word left open (6), a word past the eighth drawn as the parser reads it (3), a lone dash (3), an option's quoted tail (5) and an in-word tail (2): the editor.",
+      "why": "The tokenizer is stated as data, whose vocabulary has no lookahead the lexer's reading needs."
+    },
+    {
+      "id": "s3/completionOffers",
+      "engine": "s3",
+      "surface": "completionOffers",
+      "openedBy": "#3079",
+      "legacy": "The S3 completion provider (src/lib/db/providers/objectstore/s3/editor-completions.ts@99045ca7a) offered nothing at a cursor after a Windows ^ continuation word, which the lexer refuses.",
+      "now": "The completions are stated as data and offered by Studio, which offers there what it offers after any word (13 cursors at 4 texts of the 46,080-cursor capture); nothing the legacy completion offered is lost: the editor.",
+      "why": "The SDK's shell reader reads ^ as a plain word."
+    },
+    {
+      "id": "s3/treeClickRequest",
+      "engine": "s3",
+      "surface": "treeClickRequest",
+      "openedBy": "#3079",
+      "legacy": "The console's generators (src/lib/db/providers/objectstore/s3/console/generators.ts@99045ca7a) wrote a key holding a control character other than the line feed, or a format or separator character, into a command as the quoter spelled it, in the browser, for gestures no shipped click reached.",
+      "now": "The package's request functions write the same text and Studio's request check refuses it, so no request is written for such a key; no shipped gesture reaches the request functions for a person (S3 declares no relation kind, so the tree, the key browser, Generate Query, the command palette and the VS Code select command never call them): API callers of POST /api/db/objects/request and library hosts' writeObjectRequest.",
+      "why": "Studio's request check refuses a request text holding such a character; only the two reachable callers can observe it, measured by reading every caller of the request functions."
+    },
+    {
+      "id": "s3/governance",
+      "engine": "s3",
+      "surface": "governance",
+      "openedBy": "#3079",
+      "legacy": "Governance mode admitted no S3 row by default: s3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming s3 in GOVERNANCE_ALLOWED_ENGINES skips a governed S3 row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so S3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
     }
   ]
 }
