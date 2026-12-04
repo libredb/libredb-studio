@@ -5,6 +5,7 @@
  * copy of a container. Each case builds its answers in memory; no function of an answer is called.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import {
   ANSWER_LIST_MAX,
   type AnsweredFunctionSlot,
@@ -26,6 +27,7 @@ import {
   FUNCTION_ANSWER_FORMS,
   FUNCTION_TABLE_SLOTS,
   KEPT_STATEMENT_MAX_BYTES,
+  type ObjectReadRange,
   REQUEST_IDENTITY_MAX_CHARACTERS,
   readFunctionSlots,
   SEED_REFUSAL_SENTENCE_MAX_CHARACTERS,
@@ -876,14 +878,14 @@ describe("dialectRequestArguments", () => {
       },
       { name: "title", type: "text", nullable: false, isPrimary: true },
     ];
-    const handed = dialectRequestArguments(path, rows, { namesKey: false });
+    const handed = dialectRequestArguments(path, rows, { namesKey: false, readOnly: false });
     expect(handed).toEqual([
       path,
       [
         { name: "embedding", type: "Vector(3, cosine, hnsw)" },
         { name: "title", type: "text" },
       ],
-      { namesKey: false },
+      { namesKey: false, readOnly: false },
     ]);
     const [handedPath, columns] = handed;
     expect(handedPath).not.toBe(path);
@@ -911,12 +913,12 @@ describe("dialectRequestArguments", () => {
 
     // The caller's rows are untouched, and an empty list is handed as a frozen empty list.
     expect(Object.keys(rows[0])).toHaveLength(10);
-    const none = dialectRequestArguments(path, [], { namesKey: false });
-    expect(none).toEqual([path, [], { namesKey: false }]);
+    const none = dialectRequestArguments(path, [], { namesKey: false, readOnly: false });
+    expect(none).toEqual([path, [], { namesKey: false, readOnly: false }]);
     expect(Object.isFrozen(none[1])).toBe(true);
   });
 
-  test("a request function is handed a frozen scope saying whether the path names one key", () => {
+  test("the scope is built from namesKey, readRanges and readOnly alone, whatever else the caller's record holds", () => {
     const path = ["0", "cache:*"];
     const seen: DialectRequestScope[] = [];
     // A key named like the group the tree draws reads the key where the path names one, and scans the group otherwise.
@@ -924,13 +926,19 @@ describe("dialectRequestArguments", () => {
       seen.push(scope);
       return scope.namesKey ? `GET ${objectPath.at(-1)}` : `SCAN 0 MATCH ${objectPath.at(-1)}`;
     };
-    // The scope is built from `namesKey` alone, whatever else the caller's record holds.
-    const caller = { namesKey: true, readOnly: true } as DialectRequestScope;
+    // A member the SDK does not name never reaches the function.
+    const caller = { namesKey: true, readOnly: true, kind: "table" } as DialectRequestScope;
     const key = dialectRequestArguments(path, [], caller);
-    const group = dialectRequestArguments(path, [], { namesKey: false });
+    const group = dialectRequestArguments(path, [], { namesKey: false, readRanges: [], readOnly: false });
     expect([table(...key), table(...group)]).toEqual(["GET cache:*", "SCAN 0 MATCH cache:*"]);
-    expect(seen).toEqual([{ namesKey: true }, { namesKey: false }]);
-    expect(seen.map((scope) => Object.keys(scope))).toEqual([["namesKey"], ["namesKey"]]);
+    expect(seen).toEqual([
+      { namesKey: true, readOnly: true },
+      { namesKey: false, readRanges: [], readOnly: false },
+    ]);
+    expect(seen.map((scope) => Object.keys(scope))).toEqual([
+      ["namesKey", "readOnly"],
+      ["namesKey", "readRanges", "readOnly"],
+    ]);
     expect(seen[0]).not.toBe(caller);
     expect(seen.every((scope) => Object.isFrozen(scope))).toBe(true);
     expect(() => {
@@ -940,5 +948,72 @@ describe("dialectRequestArguments", () => {
     // A function written with two parameters is still a request function, and reads what it always read.
     const twoParameters: DialectRequestFunction = (objectPath) => `walk ${objectPath.join("/")}`;
     expect(twoParameters(...key)).toBe("walk 0/cache:*");
+  });
+
+  test("a request function is handed the readable pieces the caller states, each a frozen record of its arm's members alone, and none where it states none", () => {
+    const path = ["0", "app/"];
+    const seen: DialectRequestScope[] = [];
+    // A planted function reads the first readable piece, the whole object where every piece is readable, and nothing
+    // where no piece is.
+    const table: DialectRequestFunction = (objectPath, _columns, scope) => {
+      seen.push(scope);
+      if (scope.readRanges === undefined) return `READ ${objectPath.at(-1)}`;
+      const [first] = scope.readRanges;
+      if (first === undefined) return null;
+      return "key" in first ? `GET ${first.key}` : "prefix" in first ? `SCAN ${first.prefix}` : `RANGE ${first.start}`;
+    };
+    const prefix = `app/${randomUUID()}/`;
+    const start = `app/${randomUUID()}`;
+    const end = `app/${randomUUID()}`;
+    // The caller's pieces carry a member no arm names; it never reaches the function.
+    const stated = [
+      { prefix, note: "kept back" },
+      { start, end, key: undefined },
+    ] as unknown as ObjectReadRange[];
+    const pieces = dialectRequestArguments(path, [], { namesKey: false, readRanges: stated, readOnly: false });
+    const empty = dialectRequestArguments(path, [], { namesKey: false, readRanges: [], readOnly: false });
+    const whole = dialectRequestArguments(path, [], { namesKey: false, readOnly: false });
+    expect([table(...pieces), table(...empty), table(...whole)]).toEqual([`SCAN ${prefix}`, null, "READ app/"]);
+
+    const [handed, none, absent] = seen;
+    expect(handed.readRanges).toEqual([{ prefix }, { start, end }]);
+    expect(handed.readRanges?.map((piece) => Object.keys(piece))).toEqual([["prefix"], ["start", "end"]]);
+    expect(handed.readRanges).not.toBe(stated);
+    expect([handed, handed.readRanges, ...(handed.readRanges ?? [])].every((value) => Object.isFrozen(value))).toBe(
+      true,
+    );
+    expect(none.readRanges).toEqual([]);
+    expect(Object.isFrozen(none.readRanges)).toBe(true);
+    expect(Object.hasOwn(absent, "readRanges")).toBe(false);
+    // The caller's own list and pieces are untouched.
+    expect(Object.keys(stated[0])).toEqual(["prefix", "note"]);
+  });
+
+  test("a piece that is no key, prefix or range is refused before any function is called", () => {
+    let calls = 0;
+    const table: DialectRequestFunction = () => {
+      calls += 1;
+      return null;
+    };
+    const text = randomUUID();
+    for (const piece of [{}, { key: 1 }, { prefix: null }, { start: text }, { end: text }, { start: text, end: 2 }]) {
+      expect(() =>
+        table(
+          ...dialectRequestArguments(["0", text], [], {
+            namesKey: false,
+            readRanges: [piece as unknown as ObjectReadRange],
+            readOnly: false,
+          }),
+        ),
+      ).toThrow(TypeError);
+    }
+    expect(calls).toBe(0);
+  });
+
+  test("a caller that leaves the scope out is handed a tree click's scope on a connection that is not read-only", () => {
+    const [, , scope] = dialectRequestArguments(["0", "items"], []);
+    expect(scope).toEqual({ namesKey: false, readOnly: false });
+    expect(Object.keys(scope)).toEqual(["namesKey", "readOnly"]);
+    expect(Object.isFrozen(scope)).toBe(true);
   });
 });

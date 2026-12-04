@@ -3993,15 +3993,18 @@ export type ObjectRequestColumn = DialectRequestColumn;
 
 /**
  * What a request is written from: its form, the object's path, its columns as the tree holds them (an empty list
- * where it holds none), each a record of a name and a type alone, and `namesKey`, true where the path names one key
- * the key browser opened and left out otherwise. A record rather than arguments, so a host that forwards the record
- * whole carries an input a later dialect needs without a change.
+ * where it holds none), each a record of a name and a type alone, `namesKey`, true where the path names one key the
+ * key browser opened and left out otherwise, and `readRanges`, the object's readable pieces as the tree listed them
+ * (`DatabaseObject.readRanges`), left out where it listed none. It holds no read-only mode: Studio reads that from the
+ * connection the host's server passes. A record rather than arguments, so a host that forwards the record whole carries
+ * an input a later dialect needs without a change.
  */
 export interface ObjectRequestInput {
   readonly form: ObjectRequestForm;
   readonly path: readonly string[];
   readonly columns: readonly ObjectRequestColumn[];
   readonly namesKey?: true;
+  readonly readRanges?: readonly ObjectReadRange[];
 }
 
 export type ObjectPartEdit = { readonly offered: true } | { readonly offered: false; readonly reason: string };

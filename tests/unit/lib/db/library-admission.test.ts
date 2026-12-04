@@ -40,6 +40,7 @@ import {
   NAMES_KEY_SENTENCE,
   NOT_WRITTEN_ON_SERVER_SENTENCE,
   PACKAGE_REQUEST_DECLINED_SENTENCE,
+  REQUEST_READ_RANGES_SENTENCE,
 } from "@/lib/provider-host/dialect-requests";
 import { libraryAdmission } from "@/lib/provider-host/library-admission";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
@@ -414,7 +415,7 @@ describe("the library's object requests", () => {
     // Each function was handed the path, as a frozen copy, and the input's no columns.
     expect(handed).toHaveLength(2);
     for (const args of handed) {
-      expect(args).toEqual([path, [], { namesKey: false }]);
+      expect(args).toEqual([path, [], { namesKey: false, readOnly: false }]);
       expect(args[0]).not.toBe(path);
       expect(Object.isFrozen(args[0])).toBe(true);
     }
@@ -440,7 +441,7 @@ describe("the library's object requests", () => {
     expect(
       await library.writeObjectRequest(connection(engine), { form: "select", path: ["u1", marker], columns }),
     ).toBe(`${marker}\nv${marker} Vector(3)\nid text`);
-    expect(handed).toEqual([[["u1", marker], columns, { namesKey: false }]]);
+    expect(handed).toEqual([[["u1", marker], columns, { namesKey: false, readOnly: false }]]);
     const [, handedColumns] = handed[0] as [unknown, readonly object[]];
     expect(handedColumns).not.toBe(columns);
     expect([handedColumns, ...handedColumns].every((value) => Object.isFrozen(value))).toBe(true);
@@ -479,7 +480,10 @@ describe("the library's object requests", () => {
 
     expect(await library.writeObjectRequest(connection(engine), { ...asked, namesKey: true })).toBe(`read ${marker}:*`);
     expect(await library.writeObjectRequest(connection(engine), asked)).toBe(`walk ${marker}:*`);
-    expect(handed).toEqual([{ namesKey: true }, { namesKey: false }]);
+    expect(handed).toEqual([
+      { namesKey: true, readOnly: false },
+      { namesKey: false, readOnly: false },
+    ]);
 
     for (const namesKey of [false, "true", 1, null, undefined]) {
       const error = await rejection(() =>
@@ -489,6 +493,68 @@ describe("the library's object requests", () => {
       expect((error as Error).message).toBe(`The object request input's ${NAMES_KEY_SENTENCE}.`);
     }
     expect(handed).toHaveLength(2);
+  });
+
+  test("the library's writer hands the function the input's readable pieces and its own connection's read-only mode, and refuses an input that states the mode", async () => {
+    // The catalog the first case installed serves the request-writing package's engine.
+    const library = libraryAdmission(composedList([]).read);
+    const engine = "acmerequested";
+    const marker = randomUUID();
+    const handed: unknown[] = [];
+    const written = (...args: unknown[]) => {
+      handed.push(args[2]);
+      return `walk ${marker}`;
+    };
+    setHooks(engine, { [REQUEST_FUNCTIONS.table]: written, [REQUEST_FUNCTIONS.select]: written });
+    const asked = { form: "table", path: ["u1", marker], columns: [] } as const;
+    const readRanges = [
+      { key: `${marker}/a` },
+      { prefix: `${marker}/b/` },
+      { start: `${marker}/c`, end: `${marker}/d` },
+    ];
+
+    await library.writeObjectRequest(connection(engine, { readOnly: true }), { ...asked, readRanges });
+    await library.writeObjectRequest(connection(engine), { ...asked, form: "select", readRanges: [] });
+    await library.writeObjectRequest(connection(engine, { readOnly: true }), asked);
+    expect(handed).toEqual([
+      { namesKey: false, readRanges, readOnly: true },
+      { namesKey: false, readRanges: [], readOnly: false },
+      { namesKey: false, readOnly: true },
+    ]);
+    const [stated] = handed as { readRanges: readonly object[] }[];
+    expect(stated.readRanges).not.toBe(readRanges);
+    expect([stated.readRanges, ...stated.readRanges].every((value) => Object.isFrozen(value))).toBe(true);
+    expect(Object.hasOwn(handed[2] as object, "readRanges")).toBe(false);
+
+    // The mode is the connection's: an input that states it is refused by name, before any call.
+    for (const readOnly of [true, false]) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each refusal is its own input's.
+      const error = await rejection(() =>
+        library.writeObjectRequest(connection(engine), { ...asked, readOnly } as unknown as ObjectRequestInput),
+      );
+      expect({ readOnly, type: error instanceof TypeError }).toEqual({ readOnly, type: true });
+      expect((error as Error).message).toBe(
+        'The object request input holds "readOnly", a member Studio does not read.',
+      );
+    }
+    for (const malformed of [
+      undefined,
+      { key: marker },
+      [{ key: marker, note: "x" }],
+      [{ start: marker }],
+      [{ key: 1 }],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each refusal is its own input's.
+      const error = await rejection(() =>
+        library.writeObjectRequest(connection(engine), {
+          ...asked,
+          readRanges: malformed,
+        } as unknown as ObjectRequestInput),
+      );
+      expect({ malformed, type: error instanceof TypeError }).toEqual({ malformed, type: true });
+      expect((error as Error).message).toBe(`The object request input's ${REQUEST_READ_RANGES_SENTENCE}.`);
+    }
+    expect(handed).toHaveLength(3);
   });
 
   test("a declined or refused request rejects in Studio's sentence, quoting nothing the function wrote", async () => {

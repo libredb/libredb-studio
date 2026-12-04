@@ -123,9 +123,9 @@ import type { UserPayload } from "@/lib/auth";
  *   the host core's key scan call (`keyScanPage` in ./key-scan); its failures are answered as the source arm's are, the
  *   run's as a key scan, and its context is the tree arm's.
  * - `{ resolves: "engine" }`, which the request route passes: nothing is opened, and `run` is handed the resolved
- *   record, with the tree arm's context, so a route that reads the engine's record alone, such as a package's request
- *   function called with an object's path (src/lib/provider-host/dialect-requests.ts), reaches no session and no
- *   provider. Its failures are answered as Studio's own, an `ObjectRouteError` the run raises by its status.
+ *   record, with the tree arm's context, so a route that reads the engine's record and the resolved connection's own
+ *   fields alone, such as a package's request function called with an object's path and told the connection's
+ *   read-only mode (src/lib/provider-host/dialect-requests.ts), reaches no session and no provider. Its failures are answered as Studio's own, an `ObjectRouteError` the run raises by its status.
  *
  * Every arm opens after the guard, the body read and the connection's resolution, with the execution context of the
  * guard's session and the resolved connection.

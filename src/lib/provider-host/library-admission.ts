@@ -73,6 +73,7 @@ import type {
   DatabaseConnection,
   DatabaseProvider,
   EditorExecutionContext,
+  ObjectReadRange,
   ObjectRequestInput,
   ProviderExecutionContext,
   ProviderOptions,
@@ -84,9 +85,11 @@ import { type ComposedPackage, composedAdmission } from "./composed-admission";
 import {
   DIALECT_REQUEST_FORMS,
   isRequestColumnList,
+  isRequestReadRangeList,
   NAMES_KEY_SENTENCE,
   NOT_WRITTEN_ON_SERVER_SENTENCE,
   REQUEST_COLUMNS_SENTENCE,
+  REQUEST_READ_RANGES_SENTENCE,
   writePackageRequest,
 } from "./dialect-requests";
 import { cachedSessionBackedProvider, sessionBackedProvider } from "./session-backed-provider";
@@ -133,15 +136,20 @@ export interface LibraryAdmission {
   readonly writeObjectRequest: (connection: DatabaseConnection, input: ObjectRequestInput) => Promise<string>;
 }
 
-/** The members an object request's input holds: the only ones read, so any other is refused by name. */
-const OBJECT_REQUEST_MEMBERS: readonly string[] = Object.freeze(["form", "path", "columns", "namesKey"]);
+/**
+ * The members an object request's input holds: the only ones read, so any other is refused by name, `readOnly` among
+ * them, since the connection's read-only mode is read from the connection the host's server passes.
+ */
+const OBJECT_REQUEST_MEMBERS: readonly string[] = Object.freeze(["form", "path", "columns", "namesKey", "readRanges"]);
 
 /**
  * `input` held to `ObjectRequestInput` as a host's value, not trusted by its type, since a host's server passes on what
  * its browser sent: a plain record holding `form`, one of the two request forms, `path`, a list of one or more texts,
  * and `columns`, a list of records each holding a name and a type, both texts, and nothing else (`isRequestColumnList`),
- * where the path names one key the key browser opened `namesKey`, the literal true, which is left out otherwise, and no
- * other member. Answers a frozen copy.
+ * where the path names one key the key browser opened `namesKey`, the literal true, which is left out otherwise, where
+ * the tree listed the object's readable pieces `readRanges`, a list of records each holding one key, one prefix, or a
+ * start and an end, all texts, and nothing else (`isRequestReadRangeList`), which is left out otherwise, and no other
+ * member. Answers a frozen copy.
  *
  * @throws {TypeError} Naming the input or the member it holds wrong.
  */
@@ -170,11 +178,21 @@ function objectRequestInput(input: unknown): ObjectRequestInput {
   }
   const namesKey = Object.hasOwn(record, "namesKey");
   if (namesKey && record.namesKey !== true) throw new TypeError(`The object request input's ${NAMES_KEY_SENTENCE}.`);
+  let readRanges: readonly ObjectReadRange[] | undefined;
+  if (Object.hasOwn(record, "readRanges")) {
+    if (!isRequestReadRangeList(record.readRanges)) {
+      throw new TypeError(`The object request input's ${REQUEST_READ_RANGES_SENTENCE}.`);
+    }
+    readRanges = record.readRanges;
+  }
   return Object.freeze({
     form: record.form as ObjectRequestInput["form"],
     path: Object.freeze([...path]),
     columns: Object.freeze(record.columns.map(({ name, type }) => Object.freeze({ name, type }))),
     ...(namesKey ? { namesKey: true as const } : {}),
+    ...(readRanges === undefined
+      ? {}
+      : { readRanges: Object.freeze(readRanges.map((piece) => Object.freeze({ ...piece }))) }),
   });
 }
 
@@ -276,8 +294,11 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
       await admitFor(connection.type);
       const engine = await buildPhase(async () => servedEngineRecord(connection.type));
       if (!requestWrittenOnServer(engine)) throw new Error(NOT_WRITTEN_ON_SERVER_SENTENCE);
+      // The read-only mode is the connection's the host's server passes, never a member of the input.
       return writePackageRequest(engine, request.form, request.path, request.columns, {
         namesKey: request.namesKey === true,
+        ...(request.readRanges === undefined ? {} : { readRanges: request.readRanges }),
+        readOnly: connection.readOnly === true,
       });
     },
   });

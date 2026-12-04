@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "238d350fdbda9b7e02b8b0db5f98f7df165551ab937b73046e43225b4cc3379e";
+export const MANIFEST_SCHEMA_SHA256 = "ac41c7575443bc71efbe2d7c49da8dd55661b109ac5a9ec237ae23a316661e57";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1255,7 +1255,7 @@ export type QueryDialectRow = {
   readonly requestFunctions?: DialectRequestFunctions;
 } | null;
 
-/** The functions of the engine's own function table that write a dialect's requests, each called on Studio's server with the object's path, its columns, each column's name and type as the tree holds them (an empty list where the caller holds none), and a scope whose namesKey is true where the path names one key the key browser opened rather than the object the tree drew, and answering the request's text, at most 2097152 UTF-8 bytes holding no control character but a line feed (U+0000 to U+0009, U+000B to U+001F, U+007F to U+009F), no format character (Unicode category Cf) and no line or paragraph separator (U+2028, U+2029), or null where it writes none for that object. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
+/** The functions of the engine's own function table that write a dialect's requests, each called on Studio's server with the object's path, its columns, each column's name and type as the tree holds them (an empty list where the caller holds none), and a scope whose namesKey is true where the path names one key the key browser opened rather than the object the tree drew, whose readRanges are the object's readable pieces as the engine's tree answer listed them, left out where it listed none, and whose readOnly is true where the connection Studio serves is in read-only mode, and answering the request's text, at most 2097152 UTF-8 bytes holding no control character but a line feed (U+0000 to U+0009, U+000B to U+001F, U+007F to U+009F), no format character (Unicode category Cf) and no line or paragraph separator (U+2028, U+2029), or null where it writes none for that object. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
 export interface DialectRequestFunctions {
   readonly table: FunctionName;
   readonly select: FunctionName;

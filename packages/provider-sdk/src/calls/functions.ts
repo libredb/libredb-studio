@@ -21,7 +21,7 @@ import { MAX_CATALOG_SELECTOR_LENGTH } from "../agent/composed-sql";
 import type { AgentColumnEstimate, AgentTableEstimate } from "../agent/types";
 import { ANSWER_LIST_MAX } from "./answers";
 import { fieldsOf, isPlainRecord, readOwn } from "./records";
-import type { ColumnSchema, ForeignKeySchema, IndexSchema } from "./types";
+import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } from "./types";
 
 /**
  * The function slots of an engine declaration the table serves, each a JSON Pointer relative to the engine, in the
@@ -189,20 +189,29 @@ export interface DialectRequestColumn {
 }
 
 /**
- * What a dialect's request function is told about the path it is handed beside the path itself: `namesKey`, true
- * where the path names one key the key browser opened and never a group of keys, so a key named like the group the
- * tree draws for a prefix (`cache:*`) is read as that key, and false for a tree click and Generate Query, whose path
- * names the object the tree drew.
+ * What a dialect's request function is told about the object it is handed beside the path and the columns:
+ * - `namesKey`, true where the path names one key the key browser opened and never a group of keys, so a key named like
+ *   the group the tree draws for a prefix (`cache:*`) is read as that key, and false for a tree click and Generate
+ *   Query, whose path names the object the tree drew;
+ * - `readRanges`, the pieces of the object's range the connection may read, as the engine's own tree answer listed them
+ *   for the object (`DatabaseObject.readRanges`): left out where that answer listed none, so every piece of the object
+ *   is readable, and an empty list where it listed no readable piece. They are the caller's copy of that answer, used to
+ *   write the request's text and never a grant: what the request may read is decided by the engine when it runs;
+ * - `readOnly`, true where the connection the request is written for is in read-only mode, which Studio reads from the
+ *   connection it serves and never from the request, so a function writes no form that writes for such a connection.
  */
 export interface DialectRequestScope {
   readonly namesKey: boolean;
+  readonly readRanges?: readonly ObjectReadRange[];
+  readonly readOnly: boolean;
 }
 
 /**
  * The form of a function at either request slot of a dialect row (`editor.dialect.requestFunctions`): handed the
- * object's path, its columns as the caller holds them (an empty list where it holds none) and the request's scope, it
- * answers the request's text, or null where it writes no request for the object. A package types its function table's
- * request functions with it; a function that reads no scope is written with two parameters and is still one.
+ * object's path, its columns as the caller holds them (an empty list where it holds none) and the request's scope
+ * (`DialectRequestScope`), it answers the request's text, or null where it writes no request for the object. A package
+ * types its function table's request functions with it; a function that reads no scope is written with two parameters
+ * and is still one.
  */
 export type DialectRequestFunction = (
   path: readonly string[],
@@ -211,19 +220,44 @@ export type DialectRequestFunction = (
 ) => string | null;
 
 /**
+ * Studio's own frozen copy of one readable piece, built from its arm's members alone and read by member value: a text
+ * `key` is one key, else a text `prefix` is every key under it, else a text `start` and a text `end` are a range.
+ *
+ * @throws {TypeError} Where the piece is none of the three arms: a host defect, since every caller outside Studio's
+ * process is held to the three forms before its pieces reach here.
+ */
+function handedReadRange(piece: ObjectReadRange): ObjectReadRange {
+  const { key, prefix, start, end } = piece as { key?: unknown; prefix?: unknown; start?: unknown; end?: unknown };
+  if (typeof key === "string") return Object.freeze({ key });
+  if (typeof prefix === "string") return Object.freeze({ prefix });
+  if (typeof start === "string" && typeof end === "string") return Object.freeze({ start, end });
+  throw new TypeError(
+    "A readable piece handed to a request function is one key, one prefix, or a start and an end, all texts.",
+  );
+}
+
+/**
  * The arguments Studio hands a dialect's request function: a frozen copy of `path`, a frozen list of a frozen
  * `{ name, type }` record per column, each built from those two members alone, so no other member of a column row
- * reaches the package, and a frozen scope built from `scope.namesKey` alone. Studio calls it for every request function
- * call and always states the scope; a package's own test calls it to hand its functions what Studio hands, and one
- * that leaves `scope` out is handed the scope of a tree click, whose path names no single key.
+ * reaches the package, and a frozen scope built from `scope.namesKey`, `scope.readRanges` and `scope.readOnly` alone,
+ * its pieces a frozen list of frozen records each holding its arm's members alone, and no `readRanges` member where the
+ * caller states none. Studio calls it for every request function call and always states the scope; a package's own
+ * test calls it to hand its functions what Studio hands, and one that leaves `scope` out is handed the scope of a tree
+ * click on a connection that is not read-only, whose path names no single key and whose pieces cover the object.
+ *
+ * @throws {TypeError} Where a piece of `scope.readRanges` is none of the three arms (`handedReadRange`).
  */
 export function dialectRequestArguments(
   path: readonly string[],
   columns: readonly Pick<ColumnSchema, "name" | "type">[],
-  scope: DialectRequestScope = { namesKey: false },
+  scope: DialectRequestScope = { namesKey: false, readOnly: false },
 ): readonly [path: readonly string[], columns: readonly DialectRequestColumn[], scope: DialectRequestScope] {
   const handedColumns = Object.freeze(columns.map(({ name, type }) => Object.freeze({ name, type })));
-  const handedScope = Object.freeze({ namesKey: scope.namesKey });
+  const handedScope: DialectRequestScope = Object.freeze({
+    namesKey: scope.namesKey,
+    ...(scope.readRanges === undefined ? {} : { readRanges: Object.freeze(scope.readRanges.map(handedReadRange)) }),
+    readOnly: scope.readOnly,
+  });
   return Object.freeze([Object.freeze([...path]), handedColumns, handedScope] as const);
 }
 

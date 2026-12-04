@@ -2,7 +2,9 @@
  * A package engine's dialect requests (src/lib/provider-host/dialect-requests.ts): `writePackageRequest` calls the
  * function a package engine's dialect row names for a tree click or for Generate Query, through Studio's one entry into
  * the package's function table, with a frozen copy of the object's path, of its columns' names and types and of the
- * scope saying whether the path names one key, and nothing else, and answers its text as the request; a function that declines writes nothing and is refused in Studio's fixed sentence, and a refused answer or a
+ * scope saying whether the path names one key, holding the readable pieces and the read-only mode the caller states,
+ * and nothing else, and answers its text as the request; a function that declines writes nothing and is refused in
+ * Studio's fixed sentence, and a refused answer or a
  * throw is Studio's `PackageFunctionError`, quoting nothing the function wrote.
  *
  * Engines are planted (./planted-editor-engine, no engine id of Studio's), each with its own two functions; every
@@ -14,12 +16,16 @@ import { DIALECT_REQUEST_MAX_BYTES, type ProviderFunction } from "@libredb/provi
 import type { ColumnSchema } from "@/lib/types";
 import { GeneratorRefusedError } from "@/lib/db/query-generators";
 import { logger } from "@/lib/logger";
-import { PACKAGE_REQUEST_DECLINED_SENTENCE, writePackageRequest } from "@/lib/provider-host/dialect-requests";
+import {
+  isRequestReadRangeList,
+  PACKAGE_REQUEST_DECLINED_SENTENCE,
+  writePackageRequest,
+} from "@/lib/provider-host/dialect-requests";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import { plantedEditorEngine } from "../../../helpers/planted-editor-engine";
 
-/** The scope of a tree click and Generate Query, whose path names no single key. */
-const NO_KEY = { namesKey: false } as const;
+/** The scope of a tree click and Generate Query on a connection that is not read-only, whose path names no single key. */
+const NO_KEY = { namesKey: false, readOnly: false } as const;
 
 /** A planted engine whose tree click and Generate Query requests are written by `table` and `select`. */
 function engineWriting(table: ProviderFunction, select: ProviderFunction = table) {
@@ -195,10 +201,50 @@ describe("writePackageRequest", () => {
     });
     const path = ["u1", `${marker}:*`];
 
-    expect(writePackageRequest(engine, "table", path, [], { namesKey: true })).toBe(`read ${marker}:*`);
-    expect(writePackageRequest(engine, "table", path, [], { namesKey: false })).toBe(`walk ${marker}:*`);
-    expect(handed.map((args) => args[2])).toEqual([{ namesKey: true }, { namesKey: false }]);
+    expect(writePackageRequest(engine, "table", path, [], { namesKey: true, readOnly: false })).toBe(
+      `read ${marker}:*`,
+    );
+    expect(writePackageRequest(engine, "table", path, [], NO_KEY)).toBe(`walk ${marker}:*`);
+    expect(handed.map((args) => args[2])).toEqual([
+      { namesKey: true, readOnly: false },
+      { namesKey: false, readOnly: false },
+    ]);
     expect(handed.every((args) => args.length === 3 && Object.isFrozen(args[2]))).toBe(true);
+  });
+
+  test("a request function is handed the frozen readable pieces and the read-only mode, as the caller says", () => {
+    const marker = randomUUID();
+    const handed: unknown[] = [];
+    const engine = engineWriting((...args: never[]) => {
+      handed.push(args[2]);
+      const scope = args[2] as unknown as { readOnly: boolean; readRanges?: readonly { key?: string }[] };
+      return `${scope.readOnly ? "read" : "write"} ${scope.readRanges?.[0]?.key ?? "all"}`;
+    });
+    const path = ["u1", marker];
+    const readRanges = [
+      { key: `${marker}/a` },
+      { prefix: `${marker}/b/` },
+      { start: `${marker}/c`, end: `${marker}/d` },
+    ];
+
+    expect(writePackageRequest(engine, "table", path, [], { namesKey: false, readRanges, readOnly: true })).toBe(
+      `read ${marker}/a`,
+    );
+    expect(writePackageRequest(engine, "table", path, [], { namesKey: false, readRanges: [], readOnly: false })).toBe(
+      "write all",
+    );
+    expect(writePackageRequest(engine, "table", path, [], NO_KEY)).toBe("write all");
+    expect(handed).toEqual([
+      { namesKey: false, readRanges, readOnly: true },
+      { namesKey: false, readRanges: [], readOnly: false },
+      { namesKey: false, readOnly: false },
+    ]);
+    const [stated] = handed as { readRanges: readonly object[] }[];
+    expect(stated.readRanges).not.toBe(readRanges);
+    expect([stated, stated.readRanges, ...stated.readRanges].every((value) => Object.isFrozen(value))).toBe(true);
+    expect(Object.hasOwn(handed[2] as object, "readRanges")).toBe(false);
+    // The caller's own pieces are untouched.
+    expect(Object.isFrozen(readRanges) || Object.isFrozen(readRanges[0])).toBe(false);
   });
 
   test("a path of no segments is refused before the package is called", () => {
@@ -211,5 +257,44 @@ describe("writePackageRequest", () => {
       "Cannot generate a query: the object address has no segments.",
     );
     expect(calls).toBe(0);
+  });
+});
+
+describe("isRequestReadRangeList", () => {
+  test("the readable pieces a caller outside Studio's process sends are a bounded list of key, prefix or range records and nothing else", () => {
+    const text = randomUUID();
+    const nullPrototype = Object.assign(Object.create(null) as object, { prefix: text });
+    for (const value of [
+      [],
+      [{ key: text }, { prefix: text }, { start: text, end: text }, { end: text, start: text }],
+      [nullPrototype],
+      Array.from({ length: 65_536 }, () => ({ key: "k" })),
+    ]) {
+      expect(isRequestReadRangeList(value)).toBe(true);
+    }
+    class Piece {
+      key = text;
+    }
+    // A list with a hole at index 1, which no JSON body can carry but a caller in process can hand.
+    const holed: unknown[] = [{ key: text }];
+    holed[2] = { key: text };
+    for (const [name, value] of [
+      ["not a list", { key: text }],
+      ["null", null],
+      ["a text", [text]],
+      ["null in the list", [null]],
+      ["a piece holding another member", [{ key: text, note: "x" }]],
+      ["a key and a prefix", [{ key: text, prefix: text }]],
+      ["a key that is a number", [{ key: 1 }]],
+      ["a start with no end", [{ start: text }]],
+      ["an end with no start", [{ end: text }]],
+      ["an empty record", [{}]],
+      ["a class instance", [new Piece()]],
+      ["a symbol-keyed member", [{ key: text, [Symbol(text)]: text }]],
+      ["one piece past the bound", Array.from({ length: 65_537 }, () => ({ key: "k" }))],
+      ["a list with a hole", holed],
+    ] as const) {
+      expect([name, isRequestReadRangeList(value)]).toEqual([name, false]);
+    }
   });
 });

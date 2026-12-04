@@ -35,6 +35,7 @@ import {
   servedEngineRecord,
   servedEngines,
   servedPackage,
+  unavailableEngines,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
@@ -3054,6 +3055,13 @@ describe("a provider package's engine", () => {
     commitKeyword: "SETTLE",
     requests: "walk" as const,
   };
+  const scoping = {
+    name: "acme-handlers-scoping",
+    engine: "acmehandlersscoping",
+    displayName: "Acme Handlers Scoping",
+    commitKeyword: "SETTLE",
+    requests: "scope" as const,
+  };
   const declining = {
     name: "acme-handlers-declining",
     engine: "acmehandlersdeclining",
@@ -3069,7 +3077,7 @@ describe("a provider package's engine", () => {
   before(async () => {
     // The real path, so the lock's read reaches the same step on macOS, whose temporary directory is a link.
     scratch = realpathSync.native(mkdtempSync(path.join(tmpdir(), "libredb-handlers-planted-")));
-    writePlantedPackages(scratch, [planted, failing, readOnlyOnly, labelled, requesting, declining]);
+    writePlantedPackages(scratch, [planted, failing, readOnlyOnly, labelled, requesting, scoping, declining]);
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = scratch;
     forgetServerCatalog();
     forgetProvidersDirectory();
@@ -3399,6 +3407,73 @@ describe("a provider package's engine", () => {
     assert.deepEqual(await handlers.selectStatement({ connectionId: "p-columns", object }, idle), {
       statement: "walk columned 0",
     });
+  });
+
+  it("a package engine's tree click is written with the object's readable pieces and the connection's read-only mode", async () => {
+    // A read-only connection opens only on an engine whose record holds the mode enforced: the record of the scoping
+    // engine is a frozen copy granting it, installed over the admitted catalog as the masking case installs its copy,
+    // and the admitted catalog is put back after.
+    const admitted = Object.freeze({ engines: servedEngines(), unavailable: unavailableEngines() });
+    const engines = new Map(admitted.engines);
+    const record = servedEngineRecord(scoping.engine);
+    engines.set(
+      scoping.engine,
+      Object.freeze({ ...record, grants: Object.freeze({ ...record.grants, readOnlyEnforced: true }) }),
+    );
+    forgetServerCatalog();
+    installServerCatalog(Object.freeze({ engines, unavailable: admitted.unavailable }));
+    try {
+      const handlers = realHandlers();
+      const marker = crypto.randomUUID();
+      await handlers.openConnection({ connection: plantedWire("p-scope", scoping.engine), posture: POSTURE });
+      await handlers.openConnection({
+        connection: { ...plantedWire("p-scope-read-only", scoping.engine), readOnly: true },
+        posture: POSTURE,
+      });
+      const readRanges = [
+        { key: `${marker}/a` },
+        { prefix: `${marker}/b/` },
+        { start: `${marker}/c`, end: `${marker}/d` },
+      ];
+      const object = { path: [PLANTED_CONTAINER, marker], name: marker, kind: "item" };
+      const scopeOf = async (connectionId: string, sent: Record<string, unknown>) =>
+        JSON.parse((await handlers.selectStatement({ connectionId, object: sent }, idle)).statement) as unknown;
+
+      assert.deepEqual(await scopeOf("p-scope-read-only", { ...object, readRanges }), {
+        namesKey: false,
+        readRanges,
+        readOnly: true,
+      });
+      assert.deepEqual(await scopeOf("p-scope", { ...object, readRanges: [] }), {
+        namesKey: false,
+        readRanges: [],
+        readOnly: false,
+      });
+      // An object the tree listed no pieces for hands no such member: every piece of it is readable.
+      assert.deepEqual(await scopeOf("p-scope", object), { namesKey: false, readOnly: false });
+    } finally {
+      forgetServerCatalog();
+      installServerCatalog(admitted);
+    }
+  });
+
+  it("an object whose readRanges is no list of pieces is refused as invalid params", async () => {
+    const handlers = realHandlers();
+    const marker = crypto.randomUUID();
+    await handlers.openConnection({ connection: plantedWire("p-scope-refused", scoping.engine), posture: POSTURE });
+    const object = { path: [PLANTED_CONTAINER, marker], name: marker, kind: "item" };
+    for (const readRanges of [{ key: marker }, [{ key: marker, note: "x" }], [{ start: marker }], [marker]]) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each refusal is its own object's.
+      await assert.rejects(
+        handlers.selectStatement({ connectionId: "p-scope-refused", object: { ...object, readRanges } }, idle),
+        (failure) => {
+          assert.ok(failure instanceof ResponseError, `expected a ResponseError, got ${String(failure)}`);
+          assert.equal(failure.code, -32602);
+          assert.match(failure.message, /^object\.readRanges /);
+          return true;
+        },
+      );
+    }
   });
 
   /** What the query route answers for a package's failure of `call` whose words no register row grants. */

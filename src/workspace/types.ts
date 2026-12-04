@@ -192,8 +192,10 @@ export interface WorkspaceObjectReader {
    * package's code never runs in the browser, so the workspace asks its host, and the host's server answers with
    * `writeObjectRequest` of `@libredb/studio/providers`, which calls the package's function as Studio's own server does.
    * `input` is the request's form, the object's path and its columns as the workspace's tree holds them, each column's
-   * name and type alone, and `namesKey: true` where the path names one key rather than the object the tree drew
-   * (`ObjectRequestInput`). What this answers is that text, unchanged. Two lines are the whole of a
+   * name and type alone, `namesKey: true` where the path names one key rather than the object the tree drew, and
+   * `readRanges`, the object's readable pieces where the tree listed some (`ObjectRequestInput`); it states no read-only
+   * mode, which the server export reads from the connection the host passes it. What this answers is that text,
+   * unchanged. Two lines are the whole of a
    * host's part: in the browser, forward `connectionId` and `input` whole to the host's server; on the server,
    * `writeObjectRequest(connectionOf(connectionId), input)`. Forwarding `input` whole is what lets a later input a
    * dialect needs reach the server with no change to the host.

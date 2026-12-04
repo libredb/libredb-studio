@@ -53,24 +53,31 @@ export const SERVER_REQUEST_UNAVAILABLE_SENTENCE =
   "This workspace cannot open this object: its provider package writes the object's request on Studio's server, which this workspace does not reach.";
 
 /**
+ * What the browser states of a request's scope (`DialectRequestScope`): whether the path names one key the key browser
+ * opened, and the object's readable pieces where the tree listed some. The connection's read-only mode is not among it:
+ * the server reads it from the connection it serves.
+ */
+export type ServerRequestScope = Omit<DialectRequestScope, "readOnly">;
+
+/**
  * Fetches the request an engine's provider package writes for the object at `path` on a server: the tree click's
  * (`table`) or Generate Query's (`select`), written from the path, `columns`, the object's columns as the tree holds
  * them (the key browser's own for a key, an empty list where the tree holds none), of which only each column's name and
- * type reach the package, and `scope`, whether the path names one key the key browser opened. Rejects with a sentence
- * the user reads where it was refused.
+ * type reach the package, and `scope`, whether the path names one key the key browser opened and the object's readable
+ * pieces where the tree listed some. Rejects with a sentence the user reads where it was refused.
  */
 export type ServerRequestWriter = (
   form: "table" | "select",
   path: readonly string[],
   columns: readonly DialectRequestColumn[],
-  scope: DialectRequestScope,
+  scope: ServerRequestScope,
 ) => Promise<string>;
 
 /** The scope of a tree click and Generate Query, whose path names the object the tree drew and no single key. */
-const NO_KEY: DialectRequestScope = Object.freeze({ namesKey: false });
+const NO_KEY: ServerRequestScope = Object.freeze({ namesKey: false });
 
 /** The scope of a key the key browser opened, whose path names that one key. */
-const ONE_KEY: DialectRequestScope = Object.freeze({ namesKey: true });
+const ONE_KEY: ServerRequestScope = Object.freeze({ namesKey: true });
 
 /** A tab `closeTab` removed, where it sat, and the workspace it sat in, so its Undo can put it back (#747). */
 interface ClosedTab {
@@ -283,7 +290,7 @@ export function useTabManager({
       form: "table" | "select",
       path: readonly string[],
       columns: readonly DialectRequestColumn[],
-      scopes: readonly DialectRequestScope[],
+      scopes: readonly ServerRequestScope[],
       open: (texts: readonly string[]) => void,
     ): Promise<void> | undefined => {
       if (writeServerRequest === undefined) {
