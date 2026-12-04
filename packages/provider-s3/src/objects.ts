@@ -31,7 +31,9 @@ import { bucketAddressRefusal, objectAddressRefusal, sourceAddressSentence, spli
 import type { VersioningState } from "./shapes";
 
 /** The ids of the object kinds the manifest declares. */
-const S3_OBJECT_KIND_IDS: ReadonlySet<string> = new Set(manifest.engines[0].objects.objectKinds.map((kind) => kind.id));
+export const S3_OBJECT_KIND_IDS: ReadonlySet<string> = new Set(
+  manifest.engines[0].objects.objectKinds.map((kind) => kind.id),
+);
 
 export const S3_OBJECTS_LISTED_ELSEWHERE = "Objects are listed in the Keys panel and with aws s3 ls in the console.";
 
