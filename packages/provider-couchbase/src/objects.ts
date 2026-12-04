@@ -147,7 +147,6 @@ import type { CouchbaseRow, Keyspace } from "./transport";
  */
 export const COUCHBASE_OBJECT_MODEL: ObjectModel = manifest.engines[0].objects as ObjectModel;
 
-export const COUCHBASE_KIND_COLLECTION = "collection";
 export const COUCHBASE_KIND_FUNCTION = "function";
 export const COUCHBASE_KIND_INDEX = "index";
 

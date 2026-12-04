@@ -1,90 +1,143 @@
 /**
- * Couchbase Provider Integration Tests (issue #262)
+ * Couchbase's provider calls over a scripted cluster (issue #262): the open under the three policies, the close,
+ * console execute on the editor's path and on the agent's read-only path, the object tree and its source, the seven
+ * monitoring panels and health, and maintenance.
  *
- * globalThis.fetch is replaced per test and restored in afterEach. mock.module()
- * is deliberately not used: it is process-wide in bun and would poison sibling
- * test files. Every payload below was captured from a live Couchbase Server
- * 8.0.2 Community node, so the fake speaks exactly what the cluster speaks.
+ * Moved from Studio's tests/integration/db/couchbase-provider.test.ts with the provider, which drove the legacy class
+ * through a replaced `globalThis.fetch`. The package dials with the SDK's text transport, which never reads `fetch`, so
+ * the cluster here is a node:http listener on a real loopback socket (tests/helpers/scripted-server.ts) that routes as
+ * the legacy `installFetch` did, by the request's path, and every socket dials through a stand-in for the call's
+ * egress service that answers 127.0.0.1 for every name (tests/helpers/egress.ts). Every payload below was captured
+ * from a live Couchbase Server 8.0.2 Community node, so the scripted cluster speaks exactly what the cluster speaks.
+ *
+ * The titles that read Studio's own surfaces stayed with Studio: the capabilities and labels the manifest now states
+ * (tests/unit/manifest.test.ts holds them), the query preparation the manifest's `sqlText.paging` replaced, the shared
+ * object-surface conformance helper, `endOpenQueryTransaction()` (the manifest offers no `console.endScope`, so the
+ * host answers it), and MCP's `run_read_query`, which drives Studio's MCP and host core.
  */
-import { describe, test, expect, beforeEach, afterEach, spyOn, afterAll, beforeAll } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
-import { createServer as createHttpsServer, type Server as HttpsServer } from "node:https";
-import type { AddressInfo } from "node:net";
-import type { DatabaseProvider } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import { CouchbaseProvider } from "@/lib/db/providers/document/couchbase";
-import { COUCHBASE_CONTAINER_LEVELS, COUCHBASE_OBJECT_KINDS } from "@/lib/db/providers/document/couchbase/objects";
+import type { LookupFunction } from "node:net";
 import {
-  AuthenticationError,
-  ConnectionError,
-  DatabaseConfigError,
-  ExecutionProfileError,
-  QueryError,
-  RefusedBeforeSendError,
-  TimeoutError,
-} from "@/lib/db/errors";
+  type CallContext,
+  type ConnectionFieldValues,
+  encodedRowBytes,
+  type ExecuteAnswer,
+  type ObjectSourcePart,
+  type OpenContext,
+  type OpenPolicy,
+  type ReadBudget,
+  type TlsSettings,
+} from "@libredb/provider-sdk/calls";
+import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-sdk/errors";
+import type { ObjectKind, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { createTextTransport, type TextRequest } from "@libredb/provider-sdk/net";
+import { serve } from "@libredb/provider-sdk/testing";
+import manifest from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { COUCHBASE_RESPONSE_CAP_BYTES, CouchbaseHttpTransport, openHttpTransport } from "../../src/http-transport";
+import { COUCHBASE_OBJECT_MODEL, resolveFunctionIdentity } from "../../src/objects";
 import {
-  COUCHBASE_RESPONSE_CAP_BYTES,
-  type CouchbaseHttpTransportDeps,
-} from "@/lib/db/providers/document/couchbase/http-transport";
-import { type NodeRequest, TransportError } from "@/lib/db/http/node-transport";
-import { sourceBoundTruncationReason } from "@libredb/provider-sdk/calls";
-import { declaredKinds, isSourcePartUnavailable, kindHasColumns } from "@/lib/db/object-kinds";
-import { executionContextFor, type ExecutionProfile } from "@/lib/db/factory";
-import type { McpConnectionContext } from "@/lib/mcp/context";
-import { databaseContentNotice, MCP_ENGINE_ERROR_PREFIX, providerTextNotice } from "@/lib/mcp/output";
-import type { McpStatementInput } from "@/lib/mcp/tools/run-statement";
-import type { ManagedConnection } from "@/lib/seed";
-import { RUN_READ_QUERY_ENGINES, RunReadQueryInputSchema, runReadQuery } from "../../helpers/run-read-query";
-import { loadTlsFixtures } from "../../helpers/tls-fixtures";
-import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
-import { fakeTextScrub } from "../../helpers/mcp-fixtures";
-import { providerAuthor } from "@/lib/db/operations/provider-text";
-import { errorKind } from "@/lib/db/error-record";
-import { createHostCore } from "@/lib/provider-host/core/host-core";
-import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { legacyRegisterTable } from "../../helpers/legacy-register";
-
-const statementRead = legacyRegisterTable("statementRead");
-
-beforeAll(() => installHostCore(createHostCore(), "test"));
-afterAll(forgetHostCore);
-
-/** The notice an answer carrying database content opens with on this file's couchbase connections. */
-const DATABASE_CONTENT_NOTICE = databaseContentNotice(providerAuthor("couchbase"));
+  COUCHBASE_NO_EGRESS_SERVICE,
+  type CouchbaseObjectReader,
+  type CouchbaseSession,
+  couchbaseProviderImpl,
+  countObjects,
+  describeObject,
+  describeObjects,
+  listContainers,
+  listObjects,
+  readObjectSource,
+} from "../../src/provider";
+import type { OpenCouchbaseTransport } from "../../src/transport";
+import { loopbackEgress } from "../helpers/egress";
+import {
+  closedPort,
+  QUERY_PATH,
+  type ScriptedAnswer,
+  type ScriptedRequest,
+  type ScriptedServer,
+  startScriptedServer,
+} from "../helpers/scripted-server";
+import { makeTlsMaterial } from "../helpers/tls-material";
 
 // ============================================================================
 // Connection
 // ============================================================================
 
-// The DatabaseType union gains "couchbase" in the registration commit; the
-// double assertion keeps this file compiling on either side of that change.
-const COUCHBASE: DatabaseType = "couchbase" as unknown as DatabaseType;
-
 const BUCKET = "travel";
+const USER = "Administrator";
 
-function makeConnection(overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
+const EDITOR: OpenPolicy = {
+  readOnly: false,
+  sendsStatements: false,
+  allowExternalFileAccess: false,
+  refuseWrites: false,
+  managed: false,
+  literalSeedFile: false,
+};
+
+/** The agent read-only profile's policy: read-only, and sent the statements a model wrote. */
+const AGENT: OpenPolicy = { ...EDITOR, readOnly: true, sendsStatements: true };
+
+let server: ScriptedServer;
+
+/**
+ * The egress stand-in's lookup, as the service's `lookup` is typed: it answers one for every host, so the lookup
+ * source's `null`, which the transport reads as the runtime's own resolver, never arises here.
+ */
+function loopbackLookup(host: string): LookupFunction {
+  const lookup = loopbackEgress().source(host);
+  if (lookup === null) throw new Error("the loopback egress stand-in answers a lookup for every host");
+  return lookup;
+}
+
+/** A call's context over the egress stand-in that answers 127.0.0.1 for every name. */
+function callContext(signal: AbortSignal = new AbortController().signal, deadlineMs = 30_000): CallContext {
   return {
-    id: "cb-1",
-    name: "Couchbase",
-    type: COUCHBASE,
+    deadline: Date.now() + deadlineMs,
+    signal,
+    env: { get: () => undefined },
+    socketEgress: { lookup: loopbackLookup },
+  };
+}
+
+/**
+ * The scripted cluster's connection, as Administrator with a password made up at run time, `extra` over it, and
+ * `omitted` left out, as a form that sends none of those fields does.
+ */
+function connection(extra: ConnectionFieldValues = {}, ...omitted: string[]): ConnectionFieldValues {
+  const fields: ConnectionFieldValues = {
     host: "127.0.0.1",
-    port: 8091,
-    user: "Administrator",
-    password: "password123",
+    port: server.port,
+    user: USER,
+    password: randomUUID(),
     database: BUCKET,
-    createdAt: new Date(),
-    ...overrides,
+    ...extra,
+  };
+  return Object.fromEntries(Object.entries(fields).filter(([name]) => !omitted.includes(name)));
+}
+
+/** The open's context for the scripted cluster: `connection()` unless the test states its fields, the editor policy. */
+function openContext(
+  overrides: { connection?: ConnectionFieldValues; policy?: OpenPolicy; tls?: TlsSettings; ctx?: CallContext } = {},
+): OpenContext {
+  return {
+    ...(overrides.ctx ?? callContext()),
+    engine: "couchbase",
+    connectionId: "cb-1",
+    connection: overrides.connection ?? connection(),
+    egress: { blocksPrivateHosts: false, source: "default" },
+    trust: { certificates: [] },
+    policy: overrides.policy ?? EDITOR,
+    ...(overrides.tls === undefined ? {} : { tls: overrides.tls }),
   };
 }
 
 // ============================================================================
 // Management payloads (captured from Couchbase Server 8.0.2 Community)
 // ============================================================================
-
-const NODE_SERVICES = {
-  nodesExt: [{ hostname: "127.0.0.1", services: { mgmt: 8091, n1ql: 8093 } }],
-};
 
 const POOLS = {
   name: "default",
@@ -188,7 +241,7 @@ const ACTIVE_REQUEST_ROWS = [
 ];
 
 // ============================================================================
-// fetch harness
+// The scripted cluster's routes
 // ============================================================================
 
 interface ManageStub {
@@ -197,15 +250,12 @@ interface ManageStub {
   httpCode: number;
 }
 
-const originalFetch = globalThis.fetch;
-
 let manageStubs: ManageStub[] = [];
-let manageUrls: string[] = [];
-let queryBodies: Record<string, unknown>[] = [];
 let queryHandler: (statement: string) => unknown;
 let queryHttpCode = 200;
 let deferredIndexRows: Record<string, unknown>[] = [];
-let networkFailure: Error | null = null;
+/** Set to make every request's socket close with no answer, as a network fault does. */
+let networkFailure = false;
 
 /**
  * A body sent as these exact bytes rather than through `JSON.stringify`, which
@@ -215,11 +265,17 @@ class RawBody {
   constructor(readonly text: string) {}
 }
 
-function jsonResponse(payload: unknown, httpCode: number): Response {
-  return new Response(payload instanceof RawBody ? payload.text : JSON.stringify(payload), {
-    status: httpCode,
-    headers: { "content-type": "application/json" },
-  });
+/** A scripted answer that takes the response over, written by `write`. */
+class Written {
+  constructor(readonly write: (response: ServerResponse) => void) {}
+}
+
+function answerOf(payload: unknown, httpCode: number): ScriptedAnswer {
+  if (payload instanceof Written) return { write: payload.write };
+  if (payload instanceof RawBody) {
+    return { status: httpCode, text: payload.text, headers: { "content-type": "application/json" } };
+  }
+  return { status: httpCode, json: payload };
 }
 
 function queryPayload(rows: unknown[], overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -264,305 +320,353 @@ function stubManage(match: string, payload: unknown, httpCode = 200): void {
   manageStubs.unshift({ match, payload, httpCode });
 }
 
-function installFetch(): void {
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    if (networkFailure) throw networkFailure;
-    const url = String(input);
+/** The cluster's route, as the legacy `installFetch` routed: the query service by statement, the rest by URL. */
+function clusterRoute(request: ScriptedRequest): ScriptedAnswer {
+  if (networkFailure) return { write: (response) => response.socket?.destroy() };
+  if (request.path === QUERY_PATH) {
+    const body = JSON.parse(request.body) as Record<string, unknown>;
+    return answerOf(queryHandler(String(body.statement)), queryHttpCode);
+  }
+  const stub = manageStubs.find((entry) => request.url.includes(entry.match));
+  return answerOf(stub?.payload ?? {}, stub?.httpCode ?? 404);
+}
 
-    if (url.includes("/query/service")) {
-      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      queryBodies.push(body);
-      return jsonResponse(queryHandler(String(body.statement)), queryHttpCode);
-    }
+/** Every management URL the cluster was sent, in order. */
+function manageUrls(): string[] {
+  return server.requests.filter((request) => request.path !== QUERY_PATH).map((request) => request.url);
+}
 
-    manageUrls.push(url);
-    const stub = manageStubs.find((entry) => url.includes(entry.match));
-    return jsonResponse(stub?.payload ?? {}, stub?.httpCode ?? 404);
-  }) as typeof fetch;
+function queryBodies(): Record<string, unknown>[] {
+  return server.queryBodies();
 }
 
 function bodyOf(match: string): Record<string, unknown> {
-  const body = queryBodies.find((entry) => String(entry.statement).includes(match));
+  const body = queryBodies().find((entry) => String(entry.statement).includes(match));
   if (!body) throw new Error(`no statement matching "${match}" was sent`);
   return body;
 }
 
-async function connectProvider(overrides: Partial<DatabaseConnection> = {}): Promise<CouchbaseProvider> {
-  const provider = new CouchbaseProvider(makeConnection(overrides), {}, { egress: ALLOWS_PRIVATE_HOSTS });
-  await provider.connect();
-  return provider;
+/** Forgets every request received so far, so a test reads only what follows. */
+function forgetRequests(): void {
+  server.requests.length = 0;
 }
 
+// ============================================================================
+// The record's calls
+// ============================================================================
+
+const impl = couchbaseProviderImpl(openHttpTransport);
+const opened: CouchbaseSession[] = [];
+
+async function openWith(context: OpenContext): Promise<CouchbaseSession> {
+  const { handle } = await impl.open(context);
+  opened.push(handle);
+  return handle;
+}
+
+async function connectSession(fields: ConnectionFieldValues = connection()): Promise<CouchbaseSession> {
+  return openWith(openContext({ connection: fields }));
+}
+
+/** What a failure carries as the record throws it: its record's kind, deny code and outcome, and its words. */
+interface Failure extends ProviderErrorRecord {
+  readonly message: string;
+}
+
+async function failureOf(run: Promise<unknown>): Promise<Failure> {
+  try {
+    await run;
+  } catch (error) {
+    const found = Object.getOwnPropertyDescriptor(error, PROVIDER_ERROR_KEY)?.value as ProviderErrorRecord | undefined;
+    if (found === undefined) throw error;
+    return { ...found, message: (error as Error).message };
+  }
+  throw new Error("expected a failure");
+}
+
+/** One editor statement's answer, read as Studio's host reads it: the columns, the rows keyed by them, the rest. */
+interface Ran {
+  readonly fields: string[];
+  readonly rows: Record<string, unknown>[];
+  readonly rowCount: number | undefined;
+  readonly executionTimeMs: number;
+  readonly warnings: ExecuteAnswer["warnings"];
+}
+
+async function read(answer: ExecuteAnswer): Promise<Ran> {
+  expect(answer.results).toHaveLength(1);
+  const [result] = answer.results;
+  const fields = result.columns.map((column) => column.name);
+  // The pump's measure for a sparse result, which measures an absent cell as null.
+  const measure = (row: readonly unknown[]) => encodedRowBytes(row.map((cell) => (cell === undefined ? null : cell)));
+  const batch = await result.next({ maxRows: 100_000, maxBytes: 32 * 1024 * 1024, measure });
+  expect(result.sparseRows).toBe(true);
+  // A document lacks a field another one carries: the row's own cell is then absent, and left out.
+  const rows = batch.rows.map((row) =>
+    Object.fromEntries(fields.flatMap((name, i) => (row[i] === undefined ? [] : [[name, row[i]] as const]))),
+  );
+  return {
+    fields,
+    rows,
+    rowCount: result.rowCount,
+    executionTimeMs: answer.executionTimeMs,
+    warnings: answer.warnings,
+  };
+}
+
+async function query(session: CouchbaseSession, statement: string, ctx: CallContext = callContext()): Promise<Ran> {
+  return read(await impl.console.execute(session, { statement, page: { limit: 100_000, offset: 0 } }, ctx));
+}
+
+const tree = (session: CouchbaseSession) => ({
+  containers: async (parent?: readonly string[]) => {
+    const answer = await impl.objects!.tree!(
+      session,
+      parent === undefined ? { action: "containers" } : { action: "containers", parent },
+      callContext(),
+    );
+    return "containers" in answer ? answer.containers : [];
+  },
+  count: async (container: readonly string[]) => {
+    const answer = await impl.objects!.tree!(session, { action: "count", container }, callContext());
+    return "counts" in answer ? answer.counts : {};
+  },
+  list: async (container: readonly string[], kind: string) => {
+    const answer = await impl.objects!.tree!(session, { action: "list", container, kind }, callContext());
+    return "objects" in answer ? answer.objects : [];
+  },
+  describe: async (path: readonly string[], kind: string) => {
+    const answer = await impl.objects!.tree!(session, { action: "describe", path, kind }, callContext());
+    if (!("detail" in answer)) throw new Error("expected a detail");
+    return answer.detail;
+  },
+  describeMany: async (container: readonly string[], kind: string, limit?: number) => {
+    const answer = await impl.objects!.tree!(
+      session,
+      limit === undefined
+        ? { action: "describeMany", container, kind }
+        : { action: "describeMany", container, kind, limit },
+      callContext(),
+    );
+    if (!("details" in answer)) throw new Error("expected a batch");
+    return answer;
+  },
+  source: (path: readonly string[], kind: string) => impl.objects!.source!(session, { path, kind }, callContext()),
+});
+
+const panels = (session: CouchbaseSession) => ({
+  overview: async () => {
+    const answer = await impl.monitoring!.panel!(session, { panel: "overview" }, callContext());
+    if (!("overview" in answer)) throw new Error("expected the overview");
+    return answer.overview;
+  },
+  performance: async () => {
+    const answer = await impl.monitoring!.panel!(session, { panel: "performance" }, callContext());
+    if (!("performance" in answer)) throw new Error("expected the performance panel");
+    return answer.performance;
+  },
+  slowQueries: async (limit = 10) => {
+    const answer = await impl.monitoring!.panel!(session, { panel: "slowQueries", limit }, callContext());
+    return "slowQueries" in answer ? answer.slowQueries : [];
+  },
+  activeSessions: async (limit = 50) => {
+    const answer = await impl.monitoring!.panel!(session, { panel: "activeSessions", limit }, callContext());
+    return "activeSessions" in answer ? answer.activeSessions : [];
+  },
+  tables: async () => {
+    const answer = await impl.monitoring!.panel!(session, { panel: "tables" }, callContext());
+    return "tables" in answer ? answer.tables : [];
+  },
+  indexes: async () => {
+    const answer = await impl.monitoring!.panel!(session, { panel: "indexes" }, callContext());
+    return "indexes" in answer ? answer.indexes : [];
+  },
+  storage: async () => {
+    const answer = await impl.monitoring!.panel!(session, { panel: "storage" }, callContext());
+    return "storage" in answer ? answer.storage : [];
+  },
+});
+
+function maintenance(session: CouchbaseSession, operation: string, target?: string, container?: string) {
+  return impl.maintenance!.run!(
+    session,
+    {
+      operation: operation as "analyze",
+      ...(target === undefined ? {} : { target }),
+      ...(container === undefined ? {} : { container }),
+    },
+    callContext(),
+  );
+}
+
+/** Whether a source part is a refusal, which carries no text. */
+function unavailable(part: ObjectSourcePart): part is Extract<ObjectSourcePart, { unavailable: string }> {
+  return "unavailable" in part;
+}
+
+/** What one object read of the tree functions needs, for the tests that hand them a model of their own. */
+function readerOf(session: CouchbaseSession): CouchbaseObjectReader {
+  return { transport: session.transport, signal: new AbortController().signal, bucket: session.bucket };
+}
+
+beforeAll(async () => {
+  server = await startScriptedServer();
+});
+
+afterAll(async () => {
+  await server.close();
+});
+
 beforeEach(() => {
-  manageUrls = [];
-  queryBodies = [];
+  forgetRequests();
   deferredIndexRows = [];
-  networkFailure = null;
+  networkFailure = false;
   queryHttpCode = 200;
   queryHandler = defaultQueryPayload;
   manageStubs = [
-    { match: "/pools/default/nodeServices", payload: NODE_SERVICES, httpCode: 200 },
+    { match: "/pools/default/nodeServices", payload: server.nodeServices("127.0.0.1"), httpCode: 200 },
     { match: `/pools/default/buckets/@index-${BUCKET}/stats`, payload: INDEX_STATS_SAMPLES, httpCode: 200 },
     { match: `/pools/default/buckets/${BUCKET}/stats`, payload: BUCKET_STATS, httpCode: 200 },
     { match: `/pools/default/buckets/${BUCKET}`, payload: BUCKET_INFO, httpCode: 200 },
     { match: "/pools/default", payload: POOLS, httpCode: 200 },
   ];
-  installFetch();
+  server.route = clusterRoute;
 });
 
-afterEach(() => {
-  globalThis.fetch = originalFetch;
-});
-
-// ============================================================================
-// Metadata
-// ============================================================================
-
-describe("CouchbaseProvider metadata", () => {
-  test("declares the capabilities issue #262 specifies", () => {
-    const capabilities = new CouchbaseProvider(
-      makeConnection(),
-      {},
-      { egress: ALLOWS_PRIVATE_HOSTS },
-    ).getCapabilities();
-
-    expect(capabilities).toEqual({
-      queryLanguage: "sql",
-      supportsExplain: true,
-      explainFormat: "couchbase-json",
-      supportsExternalQueryLimiting: true,
-      supportsInlineRowEdit: false,
-      supportsTestDataGeneration: false,
-      // SQL++ takes `LIMIT n OFFSET m`, and this provider's `prepareQuery` routes
-      // through the shared limiter to emit it (#816).
-      supportsResultPagination: true,
-      // The HTTP query service is stateless per request; no session spans two of them.
-      supportsTransactions: false,
-      declaresForeignKeys: false,
-      supportsMaintenance: true,
-      maintenanceOperations: ["analyze", "reindex", "kill"],
-      // All three go through `requireTarget`, so all three are per-keyspace only.
-      // The global Reindex card that #U6 wired up answered *"The reindex operation
-      // requires a target"* on every click, which is what `global: false` withholds.
-      maintenanceOperationSpecs: {
-        analyze: { label: "Update Statistics", perEntity: true, global: false },
-        reindex: { label: "Build Deferred Indexes", perEntity: true, global: false },
-        kill: { label: "Cancel Request", perEntity: false, global: false },
-      },
-      supportsConnectionString: true,
-      defaultPort: 8091,
-      // The object surface (#789); asserted field by field in the object-surface block.
-      containerLevels: COUCHBASE_CONTAINER_LEVELS,
-      containerPathShapes: "prefixes",
-      objectKinds: COUCHBASE_OBJECT_KINDS,
-      schemaRefreshPattern: "\\b(CREATE|DROP|ALTER)\\s+(COLLECTION|SCOPE|INDEX)\\b",
-    });
-  });
-
-  test("declares supportsInlineRowEdit false because the grid's key column is a projection alias", () => {
-    // SQL++ does have `UPDATE <keyspace> SET ... WHERE ...`, but the statement the
-    // shared hook builds cannot address a document here: the collection-open query
-    // projects the key as `META(d).id AS __id` (`src/lib/query-generators.ts`), and
-    // the hook's primary-key heuristic picks `__id` up because it ends in `_id`. The
-    // emitted `WHERE __id = '<key>'` filters on a field no document has, so it
-    // matches nothing. Addressing a document needs `META(d).id` or `USE KEYS`, which
-    // is per-dialect statement building - deferred to issue #279.
-    expect(
-      new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS }).getCapabilities()
-        .supportsInlineRowEdit,
-    ).toBe(false);
-  });
-
-  test("declares declaresForeignKeys false because SQL++ has no referential constraint", () => {
-    // Collections are schemaless and the columns this provider reports are inferred
-    // from a document sample, so `getSchema()`'s empty `foreignKeys` is not "none
-    // were declared here" but "none can be declared at all" (#414).
-    expect(
-      new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS }).getCapabilities()
-        .declaresForeignKeys,
-    ).toBe(false);
-  });
-
-  test("labels collections and documents", () => {
-    const labels = new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS }).getLabels();
-
-    expect(labels.entityName).toBe("Collection");
-    expect(labels.entityNamePlural).toBe("Collections");
-    expect(labels.rowName).toBe("document");
-    expect(labels.rowNamePlural).toBe("documents");
-    expect(labels.analyzeGlobalDesc).toContain("Enterprise");
-  });
-
-  // The Operations tab's global Reindex card was hardcoded to PostgreSQL's "Run
-  // Reindex / Rebuild Indexes / Reconstructs all indexes in the database." Couchbase's
-  // `reindex` is `BUILD INDEX` over the DEFERRED GSI indexes of one keyspace
-  // (`buildDeferredIndexes()`), so none of those three strings described it (#464).
-  test("names the deferred GSI build, not a table reindex, in the global reindex card", () => {
-    const labels = new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS }).getLabels();
-
-    expect(labels.reindexGlobalLabel).toBe("Build Indexes");
-    expect(labels.reindexGlobalTitle).toContain("GSI");
-    expect(labels.reindexGlobalDesc).toContain("BUILD INDEX");
-    expect(labels.reindexGlobalDesc).not.toContain("REINDEX");
-  });
-
-  // Until #U12 the monitoring Queries panel told a Couchbase operator to install a
-  // PostgreSQL extension. `getSlowQueries()` reads system:completed_requests, which
-  // keeps only requests over the query service's threshold.
-  test("names system:completed_requests, not a Postgres extension, as the source of query stats", () => {
-    const { slowQueriesEmptyState } = new CouchbaseProvider(
-      makeConnection(),
-      {},
-      { egress: ALLOWS_PRIVATE_HOSTS },
-    ).getLabels();
-
-    expect(slowQueriesEmptyState).toContain("system:completed_requests");
-    expect(slowQueriesEmptyState).not.toContain("pg_stat_statements");
-  });
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((session) => impl.close(session, callContext())));
 });
 
 // ============================================================================
 // Validation
 // ============================================================================
 
-describe("CouchbaseProvider validation", () => {
-  test("requires a host or a connection string", () => {
-    expect(
-      () => new CouchbaseProvider(makeConnection({ host: undefined }), {}, { egress: ALLOWS_PRIVATE_HOSTS }),
-    ).toThrow(DatabaseConfigError);
+describe("Couchbase open validation", () => {
+  test("requires a host or a connection string", async () => {
+    const failure = await failureOf(impl.open(openContext({ connection: connection({}, "host") })));
+
+    expect(failure).toMatchObject({ kind: "config", message: "Couchbase requires a host or a connection string" });
+    expect(server.requests).toEqual([]);
   });
 
-  test("requires a bucket in the database field", () => {
-    expect(
-      () => new CouchbaseProvider(makeConnection({ database: undefined }), {}, { egress: ALLOWS_PRIVATE_HOSTS }),
-    ).toThrow(/bucket/i);
+  test("requires a bucket in the database field", async () => {
+    const failure = await failureOf(impl.open(openContext({ connection: connection({}, "database") })));
+
+    expect(failure.kind).toBe("config");
+    expect(failure.message).toMatch(/bucket/i);
+    expect(server.requests).toEqual([]);
   });
 
   test("refuses a bucket the cluster does not have, naming it", async () => {
     // The pools read never mentions buckets, so the bucket's own path is where a name
     // the user got wrong surfaces: the management API answers it with 404 and the
-    // connect that would have saved it is refused with the name instead.
+    // open that would have saved it is refused with the name instead.
     stubManage("/pools/default/buckets/nosuchbucket", {}, 404);
-    const provider = new CouchbaseProvider(
-      makeConnection({ database: "nosuchbucket" }),
-      {},
-      { egress: ALLOWS_PRIVATE_HOSTS },
-    );
 
-    const attempted = provider.connect();
-    await expect(attempted).rejects.toThrow(DatabaseConfigError);
-    await expect(attempted).rejects.toThrow(/nosuchbucket/);
-    expect(provider.isConnected()).toBe(false);
+    const failure = await failureOf(impl.open(openContext({ connection: connection({ database: "nosuchbucket" }) })));
+
+    expect(failure.kind).toBe("config");
+    expect(failure.message).toBe('Bucket "nosuchbucket" does not exist on this Couchbase cluster');
   });
 
-  test("keeps the connect when the bucket read is refused for a reason other than a missing bucket", async () => {
+  test("keeps the open when the bucket read is refused for a reason other than a missing bucket", async () => {
     // A role that may read the cluster but not its bucket settings answers 403 here.
     // The pools read already proved reachability and credentials, so only a 404 --
-    // the cluster itself saying the bucket is not there -- refuses the connect.
+    // the cluster itself saying the bucket is not there -- refuses the open.
     stubManage(`/pools/default/buckets/${BUCKET}`, {}, 403);
-    const provider = await connectProvider();
 
-    expect(provider.isConnected()).toBe(true);
-    await provider.disconnect();
+    const session = await connectSession();
+
+    expect(session.bucket).toBe(BUCKET);
   });
 
   test.each([undefined, ""])("uses the URI bucket when database is %s", async (database) => {
-    const config = makeConnection({ host: undefined, database, connectionString: "couchbase://localhost/travel" });
-    const provider = new CouchbaseProvider(config, {}, { egress: ALLOWS_PRIVATE_HOSTS });
-    await provider.connect();
-    await provider.getStorageStats();
-    await provider.query("SELECT 1");
+    const fields = connection(
+      { ...(database === undefined ? {} : { database }), connectionString: "couchbase://localhost/travel" },
+      "host",
+      ...(database === undefined ? ["database"] : []),
+    );
+    const session = await connectSession(fields);
+    await panels(session).storage();
+    await query(session, "SELECT 1");
 
-    expect(manageUrls).toContain("http://localhost:8091/pools/default/buckets/travel");
+    expect(manageUrls()).toContain(`http://localhost:${server.port}/pools/default/buckets/travel`);
     expect(bodyOf("SELECT 1").query_context).toBe("default:`travel`");
-    expect(config.database).toBe(database);
-    await provider.disconnect();
+    expect(fields.database).toBe(database);
   });
 
   test("explicit database overrides the URI bucket for management and queries", async () => {
-    const provider = await connectProvider({ connectionString: "couchbase://localhost/other" });
-    await provider.getStorageStats();
-    await provider.query("SELECT 1");
+    const session = await connectSession(connection({ connectionString: "couchbase://localhost/other" }));
+    await panels(session).storage();
+    await query(session, "SELECT 1");
 
-    expect(manageUrls.some((url) => url.endsWith("/buckets/travel"))).toBe(true);
+    expect(manageUrls().some((url) => url.endsWith("/buckets/travel"))).toBe(true);
     expect(bodyOf("SELECT 1").query_context).toBe("default:`travel`");
-    await provider.disconnect();
   });
 
-  test("accepts a bucket path with the secure Couchbase scheme", () => {
-    expect(
-      () =>
-        new CouchbaseProvider(
-          makeConnection({ database: "", connectionString: "couchbases://localhost/travel" }),
-          {},
-          { egress: ALLOWS_PRIVATE_HOSTS },
-        ),
-    ).not.toThrow();
+  test("accepts a bucket path with the secure Couchbase scheme", async () => {
+    const session = await connectSession(
+      connection({ database: "", connectionString: "couchbases://localhost/travel" }),
+    );
+
+    expect(session.bucket).toBe(BUCKET);
   });
 
   test("decodes only the first URI path segment as the bucket", async () => {
-    const provider = await connectProvider({
-      database: undefined,
-      connectionString: "couchbase://localhost/travel%2Dsample/ignored?bucket=other#fragment",
-    });
-    await provider.getStorageStats();
-    await provider.query("SELECT 1");
+    const session = await connectSession(
+      connection(
+        { connectionString: "couchbase://localhost/travel%2Dsample/ignored?bucket=other#fragment" },
+        "database",
+      ),
+    );
+    await panels(session).storage();
+    await query(session, "SELECT 1");
 
-    expect(manageUrls.some((url) => url.endsWith("/buckets/travel-sample"))).toBe(true);
+    expect(manageUrls().some((url) => url.endsWith("/buckets/travel-sample"))).toBe(true);
     expect(bodyOf("SELECT 1").query_context).toBe("default:`travel-sample`");
-    await provider.disconnect();
   });
 
   test.each([
     ["couchbase://localhost/100%", "100%"],
     ["couchbase://localhost/%ZZ", "%ZZ"],
   ])("keeps a literal %% in the URI bucket %s verbatim", async (connectionString, bucket) => {
-    const provider = await connectProvider({ database: undefined, connectionString });
-    await provider.getStorageStats();
-    await provider.query("SELECT 1");
+    const session = await connectSession(connection({ connectionString }, "database"));
+    await panels(session).storage();
+    await query(session, "SELECT 1");
 
-    expect(manageUrls.some((url) => url.endsWith(`/buckets/${encodeURIComponent(bucket)}`))).toBe(true);
+    expect(manageUrls().some((url) => url.endsWith(`/buckets/${encodeURIComponent(bucket)}`))).toBe(true);
     expect(bodyOf("SELECT 1").query_context).toBe(`default:\`${bucket}\``);
-    await provider.disconnect();
   });
 
   test.each([undefined, "couchbase://localhost", "couchbase://localhost/", "not a url", "file:travel"])(
     "rejects a missing or malformed URI bucket (%s) with a configuration error",
-    (connectionString) => {
-      expect(
-        () =>
-          new CouchbaseProvider(
-            makeConnection({ database: undefined, connectionString }),
-            {},
-            { egress: ALLOWS_PRIVATE_HOSTS },
-          ),
-      ).toThrow(DatabaseConfigError);
-      expect(
-        () =>
-          new CouchbaseProvider(
-            makeConnection({ database: undefined, connectionString }),
-            {},
-            { egress: ALLOWS_PRIVATE_HOSTS },
-          ),
-      ).toThrow(/URL path or.*database/);
+    async (connectionString) => {
+      const fields = connection(connectionString === undefined ? {} : { connectionString }, "database");
+
+      const failure = await failureOf(impl.open(openContext({ connection: fields })));
+
+      expect(failure.kind).toBe("config");
+      expect(failure.message).toMatch(/URL path or.*database/);
+      expect(server.requests).toEqual([]);
     },
   );
 
   test("accepts a connection string instead of a host and targets its hostname", async () => {
-    const provider = await connectProvider({
-      host: undefined,
-      connectionString: "couchbases://cb.example.cloud.couchbase.com",
-    });
+    await connectSession(connection({ connectionString: "couchbases://cb.example.cloud.couchbase.com" }, "host"));
 
-    expect(manageUrls[0]).toContain("cb.example.cloud.couchbase.com:8091/pools/default");
-    await provider.disconnect();
+    expect(manageUrls()[0]).toContain(`cb.example.cloud.couchbase.com:${server.port}/pools/default`);
   });
 
   test("keeps the configured host when the connection string is unparsable", async () => {
-    const provider = await connectProvider({ host: undefined, connectionString: "not a url" });
+    await connectSession(connection({ connectionString: "not a url" }, "host"));
 
-    expect(manageUrls[0]).toContain("localhost:8091/pools/default");
-    await provider.disconnect();
+    expect(manageUrls()[0]).toContain(`localhost:${server.port}/pools/default`);
+  });
+
+  test("refuses a field of the wrong type by name, never its value", async () => {
+    const failure = await failureOf(impl.open(openContext({ connection: connection({ port: "8091" }) })));
+
+    expect(failure).toMatchObject({ kind: "config", message: "The Couchbase connection's port is not a number" });
   });
 });
 
@@ -570,43 +674,46 @@ describe("CouchbaseProvider validation", () => {
 // Lifecycle
 // ============================================================================
 
-describe("CouchbaseProvider lifecycle", () => {
-  test("connect verifies the cluster and marks the provider connected", async () => {
-    const provider = await connectProvider();
+describe("Couchbase session lifecycle", () => {
+  test("the open verifies the cluster and answers a session", async () => {
+    const session = await connectSession();
 
-    expect(provider.isConnected()).toBe(true);
-    expect(manageUrls[0]).toContain("/pools/default");
+    expect(session.bucket).toBe(BUCKET);
+    expect(session.readOnlyProfile).toBe(false);
+    expect(manageUrls()[0]).toContain("/pools/default");
   });
 
-  test("connect maps rejected credentials to an AuthenticationError", async () => {
+  test("the open maps rejected credentials to an authentication error", async () => {
     stubManage("/pools/default", {}, 401);
-    const provider = new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS });
 
-    await expect(provider.connect()).rejects.toBeInstanceOf(AuthenticationError);
-    expect(provider.isConnected()).toBe(false);
+    const failure = await failureOf(impl.open(openContext()));
+
+    expect(failure.kind).toBe("authentication");
   });
 
-  test("connect maps an unreachable cluster to a ConnectionError", async () => {
-    networkFailure = new Error("connect ECONNREFUSED 127.0.0.1:8091");
-    const provider = new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS });
+  test("the open maps an unreachable cluster to a connection error", async () => {
+    const port = await closedPort();
 
-    await expect(provider.connect()).rejects.toBeInstanceOf(ConnectionError);
-    expect(provider.isConnected()).toBe(false);
+    const failure = await failureOf(impl.open(openContext({ connection: connection({ port }) })));
+
+    expect(failure.kind).toBe("connection");
+    expect(failure.message).toStartWith("Failed to connect to Couchbase: Couchbase request failed: ");
   });
 
-  test("disconnect releases the transport and is safe to call twice", async () => {
-    const provider = await connectProvider();
+  test("an open handed no egress service is refused by name before any socket", async () => {
+    const { socketEgress: _none, ...ctx } = callContext();
 
-    await provider.disconnect();
-    await provider.disconnect();
+    const failure = await failureOf(impl.open(openContext({ ctx })));
 
-    expect(provider.isConnected()).toBe(false);
+    expect(failure).toMatchObject({ kind: "config", message: COUCHBASE_NO_EGRESS_SERVICE });
+    expect(server.requests).toEqual([]);
   });
 
-  test("query before connect is refused", async () => {
-    const provider = new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS });
+  test("the close releases the transport and is safe to call twice", async () => {
+    const { handle } = await impl.open(openContext());
 
-    await expect(provider.query("SELECT 1")).rejects.toBeInstanceOf(DatabaseConfigError);
+    await impl.close(handle, callContext());
+    await impl.close(handle, callContext());
   });
 });
 
@@ -614,18 +721,18 @@ describe("CouchbaseProvider lifecycle", () => {
 // Query execution
 // ============================================================================
 
-describe("CouchbaseProvider query", () => {
+describe("Couchbase console execute", () => {
   test("returns rows, fields, row count and the cluster execution time", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () =>
       queryPayload([{ id: "hotel::1", city: "Bursa" }], { signature: { id: "string", city: "string" } });
 
-    const result = await provider.query("SELECT id, city FROM `travel`.`inventory`.`hotel`");
+    const result = await query(session, "SELECT id, city FROM `travel`.`inventory`.`hotel`");
 
     expect(result.rows).toEqual([{ id: "hotel::1", city: "Bursa" }]);
     expect(result.fields).toEqual(["id", "city"]);
     expect(result.rowCount).toBe(1);
-    expect(result.executionTime).toBe(1);
+    expect(result.executionTimeMs).toBe(1);
   });
 
   test("keeps an integer past 2^53 exact, as its digits, at any depth", async () => {
@@ -633,7 +740,7 @@ describe("CouchbaseProvider query", () => {
     // 9007199254740993 as that UNQUOTED number, and a plain JSON.parse showed
     // 9007199254740992 in the grid, the API and every export. A value in the safe
     // range, and the metrics the provider reads itself, stay numbers.
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () =>
       new RawBody(
         '{"requestID":"req-1","signature":{"big":"number","max":"number","small":"number","d":"object"},' +
@@ -642,7 +749,7 @@ describe("CouchbaseProvider query", () => {
           '"metrics":{"elapsedTime":"2.5ms","executionTime":"1.234ms","resultCount":1,"mutationCount":0}}',
       );
 
-    const result = await provider.query('SELECT d.big FROM `travel`.`inventory`.`hotel` AS d WHERE META(d).id = "h1"');
+    const result = await query(session, 'SELECT d.big FROM `travel`.`inventory`.`hotel` AS d WHERE META(d).id = "h1"');
 
     expect(result.rows).toEqual([
       {
@@ -656,30 +763,32 @@ describe("CouchbaseProvider query", () => {
   });
 
   test("derives fields from the rows when the projection is a wildcard", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () => queryPayload([{ hotel: { city: "Bursa" } }, { hotel: {}, __id: "hotel::2" }]);
 
-    const result = await provider.query("SELECT * FROM `travel`.`inventory`.`hotel`");
+    const result = await query(session, "SELECT * FROM `travel`.`inventory`.`hotel`");
 
     expect(result.fields).toEqual(["hotel", "__id"]);
+    // A document lacks a field another one carries: its cell is absent, never a null nobody stored.
+    expect(result.rows).toEqual([{ hotel: { city: "Bursa" } }, { hotel: {}, __id: "hotel::2" }]);
   });
 
   // JSON carries an empty key, and a grid column cannot take an empty id.
   test("names an empty key the rows carry and keys those rows under that name", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () => queryPayload([{ "": 1, city: "Bursa" }, { city: "Izmir" }]);
 
-    const result = await provider.query("SELECT * FROM `travel`.`inventory`.`hotel`");
+    const result = await query(session, "SELECT * FROM `travel`.`inventory`.`hotel`");
 
     expect(result.fields).toEqual(["(No column name)", "city"]);
     expect(result.rows).toEqual([{ "(No column name)": 1, city: "Bursa" }, { city: "Izmir" }]);
   });
 
   test("names an empty key the signature declares", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () => queryPayload([{ "": 1, a: 2 }], { signature: { "": "number", a: "number" } });
 
-    const result = await provider.query("SELECT 1 AS ``, 2 AS a");
+    const result = await query(session, "SELECT 1 AS ``, 2 AS a");
 
     expect(result.fields).toEqual(["(No column name)", "a"]);
     expect(result.rows).toEqual([{ "(No column name)": 1, a: 2 }]);
@@ -689,10 +798,10 @@ describe("CouchbaseProvider query", () => {
     // SELECT RAW / SELECT VALUE return bare scalars, not objects. Handing those
     // through unchanged makes the column union call Object.keys on a string, which
     // yields one column per character index.
-    const provider = await connectProvider();
-    queryHandler = () => queryPayload(["Grand Plaza", "Seaside Inn"] as unknown as Record<string, unknown>[]);
+    const session = await connectSession();
+    queryHandler = () => queryPayload(["Grand Plaza", "Seaside Inn"]);
 
-    const result = await provider.query("SELECT RAW h.name FROM `travel`.`inventory`.`hotel` AS h");
+    const result = await query(session, "SELECT RAW h.name FROM `travel`.`inventory`.`hotel` AS h");
 
     expect(result.rows).toEqual([{ __value: "Grand Plaza" }, { __value: "Seaside Inn" }]);
     expect(result.fields).toEqual(["__value"]);
@@ -701,55 +810,87 @@ describe("CouchbaseProvider query", () => {
   test("wraps null and array rows rather than crashing on them", async () => {
     // A RAW projection of a missing field yields null, and Object.keys(null)
     // throws - the whole request used to fail with a 500.
-    const provider = await connectProvider();
-    queryHandler = () => queryPayload([null, [1, 2]] as unknown as Record<string, unknown>[]);
+    const session = await connectSession();
+    queryHandler = () => queryPayload([null, [1, 2]]);
 
-    const result = await provider.query("SELECT RAW h.missing FROM `travel`.`inventory`.`hotel` AS h");
+    const result = await query(session, "SELECT RAW h.missing FROM `travel`.`inventory`.`hotel` AS h");
 
     expect(result.rows).toEqual([{ __value: null }, { __value: [1, 2] }]);
     expect(result.fields).toEqual(["__value"]);
   });
 
   test("reports the mutation count as the row count when a statement returns no rows", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () => queryPayload([], { metrics: { elapsedTime: "5ms", executionTime: "4ms", mutationCount: 3 } });
 
-    const result = await provider.query("INSERT INTO `travel`.`_default`.`airline` VALUES ('a', {})");
+    const result = await query(session, "INSERT INTO `travel`.`_default`.`airline` VALUES ('a', {})");
 
     expect(result.rowCount).toBe(3);
     expect(result.rows).toEqual([]);
   });
 
   test("falls back to the measured time when the cluster reports no metrics", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () => queryPayload([], { metrics: {} });
 
-    const result = await provider.query("SELECT 1");
+    const result = await query(session, "SELECT 1");
 
-    expect(result.executionTime).toBeGreaterThanOrEqual(0);
+    expect(result.executionTimeMs).toBeGreaterThanOrEqual(0);
   });
 
   test("asks for request_plus so a user always sees their own writes", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
 
-    await provider.query("SELECT 1");
+    await query(session, "SELECT 1");
 
     expect(bodyOf("SELECT 1").scan_consistency).toBe("request_plus");
   });
 
-  test("forwards positional parameters to the cluster", async () => {
-    const provider = await connectProvider();
+  test("sends the server the time the call has left, and ends the wait at the call's own deadline", async () => {
+    const session = await connectSession();
+    forgetRequests();
 
-    await provider.query("SELECT * FROM `travel`.`_default`.`airline` WHERE country = $1", ["France"]);
+    await query(session, "SELECT 1", callContext(new AbortController().signal, 20_000));
 
-    expect(bodyOf("country = $1").args).toEqual(["France"]);
+    const timeout = String(bodyOf("SELECT 1").timeout);
+    expect(timeout).toMatch(/^\d+ms$/);
+    expect(Number.parseInt(timeout, 10)).toBeLessThanOrEqual(20_000);
+    expect(Number.parseInt(timeout, 10)).toBeGreaterThan(15_000);
+
+    // A cluster that never answers is left at the call's deadline, as a timeout.
+    queryHandler = () => new Written(() => undefined);
+    const failure = await failureOf(query(session, "SELECT 2", callContext(AbortSignal.timeout(200), 200)));
+    expect(failure.kind).toBe("timeout");
+  });
+
+  test("refuses positional parameters, which the manifest does not honour, before anything is sent", async () => {
+    const session = await connectSession();
+    forgetRequests();
+
+    const failure = await failureOf(
+      impl.console.execute(
+        session,
+        {
+          statement: "SELECT * FROM `travel`.`_default`.`airline` WHERE country = $1",
+          params: ["France"],
+          page: { limit: 100, offset: 0 },
+        },
+        callContext(),
+      ),
+    );
+
+    expect(failure).toMatchObject({
+      kind: "query",
+      message: "Couchbase's console takes no bound parameters, so positional parameters cannot be sent",
+    });
+    expect(server.requests).toEqual([]);
   });
 
   test("carries the notices the cluster attached to a completed statement (#273)", async () => {
     // The cluster answers `status: success` and appends advice about the
     // statement it just ran; those notices used to stop at the transport seam,
     // so a user never learned their query had been answered with a caveat.
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () =>
       queryPayload([{ id: "hotel::1" }], {
         signature: { id: "string" },
@@ -759,7 +900,7 @@ describe("CouchbaseProvider query", () => {
         ],
       });
 
-    const result = await provider.query("SELECT id FROM `travel`.`inventory`.`hotel`");
+    const result = await query(session, "SELECT id FROM `travel`.`inventory`.`hotel`");
 
     expect(result.warnings).toEqual([
       { code: 4321, message: "The index advisor recommends an index on `city`" },
@@ -767,16 +908,13 @@ describe("CouchbaseProvider query", () => {
     ]);
   });
 
-  test("leaves the warnings channel absent when the cluster reported none", async () => {
-    // Absence is the signal, so a clean run must not carry an empty array: the
-    // result UI decides whether to render anything at all from this field.
-    const provider = await connectProvider();
+  test("leaves the warnings channel empty when the cluster reported none", async () => {
+    const session = await connectSession();
     queryHandler = () => queryPayload([{ id: "hotel::1" }], { signature: { id: "string" } });
 
-    const result = await provider.query("SELECT id FROM `travel`.`inventory`.`hotel`");
+    const result = await query(session, "SELECT id FROM `travel`.`inventory`.`hotel`");
 
-    expect(result.warnings).toBeUndefined();
-    expect("warnings" in result).toBe(false);
+    expect(result.warnings).toEqual([]);
   });
 });
 
@@ -784,83 +922,99 @@ describe("CouchbaseProvider query", () => {
 // Error mapping
 // ============================================================================
 
-describe("CouchbaseProvider error mapping", () => {
+describe("Couchbase error mapping", () => {
   test("error 4000 carries the CREATE PRIMARY INDEX remedy for the quoted keyspace", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () =>
       errorPayload(
         4000,
         "No index available on keyspace `default`:`travel`.`inventory`.`hotel` that matches your query.",
       );
 
-    const failure = provider.query("SELECT * FROM `travel`.`inventory`.`hotel` LIMIT 10");
+    const failure = await failureOf(query(session, "SELECT * FROM `travel`.`inventory`.`hotel` LIMIT 10"));
 
-    await expect(failure).rejects.toBeInstanceOf(QueryError);
-    await expect(failure).rejects.toThrow("CREATE PRIMARY INDEX ON `travel`.`inventory`.`hotel`");
+    expect(failure.kind).toBe("query");
+    expect(failure.message).toContain("CREATE PRIMARY INDEX ON `travel`.`inventory`.`hotel`");
   });
 
   test("error 4000 on an unquoted keyspace still produces a runnable remedy", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () => errorPayload(4000, "No index available on keyspace travel");
 
-    await expect(provider.query("select * from travel")).rejects.toThrow("CREATE PRIMARY INDEX ON `travel`");
+    expect((await failureOf(query(session, "select * from travel"))).message).toContain(
+      "CREATE PRIMARY INDEX ON `travel`",
+    );
   });
 
   test("error 4000 without a FROM clause falls back to the pinned bucket", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () => errorPayload(4000, "No index available on keyspace");
 
-    await expect(provider.query("EXECUTE 'p1'")).rejects.toThrow("CREATE PRIMARY INDEX ON `travel`");
+    expect((await failureOf(query(session, "EXECUTE 'p1'"))).message).toContain("CREATE PRIMARY INDEX ON `travel`");
   });
 
-  test("a missing privilege becomes an AuthenticationError", async () => {
-    const provider = await connectProvider();
+  test("a missing privilege becomes an authentication error", async () => {
+    const session = await connectSession();
     queryHandler = () => errorPayload(13014, "User does not have credentials to run SELECT queries");
 
-    await expect(provider.query("SELECT 1")).rejects.toBeInstanceOf(AuthenticationError);
+    expect((await failureOf(query(session, "SELECT 1"))).kind).toBe("authentication");
   });
 
-  test("a request timeout becomes a TimeoutError", async () => {
-    const provider = await connectProvider();
+  test("a request timeout becomes a timeout", async () => {
+    const session = await connectSession();
     queryHandler = () => errorPayload(1080, "Timeout 30s exceeded");
 
-    await expect(provider.query("SELECT 1")).rejects.toBeInstanceOf(TimeoutError);
+    expect(await failureOf(query(session, "SELECT 1"))).toMatchObject({
+      kind: "timeout",
+      message: "Timeout 30s exceeded",
+    });
   });
 
-  test("an unavailable query service becomes a ConnectionError", async () => {
-    const provider = await connectProvider();
+  test("an unavailable query service becomes a connection error", async () => {
+    const session = await connectSession();
     queryHandler = () => errorPayload(503, "service unavailable");
 
-    await expect(provider.query("SELECT 1")).rejects.toBeInstanceOf(ConnectionError);
+    expect((await failureOf(query(session, "SELECT 1"))).kind).toBe("connection");
   });
 
   test("an HTTP-level rejection with no payload still maps by its code", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () => ({});
     queryHttpCode = 403;
 
-    await expect(provider.query("SELECT 1")).rejects.toBeInstanceOf(AuthenticationError);
+    expect((await failureOf(query(session, "SELECT 1"))).kind).toBe("authentication");
   });
 
-  test("a network fault becomes a ConnectionError", async () => {
-    const provider = await connectProvider();
-    networkFailure = new Error("socket hang up");
+  test("a network fault becomes a connection error", async () => {
+    const session = await connectSession();
+    networkFailure = true;
 
-    await expect(provider.query("SELECT 1")).rejects.toBeInstanceOf(ConnectionError);
+    expect((await failureOf(query(session, "SELECT 1"))).kind).toBe("connection");
   });
 
-  test("a rejected statement becomes a QueryError", async () => {
-    const provider = await connectProvider();
+  test("a cancel of the call becomes a cancellation", async () => {
+    const session = await connectSession();
+    const cancel = new AbortController();
+    queryHandler = () =>
+      new Written(() => {
+        cancel.abort();
+      });
+
+    expect((await failureOf(query(session, "SELECT 1", callContext(cancel.signal)))).kind).toBe("cancelled");
+  });
+
+  test("a rejected statement becomes a query error", async () => {
+    const session = await connectSession();
     queryHandler = () => errorPayload(3000, "syntax error - line 1, column 8, near 'SELEC'");
 
-    await expect(provider.query("SELEC 1")).rejects.toBeInstanceOf(QueryError);
+    expect((await failureOf(query(session, "SELEC 1"))).kind).toBe("query");
   });
 
-  test("a statement rejected with no code at all still becomes a QueryError", async () => {
-    const provider = await connectProvider();
+  test("a statement rejected with no code at all still becomes a query error", async () => {
+    const session = await connectSession();
     queryHandler = () => ({ requestID: "req-1", status: "errors" });
 
-    await expect(provider.query("SELECT 1")).rejects.toBeInstanceOf(QueryError);
+    expect((await failureOf(query(session, "SELECT 1"))).kind).toBe("query");
   });
 });
 
@@ -868,22 +1022,20 @@ describe("CouchbaseProvider error mapping", () => {
 // Answer bounds: the byte cap and an answer cut short
 // ============================================================================
 
-describe("CouchbaseProvider answer bounds", () => {
-  const TLS = loadTlsFixtures();
-  const TOO_LARGE = `Couchbase answered with more than ${COUCHBASE_RESPONSE_CAP_BYTES / (1024 * 1024)} MiB, so the answer was not read further`;
-  const ENDED_EARLY = "Couchbase request failed: the server ended the answer before it was complete";
-  const servers: HttpsServer[] = [];
+describe("Couchbase answer bounds", () => {
+  const TOO_LARGE = `Couchbase request failed: The response exceeded the ${COUCHBASE_RESPONSE_CAP_BYTES}-byte limit for one response, so it was not read to the end`;
+  const ENDED_EARLY = "Couchbase request failed: The server ended the response before it was complete";
+  let secure: ScriptedServer;
+  let ca = "";
 
-  afterEach(async () => {
-    await Promise.all(
-      servers.splice(0).map(
-        (server) =>
-          new Promise<void>((resolve) => {
-            server.closeAllConnections();
-            server.close(() => resolve());
-          }),
-      ),
-    );
+  beforeAll(async () => {
+    const material = makeTlsMaterial();
+    ca = material.ca;
+    secure = await startScriptedServer({ tls: material.server });
+  }, 60_000);
+
+  afterAll(async () => {
+    await secure.close();
   });
 
   /** Writes a MiB of spaces at a time under backpressure, past the cap, until the client closes the socket. */
@@ -900,158 +1052,107 @@ describe("CouchbaseProvider answer bounds", () => {
       }
       if (!res.destroyed) res.end();
     };
+    res.writeHead(200, { "content-type": "application/json" });
     pump();
   }
 
   /**
    * A TLS cluster on one port, the query service included, signed by the test CA: every path answers its fixture
    * except `path`, which answers past the cap (`too-large`), declares 1000 bytes, sends a few and then closes the
-   * socket (`fin`), or answers `101 Switching Protocols` and closes the socket (`switch`). A reset is pinned in the
-   * transport's own tests: Bun cannot reset a TLS socket.
+   * socket (`fin`), or answers `101 Switching Protocols` and closes the socket (`switch`).
    */
-  async function tlsCluster(path: string, how: "too-large" | "fin" | "switch"): Promise<number> {
-    let port = 0;
-    const server = createHttpsServer({ cert: TLS.server.cert, key: TLS.server.key }, (req, res) => {
-      req.resume();
-      const target = new URL(req.url ?? "/", "https://127.0.0.1").pathname;
-      if (target === path && how === "too-large") {
-        res.writeHead(200, { "content-type": "application/json" });
-        writePastTheCap(res);
-        return;
+  function tlsCluster(path: string, how: "too-large" | "fin" | "switch"): void {
+    secure.route = (request) => {
+      if (request.path === path && how === "too-large") return { write: writePastTheCap };
+      if (request.path === path && how === "switch") {
+        return {
+          write: (res) => {
+            const raw = "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n";
+            res.socket?.write(raw, () => res.socket?.end());
+          },
+        };
       }
-      if (target === path && how === "switch") {
-        const raw = "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n";
-        req.socket.write(raw, () => req.socket.end());
-        return;
-      }
-      if (target === path) {
-        res.writeHead(200, { "content-type": "application/json", "content-length": "1000" });
-        res.write('{"results":[', () => res.socket?.end());
-        return;
+      if (request.path === path) {
+        return {
+          write: (res) => {
+            res.writeHead(200, { "content-type": "application/json", "content-length": "1000" });
+            res.write('{"results":[', () => res.socket?.end());
+          },
+        };
       }
       const answers: Record<string, unknown> = {
         "/pools/default": POOLS,
         [`/pools/default/buckets/${BUCKET}`]: BUCKET_INFO,
-        "/pools/default/nodeServices": { nodesExt: [{ hostname: "127.0.0.1", services: { n1qlSSL: port } }] },
+        "/pools/default/nodeServices": { nodesExt: [{ hostname: "127.0.0.1", services: { n1qlSSL: secure.port } }] },
         "/query/service": queryPayload([{ id: "hotel::1" }]),
       };
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(answers[target] ?? {}));
-    });
-    servers.push(server);
-    await new Promise<void>((resolve) => {
-      server.listen(0, "127.0.0.1", resolve);
-    });
-    port = (server.address() as AddressInfo).port;
-    return port;
+      return { json: answers[request.path] ?? {} };
+    };
   }
 
-  function tlsProvider(port: number): CouchbaseProvider {
-    return new CouchbaseProvider(
-      makeConnection({ port, ssl: { mode: "verify-ca", caCert: TLS.ca } }),
-      {},
-      { egress: ALLOWS_PRIVATE_HOSTS },
+  function tlsOpen(): Promise<OpenContext> {
+    return Promise.resolve(
+      openContext({ connection: connection({ port: secure.port }), tls: { mode: "verify-ca", caCert: ca } }),
     );
   }
 
-  test("a TLS cluster whose pools answer passes the cap fails Test Connection, naming the cap", async () => {
-    const provider = tlsProvider(await tlsCluster("/pools/default", "too-large"));
+  test("a TLS cluster whose pools answer passes the cap fails the open, naming the cap", async () => {
+    tlsCluster("/pools/default", "too-large");
 
-    const error = await provider.connect().catch((caught: unknown) => caught);
+    const failure = await failureOf(impl.open(await tlsOpen()));
 
-    expect(error).toBeInstanceOf(ConnectionError);
-    expect((error as Error).message).toBe(`Failed to connect to Couchbase: ${TOO_LARGE}`);
-    expect(provider.isConnected()).toBe(false);
+    expect(failure).toMatchObject({ kind: "connection", message: `Failed to connect to Couchbase: ${TOO_LARGE}` });
   });
 
-  test("a TLS query answer past the cap fails as a QueryError naming the cap", async () => {
-    const provider = tlsProvider(await tlsCluster("/query/service", "too-large"));
-    await provider.connect();
+  test("a TLS query answer past the cap fails as a query error naming the cap", async () => {
+    tlsCluster("/query/service", "too-large");
+    const session = await openWith(await tlsOpen());
 
-    const error = await provider.query("SELECT 1").catch((caught: unknown) => caught);
-
-    expect(error).toBeInstanceOf(QueryError);
-    expect((error as Error).message).toBe(TOO_LARGE);
-    await provider.disconnect();
+    expect(await failureOf(query(session, "SELECT 1"))).toMatchObject({ kind: "query", message: TOO_LARGE });
   });
 
-  test("a TLS query answer the server closes before it is complete fails as a ConnectionError", async () => {
-    const provider = tlsProvider(await tlsCluster("/query/service", "fin"));
-    await provider.connect();
+  test("a TLS query answer the server closes before it is complete fails as a connection error", async () => {
+    tlsCluster("/query/service", "fin");
+    const session = await openWith(await tlsOpen());
 
-    const error = await provider.query("SELECT 1").catch((caught: unknown) => caught);
-
-    expect(error).toBeInstanceOf(ConnectionError);
-    expect((error as Error).message).toBe(ENDED_EARLY);
-    await provider.disconnect();
+    expect(await failureOf(query(session, "SELECT 1"))).toMatchObject({ kind: "connection", message: ENDED_EARLY });
   });
 
-  test("a TLS pools answer the server closes before it is complete fails Test Connection by name", async () => {
-    const provider = tlsProvider(await tlsCluster("/pools/default", "fin"));
+  test("a TLS pools answer the server closes before it is complete fails the open by name", async () => {
+    tlsCluster("/pools/default", "fin");
 
-    const error = await provider.connect().catch((caught: unknown) => caught);
+    const failure = await failureOf(impl.open(await tlsOpen()));
 
-    expect(error).toBeInstanceOf(ConnectionError);
-    expect((error as Error).message).toBe(`Failed to connect to Couchbase: ${ENDED_EARLY}`);
+    expect(failure).toMatchObject({ kind: "connection", message: `Failed to connect to Couchbase: ${ENDED_EARLY}` });
   });
 
-  test("a TLS query answered with a switch of protocols fails as a ConnectionError", async () => {
-    const provider = tlsProvider(await tlsCluster("/query/service", "switch"));
-    await provider.connect();
+  test("a TLS query answered with a switch of protocols fails as a connection error", async () => {
+    tlsCluster("/query/service", "switch");
+    const session = await openWith(await tlsOpen());
 
-    const error = await provider.query("SELECT 1").catch((caught: unknown) => caught);
+    const failure = await failureOf(query(session, "SELECT 1"));
 
-    expect(error).toBeInstanceOf(ConnectionError);
-    expect((error as Error).message).toBe(
-      "Couchbase request failed: the server switched protocols instead of answering",
+    expect(failure.kind).toBe("connection");
+    expect(failure.message).toStartWith(
+      "Couchbase request failed: The server switched the connection to another protocol",
     );
-    await provider.disconnect();
   });
 
-  test("a plaintext query answer past the cap fails as a QueryError naming the cap", async () => {
-    const provider = await connectProvider();
-    const cluster = globalThis.fetch;
-    const pad = new Uint8Array(1024 * 1024).fill(0x20);
-    const total = 2 * COUCHBASE_RESPONSE_CAP_BYTES;
-    let sent = 0;
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-      if (!String(input).includes("/query/service")) return cluster(input, init);
-      return new Response(
-        new ReadableStream<Uint8Array>({
-          pull(controller) {
-            if (sent >= total) {
-              controller.close();
-              return;
-            }
-            sent += pad.length;
-            controller.enqueue(pad);
-          },
-        }),
-        { status: 200 },
-      );
-    }) as typeof fetch;
+  test("a plaintext query answer past the cap fails as a query error naming the cap", async () => {
+    const session = await connectSession();
+    queryHandler = () => new Written(writePastTheCap);
 
-    const error = await provider.query("SELECT 1").catch((caught: unknown) => caught);
-
-    expect(error).toBeInstanceOf(QueryError);
-    expect((error as Error).message).toBe(TOO_LARGE);
-    expect(sent).toBeLessThan(total);
+    expect(await failureOf(query(session, "SELECT 1"))).toMatchObject({ kind: "query", message: TOO_LARGE });
   });
 });
-
-// ============================================================================
-// Schema
-// ============================================================================
 
 // ============================================================================
 // Monitoring
 // ============================================================================
 
-describe("CouchbaseProvider monitoring", () => {
-  test("getOverview combines cluster, bucket and catalog counts", async () => {
-    const provider = await connectProvider();
-
-    const overview = await provider.getOverview();
+describe("Couchbase monitoring", () => {
+  test("the overview combines cluster, bucket and catalog counts", async () => {
+    const overview = await panels(await connectSession()).overview();
 
     expect(overview.version).toBe("8.0.2-5503-community");
     expect(overview.uptime).toBe("45.37m");
@@ -1064,12 +1165,12 @@ describe("CouchbaseProvider monitoring", () => {
     expect(overview.startTime).toBeInstanceOf(Date);
   });
 
-  test("getOverview degrades to zeros when every source is denied", async () => {
-    const provider = await connectProvider();
+  test("the overview degrades to zeros when every source is denied", async () => {
+    const session = await connectSession();
     stubManage("/pools/default", {}, 403);
     queryHandler = () => errorPayload(13014, "User does not have credentials");
 
-    const overview = await provider.getOverview();
+    const overview = await panels(session).overview();
 
     expect(overview.version).toBe("unknown");
     expect(overview.activeConnections).toBe(0);
@@ -1078,10 +1179,8 @@ describe("CouchbaseProvider monitoring", () => {
     expect(overview.indexCount).toBe(0);
   });
 
-  test("getPerformanceMetrics derives the hit ratio from the miss rate", async () => {
-    const provider = await connectProvider();
-
-    const performance = await provider.getPerformanceMetrics();
+  test("the performance panel derives the hit ratio from the miss rate", async () => {
+    const performance = await panels(await connectSession()).performance();
 
     expect(performance.cacheHitRatio).toBe(97.5);
     expect(performance.queriesPerSecond).toBe(4);
@@ -1093,19 +1192,19 @@ describe("CouchbaseProvider monitoring", () => {
   // denied stats read measures nothing, and 0 is not nothing: the cache-ratio
   // threshold rates 0% as red-critical, so the panel invented an incident on a
   // healthy cluster whose statistics the user simply may not read.
-  test("getPerformanceMetrics omits every metric when the stats read is denied", async () => {
-    const provider = await connectProvider();
+  test("the performance panel omits every metric when the stats read is denied", async () => {
+    const session = await connectSession();
     stubManage(`/pools/default/buckets/${BUCKET}`, {}, 403);
 
-    const performance = await provider.getPerformanceMetrics();
+    const performance = await panels(session).performance();
 
     expect("cacheHitRatio" in performance).toBe(false);
     expect("queriesPerSecond" in performance).toBe(false);
     expect("bufferPoolUsage" in performance).toBe(false);
   });
 
-  test("getPerformanceMetrics keeps a measured zero, which is a real reading", async () => {
-    const provider = await connectProvider();
+  test("the performance panel keeps a measured zero, which is a real reading", async () => {
+    const session = await connectSession();
     // A cluster nobody has touched: no misses (so a perfect hit ratio), no
     // operations in the last sample, and an empty quota.
     // Bucket info first: `stubManage` unshifts and the matcher is a substring, so
@@ -1115,42 +1214,40 @@ describe("CouchbaseProvider monitoring", () => {
       op: { samples: { ep_cache_miss_rate: [0, 0, 0], cmd_get: [0], cmd_set: [0] } },
     });
 
-    const performance = await provider.getPerformanceMetrics();
+    const performance = await panels(session).performance();
 
     expect(performance.cacheHitRatio).toBe(100);
     expect(performance.queriesPerSecond).toBe(0);
     expect(performance.bufferPoolUsage).toBe(0);
   });
 
-  test("getPerformanceMetrics omits only what the sample set is missing", async () => {
-    const provider = await connectProvider();
+  test("the performance panel omits only what the sample set is missing", async () => {
+    const session = await connectSession();
     // A bucket whose KV series are absent (a memcached bucket publishes no `ep_*`
     // stats at all) while the quota the bucket endpoint reports is still readable.
     stubManage(`/pools/default/buckets/${BUCKET}/stats`, { op: { samples: { curr_connections: [55] } } });
 
-    const performance = await provider.getPerformanceMetrics();
+    const performance = await panels(session).performance();
 
     expect("cacheHitRatio" in performance).toBe(false);
     expect("queriesPerSecond" in performance).toBe(false);
     expect(performance.bufferPoolUsage).toBe(14.6);
   });
 
-  test("getPerformanceMetrics counts a half-published operation pair", async () => {
-    const provider = await connectProvider();
+  test("the performance panel counts a half-published operation pair", async () => {
+    const session = await connectSession();
     stubManage(`/pools/default/buckets/${BUCKET}/stats`, {
       op: { samples: { ep_cache_miss_rate: [1.5], cmd_get: [7] } },
     });
 
-    const performance = await provider.getPerformanceMetrics();
+    const performance = await panels(session).performance();
 
     expect(performance.cacheHitRatio).toBe(98.5);
     expect(performance.queriesPerSecond).toBe(7);
   });
 
-  test("getSlowQueries reads system:completed_requests", async () => {
-    const provider = await connectProvider();
-
-    const slow = await provider.getSlowQueries({ limit: 5 });
+  test("the slow queries panel reads system:completed_requests", async () => {
+    const slow = await panels(await connectSession()).slowQueries(5);
 
     expect(slow).toHaveLength(1);
     expect(slow[0].queryId).toBe("2c95157c");
@@ -1160,18 +1257,16 @@ describe("CouchbaseProvider monitoring", () => {
     expect(bodyOf("system:completed_requests").args).toEqual([5]);
   });
 
-  test("getSlowQueries returns empty when the Query System Catalog role is missing", async () => {
-    const provider = await connectProvider();
+  test("the slow queries panel is empty when the Query System Catalog role is missing", async () => {
+    const session = await connectSession();
     queryHandler = () =>
       errorPayload(13014, "User does not have credentials to run queries on system:completed_requests");
 
-    expect(await provider.getSlowQueries()).toEqual([]);
+    expect(await panels(session).slowQueries()).toEqual([]);
   });
 
-  test("getActiveSessions reads system:active_requests", async () => {
-    const provider = await connectProvider();
-
-    const sessions = await provider.getActiveSessions({ limit: 7 });
+  test("the active sessions panel reads system:active_requests", async () => {
+    const sessions = await panels(await connectSession()).activeSessions(7);
 
     expect(sessions).toHaveLength(1);
     expect(sessions[0].pid).toBe("8a45dcda");
@@ -1183,17 +1278,15 @@ describe("CouchbaseProvider monitoring", () => {
     expect(bodyOf("system:active_requests").args).toEqual([7]);
   });
 
-  test("getActiveSessions returns empty when the system keyspace is denied", async () => {
-    const provider = await connectProvider();
+  test("the active sessions panel is empty when the system keyspace is denied", async () => {
+    const session = await connectSession();
     queryHandler = () => errorPayload(13014, "User does not have credentials");
 
-    expect(await provider.getActiveSessions()).toEqual([]);
+    expect(await panels(session).activeSessions()).toEqual([]);
   });
 
-  test("getTableStats reports the bucket, the only cheap granularity", async () => {
-    const provider = await connectProvider();
-
-    const stats = await provider.getTableStats();
+  test("the tables panel reports the bucket, the only cheap granularity", async () => {
+    const stats = await panels(await connectSession()).tables();
 
     expect(stats).toHaveLength(1);
     expect(stats[0].tableName).toBe(BUCKET);
@@ -1207,12 +1300,12 @@ describe("CouchbaseProvider monitoring", () => {
     // `basicStats.diskUsed` are different measures, so one bucket used to read two sizes at
     // once: 1.57 MB on the Tables tab against 16.86 MB, "100% of DB", on the Storage tab
     // (measured on Couchbase 8.0.2 CE). Both fields now carry `diskUsed`, which is what the
-    // overview and `getStorageStats()` publish, so the three agree and the share divides the
+    // overview and the storage panel publish, so the three agree and the share divides the
     // bucket's own bytes by themselves.
-    const provider = await connectProvider();
+    const session = await connectSession();
 
-    const stats = await provider.getTableStats();
-    const overview = await provider.getOverview();
+    const stats = await panels(session).tables();
+    const overview = await panels(session).overview();
 
     expect(stats).toHaveLength(1);
     const databaseSizeBytes = overview.databaseSizeBytes ?? 0;
@@ -1228,17 +1321,15 @@ describe("CouchbaseProvider monitoring", () => {
     expect(stats[0].tableSizeBytes).not.toBe(BUCKET_INFO.basicStats.dataUsed);
   });
 
-  test("getTableStats returns empty when the bucket endpoint is denied", async () => {
-    const provider = await connectProvider();
+  test("the tables panel is empty when the bucket endpoint is denied", async () => {
+    const session = await connectSession();
     stubManage(`/pools/default/buckets/${BUCKET}`, {}, 403);
 
-    expect(await provider.getTableStats()).toEqual([]);
+    expect(await panels(session).tables()).toEqual([]);
   });
 
-  test("getIndexStats joins system:indexes with the index service samples", async () => {
-    const provider = await connectProvider();
-
-    const stats = await provider.getIndexStats();
+  test("the indexes panel joins system:indexes with the index service samples", async () => {
+    const stats = await panels(await connectSession()).indexes();
 
     expect(stats).toHaveLength(2);
     expect(stats[0]).toEqual({
@@ -1260,17 +1351,15 @@ describe("CouchbaseProvider monitoring", () => {
     expect(stats[1].scans).toBe(7);
   });
 
-  test("getIndexStats returns empty when system:indexes is denied", async () => {
-    const provider = await connectProvider();
+  test("the indexes panel is empty when system:indexes is denied", async () => {
+    const session = await connectSession();
     queryHandler = () => errorPayload(13014, "User does not have credentials");
 
-    expect(await provider.getIndexStats()).toEqual([]);
+    expect(await panels(session).indexes()).toEqual([]);
   });
 
-  test("getStorageStats reports disk usage and the RAM quota", async () => {
-    const provider = await connectProvider();
-
-    const storage = await provider.getStorageStats();
+  test("the storage panel reports disk usage and the RAM quota", async () => {
+    const storage = await panels(await connectSession()).storage();
 
     expect(storage).toHaveLength(2);
     expect(storage[0]).toEqual({
@@ -1283,17 +1372,17 @@ describe("CouchbaseProvider monitoring", () => {
     expect(storage[1].usagePercent).toBe(14.6);
   });
 
-  test("getStorageStats returns empty when the bucket endpoint is denied", async () => {
-    const provider = await connectProvider();
+  test("the storage panel is empty when the bucket endpoint is denied", async () => {
+    const session = await connectSession();
     stubManage(`/pools/default/buckets/${BUCKET}`, {}, 403);
 
-    expect(await provider.getStorageStats()).toEqual([]);
+    expect(await panels(session).storage()).toEqual([]);
   });
 
-  test("getHealth composes the degrading sources", async () => {
-    const provider = await connectProvider();
+  test("health composes the degrading sources", async () => {
+    const session = await connectSession();
 
-    const health = await provider.getHealth();
+    const health = await impl.health(session, callContext());
 
     expect(health.activeConnections).toBe(55);
     expect(health.databaseSize).toBe("16.77 MB");
@@ -1302,21 +1391,21 @@ describe("CouchbaseProvider monitoring", () => {
     expect(health.activeSessions[0].pid).toBe("8a45dcda");
   });
 
-  test("getMonitoringData survives a user who can read nothing", async () => {
-    const provider = await connectProvider();
+  test("every panel survives a user who can read nothing", async () => {
+    const session = await connectSession();
     stubManage("/pools/default", {}, 403);
     queryHandler = () => errorPayload(13014, "User does not have credentials");
+    const read = panels(session);
 
-    const data = await provider.getMonitoringData();
-
-    expect(data.slowQueries).toEqual([]);
-    expect(data.activeSessions).toEqual([]);
-    expect(data.tables).toEqual([]);
-    expect(data.indexes).toEqual([]);
-    expect(data.storage).toEqual([]);
+    expect(await read.slowQueries()).toEqual([]);
+    expect(await read.activeSessions()).toEqual([]);
+    expect(await read.tables()).toEqual([]);
+    expect(await read.indexes()).toEqual([]);
+    expect(await read.storage()).toEqual([]);
     // Nothing was readable, so the panel is told there is no ratio and renders
     // "Not measured" instead of a red 0%.
-    expect("cacheHitRatio" in data.performance!).toBe(false);
+    expect("cacheHitRatio" in (await read.performance())).toBe(false);
+    expect((await impl.health(session, callContext())).cacheHitRatio).toBe("N/A");
   });
 });
 
@@ -1324,11 +1413,9 @@ describe("CouchbaseProvider monitoring", () => {
 // Maintenance
 // ============================================================================
 
-describe("CouchbaseProvider maintenance", () => {
+describe("Couchbase maintenance", () => {
   test("analyze runs UPDATE STATISTICS for the keyspace", async () => {
-    const provider = await connectProvider();
-
-    const result = await provider.runMaintenance("analyze", "inventory.hotel");
+    const result = await maintenance(await connectSession(), "analyze", "inventory.hotel");
 
     expect(result.success).toBe(true);
     expect(bodyOf("UPDATE STATISTICS").statement).toBe("UPDATE STATISTICS FOR `travel`.`inventory`.`hotel` INDEX ALL");
@@ -1337,21 +1424,18 @@ describe("CouchbaseProvider maintenance", () => {
   test("the analyze reply names the keyspace that was touched, not the bare target", async () => {
     // The statement addresses three segments, so a reply naming only the target could report
     // `travel` - the BUCKET - after touching only its default collection (#1091 review).
-    const provider = await connectProvider();
-
-    const result = await provider.runMaintenance("analyze", "inventory.hotel");
+    const result = await maintenance(await connectSession(), "analyze", "inventory.hotel");
 
     expect(result.message).toBe("Updated statistics for `travel`.`inventory`.`hotel`");
+    expect(result.executionTime).toBeGreaterThanOrEqual(0);
   });
 
   test("analyze addresses `_default`.`_default` when the bucket row sends its bucket as the container", async () => {
     // The only Tables row this provider has is the bucket-level one, whose `schemaName` AND
-    // `tableName` are both the bucket (`getTableStats()`). Reading the container as a scope
+    // `tableName` are both the bucket (the tables panel). Reading the container as a scope
     // built `travel`.`travel`.`travel`, which is no keyspace at all; what that row addresses
     // is the default collection, the placement `resolveKeyspaceOf()` gives it (#1091 review).
-    const provider = await connectProvider();
-
-    const result = await provider.runMaintenance("analyze", BUCKET, BUCKET);
+    const result = await maintenance(await connectSession(), "analyze", BUCKET, BUCKET);
 
     expect(result.success).toBe(true);
     expect(bodyOf("UPDATE STATISTICS").statement).toBe(
@@ -1360,9 +1444,7 @@ describe("CouchbaseProvider maintenance", () => {
   });
 
   test("any other container is used as the scope rather than parsed out of the name", async () => {
-    const provider = await connectProvider();
-
-    const result = await provider.runMaintenance("analyze", "hotel", "inventory");
+    const result = await maintenance(await connectSession(), "analyze", "hotel", "inventory");
 
     expect(result.success).toBe(true);
     expect(bodyOf("UPDATE STATISTICS").statement).toBe("UPDATE STATISTICS FOR `travel`.`inventory`.`hotel` INDEX ALL");
@@ -1371,26 +1453,20 @@ describe("CouchbaseProvider maintenance", () => {
   test("the bucket as a container places a bare collection in the default scope", async () => {
     // The flattening rule: a bare collection name IS a `_default` scope collection
     // (`keyspaceDisplayName`), so a container that adds no scope keeps that reading.
-    const provider = await connectProvider();
-
-    const result = await provider.runMaintenance("analyze", "hotel", BUCKET);
+    const result = await maintenance(await connectSession(), "analyze", "hotel", BUCKET);
 
     expect(result.success).toBe(true);
     expect(bodyOf("UPDATE STATISTICS").statement).toBe("UPDATE STATISTICS FOR `travel`.`_default`.`hotel` INDEX ALL");
   });
 
   test("a bare target with no container keeps the `_default` scope reading", async () => {
-    const provider = await connectProvider();
-
-    await provider.runMaintenance("analyze", "hotel");
+    await maintenance(await connectSession(), "analyze", "hotel");
 
     expect(bodyOf("UPDATE STATISTICS").statement).toBe("UPDATE STATISTICS FOR `travel`.`_default`.`hotel` INDEX ALL");
   });
 
   test("quotes a container and a target that carry a backtick", async () => {
-    const provider = await connectProvider();
-
-    const result = await provider.runMaintenance("analyze", "hot`el", "inv`entory");
+    const result = await maintenance(await connectSession(), "analyze", "hot`el", "inv`entory");
 
     expect(result.success).toBe(true);
     expect(bodyOf("UPDATE STATISTICS").statement).toBe(
@@ -1399,10 +1475,10 @@ describe("CouchbaseProvider maintenance", () => {
   });
 
   test("reindex resolves the bucket row's deferred indexes at the default collection", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     deferredIndexRows = [{ index_name: "idx_city" }];
 
-    const result = await provider.runMaintenance("reindex", BUCKET, BUCKET);
+    const result = await maintenance(session, "reindex", BUCKET, BUCKET);
 
     expect(result.success).toBe(true);
     expect(bodyOf("BUILD INDEX").statement).toBe("BUILD INDEX ON `travel`.`_default`.`_default`(`idx_city`)");
@@ -1410,26 +1486,26 @@ describe("CouchbaseProvider maintenance", () => {
   });
 
   test("analyze surfaces the Community Edition rejection verbatim", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () => errorPayload(3230, "'Update Statistics' is an enterprise level feature.");
 
-    const result = await provider.runMaintenance("analyze", "inventory.hotel");
+    const result = await maintenance(session, "analyze", "inventory.hotel");
 
     expect(result.success).toBe(false);
     expect(result.message).toBe("'Update Statistics' is an enterprise level feature.");
   });
 
   test("analyze without a target is refused", async () => {
-    const provider = await connectProvider();
+    const failure = await failureOf(maintenance(await connectSession(), "analyze"));
 
-    await expect(provider.runMaintenance("analyze")).rejects.toBeInstanceOf(QueryError);
+    expect(failure).toMatchObject({ kind: "query", message: 'The "analyze" operation requires a target' });
   });
 
   test("reindex builds the deferred indexes of the keyspace", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     deferredIndexRows = [{ index_name: "idx_city" }, { index_name: "idx_name" }, { index_name: 42 }];
 
-    const result = await provider.runMaintenance("reindex", "inventory.hotel");
+    const result = await maintenance(session, "reindex", "inventory.hotel");
 
     expect(result.success).toBe(true);
     expect(bodyOf("BUILD INDEX").statement).toBe("BUILD INDEX ON `travel`.`inventory`.`hotel`(`idx_city`, `idx_name`)");
@@ -1437,114 +1513,32 @@ describe("CouchbaseProvider maintenance", () => {
   });
 
   test("reindex reports when nothing is deferred", async () => {
-    const provider = await connectProvider();
-
-    const result = await provider.runMaintenance("reindex", "inventory.hotel");
+    const result = await maintenance(await connectSession(), "reindex", "inventory.hotel");
 
     expect(result.success).toBe(true);
     expect(result.message).toContain("No deferred");
-    expect(queryBodies.some((body) => String(body.statement).startsWith("BUILD INDEX"))).toBe(false);
+    expect(queryBodies().some((body) => String(body.statement).startsWith("BUILD INDEX"))).toBe(false);
   });
 
   test("kill deletes the row from system:active_requests", async () => {
-    const provider = await connectProvider();
-
-    const result = await provider.runMaintenance("kill", "8a45dcda");
+    const result = await maintenance(await connectSession(), "kill", "8a45dcda");
 
     expect(result.success).toBe(true);
     expect(bodyOf("DELETE FROM system:active_requests").args).toEqual(["8a45dcda"]);
   });
 
   test("an operation Couchbase has no equivalent for is refused", async () => {
-    const provider = await connectProvider();
+    const failure = await failureOf(maintenance(await connectSession(), "vacuum", "inventory.hotel"));
 
-    await expect(provider.runMaintenance("vacuum", "inventory.hotel")).rejects.toThrow(/vacuum/);
+    expect(failure.kind).toBe("query");
+    expect(failure.message).toMatch(/vacuum/);
   });
 
   test("a rejected maintenance statement is mapped like any other failure", async () => {
-    const provider = await connectProvider();
+    const session = await connectSession();
     queryHandler = () => errorPayload(13014, "User does not have credentials");
 
-    await expect(provider.runMaintenance("kill", "8a45dcda")).rejects.toBeInstanceOf(AuthenticationError);
-  });
-});
-
-// ============================================================================
-// Query preparation
-// ============================================================================
-
-describe("CouchbaseProvider query preparation", () => {
-  test("applies the external row limit to a SELECT", () => {
-    const provider = new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS });
-
-    const prepared = provider.prepareQuery("SELECT * FROM `travel`.`inventory`.`hotel`", { limit: 25 });
-
-    expect(prepared.query).toContain("LIMIT 25");
-    expect(prepared.wasLimited).toBe(true);
-    expect(prepared.limit).toBe(25);
-  });
-
-  // Couchbase delegates to the shared limiter, so a comment-led SELECT is bounded
-  // through the same fix rather than through anything of this provider's own (#275).
-  test("applies the external row limit to a comment-led SELECT", () => {
-    const provider = new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS });
-
-    const prepared = provider.prepareQuery("/* annotated */ SELECT * FROM `travel`.`inventory`.`hotel`", {
-      limit: 25,
-    });
-
-    expect(prepared.query).toBe("/* annotated */ SELECT * FROM `travel`.`inventory`.`hotel` LIMIT 25");
-    expect(prepared.wasLimited).toBe(true);
-  });
-
-  // Same inheritance for the trailing edge (#280): the bound has to land before a
-  // closing comment, and a backtick-quoted path must not be mistaken for one.
-  test("puts the bound before a trailing comment", () => {
-    const provider = new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS });
-
-    const prepared = provider.prepareQuery("SELECT * FROM `travel`.`inventory`.`hotel` -- daily check", {
-      limit: 25,
-    });
-
-    expect(prepared.query).toBe("SELECT * FROM `travel`.`inventory`.`hotel` LIMIT 25 -- daily check");
-    expect(prepared.wasLimited).toBe(true);
-  });
-
-  // The limiter reads the statement under the SQL++ grammar row, so a subscript key holding a `]` and a literal
-  // holding a backslash-escaped quote end where Couchbase ends them, and the bound is written after them. The
-  // compatibility default read both as unterminated and left the read unbounded.
-  test("bounds a read whose subscript key or literal the default could not close", () => {
-    const provider = new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS });
-
-    for (const query of [
-      "SELECT h.reviews[0]['a]b'] FROM `travel`.`inventory`.`hotel` AS h",
-      "SELECT * FROM `travel`.`inventory`.`hotel` WHERE name = 'O\\'Brien'",
-      'SELECT * FROM `travel`.`inventory`.`hotel` WHERE name = "say \\"hi\\""',
-    ]) {
-      const prepared = provider.prepareQuery(query, { limit: 25 });
-
-      expect(prepared.query).toBe(`${query} LIMIT 25`);
-      expect(prepared.wasLimited).toBe(true);
-    }
-  });
-
-  test("keeps a SQL++ bound written after its OFFSET", () => {
-    const provider = new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS });
-
-    const query = "SELECT * FROM `travel`.`inventory`.`hotel` OFFSET 5 LIMIT 10";
-    const prepared = provider.prepareQuery(query, { limit: 25 });
-
-    expect(prepared.query).toBe(query);
-    expect(prepared.wasLimited).toBe(false);
-  });
-
-  test("leaves a mutation untouched", () => {
-    const provider = new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS });
-
-    const prepared = provider.prepareQuery("DELETE FROM `travel`.`_default`.`airline`");
-
-    expect(prepared.query).toBe("DELETE FROM `travel`.`_default`.`airline`");
-    expect(prepared.wasLimited).toBe(false);
+    expect((await failureOf(maintenance(session, "kill", "8a45dcda"))).kind).toBe("authentication");
   });
 });
 
@@ -1708,74 +1702,34 @@ function objectQueryPayload(statement: string): unknown {
   return defaultQueryPayload(statement);
 }
 
-describe("CouchbaseProvider object surface (#789)", () => {
-  let objectProvider: CouchbaseProvider;
+describe("Couchbase object tree (#789)", () => {
+  let session: CouchbaseSession;
+  let objects: ReturnType<typeof tree>;
+
+  /** The kind of `id` the manifest's model states. */
+  function kindOf(id: string): ObjectKind {
+    const kind = COUCHBASE_OBJECT_MODEL.objectKinds.find((candidate) => candidate.id === id);
+    if (kind === undefined) throw new Error(`the manifest states no kind ${id}`);
+    return kind;
+  }
 
   beforeEach(async () => {
     queryHandler = objectQueryPayload;
-    objectProvider = await connectProvider();
-  });
-
-  test("declares two container levels and three object kinds", () => {
-    const capabilities = objectProvider.getCapabilities();
-
-    expect(capabilities.containerLevels).toEqual([
-      { id: "catalog", label: "Bucket", labelPlural: "Buckets" },
-      { id: "schema", label: "Scope", labelPlural: "Scopes" },
-    ]);
-    expect(capabilities.objectKinds).toEqual([
-      {
-        id: "collection",
-        role: "relation",
-        label: "Collection",
-        labelPlural: "Collections",
-        acceptsRowWrites: true,
-        hasColumns: true,
-      },
-      {
-        id: "function",
-        role: "routine",
-        label: "Function",
-        labelPlural: "Functions",
-        // The one kind here with a definition text (#789 Phase 2): `system:functions`
-        // carries a SQL++ function's body in `definition.text`.
-        hasSource: true,
-        sourceLanguage: "sql",
-      },
-      // `attachedTo` and not a bare container-level kind: measured on 8.0.2, one
-      // index NAME lives on two collections of one scope, so the collection segment
-      // is what makes the last segment unique within its parent.
-      { id: "index", role: "config", label: "Index", labelPlural: "Indexes", attachedTo: "collection" },
-    ]);
-  });
-
-  test("satisfies the shared object-surface contract", async () => {
-    const { assertObjectSurface } = await import("../../helpers/object-surface-conformance");
-
-    await assertObjectSurface(objectProvider, {
-      containers: [[BUCKET]],
-      kinds: { collection: 5, function: 2, index: 5 },
-      sampleObject: { path: [BUCKET, "inventory", "airline"], kind: "collection" },
-      // A function name that is not in `system:functions`. The read must RAISE naming it,
-      // never answer a document and never answer a refusal part: on this engine a missing
-      // row is absence, and it is also what a caller who may not see the function meets,
-      // because `system:functions` filters by permission rather than refusing.
-      absentSource: { path: [BUCKET, "inventory", "no_such_function"], kind: "function" },
-    });
+    session = await connectSession();
+    objects = tree(session);
+    forgetRequests();
   });
 
   test("declares hasColumns on collection alone, and answers columns that match the declaration", async () => {
-    // Through `declaredKinds` and never `capabilities.objectKinds` directly: the field is
-    // optional, and its own docblock says an absent declaration and an empty one must not be
-    // answerable differently by two readers. It is also the reader the tree consults.
-    const kinds = declaredKinds(objectProvider.getCapabilities());
-    expect(kinds.filter((kind) => kindHasColumns(kind)).map((kind) => kind.id)).toEqual(["collection"]);
+    // The model the manifest states, which is the one the tree consults.
+    const kinds = COUCHBASE_OBJECT_MODEL.objectKinds;
+    expect(kinds.filter((kind) => kind.hasColumns).map((kind) => kind.id)).toEqual(["collection"]);
 
     // A SEEDED NON-EMPTY collection, deliberately: `hotel` and `bookings` are empty in the
     // fixture and an INFER over an empty collection answers error 7014 and no column at all
     // (the "6a.7 `describeObject`" section of docs/providers/couchbase.md), so either of those would fail a correct provider
     // for a fixture reason rather than a declaration one.
-    const collection = await objectProvider.describeObject([BUCKET, "inventory", "airline"], "collection");
+    const collection = await objects.describe([BUCKET, "inventory", "airline"], "collection");
     expect(collection.columns.length).toBeGreaterThan(0);
     for (const column of collection.columns) {
       // Both fields, because the tree feeds `column.name` to a `replaceAll` and draws
@@ -1788,7 +1742,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
 
     // `function` declares nothing, so its object row is a LEAF and the tree derives no read
     // for it. `describeObject` must agree by answering no column.
-    const fn = await objectProvider.describeObject([BUCKET, "inventory", "discount"], "function");
+    const fn = await objects.describe([BUCKET, "inventory", "discount"], "function");
     expect(fn.columns).toEqual([]);
   });
 
@@ -1797,16 +1751,14 @@ describe("CouchbaseProvider object surface (#789)", () => {
   // --------------------------------------------------------------------------
 
   test("lists buckets at level 0 and marks the connection's own", async () => {
-    expect(await objectProvider.listContainers()).toEqual([
-      { path: [BUCKET], name: BUCKET, level: 0, isSessionDefault: true },
-    ]);
+    expect(await objects.containers()).toEqual([{ path: [BUCKET], name: BUCKET, level: 0, isSessionDefault: true }]);
   });
 
   test("lists a bucket's scopes and marks _default as the session's", async () => {
     // Standing ruling 5a2: a two-level engine that marked `isSessionDefault` only on
     // the bucket would leave first paint opening the bucket and stopping, having read
     // no counts at all.
-    expect(await objectProvider.listContainers([BUCKET])).toEqual([
+    expect(await objects.containers([BUCKET])).toEqual([
       { path: [BUCKET, "_default"], name: "_default", level: 1, isSessionDefault: true },
       { path: [BUCKET, "inventory"], name: "inventory", level: 1, isSessionDefault: false },
     ]);
@@ -1815,25 +1767,22 @@ describe("CouchbaseProvider object surface (#789)", () => {
   test("reads a parent as a tree cursor, so a bucket lists its scopes when only exact addresses are declared", async () => {
     // `containerPathShapes` governs the paths an object read ADDRESSES. A listing parent is
     // not one: `[bucket]` is where the tree is, so an address check would refuse it here.
-    spyOn(objectProvider, "getCapabilities").mockReturnValue({
-      ...objectProvider.getCapabilities(),
-      containerPathShapes: "exact",
-    });
-    expect((await objectProvider.listContainers([BUCKET])).map((container) => container.path)).toEqual([
+    const exact: ObjectModel = { ...COUCHBASE_OBJECT_MODEL, containerPathShapes: "exact" };
+    expect((await listContainers(readerOf(session), exact, [BUCKET])).map((container) => container.path)).toEqual([
       [BUCKET, "_default"],
       [BUCKET, "inventory"],
     ]);
   });
 
   test("marks no scope of another bucket as the session default", async () => {
-    const containers = await objectProvider.listContainers(["other"]);
+    const containers = await objects.containers(["other"]);
     expect(containers.map((container) => container.isSessionDefault)).toEqual([false, false]);
   });
 
   test("answers nothing below the deepest declared level without a round trip", async () => {
-    queryBodies = [];
-    expect(await objectProvider.listContainers([BUCKET, "inventory"])).toEqual([]);
-    expect(queryBodies).toEqual([]);
+    forgetRequests();
+    expect(await objects.containers([BUCKET, "inventory"])).toEqual([]);
+    expect(queryBodies()).toEqual([]);
   });
 
   // --------------------------------------------------------------------------
@@ -1841,7 +1790,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
   // --------------------------------------------------------------------------
 
   test("counts the whole bucket, including the pre-scopes bucket-level rows", async () => {
-    expect(await objectProvider.countObjects([BUCKET])).toEqual({
+    expect(await objects.count([BUCKET])).toEqual({
       collection: { count: 5 },
       function: { count: 2 },
       index: { count: 5 },
@@ -1849,12 +1798,12 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("counts one scope", async () => {
-    expect(await objectProvider.countObjects([BUCKET, "inventory"])).toEqual({
+    expect(await objects.count([BUCKET, "inventory"])).toEqual({
       collection: { count: 2 },
       function: { count: 1 },
       index: { count: 3 },
     });
-    expect(await objectProvider.countObjects([BUCKET, "_default"])).toEqual({
+    expect(await objects.count([BUCKET, "_default"])).toEqual({
       collection: { count: 3 },
       function: { count: 1 },
       index: { count: 2 },
@@ -1862,7 +1811,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("places the bucket-level keyspace row in _default._default rather than in a collection named after the bucket", async () => {
-    const collections = await objectProvider.listObjects([BUCKET, "_default"], "collection");
+    const collections = await objects.list([BUCKET, "_default"], "collection");
     expect(collections.map((object) => object.path)).toEqual([
       [BUCKET, "_default", "_default"],
       [BUCKET, "_default", "airline"],
@@ -1873,7 +1822,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("addresses an index through its collection, so one name on two collections is two paths", async () => {
-    const indexes = await objectProvider.listObjects([BUCKET, "inventory"], "index");
+    const indexes = await objects.list([BUCKET, "inventory"], "index");
     expect(indexes.map((object) => object.path)).toEqual([
       [BUCKET, "inventory", "airline", "#primary"],
       [BUCKET, "inventory", "airline", "ix_name"],
@@ -1882,7 +1831,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("excludes a global function, which belongs to the namespace above every bucket", async () => {
-    const functions = await objectProvider.listObjects([BUCKET], "function");
+    const functions = await objects.list([BUCKET], "function");
     expect(functions.map((object) => object.path)).toEqual([
       [BUCKET, "_default", "discount"],
       [BUCKET, "inventory", "discount"],
@@ -1895,7 +1844,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
       statement.includes("system:buckets") || statement.includes("system:all_scopes")
         ? objectQueryPayload(statement)
         : queryPayload([]);
-    expect(await objectProvider.countObjects([BUCKET])).toEqual({
+    expect(await objects.count([BUCKET])).toEqual({
       collection: { count: 0 },
       function: { count: 0 },
       index: { count: 0 },
@@ -1904,7 +1853,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
 
   test("carries the cluster's own sentence for a refused catalog read rather than a zero nobody measured", async () => {
     queryHandler = () => errorPayload(13014, "User does not have credentials to run queries");
-    const counts = await objectProvider.countObjects([BUCKET]);
+    const counts = await objects.count([BUCKET]);
     expect(counts).toEqual({
       collection: { unavailable: expect.stringContaining("credentials") },
       function: { unavailable: expect.stringContaining("credentials") },
@@ -1913,25 +1862,20 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("never counts a kind the declaration does not carry", async () => {
-    spyOn(objectProvider, "getCapabilities").mockReturnValue({
-      ...objectProvider.getCapabilities(),
-      objectKinds: [{ id: "function", role: "routine", label: "Function", labelPlural: "Functions" }],
-    });
-    expect(await objectProvider.countObjects([BUCKET])).toEqual({ function: { count: 2 } });
+    const functionsOnly: ObjectModel = { ...COUCHBASE_OBJECT_MODEL, objectKinds: [kindOf("function")] };
+    expect(await countObjects(readerOf(session), functionsOnly, [BUCKET])).toEqual({ function: { count: 2 } });
   });
 
   test("refuses a container path of the wrong shape rather than answering an empty bucket", async () => {
-    await expect(objectProvider.countObjects([])).rejects.toThrow(/container path is \[bucket\] or \[bucket, scope\]/);
-    await expect(objectProvider.countObjects([BUCKET, "inventory", "airline"])).rejects.toThrow(
+    await expect(objects.count([])).rejects.toThrow(/container path is \[bucket\] or \[bucket, scope\]/);
+    await expect(objects.count([BUCKET, "inventory", "airline"])).rejects.toThrow(
       /container path is \[bucket\] or \[bucket, scope\]/,
     );
   });
 
   test("refuses a kind this engine does not declare", async () => {
-    await expect(objectProvider.listObjects([BUCKET], "view")).rejects.toThrow(/declares no object kind "view"/);
-    await expect(objectProvider.describeObject([BUCKET, "_default", "v"], "view")).rejects.toThrow(
-      /declares no object kind "view"/,
-    );
+    await expect(objects.list([BUCKET], "view")).rejects.toThrow(/declares no object kind "view"/);
+    await expect(objects.describe([BUCKET, "_default", "v"], "view")).rejects.toThrow(/declares no object kind "view"/);
   });
 
   // --------------------------------------------------------------------------
@@ -1939,7 +1883,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
   // --------------------------------------------------------------------------
 
   test("describes a collection with its inferred fields and its own indexes", async () => {
-    const detail = await objectProvider.describeObject([BUCKET, "inventory", "airline"], "collection");
+    const detail = await objects.describe([BUCKET, "inventory", "airline"], "collection");
 
     expect(detail.path).toEqual([BUCKET, "inventory", "airline"]);
     expect(detail.columns.map((column) => column.name)).toEqual(["__id", "country", "fleet", "name"]);
@@ -1961,7 +1905,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
       statement.startsWith("INFER")
         ? errorPayload(7014, "No documents found, unable to infer schema")
         : objectQueryPayload(statement);
-    const detail = await objectProvider.describeObject([BUCKET, "inventory", "hotel"], "collection");
+    const detail = await objects.describe([BUCKET, "inventory", "hotel"], "collection");
     expect(detail.columns).toEqual([]);
     expect(detail.indexes).toEqual([{ name: "ix_name", columns: ["name"], unique: false }]);
   });
@@ -1980,7 +1924,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
             },
           ])
         : objectQueryPayload(statement);
-    const detail = await objectProvider.describeObject([BUCKET, "inventory", "hotel"], "collection");
+    const detail = await objects.describe([BUCKET, "inventory", "hotel"], "collection");
     expect(detail.indexes).toEqual([{ name: "ix_bare", columns: [], unique: false }]);
   });
 
@@ -1988,10 +1932,10 @@ describe("CouchbaseProvider object surface (#789)", () => {
     // `airline` exists in BOTH `_default` and `inventory`, each with its own `ix_name`
     // over a different key. A filter on the collection name alone answers the same two
     // indexes for both and would put `inventory`'s key on `_default`'s collection.
-    const inDefault = await objectProvider.describeObject([BUCKET, "_default", "airline"], "collection");
+    const inDefault = await objects.describe([BUCKET, "_default", "airline"], "collection");
     expect(inDefault.indexes).toEqual([{ name: "ix_name", columns: ["code"], unique: false }]);
 
-    const inInventory = await objectProvider.describeObject([BUCKET, "inventory", "airline"], "collection");
+    const inInventory = await objects.describe([BUCKET, "inventory", "airline"], "collection");
     expect(inInventory.indexes).toEqual([
       { name: "#primary", columns: ["META().id"], unique: true },
       { name: "ix_name", columns: ["name"], unique: false },
@@ -1999,10 +1943,10 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("describes a function and an index without claiming columns neither has", async () => {
-    const fn = await objectProvider.describeObject([BUCKET, "inventory", "discount"], "function");
+    const fn = await objects.describe([BUCKET, "inventory", "discount"], "function");
     expect(fn).toEqual({ path: [BUCKET, "inventory", "discount"], columns: [], indexes: [], foreignKeys: [] });
 
-    const index = await objectProvider.describeObject([BUCKET, "inventory", "airline", "ix_name"], "index");
+    const index = await objects.describe([BUCKET, "inventory", "airline", "ix_name"], "index");
     expect(index).toEqual({
       path: [BUCKET, "inventory", "airline", "ix_name"],
       columns: [],
@@ -2012,11 +1956,11 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("refuses an object path of the wrong depth for its kind", async () => {
-    await expect(objectProvider.describeObject([BUCKET, "airline"], "collection")).rejects.toThrow(
+    await expect(objects.describe([BUCKET, "airline"], "collection")).rejects.toThrow(
       /"collection" path is \[bucket, scope, name\]/,
     );
     // An index carries the collection it is attached to, so its path is one longer.
-    await expect(objectProvider.describeObject([BUCKET, "inventory", "ix_name"], "index")).rejects.toThrow(
+    await expect(objects.describe([BUCKET, "inventory", "ix_name"], "index")).rejects.toThrow(
       /"index" path is \[bucket, scope, collection, name\]/,
     );
   });
@@ -2027,7 +1971,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
 
   /** Every statement the fake was sent since the last reset, in order. */
   function statementsIssued(): string[] {
-    return queryBodies.map((body) => String(body.statement));
+    return queryBodies().map((body) => String(body.statement));
   }
 
   /** The keyspace each INFER named, in the order the statements were sent. */
@@ -2038,8 +1982,8 @@ describe("CouchbaseProvider object surface (#789)", () => {
   }
 
   test("describes a whole folder with ONE index read and one INFER per described collection", async () => {
-    queryBodies = [];
-    const batch = await objectProvider.describeObjects!([BUCKET], "collection");
+    forgetRequests();
+    const batch = await objects.describeMany([BUCKET], "collection");
 
     expect(batch.details.map((detail) => detail.path)).toEqual([
       [BUCKET, "_default", "_default"],
@@ -2067,7 +2011,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("gives each collection its OWN columns and its OWN indexes", async () => {
-    const batch = await objectProvider.describeObjects!([BUCKET], "collection");
+    const batch = await objects.describeMany([BUCKET], "collection");
     const of = (scope: string, name: string) =>
       batch.details.find((detail) => detail.path[1] === scope && detail.path[2] === name)!;
 
@@ -2091,12 +2035,12 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("the bulk read spells an object exactly as the single read does", async () => {
-    const listed = await objectProvider.listObjects([BUCKET], "collection");
-    const batch = await objectProvider.describeObjects!([BUCKET], "collection");
+    const listed = await objects.list([BUCKET], "collection");
+    const batch = await objects.describeMany([BUCKET], "collection");
 
     expect(batch.details.map((detail) => detail.path)).toEqual(listed.map((object) => object.path));
     for (const detail of batch.details) {
-      expect(detail).toEqual(await objectProvider.describeObject(detail.path, "collection"));
+      expect(detail).toEqual(await objects.describe(detail.path, "collection"));
     }
   });
 
@@ -2111,7 +2055,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
         ? errorPayload(7014, "No documents found, unable to infer schema")
         : objectQueryPayload(statement);
 
-    const batch = await objectProvider.describeObjects!([BUCKET], "collection");
+    const batch = await objects.describeMany([BUCKET], "collection");
     const hotel = batch.details.find((detail) => detail.path[2] === "hotel")!;
     expect(hotel.columns).toEqual([]);
     expect(hotel.indexes).toEqual([{ name: "ix_name", columns: ["name"], unique: false }]);
@@ -2119,8 +2063,8 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("the caller's bound cuts the sorted objects and reaches the INFERs", async () => {
-    queryBodies = [];
-    const batch = await objectProvider.describeObjects!([BUCKET], "collection", 2);
+    forgetRequests();
+    const batch = await objects.describeMany([BUCKET], "collection", 2);
 
     expect(batch.details.map((detail) => detail.path)).toEqual([
       [BUCKET, "_default", "_default"],
@@ -2136,12 +2080,12 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("a bound the folder fits inside reports nothing, on either side of the boundary", async () => {
-    expect((await objectProvider.describeObjects!([BUCKET], "collection", 5)).truncated).toBeUndefined();
-    expect((await objectProvider.describeObjects!([BUCKET], "collection", 6)).truncated).toBeUndefined();
+    expect((await objects.describeMany([BUCKET], "collection", 5)).truncated).toBeUndefined();
+    expect((await objects.describeMany([BUCKET], "collection", 6)).truncated).toBeUndefined();
   });
 
   test("a scope is a container of its own, and the batch holds only its collections", async () => {
-    const batch = await objectProvider.describeObjects!([BUCKET, "inventory"], "collection");
+    const batch = await objects.describeMany([BUCKET, "inventory"], "collection");
     expect(batch.details.map((detail) => detail.path)).toEqual([
       [BUCKET, "inventory", "airline"],
       [BUCKET, "inventory", "hotel"],
@@ -2153,39 +2097,37 @@ describe("CouchbaseProvider object surface (#789)", () => {
     // answers three empty arrays for both. The batch says the same thing by holding
     // nothing, and says it without asking the cluster anything.
     for (const kind of ["function", "index"]) {
-      queryBodies = [];
-      expect(await objectProvider.describeObjects!([BUCKET], kind)).toEqual({ details: [] });
-      expect(queryBodies).toEqual([]);
+      forgetRequests();
+      expect(await objects.describeMany([BUCKET], kind)).toEqual({ details: [] });
+      expect(queryBodies()).toEqual([]);
     }
   });
 
   test("an undeclared kind is refused by the DECLARATION, naming the engine and the kind", async () => {
-    await expect(objectProvider.describeObjects!([BUCKET], "view")).rejects.toThrow(
-      /Couchbase declares no object kind "view"/,
-    );
+    await expect(objects.describeMany([BUCKET], "view")).rejects.toThrow(/Couchbase declares no object kind "view"/);
   });
 
   test("a container path of the wrong shape is refused before anything is read", async () => {
-    queryBodies = [];
-    await expect(objectProvider.describeObjects!([], "collection")).rejects.toThrow(
+    forgetRequests();
+    await expect(objects.describeMany([], "collection")).rejects.toThrow(
       /container path is \[bucket\] or \[bucket, scope\], received \[\]/,
     );
-    await expect(objectProvider.describeObjects!([BUCKET, "inventory", "airline"], "collection")).rejects.toThrow(
+    await expect(objects.describeMany([BUCKET, "inventory", "airline"], "collection")).rejects.toThrow(
       /container path is \[bucket\] or \[bucket, scope\]/,
     );
-    expect(queryBodies).toEqual([]);
+    expect(queryBodies()).toEqual([]);
   });
 
   test("a limit that is not a positive whole number is refused, never clamped", async () => {
     for (const limit of [0, -1, 1.5, Number.NaN]) {
-      await expect(objectProvider.describeObjects!([BUCKET], "collection", limit)).rejects.toThrow(
+      await expect(objects.describeMany([BUCKET], "collection", limit)).rejects.toThrow(
         /bulk column read limit must be a positive whole number/,
       );
     }
     // Guard ORDER: the declaration first, then the container, then the limit. A `0` against
     // an undeclared kind must report the KIND, and against a bad container the CONTAINER.
-    await expect(objectProvider.describeObjects!([BUCKET], "view", 0)).rejects.toThrow(/declares no object kind/);
-    await expect(objectProvider.describeObjects!([], "collection", 0)).rejects.toThrow(
+    await expect(objects.describeMany([BUCKET], "view", 0)).rejects.toThrow(/declares no object kind/);
+    await expect(objects.describeMany([], "collection", 0)).rejects.toThrow(
       /container path is \[bucket\] or \[bucket, scope\]/,
     );
   });
@@ -2195,7 +2137,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
       statement.includes("system:keyspaces")
         ? errorPayload(13014, "User does not have credentials to run queries")
         : objectQueryPayload(statement);
-    await expect(objectProvider.describeObjects!([BUCKET], "collection")).rejects.toThrow(/does not have credentials/);
+    await expect(objects.describeMany([BUCKET], "collection")).rejects.toThrow(/does not have credentials/);
   });
 
   /**
@@ -2203,17 +2145,16 @@ describe("CouchbaseProvider object surface (#789)", () => {
    * refusal: with the declaration reversed, a positional read binds the scope as the bucket.
    */
   test("the bulk read follows the DECLARED levels, not the container's positions", async () => {
-    const capabilities = objectProvider.getCapabilities();
-    spyOn(objectProvider, "getCapabilities").mockReturnValue({
-      ...capabilities,
+    const reversed: ObjectModel = {
+      ...COUCHBASE_OBJECT_MODEL,
       containerLevels: [
         { id: "schema", label: "Scope", labelPlural: "Scopes" },
         { id: "catalog", label: "Bucket", labelPlural: "Buckets" },
       ],
-    });
+    };
 
-    queryBodies = [];
-    const batch = await objectProvider.describeObjects!(["inventory", BUCKET], "collection", 1);
+    forgetRequests();
+    const batch = await describeObjects(readerOf(session), reversed, ["inventory", BUCKET], "collection", 1);
 
     expect(batch.details.map((detail) => detail.path)).toEqual([["inventory", BUCKET, "airline"]]);
     expect(bodyOf("system:keyspaces").args).toEqual([BUCKET]);
@@ -2233,32 +2174,31 @@ describe("CouchbaseProvider object surface (#789)", () => {
     // both spellings agree while the declared order happens to be [catalog, schema].
     // Reversing the declaration separates them, and the assertion is on the BOUND
     // VALUE the cluster was sent rather than on a refusal.
-    const capabilities = objectProvider.getCapabilities();
-    spyOn(objectProvider, "getCapabilities").mockReturnValue({
-      ...capabilities,
+    const reversed: ObjectModel = {
+      ...COUCHBASE_OBJECT_MODEL,
       containerLevels: [
         { id: "schema", label: "Scope", labelPlural: "Scopes" },
         { id: "catalog", label: "Bucket", labelPlural: "Buckets" },
       ],
-    });
+    };
 
-    queryBodies = [];
-    const counts = await objectProvider.countObjects(["inventory", BUCKET]);
+    forgetRequests();
+    const counts = await countObjects(readerOf(session), reversed, ["inventory", BUCKET]);
     expect(counts).toEqual({ collection: { count: 2 }, function: { count: 1 }, index: { count: 3 } });
     // THE BOUND VALUE. `container[0]` would have bound "inventory" as the bucket.
     expect(bodyOf("system:keyspaces").args).toEqual([BUCKET]);
     expect(bodyOf("system:indexes").args).toEqual([BUCKET]);
 
     // And the object name is the LAST segment at whatever depth the declaration makes.
-    const listed = await objectProvider.listObjects(["inventory", BUCKET], "index");
+    const listed = await listObjects(readerOf(session), reversed, ["inventory", BUCKET], "index");
     expect(listed.map((object) => object.path)).toEqual([
       ["inventory", BUCKET, "airline", "#primary"],
       ["inventory", BUCKET, "airline", "ix_name"],
       ["inventory", BUCKET, "hotel", "ix_name"],
     ]);
 
-    queryBodies = [];
-    const detail = await objectProvider.describeObject(["inventory", BUCKET, "airline"], "collection");
+    forgetRequests();
+    const detail = await describeObject(readerOf(session), reversed, ["inventory", BUCKET, "airline"], "collection");
     expect(detail.path).toEqual(["inventory", BUCKET, "airline"]);
     // The INFER statement names the keyspace bucket-first, from the declared ids and
     // not from the path's order.
@@ -2271,22 +2211,18 @@ describe("CouchbaseProvider object surface (#789)", () => {
     // `collection` kind carrying `attachedTo` is addressed at four segments, and the two
     // spellings then name different things. The assertion is on the keyspace the INFER
     // statement was BUILT with, not on a refusal.
-    const capabilities = objectProvider.getCapabilities();
-    spyOn(objectProvider, "getCapabilities").mockReturnValue({
-      ...capabilities,
-      objectKinds: [
-        {
-          id: "collection",
-          role: "relation",
-          label: "Collection",
-          labelPlural: "Collections",
-          attachedTo: "collection",
-        },
-      ],
-    });
+    const attached: ObjectModel = {
+      ...COUCHBASE_OBJECT_MODEL,
+      objectKinds: [{ ...kindOf("collection"), attachedTo: "collection" }],
+    };
 
-    queryBodies = [];
-    const detail = await objectProvider.describeObject([BUCKET, "inventory", "airline", "airline_v2"], "collection");
+    forgetRequests();
+    const detail = await describeObject(
+      readerOf(session),
+      attached,
+      [BUCKET, "inventory", "airline", "airline_v2"],
+      "collection",
+    );
     expect(detail.path).toEqual([BUCKET, "inventory", "airline", "airline_v2"]);
     // `path[2]` would have sampled the BASE collection `airline` instead.
     expect(String(bodyOf("INFER").statement)).toContain("INFER `travel`.`inventory`.`airline_v2`");
@@ -2302,7 +2238,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
       statement.includes("object_name") && !statement.includes("system:indexes")
         ? queryPayload([{ bucket_id: BUCKET, object_name: "orphan" }])
         : objectQueryPayload(statement);
-    const listed = await objectProvider.listObjects([BUCKET], "collection");
+    const listed = await objects.list([BUCKET], "collection");
     expect(listed.map((object) => object.path)).toEqual([[BUCKET, "_default", "orphan"]]);
   });
 
@@ -2317,9 +2253,9 @@ describe("CouchbaseProvider object surface (#789)", () => {
       statement.includes("object_name") && statement.includes("system:indexes")
         ? queryPayload([{ bucket_id: BUCKET, scope_id: "inventory", object_name: "ix_orphan", index_key: [] }])
         : objectQueryPayload(statement);
-    const listed = await objectProvider.listObjects([BUCKET], "index");
+    const listed = await objects.list([BUCKET], "index");
     expect(listed.map((object) => object.path)).toEqual([[BUCKET, "inventory", "_default", "ix_orphan"]]);
-    expect((await objectProvider.countObjects([BUCKET])).index).toEqual({ count: 1 });
+    expect((await objects.count([BUCKET])).index).toEqual({ count: 1 });
   });
 
   test("orders paths segment by segment, shorter first where one is a prefix of the other", async () => {
@@ -2335,8 +2271,6 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("classifies a function row by where it says it lives, never by identity.type", async () => {
-    const { resolveFunctionIdentity } = await import("@/lib/db/providers/document/couchbase/objects");
-
     // A GLOBAL function: no bucket and no scope, so it has no container in a bucket/scope
     // tree. Read structurally, so a future third `type` is placed rather than dropped.
     expect(resolveFunctionIdentity({ identity: { name: "celsius", type: "global" } })).toBeUndefined();
@@ -2350,11 +2284,11 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("refuses a declaration carrying no bucket level rather than binding undefined", async () => {
-    spyOn(objectProvider, "getCapabilities").mockReturnValue({
-      ...objectProvider.getCapabilities(),
+    const scopesOnly: ObjectModel = {
+      ...COUCHBASE_OBJECT_MODEL,
       containerLevels: [{ id: "schema", label: "Scope", labelPlural: "Scopes" }],
-    });
-    await expect(objectProvider.countObjects(["inventory"])).rejects.toThrow(
+    };
+    await expect(countObjects(readerOf(session), scopesOnly, ["inventory"])).rejects.toThrow(
       /needs a "catalog" container level and a segment for it/,
     );
   });
@@ -2363,37 +2297,18 @@ describe("CouchbaseProvider object surface (#789)", () => {
   // readObjectSource (#789 Phase 2)
   // --------------------------------------------------------------------------
 
-  test("declares source on exactly the kinds that have a definition text", () => {
-    const kinds = objectProvider.getCapabilities().objectKinds ?? [];
-    const declared = kinds
-      .filter((kind) => kind.hasSource === true)
-      .map((kind) => [kind.id, kind.sourceLanguage] as const)
-      .sort();
-    expect(declared).toEqual([["function", "sql"]]);
-    // The other direction, so a kind added later cannot quietly gain a Source tab.
-    // `collection` is schemaless and there is nothing to read; `index` has no field in
-    // `system:indexes` carrying the CREATE INDEX text, so a tab there would show a
-    // statement this product invented rather than one the engine published.
-    expect(
-      kinds
-        .filter((kind) => kind.hasSource !== true)
-        .map((kind) => kind.id)
-        .sort(),
-    ).toEqual(["collection", "index"]);
-  });
-
   /** The one statement the source read sends, pinned as text (#789 recipe rule 6). */
   const FUNCTIONS_STATEMENT = "SELECT f.identity AS identity, f.definition AS definition FROM system:functions AS f";
 
   test("reads the definition of a scope function and says what the text is", async () => {
-    const document = await objectProvider.readObjectSource!([BUCKET, "inventory", "discount"], "function");
+    const document = await objects.source([BUCKET, "inventory", "discount"], "function");
 
     expect(document.path).toEqual([BUCKET, "inventory", "discount"]);
     expect(document.kind).toBe("function");
     expect(document.parts).toHaveLength(1);
     const [part] = document.parts;
-    expect(isSourcePartUnavailable(part)).toBe(false);
-    if (isSourcePartUnavailable(part)) throw new Error("narrowing");
+    expect(unavailable(part)).toBe(false);
+    if (unavailable(part)) throw new Error("narrowing");
     // The WHOLE text and not a substring, and it is the body AS AUTHORED. Measured on
     // 8.0.2, `definition.expression` for this function is
     // "(`price` - ((`price` * `pct`) / 100))", so a read that took the engine's
@@ -2414,14 +2329,14 @@ describe("CouchbaseProvider object surface (#789)", () => {
     // identity match answers a neighbouring row rather than a refusal. Three rows in the
     // catalog are called `discount` and each carries a different body, so the text is what
     // says which row was found.
-    const inDefault = await objectProvider.readObjectSource!([BUCKET, "_default", "discount"], "function");
+    const inDefault = await objects.source([BUCKET, "_default", "discount"], "function");
     const [defaultPart] = inDefault.parts;
-    if (isSourcePartUnavailable(defaultPart)) throw new Error("narrowing");
+    if (unavailable(defaultPart)) throw new Error("narrowing");
     expect(defaultPart.text).toBe("x / 2");
 
-    const inOtherBucket = await objectProvider.readObjectSource!(["other", "inventory", "discount"], "function");
+    const inOtherBucket = await objects.source(["other", "inventory", "discount"], "function");
     const [otherPart] = inOtherBucket.parts;
-    if (isSourcePartUnavailable(otherPart)) throw new Error("narrowing");
+    if (unavailable(otherPart)) throw new Error("narrowing");
     expect(otherPart.text).toBe("price * 0");
   });
 
@@ -2430,12 +2345,12 @@ describe("CouchbaseProvider object surface (#789)", () => {
     // projection change. `f.definition` is what this task added: without it every row's
     // `definition` reads as undefined, every read becomes a refusal, and a refusal passes
     // the conformance walk and every count assertion alike.
-    queryBodies = [];
-    await objectProvider.readObjectSource!([BUCKET, "inventory", "discount"], "function");
+    forgetRequests();
+    await objects.source([BUCKET, "inventory", "discount"], "function");
     expect(statementsIssued()).toEqual([FUNCTIONS_STATEMENT]);
     // No identifier reaches the statement: the identity is matched in code against the
     // rows the listing itself produces, so there is no escaper here to get wrong.
-    expect(queryBodies[0].args).toBeUndefined();
+    expect(queryBodies()[0].args).toBeUndefined();
   });
 
   test("carries a refusal, and no text beside it, for a row whose definition holds no body", async () => {
@@ -2452,7 +2367,7 @@ describe("CouchbaseProvider object surface (#789)", () => {
           ])
         : objectQueryPayload(statement);
 
-    const document = await objectProvider.readObjectSource!([BUCKET, "inventory", "discount"], "function");
+    const document = await objects.source([BUCKET, "inventory", "discount"], "function");
     // The REFUSAL document's own identity, which nothing else in this repository asserts.
     // `assertSourceDocument` compares path and kind, but it only walks documents built from
     // the provider's own listing, and every couchbase listing row is readable, so no refusal
@@ -2464,8 +2379,8 @@ describe("CouchbaseProvider object surface (#789)", () => {
     expect(document.kind).toBe("function");
     expect(document.parts).toHaveLength(1);
     const [part] = document.parts;
-    expect(isSourcePartUnavailable(part)).toBe(true);
-    if (!isSourcePartUnavailable(part)) throw new Error("narrowing");
+    expect(unavailable(part)).toBe(true);
+    if (!unavailable(part)) throw new Error("narrowing");
     expect(part.unavailable).toContain("evaluator endpoint");
     expect(part.unavailable).toContain("discount");
     // Recipe rule 8: a part carrying BOTH keys narrows to the refusal arm and satisfies the
@@ -2480,79 +2395,65 @@ describe("CouchbaseProvider object surface (#789)", () => {
         statement.includes("system:functions")
           ? queryPayload([{ identity: { bucket: BUCKET, scope: "inventory", name: "discount" }, definition }])
           : objectQueryPayload(statement);
-      const [part] = (await objectProvider.readObjectSource!([BUCKET, "inventory", "discount"], "function")).parts;
-      expect(isSourcePartUnavailable(part)).toBe(true);
+      const [part] = (await objects.source([BUCKET, "inventory", "discount"], "function")).parts;
+      expect(unavailable(part)).toBe(true);
       expect(Object.hasOwn(part, "text")).toBe(false);
     }
   });
 
   test("raises for a function the catalog does not hold, naming the object", async () => {
-    await expect(
-      objectProvider.readObjectSource!([BUCKET, "inventory", "no_such_function"], "function"),
-    ).rejects.toThrow(/no_such_function/);
+    await expect(objects.source([BUCKET, "inventory", "no_such_function"], "function")).rejects.toThrow(
+      /no_such_function/,
+    );
   });
 
   test("raises for a GLOBAL function addressed through a bucket, which is not where it lives", async () => {
     // `celsius` IS in the catalog the read walks, and it carries a readable body, so a
     // match that ignored the bucket and the scope would answer it a document here.
-    await expect(objectProvider.readObjectSource!([BUCKET, "_default", "celsius"], "function")).rejects.toThrow(
-      /celsius/,
-    );
+    await expect(objects.source([BUCKET, "_default", "celsius"], "function")).rejects.toThrow(/celsius/);
   });
 
   test("refuses a kind that declares no source, reading the DECLARATION and never the kind id", async () => {
     for (const kind of ["collection", "index", "view"]) {
-      await expect(objectProvider.readObjectSource!([BUCKET, "inventory", "airline"], kind)).rejects.toThrow(
+      await expect(objects.source([BUCKET, "inventory", "airline"], kind)).rejects.toThrow(
         new RegExp(`declares no readable source for the kind "${kind}"`),
       );
     }
   });
 
   test("refuses a declaration that gained hasSource and no sourceLanguage rather than defaulting one", async () => {
-    spyOn(objectProvider, "getCapabilities").mockReturnValue({
-      ...objectProvider.getCapabilities(),
-      objectKinds: [{ id: "function", role: "routine", label: "Function", labelPlural: "Functions", hasSource: true }],
-    });
-    await expect(objectProvider.readObjectSource!([BUCKET, "inventory", "discount"], "function")).rejects.toThrow(
-      /no sourceLanguage/,
-    );
+    const noLanguage: ObjectModel = {
+      ...COUCHBASE_OBJECT_MODEL,
+      objectKinds: [{ ...kindOf("function"), sourceLanguage: null }],
+    };
+    await expect(
+      readObjectSource(readerOf(session), noLanguage, [BUCKET, "inventory", "discount"], "function"),
+    ).rejects.toThrow(/no sourceLanguage/);
   });
 
   test("refuses a path of the wrong depth for the kind, in the same words describeObject uses", async () => {
-    await expect(objectProvider.readObjectSource!([BUCKET, "discount"], "function")).rejects.toThrow(
+    await expect(objects.source([BUCKET, "discount"], "function")).rejects.toThrow(
       /"function" path is \[bucket, scope, name\]/,
     );
   });
 
-  test("bounds a definition at the caller's limit and says so in the engine-neutral sentence", async () => {
-    const document = await objectProvider.readObjectSource!([BUCKET, "inventory", "discount"], "function", 5);
-    const [part] = document.parts;
-    if (isSourcePartUnavailable(part)) throw new Error("narrowing");
-    expect(part.text).toBe("price");
-    expect(part.truncated).toEqual({ limit: 5, reason: sourceBoundTruncationReason(5) });
-  });
-
   test("derives the bucket and the scope from the DECLARATION, not from a position", async () => {
-    // Recipe rule 9. Couchbase's shipped declaration is ALREADY two-level, so a spyOn
+    // Recipe rule 9. Couchbase's shipped declaration is ALREADY two-level, so a model
     // swapping in a two-level `containerLevels` matches the real one and would pass for an
     // implementation hardcoding `bucket = path[0]` and `scope = path[1]`. The second
     // declaration swaps the two levels over and the path is fed in the swapped order, so
     // the SAME row must still be found and the same body returned.
-    const spy = spyOn(objectProvider, "getCapabilities").mockReturnValue({
-      ...objectProvider.getCapabilities(),
+    const reversed: ObjectModel = {
+      ...COUCHBASE_OBJECT_MODEL,
       containerLevels: [
         { id: "schema", label: "Scope", labelPlural: "Scopes" },
         { id: "catalog", label: "Bucket", labelPlural: "Buckets" },
       ],
-    });
-    try {
-      const document = await objectProvider.readObjectSource!(["inventory", BUCKET, "discount"], "function");
-      const [part] = document.parts;
-      if (isSourcePartUnavailable(part)) throw new Error("narrowing");
-      expect(part.text).toBe("price - (price * pct / 100)");
-    } finally {
-      spy.mockRestore();
-    }
+    };
+    const document = await readObjectSource(readerOf(session), reversed, ["inventory", BUCKET, "discount"], "function");
+    const [part] = document.parts;
+    if (unavailable(part)) throw new Error("narrowing");
+    expect(part.text).toBe("price - (price * pct / 100)");
   });
 
   test("derives the function NAME from the last segment, not from a position", async () => {
@@ -2561,28 +2462,19 @@ describe("CouchbaseProvider object surface (#789)", () => {
     // DECLARATION is varied instead: a `function` kind handed an `attachedTo` is addressed
     // at four segments, and `path[2]` then names the base object while the last segment
     // names the function itself.
-    const spy = spyOn(objectProvider, "getCapabilities").mockReturnValue({
-      ...objectProvider.getCapabilities(),
-      objectKinds: [
-        {
-          id: "function",
-          role: "routine",
-          label: "Function",
-          labelPlural: "Functions",
-          hasSource: true,
-          sourceLanguage: "sql",
-          attachedTo: "collection",
-        },
-      ],
-    });
-    try {
-      const document = await objectProvider.readObjectSource!([BUCKET, "inventory", "airline", "discount"], "function");
-      const [part] = document.parts;
-      if (isSourcePartUnavailable(part)) throw new Error("narrowing");
-      expect(part.text).toBe("price - (price * pct / 100)");
-    } finally {
-      spy.mockRestore();
-    }
+    const attached: ObjectModel = {
+      ...COUCHBASE_OBJECT_MODEL,
+      objectKinds: [{ ...kindOf("function"), attachedTo: "collection" }],
+    };
+    const document = await readObjectSource(
+      readerOf(session),
+      attached,
+      [BUCKET, "inventory", "airline", "discount"],
+      "function",
+    );
+    const [part] = document.parts;
+    if (unavailable(part)) throw new Error("narrowing");
+    expect(part.text).toBe("price - (price * pct / 100)");
   });
 
   // --------------------------------------------------------------------------
@@ -2591,11 +2483,11 @@ describe("CouchbaseProvider object surface (#789)", () => {
   // --------------------------------------------------------------------------
 
   test("reads the catalogs the measurements name, and no others", async () => {
-    queryBodies = [];
-    await objectProvider.listContainers();
-    await objectProvider.listContainers([BUCKET]);
-    await objectProvider.countObjects([BUCKET]);
-    const statements = queryBodies.map((body) => String(body.statement));
+    forgetRequests();
+    await objects.containers();
+    await objects.containers([BUCKET]);
+    await objects.count([BUCKET]);
+    const statements = queryBodies().map((body) => String(body.statement));
 
     // system:all_scopes and NOT system:scopes: measured on 8.0.2, system:scopes
     // returns neither `_default` nor `_system` while COUNT(*) over it counts both,
@@ -2637,9 +2529,9 @@ describe("CouchbaseProvider object surface (#789)", () => {
   });
 
   test("binds the bucket rather than interpolating it into the statement", async () => {
-    queryBodies = [];
-    await objectProvider.countObjects(["other-bucket"]);
-    for (const body of queryBodies) {
+    forgetRequests();
+    await objects.count(["other-bucket"]);
+    for (const body of queryBodies()) {
       const statement = String(body.statement);
       if (statement.includes("system:functions")) continue;
       expect(statement).not.toContain("other-bucket");
@@ -2649,24 +2541,11 @@ describe("CouchbaseProvider object surface (#789)", () => {
 });
 
 // ============================================================================
-// endOpenQueryTransaction() (D75)
-// ============================================================================
-
-describe("endOpenQueryTransaction()", () => {
-  test("is not implemented", () => {
-    const provider: DatabaseProvider = new CouchbaseProvider(makeConnection(), {}, { egress: ALLOWS_PRIVATE_HOSTS });
-
-    expect(provider.endOpenQueryTransaction).toBeUndefined();
-  });
-});
-
-// ============================================================================
 // The agent read-only profile (tests/fixtures/couchbase/8.0.2/agent-boundary/)
 // ============================================================================
 
-describe("CouchbaseProvider agent read-only profile", () => {
-  const AGENT_PROFILE = { readOnly: true, sendsStatements: true } as const;
-  const BUDGET = { statementTimeoutMs: 5000, maxResultRows: 3, maxResultBytes: 4096 };
+describe("Couchbase agent read-only profile", () => {
+  const BUDGET: ReadBudget = { maxRows: 3, maxBytes: 4096 };
   const SELECT_ONLY = { role: "query_select", bucket_name: BUCKET, scope_name: "_default", collection_name: "*" };
   const PROBE_PREFIX = 'DELETE FROM `_default` USE KEYS "libredb-agent-probe-';
   const MISSING_DELETE = errorPayload(
@@ -2682,15 +2561,20 @@ describe("CouchbaseProvider agent read-only profile", () => {
     signal: AbortSignal;
   }
 
+  /** How the cluster answers one request: a status and a payload, or what a broken socket does. */
+  type AgentAnswer = { status: number; payload: unknown } | "network" | "past-the-cap" | "silence";
+
   /** The cluster the agent path talks to: GET /whoami, the discovery read, the probe and the statement. */
   interface AgentCluster {
     sent: Sent[];
     built: number;
     closed: number;
     roles: unknown[];
-    probe: { status: number; payload: unknown } | Error;
-    statement: (statement: string) => { status: number; payload: unknown } | Error;
+    probe: AgentAnswer;
+    statement: (statement: string) => AgentAnswer;
   }
+
+  let cluster: AgentCluster;
 
   function agentCluster(): AgentCluster {
     return {
@@ -2703,54 +2587,85 @@ describe("CouchbaseProvider agent read-only profile", () => {
     };
   }
 
-  function nodeTransports(cluster: AgentCluster): CouchbaseHttpTransportDeps {
-    return {
-      createNodeTransport: () => {
+  function written(answer: AgentAnswer): ScriptedAnswer {
+    if (answer === "network") return { write: (response) => response.socket?.destroy() };
+    if (answer === "silence") return { write: () => undefined };
+    if (answer === "past-the-cap") return { json: queryPayload([{ text: "x".repeat(100_000) }]) };
+    return { status: answer.status, json: answer.payload };
+  }
+
+  /**
+   * The transport each session opens: the package's own over the SDK's text transport, each request it hands the text
+   * transport recorded with the bounds it was handed, and each text transport it builds and closes counted.
+   */
+  const recordingTransport: OpenCouchbaseTransport = (endpoint, lookup) =>
+    new CouchbaseHttpTransport(endpoint, lookup, {
+      createTextTransport: (options) => {
         cluster.built++;
+        const real = createTextTransport(options);
         return {
-          request: async (request: NodeRequest) => {
-            const path = new URL(request.url).pathname;
-            const body = request.body === undefined ? null : (JSON.parse(request.body) as Record<string, unknown>);
+          request: (request: TextRequest) => {
             cluster.sent.push({
               url: request.url,
               method: request.method,
-              body,
-              maxResponseBytes: request.maxResponseBytes,
-              signal: request.signal,
+              body: request.body === undefined ? null : (JSON.parse(request.body) as Record<string, unknown>),
+              maxResponseBytes: request.maxResponseBytes ?? 0,
+              signal: request.signal as AbortSignal,
             });
-            let answer: { status: number; payload: unknown } | Error;
-            if (path === "/whoami") answer = { status: 200, payload: { roles: cluster.roles, id: "agent_ro" } };
-            else if (path === "/pools/default/nodeServices") answer = { status: 200, payload: NODE_SERVICES };
-            else if (String(body?.statement).startsWith(PROBE_PREFIX)) answer = cluster.probe;
-            else answer = cluster.statement(String(body?.statement));
-            if (answer instanceof Error) throw answer;
-            return {
-              status: answer.status,
-              contentType: "application/json",
-              retryAfter: null,
-              text: JSON.stringify(answer.payload),
-            };
+            return real.request(request);
           },
           close: () => {
             cluster.closed++;
+            real.close();
           },
         };
       },
+    });
+
+  const agentImpl = couchbaseProviderImpl(recordingTransport);
+  const agentSessions: CouchbaseSession[] = [];
+
+  beforeEach(() => {
+    cluster = agentCluster();
+    server.route = (request) => {
+      if (request.path === "/whoami") return { json: { roles: cluster.roles, id: "agent_ro" } };
+      if (request.path === "/pools/default/nodeServices") return { json: server.nodeServices("127.0.0.1") };
+      if (request.path === QUERY_PATH) {
+        const statement = String((JSON.parse(request.body) as Record<string, unknown>).statement);
+        return written(statement.startsWith(PROBE_PREFIX) ? cluster.probe : cluster.statement(statement));
+      }
+      return clusterRoute(request);
     };
+  });
+
+  afterEach(async () => {
+    await Promise.all(agentSessions.splice(0).map((session) => agentImpl.close(session, callContext())));
+  });
+
+  async function agentSession(policy: OpenPolicy = AGENT): Promise<CouchbaseSession> {
+    const { handle } = await agentImpl.open(openContext({ connection: connection({ user: "agent_ro" }), policy }));
+    agentSessions.push(handle);
+    return handle;
   }
 
-  async function agentProvider(
-    cluster: AgentCluster,
-    execution: { readOnly?: boolean; sendsStatements?: boolean } = AGENT_PROFILE,
-  ): Promise<CouchbaseProvider> {
-    const provider = new CouchbaseProvider(
-      makeConnection({ user: "agent_ro" }),
-      {},
-      { ...execution, egress: ALLOWS_PRIVATE_HOSTS },
-      nodeTransports(cluster),
-    );
-    await provider.connect();
-    return provider;
+  function readOnly(
+    session: CouchbaseSession,
+    statement: string,
+    budget: ReadBudget = BUDGET,
+    ctx: CallContext = callContext(new AbortController().signal, 5000),
+    mode?: "estimate-plan",
+  ): Promise<Ran> {
+    return agentImpl.console
+      .execute(
+        session,
+        {
+          statement,
+          page: { limit: 100_000, offset: 0 },
+          readOnly: { budget, ...(mode === undefined ? {} : { mode }) },
+        },
+        ctx,
+      )
+      .then(read);
   }
 
   /** What one checked agent call sends, after the open's own check. */
@@ -2761,34 +2676,36 @@ describe("CouchbaseProvider agent read-only profile", () => {
       return statement.startsWith(PROBE_PREFIX) ? "probe" : statement;
     });
 
-  test("an editor handle refuses queryReadOnly before anything is sent", async () => {
-    const cluster = agentCluster();
-    const provider = await agentProvider(cluster, {});
-    await expect(provider.queryReadOnly("SELECT 1 AS a", BUDGET)).rejects.toThrow(
-      new RefusedBeforeSendError(
-        "Read-only execution requires a provider opened under the agent read-only profile",
-        "couchbase",
-        "SELECT 1 AS a",
-      ),
-    );
+  test("an editor session refuses a read-only execute before anything is sent", async () => {
+    const session = await agentSession(EDITOR);
+    cluster.sent = [];
+
+    const failure = await failureOf(readOnly(session, "SELECT 1 AS a"));
+
+    expect(failure).toMatchObject({
+      kind: "refused-before-send",
+      outcome: "not-sent",
+      message: "Read-only execution requires a provider opened under the agent read-only profile",
+    });
     expect(cluster.sent).toEqual([]);
   });
 
-  test("the operations profile opens a privileged user with no check, and refuses queryReadOnly", async () => {
-    const cluster = agentCluster();
+  test("the operations profile opens a privileged user with no check, and refuses a read-only execute", async () => {
     cluster.roles = [{ role: "admin" }];
-    const provider = await agentProvider(cluster, { readOnly: true, sendsStatements: false });
-    expect(provider.isConnected()).toBe(true);
-    await expect(provider.queryReadOnly("SELECT 1 AS a", BUDGET)).rejects.toBeInstanceOf(RefusedBeforeSendError);
+    const session = await agentSession({ ...AGENT, sendsStatements: false });
+    expect(paths(cluster.sent)).toEqual(["GET /pools/default", `GET /pools/default/buckets/${BUCKET}`]);
+    cluster.sent = [];
+
+    expect((await failureOf(readOnly(session, "SELECT 1 AS a"))).kind).toBe("refused-before-send");
     expect(cluster.sent).toEqual([]);
   });
 
-  test("the open of a handle that sends statements checks the user: GET /whoami, then the probe", async () => {
-    const cluster = agentCluster();
-    await agentProvider(cluster);
-    expect(paths(cluster.sent)).toEqual(["GET /whoami", "GET /pools/default/nodeServices", "probe"]);
-    const probe = cluster.sent[2];
-    expect(probe.url).toBe("http://127.0.0.1:8093/query/service");
+  test("the open of a session that is sent statements checks the user: GET /whoami, then the probe", async () => {
+    await agentSession();
+    const checked = cluster.sent.slice(2);
+    expect(paths(checked)).toEqual(["GET /whoami", "GET /pools/default/nodeServices", "probe"]);
+    const probe = checked[2];
+    expect(probe.url).toBe(`http://127.0.0.1:${server.port}/query/service`);
     expect(Object.keys(probe.body ?? {})).toEqual([
       "statement",
       "timeout",
@@ -2805,69 +2722,71 @@ describe("CouchbaseProvider agent read-only profile", () => {
     expect(String(probe.body?.statement)).toMatch(
       /^DELETE FROM `_default` USE KEYS "libredb-agent-probe-[0-9a-f]{24}"$/,
     );
-    expect(cluster.sent.map((request) => request.maxResponseBytes)).toEqual([65536, 65536, 65536]);
+    expect(checked.map((request) => request.maxResponseBytes)).toEqual([65536, 65536, 65536]);
   });
 
   test("the open refuses a user holding more than query_select, and closes what it opened", async () => {
-    const cluster = agentCluster();
     cluster.roles = [SELECT_ONLY, { role: "data_writer", bucket_name: BUCKET, scope_name: "*", collection_name: "*" }];
-    const provider = new CouchbaseProvider(
-      makeConnection({ user: "agent_ro" }),
-      {},
-      { ...AGENT_PROFILE, egress: ALLOWS_PRIVATE_HOSTS },
-      nodeTransports(cluster),
+
+    const failure = await failureOf(
+      agentImpl.open(openContext({ connection: connection({ user: "agent_ro" }), policy: AGENT })),
     );
-    const failure = await provider.connect().catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(ExecutionProfileError);
-    expect((failure as ExecutionProfileError).reasonCode).toBe("PROFILE_PRIVILEGES_TOO_BROAD");
-    expect(provider.isConnected()).toBe(false);
+
+    expect(failure).toMatchObject({ kind: "execution-profile", reasonCode: "PROFILE_PRIVILEGES_TOO_BROAD" });
     expect(cluster.closed).toBe(cluster.built);
   });
 
   test("sends one statement after a fresh check of its own, with its full request text", async () => {
-    const cluster = agentCluster();
-    const provider = await agentProvider(cluster);
+    const session = await agentSession();
     cluster.sent = [];
 
-    const result = await provider.queryReadOnly("SELECT d.n FROM `_default` AS d", BUDGET);
+    const result = await readOnly(session, "SELECT d.n FROM `_default` AS d");
 
     expect(result.rows).toEqual([{ n: 1 }, { n: 2 }]);
     expect(result.fields).toEqual(["n"]);
     expect(paths(cluster.sent)).toEqual(["GET /whoami", "probe", "SELECT d.n FROM `_default` AS d"]);
     const statement = cluster.sent[2];
-    expect(statement.body).toEqual({
+    expect(Object.keys(statement.body ?? {})).toEqual([
+      "statement",
+      "timeout",
+      "readonly",
+      "scan_consistency",
+      "query_context",
+    ]);
+    expect(statement.body).toMatchObject({
       statement: "SELECT d.n FROM `_default` AS d",
-      timeout: "5000ms",
       readonly: true,
       scan_consistency: "request_plus",
       query_context: "default:`travel`",
     });
+    // The server's own timeout is the time the call has left, never past it.
+    const timeout = String(statement.body?.timeout);
+    expect(timeout).toMatch(/^\d+ms$/);
+    expect(Number.parseInt(timeout, 10)).toBeLessThanOrEqual(5000);
     expect(statement.maxResponseBytes).toBe(2 * 4096 + 65536);
     // One deadline bounds the whole call: the check and the statement wait on the same signal.
     expect(new Set(cluster.sent.map((request) => request.signal)).size).toBe(1);
   });
 
   test("keeps no verdict: a role added between calls refuses the next, and taking it away admits the one after", async () => {
-    const cluster = agentCluster();
-    const provider = await agentProvider(cluster);
+    const session = await agentSession();
 
-    await provider.queryReadOnly("SELECT 1 AS a", BUDGET);
+    await readOnly(session, "SELECT 1 AS a");
     cluster.roles = [SELECT_ONLY, { role: "query_external_access" }];
     cluster.sent = [];
-    const refused = await provider.queryReadOnly("SELECT 1 AS a", BUDGET).catch((error: unknown) => error);
-    expect(refused).toBeInstanceOf(ExecutionProfileError);
-    expect((refused as Error).message).toContain("query_external_access");
+    const refused = await failureOf(readOnly(session, "SELECT 1 AS a"));
+    expect(refused.kind).toBe("execution-profile");
+    expect(refused.message).toContain("query_external_access");
     expect(paths(cluster.sent)).toEqual(["GET /whoami"]);
 
     cluster.roles = [SELECT_ONLY];
-    await expect(provider.queryReadOnly("SELECT 1 AS a", BUDGET)).resolves.toMatchObject({ rowCount: 2 });
+    expect((await readOnly(session, "SELECT 1 AS a")).rowCount).toBe(2);
   });
 
   test("each check's DELETE probe names a fresh key, so a server that ignores roles never deletes a fixed one", async () => {
-    const cluster = agentCluster();
-    const provider = await agentProvider(cluster);
-    await provider.queryReadOnly("SELECT 1 AS a", BUDGET);
-    await provider.queryReadOnly("SELECT 1 AS a", BUDGET);
+    const session = await agentSession();
+    await readOnly(session, "SELECT 1 AS a");
+    await readOnly(session, "SELECT 1 AS a");
 
     const probes = cluster.sent
       .map((request) => String(request.body?.statement))
@@ -2878,16 +2797,15 @@ describe("CouchbaseProvider agent read-only profile", () => {
   });
 
   test("a check that cannot be read is the environment's failure, never the statement's", async () => {
-    const cluster = agentCluster();
-    const provider = await agentProvider(cluster);
-    cluster.probe = new TransportError("network", "The connection closed before the answer ended");
-    const failure = await provider.queryReadOnly("SELECT 1 AS a", BUDGET).catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(ConnectionError);
-    expect(failure).not.toBeInstanceOf(ExecutionProfileError);
-    expect((failure as Error).message).toStartWith(
-      "The agent read-only execution profile's check of the Couchbase user could not be read: ",
+    const session = await agentSession();
+    cluster.probe = "network";
+
+    const failure = await failureOf(readOnly(session, "SELECT 1 AS a"));
+
+    expect(failure.kind).toBe("connection");
+    expect(failure.message).toStartWith(
+      "The agent read-only execution profile's check of the Couchbase user could not be read: Couchbase request failed: ",
     );
-    expect((failure as Error).message).toContain("The connection closed before the answer ended");
   });
 
   test.each([
@@ -2896,397 +2814,124 @@ describe("CouchbaseProvider agent read-only profile", () => {
     ["SELECT 1 AS a; DELETE FROM `_default`", "goes on after its first statement's semicolon"],
     ["-- x\rDELETE FROM `_default`", "carriage return inside a -- comment"],
   ])("refuses %j before anything is sent", async (sql, reason) => {
-    const cluster = agentCluster();
-    const provider = await agentProvider(cluster);
+    const session = await agentSession();
     cluster.sent = [];
-    const failure = await provider.queryReadOnly(sql, BUDGET).catch((error: unknown) => error);
-    expect(failure).toBeInstanceOf(RefusedBeforeSendError);
-    expect((failure as Error).message).toContain(reason);
+
+    const failure = await failureOf(readOnly(session, sql));
+
+    expect(failure.kind).toBe("refused-before-send");
+    expect(failure.outcome).toBe("not-sent");
+    expect(failure.message).toContain(reason);
     expect(cluster.sent).toEqual([]);
   });
 
-  test("composes no estimating plan, and refuses an invalid budget, before anything is sent", async () => {
-    const cluster = agentCluster();
-    const provider = await agentProvider(cluster);
+  test("composes no estimating plan, before anything is sent", async () => {
+    const session = await agentSession();
     cluster.sent = [];
-    await expect(provider.queryReadOnly("SELECT 1 AS a", BUDGET, "estimate-plan")).rejects.toThrow(
-      "Couchbase composes no estimating plan for the agent",
-    );
-    await expect(provider.queryReadOnly("SELECT 1 AS a", { ...BUDGET, maxResultRows: 0 })).rejects.toThrow();
+
+    const failure = await failureOf(readOnly(session, "SELECT 1 AS a", BUDGET, undefined, "estimate-plan"));
+
+    expect(failure).toMatchObject({
+      kind: "refused-before-send",
+      message: "Couchbase composes no estimating plan for the agent",
+    });
     expect(cluster.sent).toEqual([]);
   });
 
   test("refuses a result past the row budget rather than cutting it", async () => {
-    const cluster = agentCluster();
     cluster.statement = () => ({ status: 200, payload: queryPayload([{ n: 1 }, { n: 2 }, { n: 3 }, { n: 4 }]) });
-    const provider = await agentProvider(cluster);
-    const refused = await provider
-      .queryReadOnly("SELECT d.n FROM `_default` AS d", BUDGET)
-      .catch((caught: unknown) => caught);
-    expect((refused as Error).message).toBe("Read-only execution exceeded the row budget: 4 rows > 3 allowed");
-    expect(errorKind(refused)).toBe("row-budget-refusal");
+    const session = await agentSession();
+
+    const refused = await failureOf(readOnly(session, "SELECT d.n FROM `_default` AS d"));
+
+    expect(refused).toMatchObject({
+      kind: "row-budget-refusal",
+      message: "Read-only execution exceeded the row budget: 4 rows > 3 allowed",
+    });
   });
 
   test("refuses a result past the byte budget, as rows and as an answer cut by the transport", async () => {
-    const cluster = agentCluster();
     cluster.statement = () => ({ status: 200, payload: queryPayload([{ text: "x".repeat(5000) }]) });
-    const provider = await agentProvider(cluster);
-    const asRows = await provider
-      .queryReadOnly("SELECT d.text FROM `_default` AS d", BUDGET)
-      .catch((caught: unknown) => caught);
-    expect((asRows as Error).message).toMatch(
-      /^Read-only execution exceeded the byte budget: 50\d\d bytes > 4096 allowed$/,
-    );
-    expect(errorKind(asRows)).toBe("byte-budget-refusal");
+    const session = await agentSession();
 
-    cluster.statement = () => new TransportError("too-large", "The answer passed its byte cap");
-    const cut = await provider
-      .queryReadOnly("SELECT d.text FROM `_default` AS d", BUDGET)
-      .catch((caught: unknown) => caught);
-    expect((cut as Error).message).toBe(
-      "Read-only execution exceeded the byte budget: 73728 bytes > 4096 allowed; the server's answer passed that many bytes and was not read further",
-    );
-    expect(errorKind(cut)).toBe("byte-budget-refusal");
+    const asRows = await failureOf(readOnly(session, "SELECT d.text FROM `_default` AS d"));
+    expect(asRows.kind).toBe("byte-budget-refusal");
+    expect(asRows.message).toMatch(/^Read-only execution exceeded the byte budget: 50\d\d bytes > 4096 allowed$/);
+
+    cluster.statement = () => "past-the-cap";
+    const cut = await failureOf(readOnly(session, "SELECT d.text FROM `_default` AS d"));
+    expect(cut).toMatchObject({
+      kind: "byte-budget-refusal",
+      message:
+        "Read-only execution exceeded the byte budget: 73728 bytes > 4096 allowed; the server's answer passed that many bytes and was not read further",
+    });
   });
 
   test("refuses on the time budget at its own deadline and at the server's timeout", async () => {
-    const cluster = agentCluster();
-    const provider = await agentProvider(cluster);
-    cluster.statement = () => new TransportError("timeout", "no answer");
-    const ownDeadline = await provider.queryReadOnly("SELECT 1 AS a", BUDGET).catch((caught: unknown) => caught);
-    expect((ownDeadline as Error).message).toBe(
-      "Read-only execution exceeded the time budget: no answer within 5000ms",
+    const session = await agentSession();
+
+    cluster.statement = () => "silence";
+    const ownDeadline = await failureOf(
+      readOnly(session, "SELECT 1 AS a", BUDGET, callContext(AbortSignal.timeout(1000), 1000)),
     );
-    expect(errorKind(ownDeadline)).toBe("time-budget-refusal");
+    expect(ownDeadline.kind).toBe("time-budget-refusal");
+    expect(ownDeadline.message).toMatch(/^Read-only execution exceeded the time budget: no answer within \d+ms$/);
+
     cluster.statement = () => ({ status: 200, payload: errorPayload(1080, "Timeout 5s exceeded") });
-    const serverTimeout = await provider.queryReadOnly("SELECT 1 AS a", BUDGET).catch((caught: unknown) => caught);
-    expect((serverTimeout as Error).message).toBe(
-      "Read-only execution exceeded the time budget: no answer within 5000ms",
-    );
-    expect(errorKind(serverTimeout)).toBe("time-budget-refusal");
+    const serverTimeout = await failureOf(readOnly(session, "SELECT 1 AS a"));
+    expect(serverTimeout.kind).toBe("time-budget-refusal");
+    expect(serverTimeout.message).toMatch(/^Read-only execution exceeded the time budget: no answer within \d+ms$/);
   });
 
   test("a statement the user's role does not allow is the statement's failure, so the agent can repair it", async () => {
-    const cluster = agentCluster();
     cluster.statement = () => ({
       status: 401,
       payload: errorPayload(13014, "User does not have credentials to run SELECT queries on default:other."),
     });
-    const provider = await agentProvider(cluster);
-    const failure = await provider
-      .queryReadOnly("SELECT d.n FROM default:`other` AS d", BUDGET)
-      .catch((e: unknown) => e);
-    expect(failure).toBeInstanceOf(QueryError);
-    expect((failure as Error).message).toBe("User does not have credentials to run SELECT queries on default:other.");
+    const session = await agentSession();
+
+    const failure = await failureOf(readOnly(session, "SELECT d.n FROM default:`other` AS d"));
+
+    expect(failure).toMatchObject({
+      kind: "query",
+      message: "User does not have credentials to run SELECT queries on default:other.",
+    });
   });
 
   test("a statement the cluster refuses otherwise keeps the editor's mapping", async () => {
-    const cluster = agentCluster();
     cluster.statement = () => ({ status: 400, payload: errorPayload(3000, "syntax error") });
-    const provider = await agentProvider(cluster);
-    await expect(provider.queryReadOnly("SELECT 1 AS", BUDGET)).rejects.toThrow(new QueryError("syntax error"));
+    const session = await agentSession();
+
+    expect(await failureOf(readOnly(session, "SELECT 1 AS"))).toMatchObject({ kind: "query", message: "syntax error" });
   });
+});
 
-  /**
-   * MCP's `run_read_query` serves Couchbase through the same acquisition and `queryReadOnly` agent mode uses: the
-   * connection is taken under `agent-read-only`, whose open checks the user, and every statement is checked again and
-   * fenced to one SELECT before it is sent. The MCP fence refuses a write-shaped statement before anything is acquired;
-   * an EXPLAIN, a VALUES and a TABLE text pass that fence and are refused by the provider's, after the open and before
-   * the statement is sent.
-   */
-  describe("MCP run_read_query on a Couchbase connection", () => {
-    const SEED = {
-      id: "seed:travel",
-      name: "travel",
-      type: COUCHBASE,
-      seedId: "travel",
-      managed: true,
-      mcp: true,
-      roles: ["*"],
-      host: "127.0.0.1",
-      port: 8091,
-      user: "agent_ro",
-      database: BUCKET,
-      createdAt: new Date(),
-    } as ManagedConnection;
-    const ENGINES = `It runs on ${RUN_READ_QUERY_ENGINES}.`;
+// ============================================================================
+// The record, served as Studio's host serves it
+// ============================================================================
 
-    let cluster: AgentCluster;
-    let acquired: ExecutionProfile[] = [];
+describe("the record served by the SDK's testing kit", () => {
+  test("admits the record, which serves the manifest and its function table, and a statement reaches the cluster", async () => {
+    expect(record.manifest).toEqual(manifest);
+    expect(Object.keys(record.functions ?? {})).toEqual(["couchbase"]);
+    const served = serve(record);
+    queryHandler = () =>
+      queryPayload([{ id: "hotel::1", city: "Bursa" }], { signature: { id: "string", city: "string" } });
 
-    /** A context over the one Couchbase seed, opening each acquisition the way the factory does, by its profile. */
-    const context = {
-      caller: { username: "alice", role: "admin" },
-      visibleConnections: async () => [SEED],
-      resolve: async () => SEED,
-      textScrub: fakeTextScrub,
-      acquire: async (_connection: ManagedConnection, profile: ExecutionProfile) => {
-        acquired.push(profile);
-        const provider = new CouchbaseProvider(
-          makeConnection({ user: "agent_ro" }),
-          {},
-          { ...executionContextFor(profile), egress: ALLOWS_PRIVATE_HOSTS },
-          nodeTransports(cluster),
-        );
-        await provider.connect();
-        return provider;
-      },
-    } as unknown as McpConnectionContext;
-
-    function call(args: Record<string, unknown>) {
-      const parsed = RunReadQueryInputSchema.parse({ connection_id: SEED.id, ...args }) as McpStatementInput;
-      return runReadQuery(parsed, { context, signal: new AbortController().signal });
-    }
-
-    const textOf = (result: { content: unknown }) =>
-      (result.content as { type: string; text: string }[]).map((part) => part.text);
-
-    beforeEach(() => {
-      cluster = agentCluster();
-      acquired = [];
-    });
-
-    test("the legacy row's `mcp.statementRead` opens Couchbase", () => {
-      expect(statementRead.couchbase).toBe(true);
-    });
-
-    test("reads rows under the agent profile, the user checked at the open and again before the statement", async () => {
-      cluster.statement = () => ({
-        status: 200,
-        payload: queryPayload([{ n: 1 }, { n: 2 }, { n: 3 }], { signature: { n: "json" } }),
-      });
-
-      const result = await call({ sql: "SELECT d.n FROM `_default` AS d ORDER BY d.n", max_rows: 2 });
-
-      expect(result.isError).toBeUndefined();
-      expect(acquired).toEqual(["agent-read-only"]);
-      expect(result.structuredContent).toMatchObject({
-        connection_id: SEED.id,
-        rows: [{ n: 1 }, { n: 2 }],
-        row_count: 2,
-        truncated: true,
-        truncated_by: "max_rows",
-        pagination: { offset: 0, limit: 2, hasMore: true, nextOffset: 2, wasLimited: true },
-        hint: "Call again with offset 2 for the next page.",
-      });
-      expect(textOf(result)[0]).toBe(DATABASE_CONTENT_NOTICE);
-      const statement = "SELECT d.n FROM `_default` AS d ORDER BY d.n LIMIT 3";
-      expect(paths(cluster.sent)).toEqual([
-        "GET /whoami",
-        "GET /pools/default/nodeServices",
-        "probe",
-        "GET /whoami",
-        "probe",
-        statement,
-      ]);
-      expect(cluster.sent.at(-1)?.body).toMatchObject({ statement, readonly: true, query_context: "default:`travel`" });
-    });
-
-    test("pages with SQL++'s own LIMIT n OFFSET m", async () => {
-      cluster.statement = () => ({ status: 200, payload: queryPayload([{ n: 3 }], { signature: { n: "json" } }) });
-
-      const result = await call({ sql: "SELECT d.n FROM `_default` AS d ORDER BY d.n", max_rows: 2, offset: 2 });
-
-      expect(cluster.sent.at(-1)?.body?.statement).toBe(
-        "SELECT d.n FROM `_default` AS d ORDER BY d.n LIMIT 3 OFFSET 2",
-      );
-      expect(result.structuredContent).toMatchObject({
-        rows: [{ n: 3 }],
-        pagination: { offset: 2, limit: 2, hasMore: false, nextOffset: null, wasLimited: true },
-      });
-    });
-
-    test("an offset on a query with its own LIMIT is refused before the statement is sent", async () => {
-      const result = await call({ sql: "SELECT d.n FROM `_default` AS d ORDER BY d.n LIMIT 5", offset: 2 });
-
-      expect(result).toEqual({
-        content: [
-          {
-            type: "text",
-            text: "This query has its own LIMIT or TOP, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: LIMIT n OFFSET m.",
-          },
-        ],
-        isError: true,
-      });
-      expect(paths(cluster.sent)).toEqual(["GET /whoami", "GET /pools/default/nodeServices", "probe"]);
-    });
-
-    const fenced = (code: string) =>
-      `The statement was refused before it reached the database (${code}). On this engine run_read_query runs one read-only statement: a SELECT (a WITH is fine).`;
-
-    test.each([
-      ['INSERT INTO `_default` (KEY, VALUE) VALUES ("k", {"n": 1})', "NON_READ_STATEMENT"],
-      ['UPSERT INTO `_default` (KEY, VALUE) VALUES ("k", {"n": 1})', "NON_READ_STATEMENT"],
-      ['UPDATE `_default` SET n = 0 WHERE META().id = "k"', "NON_READ_STATEMENT"],
-      ['DELETE FROM `_default` USE KEYS "k"', "NON_READ_STATEMENT"],
-      ["MERGE INTO `_default` AS t USING [] AS s ON META(t).id = s.id WHEN MATCHED THEN DELETE", "NON_READ_STATEMENT"],
-      ["CREATE INDEX ix ON `_default`(n)", "NON_READ_STATEMENT"],
-      ["UPDATE STATISTICS FOR `_default` INDEX ALL", "NON_READ_STATEMENT"],
-      ["BEGIN WORK", "NON_READ_STATEMENT"],
-      ["PREPARE p FROM SELECT 1", "NON_READ_STATEMENT"],
-      ["EXECUTE p", "NON_READ_STATEMENT"],
-      ["ADVISE SELECT 1", "NON_READ_STATEMENT"],
-      ["INFER `_default`", "NON_READ_STATEMENT"],
-      ["EXECUTE FUNCTION f()", "NON_READ_STATEMENT"],
-      ["GRANT query_update ON `_default` TO agent_ro", "NON_READ_STATEMENT"],
-      ["SELECT 1 AS a; DELETE FROM `_default`", "MULTIPLE_STATEMENTS"],
-      ["-- x\rDELETE FROM `_default`", "DIALECT_AMBIGUOUS_TEXT"],
-    ])("%p is refused at admission, before anything is acquired or sent", async (sql, code) => {
-      const result = await call({ sql });
-
-      expect(result).toEqual({ content: [{ type: "text", text: fenced(code) }], isError: true });
-      expect(acquired).toEqual([]);
-      expect(cluster.sent).toEqual([]);
-    });
-
-    test.each([["EXPLAIN SELECT d.n FROM `_default` AS d"], ["VALUES (1)"], ["TABLE `_default`"]])(
-      "%p passes the MCP fence and is refused by the provider's before the statement is sent",
-      async (sql) => {
-        const result = await call({ sql });
-
-        expect(result).toEqual({
-          content: [
-            { type: "text", text: providerTextNotice(providerAuthor("couchbase")) },
-            {
-              type: "text",
-              text: "The statement was refused before it reached the database: The agent read-only execution profile sends one SQL++ statement, a SELECT (a WITH before it is fine), and nothing else; this statement does not begin with SELECT or WITH, so it was not sent. A user holding only query_select may still run UPDATE STATISTICS, BEGIN WORK, PREPARE and EXECUTE, so only a SELECT reaches the server.",
-            },
-          ],
-          structuredContent: { error: { kind: "refused-before-send", code: "QUERY_ERROR", outcome: "not-sent" } },
-          isError: true,
-        });
-        expect(acquired).toEqual(["agent-read-only"]);
-        expect(paths(cluster.sent)).toEqual(["GET /whoami", "GET /pools/default/nodeServices", "probe"]);
-      },
-    );
-
-    test("a read past the user's role is answered as the database's refusal", async () => {
-      cluster.statement = () => ({
-        status: 401,
-        payload: errorPayload(
-          13014,
-          "User does not have credentials to run queries accessing user information. Add role admin to allow the statement to run.",
+    const { handle } = await served.open(openContext());
+    try {
+      const answer = await read(
+        await served.console.execute(
+          handle,
+          { statement: "SELECT id, city FROM `travel`.`inventory`.`hotel`", page: { limit: 100, offset: 0 } },
+          callContext(),
         ),
-      });
-
-      const result = await call({ sql: "SELECT * FROM system:user_info" });
-
-      expect(result.isError).toBe(true);
-      expect(textOf(result)).toEqual([
-        DATABASE_CONTENT_NOTICE,
-        `${MCP_ENGINE_ERROR_PREFIX}User does not have credentials to run queries accessing user information. Add role admin to allow the statement to run.`,
-      ]);
-    });
-
-    test("a user holding more than query_select is refused at open, in the profile's sentence", async () => {
-      cluster.roles = [SELECT_ONLY, { role: "query_system_catalog" }];
-
-      const result = await call({ sql: "SELECT d.n FROM `_default` AS d" });
-
-      expect(acquired).toEqual(["agent-read-only"]);
-      expect(paths(cluster.sent)).toEqual(["GET /whoami"]);
-      expect(result).toEqual({
-        content: [
-          { type: "text", text: providerTextNotice(providerAuthor("couchbase")) },
-          {
-            type: "text",
-            text: `run_read_query cannot run on this connection: The agent read-only execution profile needs a Couchbase user whose only roles are query_select on named scopes of the bucket travel; the user agent_ro also holds query_system_catalog, which reach past them, so the connection is refused. A role on every scope of the bucket reaches its _system scope too, which holds Sync Gateway's and the query optimizer's own documents. Give the agent a user whose only roles are query_select[travel:<scope>], one for each scope it reads. ${ENGINES}`,
-          },
-        ],
-        structuredContent: {
-          error: { kind: "execution-profile", code: "PROFILE_PRIVILEGES_TOO_BROAD", outcome: "unknown" },
-        },
-        isError: true,
-      });
-    });
-
-    test("a server that does not refuse the probe is refused at open, in the profile's sentence", async () => {
-      cluster.probe = { status: 200, payload: queryPayload([]) };
-
-      const result = await call({ sql: "SELECT d.n FROM `_default` AS d" });
-
-      expect(result).toEqual({
-        content: [
-          { type: "text", text: providerTextNotice(providerAuthor("couchbase")) },
-          {
-            type: "text",
-            text: `run_read_query cannot run on this connection: The agent read-only execution profile needs a server that enforces its users' roles; this server ran a DELETE in the bucket travel for the user agent_ro, whose only roles are query_select, so its enforcement is unproven and the connection is refused. ${ENGINES}`,
-          },
-        ],
-        structuredContent: {
-          error: { kind: "execution-profile", code: "PROFILE_SERVER_UNENFORCED", outcome: "unknown" },
-        },
-        isError: true,
-      });
-    });
-
-    test("takes no database: a Couchbase connection reads the bucket it names", async () => {
-      const result = await call({ sql: "SELECT d.n FROM `_default` AS d", database: "other" });
-
-      expect(result).toEqual({
-        content: [
-          { type: "text", text: "This connection reads only the database it names; call again without database." },
-        ],
-        isError: true,
-      });
-      expect(paths(cluster.sent).includes("SELECT d.n FROM `_default` AS d")).toBe(false);
-    });
-
-    test("a result past the 1000-row provider budget is refused, never cut", async () => {
-      cluster.statement = () => ({
-        status: 200,
-        payload: queryPayload(Array.from({ length: 1001 }, (_, n) => ({ n }))),
-      });
-
-      const result = await call({ sql: "SELECT RAW x FROM ARRAY_RANGE(0, 2000) AS x LIMIT 1001" });
-
-      expect(result).toEqual({
-        content: [
-          {
-            type: "text",
-            text: "The result has more than 1000 rows, the most this server reads for one call. Add a LIMIT of 1000 or less, or remove your own LIMIT and page with offset.",
-          },
-        ],
-        structuredContent: { error: { kind: "row-budget-refusal", code: "QUERY_ERROR", outcome: "unknown" } },
-        isError: true,
-      });
-    });
-
-    test("a result past the 1 MiB provider budget is refused, never cut", async () => {
-      cluster.statement = () => ({ status: 200, payload: queryPayload([{ s: "x".repeat(1_048_577) }]) });
-
-      const result = await call({ sql: "SELECT d.s FROM `_default` AS d" });
-
-      expect(result).toEqual({
-        content: [
-          {
-            type: "text",
-            text: "The result is larger than 1 MiB, the most this server reads for one call. Select fewer or narrower columns, or add a smaller LIMIT.",
-          },
-        ],
-        structuredContent: { error: { kind: "byte-budget-refusal", code: "QUERY_ERROR", outcome: "unknown" } },
-        isError: true,
-      });
-    });
-
-    test("a statement past timeout_ms is answered as the timeout, the server's timeout never past it", async () => {
-      cluster.statement = () => ({ status: 200, payload: errorPayload(1080, "Timeout 1s exceeded") });
-
-      const result = await call({ sql: "SELECT d.n FROM `_default` AS d", timeout_ms: 1000 });
-
-      expect(result).toEqual({
-        content: [
-          {
-            type: "text",
-            text: "The statement did not finish within timeout_ms (1000 ms). Narrow it, or raise timeout_ms up to 30000.",
-          },
-        ],
-        structuredContent: { error: { kind: "time-budget-refusal", code: "QUERY_ERROR", outcome: "unknown" } },
-        isError: true,
-      });
-      const timeout = String(cluster.sent.at(-1)?.body?.timeout);
-      expect(timeout).toMatch(/^\d+ms$/);
-      expect(Number.parseInt(timeout, 10)).toBeLessThanOrEqual(1000);
-    });
+      );
+      expect(answer.rows).toEqual([{ id: "hotel::1", city: "Bursa" }]);
+      const health = await served.health(handle, callContext());
+      expect(health.databaseSize).toBe("16.77 MB");
+    } finally {
+      await served.close(handle, callContext());
+    }
   });
 });

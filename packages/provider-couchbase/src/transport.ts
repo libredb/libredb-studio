@@ -13,7 +13,8 @@
  *
  * This file is purely structural: no I/O, no wire-format vocabulary.
  */
-import type { TransportFailureKind } from "@libredb/provider-sdk/net";
+import type { TlsSettings } from "@libredb/provider-sdk/calls";
+import type { LookupSource, TransportFailureKind } from "@libredb/provider-sdk/net";
 
 /** A single result row. Couchbase documents are JSON objects. */
 export type CouchbaseRow = Record<string, unknown>;
@@ -129,6 +130,26 @@ export interface CouchbaseTransport {
   whoami(o: AgentRequestOpts): Promise<unknown>;
   close(): Promise<void>;
 }
+
+/** What the transport dials: the connection's fields as the open resolved them, and its SSL / TLS settings. */
+export interface CouchbaseEndpoint {
+  /** The management host; `localhost` when absent. */
+  readonly host?: string;
+  /** The management port; when absent the default for the scheme, after an SRV lookup of the host. */
+  readonly port?: number;
+  readonly user?: string;
+  readonly password?: string;
+  /** The bucket every statement's query context pins, or absent when the connection pins none. */
+  readonly bucket?: string;
+  /** The open's SSL / TLS settings (`ctx.tls`); absent or `disable` for plain http. */
+  readonly tls?: TlsSettings;
+}
+
+/**
+ * Builds the transport one session sends every request over: to `endpoint`, each socket dialled through the lookup
+ * `lookup` answers, which the open passes as its call's socket egress service.
+ */
+export type OpenCouchbaseTransport = (endpoint: CouchbaseEndpoint, lookup: LookupSource) => CouchbaseTransport;
 
 /**
  * Normalized transport failure.

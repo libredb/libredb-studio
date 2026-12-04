@@ -46,12 +46,14 @@ import { quoteIdentifier } from "./keyspace";
 import {
   type AgentQueryOpts,
   type AgentRequestOpts,
+  type CouchbaseEndpoint,
   CouchbaseError,
   type CouchbaseQueryResult,
   type CouchbaseRow,
   type CouchbaseScanConsistency,
   type CouchbaseTransport,
   type CouchbaseWarning,
+  type OpenCouchbaseTransport,
   type QueryOpts,
   type RequestOpts,
 } from "./transport";
@@ -134,20 +136,6 @@ const DURATION_PATTERN = /(\d+(?:\.\d+)?)(ns|us|µs|μs|ms|s|m|h)/g;
 // ============================================================================
 // Transport-level types
 // ============================================================================
-
-/** What the transport dials: the connection's fields as the open resolved them, and its SSL / TLS settings. */
-export interface CouchbaseEndpoint {
-  /** The management host; `localhost` when absent. */
-  readonly host?: string;
-  /** The management port; when absent the default for the scheme, after an SRV lookup of the host. */
-  readonly port?: number;
-  readonly user?: string;
-  readonly password?: string;
-  /** The bucket every statement's query context pins, or absent when the connection pins none. */
-  readonly bucket?: string;
-  /** The open's SSL / TLS settings (`ctx.tls`); absent or `disable` for plain http. */
-  readonly tls?: TlsSettings;
-}
 
 interface JsonResponse {
   httpCode: number;
@@ -578,3 +566,10 @@ export class CouchbaseHttpTransport implements CouchbaseTransport {
     return httpOrigin(this.scheme, host, this.tls ? DEFAULT_QUERY_TLS_PORT : DEFAULT_QUERY_PORT, refusal);
   }
 }
+
+/**
+ * The transport the package's record opens each session over: a `CouchbaseHttpTransport` to `endpoint`, every socket
+ * dialled through the lookup `lookup` answers, with the real SRV resolver and the SDK's own text transport.
+ */
+export const openHttpTransport: OpenCouchbaseTransport = (endpoint, lookup) =>
+  new CouchbaseHttpTransport(endpoint, lookup);

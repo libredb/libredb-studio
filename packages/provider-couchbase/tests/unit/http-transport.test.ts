@@ -19,11 +19,10 @@ import type { TextRequest, TextResponse, TextTransportOptions } from "@libredb/p
 import { CouchbaseConfigError } from "../../src/errors";
 import {
   COUCHBASE_RESPONSE_CAP_BYTES,
-  type CouchbaseEndpoint,
   CouchbaseHttpTransport,
   type CouchbaseHttpTransportDeps,
 } from "../../src/http-transport";
-import { CouchbaseError } from "../../src/transport";
+import { type CouchbaseEndpoint, CouchbaseError } from "../../src/transport";
 import { loopbackEgress, lookupRefusingEgress, type RecordingEgress, stallingEgress } from "../helpers/egress";
 import {
   closedPort,

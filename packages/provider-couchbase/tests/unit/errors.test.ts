@@ -1,10 +1,17 @@
 /**
- * The Couchbase package's failures as the record throws them (`toThrown`): their contract kind, their words, and a
- * profile refusal's deny code.
+ * The Couchbase package's failures as the record throws them (`toThrown`): their contract kind, their words, a
+ * profile refusal's deny code, and a refusal before send's not-sent outcome.
  */
 import { describe, expect, test } from "bun:test";
 import { PROVIDER_ERROR_KEY, type ProviderErrorRecord } from "@libredb/provider-sdk/errors";
-import { CouchbaseConfigError, CouchbaseProfileError, CouchbaseQueryError, toThrown } from "../../src/errors";
+import {
+  CouchbaseBudgetRefusal,
+  CouchbaseConfigError,
+  CouchbaseProfileError,
+  CouchbaseQueryError,
+  CouchbaseRefusedBeforeSendError,
+  toThrown,
+} from "../../src/errors";
 import { CouchbaseError } from "../../src/transport";
 
 type Thrown = Error & { [PROVIDER_ERROR_KEY]?: ProviderErrorRecord };
@@ -38,6 +45,25 @@ describe("Couchbase failures as the record throws them", () => {
     });
     expect(thrown.cause).toBe(error);
     expect(Object.getOwnPropertyDescriptor(thrown, "cause")?.enumerable).toBe(false);
+  });
+
+  test("a statement refused before any request is thrown with the not-sent outcome", () => {
+    const error = new CouchbaseRefusedBeforeSendError("Couchbase composes no estimating plan for the agent");
+    const thrown = toThrown(error) as Thrown;
+
+    expect(thrown[PROVIDER_ERROR_KEY]).toEqual({ kind: "refused-before-send", outcome: "not-sent" });
+    expect(thrown.message).toBe(error.message);
+  });
+
+  test("a budget refusal is thrown as the budget's own kind", () => {
+    const thrown = toThrown(
+      new CouchbaseBudgetRefusal(
+        "Read-only execution exceeded the row budget: 4 rows > 3 allowed",
+        "row-budget-refusal",
+      ),
+    ) as Thrown;
+
+    expect(thrown[PROVIDER_ERROR_KEY]).toEqual({ kind: "row-budget-refusal" });
   });
 
   test("a failure that is not the package's passes as it is, the transport's own failure included", () => {
