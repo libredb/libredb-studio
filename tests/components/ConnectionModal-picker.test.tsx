@@ -161,7 +161,18 @@ describe("the connection dialog's engine picker", () => {
 
     const external = groupButtons("External");
     const example = external.indexOf("ExampleDB");
-    expect(external.slice(example - 1, example + 2)).toEqual(["etcd", "ExampleDB", "Firestore"]);
+    // ExampleDB sits between two bundled engines, so its place is one the display-name order decides.
+    expect(example).toBeGreaterThan(0);
+    expect(example).toBeLessThan(external.length - 1);
+    const expected = inPickerOrder(planted.client.engines)
+      .filter((engine) => engine.client.location === "external")
+      .map((engine) => engine.client.displayName);
+    const at = expected.indexOf("ExampleDB");
+    expect(external.slice(example - 1, example + 2)).toEqual(expected.slice(at - 1, at + 2));
+    // Its neighbours are the bundled names the picker's collator puts on either side of it.
+    const collator = new Intl.Collator("en", { sensitivity: "base" });
+    expect(collator.compare(external[example - 1], "ExampleDB")).toBeLessThan(0);
+    expect(collator.compare("ExampleDB", external[example + 1])).toBeLessThan(0);
     expect(groupButtons("Embedded")).toEqual(["Aardvark", "LibreDB"]);
 
     const neutral = lucideClass(PACKAGE_ENGINE_ICON);

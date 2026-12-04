@@ -260,7 +260,6 @@ describe("a seed's agent secret", () => {
       { ...AGENT_SEED, managed: false },
       { ...AGENT_SEED, type: "elasticsearch", apiKeyId: "${LEAK_TEST_KEY_ID}" },
       { ...AGENT_SEED, type: PLANTED_FORM_ENGINE, agentUser: undefined, user: "owner" },
-      { ...AGENT_SEED, type: "etcd", agentUser: "root", mcp: true },
     ];
     for (const entry of refused) {
       const config = { version: "1", connections: [{ name: entry.id, roles: ["admin"], ...entry }] };

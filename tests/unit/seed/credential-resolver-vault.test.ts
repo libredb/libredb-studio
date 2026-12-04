@@ -265,7 +265,7 @@ describe("credential-resolver vault scheme", () => {
    */
   describe("the TLS material under ssl (#1089)", () => {
     type SeedSsl = NonNullable<SeedConnection["ssl"]>;
-    const ETCD_PATH_URL = "http://127.0.0.1:8200/v1/secret/data/prod/etcd";
+    const CLUSTER_PATH_URL = "http://127.0.0.1:8200/v1/secret/data/prod/cluster";
     const vaultData = (data: Record<string, string>, calls: string[]) =>
       (async (input: RequestInfo | URL) => {
         calls.push(String(input));
@@ -290,7 +290,7 @@ describe("credential-resolver vault scheme", () => {
       async (field) => {
         const calls: string[] = [];
         const ssl: SeedSsl = { mode: "verify-full", rejectUnauthorized: true };
-        ssl[field] = `\${vault:secret/data/prod/etcd#${field}}`;
+        ssl[field] = `\${vault:secret/data/prod/cluster#${field}}`;
         const expected: SeedSsl = { mode: "verify-full", rejectUnauthorized: true };
         expected[field] = `vault ${field}`;
 
@@ -299,7 +299,7 @@ describe("credential-resolver vault scheme", () => {
         });
 
         expect(resolved.ssl).toStrictEqual(expected);
-        expect(calls).toEqual([ETCD_PATH_URL]);
+        expect(calls).toEqual([CLUSTER_PATH_URL]);
       },
     );
 
@@ -312,9 +312,9 @@ describe("credential-resolver vault scheme", () => {
           ...baseConn,
           ssl: {
             mode: "verify-full",
-            caCert: "${vault:secret/data/prod/etcd#ca}",
-            clientCert: "${vault:secret/data/prod/etcd#cert}",
-            clientKey: "${vault:secret/data/prod/etcd#key}",
+            caCert: "${vault:secret/data/prod/cluster#ca}",
+            clientCert: "${vault:secret/data/prod/cluster#cert}",
+            clientKey: "${vault:secret/data/prod/cluster#key}",
           },
         },
         [],
@@ -327,7 +327,7 @@ describe("credential-resolver vault scheme", () => {
         clientCert: "VAULT-CERT",
         clientKey: "VAULT-KEY",
       });
-      expect(calls).toEqual([ETCD_PATH_URL]);
+      expect(calls).toEqual([CLUSTER_PATH_URL]);
     });
 
     it("returns the connection unchanged, and makes no request, when its ssl object holds no reference", async () => {
@@ -341,21 +341,21 @@ describe("credential-resolver vault scheme", () => {
     });
 
     it("never writes into the connection's own ssl object", async () => {
-      const ssl = { mode: "verify-full" as const, clientKey: "${vault:secret/data/prod/etcd#clientKey}" };
+      const ssl = { mode: "verify-full" as const, clientKey: "${vault:secret/data/prod/cluster#clientKey}" };
       const conn = { ...baseConn, ssl };
 
       const resolved = await resolveVaultCredentials(conn, [], { fetch: vaultData({ clientKey: "VAULT-KEY" }, []) });
 
       expect(resolved.ssl?.clientKey).toBe("VAULT-KEY");
       expect(conn.ssl).toBe(ssl);
-      expect(ssl).toStrictEqual({ mode: "verify-full", clientKey: "${vault:secret/data/prod/etcd#clientKey}" });
+      expect(ssl).toStrictEqual({ mode: "verify-full", clientKey: "${vault:secret/data/prod/cluster#clientKey}" });
     });
 
     it("names ssl.clientKey when its ${vault:...} reference has no #key", async () => {
       const failure = resolveVaultCredentials(
         {
           ...baseConn,
-          ssl: { mode: "verify-full", clientKey: "${vault:secret/data/prod/etcd}" },
+          ssl: { mode: "verify-full", clientKey: "${vault:secret/data/prod/cluster}" },
         },
         [],
       );
@@ -365,7 +365,7 @@ describe("credential-resolver vault scheme", () => {
     });
 
     it("leaves a ${vault:...} reference under ssl untouched on the list path, with no plaintext warning", () => {
-      const reference = "${vault:secret/data/prod/etcd#clientKey}";
+      const reference = "${vault:secret/data/prod/cluster#clientKey}";
 
       const resolved = resolveConnectionCredentials(
         {
@@ -389,7 +389,7 @@ describe("credential-resolver vault scheme", () => {
         [],
       );
       const opened = await resolveVaultCredentials(
-        { ...baseConn, ssl: { mode: "verify-full", clientKey: "${vault:secret/data/prod/etcd#clientKey}" } },
+        { ...baseConn, ssl: { mode: "verify-full", clientKey: "${vault:secret/data/prod/cluster#clientKey}" } },
         [],
         { fetch: vaultData({ clientKey: "VAULT-KEY-must-not-be-logged" }, []) },
       );

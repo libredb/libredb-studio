@@ -1,7 +1,7 @@
 /**
  * Redis's tab type: Redis's case moved out of the shared test tests/unit/editor/tab-language.test.ts, under its describe
  * path "resolveTabType", with its title, inputs and assertion kept (`makeCaps` copied). The rule over every declared
- * dialect stays in that file on LibreDB's, etcd's, oxia's and s3's cases. Redis's switch removes tests/unit/db/redis/
+ * dialect stays in that file on LibreDB's, S3's and Firestore's cases. Redis's switch removes tests/unit/db/redis/
  * whole and names each title here in its case table.
  */
 import { describe, expect, test } from "bun:test";

@@ -232,6 +232,20 @@ function persistableIds(): {
 
 const AGENT = { mode: "agent" } as const;
 
+/**
+ * The first legacy engine whose grants hold an agent reading and a statement language, with that language, read at run
+ * time: the engine the operations header cases read a reading on, and craft one without.
+ */
+const READING_ENGINE: { readonly id: string; readonly language: string } = (() => {
+  const engine = shippedEngines().find(
+    ({ layout, grants }) => layout === "legacy" && grants.agentReadings.length > 0 && grants.statementLanguage !== null,
+  );
+  if (engine === undefined || engine.grants.statementLanguage === null) {
+    throw new Error("no legacy engine's grants hold an agent reading and a statement language");
+  }
+  return { id: engine.id, language: engine.grants.statementLanguage };
+})();
+
 describe("runHeaderRefusal", () => {
   test("a header that names neither id is readable", () => {
     expect(runHeaderRefusal(AGENT)).toBeNull();
@@ -416,24 +430,27 @@ describe("runHeaderRefusal", () => {
   );
 
   test("a planning operations header on such an engine is read", async () => {
-    // etcd's record, crafted to offer agent mode no reading.
-    await withCatalog(craftedCatalog({ etcd: { agentReadings: [] } }), () => {
-      expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine: "etcd" })?.field).toBe("workflowType");
-      expect(runHeaderRefusal({ mode: "planning", workflowType: "operations", engine: "etcd" })).toBeNull();
+    // The reading engine's record, crafted to offer agent mode no reading.
+    const { id } = READING_ENGINE;
+    await withCatalog(craftedCatalog({ [id]: { agentReadings: [] } }), () => {
+      expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine: id })?.field).toBe("workflowType");
+      expect(runHeaderRefusal({ mode: "planning", workflowType: "operations", engine: id })).toBeNull();
     });
   });
 
   test("an agent-mode header on an engine that offers no reading is read for a workflow other than operations", async () => {
-    // etcd's record, crafted to offer agent mode no reading.
-    await withCatalog(craftedCatalog({ etcd: { agentReadings: [] } }), () => {
-      expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine: "etcd" })?.field).toBe("workflowType");
-      expect(runHeaderRefusal({ ...AGENT, statementLanguage: "etcdctl", engine: "etcd" })).toBeNull();
+    // The reading engine's record, crafted to offer agent mode no reading.
+    const { id, language } = READING_ENGINE;
+    await withCatalog(craftedCatalog({ [id]: { agentReadings: [] } }), () => {
+      expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine: id })?.field).toBe("workflowType");
+      expect(runHeaderRefusal({ ...AGENT, statementLanguage: language, engine: id })).toBeNull();
     });
   });
 
   test("an agent-mode operations header on an engine that offers a reading is read", () => {
+    const { id, language } = READING_ENGINE;
     expect(
-      runHeaderRefusal({ ...AGENT, statementLanguage: "etcdctl", workflowType: "operations", engine: "etcd" }),
+      runHeaderRefusal({ ...AGENT, statementLanguage: language, workflowType: "operations", engine: id }),
     ).toBeNull();
   });
 

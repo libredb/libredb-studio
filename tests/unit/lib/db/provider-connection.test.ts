@@ -208,9 +208,9 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     class Connection {
       id = "fnd2";
       name = "fnd2";
-      type = "etcd" as const;
-      host = "etcd.internal";
-      port = 2379;
+      type = "postgres" as const;
+      host = "db.internal";
+      port = 5432;
       createdAt = new Date(0);
       sshTunnel: unknown;
       constructor(sshTunnel: unknown) {
@@ -439,7 +439,6 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
   test.each([
     ["postgres", "schema"],
     ["trino", "serviceName"],
-    ["etcd", "database"],
   ] as const)(
     "the seal framed on the provider's copy equals the one framed on providerConnection of the record, for a %s record with %s, which its engine does not receive",
     async (type: DatabaseType, field) => {

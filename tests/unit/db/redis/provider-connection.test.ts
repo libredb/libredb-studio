@@ -2,7 +2,7 @@
  * Redis's row of the provider copy's seal: Redis's row moved out of the shared test
  * tests/unit/lib/db/provider-connection.test.ts, under its describe path "providerConnection, the connection a provider
  * is built from (FND-2)", as a one-row table so its printed title is exact, with its inputs and assertions kept. The
- * rule over every engine stays in that file on its postgres, trino and etcd rows. Redis's switch removes
+ * rule over every engine stays in that file on its postgres and trino rows. Redis's switch removes
  * tests/unit/db/redis/ whole and names each title here in its case table.
  */
 import { describe, expect, test } from "bun:test";

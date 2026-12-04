@@ -44,6 +44,18 @@ import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const IDS = Object.keys(BUNDLED_MIGRATION_DDL) as BundledEngineId[];
 
+/** A refused declaration: an entry that refuses table DDL. */
+type RefusedEntry = Extract<MigrationDdlEntry, { tableDdl: "refused" }>;
+
+/** The first bundled id whose migration DDL declaration refuses table DDL, with that entry, read at run time. */
+const REFUSED: { readonly id: BundledEngineId; readonly entry: RefusedEntry } = (() => {
+  for (const id of IDS) {
+    const entry: MigrationDdlEntry = BUNDLED_MIGRATION_DDL[id];
+    if (entry.tableDdl === "refused") return { id, entry };
+  }
+  throw new Error("no bundled migration DDL declaration refuses table DDL");
+})();
+
 /** Whether `value` is frozen with every object under it, a function left as it is. */
 function frozenThrough(value: unknown): boolean {
   if (typeof value !== "object" || value === null) return true;
@@ -166,21 +178,20 @@ describe("Studio's migration DDL, composed from the declarations", () => {
   });
 
   test("a refused declaration composes to its refusal line, no wrapper and its reasons, naming no function", () => {
-    const etcd = BUNDLED_MIGRATION_DDL.etcd;
-    if (etcd.tableDdl !== "refused") throw new Error("etcd's migration DDL writes table DDL");
-    expect(MIGRATION_DDL.etcd).toEqual({
+    const { id, entry } = REFUSED;
+    expect(MIGRATION_DDL[id]).toEqual({
       tableDdl: "refused",
-      refusal: etcd.refusal,
+      refusal: entry.refusal,
       transactionWrapper: null,
-      reasons: [...etcd.reasons],
+      reasons: [...entry.reasons],
     });
-    expect(Object.keys(MIGRATION_DDL.etcd)).toEqual(["tableDdl", "refusal", "transactionWrapper", "reasons"]);
+    expect(Object.keys(MIGRATION_DDL[id])).toEqual(["tableDdl", "refusal", "transactionWrapper", "reasons"]);
     // A refused entry composes with no function table at all: it names no function.
     const empty = {
       ...Object.fromEntries(Object.keys(MIGRATION_DDL_FUNCTIONS).map((kind) => [kind, {}])),
       shared: Object.fromEntries(Object.keys(MIGRATION_DDL_FUNCTIONS.shared).map((slot) => [slot, {}])),
     } as unknown as MigrationDdlFunctions;
-    expect(composeMigrationDdl("etcd", etcd, empty)).toEqual(MIGRATION_DDL.etcd);
+    expect(composeMigrationDdl(id, entry, empty)).toEqual(MIGRATION_DDL[id]);
     // A written entry does not, even one naming only shared functions by their vocabulary names.
     expect(() => composeMigrationDdl("postgres", writtenEntry("postgres"), empty)).toThrow(
       'postgres names the function "createTablePrimaryKeyStandard", which Studio holds no function for.',
@@ -255,10 +266,9 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       ),
     ).toThrow('cassandra names the function "createTablePrimaryKey", which Studio holds no function for.');
     // A refused engine holds no function of its own at any slot: mysql's first own name, its index drop, is refused.
-    const etcd = BUNDLED_MIGRATION_DDL.etcd;
-    expect(() => composeMigrationDdl("etcd", { ...mysql, reasons: etcd.reasons }, MIGRATION_DDL_FUNCTIONS)).toThrow(
-      'etcd names the function "dropIndex", which Studio holds no function for.',
-    );
+    expect(() =>
+      composeMigrationDdl(REFUSED.id, { ...mysql, reasons: REFUSED.entry.reasons }, MIGRATION_DDL_FUNCTIONS),
+    ).toThrow(`${REFUSED.id} names the function "dropIndex", which Studio holds no function for.`);
   });
 
   test("Studio's migration DDL function table holds exactly the functions the committed declarations name, each at its own slot", () => {

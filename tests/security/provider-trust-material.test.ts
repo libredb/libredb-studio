@@ -90,10 +90,13 @@ describe("the operator's CA bundle reaches only the providers whose TLS does not
     expect(pathsToObject(db2, callers)).toEqual([]);
     expect(markersReachableFrom(db2, callers.certificates)).toEqual([]);
 
-    // etcd keeps its whole build context, so a copied caller's field would sit there.
-    const etcd = await createDatabaseProvider(censusConnection("etcd"), {}, context);
-    expect(pathsToObject(etcd, trustMaterial())).toEqual([]);
-    expect(pathsToObject(etcd, callers)).toEqual([]);
+    // Every provider, those that keep their whole build context among them: a copied caller's field would sit there.
+    const reached: { type: string; paths: string[] }[] = [];
+    for (const type of TYPES) {
+      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type], {}, context);
+      reached.push({ type, paths: pathsToObject(provider, callers) });
+    }
+    expect(reached).toEqual(TYPES.map((type) => ({ type, paths: [] })));
   });
 
   test("an invalid bundle refuses a Db2 build by name before anything is built, and a PostgreSQL build goes on as before", async () => {

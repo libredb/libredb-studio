@@ -2,9 +2,9 @@ import "../setup-dom";
 
 import { describe, expect, mock, test } from "bun:test";
 import { act } from "@testing-library/react";
-import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { type EditableEngine, SASL_MECHANISMS } from "../helpers/package-catalog";
-import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 
 import { useConnectionForm } from "@/hooks/use-connection-form";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
@@ -231,9 +231,11 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
   });
 
   test("the choices about how to connect are kept: read-only, the object scan and the query timeout", async () => {
-    const { result, onConnect } = renderForm();
-    // etcd, whose write paths are gated, so the form writes the mode it keeps.
-    act(() => result.current.setType("etcd"));
+    // A guarded grant, so the form writes the mode it keeps.
+    const { result, onConnect } = renderForm(
+      null,
+      withGrants(bundledClientCatalog(), "postgres", { writeReach: "guarded" }),
+    );
     act(() => result.current.setReadOnly(true));
     act(() => result.current.setSkipObjectScan(true));
     act(() => result.current.setQueryTimeout("30000"));

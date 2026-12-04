@@ -2318,9 +2318,8 @@ describe("the census", () => {
         ),
       ),
     ).toEqual([]);
-    // Vacuity: some engine declares a typed card, its kinds and a spec placed nowhere. A typed target and a preview are
-    // held on a planted provider's specs in the next title.
-    expect(stated((spec) => spec.confirmation === "typed" && spec.title !== null).length).toBeGreaterThan(0);
+    // Vacuity: some engine declares its kinds and a spec placed nowhere. A typed and titled card, a typed target and a
+    // preview are held on a planted provider's specs in the next title.
     expect(stated((spec) => spec.kinds !== null).length).toBeGreaterThan(0);
     expect(stated((spec) => !spec.perEntity && !spec.global).length).toBeGreaterThan(0);
   });
@@ -2350,6 +2349,17 @@ describe("the census", () => {
       description: null,
       confirmation: "typed-target",
       preview: true,
+      kinds: null,
+    });
+    expect(specs.find((spec) => spec.operation === "defragment")).toEqual({
+      operation: "defragment",
+      label: "Defragment",
+      perEntity: false,
+      global: true,
+      title: SYNTHETIC_ENTITY_CAPABILITIES.maintenanceOperationSpecs.defragment.title,
+      description: SYNTHETIC_ENTITY_CAPABILITIES.maintenanceOperationSpecs.defragment.description,
+      confirmation: "typed",
+      preview: false,
       kinds: null,
     });
   });
@@ -4338,12 +4348,25 @@ describe("the census", () => {
 
     expect(readBack.filter(([, ids]) => ids.length > 0).map(([fact, ids]) => `${fact}: ${ids.join(", ")}`)).toEqual([]);
     expect(readBack.length).toBe(3);
-    // Vacuity: some provider declares no write reach and some does, with an editor proof and a gate among them, and
-    // some declares a metadata-only answer and an inline edit refusal.
+    // Vacuity: some provider declares no write reach and some does, with an editor proof among them, and some declares
+    // a metadata-only answer and an inline edit refusal. A gate is held on a planted provider's write reach: the census
+    // reader writes it as the declaration states one.
     const paths = (d: BundledDeclaration) => Object.values(d.safeguards.writePaths);
     expect(stated((d) => paths(d).every((path) => path.reach === "open")).length).toBeGreaterThan(0);
     expect(stated((d) => d.safeguards.writePaths.editor.reach === "absent").length).toBeGreaterThan(0);
-    expect(stated((d) => paths(d).some((path) => path.reach === "gated")).length).toBeGreaterThan(0);
+    const gate = { module: "src/lib/db/read-only-gate.ts", symbol: "refuseWrites" };
+    const planted = declaredWritePaths(PLANTED, {
+      editor: { reach: "gated", gate },
+      objectEdit: { reach: "open" },
+      maintenance: { reach: "open" },
+      transaction: { reach: "absent" },
+    });
+    expect(planted).toEqual({
+      editor: { reach: "gated", gate },
+      objectEdit: { reach: "open" },
+      maintenance: { reach: "open" },
+      transaction: { reach: "absent", proof: null },
+    });
     expect(stated((d) => d.safeguards.metadataOnly !== null).length).toBeGreaterThan(0);
     expect(stated((d) => d.safeguards.inlineEditRefusedColumns !== null).length).toBeGreaterThan(0);
   });
@@ -4357,18 +4380,20 @@ describe("the census", () => {
   });
 
   test("a declared write reach that misses a path is refused by name by the census, and the generator writes the authored safeguards whatever the provider declares", () => {
-    const { editor, objectEdit, maintenance } = CAPABILITIES.etcd.writeReach ?? {};
+    // The first shipped engine whose provider declares a write reach, read at run time.
+    const type = SHIPPED_DATABASE_TYPES.find((candidate) => CAPABILITIES[candidate].writeReach !== undefined);
+    if (type === undefined) throw new Error("no shipped provider declares a write reach");
+    const { editor, objectEdit, maintenance } = CAPABILITIES[type].writeReach ?? {};
     const partial = { editor, objectEdit, maintenance } as unknown as ProviderCapabilities["writeReach"];
-    const refusal = "etcd: the provider declares a write reach with no transaction path";
+    const refusal = `${type}: the provider declares a write reach with no transaction path`;
 
-    expect(CAPABILITIES.etcd.writeReach).toBeDefined();
     // The safeguards are authored, so the generator builds none from the provider: the census reads them back to it.
     expect(
-      buildEngineDeclaration("etcd", { ...CAPABILITIES.etcd, writeReach: partial }, authored("etcd")).safeguards,
-    ).toEqual(declared("etcd").safeguards);
-    expect(() => declaredWritePaths("etcd", partial)).toThrow(refusal);
+      buildEngineDeclaration(type, { ...CAPABILITIES[type], writeReach: partial }, authored(type)).safeguards,
+    ).toEqual(declared(type).safeguards);
+    expect(() => declaredWritePaths(type, partial)).toThrow(refusal);
     // The documented absence stays open on every path.
-    expect(Object.values(declaredWritePaths("etcd", undefined)).map((path) => path.reach)).toEqual([
+    expect(Object.values(declaredWritePaths(type, undefined)).map((path) => path.reach)).toEqual([
       "open",
       "open",
       "open",
