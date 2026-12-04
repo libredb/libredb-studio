@@ -100,7 +100,11 @@ export interface GeneratorEngine {
       readonly dialect:
         | (DialectOffers & {
             readonly generators: DialectRequests;
-            readonly requestFunctions?: { readonly table: string; readonly select: string };
+            readonly requestFunctions?: {
+              readonly table: string;
+              readonly select: string;
+              readonly rowAction?: string;
+            };
           })
         | null;
     };

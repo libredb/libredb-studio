@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "19c510de6aa601a25449687c97ab3d269125fd71a1b1eded206078f942b2d571";
+export const MANIFEST_SCHEMA_SHA256 = "018d1c2c129e958f59f0157c9be9ae1edff150fba136807ade8470dd245132e6";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1387,7 +1387,7 @@ export type ExplainFormat = string | null;
 /** A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither MongoDB's JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name. */
 export type QueryDialect = string;
 
-/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: whether Profile is offered. offersCodeGeneration: whether the code generator is offered. offersCountQuery: whether Generate Count Query is offered, never where generators states request templates. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, or null where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, stated only where generators is null and offersCountQuery is false. */
+/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: whether Profile is offered. offersCodeGeneration: whether the code generator is offered. offersCountQuery: whether Generate Count Query is offered, never where generators states request templates. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, or null where the dialect's requests are not stated as data. requestFunctions: the functions of the engine's own function table that write those two requests, and the request of each row action the engine's object model declares, stated only where generators is null and offersCountQuery is false. */
 export type QueryDialectRow = {
   readonly name: QueryDialect;
   readonly offersColumnProfiling: boolean;
@@ -1399,10 +1399,11 @@ export type QueryDialectRow = {
   readonly requestFunctions?: DialectRequestFunctions;
 } | null;
 
-/** The functions of the engine's own function table that write a dialect's requests, each called on Studio's server with the object's path, its columns, each column's name and type as the tree holds them (an empty list where the caller holds none), and a scope whose namesKey is true where the path names one key the key browser opened rather than the object the tree drew, whose readRanges are the object's readable pieces as the engine's tree answer listed them, left out where it listed none, and whose readOnly is true where the connection Studio serves is in read-only mode, and answering the request's text, at most 2097152 UTF-8 bytes holding no control character but a line feed (U+0000 to U+0009, U+000B to U+001F, U+007F to U+009F), no format character (Unicode category Cf) and no line or paragraph separator (U+2028, U+2029), or null where it writes none for that object. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
+/** The functions of the engine's own function table that write a dialect's requests, each called on Studio's server with the object's path, its columns, each column's name and type as the tree holds them (an empty list where the caller holds none), and a scope whose namesKey is true where the path names one key the key browser opened rather than the object the tree drew, whose readRanges are the object's readable pieces as the engine's tree answer listed them, left out where it listed none, and whose readOnly is true where the connection Studio serves is in read-only mode, and answering the request's text, at most 2097152 UTF-8 bytes holding no control character but a line feed (U+0000 to U+0009, U+000B to U+001F, U+007F to U+009F), no format character (Unicode category Cf) and no line or paragraph separator (U+2028, U+2029), or null where it writes none for that object. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. rowAction: the request a row action the engine's object model declares opens in a tab and runs, called instead with the object's path, the action's id and a scope whose kind is the object's kind, one the model declares the action for, and whose readOnly is the connection's read-only mode, and answering as the two others do; named exactly where the object model declares at least one row action. */
 export interface DialectRequestFunctions {
   readonly table: FunctionName;
   readonly select: FunctionName;
+  readonly rowAction?: FunctionName;
 }
 
 /** The requests a dialect whose tabs hold a JSON request writes, each as a template, or null where they are not stated as data. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
@@ -2530,7 +2531,7 @@ export interface KindGroup {
   readonly label: string;
 }
 
-/** One action a row of a named kind offers, which opens a tab running the statement the engine's query dialect writes for the object. id: what that statement is asked for. activates: whether activating such a row runs the action instead of opening the kind's source, which at most one action may state for a kind. */
+/** One action a row of a named kind offers, which opens a tab running the statement the engine's query dialect writes for the object: for a provider package engine, the request the function its dialect row names at requestFunctions.rowAction writes on Studio's server. id: what that statement is asked for. activates: whether activating such a row runs the action instead of opening the kind's source, which at most one action may state for a kind. */
 export interface KindRowAction {
   readonly id: string;
   readonly label: string;

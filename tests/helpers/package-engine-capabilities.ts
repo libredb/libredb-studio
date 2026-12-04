@@ -8,8 +8,9 @@
  * - `acmecapsplain`: the SDK's minimal declaration, SQL with no dialect, no explain format and no object model;
  * - `acmecapsdialect`: the first query dialect Studio's bundled catalog states, its row, tab editor and editor language
  *   copied from Studio's catalog so the composition admits it, and the first explain format Studio holds;
- * - `acmecapsmodelled`: an object model stating two container levels, kinds with source, a group, a row action, a walk
- *   scope and a masked kind;
+ * - `acmecapsmodelled`: an object model stating two container levels, kinds with source, a group, row actions, a walk
+ *   scope and a masked kind, and a query dialect of its own whose row names the request functions that write the row
+ *   actions' requests, functions its package exports and no case calls;
  * - `acmecapstree`: an object model of one container level and one writable relation kind with columns, the one the
  *   component tests render;
  * - `acmecapsbare`: an object model stating no container level and no object kind, every member at its absence;
@@ -256,12 +257,49 @@ function callsManifest(
   return verdict.manifest;
 }
 
+/** The names `acmecapsmodelled`'s dialect row states for its request functions, the row action's among them. */
+const ROW_ACTION_REQUEST_FUNCTIONS = Object.freeze({
+  table: "treeClickRequest",
+  select: "generateQueryRequest",
+  rowAction: "rowActionRequest",
+});
+
+/**
+ * `engine` stating a query dialect of its own, `acmecapsrows`, that offers nothing and states no request templates,
+ * whose row names `ROW_ACTION_REQUEST_FUNCTIONS`: an engine whose model declares row actions names the function that
+ * writes their requests.
+ */
+function withRowActionDialect(engine: EditableEngine): void {
+  engine.editor.dialect = {
+    name: "acmecapsrows",
+    offersColumnProfiling: false,
+    offersCodeGeneration: false,
+    offersCountQuery: false,
+    offersSqlExport: false,
+    historyMask: null,
+    generators: null,
+    requestFunctions: { ...ROW_ACTION_REQUEST_FUNCTIONS },
+  };
+}
+
+/** The function table of `acmecapsmodelled`'s package: the three request functions, each throwing if a case calls it. */
+function rowActionFunctions(id: string) {
+  const uncalled = () => {
+    throw new Error("no case of the capability tests calls a request function");
+  };
+  return {
+    [id]: Object.fromEntries(Object.values(ROW_ACTION_REQUEST_FUNCTIONS).map((name) => [name, uncalled])),
+  };
+}
+
 /**
  * The minimal manifest for engine `id` declaring `model`, its package offering the object tree and object source calls
- * the model's kinds with source need, admitted by the host's validator.
+ * the model's kinds with source need, admitted by the host's validator; a model that declares row actions is stated
+ * beside the dialect row that names their function (`withRowActionDialect`).
  */
 function modelledManifest(id: string, model: ObjectModel): ProviderManifest {
-  return callsManifest(id, { objects: { tree: "offered", source: "offered" } }, model);
+  const edit = model.rowActions.length > 0 ? withRowActionDialect : undefined;
+  return callsManifest(id, { objects: { tree: "offered", source: "offered" } }, model, edit);
 }
 
 /** The catalog of the planted engines beside the legacy records, `acmecapsmasked` granted its exemption by its row. */
@@ -276,7 +314,9 @@ export function plantedCapabilitiesCatalog(): ServerCatalog {
   const admitted = [
     admittedFor("acme-caps-plain", admittedManifest(ids.plain)),
     admittedFor("acme-caps-dialect", admittedManifest(ids.dialect, withHeldDialect)),
-    admittedFor("acme-caps-modelled", modelledManifest(ids.modelled, PLANTED_RICH_MODEL)),
+    admittedFor("acme-caps-modelled", modelledManifest(ids.modelled, PLANTED_RICH_MODEL), {
+      functions: rowActionFunctions(ids.modelled),
+    }),
     admittedFor("acme-caps-tree", modelledManifest(ids.tree, PLANTED_TREE_MODEL)),
     admittedFor("acme-caps-bare", modelledManifest(ids.bare, PLANTED_BARE_MODEL)),
     masked,

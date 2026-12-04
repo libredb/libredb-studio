@@ -1,16 +1,17 @@
 /**
  * The function table slots Studio calls a package's function for (docs/providers/CONTRACT.md, clauses M-32 and M-68):
- * of the twenty slots the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the thirteen of an engine's agent
- * overlay, its statement language's request reader, the two request functions of its editor's dialect row, its
- * connection string's seed check, its SQL text's command redaction reader, its statement language's confirmation
- * reader and its connection import's reader, the sixteen ./package-functions binds: the nine `callPackageFunction`
- * calls for the agent overlay, the four catalog composers, the schema fold, the two profile shape tests, the statistics
- * builder and the capture builder; the request reader `readPackageRequest` calls; the two request functions of the
- * editor's dialect row `callPackageFunction` calls for ./dialect-requests; the seed check `checkPackageSeed` calls for
- * the seed load (src/lib/seed/types.ts); the command redaction reader `readPackageKeptStatement` calls for the query
- * event log (src/lib/db/sql-grammar/statement-redaction.ts); the confirmation reader `readPackageConfirmation` calls
- * for the confirmation gate (src/lib/db/server-catalog-compose.ts binds it into the engine record's statement language
- * row); and the connection import's reader `readPackageConnectionImport` calls for the connection dialog's import
+ * of the twenty-one slots the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the thirteen of an engine's agent
+ * overlay, its statement language's request reader, the three request functions of its editor's dialect row, its
+ * connection string's seed check, its SQL text's command redaction reader, its statement language's confirmation reader
+ * and its connection import's reader, the seventeen ./package-functions binds: the nine `callPackageFunction` calls for
+ * the agent overlay, the four catalog composers, the schema fold, the two profile shape tests, the statistics builder
+ * and the capture builder; the request reader `readPackageRequest` calls; the three request functions of the editor's
+ * dialect row, the tree click's, Generate Query's and a row action's, `callPackageFunction` calls for
+ * ./dialect-requests; the seed check `checkPackageSeed` calls for the seed load (src/lib/seed/types.ts); the command
+ * redaction reader `readPackageKeptStatement` calls for the query event log
+ * (src/lib/db/sql-grammar/statement-redaction.ts); the confirmation reader `readPackageConfirmation` calls for the
+ * confirmation gate (src/lib/db/server-catalog-compose.ts binds it into the engine record's statement language row);
+ * and the connection import's reader `readPackageConnectionImport` calls for the connection dialog's import
  * (src/app/api/connections/import/route.ts); each a slot whose answer form the SDK states (`FUNCTION_ANSWER_FORMS`).
  *
  * A package engine that states a name at any other slot of the table, a retry, a row mapper or a grounding derivation,
@@ -41,6 +42,7 @@ export const BOUND_FUNCTION_SLOTS: readonly AnsweredFunctionSlot[] = Object.free
   "/sqlText/redaction/reader",
   "/statementLanguageData/confirmation/function",
   "/connection/import/importer",
+  "/editor/dialect/requestFunctions/rowAction",
 ]);
 
 /**

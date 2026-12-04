@@ -14,6 +14,12 @@
  * holding no control character but a line feed, no format character and no line or paragraph separator, or null where
  * the function writes no request for that object.
  *
+ * A row action the engine's object model declares for an object's kind is written the same way, by the function the
+ * row names at `requestFunctions.rowAction` (`writePackageRowAction`): handed a frozen copy of the object's path, the
+ * action's id and a frozen scope of the object's kind and the connection's read-only mode alone (the SDK's
+ * `dialectRowActionArguments`), and only for an action the model declares for that kind (`isDeclaredRowAction`), so
+ * the package never sees an action or a kind a caller made up. Its answer is held to the same request form.
+ *
  * The browser never calls a package's function: the standalone shell fetches the text from Studio's server
  * (`POST /api/db/objects/request`), the embedded workspace asks its host, whose server answers with the published
  * library's `writeObjectRequest` (./library-admission), and the VS Code extension's backend calls `writePackageRequest`
@@ -24,12 +30,15 @@ import {
   ANSWER_LIST_MAX,
   type DialectRequestColumn,
   type DialectRequestScope,
+  type DialectRowActionScope,
   dialectRequestArguments,
+  dialectRowActionArguments,
   type ObjectReadRange,
 } from "@libredb/provider-sdk/calls";
+import { rowActionsForKind } from "@/lib/db/object-kinds";
 import { GeneratorRefusedError } from "@/lib/db/query-generators";
 import { objectSegment } from "@/lib/db/query-generators/shared";
-import type { EngineRecord } from "@/lib/db/server-catalog";
+import { declaredSessionModel, type EngineRecord } from "@/lib/db/server-catalog";
 import type { ColumnSchema } from "@/lib/types";
 import { callPackageFunction } from "./package-functions";
 
@@ -45,6 +54,9 @@ const REQUEST_SLOTS = Object.freeze({
   select: "/editor/dialect/requestFunctions/select",
 } as const satisfies Record<DialectRequestForm, string>);
 
+/** The function table slot of a row action's request. */
+const ROW_ACTION_SLOT = "/editor/dialect/requestFunctions/rowAction";
+
 /**
  * The sentence a request is refused with where the package's function answered null for the object: a fixed sentence,
  * quoting nothing of the object or the package.
@@ -58,6 +70,13 @@ export const PACKAGE_REQUEST_DECLINED_SENTENCE =
  */
 export const NOT_WRITTEN_ON_SERVER_SENTENCE =
   "Studio writes this engine's requests in the browser: its query dialect names no request functions.";
+
+/**
+ * The sentence a row action is refused with where the engine's object model declares no action of that id for the
+ * object's kind, before any call: a fixed sentence, quoting nothing of the action or the kind.
+ */
+export const UNDECLARED_ROW_ACTION_SENTENCE =
+  "Studio writes no request for this row action: the engine declares no such action for the object's kind.";
 
 /**
  * The sentence a request's columns are refused with where they are not a list of at most `ANSWER_LIST_MAX.columns`
@@ -155,6 +174,50 @@ export function writePackageRequest(
 ): string {
   objectSegment(path);
   const request = callPackageFunction(engine, REQUEST_SLOTS[form], dialectRequestArguments(path, columns, scope));
+  if (request === null) throw new GeneratorRefusedError(PACKAGE_REQUEST_DECLINED_SENTENCE);
+  return request;
+}
+
+/**
+ * Whether the object model the package serving `engine` declares (`declaredSessionModel`) holds a row action of id
+ * `actionId` for the object kind `kind`, as the row menu reads it (`rowActionsForKind`); false where the engine states
+ * no object model, which declares no row action.
+ *
+ * @throws {Error} A host defect, `declaredSessionModel`'s: `engine` is a legacy engine's record.
+ */
+export function isDeclaredRowAction(engine: EngineRecord, kind: string, actionId: string): boolean {
+  const model = declaredSessionModel(engine);
+  return model !== null && rowActionsForKind(model, kind).some(({ id }) => id === actionId);
+}
+
+/**
+ * The request the package serving `engine` writes for the row action `actionId` on the object at `path`: the text the
+ * function its dialect row names at `requestFunctions.rowAction` answered, called with a frozen copy of `path`, the
+ * action's id and a frozen copy of `scope`'s two members, the object's kind and the read-only mode of the connection
+ * the caller serves, which each caller reads from that connection and never from a request.
+ *
+ * @throws {Error} `objectSegment`'s sentence, for a path of no segments, before anything else is read.
+ * @throws {TypeError} A host defect, before the package is called, where the engine's object model declares no action
+ * `actionId` for `scope.kind` (`isDeclaredRowAction`): every caller checks the action first and refuses it in its own
+ * words; and, as `callPackageFunction`'s, where `engine` is served by no package or its row names no row action
+ * function.
+ * @throws {GeneratorRefusedError} With `PACKAGE_REQUEST_DECLINED_SENTENCE`, where the function answered null.
+ * @throws {PackageFunctionError} Where the function threw or its answer was refused, logged once by
+ * `callPackageFunction`, its text quoting nothing the function wrote.
+ */
+export function writePackageRowAction(
+  engine: EngineRecord,
+  path: readonly string[],
+  actionId: string,
+  scope: DialectRowActionScope,
+): string {
+  objectSegment(path);
+  if (!isDeclaredRowAction(engine, scope.kind, actionId)) {
+    throw new TypeError(
+      `writePackageRowAction: the engine ${engine.id} declares no such row action for the object's kind`,
+    );
+  }
+  const request = callPackageFunction(engine, ROW_ACTION_SLOT, dialectRowActionArguments(path, actionId, scope));
   if (request === null) throw new GeneratorRefusedError(PACKAGE_REQUEST_DECLINED_SENTENCE);
   return request;
 }

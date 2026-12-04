@@ -8,8 +8,8 @@
  * and a consent deadline whose texts carry markers generated at run time; no SQL text, SQL writing or migration DDL;
  * where a case asks, an object model its session offers the object tree for; and, where a case asks, a statement
  * language declared as data and granted by a register row; and, where a case asks, request functions in place of the
- * templates, the two functions it hands exported in the package's table. No engine id, driver or dialect name of
- * Studio's is written here.
+ * templates, the two functions it hands exported in the package's table, and a third that writes its model's row
+ * actions where the case hands one. No engine id, driver or dialect name of Studio's is written here.
  *
  * Built as ./planted-client-catalog builds its catalog: the server's composer over a package built in memory
  * (./package-catalog), read through `clientCatalogOf` and the canonical text parsed back. Kept apart from
@@ -83,9 +83,15 @@ export interface PlantedEditorOptions {
   readonly grantedLanguageSha256?: string;
   /**
    * The functions that write the tree click's request (`table`) and Generate Query's (`select`): where given, the row
-   * states no request templates and names these two, exported under `PLANTED_REQUEST_FUNCTIONS`' names.
+   * states no request templates and names these two, exported under `PLANTED_REQUEST_FUNCTIONS`' names; and, where
+   * `rowAction` is given too, the function that writes the request of a row action the case's `model` declares, named
+   * and exported as `PLANTED_ROW_ACTION_FUNCTION`.
    */
-  readonly requests?: { readonly table: ProviderFunction; readonly select: ProviderFunction };
+  readonly requests?: {
+    readonly table: ProviderFunction;
+    readonly select: ProviderFunction;
+    readonly rowAction?: ProviderFunction;
+  };
   /**
    * A console the engine states as data, under its own Monaco id and accent, its language then a console; absent, the
    * engine renders in the bundled json engine's language.
@@ -105,6 +111,52 @@ export interface PlantedEditorOptions {
 
 /** The names the planted row states for its request functions, where a case hands it some. */
 export const PLANTED_REQUEST_FUNCTIONS = Object.freeze({ table: "treeClickRequest", select: "generateQueryRequest" });
+
+/** The name the planted row states for its row action function, where a case hands one. */
+export const PLANTED_ROW_ACTION_FUNCTION = "rowActionRequest";
+
+/** One object kind of a planted model, `id` of `role`, with no columns, no source and nothing else. */
+function plantedKind(id: string, role: "config" | "relation"): ObjectModel["objectKinds"][number] {
+  return {
+    id,
+    role,
+    label: `Acme ${id}`,
+    labelPlural: `Acme ${id}s`,
+    hasSource: false,
+    sourceLanguage: null,
+    hasColumns: false,
+    acceptsSourceEdits: false,
+    childKinds: [],
+    attachedTo: null,
+    acceptsRowWrites: false,
+    enumeratedBy: null,
+    countIsListing: false,
+    machineNames: null,
+    group: null,
+  };
+}
+
+/**
+ * An object model declaring row actions, for a case that hands a row action function: one container level, a kind
+ * `widgets` that declares two row actions, `inspect` from its menu and `trace`, which a row's activation runs, and a
+ * kind `gadgets` that declares none. No kind or action of an engine of Studio's is named.
+ */
+export const PLANTED_ROW_ACTION_MODEL: ObjectModel = Object.freeze({
+  containerLevels: [{ id: "schema", label: "Acme shelf", labelPlural: "Acme shelves" }],
+  containerPathShapes: "exact",
+  containerNameSpelling: null,
+  objectKinds: [plantedKind("widgets", "config"), plantedKind("gadgets", "relation")],
+  rowActions: [
+    { id: "inspect", label: "Inspect", kinds: ["widgets"], activates: false },
+    { id: "trace", label: "Trace", kinds: ["widgets"], activates: true },
+  ],
+  containersNameKinds: false,
+  tablesNeedContainer: false,
+  tablesAreDerivedGroupings: false,
+  agentWalkScope: null,
+  schemaDiffScope: null,
+  maskedNameKinds: [],
+}) as ObjectModel;
 
 /** A planted editor engine's catalog and the facts its declaration states, each read back by a test. */
 export interface PlantedEditorEngine {
@@ -248,7 +300,14 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
           ...options.offers,
           historyMask: null,
           generators: options.templates === false || options.requests !== undefined ? null : generatedTemplates(),
-          ...(options.requests === undefined ? {} : { requestFunctions: { ...PLANTED_REQUEST_FUNCTIONS } }),
+          ...(options.requests === undefined
+            ? {}
+            : {
+                requestFunctions: {
+                  ...PLANTED_REQUEST_FUNCTIONS,
+                  ...(options.requests.rowAction === undefined ? {} : { rowAction: PLANTED_ROW_ACTION_FUNCTION }),
+                },
+              }),
         },
         language: plantedLanguage(options, editor),
       };
@@ -266,6 +325,9 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
           [PLANTED_EDITOR_ENGINE_ID]: {
             [PLANTED_REQUEST_FUNCTIONS.table]: options.requests.table,
             [PLANTED_REQUEST_FUNCTIONS.select]: options.requests.select,
+            ...(options.requests.rowAction === undefined
+              ? {}
+              : { [PLANTED_ROW_ACTION_FUNCTION]: options.requests.rowAction }),
           },
         };
   const pkg = admittedFor(`acme-editor-${randomUUID()}`, manifest, functions === undefined ? {} : { functions });

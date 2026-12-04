@@ -426,7 +426,7 @@ export interface QueryDialectEntry {
   readonly offersSqlExport: boolean;
   readonly historyMask: HistoryMask;
   readonly generators: DialectRequests;
-  readonly requestFunctions?: { readonly table: string; readonly select: string };
+  readonly requestFunctions?: { readonly table: string; readonly select: string; readonly rowAction?: string };
 }
 
 /**
@@ -724,7 +724,8 @@ function valuesOf<Value>(stated: ReadonlyMap<string, { readonly value: Value }>)
 
 /**
  * The dialect row `dialect` states, frozen, member by member in one order, its flag list, request templates and request
- * function names copied; the request functions left out where the row names none, as the manifest leaves them out.
+ * function names copied; the request functions left out where the row names none, and the row action function where
+ * it names none, as the manifest leaves them out.
  */
 function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEntry {
   return frozenCopy<QueryDialectEntry>({
@@ -737,7 +738,15 @@ function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEn
     generators: dialect.generators,
     ...(dialect.requestFunctions === undefined
       ? {}
-      : { requestFunctions: { table: dialect.requestFunctions.table, select: dialect.requestFunctions.select } }),
+      : {
+          requestFunctions: {
+            table: dialect.requestFunctions.table,
+            select: dialect.requestFunctions.select,
+            ...(dialect.requestFunctions.rowAction === undefined
+              ? {}
+              : { rowAction: dialect.requestFunctions.rowAction }),
+          },
+        }),
   });
 }
 

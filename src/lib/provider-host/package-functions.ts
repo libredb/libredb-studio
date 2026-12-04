@@ -106,6 +106,7 @@ import {
   type ConnectionImportEntry,
   type DialectRequestColumn,
   type DialectRequestScope,
+  type DialectRowActionScope,
   type FunctionAnswer,
   type FunctionAnswerRefusal,
   readFunctionSlots,
@@ -148,6 +149,11 @@ export interface PackageFunctionArguments {
   readonly "/sqlText/redaction/reader": readonly [text: string];
   readonly "/statementLanguageData/confirmation/function": readonly [text: string];
   readonly "/connection/import/importer": readonly [text: string];
+  readonly "/editor/dialect/requestFunctions/rowAction": readonly [
+    path: readonly string[],
+    actionId: string,
+    scope: DialectRowActionScope,
+  ];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
@@ -245,6 +251,7 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/sqlText/redaction/reader": "its command redaction reader",
   "/statementLanguageData/confirmation/function": "its confirmation reader",
   "/connection/import/importer": "its connection importer",
+  "/editor/dialect/requestFunctions/rowAction": "its row action request",
 });
 
 /** How a function failed, in Studio's words. */
@@ -282,6 +289,7 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/sqlText/redaction/reader": REDACTION_FAILURE_LINE,
   "/statementLanguageData/confirmation/function": CONFIRMATION_FAILURE_LINE,
   "/connection/import/importer": IMPORT_FAILURE_LINE,
+  "/editor/dialect/requestFunctions/rowAction": EDITOR_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */

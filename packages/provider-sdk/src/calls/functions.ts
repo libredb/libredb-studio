@@ -4,13 +4,13 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the twenty function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of an
- * engine's agent overlay, the reader of its statement language's request form, the two request functions of its
- * editor's dialect row, its connection string's seed check, the reader of its SQL text's command redaction, the
- * confirmation reader of its statement language and the reader of its connection import; every other function name a
- * declaration states (its connection string readers, hints, field rule checks, SQL writing and migration DDL, among
- * them) is decided elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names
- * both ways.
+ * value a function. The table serves exactly the twenty-one function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
+ * an engine's agent overlay, the reader of its statement language's request form, the three request functions of its
+ * editor's dialect row (the tree click's, Generate Query's and a row action's), its connection string's seed check, the
+ * reader of its SQL text's command redaction, the confirmation reader of its statement language and the reader of its
+ * connection import; every other function name a declaration states (its connection string readers, hints, field rule
+ * checks, SQL writing and migration DDL, among them) is decided elsewhere and is never looked up in the table.
+ * `checkProviderModule` holds the table to the names both ways.
  *
  * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,
  * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
@@ -33,8 +33,9 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } fro
  * the two profile shape tests, the statistics builder, the capture builder and the grounding derivation of the agent
  * overlay, the reader of a request the statement language's declared form admits, the two functions a dialect row
  * names for its requests, the tree click's and Generate Query's, the seed check its connection string offer names, the
- * reader its SQL text's command redaction names, the confirmation reader its statement language names, then the reader
- * its connection import names. The list grows by capability, each new slot appended.
+ * reader its SQL text's command redaction names, the confirmation reader its statement language names, the reader its
+ * connection import names, then the function a dialect row names for a row action's request. The list grows by
+ * capability, each new slot appended.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/agent/overlay/dialect/catalogRead/compose/columns",
@@ -57,6 +58,7 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/sqlText/redaction/reader",
   "/statementLanguageData/confirmation/function",
   "/connection/import/importer",
+  "/editor/dialect/requestFunctions/rowAction",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -223,6 +225,45 @@ export type DialectRequestFunction = (
   columns: readonly DialectRequestColumn[],
   scope: DialectRequestScope,
 ) => string | null;
+
+/**
+ * What a dialect's row action function is told beside the object's path and the action's id: `kind`, the object kind
+ * of the row the action was run on, a kind the engine's object model declares the action for; and `readOnly`, true
+ * where the connection the request is written for is in read-only mode, which Studio reads from the connection it
+ * serves and never from the request, as `DialectRequestScope.readOnly` is read.
+ */
+export interface DialectRowActionScope {
+  readonly kind: string;
+  readonly readOnly: boolean;
+}
+
+/**
+ * The form of a function at a dialect row's row action slot (`editor.dialect.requestFunctions.rowAction`): handed the
+ * object's path, the id of one row action the engine's object model declares for the object's kind, and the scope
+ * (`DialectRowActionScope`), it answers the request the action runs, or null where it writes none for the object. It
+ * answers as a dialect's request function does, held to the same form and bound (`DIALECT_REQUEST_MAX_BYTES`); Studio
+ * calls it only for an action the model declares for the kind it is handed.
+ */
+export type DialectRowActionFunction = (
+  path: readonly string[],
+  actionId: string,
+  scope: DialectRowActionScope,
+) => string | null;
+
+/**
+ * The arguments Studio hands a dialect's row action function: a frozen copy of `path`, `actionId`, and a frozen scope
+ * built from `scope.kind` and `scope.readOnly` alone, so no other member of the caller's record reaches the package.
+ * Studio calls it for every row action function call; a package's own test calls it to hand its function what Studio
+ * hands.
+ */
+export function dialectRowActionArguments(
+  path: readonly string[],
+  actionId: string,
+  scope: DialectRowActionScope,
+): readonly [path: readonly string[], actionId: string, scope: DialectRowActionScope] {
+  const handedScope: DialectRowActionScope = Object.freeze({ kind: scope.kind, readOnly: scope.readOnly });
+  return Object.freeze([Object.freeze([...path]), actionId, handedScope] as const);
+}
 
 /**
  * Studio's own frozen copy of one readable piece, built from its arm's members alone and read by member value: a text
@@ -475,9 +516,10 @@ export type ConnectionImportReader = (text: string) => ConnectionImportAnswer;
 
 /**
  * The answer form of each slot whose answer the SDK states: a composed statement, a shape test's fragment, a schema
- * name, the estimates of a statistics read, the tables of a catalog capture, a request reading, a dialect's request,
- * a text or null where the function writes no request for the object it was handed, a seed check's refusals, the
- * text the query event log keeps of a statement, a confirmation reading, or a connection import's entries.
+ * name, the estimates of a statistics read, the tables of a catalog capture, a request reading, a dialect's request
+ * (a tree click's, Generate Query's or a row action's), a text or null where the function writes no request for the
+ * object it was handed, a seed check's refusals, the text the query event log keeps of a statement, a confirmation
+ * reading, or a connection import's entries.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -496,6 +538,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/sqlText/redaction/reader": "kept-statement",
   "/statementLanguageData/confirmation/function": "confirmation-reading",
   "/connection/import/importer": "connection-import",
+  "/editor/dialect/requestFunctions/rowAction": "request",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
