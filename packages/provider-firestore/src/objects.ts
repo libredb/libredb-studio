@@ -13,20 +13,19 @@
  * secret forms (`CallBase`, built once per session by the provider, so a Google message quoting the credential is
  * withheld), the connection's target, and the surface that asked, so an answer past its cap is worded for it.
  */
-import { QueryError } from "@/lib/db/errors";
-import { applySourceBound } from "@libredb/provider-sdk/calls";
-import { callerBoundTruncationReason } from "@/lib/db/object-kinds";
-import type {
-  DatabaseObject,
-  KindCount,
-  ObjectDetail,
-  ObjectDetailBatch,
-  ObjectKindSpec,
-  ObjectSourceDocument,
-  ObjectSourcePart,
-} from "@/lib/db/types";
-import { FIRESTORE_TYPE, LIMITS, SENTENCES } from "./constants";
+import {
+  applySourceBound,
+  type DatabaseObject,
+  type KindCount,
+  type ObjectDetail,
+  type ObjectDetailBatch,
+  type ObjectSourceDocument,
+  type ObjectSourcePart,
+} from "@libredb/provider-sdk/calls";
+import manifest from "../libredb-provider.json" with { type: "json" };
+import { LIMITS, SENTENCES } from "./constants";
 import { type CallPhase, type ErrorContext, googleErrorOf } from "./errors";
+import { QueryError } from "./kinds";
 import { compareUtf8, fullDocumentName, idRefusal, isDocumentPath, splitPath, verbParentHasColon } from "./names";
 import { readQueryStream } from "./results";
 import { collectionChildId, documentSegments, foreignDocumentSentence, inferColumns, nameColumn } from "./sampling";
@@ -68,7 +67,7 @@ export function callContext(
 }
 
 function malformedListing(): QueryError {
-  return new QueryError(FIRESTORE_LISTING_SENTENCES.malformed, FIRESTORE_TYPE);
+  return new QueryError(FIRESTORE_LISTING_SENTENCES.malformed);
 }
 
 function readIdPage(answer: unknown): { readonly ids: readonly string[]; readonly next: string | undefined } {
@@ -122,25 +121,13 @@ export async function listCollectionIdsSorted(
   return { ids, complete, skipped: listed.size - ids.length };
 }
 
-export const FIRESTORE_OBJECT_KINDS: readonly ObjectKindSpec[] = Object.freeze([
-  {
-    id: "collection",
-    role: "relation",
-    label: "Collection",
-    labelPlural: "Collections",
-    hasColumns: true,
-    countIsListing: true,
-  },
-  {
-    id: "document",
-    role: "config",
-    label: "Document",
-    labelPlural: "Documents",
-    enumeratedBy: "key-browser",
-    hasSource: true,
-    sourceLanguage: "json",
-  },
-] as const);
+/** The object kinds the manifest states (`objects.objectKinds`): a collection and a document. */
+export const FIRESTORE_KIND_IDS: readonly string[] = manifest.engines[0].objects.objectKinds.map((spec) => spec.id);
+
+/** What a batch read reports when its caller's `limit` cut the objects it describes, in Studio's words. */
+export function callerBoundTruncationReason(limit: number): string {
+  return `the bulk column read was bounded at ${limit} object${limit === 1 ? "" : "s"} by its caller`;
+}
 
 export const FIRESTORE_OBJECT_SENTENCES = Object.freeze({
   container: (container: readonly string[]): string =>
@@ -162,7 +149,7 @@ export const FIRESTORE_OBJECT_SENTENCES = Object.freeze({
 const O = FIRESTORE_OBJECT_SENTENCES;
 
 function refuse(message: string): QueryError {
-  return new QueryError(message, FIRESTORE_TYPE);
+  return new QueryError(message);
 }
 
 function requireRoot(container: readonly string[]): void {
@@ -170,7 +157,7 @@ function requireRoot(container: readonly string[]): void {
 }
 
 function requireKind(kind: string): void {
-  if (!FIRESTORE_OBJECT_KINDS.some((spec) => spec.id === kind)) throw refuse(O.kind(kind));
+  if (!FIRESTORE_KIND_IDS.includes(kind)) throw refuse(O.kind(kind));
 }
 
 export async function countFirestoreObjects(

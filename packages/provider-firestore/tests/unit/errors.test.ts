@@ -26,6 +26,7 @@ import {
 import { secretForms } from "../../src/server-text";
 import { FirestoreTransportFailure } from "../../src/transport-failures";
 import { FIRESTORE_CURSOR_SENTENCES } from "../../src/cursor";
+import { FIRESTORE_KEY_SCAN_SENTENCES } from "../../src/key-scan";
 
 const T: FirestoreTarget = { projectId: "demo-libredb", databaseId: "(default)" };
 const STATEMENT: ErrorContext = { phase: "statement", credential: "service_account", target: T };
@@ -552,6 +553,7 @@ describe("the refusal sentences", () => {
     ["ERROR_SENTENCES.dataAccessDisabled", ERROR_SENTENCES.dataAccessDisabled],
     ["SENTENCES.keysTooLarge", SENTENCES.keysTooLarge],
     ["FIRESTORE_CURSOR_SENTENCES.expired", FIRESTORE_CURSOR_SENTENCES.expired],
+    ["FIRESTORE_KEY_SCAN_SENTENCES.partialUnknown", FIRESTORE_KEY_SCAN_SENTENCES.partialUnknown],
   ])("the exported sentence %s is a string", (_name, sentence) => {
     expect(typeof sentence).toBe("string");
   });

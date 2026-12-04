@@ -1,27 +1,21 @@
 /**
- * The Firestore object surface (spec 5.1, 5.2, 5.5): the two kinds, top-level collections listed and counted from one
+ * The Firestore object surface (spec 5.1, 5.2, 5.5): top-level collections listed and counted from one
  * id listing each, a field expand sampling 20 documents of the collection read, a bulk describe reading no document
  * and reporting the caller's bound, and a document's Source tab of three parts; every request names its surface.
  */
 import { describe, expect, test } from "bun:test";
-import { QueryError } from "@/lib/db/errors";
-import { callerBoundTruncationReason, isSourcePartStatement } from "@/lib/db/object-kinds";
-import { SENTENCES } from "@/lib/db/providers/document/firestore/constants";
+import { QueryError } from "../../src/kinds";
+import { SENTENCES } from "../../src/constants";
 import {
   countFirestoreObjects,
   describeFirestoreObject,
   describeFirestoreObjects,
-  FIRESTORE_OBJECT_KINDS,
   FIRESTORE_OBJECT_SENTENCES as O,
   listFirestoreObjects,
   readFirestoreSource,
-} from "@/lib/db/providers/document/firestore/objects";
-import {
-  foreignDocumentSentence,
-  nameColumn,
-  outsideCollectionSentence,
-} from "@/lib/db/providers/document/firestore/sampling";
-import { decodeFields, type RestValue } from "@/lib/db/providers/document/firestore/values";
+} from "../../src/objects";
+import { foreignDocumentSentence, nameColumn, outsideCollectionSentence } from "../../src/sampling";
+import { decodeFields, type RestValue } from "../../src/values";
 import {
   docName,
   FAKE_BASE,
@@ -29,7 +23,7 @@ import {
   type FakeHandler,
   fakeFirestore,
   googleFailure,
-} from "../../../helpers/firestore-fake-client";
+} from "../helpers/firestore-fake-client";
 
 const SIGNAL = new AbortController().signal;
 const B = FAKE_BASE;
@@ -48,31 +42,6 @@ const capped = (): FakeHandler => {
     return { collectionIds: [`c${String(served).padStart(3, "0")}`], nextPageToken: `T${served}` };
   };
 };
-
-describe("the kinds", () => {
-  test("collection is a relation with columns named by Browse Keys; document is the Keys panel's kind with a source", () => {
-    expect(FIRESTORE_OBJECT_KINDS).toEqual([
-      {
-        id: "collection",
-        role: "relation",
-        label: "Collection",
-        labelPlural: "Collections",
-        hasColumns: true,
-        countIsListing: true,
-      },
-      {
-        id: "document",
-        role: "config",
-        label: "Document",
-        labelPlural: "Documents",
-        enumeratedBy: "key-browser",
-        hasSource: true,
-        sourceLanguage: "json",
-      },
-    ]);
-    expect(Object.isFrozen(FIRESTORE_OBJECT_KINDS)).toBe(true);
-  });
-});
 
 describe("listing and counting", () => {
   test("top-level collections, each named by its bare id, in UTF-8 order, from one id listing", async () => {
@@ -210,7 +179,7 @@ describe("describing", () => {
     const two = fakeFirestore(rootIds("users", "orders"));
     expect(await describeFirestoreObjects(two.client, [], "collection", 1, SIGNAL, B)).toEqual({
       details: [{ path: ["orders"], columns: [nameColumn()], indexes: [], foreignKeys: [] }],
-      truncated: { limit: 1, reason: callerBoundTruncationReason(1) },
+      truncated: { limit: 1, reason: "the bulk column read was bounded at 1 object by its caller" },
     });
     expect((await describeFirestoreObjects(two.client, [], "collection", 5, SIGNAL, B)).truncated).toBeUndefined();
     const cut = await describeFirestoreObjects(fakeFirestore(capped()).client, [], "collection", undefined, SIGNAL, B);
@@ -276,7 +245,6 @@ describe("the document Source tab", () => {
       unavailable: SENTENCES.colonSubcollections("users/a:b"),
       statement: true,
     });
-    expect(isSourcePartStatement(document.parts[2])).toBe(true);
     expect(fake.sent).toHaveLength(1);
   });
 

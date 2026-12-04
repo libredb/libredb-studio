@@ -6,25 +6,25 @@
  * request carries the credential's forms, so a Google message quoting the credential is withheld (S7).
  */
 import { describe, expect, test } from "bun:test";
-import { DatabaseConfigError, QueryError } from "@/lib/db/errors";
-import { FIRESTORE_TYPE, SENTENCES } from "@/lib/db/providers/document/firestore/constants";
-import { encodeLevelCursor, FIRESTORE_CURSOR_SENTENCES as C } from "@/lib/db/providers/document/firestore/cursor";
-import { ERROR_SENTENCES } from "@/lib/db/providers/document/firestore/errors";
+import { DatabaseConfigError, QueryError } from "../../src/kinds";
+import manifest from "../../libredb-provider.json" with { type: "json" };
+import { LIMITS, SENTENCES } from "../../src/constants";
+import { encodeLevelCursor, FIRESTORE_CURSOR_SENTENCES as C } from "../../src/cursor";
+import { ERROR_SENTENCES } from "../../src/errors";
 import {
-  FIRESTORE_KEY_SCAN,
   FIRESTORE_KEY_SCAN_SENTENCES as S,
   parseLevelPattern,
   readLevelRequest,
   scanIdLevel,
-} from "@/lib/db/providers/document/firestore/key-scan";
-import { idRefusal } from "@/lib/db/providers/document/firestore/names";
+} from "../../src/key-scan";
+import { idRefusal } from "../../src/names";
 import {
   type CallBase,
   callContext,
   FIRESTORE_LISTING_SENTENCES as L,
   listCollectionIdsSorted,
-} from "@/lib/db/providers/document/firestore/objects";
-import type { KeyScanOptions } from "@/lib/db/types";
+} from "../../src/objects";
+import type { KeyScanRequest } from "@libredb/provider-sdk/calls";
 import {
   FAKE_BASE,
   FAKE_TARGET,
@@ -32,49 +32,42 @@ import {
   fakeFirestore,
   googleFailure,
   tooLargeFailure,
-} from "../../../helpers/firestore-fake-client";
+} from "../helpers/firestore-fake-client";
 
 const SIGNAL = new AbortController().signal;
 const ids = (collectionIds: string[], nextPageToken?: string) => ({
   collectionIds,
   ...(nextPageToken === undefined ? {} : { nextPageToken }),
 });
-const options = (overrides: Partial<KeyScanOptions>): KeyScanOptions => ({
+const options = (overrides: Partial<KeyScanRequest>): KeyScanRequest => ({
   cursor: "0",
   count: 100,
   level: true,
   ...overrides,
 });
 
-async function page(handler: FakeHandler, overrides: Partial<KeyScanOptions>, base: CallBase = FAKE_BASE) {
+async function page(handler: FakeHandler, overrides: Partial<KeyScanRequest>, base: CallBase = FAKE_BASE) {
   const fake = fakeFirestore(handler);
   const result = await scanIdLevel(readLevelRequest(options(overrides)), fake.client, SIGNAL, base);
   return { result, fake };
 }
 
-function refused(overrides: Partial<KeyScanOptions>): string {
+function refused(overrides: Partial<KeyScanRequest>): string {
   try {
     readLevelRequest(options(overrides));
   } catch (error) {
     expect(error).toBeInstanceOf(DatabaseConfigError);
-    expect((error as DatabaseConfigError).provider).toBe(FIRESTORE_TYPE);
+    expect((error as DatabaseConfigError).kind).toBe("config");
     return (error as Error).message;
   }
   throw new Error("the request was not refused");
 }
 
 describe("the declaration and the pattern", () => {
-  test("the Keys panel declaration", () => {
-    expect(FIRESTORE_KEY_SCAN).toEqual({
-      defaultCount: 100,
-      maxCount: 1000,
-      separator: "/",
-      cursor: "opaque",
-      pattern: "prefix",
-      totalScope: "none",
-      levels: { rootKind: "collection" },
-    });
-    expect(Object.isFrozen(FIRESTORE_KEY_SCAN)).toBe(true);
+  test("the page bounds the walk reads are the ones the manifest's key scan shape states", () => {
+    const shape = manifest.engines[0].objects.keyScan;
+    const read: number[] = [LIMITS.keysPageDefault, LIMITS.keysPageMax];
+    expect(read).toEqual([shape.defaultCount, shape.maxCount]);
   });
 
   test("complete segments name the level and the text after the last slash filters it", () => {

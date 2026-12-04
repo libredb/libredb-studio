@@ -16,27 +16,17 @@
  * carries `createTime`. A typed id reads stored documents only, with a names-only `runQuery` over the `__name__`
  * range from the id to its successor, and says so in `readOutcome`.
  */
-import { DatabaseConfigError, QueryError } from "@/lib/db/errors";
-import type { KeyScanCapability, KeyScanOptions, KeyScanPage } from "@/lib/db/types";
-import { FIRESTORE_TYPE, LIMITS, SENTENCES } from "./constants";
+import type { KeyScanAnswer, KeyScanRequest } from "@libredb/provider-sdk/calls";
+import { LIMITS, SENTENCES } from "./constants";
 import { decodeLevelCursor, encodeLevelCursor, FIRESTORE_CURSOR_SENTENCES, type LevelCursor } from "./cursor";
 import { googleErrorOf } from "./errors";
+import { DatabaseConfigError, QueryError } from "./kinds";
 import { compareUtf8, fullDocumentName, idRefusal, verbParentHasColon } from "./names";
 import { type CallBase, callContext, FIRESTORE_LISTING_SENTENCES, isRecord, listCollectionIdsSorted } from "./objects";
 import { readQueryStream } from "./results";
 import { collectionChildId } from "./sampling";
 import type { FirestoreClient } from "./transport";
 import type { RestDocument } from "./values";
-
-export const FIRESTORE_KEY_SCAN: KeyScanCapability = Object.freeze<KeyScanCapability>({
-  defaultCount: LIMITS.keysPageDefault,
-  maxCount: LIMITS.keysPageMax,
-  separator: "/",
-  cursor: "opaque",
-  pattern: "prefix",
-  totalScope: "none",
-  levels: { rootKind: "collection" },
-});
 
 export const FIRESTORE_KEY_SCAN_SENTENCES = Object.freeze({
   count: "A page holds 1 to 1,000 entries.",
@@ -65,7 +55,7 @@ export interface LevelRequest {
 }
 
 function refuse(message: string): DatabaseConfigError {
-  return new DatabaseConfigError(message, FIRESTORE_TYPE);
+  return new DatabaseConfigError(message);
 }
 
 /** The level a pattern names and the partial id filtering it; a segment the id rules refuse is refused by its sentence. */
@@ -83,7 +73,7 @@ export function parseLevelPattern(pattern: string): { complete: string[]; partia
 }
 
 /** Every refusal a page gives before any request: the options in the order the route reads them, the pattern, the cursor. */
-export function readLevelRequest(options: KeyScanOptions): LevelRequest {
+export function readLevelRequest(options: KeyScanRequest): LevelRequest {
   if (!Number.isSafeInteger(options.count) || options.count < 1 || options.count > LIMITS.keysPageMax)
     throw refuse(S.count);
   if (options.database !== undefined) throw refuse(S.database);
@@ -105,7 +95,7 @@ export async function scanIdLevel(
   client: FirestoreClient,
   signal: AbortSignal,
   base: CallBase,
-): Promise<KeyScanPage> {
+): Promise<KeyScanAnswer> {
   const after = request.cursor === null ? undefined : afterOf(request.cursor);
   const parent = request.complete;
   if (parent.length > 0 && verbParentHasColon(parent)) throw refuse(SENTENCES.colonSubcollections(parent.join("/")));
@@ -144,7 +134,7 @@ export function idSuccessor(partial: string): string | null {
 }
 
 function malformedListing(): QueryError {
-  return new QueryError(FIRESTORE_LISTING_SENTENCES.malformed, FIRESTORE_TYPE);
+  return new QueryError(FIRESTORE_LISTING_SENTENCES.malformed);
 }
 
 /** The expired-listing sentence for a page token Google no longer takes; every other failure stays as mapped. */
@@ -183,7 +173,7 @@ function oneSegmentAfter(entry: string, levelPrefix: string): boolean {
   return entry.startsWith(levelPrefix) && id !== "" && !id.includes("/");
 }
 
-function skippedOf(count: number): Pick<KeyScanPage, "skipped"> {
+function skippedOf(count: number): Pick<KeyScanAnswer, "skipped"> {
   return count > 0 ? { skipped: { count, reason: S.skipped } } : {};
 }
 
@@ -208,7 +198,7 @@ async function scanCollectionPage(
   client: FirestoreClient,
   signal: AbortSignal,
   base: CallBase,
-): Promise<KeyScanPage> {
+): Promise<KeyScanAnswer> {
   const { token, owed } = collectionPosition(request.cursor);
   const collection = request.complete;
   const levelPrefix = `${collection.join("/")}/`;
@@ -284,7 +274,7 @@ async function scanPartialPage(
   client: FirestoreClient,
   signal: AbortSignal,
   base: CallBase,
-): Promise<KeyScanPage> {
+): Promise<KeyScanAnswer> {
   const after = request.cursor === null ? undefined : afterOf(request.cursor);
   if (request.partial.startsWith("__id")) throw refuse(S.numericPartial);
   const collection = request.complete;
@@ -376,11 +366,11 @@ async function scanPartialPage(
 
 /** One page of the Keys panel: every refusal before any request, then one listing at most. */
 export async function scanFirestoreLevel(
-  options: KeyScanOptions,
+  options: KeyScanRequest,
   client: FirestoreClient,
   signal: AbortSignal,
   base: CallBase,
-): Promise<KeyScanPage> {
+): Promise<KeyScanAnswer> {
   const request = readLevelRequest(options);
   if (request.complete.length % 2 === 0) return scanIdLevel(request, client, signal, base);
   return request.partial === ""

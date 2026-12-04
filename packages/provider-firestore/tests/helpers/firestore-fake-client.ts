@@ -7,15 +7,10 @@
  */
 import { type ErrorContext, mapGoogleError, mapTransportFailure, readGoogleError } from "../../src/errors";
 import type { FirestoreTarget } from "../../src/names";
+import type { CallBase } from "../../src/objects";
 import { type BuiltRequest, buildRequest, type FirestoreRequest } from "../../src/requests";
 import type { FirestoreClient, SendOptions } from "../../src/transport";
 import { FirestoreTransportFailure } from "../../src/transport-failures";
-
-/** What every surface call carries besides its client: the credential's kind and its secret forms. */
-interface CallBase {
-  readonly credential: ErrorContext["credential"];
-  readonly secretForms: readonly string[];
-}
 
 export const FAKE_TARGET: FirestoreTarget = Object.freeze({ projectId: "demo-studio", databaseId: "(default)" });
 export const FAKE_BASE: CallBase = Object.freeze({ credential: "service_account", secretForms: Object.freeze([]) });

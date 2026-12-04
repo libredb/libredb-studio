@@ -5,17 +5,13 @@
  * read with a names-only `runQuery` over the `__name__` range up to the id's successor, with its `readOutcome`.
  */
 import { describe, expect, test } from "bun:test";
-import { DatabaseConfigError, QueryError } from "@/lib/db/errors";
-import { SENTENCES } from "@/lib/db/providers/document/firestore/constants";
-import { encodeLevelCursor, FIRESTORE_CURSOR_SENTENCES as C } from "@/lib/db/providers/document/firestore/cursor";
-import {
-  FIRESTORE_KEY_SCAN_SENTENCES as S,
-  idSuccessor,
-  scanFirestoreLevel,
-} from "@/lib/db/providers/document/firestore/key-scan";
-import { FIRESTORE_LISTING_SENTENCES as L } from "@/lib/db/providers/document/firestore/objects";
-import { foreignDocumentSentence, outsideCollectionSentence } from "@/lib/db/providers/document/firestore/sampling";
-import type { KeyScanOptions } from "@/lib/db/types";
+import { DatabaseConfigError, QueryError } from "../../src/kinds";
+import { SENTENCES } from "../../src/constants";
+import { encodeLevelCursor, FIRESTORE_CURSOR_SENTENCES as C } from "../../src/cursor";
+import { FIRESTORE_KEY_SCAN_SENTENCES as S, idSuccessor, scanFirestoreLevel } from "../../src/key-scan";
+import { FIRESTORE_LISTING_SENTENCES as L } from "../../src/objects";
+import { foreignDocumentSentence, outsideCollectionSentence } from "../../src/sampling";
+import type { KeyScanRequest } from "@libredb/provider-sdk/calls";
 import {
   docName,
   FAKE_BASE,
@@ -23,7 +19,7 @@ import {
   fakeFirestore,
   googleFailure,
   tooLargeFailure,
-} from "../../../helpers/firestore-fake-client";
+} from "../helpers/firestore-fake-client";
 
 const SIGNAL = new AbortController().signal;
 const TIME = "2026-10-12T00:00:00.000000Z";
@@ -43,7 +39,7 @@ const stream = (...names: string[]) =>
         ),
       );
 
-async function scan(handler: FakeHandler, overrides: Partial<KeyScanOptions>) {
+async function scan(handler: FakeHandler, overrides: Partial<KeyScanRequest>) {
   const fake = fakeFirestore(handler);
   const result = await scanFirestoreLevel(
     { cursor: "0", count: 100, level: true, ...overrides },
