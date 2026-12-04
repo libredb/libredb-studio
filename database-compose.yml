@@ -227,7 +227,7 @@ services:
       # the bucket and the bucket-level primary index exist. The script is
       # re-runnable, so `docker compose up couchbase-init` re-applies an edit
       # without recreating the data node.
-      - ./docker/couchbase-init:/fixture:ro
+      - ./packages/provider-couchbase/tests/fixtures/docker/couchbase-init:/fixture:ro
     entrypoint: ["/bin/bash", "-c"]
     command:
       # $$ escapes compose interpolation: these expand in the container's shell.

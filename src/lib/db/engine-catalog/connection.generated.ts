@@ -11,7 +11,6 @@ type DeclaredFields = EngineDeclaration["connection"]["declaredFields"];
 export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   bigquery: Object.freeze(["database", "schema", "password", "location"] as const),
   cassandra: Object.freeze(["host", "port", "user", "password", "database", "localDataCenter"] as const),
-  couchbase: Object.freeze(["host", "port", "user", "password", "database", "connectionString"] as const),
   databend: Object.freeze(["host", "port", "user", "password", "database", "warehouse", "allowInsecureAuth"] as const),
   db2: Object.freeze(["host", "port", "user", "password", "database", "allowInsecureAuth"] as const),
   druid: Object.freeze(["host", "port", "user", "password"] as const),
@@ -55,7 +54,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
 export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredFields>> = Object.freeze({
   bigquery: Object.freeze([] as const),
   cassandra: Object.freeze([] as const),
-  couchbase: Object.freeze([] as const),
   databend: Object.freeze([] as const),
   db2: Object.freeze([] as const),
   druid: Object.freeze([] as const),
@@ -80,7 +78,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
 export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields | null>> = Object.freeze({
   bigquery: null,
   cassandra: null,
-  couchbase: null,
   databend: null,
   db2: null,
   druid: null,
@@ -112,7 +109,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
 export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFieldRow>> = Object.freeze({
   bigquery: Object.freeze({}),
   cassandra: Object.freeze({}),
-  couchbase: Object.freeze({}),
   databend: Object.freeze({}),
   db2: Object.freeze({}),
   druid: Object.freeze({}),

@@ -16,11 +16,6 @@ import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
 import { DIALECT_GENERATORS, LANGUAGE_GENERATORS, sqlFormsOf } from "@/lib/db/query-generators";
 import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
-import {
-  COUCHBASE_GENERATOR_QUOTE,
-  COUCHBASE_GENERATOR_SELECT,
-  COUCHBASE_GENERATOR_TABLE,
-} from "@/lib/db/providers/document/couchbase/generators";
 import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
 import { MSSQL_GENERATOR_QUOTE, MSSQL_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/mssql-generators";
 import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
@@ -131,7 +126,7 @@ describe("the generator registry", () => {
     expect(imports.filter((specifier) => core.includes(specifier)).sort()).toEqual(core);
     const rows = imports.filter((specifier) => !core.includes(specifier));
     const templated = Object.values(QUERY_DIALECTS).filter((spec) => spec.generators !== null).length;
-    // One module per dialect row Studio writes with its own functions and per language row, and the five SQL engines'
+    // One module per dialect row Studio writes with its own functions and per language row, and the four SQL engines'
     // generator function modules.
     // The dialect rows stating request templates are the legacy part of the dialects every shipped engine's declaration
     // or manifest states templates for; the count below holds the rule for each of them.
@@ -143,7 +138,7 @@ describe("the generator registry", () => {
       new Set(stating.filter(({ layout }) => layout === "legacy").map(({ dialect }) => dialect)).size,
     );
     expect(rows.length).toBe(
-      Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length + 5,
+      Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length + 4,
     );
     expect(rows.filter((specifier) => !/^@\/lib\/db\/(providers|graph)\//.test(specifier))).toEqual([]);
   });
@@ -177,12 +172,6 @@ describe("the generator registry", () => {
       }),
     );
     expect(rows).toEqual({
-      couchbase: {
-        quote: COUCHBASE_GENERATOR_QUOTE,
-        table: COUCHBASE_GENERATOR_TABLE,
-        select: COUCHBASE_GENERATOR_SELECT,
-        countExpression: count("couchbase"),
-      },
       druid: { quote: DRUID_GENERATOR_QUOTE, countExpression: count("druid") },
       mssql: {
         quote: MSSQL_GENERATOR_QUOTE,

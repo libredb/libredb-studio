@@ -70,33 +70,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  couchbase: Object.freeze({
-    displayName: "Couchbase",
-    defaults: Object.freeze({ port: 8091 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([Object.freeze({ field: "database", text: "Bucket Name" })] as const),
-      hints: Object.freeze([] as const),
-      placeholders: Object.freeze([
-        Object.freeze({
-          field: "connectionString",
-          text: "couchbase://localhost:8091/travel-sample  or  couchbases://cb.<id>.cloud.couchbase.com/...",
-        }),
-      ] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   databend: Object.freeze({
     displayName: "Databend",
     defaults: Object.freeze({ port: 8000 }),

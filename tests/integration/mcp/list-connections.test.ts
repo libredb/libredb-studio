@@ -223,7 +223,6 @@ describe("the answer", () => {
       { id: "mainframe", type: "db2", host: "127.0.0.1", port: 50000, database: "SAMPLE" },
       { id: "ring", type: "cassandra", host: "127.0.0.1", port: 9042, database: "shop" },
       { id: "mongo", type: "mongodb", host: "127.0.0.1", port: 27017, database: "app" },
-      { id: "travel", type: "couchbase", host: "127.0.0.1", port: 8091, database: "travel" },
       { id: "kv", type: "libredb", database: join(dir, "kv.libredb") },
       { id: "olap", type: "druid", host: "127.0.0.1", port: 8888 },
       WAREHOUSE,

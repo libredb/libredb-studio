@@ -2,7 +2,6 @@ import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated"
 import { BUNDLED_CONNECTION_STRINGS } from "@/lib/db/engine-catalog/connection-string.generated";
 import type { ConnectionStringEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, heldRowFunction } from "@/lib/db/function-table";
-import { COUCHBASE_PASTE_READER } from "@/lib/db/providers/document/couchbase/connection-string";
 import { MONGODB_PASTE_READER } from "@/lib/db/providers/document/mongodb/connection-string";
 import { DATABEND_PASTE_READER } from "@/lib/db/providers/sql/databend/connection-string";
 import { DB2_PASTE_READER, DB2_URL_TLS } from "@/lib/db/providers/sql/db2/connection-string";
@@ -57,7 +56,6 @@ export const CONNECTION_STRING_FUNCTIONS: ConnectionStringFunctions = Object.fre
     postgres: Object.freeze({ urlTls: POSTGRES_URL_TLS }),
   }),
   pasteReaders: Object.freeze({
-    couchbase: Object.freeze({ pasteReader: COUCHBASE_PASTE_READER }),
     databend: Object.freeze({ pasteReader: DATABEND_PASTE_READER }),
     db2: Object.freeze({ pasteReader: DB2_PASTE_READER }),
     mongodb: Object.freeze({ pasteReader: MONGODB_PASTE_READER }),
@@ -172,7 +170,6 @@ export const CONNECTION_STRING_PASTE_ORDER: readonly BundledEngineId[] = Object.
   "oracle",
   "mssql",
   "db2",
-  "couchbase",
 ]);
 
 /** Two rows that may both claim one text, `first` walked first and so taking it from `second`, with a text both claim. */

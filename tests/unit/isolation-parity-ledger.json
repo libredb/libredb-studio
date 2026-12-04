@@ -29,7 +29,8 @@
     "confirmationOnServer": "Where the console's confirmation gate decides a statement of the engine's language: in the browser, before the person is asked and before anything is sent, or on Studio's server after the person confirmed; legacy: the language's DestructiveVocabulary row read in the browser, listed in src/lib/db/destructive-commands.ts.",
     "completionOffers": "The names and words the editor's completion offers at a cursor in the engine's language, from the connection's schema; legacy: the provider's editor completion module.",
     "groundingLoneSurrogate": "The address an agent or plan run is grounded on for an object whose name holds a lone surrogate; legacy: qualifiedName in src/lib/agent/context-snapshot.ts.",
-    "mcpReadPast": "The text MCP's statement tool answers past a cut result, by cut reason and count; legacy: the language's MCP facet in src/lib/agent/languages/<language>/mcp.ts."
+    "mcpReadPast": "The text MCP's statement tool answers past a cut result, by cut reason and count; legacy: the language's MCP facet in src/lib/agent/languages/<language>/mcp.ts.",
+    "agentPlanningRules": "What a plan run on the engine is told on top of the SQL contract about how its statements name what they read, and whether it is handed a relations block; legacy: the engine's grounding derivation in src/lib/agent/languages/sql/engines/<id>.ts."
   },
   "gaps": [
     {
@@ -713,6 +714,34 @@
       "legacy": "qualifiedName in src/lib/agent/context-snapshot.ts@0e59cecd0 grounded an agent or plan run on an InfluxQL measurement whose name holds a lone surrogate with the address the InfluxQL generators' quotePath wrote.",
       "now": "InfluxDB's object model names its measurements name list as its address name list, which has no spelling of a lone surrogate, so qualifiedName refuses the grounding of such a measurement with Studio's named error where legacy wrote an address: agent mode. No server is measured to answer such a name: both servers' JSON encoders write valid UTF-8 by their documentation, and #3078 stage 4's live leg writes such names on each server and measures it.",
       "closingItem": "m13-10 stage 4 (#3078)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "couchbase/treeClickRequest",
+      "engine": "couchbase",
+      "surface": "treeClickRequest",
+      "kind": "switch",
+      "openedBy": "#3143",
+      "foundIn": null,
+      "legacy": "COUCHBASE_GENERATOR_TABLE and COUCHBASE_GENERATOR_SELECT in src/lib/db/providers/document/couchbase/generators.ts@99045ca7a, bound by Studio's SQL generator function table: a tree click wrote SELECT META(d).id AS __id, d.* FROM <collection> AS d; and Generate Query projected META(d).id AS __id and each other field through the alias d, under WHERE 1=1 LIMIT 100;, so the grid showed the document key as __id and each field as its own column.",
+      "now": "Couchbase's manifest states sqlGenerators null and sqlStatements backtick-always with a semicolon terminator, so the tree click and Generate Query write Studio's shared forms with backtick-quoted names: the tree click writes SELECT * FROM <collection>;, whose rows nest each document under the collection's name and carry no document key, and Generate Query lists __id among the fields, which no document holds, so it reads MISSING: the editor.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "couchbase/agentPlanningRules",
+      "engine": "couchbase",
+      "surface": "agentPlanningRules",
+      "kind": "switch",
+      "openedBy": "#3143",
+      "foundIn": null,
+      "legacy": "couchbaseGrounding in src/lib/agent/languages/sql/engines/couchbase.ts@99045ca7a told a plan run on Couchbase two SQL++ naming rules (name a collection as scope.collection, each part in backticks; alias the collection so META(d).id names the document key and reach nested fields with a dot) and handed it no relations block (relations false), since SQL++ has no foreign key.",
+      "now": "Couchbase's manifest states agent.overlay.grounding null, so a plan run on Couchbase is told the SQL contract's grounding alone: neither SQL++ naming rule is said, and the relations block is asked for, which the package's relations composer refuses as it always did: plan mode and agent mode.",
+      "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
       "heldBy": null
@@ -4940,6 +4969,195 @@
       "legacy": "Governance mode admitted no InfluxDB 3 row by default: influxdb3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@0e59cecd0), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming influxdb3 in GOVERNANCE_ALLOWED_ENGINES skips a governed InfluxDB 3 row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so InfluxDB 3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "couchbase/pasteFormats",
+      "engine": "couchbase",
+      "surface": "pasteFormats",
+      "openedBy": "#3143",
+      "legacy": "The Paste URL box listed couchbase:// alone, as src/lib/db/engine-declarations/couchbase.json@99045ca7a declared it, read by COUCHBASE_PASTE_READER (src/lib/db/providers/document/couchbase/connection-string.ts@99045ca7a) in the bundled paste order.",
+      "now": "It lists couchbases:// beside couchbase://, read by the manifest's declared URL form after every bundled reader: couchbase:// fills port 8091 and TLS mode disable, couchbases:// port 18091 and require, and user, password, database and host are filled as before (measured on 16 texts; a broken percent escape and an upper-case scheme answer as before): the connection dialog.",
+      "why": "A provider package states its paste as a URL form (paste.urlForm), whose formats are its schemes one by one."
+    },
+    {
+      "id": "couchbase/pasteKeptText",
+      "engine": "couchbase",
+      "surface": "pasteKeptText",
+      "openedBy": "#3143",
+      "legacy": "COUCHBASE_PASTE_READER in src/lib/db/providers/document/couchbase/connection-string.ts@99045ca7a kept every pasted text verbatim as the connection's connectionString beside the fields it filled, so a query string such as ?network=external travelled with the connection to the provider.",
+      "now": "The URL form fills host, port, user, password, database and the TLS mode only and keeps no connectionString, so a pasted query string is carried nowhere (measured: couchbase://cb.example.test/travel?network=external fills host, port 8091, database travel and TLS mode disable): the connection dialog.",
+      "why": "A URL form states the fields it fills as data; Couchbase's package reads a typed connection string only (resolveConnection in the package's connection.ts), not a pasted one."
+    },
+    {
+      "id": "couchbase/pasteHostList",
+      "engine": "couchbase",
+      "surface": "pasteHostList",
+      "openedBy": "#3143",
+      "legacy": "COUCHBASE_PASTE_READER in src/lib/db/providers/document/couchbase/connection-string.ts@99045ca7a read a comma-separated host list, couchbase://node1.example.test,node2.example.test/travel, as the first node, host node1.example.test.",
+      "now": "The URL form fills the whole authority as the host, node1.example.test,node2.example.test, which core's open check refuses before any request: Invalid host: expected a hostname, an IPv4 address or an IPv6 address (measured on validateHost): the connection dialog, then the open.",
+      "why": "Core's URL form reader takes the authority as one host for every package engine; the first node of a list was the legacy reader's own rule, and the package reaches the other nodes through the cluster's own discovery."
+    },
+    {
+      "id": "couchbase/governance",
+      "engine": "couchbase",
+      "surface": "governance",
+      "openedBy": "#3143",
+      "legacy": "Governance mode admitted no Couchbase row by default: couchbase was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming couchbase in GOVERNANCE_ALLOWED_ENGINES skips a governed Couchbase row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Couchbase leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "couchbase/enginesCatalog",
+      "engine": "couchbase",
+      "surface": "enginesCatalog",
+      "openedBy": "#3143",
+      "legacy": "Couchbase's row of GET /api/engines from src/lib/db/engine-declarations/couchbase.json@99045ca7a, which declares no object model, no paging, no presentation and no schema refresh pattern, so the row's objectModel, paging, presentation and schemaRefreshPattern were null, its paste form named the legacy pasteReader and no URL form, its sqlGenerators named the generator forms and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model the package declares (Bucket and Scope container levels, the collection, function and index kinds), limit-offset paging over the manifest's grammar, the presentation (hue-orange and the package's icon), the schema refresh pattern \\b(CREATE|DROP|ALTER)\\s+(COLLECTION|SCOPE|INDEX)\\b, the declared URL paste form, sqlGenerators null and explainReading either, a package record's; the paste formats and the generator forms are couchbase/pasteFormats and couchbase/treeClickRequest.",
+      "why": "The package states each as manifest data; its consumers are the browser's served catalog (the tree reads the object model, the editor the paging and the refresh pattern, the connection dialog the paste form, the engine list the presentation)."
+    },
+    {
+      "id": "couchbase/engineListOrder",
+      "engine": "couchbase",
+      "surface": "engineListOrder",
+      "openedBy": "#3143",
+      "legacy": "Couchbase was listed in the bundled catalog's order, after Apache Cassandra and before Databend, from src/lib/db/engine-declarations/couchbase.json@99045ca7a among the bundled declarations: GET /api/engines, run_read_query's description and refusals (Runs on Apache Cassandra, Couchbase, Db2 LUW, ...) and the posture's executing engines (agentExecutionEngineNames in src/lib/agent/posture.ts@99045ca7a).",
+      "now": "Couchbase is listed among the provider package engines, after every bundled engine: after ClickHouse and before etcd in GET /api/engines, and after the bundled engines and ClickHouse in run_read_query's description and refusals and the posture's executing engines: the connection dialog's engine list, agent mode's posture and MCP clients.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order (distribution/bundled-providers.json)."
+    },
+    {
+      "id": "couchbase/providerMetaCapabilities",
+      "engine": "couchbase",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3143",
+      "legacy": "CouchbaseProvider.getCapabilities in src/lib/db/providers/document/couchbase/index.ts@99045ca7a: supportsConnectionString true, supportsExternalQueryLimiting true, supportsInlineRowEdit and supportsTestDataGeneration false and no identifierQuoting, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: supportsConnectionString and supportsExternalQueryLimiting false, the two false members left out, identifierQuoting backtick-always from the manifest's sqlStatements; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls declared.",
+      "why": "No Studio code reads supportsConnectionString or supportsExternalQueryLimiting, every reader of the false members asks === true, and the object model is the record's, which the browser reads from GET /api/engines."
+    },
+    {
+      "id": "couchbase/providerMetaDefaultPort",
+      "engine": "couchbase",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#3143",
+      "legacy": "CouchbaseProvider.getCapabilities defaultPort 8091 in src/lib/db/providers/document/couchbase/index.ts@99045ca7a, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 8091, not from provider-meta."
+    },
+    {
+      "id": "couchbase/mcpProvenance",
+      "engine": "couchbase",
+      "surface": "mcpProvenance",
+      "openedBy": "#3143",
+      "legacy": "MCP's untrusted-data notice named the Couchbase provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@99045ca7a for the legacy provider.",
+      "now": "The notice names the Couchbase provider, from the provider package @libredb/provider-couchbase and its version: run_read_query and inspect_schema on Couchbase.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "couchbase/grantReasonDocPath",
+      "engine": "couchbase",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#3143",
+      "legacy": "The statementRead reason of Couchbase's register row (packages/grant-register/src/register.json@99045ca7a) ended (docs/providers/couchbase.md section 15).",
+      "now": "The reason ends (packages/provider-couchbase/src/agent-boundary.ts); every other reason and every grant is unchanged: the grant register reader.",
+      "why": "A package's grants and reasons are its manifest's, and name only the package; the Studio document is parked until M18b."
+    },
+    {
+      "id": "couchbase/hostTypedOptions",
+      "engine": "couchbase",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3143",
+      "legacy": "The transport read the host and port through httpOrigin, validateHost and validatePort in src/lib/db/http/endpoint.ts@99045ca7a at the first request (src/lib/db/providers/document/couchbase/http-transport.ts@99045ca7a), so a string port of digits connected and a field of another type reached the transport, and a host written as a URL or as host:port was refused only when the first request was built.",
+      "now": "A field of the wrong type is refused by name before any request (The Couchbase connection's port is not a number, and for host, user, password, database and connectionString The Couchbase connection's <field> is not text), and a host written as a URL or as host:port is refused by core's open check, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, before the package is called: API callers, stored or seeded records.",
+      "why": "Core holds a package engine's host and port to its own form rules (the open check's host and port step), and the package reads each declared connection field by its type (resolveConnection in the package's connection.ts); the connection form always sends a number."
+    },
+    {
+      "id": "couchbase/transportSentences",
+      "engine": "couchbase",
+      "surface": "transportSentences",
+      "openedBy": "#3143",
+      "legacy": "CouchbaseHttpTransport in src/lib/db/providers/document/couchbase/http-transport.ts@99045ca7a answered an answer past its 16 MiB cap (Couchbase answered with more than 16 MiB, so the answer was not read further), an answer cut short (the server ended the answer before it was complete), a 101 (the server switched protocols instead of answering) and a redirect (Studio's ConnectionError with its redirect sentence) in its own words.",
+      "now": "They answer the SDK text transport's sentences after the package's prefix: Couchbase request failed: The response exceeded the 16777216-byte limit for one response, so it was not read to the end; Couchbase request failed: The server ended the response before it was complete; the SDK's switched-protocols sentence; and a redirect is the package's CouchbaseError of failure redirect with the SDK's redirect sentence naming only the target origin: every surface.",
+      "why": "Every request goes through the SDK's text transport (the package's http-transport.ts)."
+    },
+    {
+      "id": "couchbase/proxyEnvironment",
+      "engine": "couchbase",
+      "surface": "proxyEnvironment",
+      "openedBy": "#3143",
+      "legacy": "CouchbaseHttpTransport in src/lib/db/providers/document/couchbase/http-transport.ts@99045ca7a sent each plaintext editor request through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch, so a server under Bun sent it to the proxy HTTP_PROXY or HTTPS_PROXY names, as ClickHouse's legacy transport did (row clickhouse/proxyEnvironment).",
+      "now": "The package dials every request itself through the SDK's text transport on an agent of its own, so no request reaches a proxy the environment names, under any runtime.",
+      "why": "A provider package reads no proxy variable and never uses the runtime's fetch or global agent: the destination is the connection's host, checked by the egress service."
+    },
+    {
+      "id": "couchbase/egressLiteral",
+      "engine": "couchbase",
+      "surface": "egressLiteral",
+      "openedBy": "#3143",
+      "legacy": "A private address literal was refused by the legacy egress guard as each origin was built (httpOrigin's assertPublicLiteralHost under the provider's EgressDecision, src/lib/db/providers/document/couchbase/http-transport.ts@99045ca7a), with Studio's DatabaseConfigError BLOCKED_HOST.",
+      "now": "An address literal is refused by the call's egress service at the dial, as that service raises it, before any socket: every surface.",
+      "why": "Every socket dials through core's socket egress service, which the host hands each call."
+    },
+    {
+      "id": "couchbase/egressLinkLocal",
+      "engine": "couchbase",
+      "surface": "egressLinkLocal",
+      "openedBy": "#3143",
+      "legacy": "CouchbaseHttpTransport in src/lib/db/providers/document/couchbase/http-transport.ts@99045ca7a sent each plaintext editor request through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch with no address check, so a host that is or resolves to a link-local or instance metadata address was reached.",
+      "now": "Such a host is refused before any request, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says, by the call's egress service.",
+      "why": "The package dials through the socket egress service, core's socket rule with link-local and metadata addresses always refused (packageSocketEgress in src/lib/provider-host/open-context.ts)."
+    },
+    {
+      "id": "couchbase/editorDeadline",
+      "engine": "couchbase",
+      "surface": "editorDeadline",
+      "openedBy": "#3143",
+      "legacy": "An editor statement was sent with the server timeout the provider was given (queryTimeout in src/lib/db/providers/document/couchbase/index.ts@99045ca7a) and the request had no client-side bound.",
+      "now": "An editor statement is sent with the time its call has left as the server's timeout, and the call's signal ends the wait: a deadline answers kind timeout, a cancel kind cancelled: the editor.",
+      "why": "The SDK hands a package the call's deadline and signal, never Studio's statement timeout."
+    },
+    {
+      "id": "couchbase/timeBudgetWording",
+      "engine": "couchbase",
+      "surface": "timeBudgetWording",
+      "openedBy": "#3143",
+      "legacy": "CouchbaseProvider's read-only path in src/lib/db/providers/document/couchbase/index.ts@99045ca7a bounded an agent or MCP read by the budget's statement time and refused one that did not answer in time with it: Read-only execution exceeded the time budget: no answer within <statementTimeoutMs>ms.",
+      "now": "The read is bounded by the time the call has left at the statement's start, and the refusal names that figure; its kind, a time budget refusal, is unchanged: agent mode and run_read_query.",
+      "why": "A package's call is handed its deadline, not the budget, so the time it can name is its own (the package's agent-read.ts)."
+    },
+    {
+      "id": "couchbase/executeParams",
+      "engine": "couchbase",
+      "surface": "executeParams",
+      "openedBy": "#3143",
+      "legacy": "A console execute with bound params forwarded them to the Query Service as args (src/lib/db/providers/document/couchbase/index.ts@99045ca7a).",
+      "now": "The SDK refuses an execute request carrying params before the package is called, under request-field-not-honoured, since the manifest honours no params; Studio's editor sends none.",
+      "why": "A package states the request fields it honours; the SDK holds every other field."
+    },
+    {
+      "id": "couchbase/consoleWarningsList",
+      "engine": "couchbase",
+      "surface": "consoleWarningsList",
+      "openedBy": "#3143",
+      "legacy": "The console's answer left warnings out where the Query Service returned none (src/lib/db/providers/document/couchbase/index.ts@99045ca7a).",
+      "now": "The package's console answer carries warnings: [] where there are none; the editor route and run_read_query write warnings only when the list is not empty, so no screen and no MCP answer shows it.",
+      "why": "The contract's execute answer requires its warnings list."
+    },
+    {
+      "id": "couchbase/connectionErrorFields",
+      "engine": "couchbase",
+      "surface": "connectionErrorFields",
+      "openedBy": "#3143",
+      "legacy": "ConnectionError raised by CouchbaseProvider's error mapping in src/lib/db/providers/document/couchbase/index.ts@99045ca7a carried the connection's host and port as fields.",
+      "now": "The package's connection error kind carries its sentence alone.",
+      "why": "A provider error record states a kind and a sentence, not engine fields."
+    },
+    {
+      "id": "couchbase/refusalLogLevel",
+      "engine": "couchbase",
+      "surface": "refusalLogLevel",
+      "openedBy": "#3143",
+      "legacy": "A Couchbase statement the server refused was a QueryError, logged at WARN as Query error by the QueryError arm in src/lib/api/error-body.ts@99045ca7a.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
     },
     {
       "id": "s3/confirmationSentenceShown",

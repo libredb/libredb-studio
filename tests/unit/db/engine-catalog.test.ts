@@ -1241,10 +1241,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlGenerators answers each declaration's SQL generator forms, null where it states none, frozen, in ascending id order", () => {
-    const set = ["postgres", "mssql", "couchbase", "mysql"].map(admitted);
+    const set = ["postgres", "mssql", "druid", "mysql"].map(admitted);
     const forms = projectSqlGenerators(set);
 
-    expect(Object.keys(forms)).toEqual(["couchbase", "mssql", "mysql", "postgres"]);
+    expect(Object.keys(forms)).toEqual(["druid", "mssql", "mysql", "postgres"]);
     for (const declaration of set) {
       expect(forms[declaration.id]).toEqual(declaration.sqlGenerators);
       // Each member in the declaration's order.

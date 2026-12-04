@@ -685,6 +685,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["libsql"], line: '| "libsql"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["sqlite"], line: '| "sqlite"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["clickhouse"], line: '| "clickhouse"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["couchbase"], line: '| "couchbase"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["weaviate"], line: '| "weaviate"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["weaviate"], line: '| "weaviate"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["qdrant"], line: '| "qdrant"', reason: PUBLISHED_UNION },
@@ -885,23 +886,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["mongodb", "neo4j"],
     reason:
       "each legacy completion writes an offered column name the way its language quotes it: MongoDB's field keys in src/lib/db/providers/document/mongodb/editor-completions.ts and Cypher's backtick names (insertName in src/lib/db/providers/graph/neo4j/editor-completions.ts), held by tests/unit/mongodb-completions.test.ts and tests/unit/editor/cypher-completions.test.ts",
-  },
-  {
-    member: "engines[].sqlStatements",
-    engines: [
-      "bigquery",
-      "databend",
-      "db2",
-      "duckdb",
-      "elasticsearch",
-      "opensearch",
-      "oracle",
-      "snowflake",
-      "spark",
-      "trino",
-    ],
-    reason:
-      "each legacy SQL provider states its generator quoting, its statement terminator or a preview window as capabilities (identifierQuoting, statementTerminator, previewTimeWindow in src/lib/db/providers/sql/{bigquery,databend,duckdb,oracle,search,snowflake,spark,trino}/index.ts and src/lib/db/providers/sql/db2/capabilities.ts), the facts this member states as data, held by tests/unit/lib/query-generators.test.ts and tests/unit/lib/query-generators-from-entry.test.ts",
   },
   {
     member: "engines[].sqlStatements.writtenIn",

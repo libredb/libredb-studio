@@ -23,18 +23,6 @@
   "selectQuery": "SELECT\n  id,\n  name\nFROM c0.\"Order\"\"Items\"\nLIMIT 100;",
   "countQuery": "SELECT COUNT(*) AS row_count\nFROM c0.\"Order\"\"Items\";"
  },
- "couchbase": {
-  "queryLanguage": "sql",
-  "queryDialect": null,
-  "tabType": "sql",
-  "monacoLanguage": "sql",
-  "offersColumnProfiling": true,
-  "offersCodeGeneration": true,
-  "offersCountQuery": true,
-  "tableQuery": "SELECT META(d).id AS __id, d.* FROM `c0`.`Order\"Items` AS d;",
-  "selectQuery": "SELECT\n  META(d).id AS __id,\n  d.`id`,\n  d.`name`\nFROM `c0`.`Order\"Items` AS d\nWHERE 1=1\nLIMIT 100;",
-  "countQuery": "SELECT COUNT(*) AS row_count\nFROM `c0`.`Order\"Items`;"
- },
  "databend": {
   "queryLanguage": "sql",
   "queryDialect": null,

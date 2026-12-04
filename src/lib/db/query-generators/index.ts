@@ -4,11 +4,6 @@ import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, holdsFunction, slotFunctionTable } from "@/lib/db/function-table";
 import { CYPHER_GENERATORS } from "@/lib/db/graph/cypher/generators";
 import { MONGODB_JSON_GENERATORS } from "@/lib/db/providers/document/mongodb/generators";
-import {
-  COUCHBASE_GENERATOR_QUOTE,
-  COUCHBASE_GENERATOR_SELECT,
-  COUCHBASE_GENERATOR_TABLE,
-} from "@/lib/db/providers/document/couchbase/generators";
 import { FIRESTORE_GENERATORS } from "@/lib/db/providers/document/firestore/console/generators";
 import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generators";
 import { KUBECTL_GENERATORS } from "@/lib/db/providers/platform/kubernetes/generators";
@@ -141,7 +136,7 @@ export interface SqlGeneratorFunctions {
 
 /**
  * The functions the committed declarations name, each the one Studio's source holds for that engine at that slot, all
- * nine an engine's own, from the module beside its provider. Every declaration names each form by its slot's own name
+ * six an engine's own, from the module beside its provider. Every declaration names each form by its slot's own name
  * (docs/providers/CONTRACT.md, clause M-31), so each kind is built by `slotFunctionTable`, and
  * tests/unit/lib/query-generators-compose.test.ts holds the table to exactly the names the committed declarations give.
  *
@@ -152,18 +147,13 @@ export interface SqlGeneratorFunctions {
  */
 export const SQL_GENERATOR_FUNCTIONS: SqlGeneratorFunctions = Object.freeze({
   quotes: slotFunctionTable("generatorQuote", {
-    couchbase: COUCHBASE_GENERATOR_QUOTE,
     druid: DRUID_GENERATOR_QUOTE,
     mssql: MSSQL_GENERATOR_QUOTE,
     mysql: MYSQL_GENERATOR_QUOTE,
     oracle: ORACLE_GENERATOR_QUOTE,
   }),
-  tables: slotFunctionTable("generatorTable", {
-    couchbase: COUCHBASE_GENERATOR_TABLE,
-  }),
-  selects: slotFunctionTable("generatorSelect", {
-    couchbase: COUCHBASE_GENERATOR_SELECT,
-  }),
+  tables: slotFunctionTable<NonNullable<SqlEngineGenerators["table"]>>("generatorTable", {}),
+  selects: slotFunctionTable<NonNullable<SqlEngineGenerators["select"]>>("generatorSelect", {}),
   selectLists: slotFunctionTable("generatorSelectList", {
     mssql: MSSQL_GENERATOR_SELECT_LIST,
     oracle: ORACLE_GENERATOR_SELECT_LIST,

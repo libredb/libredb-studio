@@ -87,7 +87,6 @@ import { TUNNEL_ROUTE, type DatabaseType, type SSHTunnelConfig, type WithTunnelR
 import { providerFields } from "@/lib/db/provider-connection";
 import { REFUSED_CONNECTION_FIELDS } from "@/lib/db/connection-fields";
 import { CassandraTransportError } from "@/lib/db/providers/sql/cassandra/transport";
-import { CouchbaseError } from "@/lib/db/providers/document/couchbase/transport";
 import { DruidTransportError } from "@/lib/db/providers/sql/druid/transport";
 import { TrinoTransportError } from "@/lib/db/providers/sql/trino/transport";
 import { censusOf } from "../helpers/engine-census";
@@ -579,14 +578,6 @@ describe("createDatabaseProvider", () => {
     expect(provider.type).toBe("mssql");
   });
 
-  test('creates provider for type "couchbase"', async () => {
-    // The bucket is the `database` field; the provider refuses a connection without one.
-    const conn = makeConnection("couchbase", { port: 8091, database: "travel" });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("couchbase");
-  });
-
   test('creates provider for type "firestore", unconnected, with its own dialect and its read-only enforcement', async () => {
     // No host, port, user or credential: the constructor reads no credential and opens nothing (Firestore spec 3.3).
     const conn = makeConnection("firestore", {
@@ -768,44 +759,6 @@ describe("createDatabaseProvider", () => {
       rows: [{ x: 1 }],
     });
     expect(sent.at(-1)).toBe("SELECT x FROM probe.t");
-  });
-
-  test("the execution context rides along to couchbase: queryReadOnly answers only under the agent profile", async () => {
-    const conn = makeConnection("couchbase", {
-      port: 8091,
-      database: "probe",
-      user: "agent_ro",
-      password: "not-a-real-password",
-    });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const editor = await createDatabaseProvider(conn);
-    if (profiled.queryReadOnly === undefined || editor.queryReadOnly === undefined) throw new Error("no queryReadOnly");
-    // A transport answering the check as a query_select-only user and the statement with one row, so only the context
-    // tells the two apart.
-    const sent: string[] = [];
-    const transport = {
-      whoami: async () => {
-        sent.push("GET /whoami");
-        return {
-          id: "agent_ro",
-          roles: [{ role: "query_select", bucket_name: "probe", scope_name: "_default", collection_name: "*" }],
-        };
-      },
-      agentQuery: async (statement: string) => {
-        sent.push(statement);
-        if (statement.startsWith("DELETE")) throw new CouchbaseError("no query_delete", 13014);
-        return { rows: [{ x: 1 }], fieldNames: ["x"], executionTimeMs: 1, mutationCount: 0, warnings: [] };
-      },
-    };
-    for (const provider of [profiled, editor]) {
-      Object.assign(provider, { ensureConnected: () => undefined, transport });
-    }
-    await expect(editor.queryReadOnly("SELECT 1", AGENT_BUDGET)).rejects.toThrow(
-      "Read-only execution requires a provider opened under the agent read-only profile",
-    );
-    expect(sent).toEqual([]);
-    await expect(profiled.queryReadOnly("SELECT 1", AGENT_BUDGET)).resolves.toMatchObject({ rows: [{ x: 1 }] });
-    expect(sent.at(-1)).toBe("SELECT 1");
   });
 
   test("the execution context rides along to trino: queryReadOnly answers only under the agent profile", async () => {
@@ -1054,7 +1007,6 @@ describe("createDatabaseProvider", () => {
       sqlite: { database: ":memory:" },
       mongodb: { connectionString: "mongodb://localhost/test" },
       oracle: { serviceName: "ORCL" } as Partial<DatabaseConnection>,
-      couchbase: { port: 8091, database: "travel" },
       elasticsearch: { port: 9200 },
       opensearch: { port: 9200 },
       clickhouse: { port: 8123, database: "demo" },
@@ -1113,7 +1065,6 @@ describe("createDatabaseProvider", () => {
       sqlite: { database: ":memory:" },
       mongodb: { connectionString: "mongodb://localhost/test" },
       oracle: { serviceName: "ORCL" } as Partial<DatabaseConnection>,
-      couchbase: { port: 8091, database: "travel" },
       elasticsearch: { port: 9200 },
       opensearch: { port: 9200 },
       clickhouse: { port: 8123, database: "demo" },
@@ -5515,15 +5466,6 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
     password: crypto.randomUUID(),
   });
 
-  const refusedEngines = [
-    {
-      type: "couchbase",
-      port: 8091,
-      sentence:
-        "Couchbase does not run through an SSH tunnel: the tunnel forwards one port, and queries go to the query service, on another port, at the address the cluster's node map advertises. Turn the tunnel off.",
-    },
-  ];
-
   const entryPoints = {
     getOrCreateProvider: (connection: DatabaseConnection) => getOrCreateProvider(connection),
     acquireExecutionProfileProvider: (connection: DatabaseConnection) =>
@@ -5541,14 +5483,17 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
   };
 
   for (const [name, enter] of Object.entries(entryPoints)) {
-    for (const { type, port, sentence } of refusedEngines) {
-      test(`${name} refuses a tunnel on ${type}, an engine that takes none, and never dials the bastion`, async () => {
-        const connection = makeConnection(type, { id: `refused-${type}`, port, sshTunnel: bastion() });
+    test(`${name} refuses a tunnel on an engine whose record takes none, and never dials the bastion`, async () => {
+      // A crafted record of postgres whose tunnel grant is refused by a sentence generated at run time.
+      const sentence = `acme tunnel refusal ${randomUUID()}`;
+      const connection = makeConnection("postgres", { id: "refused-tunnel", sshTunnel: bastion() });
 
-        expect((await refusal(() => enter(connection))).message).toBe(sentence);
-        expect(mockCreateSSHTunnel).not.toHaveBeenCalled();
-      });
-    }
+      const error = await withCatalog(craftedCatalog({ postgres: { sshTunnel: sentence } }), () =>
+        refusal(() => enter(connection)),
+      );
+      expect(error.message).toBe(sentence);
+      expect(mockCreateSSHTunnel).not.toHaveBeenCalled();
+    });
 
     test(`${name} refuses an enabled that is not a boolean, and never dials the bastion`, async () => {
       const connection = makeConnection("postgres", {

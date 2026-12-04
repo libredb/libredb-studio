@@ -816,15 +816,14 @@ interface ZeroActionRow {
 }
 
 /**
- * The four rows the standalone browser round recorded as carrying no trigger, with the engine and
- * the screenshot each was recorded on: postgres `sequence` (round 1), cassandra `trigger` (18),
- * couchbase `index` (27) and druid `lookup` (19). Not a derived list: it is transcribed from what
- * a person saw, and the point of the test is that the build agrees with it.
+ * The rows the standalone browser round recorded as carrying no trigger on an engine core still serves, with the
+ * engine and the screenshot each was recorded on: postgres `sequence` (round 1), cassandra `trigger` (18) and druid
+ * `lookup` (19). Not a derived list: it is transcribed from what a person saw, and the point of the test is that the
+ * build agrees with it.
  */
 const ZERO_ACTION_ROWS: readonly ZeroActionRow[] = Object.freeze([
   { type: "postgres", kind: "sequence", control: "function" },
   { type: "cassandra", kind: "trigger", control: "function" },
-  { type: "couchbase", kind: "index", control: "function" },
   { type: "druid", kind: "lookup", control: "datasource" },
 ]);
 

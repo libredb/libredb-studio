@@ -48,13 +48,6 @@ describe("quoteLiteral", () => {
     expect(quoteLiteral("a\\b", "mssql")).toBe("N'a\\b'");
   });
 
-  test("escapes the quote with a backslash where the grammar has no doubling", () => {
-    // Couchbase's SQL++ spells every escape with a backslash:
-    //   char ::= unicode-character | '\' ( '\' | '"' | "'" | 'b' | ... )
-    // Doubling is not in that grammar, so `'O''Brien'` is not one literal there.
-    expect(quoteLiteral("O'Brien", "couchbase")).toBe("'O\\'Brien'");
-  });
-
   test("escapes both the quote and the backslash with a backslash on spark", () => {
     // Spark's lexer pairs a backslash with the next character inside '...' under every setting, and its own
     // Literal.sql writes a quote as \' ; a doubled quote is an escape only from Spark 4.1, so it is not used.
@@ -72,7 +65,6 @@ describe("quoteLiteral", () => {
 
   test("doubles a backslash where the dialect reads it as an escape", () => {
     expect(quoteLiteral("a\\b", "mysql")).toBe("'a\\\\b'");
-    expect(quoteLiteral("a\\b", "couchbase")).toBe("'a\\\\b'");
   });
 
   test("escapes a backslash first and then doubles the quote on databend, whose every dialect unescapes both", () => {
@@ -150,10 +142,6 @@ describe("positionalPlaceholder", () => {
     // Druid's provider binds a `parameters` array against `?` placeholders, which
     // its own doc comment records as live-verified.
     expect(positionalPlaceholder("druid", 1)).toBe("?");
-    // Couchbase sends `args`, which SQL++ reads as `$1`, `$2` — the integration
-    // test pins the pair with `bodyOf("country = $1").args`.
-    expect(positionalPlaceholder("couchbase", 1)).toBe("$1");
-    expect(positionalPlaceholder("couchbase", 2)).toBe("$2");
     // DuckDB binds both `?` and `$1` (measured); `?` is the form this repo pins,
     // because `$` also opens a dollar-quoted literal in this dialect.
     expect(positionalPlaceholder("duckdb", 1)).toBe("?");
@@ -225,10 +213,10 @@ describe("unquoteLiteral", () => {
   });
 
   test("decodes the backslash-only grammar, where doubling is not an escape", () => {
-    expect(unquoteLiteral("'a\\'b'", "couchbase")).toBe("a'b");
-    expect(unquoteLiteral("'a\\\\b'", "couchbase")).toBe("a\\b");
+    expect(unquoteLiteral("'a\\'b'", "spark")).toBe("a'b");
+    expect(unquoteLiteral("'a\\\\b'", "spark")).toBe("a\\b");
     // Two literals side by side, not one with a doubled quote, so this is not one literal.
-    expect(unquoteLiteral("'a''b'", "couchbase")).toBeUndefined();
+    expect(unquoteLiteral("'a''b'", "spark")).toBeUndefined();
   });
 
   test("accepts the Unicode prefix SQL Server's literals carry", () => {
@@ -263,7 +251,7 @@ describe("unquoteLiteral", () => {
   // third, half-right copy of the escape rules from being written somewhere else.
   test("round-trips every value quoteLiteral can produce, on every dialect", () => {
     const values = ["", "abc", "it's", "a''b", "a\\b", "a\\", "'", "\\", "a\nb", "a\tb", "a\u0000b", "O'Brien\\"];
-    const dialects: DatabaseType[] = ["postgres", "mysql", "mssql", "couchbase", "duckdb", "trino", "databend"];
+    const dialects: DatabaseType[] = ["postgres", "mysql", "mssql", "spark", "duckdb", "trino", "databend"];
     for (const dialect of dialects) {
       for (const value of values) {
         expect(unquoteLiteral(quoteLiteral(value, dialect), dialect)).toBe(value);

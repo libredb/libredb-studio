@@ -149,6 +149,14 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-couchbase": {
+      "name": "@libredb/provider-couchbase",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-etcd": {
       "name": "@libredb/provider-etcd",
       "version": "0.1.0",
@@ -732,6 +740,8 @@
     "@libredb/libredb": ["@libredb/libredb@0.2.2", "", { "bin": { "libredb": "dist/cli/main.js" } }, "sha512-x/7Bc42njLHcG2BCwGHX/UA5wmKG82NkVBlYXj7C4TNy+9LpXKQGZRzhgfORv+wlxMG7WQP4sDEqiM2rZymZUg=="],
 
     "@libredb/provider-clickhouse": ["@libredb/provider-clickhouse@workspace:packages/provider-clickhouse"],
+
+    "@libredb/provider-couchbase": ["@libredb/provider-couchbase@workspace:packages/provider-couchbase"],
 
     "@libredb/provider-etcd": ["@libredb/provider-etcd@workspace:packages/provider-etcd"],
 

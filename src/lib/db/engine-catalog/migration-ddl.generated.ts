@@ -49,15 +49,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "CQL never declared one.",
     ] as const),
   }),
-  couchbase: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- Couchbase: Cannot generate table DDL. Collections hold schemaless JSON documents, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "Collections hold schemaless JSON documents, so there is no column definition to change.",
-    ] as const),
-  }),
   databend: Object.freeze({
     tableDdl: "written",
     transactionWrapper: null,

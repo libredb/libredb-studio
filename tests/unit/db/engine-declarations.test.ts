@@ -3207,7 +3207,6 @@ describe("the census", () => {
       ...schemes,
       "postgresql://h/d",
       "mongodb+srv://h/d",
-      "couchbases://h",
       "sqlserver://h",
       "http://h",
       "https://h:8443",
@@ -3892,7 +3891,15 @@ describe("the census", () => {
     ).toEqual([]);
   });
 
-  test("every slot of the census's slot table is filled by some shipped row of its table, or named only by package engines' declarations", () => {
+  /**
+   * The slots no shipped engine's declaration names and no row fills: the SQL generator table and select forms, which
+   * Studio binds only to its own engines' functions, and which no shipped declaration states since the last engine
+   * stating them moved into a package that states none (the parity ledger's open treeClickRequest gap). The census holds
+   * the list to exactly those slots, so it fails once a declaration names one again.
+   */
+  const UNNAMED_SLOTS: readonly DeclaredSlotName[] = ["generatorTable", "generatorSelect"];
+
+  test("every slot of the census's slot table is filled by some shipped row of its table, or named only by package engines' declarations, but the slots no shipped declaration names", () => {
     const names = Object.keys(DECLARED_SLOTS) as DeclaredSlotName[];
 
     const fills = (type: BundledEngineId, name: DeclaredSlotName) => {
@@ -3914,7 +3921,7 @@ describe("the census", () => {
 
     expect(
       names.filter((name) => !SHIPPED_DATABASE_TYPES.some((type) => fills(type, name)) && !packageNamed(name)),
-    ).toEqual([]);
+    ).toEqual([...UNNAMED_SLOTS]);
     expect(names.length).toBe(42);
     expect(names.filter((name) => DECLARED_SLOTS[name].table === "MIGRATION_DDL").length).toBe(12);
     expect(names.filter((name) => DECLARED_SLOTS[name].table === "SQL_GENERATOR_FORMS").length).toBe(4);
@@ -4209,16 +4216,17 @@ describe("the census", () => {
       ),
     ).toEqual([]);
     expect(sorted(Object.keys(SQL_GENERATOR_SLOT_KINDS))).toEqual(sorted(tablePaths("SQL_GENERATOR_FORMS")));
-    // Vacuity: the schema states every SQL generator slot of the table as a function member, and each form other than
-    // the quoting is named on one row and null on another.
+    // Vacuity: the schema states every SQL generator slot of the table as a function member, each form other than the
+    // quoting is null on some row, and named on another but the forms of the slots no shipped declaration names.
     expect(sorted(SQL_GENERATORS_FUNCTION_PATHS)).toEqual(sorted(tablePaths("SQL_GENERATOR_FORMS")));
     const segments = SHIPPED_DATABASE_TYPES.flatMap((type) => {
       const segment = declared(type).sqlGenerators;
       return segment === null ? [] : [segment];
     });
     for (const form of ["table", "select", "selectList"] as const) {
+      const unnamed = UNNAMED_SLOTS.some((name) => DECLARED_SLOTS[name].path === form);
       expect(segments.some((segment) => segment[form] === null)).toBe(true);
-      expect(segments.some((segment) => segment[form] !== null)).toBe(true);
+      expect({ form, named: segments.some((segment) => segment[form] !== null) }).toEqual({ form, named: !unnamed });
     }
   });
 

@@ -252,7 +252,6 @@ describe("SeedConnectionSchema", () => {
       "db2",
       "mssql",
       "libredb",
-      "couchbase",
       "druid",
       "trino",
       "cassandra",

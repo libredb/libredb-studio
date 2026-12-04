@@ -58,7 +58,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("tsql", BUNDLED_FENCE_TAGS)).toBe("mssql");
     expect(fenceTagEngine("sqlserver", BUNDLED_FENCE_TAGS)).toBe("mssql");
     expect(fenceTagEngine("mongo", BUNDLED_FENCE_TAGS)).toBe("mongodb");
-    expect(fenceTagEngine("n1ql", BUNDLED_FENCE_TAGS)).toBe("couchbase");
   });
 
   test("no alias is registered for duckdb, because every candidate names something else", () => {

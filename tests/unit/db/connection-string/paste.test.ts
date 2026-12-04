@@ -185,7 +185,7 @@ describe("the paste order", () => {
 describe("each fixture text is claimed by exactly one row", () => {
   test("the fixtures were read", () => {
     expect(PARSE_FIXTURES.length).toBeGreaterThan(200);
-    expect(DETECT_FIXTURES.length).toBeGreaterThan(30);
+    expect(DETECT_FIXTURES.length).toBeGreaterThan(25);
   });
 
   test("every pasted fixture has one claimant or a declared pair, and the first is the engine it parsed as", () => {

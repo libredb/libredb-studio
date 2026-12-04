@@ -18,6 +18,9 @@
         "scripts/*.ts"
       ]
     },
+    "packages/provider-couchbase": {
+      "entry": ["tests/fixtures/couchbase/8.0.2/agent-boundary/*.mjs"]
+    },
     "packages/provider-etcd": {
       "entry": ["tests/live/etcd-agent-boundary.ts"]
     },

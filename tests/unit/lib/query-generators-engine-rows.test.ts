@@ -41,20 +41,17 @@ function caps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabiliti
 /** Ports that are no engine's own, the PostgreSQL port among them: none of them may choose a row. */
 const OTHER_PORTS: readonly (number | null)[] = [null, 5432, 3307, 1];
 
-/** The ports the five rows were once keyed by: none of them may choose a row either. */
-const ROW_PORTS: readonly number[] = [3306, 1433, 1521, 8091, 8888];
+/** The ports the four rows were once keyed by: none of them may choose a row either. */
+const ROW_PORTS: readonly number[] = [3306, 1433, 1521, 8888];
 
 const ID: ColumnSchema = { name: "id", type: "NUMBER", nullable: false, isPrimary: true };
 
 describe("sqlFormsOf", () => {
-  test.each(["couchbase", "druid", "mssql", "mysql", "oracle"] as const)(
-    "answers the %s row its entry states, once",
-    (type) => {
-      const row = sqlFormsOf(generatorEngine(type));
-      expect(row).toBeDefined();
-      expect(sqlFormsOf(generatorEngine(type))).toBe(row as NonNullable<typeof row>);
-    },
-  );
+  test.each(["druid", "mssql", "mysql", "oracle"] as const)("answers the %s row its entry states, once", (type) => {
+    const row = sqlFormsOf(generatorEngine(type));
+    expect(row).toBeDefined();
+    expect(sqlFormsOf(generatorEngine(type))).toBe(row as NonNullable<typeof row>);
+  });
 
   test.each(["postgres"] as const)("answers no row for %s, which writes the shared forms", (type) => {
     expect(sqlFormsOf(generatorEngine(type))).toBeUndefined();
@@ -71,7 +68,6 @@ describe("the SQL engine rows follow the engine's entry, never the port", () => 
     ["mssql", "Order Items", "[Order Items]"],
     ["oracle", "orders", '"orders"'],
     ["druid", "count", '"count"'],
-    ["couchbase", "bucket", "`bucket`"],
   ];
 
   test.each(ROWS)("%s quotes with its own row whatever port its declaration names", (type, name, quoted) => {
@@ -94,7 +90,7 @@ describe("the SQL engine rows follow the engine's entry, never the port", () => 
     }
   });
 
-  test("the count, the select and the table forms come from the engine's row", () => {
+  test("the count and the select forms come from the engine's row", () => {
     for (const port of OTHER_PORTS) {
       const declaration = caps({ defaultPort: port });
       expect(generateCountQuery(["dbo", "t"], generatorEngine("mssql"), declaration)).toBe(
@@ -102,9 +98,6 @@ describe("the SQL engine rows follow the engine's entry, never the port", () => 
       );
       expect(generateSelectQuery(["APP", "T"], [ID], generatorEngine("oracle"), declaration)).toBe(
         'SELECT\n  "id"\nFROM APP.T\nWHERE 1=1\nFETCH FIRST 100 ROWS ONLY;',
-      );
-      expect(generateTableQuery(["b", "s", "c"], generatorEngine("couchbase"), declaration)).toBe(
-        "SELECT META(d).id AS __id, d.* FROM `b`.`s`.`c` AS d;",
       );
     }
   });

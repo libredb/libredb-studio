@@ -82,27 +82,6 @@ export function safeDecodeURIComponent(value: string): string {
   }
 }
 
-/**
- * Attach a scheme's TLS intent, preserving the null a malformed URL parses to. The mode
- * overwrites whatever the form was holding - pasting is not a merge.
- *
- * A scheme is read more weakly than the boolean *parameter* beside it, and that is a
- * decision rather than an artefact (D28). D26 settled the rule for a boolean parameter:
- * it maps onto the mode matching what the engine's own driver does with it, never onto a
- * weaker one. A scheme cannot answer to that rule, because the secure scheme is the only
- * spelling a self-hosted deployment has: `couchbases://` describes servers that present
- * a self-signed certificate by default, so a verifying mode here would refuse the
- * ordinary self-hosted TLS install with a chain error. `require` therefore encrypts without ever claiming to have checked a chain, and
- * the connection panel stays the one place verification is turned on. The per-scheme
- * reason is recorded at each engine's paste reader; this is the rule they share.
- */
-export function withSSLMode(
-  parsed: ParsedConnection | null,
-  sslMode: NonNullable<ParsedConnection["sslMode"]>,
-): ParsedConnection | null {
-  return parsed && { ...parsed, sslMode };
-}
-
 /** A URL's query parameters, keyed by their lowercased names, each kept as written: what a `readTls` reads. */
 export function queryParamsOf(url: URL): QueryParams {
   const params = new Map<string, RawParam>();
