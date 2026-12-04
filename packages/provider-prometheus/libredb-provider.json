@@ -273,7 +273,19 @@
           "promql"
         ],
         "explainFormat": null,
-        "dialect": null,
+        "dialect": {
+          "name": "promql",
+          "offersColumnProfiling": false,
+          "offersCodeGeneration": false,
+          "offersCountQuery": false,
+          "offersSqlExport": true,
+          "historyMask": null,
+          "generators": null,
+          "requestFunctions": {
+            "table": "promqlTableQuery",
+            "select": "promqlSelectQuery"
+          }
+        },
         "language": {
           "queryLanguage": "promql",
           "monacoId": "promql",

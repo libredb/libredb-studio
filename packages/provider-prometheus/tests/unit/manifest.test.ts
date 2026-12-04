@@ -19,6 +19,7 @@ import { readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import { promqlSelectQuery, promqlTableQuery } from "../../src/generators";
 import * as httpTransport from "../../src/http-transport";
 import record from "../../src/index";
 import { readPrometheusAgentRequest } from "../../src/language";
@@ -61,8 +62,10 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: its editor grammar, its grants,
     // its object model and its presentation, the editor write path's proof, which names the package's own endpoint
-    // table, and promql as data, which the legacy language leg stated in code.
+    // table, promql as data, which the legacy language leg stated in code, and the dialect row naming the request
+    // functions the tree click and Generate Query are written by, which the legacy generators held in code.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/editor/dialect",
       "/editor/language/tokenizerData (added)",
       "/grants (added)",
       "/objects (added)",
@@ -72,6 +75,7 @@ describe("the manifest", () => {
     ]);
     expect(legacyDeclaration.statementLanguageData).toBeNull();
     expect(legacyDeclaration.editor.dialect).toBeNull();
+    expect(engine?.editor.dialect?.generators).toBeNull();
     expect(engine?.cautions).toBeUndefined();
   });
 
@@ -106,12 +110,22 @@ describe("the manifest", () => {
     expect(stated.grants.statementLanguage).toBe("promql");
   });
 
-  test("the function table holds the reader the language data names, and nothing else", () => {
+  test("the function table holds the reader the language data names and the dialect's two request functions, and nothing else", () => {
     const { names, unread } = readFunctionSlots(engine);
     expect(unread).toEqual([]);
-    expect(names).toEqual([{ slot: "/statementLanguageData/agent/request/reader", name: "promqlAgentRequest" }]);
-    expect(Object.keys(record.functions?.prometheus ?? {})).toEqual(["promqlAgentRequest"]);
+    expect(names).toEqual([
+      { slot: "/statementLanguageData/agent/request/reader", name: "promqlAgentRequest" },
+      { slot: "/editor/dialect/requestFunctions/table", name: "promqlTableQuery" },
+      { slot: "/editor/dialect/requestFunctions/select", name: "promqlSelectQuery" },
+    ]);
+    expect(Object.keys(record.functions?.prometheus ?? {}).sort()).toEqual([
+      "promqlAgentRequest",
+      "promqlSelectQuery",
+      "promqlTableQuery",
+    ]);
     expect(record.functions?.prometheus?.promqlAgentRequest).toBe(readPrometheusAgentRequest);
+    expect(record.functions?.prometheus?.promqlTableQuery).toBe(promqlTableQuery);
+    expect(record.functions?.prometheus?.promqlSelectQuery).toBe(promqlSelectQuery);
   });
 
   test("the object model is the legacy capabilities' model", () => {

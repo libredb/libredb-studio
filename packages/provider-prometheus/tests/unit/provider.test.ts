@@ -23,6 +23,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from "
 import {
   CallRefusalError,
   type DatabaseObject,
+  type DialectRequestFunction,
+  dialectRequestArguments,
   type KindCount,
   type ObjectDetail,
   type ObjectDetailBatch,
@@ -31,6 +33,7 @@ import {
 import { QUERY_CONCURRENCY_LIMIT } from "../../src/concurrency";
 import { prometheusConnection } from "../../src/connection-options";
 import { formatDuration } from "../../src/format";
+import { promqlSelectQuery } from "../../src/generators";
 import { createHttpTransport, RESPONSE_BYTE_CAP } from "../../src/http-transport";
 import {
   AuthenticationError,
@@ -626,6 +629,24 @@ describe("query", () => {
       callContext(DEFAULT_QUERY_TIMEOUT_MS, passThroughEgress()),
     );
     expect(queries()).toHaveLength(1);
+  });
+
+  test("the text Generate Query writes reaches the server as one request, byte for byte (#1085 6.4)", async () => {
+    const connection = await connectedProvider();
+    const columns = [
+      { name: "code", type: "label" },
+      { name: "handler", type: "label" },
+    ];
+    // Generate Query's text as Studio's host writes it: the package's request function, called with the path, the
+    // columns and the scope (`dialectRequestArguments`).
+    const write: DialectRequestFunction = promqlSelectQuery;
+    const generated = write(...dialectRequestArguments(["prometheus_http_requests_total"], columns));
+    if (generated === null) throw new Error("Generate Query wrote no request for the metric.");
+
+    await connection.query(generated);
+
+    expect(queries()).toHaveLength(1);
+    expect(queries()[0].form?.get("query")).toBe(generated);
   });
 
   test("an answer is the result shaper's own rows and fields, timed, with no warnings and no bound when the engine sent none", async () => {
