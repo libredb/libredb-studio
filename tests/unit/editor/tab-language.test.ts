@@ -54,7 +54,6 @@ describe("editorLanguageForTabType", () => {
     expect(editorLanguageForTabType("mongodb")).toBe("json");
     expect(editorLanguageForTabType("libredb")).toBe("libredb");
     expect(editorLanguageForTabType("cypher")).toBe("graph-cypher");
-    expect(editorLanguageForTabType("influxql")).toBe("influxql");
   });
 
   test("a firestore tab renders in the firestore language, restored with no capabilities", () => {

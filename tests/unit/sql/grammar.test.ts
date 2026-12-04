@@ -493,7 +493,7 @@ describe("script", () => {
     });
   });
 
-  test.each<DatabaseType>(["postgres", "mysql", "db2", "duckdb", "trino", "cassandra", "influxdb3"])(
+  test.each<DatabaseType>(["postgres", "mysql", "db2", "duckdb", "trino", "cassandra"])(
     "%s keeps the default: every code `;` ends a statement",
     (type) => {
       expect(resolveSqlGrammar(type).script).toEqual(DEFAULT_SQL_GRAMMAR.script);

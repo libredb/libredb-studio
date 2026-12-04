@@ -6,7 +6,7 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { censusConnection } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
 import { platformTimeoutMs } from "../../helpers/platform-timeout";
-import { typeIdsOfProviderFile } from "../../helpers/provider-directory-map";
+import { PROVIDER_DIRECTORY_MAP, PROVIDERS_ROOT, typeIdsOfProviderFile } from "../../helpers/provider-directory-map";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 /**
@@ -68,8 +68,8 @@ function sourceFiles(dir: string): string[] {
 /**
  * The type-id a provider file serves: its basename, or its directory's name when the provider is
  * split across modules (`trino/objects.ts` is trino), or, in a directory that serves two type-ids,
- * the one its declared table names (`timeseries/influxdb/influxql-objects.ts` is influxdb, InfluxDB
- * spec F1). A shared file of such a directory serves both, so it maps to the two names joined, which
+ * the one its declared table names (a file of a directory the declared table maps, marked by one of
+ * its prefixes). A shared file of such a directory serves both, so it maps to the two names joined, which
  * no type-id is, and a caller there is reported as unmappable rather than credited to either.
  */
 function providerTypeId(file: string): string {
@@ -91,22 +91,48 @@ function unknownTypeIds(files: readonly string[]): Array<[string, string]> {
     .filter(([, name]) => !(TYPES as readonly string[]).includes(name));
 }
 
+/**
+ * The first directory `PROVIDER_DIRECTORY_MAP` declares, read at run time: a file of it one of its prefixes marks, its
+ * first shared file and its type-ids joined as `providerTypeId` joins them. Throws when the table declares no directory
+ * or the directory holds no prefixed file.
+ */
+function declaredDirectory(): { prefixed: string; shared: string; typeIds: string } {
+  const first = Object.entries(PROVIDER_DIRECTORY_MAP)[0];
+  if (first === undefined) throw new Error("PROVIDER_DIRECTORY_MAP declares no directory");
+  const [key, entry] = first;
+  const directory = path.join(PROVIDERS_ROOT, key);
+  const prefixes = Object.keys(entry.byPrefix);
+  const prefixed = fs
+    .readdirSync(directory)
+    .sort()
+    .find((file) => file.endsWith(".ts") && prefixes.some((prefix) => file.startsWith(prefix)));
+  if (prefixed === undefined) throw new Error(`no file of ${key} carries one of its declared prefixes`);
+  const shared = entry.shared[0];
+  if (shared === undefined) throw new Error(`${key} declares no shared file`);
+  return {
+    prefixed: path.join(directory, prefixed),
+    shared: path.join(directory, shared),
+    typeIds: [...new Set(Object.values(entry.byPrefix))].join(","),
+  };
+}
+
 describe("the declaration follows the check (#1147)", () => {
   test("a caller in a layout the census cannot map is named with the name it mapped to", () => {
     const providers = path.join(SRC, "lib/db/providers");
+    const declared = declaredDirectory();
     expect(
       unknownTypeIds([
         path.join(providers, "sql/trino/objects.ts"),
         path.join(providers, "sql/mssql.ts"),
         path.join(providers, "sql/helpers.ts"),
         path.join(providers, "sql/trino/statements.ts"),
-        path.join(providers, "timeseries/influxdb/influxql-objects.ts"),
-        path.join(providers, "timeseries/influxdb/client.ts"),
+        declared.prefixed,
+        declared.shared,
       ]),
     ).toEqual([
       ["src/lib/db/providers/sql/helpers.ts", "helpers"],
       ["src/lib/db/providers/sql/trino/statements.ts", "statements"],
-      ["src/lib/db/providers/timeseries/influxdb/client.ts", "influxdb,influxdb3"],
+      [repoRelative(declared.shared), declared.typeIds],
     ]);
   });
 

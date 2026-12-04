@@ -3,8 +3,7 @@
  * anything is sent: case, whitespace, quoting, a trailing terminator, a second statement and the forms that wrap one.
  * On 1.13.1 a user granted READ on one database is answered SHOW QUERIES with every running statement on the server
  * and SHOW CONTINUOUS QUERIES with the text an administrator wrote, so each entry is replayed through the agent's
- * reader in tests/unit/db/influxdb/influxql-agent-statement.test.ts and, live, through MCP and raw to the server by
- * tests/live/influxdb-mcp-boundary.ts, which records what the server answered each.
+ * reader in tests/unit/db/influxdb/influxql-agent-statement.test.ts.
  */
 export const INFLUXQL_QUERY_TEXT_SPELLINGS: readonly string[] = [
   "SHOW QUERIES",

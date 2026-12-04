@@ -23,7 +23,7 @@ import {
 } from "@/lib/api/run-confirmation";
 import { INVALID_RUN_CONFIRMATION_SETTING } from "@/lib/config/run-confirmation";
 import { TYPED_NAME_MISSING_REFUSAL } from "@/lib/editor/statement-analysis";
-import { codeStatementLanguageRow, NON_SQL_DESTRUCTIVE_VOCABULARY } from "@/lib/db/destructive-commands";
+import { NON_SQL_DESTRUCTIVE_VOCABULARY } from "@/lib/db/destructive-commands";
 import { consoleTextOverLimit, rowTextByteLimit } from "@/lib/db/statement-language-row";
 import { PROVIDER_TEXT_WITHHELD, providerTextScrub, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
@@ -1188,6 +1188,36 @@ const ASKED = {
   classificationFailed: false,
 };
 
+/**
+ * Studio's stand-in type for a console text bound, `STAND_IN_TYPE` of tests/helpers/stand-in-vocabulary.ts, which this
+ * package's tests cannot import: trino, whose record states no text bound of its own.
+ */
+const TEXT_BOUND_STAND_IN = "trino";
+
+/**
+ * Installs a served catalog in which the stand-in's record holds a frozen statement language row that reads no
+ * operation and states a console text bound of `bound` UTF-8 bytes, as the sibling cases install a record; the case
+ * forgets it with `forgetServerCatalog`. Answers the bound as the record states it, read back through the record.
+ */
+function installTextBound(bound: number): number {
+  const row: DestructiveVocabulary = Object.freeze({
+    operations: Object.freeze(new Set<string>()),
+    read: () => [],
+    decidesAlone: false,
+    maxTextBytes: bound,
+  });
+  const studio = composeServerCatalog([], [], STUDIO_GRANT_REGISTER);
+  const engines = new Map(studio.engines);
+  engines.set(
+    TEXT_BOUND_STAND_IN,
+    Object.freeze({ ...servedEngineRecord(TEXT_BOUND_STAND_IN), statementLanguageRow: row }),
+  );
+  installServerCatalog(Object.freeze({ engines, unavailable: studio.unavailable }));
+  const stated = rowTextByteLimit(servedEngineRecord(TEXT_BOUND_STAND_IN).statementLanguageRow);
+  assert.equal(stated, bound);
+  return bound;
+}
+
 /** The target's answer with its offer's token and expiry checked for shape and replaced by `ASKED`'s words. */
 function shaped(answer: RunTargetResult): RunTargetResult {
   const offer = answer.confirmation;
@@ -1383,17 +1413,23 @@ describe("query/run", () => {
   });
 
   it("refuses a text over its type's console bound before resolving a provider (TEXT_TOO_LARGE)", async () => {
-    const { handlers, calls } = backend();
-    await handlers.openConnection({ connection: { ...WIRE, id: "c2", type: "influxdb" }, posture: POSTURE });
-    const bound = rowTextByteLimit(codeStatementLanguageRow("influxdb"));
-    assert.ok(bound !== undefined);
-    const text = "x".repeat(bound + 1);
-    const sentence = consoleTextOverLimit(text, bound);
-    assert.ok(sentence !== undefined);
-    await refused(handlers.runQuery({ ...RUN, connectionId: "c2", statement: text }, idle), 413, sentence, {
-      code: "TEXT_TOO_LARGE",
-    });
-    assert.deepEqual(calls.filter(([method]) => method === "getOrCreateProvider").length, 1);
+    const bound = installTextBound(64);
+    try {
+      const { handlers, calls } = backend();
+      await handlers.openConnection({
+        connection: { ...WIRE, id: "c2", type: TEXT_BOUND_STAND_IN },
+        posture: POSTURE,
+      });
+      const text = "x".repeat(bound + 1);
+      const sentence = consoleTextOverLimit(text, bound);
+      assert.ok(sentence !== undefined);
+      await refused(handlers.runQuery({ ...RUN, connectionId: "c2", statement: text }, idle), 413, sentence, {
+        code: "TEXT_TOO_LARGE",
+      });
+      assert.deepEqual(calls.filter(([method]) => method === "getOrCreateProvider").length, 1);
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   it("cancels the statement on the engine once when the request's token is cancelled", async () => {
@@ -1736,27 +1772,33 @@ describe("the confirmation gate on query/run (FND-5 6e)", () => {
   });
 
   it("keeps a refusal of the bounds or the text bound whatever confirmation holds", async () => {
-    const { handlers, calls } = backend();
-    await handlers.openConnection({ connection: WIRE, posture: POSTURE });
-    await handlers.openConnection({ connection: { ...WIRE, id: "c2", type: "influxdb" }, posture: POSTURE });
-    const before = calls.length;
-    await refused(
-      handlers.runQuery({ ...write, limit: -1, confirmation: "yes" }, idle),
-      -32602,
-      "options.limit must be a non-negative integer",
-    );
-    const bound = rowTextByteLimit(codeStatementLanguageRow("influxdb"));
-    assert.ok(bound !== undefined);
-    const text = "x".repeat(bound + 1);
-    const sentence = consoleTextOverLimit(text, bound);
-    assert.ok(sentence !== undefined);
-    await refused(
-      handlers.runQuery({ ...RUN, connectionId: "c2", statement: text, confirmation: { token: 1 } }, idle),
-      413,
-      sentence,
-      { code: "TEXT_TOO_LARGE" },
-    );
-    assert.equal(calls.length, before);
+    const bound = installTextBound(64);
+    try {
+      const { handlers, calls } = backend();
+      await handlers.openConnection({ connection: WIRE, posture: POSTURE });
+      await handlers.openConnection({
+        connection: { ...WIRE, id: "c2", type: TEXT_BOUND_STAND_IN },
+        posture: POSTURE,
+      });
+      const before = calls.length;
+      await refused(
+        handlers.runQuery({ ...write, limit: -1, confirmation: "yes" }, idle),
+        -32602,
+        "options.limit must be a non-negative integer",
+      );
+      const text = "x".repeat(bound + 1);
+      const sentence = consoleTextOverLimit(text, bound);
+      assert.ok(sentence !== undefined);
+      await refused(
+        handlers.runQuery({ ...RUN, connectionId: "c2", statement: text, confirmation: { token: 1 } }, idle),
+        413,
+        sentence,
+        { code: "TEXT_TOO_LARGE" },
+      );
+      assert.equal(calls.length, before);
+    } finally {
+      forgetServerCatalog();
+    }
   });
 });
 

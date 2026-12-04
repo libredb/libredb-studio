@@ -353,8 +353,6 @@ describe("db-ui-config", () => {
       expect(isFileBased(getDBConfig("mssql"))).toBe(false);
       expect(isFileBased(getDBConfig("couchbase"))).toBe(false);
       expect(isFileBased(getDBConfig("druid"))).toBe(false);
-      expect(isFileBased(getDBConfig("influxdb"))).toBe(false);
-      expect(isFileBased(getDBConfig("influxdb3"))).toBe(false);
       expect(isFileBased(getDBConfig("databend"))).toBe(false);
     });
   });
@@ -428,8 +426,8 @@ describe("db-ui-config", () => {
 
     /**
      * A directory that serves two type-ids (`PROVIDER_DIRECTORY_MAP` in tests/helpers/provider-directory-map.ts) has a
-     * connection layer both read, so a field it reads is offered when either type-id's dialog draws it: the
-     * InfluxDB connection layer reads `config.user` for InfluxDB, which InfluxDB 3 refuses. The type-aware census
+     * connection layer both read, so a field it reads is offered when either type-id's dialog draws it: a shared
+     * connection layer may read a field one of its type-ids refuses. The type-aware census
      * (tests/unit/lib/db/provider-field-census.test.ts) holds the same union rule. A field an engine refuses by name
      * is never read by its own provider: core refuses it before the build (`REFUSED_CONNECTION_FIELDS`).
      */

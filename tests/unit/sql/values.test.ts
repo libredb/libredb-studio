@@ -194,11 +194,6 @@ describe("positionalPlaceholder", () => {
     // Nor a Cypher statement: Cypher binds named `$name` parameters only, and the provider sends none in
     // this version, so the read policy refuses a parameter in the text before it is sent.
     expect(positionalPlaceholder("neo4j", 1)).toBeNull();
-    // Nor InfluxQL: it is not SQL and nothing binds.
-    expect(positionalPlaceholder("influxdb", 1)).toBeNull();
-    // Nor InfluxDB 3: the engine has placeholders, but the route body is exactly `db`, `q` and
-    // `format`, so the provider refuses bound params and a placeholder would go unfilled.
-    expect(positionalPlaceholder("influxdb3", 1)).toBeNull();
     // Nor Databend: the provider refuses bound params and writes every value through `quoteLiteral` (design 5.1).
     expect(positionalPlaceholder("databend", 1)).toBeNull();
   });

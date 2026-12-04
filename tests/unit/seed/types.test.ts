@@ -77,7 +77,11 @@ import {
 } from "../../helpers/planted-seed-checks";
 import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 import { takeReservedScratch } from "../../helpers/reserved-file-paths";
-import { SYNTHETIC_PAIR } from "../../helpers/synthetic-credential-warnings";
+import {
+  declareCredentialWarnings,
+  SYNTHETIC_NO_SECRET,
+  SYNTHETIC_PAIR,
+} from "../../helpers/synthetic-credential-warnings";
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 const exposable = legacyRegisterTable("exposable");
@@ -1203,20 +1207,27 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
   /**
    * A read-only seed is a promise about the host as much as about Studio's code, so an engine with no write path
    * does not discharge the credential refusal: a keyless read-only seed stays refused wherever the type declares
-   * that no secret leaves the server open, whatever its family.
+   * that no secret leaves the server open, whatever its family. A synthetic no-secret declaration on `KEEPS_THE_MODE`,
+   * an engine with write reach none that declares no warning, joins the population for the test's duration, so the
+   * population is never empty whichever shipped engines declare one.
    */
   it("keeps the no-secret refusal on every engine whose write reach is none and that declares one", () => {
-    const declaring = SHIPPED_DATABASE_TYPES.filter(
-      (type) => writeReach[type] === "none" && CREDENTIAL_WARNINGS[type]?.some((entry) => entry.kind === "no-secret"),
-    );
-    // Vacuity: an empty population would refuse nothing and pass.
-    expect(declaring.length).toBeGreaterThan(0);
-    for (const type of declaring) {
-      const result = SeedConnectionSchema.safeParse({ ...validConn, type, readOnly: true });
-      expect({ type, paths: result.error?.issues.map((issue) => issue.path.join(".")) }).toEqual({
-        type,
-        paths: ["password"],
-      });
+    const undo = declareCredentialWarnings(KEEPS_THE_MODE, [SYNTHETIC_NO_SECRET]);
+    try {
+      const declaring = SHIPPED_DATABASE_TYPES.filter(
+        (type) => writeReach[type] === "none" && CREDENTIAL_WARNINGS[type]?.some((entry) => entry.kind === "no-secret"),
+      );
+      // Vacuity: an empty population would refuse nothing and pass.
+      expect(declaring).toContain(KEEPS_THE_MODE);
+      for (const type of declaring) {
+        const result = SeedConnectionSchema.safeParse({ ...validConn, type, readOnly: true });
+        expect({ type, paths: result.error?.issues.map((issue) => issue.path.join(".")) }).toEqual({
+          type,
+          paths: ["password"],
+        });
+      }
+    } finally {
+      undo();
     }
   });
 

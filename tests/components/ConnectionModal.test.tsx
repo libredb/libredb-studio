@@ -352,8 +352,6 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   etcd: ["host", "port", "user", "password"],
   db2: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
   qdrant: ["host", "port", "password"],
-  influxdb: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
-  influxdb3: ["host", "port", "password", "database", "allowInsecureAuth"],
   databend: ["host", "port", "user", "password", "database", "warehouse", "allowInsecureAuth"],
   // A planted engine that takes core's region field and the consent to plain HTTP.
   acmeformregion: ["host", "port", "user", "password", "database", "region", "allowInsecureAuth"],
@@ -548,30 +546,6 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
       host: "A name or address, or a pasted http:// or https:// address such as http://localhost:6333, which is split into Host and Port. Studio dials this REST port only, never Qdrant's gRPC port 6334 or its cluster port 6335.",
       password:
         "Qdrant receives the API key or JWT on every request, so a key needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection. A read-only or collection-scoped key with an expiry is the safest choice.",
-    },
-  },
-  // Mirrored from the real entries (InfluxDB spec A.3); tests/unit/lib/db-ui-config.test.ts pins the real ones.
-  influxdb: {
-    fieldLabels: { password: "Password or token" },
-    fieldHints: {
-      host: "A name or address, or a pasted http:// or https:// address, which is split into Host and Port. InfluxDB Cloud endpoints are https on port 443.",
-      password: "1.x: the user's password. 2.x and InfluxDB 3: an API token, with User empty.",
-      database:
-        'A 1.x database, a 2.x bucket, or an InfluxDB 3 database: the default for a run, not a filter. Empty: the only database the credential can list, or name it in the statement as "db".."measurement".',
-      allowInsecureAuth:
-        "Ticked, the password or token crosses the network in cleartext to this host. On InfluxDB 3 Core every token is an admin token that reaches server-side code. Prefer TLS or an SSH tunnel; SSL mode require sends the token to a server whose certificate is not checked.",
-    },
-  },
-  influxdb3: {
-    fieldLabels: { password: "Token" },
-    fieldHints: {
-      host: "A name or address, or a pasted http:// or https:// address, which is split into Host and Port. InfluxDB Cloud endpoints are https on port 443.",
-      password:
-        "Empty only for a server started with --without-auth. On InfluxDB 3 Core every token is an admin token.",
-      database:
-        "The one InfluxDB 3 database this connection reads. Empty: the only database the token can list; with more than one, set it here.",
-      allowInsecureAuth:
-        "Ticked, the password or token crosses the network in cleartext to this host. On InfluxDB 3 Core every token is an admin token that reaches server-side code. Prefer TLS or an SSH tunnel; SSL mode require sends the token to a server whose certificate is not checked.",
     },
   },
   // Mirrored from the real entry (Databend design 6.1); tests/unit/lib/db-ui-config.test.ts pins the real one.
@@ -991,8 +965,8 @@ describe("ConnectionModal", () => {
     rerender(React.createElement(ConnectionModal, createDefaultProps()));
     expect(container.textContent).toContain("sends the password in cleartext");
   });
-  test.each(["db2", "influxdb", "influxdb3"] as const)(
-    "the consent box under %s draws that type's own hint, only while SSL Mode is disable, and forwards it (InfluxDB spec R4)",
+  test.each(["db2"] as const)(
+    "the consent box under %s draws that type's own hint, only while SSL Mode is disable, and forwards it",
     (type) => {
       mockFormOverrides = { type, sslMode: "disable" };
       const { getByLabelText, queryByLabelText, container, rerender } = render(
@@ -2130,22 +2104,6 @@ describe("ConnectionModal", () => {
         {},
         { host: "Host & Instance", password: "API key or JWT" },
         MOCK_FIELD_COPY.qdrant.fieldHints ?? {},
-      ],
-      // Every declared hint, the consent box's among them: the default form's SSL Mode is disable (InfluxDB spec A.3).
-      [
-        "influxdb",
-        "influxdb",
-        {},
-        { ...NETWORKED, password: "Password or token" },
-        MOCK_FIELD_COPY.influxdb.fieldHints ?? {},
-      ],
-      // No User box: InfluxDB 3's token is the password.
-      [
-        "influxdb3",
-        "influxdb3",
-        {},
-        { host: "Host & Instance", password: "Token", database: "Database Name" },
-        MOCK_FIELD_COPY.influxdb3.fieldHints ?? {},
       ],
       // The Warehouse box under its declared label; every declared hint, the consent box's among them, because the
       // default form's SSL Mode is disable (Databend design 6.1).

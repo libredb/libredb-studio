@@ -192,6 +192,21 @@ function planted(id: string, edit: (engine: EditableEngine) => void = () => unde
   return admittedManifest(id, edit).engines[0] as BundledDeclaration;
 }
 
+/** A planted id that another planted id begins with: `prefixPair` plants both. */
+const SORT_PREFIX = "acmesortprefix";
+
+/**
+ * Two planted declarations whose ids are a word and that word with a digit after it, the longer one first, so a
+ * projection keyed in ascending id order has to sort an id after the id it begins with. Each declares a no-secret
+ * warning, so the warnings table holds a row for both.
+ */
+function prefixPair(): BundledDeclaration[] {
+  const warned = (engine: EditableEngine): void => {
+    engine.connection.credentialWarnings = [{ kind: "no-secret", message: "Acme: a server without a key." }];
+  };
+  return [planted(`${SORT_PREFIX}3`, warned), planted(SORT_PREFIX, warned)];
+}
+
 /**
  * A declaration edit that requests a guarded write reach with the write paths it summarizes: editor, object edit and
  * maintenance each gated by a planted gate (as the declarations' validator title plants one), and the transaction path
@@ -431,10 +446,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(Object.isFrozen(catalog)).toBe(true);
     expect(Object.values(catalog).every((entry) => Object.isFrozen(entry))).toBe(true);
     // An id sorts after the id it begins with, given in either order.
-    expect(Object.keys(projectCatalog([admitted("influxdb3"), admitted("influxdb")]))).toEqual([
-      "influxdb",
-      "influxdb3",
-    ]);
+    expect(Object.keys(projectCatalog(prefixPair()))).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
   });
 
   test("two declarations of one engine id are refused by name", () => {
@@ -489,9 +501,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(tables.connectionStringAccepted).toEqual({ bigquery: false, libredb: false, snowflake: false });
     expect(tables.dialogOffersUri).toEqual({ bigquery: false, libredb: false, snowflake: false });
     // An id sorts after the id it begins with, given in either order.
-    const influx = projectConnectionTables([admitted("influxdb3"), admitted("influxdb")]);
-    expect(Object.keys(influx.fields)).toEqual(["influxdb", "influxdb3"]);
-    expect(Object.keys(influx.credentialWarnings)).toEqual(["influxdb", "influxdb3"]);
+    const prefixed = projectConnectionTables(prefixPair());
+    expect(Object.keys(prefixed.fields)).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
+    expect(Object.keys(prefixed.credentialWarnings)).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
 
     // A refused list becomes a record in list order, a seed-only scope becomes kind with its templates kept, and an
     // engine with warnings holds them member by member.
@@ -628,10 +640,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       flags: "",
     });
     // An id sorts after the id it begins with, given in either order.
-    expect(Object.keys(projectConnectionForms([admitted("influxdb3"), admitted("influxdb")]))).toEqual([
-      "influxdb",
-      "influxdb3",
-    ]);
+    expect(Object.keys(projectConnectionForms(prefixPair()))).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
 
     // Frozen at every level, and a copy: no list or record of the declaration is handed out.
     const frozen = (value: unknown): boolean =>
@@ -700,10 +709,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(Object.keys(strings.mssql?.paste ?? {})).toEqual(["reader", "catchAll", "formats"]);
     expect(strings.snowflake?.seedCheck).toBe("seedCheck");
     // An id sorts after the id it begins with, given in either order.
-    expect(Object.keys(projectConnectionStrings([admitted("influxdb3"), admitted("influxdb")]))).toEqual([
-      "influxdb",
-      "influxdb3",
-    ]);
+    expect(Object.keys(projectConnectionStrings(prefixPair()))).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
 
     // Frozen at every level, and a copy: no list or record of the declaration is handed out.
     const frozen = (value: unknown): boolean =>
@@ -793,10 +799,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       ...admitted("postgres").editor.fenceAliases,
     ]);
     // An id sorts after the id it begins with, given in either order.
-    expect(Object.keys(projectEditorFacts([admitted("influxdb3"), admitted("influxdb")]).executionUi)).toEqual([
-      "influxdb",
-      "influxdb3",
-    ]);
+    expect(Object.keys(projectEditorFacts(prefixPair()).executionUi)).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
 
     // Frozen at every level, and a copy: no record of the declaration is handed out.
     const frozen = (value: unknown): boolean =>

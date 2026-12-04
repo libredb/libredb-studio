@@ -148,10 +148,12 @@ describe("renderProse code hand-off to the editor", () => {
 
   test("offers a fence tagged with any engine the product speaks", () => {
     // Every tag the bundled catalog serves, read at run time: each engine's own id and each alias its entry names, so a
-    // NEW engine cannot ship without its tag reaching the editor. `influxql` is an alias rather than a type-id, and is
-    // named as the control that the aliases are read too.
+    // NEW engine cannot ship without its tag reaching the editor. An alias rather than a type-id, the first one the
+    // catalog serves, read at run time, is named as the control that the aliases are read too.
     const tags = [...BUNDLED_FENCE_TAGS.keys()];
-    expect(tags).toContain("influxql");
+    const alias = [...BUNDLED_FENCE_TAGS].find(([tag, engine]) => tag !== engine)?.[0];
+    if (alias === undefined) throw new Error("the bundled catalog serves no fence alias that is not its engine's id");
+    expect(tags).toContain(alias);
     for (const engine of tags) {
       const onApplySql = mock((_sql: string) => {});
       const { getByTestId, unmount } = render(
