@@ -45,9 +45,11 @@ describe("the manifest", () => {
   });
 
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
-    // Each difference is a fact the legacy provider stated in code or in the register: its grants, its object model and
-    // its presentation, and the three write paths' gates, which name the package's own write policy module.
+    // Each difference is a fact the legacy provider stated in code or in the register: its editor tokenizer, its grants,
+    // its object model and its presentation, and the three write paths' gates, which name the package's own write
+    // policy module.
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/editor/language/tokenizerData (added)",
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
@@ -166,6 +168,14 @@ describe("the manifest", () => {
       .filter(([, offer]) => offer === "offered")
       .map(([facet]) => facet);
     expect(offered).toEqual(["overview", "tables", "storage"]);
+  });
+
+  test("the tokenizer is the legacy grammar fixture, byte for byte as data", () => {
+    // tests/fixtures/editor-grammars/etcd.json is a byte copy of the grammar Studio compared with the legacy language
+    // through its editor before the move (tests/unit/grammar.test.ts compares it with the package's lexer).
+    const fixture = readFileSync(new URL("../fixtures/editor-grammars/etcd.json", import.meta.url), "utf8");
+    expect(engine?.editor.language.tokenizerData).toEqual(JSON.parse(fixture));
+    expect(engine?.editor.language.monacoId).toBe("etcd");
   });
 
   test("the compatibility entry names etcd 3.7.2 at the image digest its captures name", () => {
