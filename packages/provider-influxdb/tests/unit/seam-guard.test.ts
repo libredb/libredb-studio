@@ -7,9 +7,9 @@
  *    (`@libredb/provider-sdk/<entry>`), the package's manifest (`../libredb-provider.json`) and a runtime built-in,
  *    which rule 6 reads. A package imports nothing of Studio's and nothing of another package's.
  * 2. No module of the InfluxQL half imports a module of the SQL half, and no module of the SQL half imports one of the
- *    InfluxQL half. The InfluxQL half is the `influxql-*` modules and InfluxQL's language modules (`lexer.ts`,
- *    `policy.ts`, `agent-statement.ts`); the SQL half is the `sql-*` modules and InfluxDB 3's catalog composers
- *    (`overlay.ts`).
+ *    InfluxQL half. The InfluxQL half is the `influxql-*` modules, InfluxQL's language modules (`lexer.ts`,
+ *    `policy.ts`, `agent-statement.ts`) and the readers of InfluxQL's language data (`language.ts`); the SQL half is
+ *    the `sql-*` modules and InfluxDB 3's catalog composers (`overlay.ts`).
  * 3. No shared module imports a module of either half, or the record.
  * 4. Only `client.ts` imports `createTextTransport`, the SDK's one transport, and nothing reaches `fetch`,
  *    `node:http` or `node:https` itself: every request goes through the route-table client. No other file names the
@@ -71,6 +71,8 @@ const SHARED = [
 const RECORD = ["provider", "functions", "index"];
 /** InfluxDB 3's modules that are not named `sql-*`. */
 const SQL_OTHER = ["overlay"];
+/** InfluxQL's modules that are not named `influxql-*` and are not its language modules: its language data's readers. */
+const INFLUXQL_OTHER = ["language"];
 
 type Layer = "family" | "shared" | "influxql" | "sql" | "record";
 
@@ -83,13 +85,14 @@ function layerOf(file: string): Layer | undefined {
   if (FAMILY.includes(name)) return "family";
   if (SHARED.includes(name)) return "shared";
   if (RECORD.includes(name)) return "record";
-  if (name.startsWith("influxql-")) return "influxql";
+  if (name.startsWith("influxql-") || INFLUXQL_OTHER.includes(name)) return "influxql";
   if (name.startsWith("sql-") || SQL_OTHER.includes(name)) return "sql";
   return undefined;
 }
 
 const isInfluxql = (target: string): boolean =>
-  inDirectory(target) && (stem(target).startsWith("influxql-") || FAMILY.includes(stem(target)));
+  inDirectory(target) &&
+  (stem(target).startsWith("influxql-") || FAMILY.includes(stem(target)) || INFLUXQL_OTHER.includes(stem(target)));
 const isSql = (target: string): boolean =>
   inDirectory(target) && (stem(target).startsWith("sql-") || SQL_OTHER.includes(stem(target)));
 const isRecord = (target: string): boolean => inDirectory(target) && RECORD.includes(stem(target));
@@ -472,6 +475,18 @@ describe("planted violations fail by name", () => {
       'import { influxqlSource } from "./influxql-quote";\n',
       `rule 2: ${DIR}/overlay.ts imports ./influxql-quote across the InfluxQL and SQL halves`,
     ],
+    [
+      "language.ts",
+      "language.ts",
+      'import { evaluateInfluxSql } from "./sql-policy";\n',
+      `rule 2: ${DIR}/language.ts imports ./sql-policy across the InfluxQL and SQL halves`,
+    ],
+    [
+      "sql-agent-read.ts",
+      "sql-agent-read.ts",
+      'import { readInfluxqlAgentRequest } from "./language";\n',
+      `rule 2: ${DIR}/sql-agent-read.ts imports ./language across the InfluxQL and SQL halves`,
+    ],
     // rule 3
     [
       "run-database.ts",
@@ -620,6 +635,8 @@ describe("planted violations fail by name", () => {
     ["sql-objects.ts", "sql-policy.ts", 'import { INFLUX_LIST_CAP } from "./connection-options";\n'],
     ["sql-results.ts", "sql-policy.ts", 'import { quoteUnsafeIntegers } from "@libredb/provider-sdk/values";\n'],
     ["influxql-results.ts", "run-database.ts", 'import { evaluateInfluxql } from "./policy";\n'],
+    ["language.ts", "language.ts", 'import { REQUEST_IDENTITY_MAX_CHARACTERS } from "@libredb/provider-sdk/calls";\n'],
+    ["functions.ts", "functions.ts", 'import { influxqlConfirmation } from "./language";\n'],
     ["provider.ts", "run-database.ts", 'import { openSql } from "./sql-session";\n'],
     ["index.ts", "functions.ts", 'export { influxdbProviderImpl } from "./provider";\n'],
     ["errors.ts", "errors.ts", 'import type { TextTransport } from "@libredb/provider-sdk/net";\n'],

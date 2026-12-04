@@ -451,17 +451,3 @@ export function evaluateInfluxql(text: string): InfluxqlVerdict {
 
   return { allowed: true, statement: first.value as InfluxqlStatementKind, namedDatabases: sources.names };
 }
-
-/** The confirmation gate row's `refuse`: the refusal sentence, or undefined to send. */
-export function influxqlRefusal(text: string): string | undefined {
-  const verdict = evaluateInfluxql(text);
-  return verdict.allowed ? undefined : verdict.message;
-}
-
-/** None: no allowed statement writes. */
-export const INFLUXQL_DESTRUCTIVE_OPERATIONS: ReadonlySet<string> = Object.freeze(new Set<string>());
-
-/** The operations of a text for the confirmation gate: none when it is a read, undefined when it is refused. */
-export function readInfluxqlOperations(text: string): readonly string[] | undefined {
-  return evaluateInfluxql(text).allowed ? [] : undefined;
-}

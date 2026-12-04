@@ -11,12 +11,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   evaluateInfluxql,
-  INFLUXQL_DESTRUCTIVE_OPERATIONS,
   INFLUXQL_MAX_TEXT_BYTES,
   INFLUXQL_POLICY_SENTENCES,
   type InfluxqlRefusalReason,
-  influxqlRefusal,
-  readInfluxqlOperations,
 } from "../../src/policy";
 
 const FLUX_SENTENCE =
@@ -460,22 +457,9 @@ describe("evaluateInfluxql: a second statement with no semicolon (R42)", () => {
   });
 });
 
-describe("the gate exports", () => {
-  test("influxqlRefusal is the sentence, or undefined to send", () => {
-    expect(influxqlRefusal("SELECT * FROM x")).toBeUndefined();
-    expect(influxqlRefusal("DROP DATABASE x")).toBe(notARead("DROP")[1]);
-    expect(influxqlRefusal("")).toBe(EMPTY_SENTENCE);
-  });
-
-  test("readInfluxqlOperations is empty for a read and undefined for a refusal", () => {
-    expect(readInfluxqlOperations("SHOW DATABASES")).toEqual([]);
-    expect(readInfluxqlOperations("DROP DATABASE x")).toBeUndefined();
-  });
-
-  test("no allowed statement writes, so no operation is destructive", () => {
-    expect(INFLUXQL_DESTRUCTIVE_OPERATIONS.size).toBe(0);
-  });
-
+describe("the policy's sentences", () => {
+  // The legacy confirmation row's members (`refuse`, `read` and its destructive operations) are not ported: the gate
+  // reads the language data's confirmation reader (src/language.ts), whose titles in confirmation.test.ts hold them.
   test("the fixed sentences are the ones the policy answers with", () => {
     expect(INFLUXQL_POLICY_SENTENCES.empty).toBe(EMPTY_SENTENCE);
     expect(INFLUXQL_POLICY_SENTENCES.flux).toBe(FLUX_SENTENCE);

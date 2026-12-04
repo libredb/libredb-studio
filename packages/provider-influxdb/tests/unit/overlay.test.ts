@@ -49,9 +49,10 @@ describe("InfluxDB 3's agent overlay", () => {
     expect(stated.unread).toEqual([]);
     const names = [...new Set(stated.names.map((slot) => slot.name))].sort();
     expect(names).toEqual(["catalogColumns", "catalogIndexes", "catalogRelations", "catalogStatistics"]);
-    // The influxdb engine names no function yet: its language data and dialect come later in the port.
-    expect(readFunctionSlots(influxql).names).toEqual([]);
-    expect(Object.keys(INFLUX_FUNCTIONS)).toEqual(["influxdb3"]);
+    // The influxdb engine names InfluxQL's readers (manifest.test holds which), and none of the composers.
+    for (const slot of readFunctionSlots(influxql).names) expect(names).not.toContain(slot.name);
+    expect(Object.keys(INFLUX_FUNCTIONS)).toEqual(["influxdb", "influxdb3"]);
+    for (const name of names) expect(Object.keys(INFLUX_FUNCTIONS.influxdb)).not.toContain(name);
     expect(Object.keys(INFLUX_FUNCTIONS.influxdb3).sort()).toEqual(names);
     expect(dialect.catalogRead.compose).toEqual({
       columns: "catalogColumns",

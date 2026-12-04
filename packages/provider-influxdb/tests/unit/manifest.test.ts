@@ -13,10 +13,15 @@
  * core, so the move's every difference is stated here against those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
+import { influxqlConfirmation, readInfluxqlAgentRequest } from "../../src/language";
 import legacyCapabilitiesInfluxdb from "../fixtures/legacy-capabilities-influxdb.json" with { type: "json" };
 import legacyCapabilitiesInfluxdb3 from "../fixtures/legacy-capabilities-influxdb3.json" with { type: "json" };
 import legacyDeclarationInfluxdb from "../fixtures/legacy-declaration-influxdb.json" with { type: "json" };
@@ -86,6 +91,7 @@ describe("the manifest", () => {
       "/objects (added)",
       "/presentation (added)",
       "/safeguards/writePaths/editor/proof/module",
+      "/statementLanguageData",
     ]);
     expect(differences(LEGACY.influxdb3.declaration, engineOf("influxdb3"))).toEqual([
       "/grants (added)",
@@ -95,20 +101,37 @@ describe("the manifest", () => {
       "/sqlText/paging (added)",
       "/sqlText/readQueryForms (added)",
     ]);
-    // InfluxQL's language data, its dialect row, its tokenizer and its completions arrive with their own data.
-    expect(engineOf("influxdb").statementLanguageData).toBeNull();
+    // InfluxQL's language data is stated (language.test and confirmation.test hold it to the legacy leg); its dialect
+    // row, its tokenizer and its completions arrive with their own data.
+    expect(LEGACY.influxdb.declaration.statementLanguageData).toBeNull();
+    expect(engineOf("influxdb").statementLanguageData?.name).toBe("influxql");
+    expect(engineOf("influxdb3").statementLanguageData).toBeNull();
     expect(engineOf("influxdb").editor.dialect).toBeNull();
     for (const id of IDS) expect(engineOf(id).cautions).toBeUndefined();
   });
 
-  test("each engine's grants equal its legacy register row, reasons and all", () => {
-    for (const id of IDS) {
-      const { row } = LEGACY[id];
-      expect(row.engine).toBe(id);
-      expect(engineOf(id).grants).toEqual({ grants: row.grants, reasons: row.reasons } as never);
+  test("each engine's grants equal its legacy register row, reasons and all, but the digest of InfluxQL's language data", () => {
+    const influxdb = engineOf("influxdb");
+    const stated = influxdb.grants;
+    if (influxdb.statementLanguageData == null || stated === undefined) {
+      throw new Error("The influxdb engine states no language data or no grants.");
     }
-    // The language's digest is stated with the language data; until then the row's is null, as the legacy row's.
+    // The digest is the SHA-256 of the language data's canonical text, as Studio's register census and its
+    // providers:key command hash an engine that states no console as data.
+    const digest = createHash("sha256")
+      .update(canonicalJsonText(influxdb.statementLanguageData, "statement language"))
+      .digest("hex");
     expect(LEGACY.influxdb.row.grants.languageSha256).toBeNull();
+    expect(stated.grants).toEqual({ ...LEGACY.influxdb.row.grants, languageSha256: digest } as never);
+    // The reasons are the legacy row's; the digest's own reason names what its review covered.
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(reasons).toEqual(LEGACY.influxdb.row.reasons as never);
+    expect(reviewed).toStartWith("InfluxDB 1.x and 2.x: the package's read policy (src/policy.ts)");
+    expect(stated.grants.statementLanguage).toBe(influxdb.statementLanguageData.name);
+    const { row } = LEGACY.influxdb3;
+    expect(row.engine).toBe("influxdb3");
+    expect(engineOf("influxdb3").grants).toEqual({ grants: row.grants, reasons: row.reasons } as never);
+    expect(row.grants.languageSha256).toBeNull();
     expect(engineOf("influxdb").grants?.grants).toMatchObject({
       writeReach: "none",
       statementRead: false,
@@ -129,6 +152,27 @@ describe("the manifest", () => {
       readsSqlText: true,
       decidesAlone: false,
     });
+  });
+
+  test("the function table holds InfluxQL's two readers and InfluxDB 3's four catalog composers, and nothing else", () => {
+    const influxdb = readFunctionSlots(engineOf("influxdb"));
+    expect(influxdb.unread).toEqual([]);
+    expect(influxdb.names).toEqual([
+      { slot: "/statementLanguageData/agent/request/reader", name: "influxqlAgentRequest" },
+      { slot: "/statementLanguageData/confirmation/function", name: "influxqlConfirmation" },
+    ]);
+    expect(Object.keys(record.functions?.influxdb ?? {}).sort()).toEqual([
+      "influxqlAgentRequest",
+      "influxqlConfirmation",
+    ]);
+    expect(record.functions?.influxdb?.influxqlAgentRequest).toBe(readInfluxqlAgentRequest);
+    expect(record.functions?.influxdb?.influxqlConfirmation).toBe(influxqlConfirmation);
+    expect(Object.keys(record.functions?.influxdb3 ?? {}).sort()).toEqual([
+      "catalogColumns",
+      "catalogIndexes",
+      "catalogRelations",
+      "catalogStatistics",
+    ]);
   });
 
   test("each object model is its legacy capabilities' model", () => {

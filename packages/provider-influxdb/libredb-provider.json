@@ -147,7 +147,157 @@
           "grounding": null
         }
       },
-      "statementLanguageData": null,
+      "statementLanguageData": {
+        "name": "influxql",
+        "confirmation": {
+          "operations": [],
+          "reader": "package-function",
+          "function": "influxqlConfirmation",
+          "decidesAlone": true,
+          "safetyAnalysis": false,
+          "maxTextBytes": 65536
+        },
+        "agent": {
+          "request": {
+            "kind": "text",
+            "maxCharacters": 4096,
+            "refusals": {
+              "tooLong": {
+                "code": "agent-too-large",
+                "sentence": "The statement is longer than 4096 characters, the most an agent read takes: shorten it. Nothing was sent."
+              },
+              "empty": {
+                "code": "empty",
+                "sentence": "There is no statement to run."
+              }
+            },
+            "reader": "influxqlAgentRequest",
+            "readerRefusals": {
+              "failed": {
+                "code": "unreadable",
+                "sentence": "The statement could not be read. Nothing was sent."
+              },
+              "answered": [
+                {
+                  "code": "empty",
+                  "sentence": "There is no statement to run."
+                },
+                {
+                  "code": "flux",
+                  "sentence": "This is Flux, which Studio does not run: Flux can make the server open network connections even with a read-only token. Write it in InfluxQL; docs/providers/influxdb.md, section Coming from InfluxDB 2.x and Flux, has a translation table."
+                },
+                {
+                  "code": "lexical",
+                  "sentence": "InfluxQL cannot read this statement: a string, a quoted name, a regular expression or a /* comment never closes or holds a line break, a backslash starts an escape InfluxQL does not have, or the text holds a control character, or outside quotes a character outside ASCII or one InfluxQL has no meaning for."
+                },
+                {
+                  "code": "bound-parameter",
+                  "sentence": "Studio does not send bound parameters; write the value in the statement."
+                },
+                {
+                  "code": "multiple-statements",
+                  "sentence": "InfluxQL runs one statement at a time here; remove the text after the first statement."
+                },
+                {
+                  "code": "not-a-read",
+                  "sentence": "Only SELECT, SHOW and EXPLAIN statements run on an InfluxDB connection in Studio. EXPLAIN runs here only before SELECT or SHOW. A word only a writing statement uses is refused wherever it stands: where it is a name, write it in double quotes."
+                },
+                {
+                  "code": "into",
+                  "sentence": "SELECT ... INTO writes into a measurement, which Studio does not do."
+                },
+                {
+                  "code": "too-long",
+                  "sentence": "This statement is too long: an InfluxDB connection in Studio sends at most 65,536 bytes."
+                },
+                {
+                  "code": "carriage-return",
+                  "sentence": "The statement holds a carriage return, which an agent read does not take: InfluxDB ends a -- comment at one and reads on past it. Write each line break as a plain newline. Nothing was sent."
+                },
+                {
+                  "code": "comment",
+                  "sentence": "The statement holds a comment, which an agent read does not take: remove it. Nothing was sent."
+                },
+                {
+                  "code": "show-kind",
+                  "sentence": "An agent read does not run that SHOW: what it reads is the server's users, grants, running or continuous queries, or its internals. The SHOW reads an agent runs are DATABASES, RETENTION POLICIES, MEASUREMENTS, SERIES, TAG KEYS, TAG VALUES, FIELD KEYS and their CARDINALITY forms. Nothing was sent."
+                },
+                {
+                  "code": "show-database",
+                  "sentence": "An agent SHOW reads the connection's own database and names none: drop the ON clause, and name a measurement by itself or as \"rp\".\"measurement\". Nothing was sent."
+                },
+                {
+                  "code": "explain-target",
+                  "sentence": "An agent EXPLAIN explains a SELECT only. Nothing was sent."
+                }
+              ]
+            }
+          },
+          "text": {
+            "copy": {
+              "subject": "an InfluxDB database",
+              "noun": "statement",
+              "writes": "INTO and every write",
+              "reached": "the database",
+              "defect": "your InfluxQL statement"
+            },
+            "investigation": {
+              "classifierDescription": "a question about the stored series that is answered from what the run establishes",
+              "objective": "Your objective is a question about this InfluxDB database. Answer it from what you establish.",
+              "toolDescription": "Run one bounded read-only InfluxQL statement against the connection's database: a SELECT, a SHOW of the catalog (DATABASES, RETENTION POLICIES, MEASUREMENTS, SERIES, TAG KEYS, TAG VALUES, FIELD KEYS, or one of their CARDINALITY forms) or an EXPLAIN of a SELECT. A SHOW reads the connection's own database, so it takes no ON clause and no database before a measurement. One statement, with no comment. Double-quote a name and single-quote a string. INTO, every write, SHOW QUERIES, SHOW USERS and the server's other administration reads are refused before anything is sent, and you are told why.",
+              "toolRule": "Read the database with run_read_query, one InfluxQL statement at a time: SELECT, SHOW of the catalog and EXPLAIN of a SELECT are the reads there are. Every statement runs against the connection's database: name a measurement as \"home\", or as \"db\"..\"home\" to read another database the connection may read. Double-quote a name and single-quote a string. Bound every SELECT by time, as in WHERE time > now() - 1h, and with LIMIT, which counts per series: a read past the row budget is refused, never cut. INTO, writes, SHOW QUERIES and comments are refused: this run reads and reports, and what it establishes goes into the report. Report what the evidence supports, and nothing further.",
+              "planDeliverable": "inherits"
+            },
+            "posture": {
+              "qualifier": [
+                {
+                  "fill": "rows"
+                },
+                " rows and ",
+                {
+                  "fill": "seconds"
+                },
+                " s per statement, enforced by a principal proved read-only"
+              ],
+              "title": "Agent mode reads, as a principal the server proves cannot write",
+              "body": [
+                "Agent mode runs InfluxQL reads it wrote itself, a SELECT, a SHOW of the catalog or an EXPLAIN of a SELECT, bounded to ",
+                {
+                  "fill": "rows"
+                },
+                " rows and ",
+                {
+                  "fill": "seconds"
+                },
+                " seconds each and refused past them rather than cut. Before every statement Studio has the server prove the connection's principal reads only: it must be refused an administrator's read and a no-op write on every database it lists, so an administrator, a token that writes or a server with authentication off is refused. Studio's reader refuses INTO, every write and SHOW QUERIES before anything is sent. Nothing reaches your editor."
+              ],
+              "handover": "An InfluxDB answer is never run in your editor: the hand-over is not offered on this engine, so the run produces its answer on its own read-only path only."
+            },
+            "grounding": {
+              "omissionAdvice": "Read any of them with run_read_query, for example SHOW FIELD KEYS FROM \"home\" for the measurement home.",
+              "ungrounded": [
+                "So nothing about this database has been established for you: not one ",
+                {
+                  "fill": "noun"
+                },
+                " name. Read what you need with run_read_query, starting with SHOW MEASUREMENTS."
+              ]
+            },
+            "advice": {
+              "rowCap": [
+                "Ask for at most ",
+                {
+                  "fill": "allowed"
+                },
+                " rows: for a SELECT, narrow the time range (WHERE time > now() - 1h), aggregate with GROUP BY time(...), or bound it with LIMIT and SLIMIT, since LIMIT counts per series; for a SHOW, narrow it with FROM, WITH KEY or WHERE, or bound it with LIMIT; and run it again."
+              ],
+              "shape": "The statement's shape falls outside what a bounded read-only read may be, which is a decision about the contract rather than about a valid InfluxQL statement; a differently shaped read may still be admitted."
+            },
+            "writtenIn": "InfluxQL: one SELECT, SHOW or EXPLAIN statement, no INTO, no Flux; name a measurement as \"db\"..\"measurement\"."
+          },
+          "mcp": null
+        }
+      },
       "editor": {
         "commitKeyword": "COMMIT",
         "consentDeadline": null,
@@ -466,7 +616,7 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": null,
+          "languageSha256": "3ea00ae847c8950b8577abc9d991f9349d3dbf1afd3e2eb28bc2ef4bd3d2d4f7",
           "connectionFieldClasses": []
         },
         "reasons": {
@@ -475,7 +625,8 @@
           "statementRead": "Agent mode executes InfluxQL on InfluxDB, and MCP read stays closed on it: on 1.x a catalog SHOW's database scope rests on the agent's statement reader alone, and no layer that reads the answer can hold it (backlog B94).",
           "agentExecution": "The boundary is the principal's: a 1.x user refused SHOW USERS as needing the admin privilege, or a 2.x token that lists no system bucket, refused a no-op DELETE on every database it lists, proven before every statement, so an admin, a server with authentication off and a principal that can write anywhere, where SELECT ... INTO would land, are refused; the engine's SQL line is refused on this path. Studio's reader admits one SELECT, SHOW of the catalog or EXPLAIN of a SELECT, with no comment.",
           "readsSqlText": "An InfluxQL statement escapes with a backslash and is read by the provider's own lexer, which refuses every write (InfluxDB spec 5.7).",
-          "decidesAlone": "The browser-safe InfluxQL policy the provider runs reads the text and refuses every write before anything is sent (InfluxDB spec 5.7)."
+          "decidesAlone": "The browser-safe InfluxQL policy the provider runs reads the text and refuses every write before anything is sent (InfluxDB spec 5.7).",
+          "languageSha256": "InfluxDB 1.x and 2.x: the package's read policy (src/policy.ts), which the record runs on every text it sends and the confirmation reader answers by (src/language.ts), allows one SELECT, SHOW or EXPLAIN with no INTO and no write word at any depth, and the route table (src/routes.ts) holds no write path. Agent mode reads one statement, read before anything is sent by the package's reader (src/agent-statement.ts), as a principal proved read-only at the open and before every read (src/influxql-agent-read.ts); a result past the row or byte budget is refused, never cut."
         }
       },
       "presentation": {
