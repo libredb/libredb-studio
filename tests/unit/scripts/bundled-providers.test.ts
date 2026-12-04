@@ -143,13 +143,13 @@ describe("the bundled list", () => {
       shippedList.packages.filter((directory) => !providerPackageDirectories(REPOSITORY_ROOT).includes(directory)),
     ).toEqual([]);
     expect(new Set(shippedList.packages).size).toBe(shippedList.packages.length);
-    // Two tests pack this whole list under a 60 s timeout, sized for up to 20 packages; past that the bound is re-measured.
-    const timeoutSizedFor = 20;
+    // Two tests pack this whole list under a 150 s timeout, sized for up to 45 packages; past that the bound is re-measured.
+    const timeoutSizedFor = 45;
     expect(
       shippedList.packages.length <= timeoutSizedFor
         ? []
         : [
-            `the bundled list names ${shippedList.packages.length} packages, over the ${timeoutSizedFor} that the 60 s timeouts of "an empty list writes an empty lock and packs nothing" and "the launcher runs the Next.js CLI this checkout installs" were sized for (2026-11-30 measurement, about 2.4 s per package on a loaded CI runner); backlog PP117 moves the repository-list packing out of the unit tests before then`,
+            `the bundled list names ${shippedList.packages.length} packages, over the ${timeoutSizedFor} that the 150 s timeouts of "an empty list writes an empty lock and packs nothing" and "the launcher runs the Next.js CLI this checkout installs" were sized for (2026-12-05 measurement: at 20 packages each of their two files took at most 45.7 s whole on CI, run 47429514601, about 2.3 s per listed package, so about 104 s at 45); backlog PP117 moves the repository-list packing out of the unit tests before then`,
           ],
     ).toEqual([]);
 
@@ -232,8 +232,8 @@ describe("the bundled step", () => {
     expect(fs.readFileSync(path.join(out, LOCK_FILE_NAME), "utf8")).not.toContain('"grants"');
   });
 
-  // main() packs the repository's own list: 1.05 s idle, 7,331 ms on CI (run 46315514848), so 60 s is about eight times
-  // CI's slowest run; about 2.4 s per package on CI, derived as 7,331 ms over the three listed packages.
+  // main() packs the repository's own list: about 2.3 s per listed package on CI (run 47429514601, 2026-12-05),
+  // so 150 s holds the list's 45-package bound with about a third to spare.
   test("an empty list writes an empty lock and packs nothing", () => {
     const planted = root({
       ...plantedPackage("provider-planted", "@acme/provider-planted", WRITING_BUILD),
@@ -281,7 +281,7 @@ describe("the bundled step", () => {
       const refused = captured(() => main(argv));
       expect([argv, refused.answer, refused.errors]).toEqual([argv, 2, [USAGE]]);
     }
-  }, 60_000);
+  }, 150_000);
 
   test("a package the pack refuses leaves no lock", () => {
     const planted = root({

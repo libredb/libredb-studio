@@ -244,9 +244,8 @@ describe("bun dev and bun start run Next.js through scripts/next-with-seed-asset
     expect(direct).toEqual([]);
   });
 
-  // The launcher packs the repository's own list: 1.15 s idle; its CI time was recorded only as past 5,000 ms
-  // (runs 46315514848, 46293183962), so its 60 s comes from the idle time and the CI-to-idle ratio of about
-  // seven measured on the bundled-providers test.
+  // The launcher packs the repository's own list: about 2.3 s per listed package on CI (run 47429514601, 2026-12-05),
+  // so 150 s holds the bundled-providers test's 45-package bound with about a third to spare.
   test("the launcher runs the Next.js CLI this checkout installs", () => {
     const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, "node_modules", "next", "package.json"), "utf8"));
     const proc = Bun.spawnSync([node(), path.join(ROOT, LAUNCHER), "--version"], {
@@ -258,7 +257,7 @@ describe("bun dev and bun start run Next.js through scripts/next-with-seed-asset
     expect(proc.stderr.toString()).toBe("");
     expect(proc.exitCode).toBe(0);
     expect(proc.stdout.toString().trim()).toBe(`Next.js v${version}`);
-  }, 60_000);
+  }, 150_000);
 });
 
 describe("scripts/next-with-seed-assets.mjs on a checkout fixture with a stub Next.js CLI", () => {
