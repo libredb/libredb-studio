@@ -116,6 +116,9 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "pattern-not-portable",
   "pattern-end-escaped",
   "read-query-forms-without-paging",
+  "sql-statements-without-sql",
+  "written-in-beside-language-data",
+  "sql-statements-empty",
   "char-range-inverted",
   "host-reader-without-host",
   "scheme-without-paste",
@@ -700,6 +703,29 @@ function clausePatternRefusals(engine: EngineDeclaration, at: string): SchemaRef
 function readQueryFormsRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   if (engine.sqlText?.readQueryForms === undefined || engine.sqlText.paging !== undefined) return [];
   return [schemaRefusal("read-query-forms-without-paging", `${at}/sqlText/readQueryForms`)];
+}
+
+/**
+ * The rules of an engine's SQL statement facts the schema cannot state, at their pointer under `at`: they are read only
+ * for an engine whose query language is SQL, since only an SQL engine's statements are written by Studio's SQL
+ * generators; the written-in words of an engine stating statement language data are that data's agent text
+ * `writtenIn`, their one home; and a member stating every fact at its none value says what the member left out says,
+ * so "states none" has one spelling.
+ */
+function sqlStatementsRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const facts = engine.sqlStatements;
+  if (facts === undefined) return [];
+  const pointer = `${at}/sqlStatements`;
+  if (engine.editor.language.queryLanguage !== "sql") return [schemaRefusal("sql-statements-without-sql", pointer)];
+  if (facts.writtenIn !== null && engine.statementLanguageData !== null) {
+    return [schemaRefusal("written-in-beside-language-data", `${pointer}/writtenIn`)];
+  }
+  const statesNone =
+    facts.identifierQuoting === null &&
+    facts.terminator === "semicolon" &&
+    facts.previewTimeWindow === null &&
+    facts.writtenIn === null;
+  return statesNone ? [schemaRefusal("sql-statements-empty", pointer)] : [];
 }
 
 /**
@@ -2213,6 +2239,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...addressNameListRefusals(engine, at));
   refusals.push(...clausePatternRefusals(engine, at));
   refusals.push(...readQueryFormsRefusals(engine, at));
+  refusals.push(...sqlStatementsRefusals(engine, at));
   refusals.push(...sqlWritingRuleRefusals(engine, at, vocabularies));
   refusals.push(...migrationDdlRuleRefusals(engine, at));
   refusals.push(...maintenanceRuleRefusals(engine, at));
@@ -2635,6 +2662,12 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The pattern at ${at} closes with an escaped $, which matches a dollar sign and never a statement's end.`;
     case "read-query-forms-without-paging":
       return `The read query forms at ${at} are stated for an engine that states no SQL paging, whose clause gives them their paging words.`;
+    case "sql-statements-without-sql":
+      return `The SQL statement facts at ${at} are stated for an engine whose query language is not SQL, which no reader reads them for.`;
+    case "written-in-beside-language-data":
+      return `The written-in words at ${at} are stated beside statement language data, whose agent text states them.`;
+    case "sql-statements-empty":
+      return `The SQL statement facts at ${at} state nothing: an engine that states none leaves the member out.`;
     case "char-range-inverted":
       return `The character range at ${at} has a minimum greater than its maximum.`;
     case "host-reader-without-host":

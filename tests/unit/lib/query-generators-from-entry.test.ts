@@ -12,6 +12,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import type { SqlStatements } from "@libredb/provider-sdk/manifest";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
 import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
@@ -29,7 +30,7 @@ import {
   sqlGeneratorRefusal,
 } from "@/lib/db/query-generators";
 import { writtenRequest } from "@/lib/db/query-generators/request-template";
-import { offersCountQuery } from "@/lib/db/types";
+import { offersCountQuery, type ProviderCapabilities } from "@/lib/db/types";
 import {
   containerSpellingOf,
   generateCountQuery,
@@ -42,6 +43,8 @@ import {
 } from "@/lib/query-generators";
 import type { ColumnSchema } from "@/lib/types";
 import { bundledGeneratorCatalog, plantedSqlEngines } from "../../helpers/generator-engine";
+import { withSqlStatements } from "../../helpers/package-catalog";
+import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 import { PLANTED_REQUEST_FUNCTIONS, plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -263,6 +266,107 @@ describe("the generators read the engine's catalog entry", () => {
     // An entry stating no forms composes nothing.
     const none = catalog.engines.find(({ client }) => client.sqlGenerators === null) as ClientEngine;
     expect(sqlFormsOf(none)).toBeUndefined();
+  });
+});
+
+describe("a package SQL engine's stated statement facts", () => {
+  /** A window in neutral words: a column and a bound no engine of Studio's writes. */
+  const WINDOW: NonNullable<SqlStatements["previewTimeWindow"]> = {
+    column: "acme_at",
+    since: "acme_now() - 7",
+    note: "Reads the newest window of the table.",
+    examples: ["SELECT {column} FROM {table}", "Widen the window with acme_now() - 30."],
+  };
+  /** Every fact at its none value, which an engine stating one fact changes. */
+  const NONE: SqlStatements = {
+    identifierQuoting: null,
+    terminator: "semicolon",
+    previewTimeWindow: null,
+    writtenIn: null,
+  };
+  /** The paths a preview is written for: a bare lower-case name, an upper-case one and one holding a `$`. */
+  const PREVIEW_PATHS: readonly (readonly string[])[] = [["cpu"], ["CPU"], ["a$b"]];
+  /** A legacy provider's capabilities stating `members`, as no engine's entry reads them: the declared reading. */
+  const legacy = (members: Partial<ProviderCapabilities>): ProviderCapabilities =>
+    ({ queryLanguage: "sql", ...members }) as ProviderCapabilities;
+
+  test("a package SQL engine's preview is written with its stated quoting, terminator and window", () => {
+    const planted = plantedSqlEngine({
+      edit: withSqlStatements({
+        ...NONE,
+        identifierQuoting: "double-always",
+        terminator: "none",
+        previewTimeWindow: WINDOW,
+      }),
+    });
+    const declared = legacy({
+      identifierQuoting: "double-always",
+      statementTerminator: "none",
+      previewTimeWindow: WINDOW,
+    });
+    const columns: ColumnSchema[] = [{ name: "reading", type: "float", nullable: true, isPrimary: false }];
+    for (const at of PREVIEW_PATHS) {
+      const table = `"${at[0]}"`;
+      const preview = `-- ${WINDOW.note}\nSELECT * FROM ${table} WHERE "acme_at" >= acme_now() - 7 ORDER BY "acme_at" DESC`;
+      expect(generateTableQuery(at, planted.engine, planted.capabilities)).toBe(preview);
+      expect(generateTableQuery(at, planted.engine, planted.capabilities)).toBe(
+        generateTableQuery(at, undefined, declared),
+      );
+      const query = [preview, `-- SELECT "reading" FROM ${table}`, "-- Widen the window with acme_now() - 30."].join(
+        "\n",
+      );
+      expect(generateSelectQuery(at, columns, planted.engine, planted.capabilities)).toBe(query);
+      expect(generateSelectQuery(at, columns, planted.engine, planted.capabilities)).toBe(
+        generateSelectQuery(at, columns, undefined, declared),
+      );
+      // Count stays unwindowed, and quotes and ends as the engine states.
+      expect(generateCountQuery(at, planted.engine, planted.capabilities)).toBe(
+        `SELECT COUNT(*) AS row_count\nFROM ${table}`,
+      );
+    }
+  });
+
+  test("a package SQL engine stating each quoting quotes a name as a declaration stating it does", () => {
+    const quotings = ["double", "backtick", "double-always", "backtick-always"] as const;
+    const names = ["orders", "Orders", 'or"ders', "a`b", "a$b"];
+    const answers = new Set<string>();
+    for (const quoting of quotings) {
+      const planted = plantedSqlEngine({ edit: withSqlStatements({ ...NONE, identifierQuoting: quoting }) });
+      const declared = legacy({ identifierQuoting: quoting });
+      for (const name of names) {
+        const quoted = quoteIdentifier(name, planted.engine, planted.capabilities);
+        expect([quoting, name, quoted]).toEqual([quoting, name, quoteIdentifier(name, undefined, declared)]);
+        answers.add(`${name} ${quoted}`);
+      }
+      expect(generateTableQuery(["Orders"], planted.engine, planted.capabilities)).toBe(
+        generateTableQuery(["Orders"], undefined, declared),
+      );
+    }
+    // Vacuity: the four quotings answer differently, so a quoting read from anywhere else would fail a name.
+    expect(answers.size).toBeGreaterThan(names.length * 2);
+  });
+
+  test("a package SQL engine stating one statement fact writes the others as an engine stating none does", () => {
+    const unterminated = plantedSqlEngine({ edit: withSqlStatements({ ...NONE, terminator: "none" }) });
+    expect(generateTableQuery(["cpu"], unterminated.engine, unterminated.capabilities)).toBe("SELECT * FROM cpu");
+    expect(generateTableQuery(["CPU"], unterminated.engine, unterminated.capabilities)).toBe('SELECT * FROM "CPU"');
+    expect(generateCountQuery(["cpu"], unterminated.engine, unterminated.capabilities)).toBe(
+      "SELECT COUNT(*) AS row_count\nFROM cpu",
+    );
+    const windowed = plantedSqlEngine({ edit: withSqlStatements({ ...NONE, previewTimeWindow: WINDOW }) });
+    expect(generateTableQuery(["cpu"], windowed.engine, windowed.capabilities)).toBe(
+      `-- ${WINDOW.note}\nSELECT * FROM cpu WHERE acme_at >= acme_now() - 7 ORDER BY acme_at DESC;`,
+    );
+  });
+
+  test("a package SQL engine stating no statement facts writes the shared forms with Studio's default quoting and a terminator", () => {
+    const { shared } = plantedSqlEngines();
+    expect(generateTableQuery(["cpu"], shared.engine, shared.capabilities)).toBe("SELECT * FROM cpu;");
+    expect(generateTableQuery(["CPU"], shared.engine, shared.capabilities)).toBe('SELECT * FROM "CPU";');
+    expect(generateTableQuery(["a$b"], shared.engine, shared.capabilities)).toBe("SELECT * FROM a$b;");
+    expect(generateCountQuery(["cpu"], shared.engine, shared.capabilities)).toBe(
+      "SELECT COUNT(*) AS row_count\nFROM cpu;",
+    );
   });
 });
 

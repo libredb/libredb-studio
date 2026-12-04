@@ -176,6 +176,7 @@ const RECORD_KEYS = [
   "relatives",
   "schemaRefreshPattern",
   "source",
+  "sqlStatements",
   "sqlText",
   "sqlWriting",
   "stateDirectory",

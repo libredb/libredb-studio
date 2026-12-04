@@ -80,11 +80,14 @@ const OBJECT_NOUN: AgentEngineLabels = Object.freeze({ entityName: "Object", ent
  *   foreign key claim exactly where the model states one (clause M-97); as the inventory's words, the entity name its
  *   presentation's labels state (docs/providers/CONTRACT.md, clause C-119), else the noun of its first relation kind,
  *   and "Object" where its model states no relation kind; as its address spelling, the name list of its language's
- *   completion table its model names as its address name list, absent where it names none. It states no query dialect
- *   in Studio's registry form and no statement language or statistics caption, so those are absent, the reading a
- *   reader has for an unknown;
- *   the words its statements are written in reach a prompt through the run's server pack instead, as its granted
- *   declared language's `writtenIn` (`planningEngine` in `investigation.ts`).
+ *   completion table its model names as its address name list, absent where it names none; as its statement language,
+ *   the written-in words its SQL statement facts state (`EngineRecord.sqlStatements`), only where its register row
+ *   grants the engine's statement language (`grants.statementLanguage`), the grant a declared language's words are said
+ *   under, since the row is keyed by the package's digest and words changed after its review lose it. It states no
+ *   query dialect in Studio's registry form and no statistics caption, so those are absent, the reading a reader has
+ *   for an unknown, and no statement language where it states no words or the row grants none; the words of a declared
+ *   language reach a prompt through the run's server pack instead, as its granted `writtenIn` (`planningEngine` in
+ *   `investigation.ts`), and an engine stating that language's data states no words among its SQL statement facts.
  *
  * @throws {Error} A host defect: when the record's package declares no engine of the record's id, when its query
  * language is one Studio holds no tab type for, when its explain format is one Studio holds no strategy for, or when
@@ -124,7 +127,7 @@ export async function agentEngineDeclarations(
       ...(explainFormat === undefined ? {} : { explainFormat }),
       ...(declaresForeignKeys === undefined ? {} : { declaresForeignKeys }),
     },
-    labels: inventoryNoun(declaration.presentation?.labels, model),
+    labels: { ...inventoryNoun(declaration.presentation?.labels, model), ...grantedWrittenIn(engine) },
   };
 }
 
@@ -144,6 +147,16 @@ function addressSpellingOf(engine: EngineRecord, declaration: EngineDeclaration)
     );
   }
   return list;
+}
+
+/**
+ * The statement language label of package engine `engine`: the written-in words its SQL statement facts state, only
+ * where its register row grants its statement language, and none otherwise. See `agentEngineDeclarations`.
+ */
+function grantedWrittenIn(engine: EngineRecord): Pick<AgentEngineLabels, "statementLanguage"> {
+  const writtenIn = engine.sqlStatements?.writtenIn ?? null;
+  if (writtenIn === null || engine.grants.statementLanguage === null) return {};
+  return { statementLanguage: writtenIn };
 }
 
 /**

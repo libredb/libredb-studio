@@ -930,6 +930,9 @@ export function composeServerCatalog(
         readQueryForms,
         // The pattern a statement re-reads the engine's object tree by, tested in any case (clause M-96).
         schemaRefreshPattern: engine.editor.schemaRefresh?.source ?? null,
+        // The SQL statement facts as declared, by reference: their readers compose them (`recordCapabilities`,
+        // `agentEngineDeclarations`).
+        sqlStatements: engine.sqlStatements ?? null,
         // The SQL writing its declaration names in Studio's shared functions, composed once here (clause S-16);
         // admission refuses any other name, so one reaching this composer is a host defect, thrown by name.
         sqlWriting: engine.sqlWriting === null ? null : composeSharedSqlWriting(engine.id, engine.sqlWriting),

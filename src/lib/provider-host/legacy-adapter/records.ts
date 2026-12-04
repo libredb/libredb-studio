@@ -218,6 +218,8 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     readQueryForms: READ_QUERY_FORMS[id],
     // A legacy engine states no schema refresh pattern: provider-meta answers its provider's own until it moves.
     schemaRefreshPattern: null,
+    // A legacy engine states no SQL statement facts: its provider answers its own capabilities and labels until it moves.
+    sqlStatements: null,
     sqlWriting: sqlWritingFor(id),
     statementLanguageRow: statementLanguageRow(
       id,
