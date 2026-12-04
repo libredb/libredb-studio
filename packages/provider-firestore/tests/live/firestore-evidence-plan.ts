@@ -1,16 +1,16 @@
 /**
- * What tests/live/firestore-evidence.ts asks the pinned Firestore emulator, scenario by scenario, and what each answer
- * must show for the capture to be written. Pure data: tests/unit/db/firestore/evidence-plan.test.ts holds it to spec 9,
- * and the integration test and the end-to-end stub replay exactly the requests these steps make.
+ * What the pinned Firestore emulator is asked, scenario by scenario, when the captures under tests/fixtures/firestore/
+ * are recorded, and what each answer must show for a capture to be written. Pure data: tests/unit/evidence-plan.test.ts
+ * holds it to spec 9, and the integration test and the end-to-end stub replay exactly the requests these steps make.
  *
  * The seed is docker/firestore/seed.json, the same file the compose seeder writes, so the compose fixture and the
  * captures hold the same data. A fact is a value of the seed, a path in it, or a number DERIVED_FACTS computes from it,
  * never a value read back from a capture.
  */
-import seed from "../../docker/firestore/seed.json";
-import { COMPILE_WARNINGS } from "@/lib/db/providers/document/firestore/console/compile";
-import { jsString } from "@/lib/db/providers/document/firestore/console/generators";
-import type { ObjectSurfaceExpectation } from "../helpers/object-surface-conformance";
+import seed from "../../../../docker/firestore/seed.json";
+import { COMPILE_WARNINGS } from "../../src/console/compile";
+import { jsString } from "../../src/console/generators";
+import type { ObjectSurfaceExpectation } from "../helpers/object-surface";
 
 export const FIRESTORE_EMULATOR = Object.freeze({
   version: "1.22.0",

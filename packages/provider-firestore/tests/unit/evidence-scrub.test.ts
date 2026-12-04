@@ -6,15 +6,15 @@
  */
 import { describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { databaseIdRefusal, projectIdRefusal } from "@/lib/db/providers/document/firestore/names";
+import { databaseIdRefusal, projectIdRefusal } from "../../src/names";
 import {
   FIRESTORE_EVIDENCE_LEAK_SENTENCE,
   FirestoreEvidenceLeakError,
   FirestoreEvidenceScrubber,
   redactForTerminal,
   rewriteIndexLink,
-} from "../../../helpers/firestore-evidence-scrub";
-import type { FirestoreExchange } from "../../../helpers/firestore-replay";
+} from "../helpers/firestore-evidence-scrub";
+import type { FirestoreExchange } from "../helpers/firestore-replay";
 
 const { privateKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048,

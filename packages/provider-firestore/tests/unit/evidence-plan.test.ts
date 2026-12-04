@@ -1,15 +1,15 @@
 /**
- * The pure-data plan of tests/live/firestore-evidence.ts, held to spec 9: the emulator pin, the seed plan's required
+ * The pure-data plan of the Firestore captures, held to spec 9: the emulator pin, the seed plan's required
  * cases, a statement of every kind the parser produces, a fact for every statement that runs, and the conformance
  * expectation read off the seed rather than typed twice.
  */
 import { describe, expect, test } from "bun:test";
-import { QueryError } from "@/lib/db/errors";
-import { compileStatement } from "@/lib/db/providers/document/firestore/console/compile";
-import { countStatement, previewStatement } from "@/lib/db/providers/document/firestore/console/generators";
-import { parseStatement, type Statement } from "@/lib/db/providers/document/firestore/console/parser";
-import { compareUtf8 } from "@/lib/db/providers/document/firestore/names";
-import { type FirestoreTypeName, type RestValue, typeNameOf } from "@/lib/db/providers/document/firestore/values";
+import { compileStatement } from "../../src/console/compile";
+import { countStatement, previewStatement } from "../../src/console/generators";
+import { parseStatement, type Statement } from "../../src/console/parser";
+import { QueryError } from "../../src/kinds";
+import { compareUtf8 } from "../../src/names";
+import { type FirestoreTypeName, type RestValue, typeNameOf } from "../../src/values";
 import {
   DERIVED_FACTS,
   FIRESTORE_CONFORMANCE,
@@ -18,7 +18,7 @@ import {
   FIRESTORE_SEED,
   FIRESTORE_STATEMENTS,
   gridShows,
-} from "../../../live/firestore-evidence-plan";
+} from "../live/firestore-evidence-plan";
 
 const TARGET = { projectId: FIRESTORE_EMULATOR.project, databaseId: "(default)" };
 const paths = FIRESTORE_SEED.map((document) => document.path);
