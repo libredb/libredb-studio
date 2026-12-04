@@ -53,6 +53,7 @@ import {
 import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
 import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
+import { FIRESTORE_FUNCTIONS } from "../../src/functions";
 import { FirestoreFailure } from "../../src/kinds";
 import { firestoreProviderImpl } from "../../src/provider";
 import type { FirestoreAgentBudget } from "../../src/read-only-budget";
@@ -146,9 +147,9 @@ export function openContext(opening: Opening, extras: CallExtras): OpenContext {
   };
 }
 
-/** The served record over `impl`. */
+/** The served record over `impl` and the package's function table, as the entry defines it. */
 export function served(impl: ProviderImpl<unknown>) {
-  return serve(defineProvider(manifest, impl));
+  return serve(defineProvider(manifest, impl, FIRESTORE_FUNCTIONS));
 }
 
 /** The kind, the outcome and the message of a refusal, as the host reads them: the own record property alone. */

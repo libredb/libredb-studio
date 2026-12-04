@@ -61,8 +61,8 @@ const isIdentifierStart = (char: string | undefined): boolean =>
 const isIdentifierPart = (char: string | undefined): boolean => isIdentifierStart(char) || isDigit(char);
 const isLineEnd = (char: string | undefined): boolean => char === "\n" || char === "\r";
 
-/** "line L, column C: <excerpt>", 1-based, columns in UTF-16 code units as the editor counts them. */
-export function describePosition(text: string, offset: number): string {
+/** The 1-based line and column of `offset`, columns in UTF-16 code units as the editor counts them. */
+export function lineAndColumn(text: string, offset: number): { readonly line: number; readonly column: number } {
   const at = Math.max(0, Math.min(offset, text.length));
   let line = 1;
   let lineStart = 0;
@@ -73,6 +73,13 @@ export function describePosition(text: string, offset: number): string {
       lineStart = index + 1;
     }
   }
+  return { line, column: at - lineStart + 1 };
+}
+
+/** "line L, column C: <excerpt>", 1-based, columns in UTF-16 code units as the editor counts them. */
+export function describePosition(text: string, offset: number): string {
+  const at = Math.max(0, Math.min(offset, text.length));
+  const { line, column } = lineAndColumn(text, at);
   let end = at;
   while (end < text.length && !isLineEnd(text[end]) && end - at < EXCERPT_UNITS) end++;
   const lastUnit = text.charCodeAt(end - 1);
@@ -85,7 +92,7 @@ export function describePosition(text: string, offset: number): string {
         ? "end of text"
         : "end of line"
       : `"${JSON.stringify(excerpt).slice(1, -1)}${more ? "..." : ""}"`;
-  return `line ${line}, column ${at - lineStart + 1}: ${shown}`;
+  return `line ${line}, column ${column}: ${shown}`;
 }
 
 /** The QueryError every console refusal is raised as: the sentence, then where it applies. */
