@@ -4328,7 +4328,7 @@
       "surface": "codeGeneration",
       "openedBy": "#3077",
       "legacy": "A host's own declaration stating queryLanguage promql with no dialect had its tree click, Generate Query and quoting written by Studio's PromQL generators (src/lib/db/query-generators/index.ts@329d18b58, LANGUAGE_GENERATORS).",
-      "now": "Studio holds no PromQL generators, so such a declaration takes the SQL arm (tests/fixtures/query-generators/generator-corpus.json, measured): library hosts passing their own declaration to StudioWorkspace; Prometheus's own record writes its text through its package's request functions unchanged.",
+      "now": "Studio holds no PromQL generators, so such a declaration's tree click and Generate Query are refused with LANGUAGE_GENERATORS_REFUSED_SENTENCE and the row menus draw them disabled with it, never written as SQL, while a name is still quoted by Studio's default rule (tests/fixtures/query-generators/generator-corpus.json, measured): library hosts passing their own declaration to StudioWorkspace; Prometheus's own record writes its text through its package's request functions unchanged.",
       "why": "A language only package engines speak has no row of Studio's; its text comes from the engine's own dialect row."
     },
     {

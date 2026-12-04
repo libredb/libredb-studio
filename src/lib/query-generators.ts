@@ -3,6 +3,8 @@ import {
   DIALECT_GENERATORS,
   dialectGeneratorRefusal,
   dialectGeneratorsOf,
+  GeneratorRefusedError,
+  languageGeneratorRefusal,
   languageGenerators,
   sqlFormsOf,
   sqlGeneratorRefusal,
@@ -35,6 +37,9 @@ export type { DialectGenerators, GeneratorEngine, GeneratorScope } from "@/lib/d
  * `undefined` is no connection, and no SQL engine's own forms are read for it. Where the engine's forms name a function
  * Studio does not run, which only a provider package's can, the SQL arm raises `GeneratorRefusedError` with Studio's
  * sentence, and `generatorRefusalFor` answers that sentence beforehand for a surface that offers the statements.
+ * A declaration that states a query language other than SQL, read where no dialect and no language row answers, is
+ * refused the same way by `languageGeneratorRefusal`'s sentence before the SQL arm, so no SQL is written for a language
+ * that is not SQL; a capability set that states no query language is written as SQL.
  * The four that write a dialect's text (`generateTableQuery`, `generateSelectQuery`, `generateCountQuery`,
  * `generateRowActionQuery`) take the dialect from the engine's entry too, and with `undefined` no dialect row is read.
  * An engine whose dialect row names request functions is written by its provider package on Studio's server
@@ -86,9 +91,10 @@ function formsOf(engine: GeneratorEngine | undefined): SqlForms {
  * Why Studio offers no generated statement for `engine`'s objects, or null where it writes them: null with no engine or
  * no capabilities (no connection, or a declaration not yet answered, where no generator reads a row); where the engine's
  * entry states a dialect, `dialectGeneratorRefusal`'s answer for it; null for a language of Studio's own, whose
- * generators never read an SQL form; otherwise `sqlGeneratorRefusal`'s answer for the engine's entry. Pure: the row
- * menus draw Generate Query and Generate Count Query disabled with the sentence, and a generator call it answers a
- * sentence for raises `GeneratorRefusedError`.
+ * generators never read an SQL form; `languageGeneratorRefusal`'s sentence for a stated language other than SQL that
+ * Studio holds no row for, never the SQL forms; otherwise `sqlGeneratorRefusal`'s answer for the engine's entry. Pure:
+ * the row menus draw Generate Query and Generate Count Query disabled with the sentence, and a generator call it
+ * answers a sentence for raises `GeneratorRefusedError`.
  */
 export function generatorRefusalFor(
   engine: GeneratorEngine | null,
@@ -97,7 +103,16 @@ export function generatorRefusalFor(
   if (engine === null || capabilities === undefined) return null;
   if (engine.client.editor.dialect !== null) return dialectGeneratorRefusal(engine);
   if (languageGenerators(capabilities) !== undefined) return null;
-  return sqlGeneratorRefusal(engine);
+  return languageGeneratorRefusal(capabilities) ?? sqlGeneratorRefusal(engine);
+}
+
+/**
+ * Raises `GeneratorRefusedError` with `languageGeneratorRefusal`'s sentence where it answers one, so a language other
+ * than SQL that no dialect or row of Studio's writes never reaches the SQL arm: called after both, before any SQL form.
+ */
+function refuseUnwrittenLanguage(capabilities: ProviderCapabilities): void {
+  const refusal = languageGeneratorRefusal(capabilities);
+  if (refusal !== null) throw new GeneratorRefusedError(refusal);
 }
 
 /**
@@ -405,6 +420,7 @@ export function generateTableQuery(
   // A language an engine writes its own text in, from its `LANGUAGE_GENERATORS` record.
   const language = languageGenerators(capabilities);
   if (language !== undefined) return language.table(path, columns, capabilities);
+  refuseUnwrittenLanguage(capabilities);
   const forms = formsOf(engine);
   const table = quotePath(path, forms, capabilities, false);
   // An SQL engine whose click reads a projection of its own, from the forms its entry states.
@@ -540,6 +556,7 @@ export function generateSelectQuery(
   // A language an engine writes its own text in, from its `LANGUAGE_GENERATORS` record.
   const language = languageGenerators(capabilities);
   if (language !== undefined) return language.select(path, columns, capabilities);
+  refuseUnwrittenLanguage(capabilities);
   const forms = formsOf(engine);
   const table = quotePath(path, forms, capabilities, false);
   // An SQL engine whose starter statement is its own, from the forms its entry states.

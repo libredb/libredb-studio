@@ -9,6 +9,7 @@
  * serving planted package engines whose ids are generated at run time, so this file names no engine.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -23,6 +24,8 @@ import {
   GeneratorRefusedError,
   dialectGeneratorRefusal,
   LANGUAGE_GENERATORS,
+  LANGUAGE_GENERATORS_REFUSED_SENTENCE,
+  languageGeneratorRefusal,
   requestWrittenOnServer,
   SQL_GENERATOR_FUNCTIONS,
   SQL_GENERATORS_REFUSED_SENTENCE,
@@ -215,6 +218,60 @@ describe("the generators read the engine's catalog entry", () => {
     // No engine and no capabilities is no connection: nothing is refused.
     expect(generatorRefusalFor(null, shared.capabilities)).toBeNull();
     expect(generatorRefusalFor(named.engine, undefined)).toBeNull();
+  });
+
+  test("a query language other than SQL that no dialect or row of Studio's writes is refused by Studio's sentence, never written as SQL", () => {
+    const { shared } = plantedSqlEngines();
+    // A language name generated at run time, so no shipped language and no row of Studio's can hold it.
+    const planted = { ...shared.capabilities, queryLanguage: `planted-${randomUUID()}` as never };
+    expect(Object.hasOwn(LANGUAGE_GENERATORS, planted.queryLanguage)).toBe(false);
+    // Vacuity: the same engine speaking SQL writes the shared SQL forms, so the refusal is the language's alone.
+    expect(shared.engine.client.editor.dialect).toBeNull();
+    expect(generateTableQuery(["Orders"], shared.engine, shared.capabilities)).toBe('SELECT * FROM "Orders";');
+    expect(LANGUAGE_GENERATORS_REFUSED_SENTENCE).toBe(
+      "Studio writes no statement for this engine's objects: its query language is not SQL, and neither its query dialect nor Studio writes text in it.",
+    );
+    expect(languageGeneratorRefusal(planted)).toBe(LANGUAGE_GENERATORS_REFUSED_SENTENCE);
+    expect(languageGeneratorRefusal(shared.capabilities)).toBeNull();
+    expect(generatorRefusalFor(shared.engine, planted)).toBe(LANGUAGE_GENERATORS_REFUSED_SENTENCE);
+    const calls: readonly (readonly [string, () => unknown])[] = [
+      ["generateTableQuery", () => generateTableQuery(["Orders"], shared.engine, planted)],
+      ["generateSelectQuery", () => generateSelectQuery(["Orders"], [ID], shared.engine, planted)],
+      ["generateTableQuery with no engine", () => generateTableQuery(["Orders"], undefined, planted)],
+      ["generateSelectQuery with no engine", () => generateSelectQuery(["Orders"], [ID], undefined, planted)],
+    ];
+    for (const [name, call] of calls) {
+      const error = raisedBy(call);
+      expect([name, error instanceof GeneratorRefusedError]).toEqual([name, true]);
+      expect([name, (error as Error).message]).toEqual([name, LANGUAGE_GENERATORS_REFUSED_SENTENCE]);
+    }
+    // A count is offered only in SQL and JSON, so it is withheld before any generator is read.
+    expect(generateCountQuery(["Orders"], shared.engine, planted)).toBeNull();
+    // Every language Studio holds a row for is refused nothing.
+    for (const language of Object.keys(LANGUAGE_GENERATORS)) {
+      expect([language, languageGeneratorRefusal({ queryLanguage: language as never })]).toEqual([language, null]);
+    }
+  });
+
+  test("a capability set that states no query language is written as SQL, as before", () => {
+    const { shared } = plantedSqlEngines();
+    // A capability set built by hand with no queryLanguage key, as callers outside the catalog build one.
+    const capabilities = { ...shared.capabilities };
+    delete (capabilities as { queryLanguage?: unknown }).queryLanguage;
+    expect(Object.hasOwn(capabilities, "queryLanguage")).toBe(false);
+    expect(languageGeneratorRefusal(capabilities)).toBeNull();
+    expect(generatorRefusalFor(shared.engine, capabilities)).toBe(
+      generatorRefusalFor(shared.engine, shared.capabilities),
+    );
+    const pairs: readonly (readonly [string, (caps: typeof capabilities) => unknown])[] = [
+      ["generateTableQuery", (caps) => generateTableQuery(["Orders"], shared.engine, caps)],
+      ["generateSelectQuery", (caps) => generateSelectQuery(["Orders"], [ID], shared.engine, caps)],
+      ["generateTableQuery with no engine", (caps) => generateTableQuery(["Orders"], undefined, caps)],
+      ["generateSelectQuery with no engine", (caps) => generateSelectQuery(["Orders"], [ID], undefined, caps)],
+    ];
+    for (const [name, call] of pairs) {
+      expect([name, call(capabilities)]).toEqual([name, call(shared.capabilities)]);
+    }
   });
 
   test("every bundled engine's SQL forms from its entry are its composed row", () => {
