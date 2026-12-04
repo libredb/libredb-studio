@@ -1,10 +1,11 @@
 /**
- * The declared table of provider directories that serve more than one type-id (InfluxDB spec F1, R28 SR2 14).
+ * The declared table of provider directories that serve more than one type-id.
  *
  * Two censuses read it: the container path shape census attributes a caller file to its type-id through it, and the
  * connection dialog's field census reads each type's own files through it. A table that missed a file would let a
  * new module's reads go to no type-id, and one that named a deleted file would read nothing, so both are held here
- * against the directory as it is on disk.
+ * against the directory as it is on disk. The cases of a prefixed, a shared and an undeclared file read the table's
+ * first directory as it is on disk, so they name no engine and hold while any directory is mapped.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
@@ -17,8 +18,26 @@ import {
   typeIdsOfProviderFile,
 } from "../../helpers/provider-directory-map";
 
-const INFLUX = path.join(PROVIDERS_ROOT, "timeseries/influxdb");
 const SEARCH = path.join(PROVIDERS_ROOT, "sql/search");
+
+/** The table's first directory: its key, its absolute path, its entry, its type-ids and its `.ts` files on disk. */
+function firstDirectory() {
+  const first = Object.entries(PROVIDER_DIRECTORY_MAP)[0];
+  if (first === undefined)
+    throw new Error("PROVIDER_DIRECTORY_MAP maps no directory, so these cases have none to read");
+  const [key, entry] = first;
+  const directory = path.join(PROVIDERS_ROOT, key);
+  const files = readdirSync(directory).filter((name) => name.endsWith(".ts"));
+  const types = [...new Set(Object.values(entry.byPrefix))];
+  return { key, directory, entry, files, types };
+}
+
+/** The first of `files` that `prefix` selects. */
+function prefixedFile(files: readonly string[], prefix: string): string {
+  const found = files.find((name) => name.startsWith(prefix));
+  if (found === undefined) throw new Error(`no file starts with ${prefix}`);
+  return found;
+}
 
 describe("PROVIDER_DIRECTORY_MAP", () => {
   for (const [directory, entry] of Object.entries(PROVIDER_DIRECTORY_MAP)) {
@@ -39,26 +58,23 @@ describe("PROVIDER_DIRECTORY_MAP", () => {
       }
     });
   }
-
-  test("the InfluxDB directory maps influxql-* and influxdb-* to influxdb, sql-* and influxdb3-* to influxdb3", () => {
-    expect(PROVIDER_DIRECTORY_MAP["timeseries/influxdb"].byPrefix).toEqual({
-      "influxql-": "influxdb",
-      "sql-": "influxdb3",
-      "influxdb-": "influxdb",
-      "influxdb3-": "influxdb3",
-    });
-  });
 });
 
 describe("typeIdsOfProviderFile", () => {
   test("a prefixed file serves the one type-id its prefix names", () => {
-    expect(typeIdsOfProviderFile(path.join(INFLUX, "influxql-objects.ts"))).toEqual(["influxdb"]);
-    expect(typeIdsOfProviderFile(path.join(INFLUX, "sql-provider.ts"))).toEqual(["influxdb3"]);
+    const { directory, entry, files } = firstDirectory();
+    for (const [prefix, type] of Object.entries(entry.byPrefix)) {
+      expect(typeIdsOfProviderFile(path.join(directory, prefixedFile(files, prefix)))).toEqual([type]);
+    }
   });
 
   test("a per-engine contract module is named after its type-id and serves that one type-id", () => {
-    expect(typeIdsOfProviderFile(path.join(INFLUX, "influxdb-engine-facets.ts"))).toEqual(["influxdb"]);
-    expect(typeIdsOfProviderFile(path.join(INFLUX, "influxdb3-engine-facets.ts"))).toEqual(["influxdb3"]);
+    const { directory, entry, files } = firstDirectory();
+    const named = Object.entries(entry.byPrefix).filter(([prefix, type]) => prefix === `${type}-`);
+    expect(named.length).toBeGreaterThan(0);
+    for (const [prefix, type] of named) {
+      expect(typeIdsOfProviderFile(path.join(directory, prefixedFile(files, prefix)))).toEqual([type]);
+    }
   });
 
   test("a search contract module serves the one type-id it is named after", () => {
@@ -68,7 +84,9 @@ describe("typeIdsOfProviderFile", () => {
   });
 
   test("a shared file serves every type-id of its directory", () => {
-    expect(typeIdsOfProviderFile(path.join(INFLUX, "client.ts"))).toEqual(["influxdb", "influxdb3"]);
+    const { directory, entry, types } = firstDirectory();
+    expect(types.length).toBeGreaterThan(1);
+    for (const shared of entry.shared) expect(typeIdsOfProviderFile(path.join(directory, shared))).toEqual(types);
   });
 
   test("a file in a directory that serves one type-id is not the table's to answer", () => {
@@ -77,8 +95,9 @@ describe("typeIdsOfProviderFile", () => {
   });
 
   test("a file the table does not declare is refused by name, never attributed to nobody", () => {
-    expect(() => typeIdsOfProviderFile(path.join(INFLUX, "helpers.ts"))).toThrow(
-      "timeseries/influxdb/helpers.ts is neither a prefixed nor a declared shared file of its directory",
+    const { key, directory } = firstDirectory();
+    expect(() => typeIdsOfProviderFile(path.join(directory, "acmeplanted.ts"))).toThrow(
+      `${key}/acmeplanted.ts is neither a prefixed nor a declared shared file of its directory`,
     );
   });
 });
@@ -88,14 +107,16 @@ const PLANTED_TYPE = "acmeplanted" as DatabaseType;
 
 describe("providerDirectoryFiles", () => {
   test("each type reads its prefixed files and the shared files, never the other type's", () => {
-    const influxdb = providerDirectoryFiles(INFLUX, "influxdb");
-    const influxdb3 = providerDirectoryFiles(INFLUX, "influxdb3");
-    expect(influxdb).toContain(path.join(INFLUX, "influxql-provider.ts"));
-    expect(influxdb).toContain(path.join(INFLUX, "client.ts"));
-    expect(influxdb).not.toContain(path.join(INFLUX, "sql-provider.ts"));
-    expect(influxdb3).toContain(path.join(INFLUX, "sql-provider.ts"));
-    expect(influxdb3).toContain(path.join(INFLUX, "client.ts"));
-    expect(influxdb3).not.toContain(path.join(INFLUX, "influxql-provider.ts"));
+    const { directory, entry, files, types } = firstDirectory();
+    for (const type of types) {
+      const read = providerDirectoryFiles(directory, type);
+      for (const [prefix, owner] of Object.entries(entry.byPrefix)) {
+        const file = path.join(directory, prefixedFile(files, prefix));
+        if (owner === type) expect(read).toContain(file);
+        else expect(read).not.toContain(file);
+      }
+      for (const shared of entry.shared) expect(read).toContain(path.join(directory, shared));
+    }
   });
 
   test("a directory the table does not map answers null", () => {
@@ -103,8 +124,7 @@ describe("providerDirectoryFiles", () => {
   });
 
   test("a type the directory does not serve is refused by name", () => {
-    expect(() => providerDirectoryFiles(INFLUX, PLANTED_TYPE)).toThrow(
-      "timeseries/influxdb serves no acmeplanted files",
-    );
+    const { key, directory } = firstDirectory();
+    expect(() => providerDirectoryFiles(directory, PLANTED_TYPE)).toThrow(`${key} serves no acmeplanted files`);
   });
 });

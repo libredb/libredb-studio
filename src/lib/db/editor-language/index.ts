@@ -5,7 +5,6 @@ import { LIBREDB_EDITOR_LANGUAGE } from "@/lib/db/providers/embedded/libredb-edi
 import { CYPHER_EDITOR_LANGUAGE } from "@/lib/db/providers/graph/neo4j/editor-language";
 import { S3_EDITOR_LANGUAGE } from "@/lib/db/providers/objectstore/s3/editor-language";
 import { KUBECTL_EDITOR_LANGUAGE } from "@/lib/db/providers/platform/kubernetes/editor-language";
-import { INFLUXQL_EDITOR_LANGUAGE } from "@/lib/db/providers/timeseries/influxdb/influxql-editor-language";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { EditorLanguageEntry } from "@/lib/db/engine-catalog/projection";
 import { compileCompletions } from "@libredb/provider-sdk/completion";
@@ -44,7 +43,6 @@ const EDITOR_LANGUAGE_CODE = Object.freeze({
   kubectl: KUBECTL_EDITOR_LANGUAGE,
   firestore: FIRESTORE_EDITOR_LANGUAGE,
   "graph-cypher": CYPHER_EDITOR_LANGUAGE,
-  influxql: INFLUXQL_EDITOR_LANGUAGE,
 } satisfies Readonly<Record<string, EditorLanguageCode>>);
 
 /** The Monaco ids of the consoles the admitted declarations state as data (`editor.language.consoleData`). */

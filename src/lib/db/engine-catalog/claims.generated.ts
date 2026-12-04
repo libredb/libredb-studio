@@ -284,58 +284,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
     facets: Object.freeze({ agentReadings: Object.freeze(["health"] as const) }),
     agent: Object.freeze({ statementLanguage: "fsquery", catalogReadCommandShaped: false }),
   }),
-  influxdb: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "none",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: false,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({ offered: true }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze([] as const) }),
-    }),
-    facets: Object.freeze({ agentReadings: Object.freeze(["health"] as const) }),
-    agent: Object.freeze({ statementLanguage: "influxql", catalogReadCommandShaped: false }),
-  }),
-  influxdb3: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "none",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "token",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({ offered: true }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: Object.freeze({ form: "secret", supersededBy: Object.freeze([] as const) }),
-    }),
-    facets: Object.freeze({ agentReadings: Object.freeze(["health"] as const) }),
-    agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: false }),
-  }),
   kubernetes: Object.freeze({
     policy: Object.freeze({
       writeReach: "none",

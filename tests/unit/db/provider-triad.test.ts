@@ -381,3 +381,26 @@ test("etcd lives in the package layout with its language as data", () => {
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "etcdctl"))).toBe(false);
 });
+
+test("influxdb and influxdb3 live in one package, influxdb with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-influxdb", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name ?? null])).toEqual([
+    ["influxdb", "influxql"],
+    ["influxdb3", null],
+  ]);
+  for (const type of ["influxdb", "influxdb3"] as const) {
+    expect(SHIPPED_DATABASE_TYPES).not.toContain(type);
+    expect(providerTriadViolations(REPOSITORY_ROOT, [type])).toEqual([]);
+    expect(providerTriad(REPOSITORY_ROOT, type)).toMatchObject({ type, layout: "package", agent: null });
+  }
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "influxql"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "influxql"))).toBe(false);
+  expect(
+    existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "influxdb3.ts")),
+  ).toBe(false);
+});

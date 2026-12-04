@@ -148,13 +148,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
   // SQL++ has no bare VALUES or TABLE statement.
   couchbase: { statements: "a SELECT (a WITH is fine)", paging: LIMIT_OFFSET, pagesWithOffset: true },
   neo4j: null,
-  influxdb: null,
-  // DataFusion: TABLE is a parser error, and EXPLAIN ANALYZE runs the statement.
-  influxdb3: {
-    statements: "a SELECT (a WITH is fine), VALUES, or EXPLAIN without ANALYZE",
-    paging: LIMIT_OFFSET,
-    pagesWithOffset: true,
-  },
   databend: null,
   s3: null,
   kubernetes: null,

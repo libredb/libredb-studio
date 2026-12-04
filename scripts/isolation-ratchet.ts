@@ -710,6 +710,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["prometheus"], line: '| "prometheus"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["etcd"], line: '| "etcd"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["etcd"], line: '| "etcd"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["influxdb"], line: '| "influxdb"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["influxdb3"], line: '| "influxdb3"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -811,34 +813,105 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
       "MongoDB's legacy command envelope takes on every read a name key of at least one character: readMongoCommand in src/lib/db/providers/document/mongodb/envelope.ts refuses a collection that is no string or empty by missing-collection",
   },
   {
-    member: "engines[].statementLanguageData.agent.text.dataAnalysis",
-    engines: ["influxdb", "kubernetes", "libredb", "mongodb", "neo4j"],
+    member: "engines[].editor.language.completionData",
+    engines: ["s3"],
     reason:
-      'each legacy module language offers the data analysis workflow, the group this member states as data: the "data-analysis" variant of the client pack in src/lib/agent/languages/{cypher,influxql,kubectl,libredbkv,mongo}/client.ts, its tool rule in each server.ts\'s workflowToolRules and its tools in each definitions.ts, held by tests/unit/lib/agent/languages.test.ts and tests/unit/lib/agent/tool-offer-census.test.ts',
+      "S3's legacy console completes its command line from a provider of its own: registerS3CompletionProvider in src/lib/db/providers/objectstore/s3/editor-completions.ts, held by tests/unit/editor/s3-completions.test.ts",
   },
   {
-    member: "engines[].statementLanguageData.agent.text.dataAnalysis.classifierDescription|agentTextString",
-    engines: ["influxdb", "kubernetes", "libredb", "mongodb", "neo4j"],
+    member: "engines[].editor.language.completionData.positions",
+    engines: ["firestore", "neo4j"],
     reason:
-      'each legacy module language\'s data analysis variant states its classifier description as one text: classifierDescription of the "data-analysis" variant in src/lib/agent/languages/{cypher,influxql,kubectl,libredbkv,mongo}/client.ts, held by tests/unit/lib/agent/languages.test.ts and tests/unit/lib/agent/tool-offer-census.test.ts',
+      "each legacy completion offers by what the text before the cursor is: Firestore's chain state (firestoreCompletionContext in src/lib/db/providers/document/firestore/editor-completions.ts) and Cypher's context (cypherCompletionContext in src/lib/db/providers/graph/neo4j/editor-completions.ts), held by tests/unit/editor/firestore-completions.test.ts and tests/unit/editor/cypher-completions.test.ts",
   },
   {
-    member: "engines[].statementLanguageData.agent.text.dataAnalysis.objective|agentTextString",
-    engines: ["influxdb", "kubernetes", "libredb", "mongodb", "neo4j"],
+    member: "engines[].editor.language.completionData.positions[].typed.open",
+    engines: ["firestore", "neo4j"],
     reason:
-      'each legacy module language\'s data analysis variant states its objective as one text: objective of the "data-analysis" variant in src/lib/agent/languages/{cypher,influxql,kubectl,libredbkv,mongo}/client.ts, held by tests/unit/lib/agent/languages.test.ts and tests/unit/lib/agent/tool-offer-census.test.ts',
+      "each legacy completion reads a name the cursor stands in as typed so far, an open quoted collection id in Firestore's chain (firestoreCompletionContext in src/lib/db/providers/document/firestore/editor-completions.ts) and an open backtick name in Cypher (cypherCompletionContext in src/lib/db/providers/graph/neo4j/editor-completions.ts), held by tests/unit/editor/firestore-completions.test.ts and tests/unit/editor/cypher-completions.test.ts",
   },
   {
-    member: "engines[].statementLanguageData.agent.text.dataAnalysis.planStatement",
-    engines: ["influxdb", "kubernetes", "libredb", "mongodb", "neo4j"],
+    member: "engines[].editor.language.completionData.positions[].typed.texts",
+    engines: ["firestore", "neo4j"],
     reason:
-      "each legacy module language's data analysis variant names the statement a plan delivers: planDeliverable's noun of the \"data-analysis\" variant in src/lib/agent/languages/{cypher,influxql,kubectl,libredbkv,mongo}/client.ts, held by tests/unit/lib/agent/languages.test.ts and tests/unit/lib/agent/tool-offer-census.test.ts",
+      "each legacy completion reads the text typed at the cursor to choose what it offers: firestoreCompletionContext in src/lib/db/providers/document/firestore/editor-completions.ts and cypherCompletionContext in src/lib/db/providers/graph/neo4j/editor-completions.ts, held by tests/unit/editor/firestore-completions.test.ts and tests/unit/editor/cypher-completions.test.ts",
   },
   {
-    member: "engines[].statementLanguageData.agent.text.dataAnalysis.toolRule|agentTextString",
-    engines: ["influxdb", "kubernetes", "libredb", "mongodb", "neo4j"],
+    member: "engines[].editor.language.completionData.positions[].offers[]|editorCompletionNamesOffer",
+    engines: ["firestore", "neo4j"],
     reason:
-      'each legacy module language states its data analysis tool rule as one text: the "data-analysis" row of workflowToolRules in src/lib/agent/languages/{cypher,influxql,kubectl,libredbkv,mongo}/server.ts, held by tests/unit/lib/agent/languages.test.ts and tests/unit/lib/agent/tool-offer-census.test.ts',
+      "each legacy completion offers schema names at a position: collection ids (firestoreCompletionCollectionsOf in src/lib/db/providers/document/firestore/editor-completions.ts) and labels and relationship types (cypherCompletionSchemaOf in src/lib/db/providers/graph/neo4j/editor-completions.ts), held by tests/unit/editor/firestore-completions.test.ts and tests/unit/editor/cypher-completions.test.ts",
+  },
+  {
+    member: "engines[].editor.language.completionData.positions[].offers[]|editorCompletionWordsOffer",
+    engines: ["firestore", "neo4j"],
+    reason:
+      "each legacy completion offers a fixed word list at a position: the chain's methods (itemsOf in src/lib/db/providers/document/firestore/editor-completions.ts) and Cypher's keywords and procedures (registerCypherCompletionProvider in src/lib/db/providers/graph/neo4j/editor-completions.ts), held by tests/unit/editor/firestore-completions.test.ts and tests/unit/editor/cypher-completions.test.ts",
+  },
+  {
+    member: "engines[].editor.language.completionData.wordLists[].detail",
+    engines: ["neo4j"],
+    reason:
+      "Cypher's legacy completion gives each word it offers a detail: the words helper of registerCypherCompletionProvider in src/lib/db/providers/graph/neo4j/editor-completions.ts, held by tests/unit/editor/cypher-completions.test.ts",
+  },
+  {
+    member: "engines[].editor.language.completionData.nameLists[].detail",
+    engines: ["neo4j"],
+    reason:
+      "Cypher's legacy completion gives each label and property name it offers a detail: the names helper of registerCypherCompletionProvider in src/lib/db/providers/graph/neo4j/editor-completions.ts, held by tests/unit/editor/cypher-completions.test.ts",
+  },
+  {
+    member: "engines[].editor.language.completionData.nameLists[].join",
+    engines: ["neo4j"],
+    reason:
+      "Cypher's legacy completion writes a property after its owner joined by a dot (cypherCompletionContext and insertName in src/lib/db/providers/graph/neo4j/editor-completions.ts), held by tests/unit/editor/cypher-completions.test.ts",
+  },
+  {
+    member: "engines[].editor.language.completionData.nameLists[].quote|editorCompletionDelimiters",
+    engines: ["neo4j"],
+    reason:
+      "Cypher's legacy completion writes a name between backticks where it is no plain word (insertName in src/lib/db/providers/graph/neo4j/editor-completions.ts), a delimited quote, held by tests/unit/editor/cypher-completions.test.ts",
+  },
+  {
+    member: "engines[].editor.language.completionData.positions[].offers[]|editorCompletionColumnsOffer",
+    engines: ["mongodb", "neo4j"],
+    reason:
+      "each legacy completion offers the columns of the object at hand: MongoDB's field names (registerMongoDBCompletionProvider in src/lib/db/providers/document/mongodb/editor-completions.ts) and Cypher's property names (registerCypherCompletionProvider in src/lib/db/providers/graph/neo4j/editor-completions.ts), held by tests/unit/mongodb-completions.test.ts and tests/unit/editor/cypher-completions.test.ts",
+  },
+  {
+    member: "engines[].editor.language.completionData.positions[].offers[].columns.detail",
+    engines: ["mongodb", "neo4j"],
+    reason:
+      "each legacy completion gives an offered column a detail: MongoDB's \"Field (type)\" in registerMongoDBCompletionProvider in src/lib/db/providers/document/mongodb/editor-completions.ts and Cypher's property detail in src/lib/db/providers/graph/neo4j/editor-completions.ts, held by tests/unit/mongodb-completions.test.ts and tests/unit/editor/cypher-completions.test.ts",
+  },
+  {
+    member: "engines[].editor.language.completionData.positions[].offers[].columns.quote|editorCompletionDelimiters",
+    engines: ["mongodb", "neo4j"],
+    reason:
+      "each legacy completion writes an offered column name the way its language quotes it: MongoDB's field keys in src/lib/db/providers/document/mongodb/editor-completions.ts and Cypher's backtick names (insertName in src/lib/db/providers/graph/neo4j/editor-completions.ts), held by tests/unit/mongodb-completions.test.ts and tests/unit/editor/cypher-completions.test.ts",
+  },
+  {
+    member: "engines[].sqlStatements",
+    engines: [
+      "bigquery",
+      "databend",
+      "db2",
+      "duckdb",
+      "elasticsearch",
+      "opensearch",
+      "oracle",
+      "snowflake",
+      "spark",
+      "trino",
+    ],
+    reason:
+      "each legacy SQL provider states its generator quoting, its statement terminator or a preview window as capabilities (identifierQuoting, statementTerminator, previewTimeWindow in src/lib/db/providers/sql/{bigquery,databend,duckdb,oracle,search,snowflake,spark,trino}/index.ts and src/lib/db/providers/sql/db2/capabilities.ts), the facts this member states as data, held by tests/unit/lib/query-generators.test.ts and tests/unit/lib/query-generators-from-entry.test.ts",
+  },
+  {
+    member: "engines[].sqlStatements.writtenIn",
+    engines: ["cassandra", "elasticsearch", "opensearch", "spark"],
+    reason:
+      "each legacy SQL provider says what its SQL is written in as its statementLanguage label (src/lib/db/providers/sql/{cassandra,search,spark}/index.ts), the words this member states as data, held by tests/unit/lib/agent/engine-view.test.ts",
   },
 ];
 

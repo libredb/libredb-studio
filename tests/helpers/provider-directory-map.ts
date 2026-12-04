@@ -3,20 +3,18 @@ import path from "node:path";
 import type { DatabaseType } from "@/lib/types";
 
 /**
- * The provider directories that serve more than one type-id, with the files each type-id reads (InfluxDB spec F1,
- * R28 SR2 14).
+ * The provider directories that serve more than one type-id, with the files each type-id reads.
  *
  * CLAUDE.md's layout is one type-id per file or per directory, and two censuses lean on it: the container path shape
  * census attributes a caller file to the type-id its name or directory names, and the connection dialog's field
- * census reads a type's whole directory as that type's source. `timeseries/influxdb/` breaks both, by decision
- * (I2, I23): one directory, two classes, flat prefixed files. So the split is DECLARED here, once, for both censuses,
- * rather than inferred twice: `influxql-*` files are `influxdb`'s, `sql-*` files are `influxdb3`'s, a per-engine
- * contract module named after its type-id (`influxdb-*`, `influxdb3-*`) is that type-id's, and the unprefixed
- * connection layer is both. `tests/unit/helpers/provider-directory-map.test.ts` holds the table equal to
- * the directory on disk, so a new file is claimed the day it lands.
+ * census reads a type's whole directory as that type's source. A directory that serves two type-ids breaks both, so
+ * its split is DECLARED here, once, for both censuses, rather than inferred twice: a file name prefix marks the
+ * type-id whose file it is, and the unprefixed files every type-id of the directory reads are listed as shared.
+ * `tests/unit/helpers/provider-directory-map.test.ts` holds the table equal to the directory on disk, so a new file is
+ * claimed the day it lands.
  *
- * `sql/search/` also serves two type-ids, `elasticsearch` and `opensearch`: its connection layer is both, and a
- * per-engine contract module named after its type-id (`elasticsearch-*`, `opensearch-*`) is that type-id's.
+ * `sql/search/` serves two type-ids, `elasticsearch` and `opensearch`: its connection layer is both, and a per-engine
+ * contract module named after its type-id (`elasticsearch-*`, `opensearch-*`) is that type-id's.
  */
 export interface ProviderDirectoryEntry {
   /** A file name prefix and the one type-id whose files it marks. */
@@ -29,25 +27,6 @@ export interface ProviderDirectoryEntry {
 export const PROVIDERS_ROOT = path.resolve(import.meta.dir, "../../src/lib/db/providers");
 
 export const PROVIDER_DIRECTORY_MAP: Readonly<Record<string, ProviderDirectoryEntry>> = Object.freeze({
-  "timeseries/influxdb": Object.freeze({
-    byPrefix: Object.freeze({
-      "influxql-": "influxdb",
-      "sql-": "influxdb3",
-      "influxdb-": "influxdb",
-      "influxdb3-": "influxdb3",
-    }),
-    shared: Object.freeze([
-      "client.ts",
-      "connection-options.ts",
-      "errors.ts",
-      "index.ts",
-      "labels.ts",
-      "monitoring.ts",
-      "routes.ts",
-      "run-database.ts",
-      "versions.ts",
-    ]),
-  }),
   "sql/search": Object.freeze({
     byPrefix: Object.freeze({
       "elasticsearch-": "elasticsearch",

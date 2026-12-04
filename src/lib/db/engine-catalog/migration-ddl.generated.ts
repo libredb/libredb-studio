@@ -150,24 +150,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
     transactionWrapper: null,
     reasons: Object.freeze(["A document store keeps no schema, so there is no column definition to change."] as const),
   }),
-  influxdb: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- InfluxDB (InfluxQL): Cannot generate table DDL. A measurement's tags and fields are created by the points written to it, not declared with columns, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "A measurement's tags and fields are created by the points written to it, not declared with columns, so there is no column definition to change.",
-    ] as const),
-  }),
-  influxdb3: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- InfluxDB 3 (SQL): Cannot generate table DDL. A table's tags and fields are created by the line protocol written to it, and InfluxDB 3's SQL takes no DDL, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "A table's tags and fields are created by the line protocol written to it, and InfluxDB 3's SQL takes no DDL, so there is no column definition to change.",
-    ] as const),
-  }),
   kubernetes: Object.freeze({
     tableDdl: "refused",
     refusal:

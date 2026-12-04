@@ -176,7 +176,6 @@ describe("the plan-estimate operation of each language", () => {
       kubectl: null,
       mongo: "mongo.plan.estimate",
       libredbkv: null,
-      influxql: null,
       cypher: null,
       s3api: null,
       fsquery: null,

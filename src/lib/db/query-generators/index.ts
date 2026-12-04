@@ -17,7 +17,6 @@ import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
 import { MSSQL_GENERATOR_QUOTE, MSSQL_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/mssql-generators";
 import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
 import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
-import { INFLUXQL_GENERATORS } from "@/lib/db/providers/timeseries/influxdb/influxql-generators";
 import { templateGenerators } from "@/lib/db/query-generators/request-template";
 import type { BundledQueryDialect } from "@/lib/db/query-dialects";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -124,7 +123,6 @@ type EngineQueryLanguage = Exclude<ProviderCapabilities["queryLanguage"], "sql">
  */
 export const LANGUAGE_GENERATORS: Readonly<Partial<Record<EngineQueryLanguage, LanguageGenerators>>> = Object.freeze({
   cypher: CYPHER_GENERATORS,
-  influxql: INFLUXQL_GENERATORS,
   json: MONGODB_JSON_GENERATORS,
 } satisfies Partial<Record<EngineQueryLanguage, LanguageGenerators>>);
 

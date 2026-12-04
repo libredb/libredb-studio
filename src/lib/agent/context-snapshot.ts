@@ -87,7 +87,6 @@ import {
   readCatalogForGrounding,
   readObjectInventoryForGrounding,
   refusedErrorKind,
-  runEngine,
 } from "./tools";
 import type {
   AgentContextSnapshot,
@@ -102,9 +101,8 @@ import { spelledName } from "@libredb/provider-sdk/completion";
 import type { ErrorKind } from "@libredb/provider-sdk/errors";
 import { declaredKinds, isIndexesUnavailable } from "@/lib/db/object-kinds";
 import { type ProviderTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
-import { languageGenerators } from "@/lib/db/query-generators";
-import { type EngineConnection, legacyProviderType } from "@/lib/db/server-catalog";
-import type { ColumnSchema, DatabaseType } from "@/lib/types";
+import type { EngineConnection } from "@/lib/db/server-catalog";
+import type { ColumnSchema } from "@/lib/types";
 import type { AgentEngineCapabilities } from "./engine-view";
 
 /**
@@ -750,12 +748,7 @@ async function captureFromProvider(context: AgentToolContext, nowMs: number): Pr
     );
   }
 
-  const inventory = addressInventory(
-    read.inventory,
-    read.defaultContainer,
-    legacyProviderType(runEngine(context)),
-    context.capabilities,
-  );
+  const inventory = addressInventory(read.inventory, read.defaultContainer, context.capabilities);
   return {
     kind: "captured",
     snapshot: {
@@ -797,11 +790,10 @@ async function captureFromProvider(context: AgentToolContext, nowMs: number): Pr
 function addressInventory(
   inventory: AgentInventory,
   defaultContainer: readonly string[] | undefined,
-  type: DatabaseType | undefined,
   capabilities: AgentEngineCapabilities,
 ): AgentInventory {
   const objects = inventory.objects.map((object) => {
-    const name = qualifiedName(object, { type, capabilities });
+    const name = qualifiedName(object, capabilities);
     return {
       ...object,
       name,
@@ -821,22 +813,15 @@ function addressInventory(
  * An object's segments as one qualified name: the dotted segments, except where the engine states how its addresses
  * are spelled. An object of a kind the run's address spelling reads (`capabilities.addressSpelling`, the name list a
  * package declaration names as its address name list) is written by that list as the editor's completion writes it
- * (`spelledName`). An InfluxQL measurement of a legacy engine has its `[database, measurement]` path written
- * `"db".."m"` by its language's own address rule (`languageGenerators(...).quotePath`): the dotted spelling reads as a
- * retention policy, so a run that copied it wrote a statement the server refuses. Any other path keeps the dotted
- * spelling every engine shares, as does a provider package's engine that states no address spelling.
+ * (`spelledName`). Any other path keeps the dotted spelling every engine shares, as does a provider package's engine
+ * that states no address spelling.
  *
  * @throws {Error} Where the stated address spelling has no spelling of the object's path, naming the list and the kind
  * and never the name: a run is not grounded on an address its language would read otherwise.
- * @throws {Error} A host defect, where the InfluxQL generators hold no `quotePath`: the dotted spelling is never answered
- * for a measurement address in its place.
  */
-function qualifiedName(
-  object: AgentInventoryObject,
-  declaration?: { readonly type: DatabaseType | undefined; readonly capabilities: AgentEngineCapabilities },
-): string {
+function qualifiedName(object: AgentInventoryObject, capabilities?: AgentEngineCapabilities): string {
   if (object.path === undefined) return object.name;
-  const spelling = declaration?.capabilities.addressSpelling;
+  const spelling = capabilities?.addressSpelling;
   if (spelling !== undefined && object.kind !== undefined && spelling.objectKinds.includes(object.kind)) {
     const address = spelledName(spelling, object.path);
     if (address === undefined) {
@@ -845,19 +830,6 @@ function qualifiedName(
       );
     }
     return address;
-  }
-  if (
-    declaration?.type !== undefined &&
-    declaration.capabilities.queryLanguage === "influxql" &&
-    object.path.length === 2
-  ) {
-    const address = languageGenerators(declaration.capabilities)?.quotePath;
-    if (address === undefined) {
-      throw new Error(
-        `The InfluxQL generators hold no quotePath, which addresses a measurement of ${declaration.type} by its database and name: a host defect.`,
-      );
-    }
-    return address(object.path);
   }
   return object.path.join(".");
 }
@@ -870,7 +842,7 @@ function qualifiedName(
  * and on an entry that never reached the object surface it is already qualified: that is
  * what the flat readings produce. An entry `addressInventory` qualified keeps its own name in
  * `label` and the qualified one in `name`, which is the spelling its engine writes (a stated
- * address spelling's and InfluxQL's `"db".."m"` included), so that one is shown as it was stored.
+ * address spelling's included), so that one is shown as it was stored.
  */
 function displayName(object: AgentInventoryObject): string {
   return object.label === undefined ? qualifiedName(object) : object.name;

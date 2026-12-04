@@ -41,13 +41,6 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
     }),
   }),
   firestore: Object.freeze({ family: "fsquery", overlay: Object.freeze({}) }),
-  influxdb: Object.freeze({ family: "influxql", overlay: Object.freeze({}) }),
-  influxdb3: Object.freeze({
-    family: "sql",
-    overlay: Object.freeze({
-      dialect: Object.freeze({ catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" }),
-    }),
-  }),
   kubernetes: Object.freeze({ family: "kubectl", overlay: Object.freeze({}) }),
   libredb: Object.freeze({ family: "libredbkv", overlay: Object.freeze({}) }),
   mongodb: Object.freeze({ family: "mongo", overlay: Object.freeze({}) }),

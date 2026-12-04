@@ -79,7 +79,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "graph/neo4j/editor-language.ts",
       "objectstore/s3/editor-language.ts",
       "platform/kubernetes/editor-language.ts",
-      "timeseries/influxdb/influxql-editor-language.ts",
     ],
   },
   {
@@ -107,8 +106,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/snowflake/engine-facets.ts",
       "sql/spark/engine-facets.ts",
       "sql/trino/engine-facets.ts",
-      "timeseries/influxdb/influxdb-engine-facets.ts",
-      "timeseries/influxdb/influxdb3-engine-facets.ts",
     ],
   },
   {
@@ -151,7 +148,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/snowflake/index.ts",
       "sql/spark/index.ts",
       "sql/trino/index.ts",
-      "timeseries/influxdb/index.ts",
     ],
   },
   {
@@ -195,7 +191,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/mssql-generators.ts",
       "sql/mysql-generators.ts",
       "sql/oracle-generators.ts",
-      "timeseries/influxdb/influxql-generators.ts",
     ],
   },
   {

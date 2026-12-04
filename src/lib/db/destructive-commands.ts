@@ -4,7 +4,6 @@ import { NEO4J_DESTRUCTIVE_VOCABULARY } from "@/lib/db/graph/cypher/destructive"
 import { FIRESTORE_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/document/firestore/destructive";
 import { S3_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/objectstore/s3/destructive";
 import { KUBERNETES_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/kubectl/destructive";
-import { INFLUXDB_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/influxql/destructive";
 import {
   rowRefusal,
   rowTextByteLimit,
@@ -59,7 +58,6 @@ import type { DatabaseType } from "@/lib/types";
  */
 export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseType, DestructiveVocabulary>>> = {
   firestore: FIRESTORE_DESTRUCTIVE_VOCABULARY,
-  influxdb: INFLUXDB_DESTRUCTIVE_VOCABULARY,
   kubernetes: KUBERNETES_DESTRUCTIVE_VOCABULARY,
   mongodb: MONGODB_DESTRUCTIVE_VOCABULARY,
   neo4j: NEO4J_DESTRUCTIVE_VOCABULARY,

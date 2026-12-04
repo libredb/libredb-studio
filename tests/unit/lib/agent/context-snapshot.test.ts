@@ -2007,29 +2007,6 @@ describe("captureContextSnapshot — the object surface that says what each entr
   });
 
   /**
-   * The name a run copies into its statement. Shown as `home.home`, a plan on InfluxDB 1.13.1 wrote
-   * `FROM "home"."home"`, which InfluxQL reads as retention policy `home` and refuses; the source InfluxQL
-   * writes for `[database, measurement]` is `"home".."home"`, the database's default retention policy.
-   */
-  test("an InfluxQL measurement is named as an InfluxQL source, with its own name as the label", async () => {
-    const harness = objectHarness({
-      containers: () => [{ path: ["home"], name: "home", level: 0 }],
-      objects: (container, kind) => (kind === "table" ? [{ path: [...container, "home"], name: "home", kind }] : []),
-      counts: () => ({ table: { count: 1 }, view: { count: 0 }, function: { count: 0 } }),
-    });
-    const snapshot = await inventoryOf({
-      ...harness,
-      context: { ...harness.context, capabilities: { ...harness.context.capabilities, queryLanguage: "influxql" } },
-    });
-
-    expect(snapshot.objects.map((object) => [object.name, object.label])).toEqual([['"home".."home"', "home"]]);
-    // And the context a run is handed spells it the same way, never as the dotted segments.
-    const packed = packContextForTask(snapshot, "home", RELAYED_BY);
-    expect(packed).toContain('"home".."home"');
-    expect(packed).not.toContain("home.home");
-  });
-
-  /**
    * A planted address spelling, the name list a package declaration names as its address name list: every segment
    * between brackets with `]]` for a `]`, joined by `::`, for the objects of kind `table` only. No engine's.
    */

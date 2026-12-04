@@ -246,7 +246,6 @@ describe("the statement-read operations", () => {
     expect(ids.filter(isStatementReadOperation).sort()).toEqual([
       "cypher.query.read",
       "fsquery.query.read",
-      "influxql.query.read",
       "kubectl.query.read",
       "libredbkv.query.read",
       "mongo.query.read",
