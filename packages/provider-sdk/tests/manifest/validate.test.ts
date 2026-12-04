@@ -792,6 +792,19 @@ function agentText(): Json {
   };
 }
 
+/**
+ * A data analysis group of an agent text: its three texts as plain strings, the rule naming the workflow's read and
+ * present_answer, and no plan statement.
+ */
+function dataAnalysis(): Json {
+  return {
+    classifierDescription: "a question about the cluster's data that one read answers",
+    objective: "Your objective is a question about this cluster's data. Answer it with the read that is the answer.",
+    toolRule:
+      "Read the cluster with run_read_query. When you have the answer, call present_answer with the artifact id of the read that IS the answer.",
+  };
+}
+
 /** The pointer of the MCP statement tool of the fixture's one engine's statement language data. */
 const MCP_PART = `${LANGUAGE_DATA}/agent/mcp`;
 
@@ -7516,6 +7529,7 @@ describe("rules the schema cannot state", () => {
     expect(AGENT_TEXT_FILLS).toEqual({
       copy: { subject: [], noun: [], writes: [], reached: [], defect: [] },
       investigation: { classifierDescription: [], objective: [], toolDescription: [], toolRule: [] },
+      dataAnalysis: { classifierDescription: [], objective: [], toolRule: [] },
       posture: {
         qualifier: ["rows", "seconds"],
         title: ["rows", "seconds"],
@@ -7551,10 +7565,15 @@ describe("rules the schema cannot state", () => {
       expect(texts).toEqual(Object.keys(AGENT_TEXT_FILLS[group as keyof typeof AGENT_TEXT_FILLS]));
     }
 
-    // Every fill a text takes is admitted in it.
+    // Every fill a text takes is admitted in it, an optional group's texts in a text stating the group; a data
+    // analysis rule names present_answer, as its own rule requires.
     for (const [group, texts] of Object.entries(AGENT_TEXT_FILLS)) {
       for (const [name, fills] of Object.entries(texts as Record<string, readonly string[]>)) {
-        const filled = textManifest((t) => (t[group][name] = ["Read ", ...fills.map((fill) => ({ fill })), "."]));
+        const head = group === "dataAnalysis" ? "Present with present_answer " : "Read ";
+        const filled = textManifest((t) => {
+          t.dataAnalysis = dataAnalysis();
+          t[group][name] = [head, ...fills.map((fill) => ({ fill })), "."];
+        });
         expect(refusalsFor(filled)).toEqual([]);
       }
     }
@@ -7729,6 +7748,7 @@ describe("rules the schema cannot state", () => {
     expect(AGENT_WORKFLOW_TOOLS).toEqual({
       investigation: ["run_read_query", "compose_report"],
       operations: ["inspect_operations", "recommend_change", "compose_report"],
+      "data-analysis": ["run_read_query", "present_answer", "compose_report"],
     });
     expect(Object.isFrozen(AGENT_TOOL_NAMES)).toBe(true);
     expect(Object.isFrozen(AGENT_WORKFLOW_TOOLS)).toBe(true);
@@ -7782,6 +7802,168 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(ruled("There is no inspect_schema: read with run_read_query."))).toEqual([]);
     expect(refusalsFor(ruled("Neither inspect_schemas nor xrun_read_query is a tool."))).toEqual([]);
     expect(refusalsFor(ruled(["Read with ", "run_read_query", "."]))).toEqual([]);
+  });
+
+  test("a data analysis group within its bounds is admitted, and a text stating none is admitted as before", () => {
+    const analysed = (change: (group: Json) => void = () => {}) =>
+      textManifest((t) => {
+        t.dataAnalysis = dataAnalysis();
+        change(t.dataAnalysis);
+      });
+    for (const admitted of [
+      textManifest(() => {}),
+      analysed(),
+      analysed((g) => {
+        g.classifierDescription = ["a question ", "about the data"];
+        g.objective = ["Answer ", "it."];
+        g.toolRule = ["Read with run_read_query; ", "present it with present_answer."];
+      }),
+      analysed((g) => (g.planStatement = "the command that produces the answer")),
+      analysed((g) => (g.planStatement = "p".repeat(256))),
+      analysed((g) => (g.toolRule = "s".repeat(8192 - " present_answer".length) + " present_answer")),
+    ]) {
+      expect(refusalsFor(admitted)).toEqual([]);
+      expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
+    }
+    // A text stating none states no member for it: the schema's group is optional.
+    expect(textManifest(() => {}).engines[0].statementLanguageData.agent.text.dataAnalysis).toBeUndefined();
+  });
+
+  test("a malformed data analysis group is refused by name at its pointer", () => {
+    const GROUP = `${TEXT}/dataAnalysis`;
+    const analysed = (change: (group: Json) => void) =>
+      textManifest((t) => {
+        t.dataAnalysis = dataAnalysis();
+        change(t.dataAnalysis);
+      });
+
+    // Each of the three texts is required, and no other member is admitted: the read's description is the
+    // investigation's, never the group's own.
+    for (const name of ["classifierDescription", "objective", "toolRule"]) {
+      expect(refusalsFor(analysed((g) => delete g[name])), name).toEqual([refusal("missing-key", GROUP, name)]);
+    }
+    for (const stray of ["toolDescription", "planDeliverable", "verifier", "tools"]) {
+      expect(refusalsFor(analysed((g) => (g[stray] = "run_read_query"))), stray).toEqual([
+        refusal("unknown-key", GROUP, stray),
+      ]);
+    }
+    // The group is an object; absence, never null, is the one way to state none.
+    for (const unlike of [null, "data", [], 5]) {
+      expect(refusalsFor(textManifest((t) => (t.dataAnalysis = unlike)))).toEqual([refusal("wrong-type", GROUP)]);
+    }
+    // A text is a string or a list of parts, so anything else has neither shape.
+    for (const name of ["classifierDescription", "objective", "toolRule"]) {
+      for (const unlike of ["", "s".repeat(8193), [], 5, null, { fill: "rows" }, [{}]]) {
+        expect(refusalsFor(analysed((g) => (g[name] = unlike))), `${name} ${JSON.stringify(unlike)}`).toEqual([
+          refusal("no-variant", `${GROUP}/${name}`),
+        ]);
+      }
+    }
+    // The plan statement is one line of up to 256 code units, never a list of parts or a fill.
+    const STATEMENT = `${GROUP}/planStatement`;
+    for (const [statement, kind] of [
+      ["p".repeat(257), "out-of-range"],
+      ["", "out-of-range"],
+      ["one line\u2028and another", "pattern-mismatch"],
+      ["a mark \u202e", "pattern-mismatch"],
+      [["the command"], "wrong-type"],
+      [{ fill: "rows" }, "wrong-type"],
+      [null, "wrong-type"],
+    ] as const) {
+      expect(refusalsFor(analysed((g) => (g.planStatement = statement))), JSON.stringify(statement)).toEqual([
+        refusal(kind, STATEMENT),
+      ]);
+    }
+
+    // Each text is filled with no value: every fill Studio knows is refused at the fill's pointer.
+    for (const name of ["classifierDescription", "objective", "toolRule"]) {
+      for (const fill of ["rows", "seconds", "noun", "allowed", "engines", "limits", "shown"]) {
+        const filled = analysed((g) => (g[name] = ["Present with present_answer ", { fill }]));
+        expect(refusalsFor(filled), `${name} ${fill}`).toEqual([
+          refusal("agent-text-fill-unknown", `${GROUP}/${name}/1/fill`),
+        ]);
+      }
+    }
+    // Under validateEngine, the pointer is the engine's own.
+    expect(validator.validateEngine(analysed((g) => delete g.objective).engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("missing-key", "/statementLanguageData/agent/text/dataAnalysis", "objective")],
+    });
+  });
+
+  test("a data analysis rule names only the workflow's tools, and names present_answer", () => {
+    const RULE = `${TEXT}/dataAnalysis/toolRule`;
+    const ruled = (rule: unknown) =>
+      textManifest((t) => {
+        t.dataAnalysis = dataAnalysis();
+        t.dataAnalysis.toolRule = rule;
+      });
+
+    // Every tool of the vocabulary the workflow is not offered is refused, one refusal at the rule's pointer.
+    const offered: readonly string[] = AGENT_WORKFLOW_TOOLS["data-analysis"];
+    const unoffered = AGENT_TOOL_NAMES.filter((tool) => !offered.includes(tool));
+    expect(unoffered).toHaveLength(AGENT_TOOL_NAMES.length - offered.length);
+    for (const tool of unoffered) {
+      expect(refusalsFor(ruled(`Use ${tool}, then present_answer.`)), tool).toEqual([
+        refusal("agent-tool-not-offered", RULE),
+      ]);
+    }
+    expect(refusalsFor(ruled("Use inspect_schema and profile_table, then present_answer."))).toEqual([
+      refusal("agent-tool-not-offered", RULE),
+    ]);
+    // A rule naming no present_answer, or naming it only as an absence, is refused by its own rule.
+    for (const unnamed of [
+      "Read with run_read_query, then file the report with compose_report.",
+      "There is no present_answer: read with run_read_query.",
+      "No present_answer here.",
+      ["Read with run_read_query. ", "Report with compose_report."],
+    ]) {
+      expect(refusalsFor(ruled(unnamed)), JSON.stringify(unnamed)).toEqual([
+        refusal("agent-analysis-rule-answer-unnamed", RULE),
+      ]);
+    }
+    // A rule breaking both rules answers both refusals at its pointer, ordered by rule.
+    expect(refusalsFor(ruled("Call inspect_plan first."))).toEqual([
+      refusal("agent-analysis-rule-answer-unnamed", RULE),
+      refusal("agent-tool-not-offered", RULE),
+    ]);
+    // A rule written as parts is read as its string parts joined.
+    expect(refusalsFor(ruled(["Present with ", "present_answer", "."]))).toEqual([]);
+    expect(refusalsFor(ruled(["Present with present_", "answer."]))).toEqual([]);
+    // Under validateEngine, the pointer is the engine's own.
+    expect(validator.validateEngine(ruled("Read with run_read_query.").engines[0])).toEqual({
+      admitted: false,
+      refusals: [
+        refusal("agent-analysis-rule-answer-unnamed", "/statementLanguageData/agent/text/dataAnalysis/toolRule"),
+      ],
+    });
+    // The sentence names the pointer and the tool, never a value of the manifest.
+    const marker = `m${randomUUID().replaceAll("-", "")}`;
+    const [refused] = refusalsFor(ruled(`${marker} with run_read_query.`));
+    expect(refusalSentence(refused as ManifestRefusal)).toBe(
+      `The data analysis tool rule at ${RULE} does not name present_answer, the tool the workflow's answer is given with, so a run would never be told how to answer.`,
+    );
+    expect(`${JSON.stringify(refused)} ${refusalSentence(refused as ManifestRefusal)}`).not.toContain(marker);
+
+    // The investigation's texts are still read against the investigation's tools, the group stated or not.
+    for (const change of [
+      (t: Json) => (t.investigation.toolRule = "Answer with present_answer."),
+      (t: Json) => {
+        t.dataAnalysis = dataAnalysis();
+        t.investigation.toolRule = "Answer with present_answer.";
+      },
+    ]) {
+      expect(refusalsFor(textManifest(change))).toEqual([
+        refusal("agent-tool-not-offered", `${TEXT}/investigation/toolRule`),
+      ]);
+    }
+    // Vacuity: the workflow's own three tools, and a tool written as an absence, are admitted.
+    expect(
+      refusalsFor(ruled("Read with run_read_query, present with present_answer, report with compose_report.")),
+    ).toEqual([]);
+    expect(refusalsFor(ruled("There is no inspect_schema: read with run_read_query, then present_answer."))).toEqual(
+      [],
+    );
   });
 
   test("a tool written as an absence is no naming, its no in any letter case and a sentence's first word among them", () => {

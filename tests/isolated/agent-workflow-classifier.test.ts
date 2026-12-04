@@ -22,7 +22,7 @@ import { parseGrantRegister } from "@libredb/grant-register";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { acmereadData } from "../helpers/declared-agent-language";
+import { acmeanalysisData, acmereadData } from "../helpers/declared-agent-language";
 import { legacyStatementLanguageTable } from "../helpers/legacy-register";
 import {
   admittedFor,
@@ -368,6 +368,38 @@ describe("classifying an objective into a workflow", () => {
     );
     expect(lastCall?.system).toContain(`\ninvestigation: ${description(second)}\n`);
     expect(lastCall?.system).not.toContain(description(first));
+  });
+
+  test("a declared language that states a data-analysis group is classified into it in its own words", async () => {
+    const data = acmeanalysisData("acmeanalysed", "run_acme_read");
+    const agent = data.agent as NonNullable<typeof data.agent>;
+    const manifest = admittedManifest("acmeanalysedengine", (declared) => {
+      declared.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+      withStatementLanguageData(declared, data);
+    });
+    const pkg = admittedFor("acme-analysed", manifest);
+    const row = packageRow(pkg, "acmeanalysedengine", {
+      statementLanguage: data.name,
+      languageSha256: declaredLanguageSha256(manifest),
+      agentExecution: true,
+    });
+    const catalog = composeServerCatalog([pkg], [], parseGrantRegister([row], LEGACY_ENGINE_IDS));
+    const all = ["investigation", "query-optimization", "database-assessment", "operations", "data-analysis"] as const;
+    replies("data-analysis");
+
+    const answered = await withCatalog(catalog, () =>
+      classifyAgentWorkflow("what share of orders came from each region", {
+        statementLanguage: data.name as never,
+        workflows: all,
+      }),
+    );
+    expect(answered).toEqual({ workflowType: "data-analysis", outcome: "classified" });
+    const told = (lastCall?.system ?? "").split("\n").filter((line) => /^[a-z-]+: /.test(line));
+    expect(told).toEqual([
+      `investigation: ${agent.text.investigation.classifierDescription as string}`,
+      expect.stringMatching(/^operations: /),
+      `data-analysis: ${agent.text.dataAnalysis?.classifierDescription as string}`,
+    ]);
   });
 
   test("an offered set with no workflow the language has a variant of is a manifest error, and no model is called", async () => {

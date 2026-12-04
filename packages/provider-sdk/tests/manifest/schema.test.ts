@@ -339,6 +339,7 @@ describe("the manifest schema", () => {
     walk({ $ref: "#/$defs/statementLanguageData" }, null);
 
     expect(optional.sort()).toEqual([
+      "agentLanguageText.dataAnalysis",
       "agentLanguageText.writtenIn",
       "agentMcpTool.answersWarnings",
       "agentMcpTool.leastTimeout",
@@ -346,6 +347,7 @@ describe("the manifest schema", () => {
       "agentRequestObjectForm.reader",
       "agentRequestObjectForm.readerRefusals",
       "agentRequestRefusedNames.contains",
+      "agentTextDataAnalysis.planStatement",
       "agentTextGrounding.ungroundedPlanning",
       "agentTextInvestigation.planDeliverable",
       "agentTextPosture.plan",

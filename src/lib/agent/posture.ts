@@ -219,8 +219,8 @@ function moduleHandsOver(language: AgentModuleLanguageId, workflow?: AgentRunWor
 /**
  * The module language `language` hands `workflow`'s answer over in, or null: the language itself where its variant of
  * the workflow may auto-execute. A language declared as data hands nothing over (`composeDeclaredClientPack` fixes
- * `canAutoExecute` false on both its variants, which `agentRailOf` asserts when the server composes its words). The
- * rail offers the hand-over, and raises the consent step in that language's terms, only where this answers one.
+ * `canAutoExecute` false on every variant it composes, which `agentRailOf` asserts when the server composes its words).
+ * The rail offers the hand-over, and raises the consent step in that language's terms, only where this answers one.
  */
 export function handoverLanguageOf(
   language: RailLanguage,

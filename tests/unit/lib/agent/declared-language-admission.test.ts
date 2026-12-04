@@ -448,6 +448,7 @@ describe("the census of a declared request form", () => {
       "acmeread",
       { ...fixture.engines[0].statementLanguageData.agent, request: FORM },
       "x",
+      "x",
       composeDeclaredAdmission(FORM, null),
     ).adapter;
     // The provider reader's identity of a request: the plan it reads (every key with its default filled in), or the
@@ -502,6 +503,7 @@ describe("the census of a declared request form", () => {
       "listget",
       fixture.engines[0].statementLanguageData.agent,
       "x",
+      "x",
       composeDeclaredAdmission(fixture.engines[0].statementLanguageData.agent.request, null),
     ).adapter;
 
@@ -552,7 +554,7 @@ function readings(
   const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
   const descriptor = declaredLanguageReadDescriptor(data, admission);
   const parsed = descriptor.inputSchema.safeParse({ statement: text });
-  const server = composeDeclaredServerPack(name, agent, "x", admission).adapter;
+  const server = composeDeclaredServerPack(name, agent, "x", "x", admission).adapter;
   return {
     admit: admission.admit(text),
     server: server.admit?.(text) ?? null,
@@ -603,7 +605,7 @@ describe("a package reader's admission", () => {
     expect(calls.length).toBeGreaterThan(0);
 
     // The repair identity of an admitted request is the reader's, and of a refused one the text.
-    const { fingerprint } = composeDeclaredServerPack("acmereader", data.agent as never, "x", admission).adapter;
+    const { fingerprint } = composeDeclaredServerPack("acmereader", data.agent as never, "x", "x", admission).adapter;
     expect(fingerprint('{ "limit": 50, "read": "topics" }')).toBe(sha256('acmereader:{"read":"topics","limit":50}'));
     expect(fingerprint('{"read":"topics"}')).toBe(sha256('acmereader:{"read":"topics"}'));
     expect(fingerprint(withheld)).toBe(sha256(`acmereader-raw:${withheld}`));
@@ -658,7 +660,9 @@ describe("a package reader's admission", () => {
     const same = (): RequestReading => ({ admitted: true, identity: "same" });
     const print = (data: NonNullable<StatementLanguageData>) => {
       const admission = composeDeclaredAdmission(readerForm(data), hostReader(readerForm(data), same).reader);
-      return composeDeclaredServerPack(data.name, data.agent as never, "x", admission).adapter.fingerprint("get x");
+      return composeDeclaredServerPack(data.name, data.agent as never, "x", "x", admission).adapter.fingerprint(
+        "get x",
+      );
     };
     expect(print(one)).toBe(sha256("acmetextone:same"));
     expect(print(two)).toBe(sha256("acmetexttwo:same"));

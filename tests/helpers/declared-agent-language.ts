@@ -6,7 +6,8 @@
  *
  * Every string of its text carries a marker generated at run time, so an assertion that finds a text in a composed
  * member finds the declared text and nothing else by accident; each text Studio fills a value into names its fills as
- * parts.
+ * parts. Its text states no data analysis group; `acmereadDataAnalysis` answers one, and `acmeanalysisData` a
+ * language whose text states it.
  */
 import { randomUUID } from "node:crypto";
 import type {
@@ -62,6 +63,33 @@ export function acmereadText(): AgentLanguageText {
       shape: marked("shape"),
     },
   };
+}
+
+/**
+ * A data analysis group for `acmeread`'s text: its three texts marked, the rule naming the workflow's read and
+ * present_answer, the tool its answer is given with, and the plan's statement `planStatement` where one is handed.
+ */
+export function acmereadDataAnalysis(planStatement?: string): NonNullable<AgentLanguageText["dataAnalysis"]> {
+  return {
+    classifierDescription: marked("analysisClassifier"),
+    objective: marked("analysisObjective"),
+    toolRule: marked("Read with run_read_query, then call present_answer with the read that IS the answer:"),
+    ...(planStatement === undefined ? {} : { planStatement }),
+  };
+}
+
+/**
+ * The statement language data `name` states: `acmereadData`'s, its MCP statement tool named `tool`, its text stating
+ * the data analysis group of `acmereadDataAnalysis`, with the plan's statement `planStatement` where one is handed.
+ */
+export function acmeanalysisData(
+  name: string,
+  tool: string,
+  planStatement?: string,
+): NonNullable<StatementLanguageData> {
+  const data = acmereadData(name, tool);
+  const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
+  return { ...data, agent: { ...agent, text: { ...agent.text, dataAnalysis: acmereadDataAnalysis(planStatement) } } };
 }
 
 /**

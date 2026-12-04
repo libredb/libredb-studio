@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { DatabaseConnection, DatabaseProvider } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
-import { acmereadData } from "../../../helpers/declared-agent-language";
+import { acmeanalysisData, acmereadData } from "../../../helpers/declared-agent-language";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 
 /**
@@ -39,10 +39,11 @@ import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
  * catalog installed when they are read (`servedLanguageData`, `mcpStatementSurface`), not when their modules load, so
  * every module this file loads reads the one crafted catalog from its first read.
  *
- * The last two cases put a provider package's catalog in the crafted one's place (`withPackageCatalog`): a package,
+ * The last three cases put a provider package's catalog in the crafted one's place (`withPackageCatalog`): a package,
  * admitted through Studio's boot admission (tests/helpers/package-session-fixture.ts), declares its own language
  * `acmepkgread`, `acmeread`'s data under another name and with no MCP tool, and its row grants it under the digest of
- * that data; a second package is granted `sql`. Both rows review no grammar, and both packages take a read-only
+ * that data; a second package is granted `sql`; and a third declares `acmepkganalysis`, a language whose text states a
+ * data analysis group, so `acmeread` and `acmepkgread` keep their two variants. Both rows review no grammar, and both packages take a read-only
  * execute. A declared statement is admitted by its declared form and sent through the package's read-only statement
  * session, never judged by the SQL guard, and agent mode sends a package granted `sql` no statement, since the SQL
  * workflows' requirements hold on legacy engines alone: its text meets only plan mode's draft fence, which reads
@@ -159,6 +160,13 @@ const { readOnlyStatementSession } = await import("@/lib/api/editor-provider");
 const { agentEngineDeclarations } = await import("@/lib/agent/engine-view");
 const { validatePlanStatement } = await import("@/lib/agent/plan-statement");
 const { languageDataSha256 } = await import("@/lib/db/language-digest");
+const { planDeliverableOf, planObjectiveOf } = await import("@/lib/agent/agent-manifest");
+const { agentRailOf } = await import("@/lib/agent/posture");
+const { deriveDriveCeilings } = await import("@/lib/agent/drive-budget");
+const { verifyRunGoal } = await import("@/lib/agent/goal-verifier");
+const { AGENT_TOOL_DEFINITIONS, presentAnswerTool } = await import("@/lib/agent/tools");
+const { AGENT_ANSWER_CONTRACT } = await import("@/lib/agent/tool-contracts");
+const { DATA_ANALYSIS_REPORT_RULE } = await import("@/lib/agent/languages/shared");
 const { ConnectionError } = await import("@/lib/db/errors");
 const { logger } = await import("@/lib/logger");
 
@@ -506,6 +514,12 @@ const PKG_AGENT = PKG_LANGUAGE.agent;
 /** The package engine granted its own language, and the one granted `sql`; both take a read-only execute. */
 const PKG_READ = "acmepkgreadengine";
 const PKG_SQL = "acmepkgsqlengine";
+/** A language whose text states a data analysis group, with no MCP tool, and the package engine granted it. */
+const PKG_ANALYSIS_LANGUAGE = (() => {
+  const data = acmeanalysisData("acmepkganalysis", "run_acme_read", `the read that answers ${randomUUID()}`);
+  return { ...data, agent: { ...(data.agent as NonNullable<typeof data.agent>), mcp: null } };
+})();
+const PKG_ANALYSIS = "acmepkganalysisengine";
 const PKG_PROVIDERS = scratchDirectory("studio-declared-language-drive-");
 afterAll(() => removeScratch(PKG_PROVIDERS));
 
@@ -541,6 +555,18 @@ async function withPackageCatalog<T>(body: () => Promise<T>): Promise<T> {
             honours: ["readOnly"],
             edit: withLoosestClaims,
           },
+          {
+            name: "acme-pkg-analysis",
+            engine: PKG_ANALYSIS,
+            honours: ["readOnly"],
+            edit: (engine) => {
+              engine.agent = {
+                statementLanguage: PKG_ANALYSIS_LANGUAGE.name,
+                overlay: { dialect: null, grounding: null },
+              };
+              withStatementLanguageData(engine, PKG_ANALYSIS_LANGUAGE);
+            },
+          },
         ],
         {
           [PKG_READ]: {
@@ -549,6 +575,11 @@ async function withPackageCatalog<T>(body: () => Promise<T>): Promise<T> {
             languageSha256: languageDataSha256(PKG_LANGUAGE),
           },
           [PKG_SQL]: { ...unread, statementLanguage: "sql" },
+          [PKG_ANALYSIS]: {
+            ...unread,
+            statementLanguage: PKG_ANALYSIS_LANGUAGE.name,
+            languageSha256: languageDataSha256(PKG_ANALYSIS_LANGUAGE),
+          },
         },
       );
       packageCatalog = Object.freeze({ engines: servedEngines(), unavailable: new Map() });
@@ -598,11 +629,16 @@ function packageHooks(engine: string): PackageCalls {
 }
 
 /**
- * A run of the package engine `engine` as the drive builds it: its facts from its record (`agentEngineDeclarations`),
- * its read-only statement session over the real `readOnlyStatementSession`, and an acquirer that fails the case if
- * called, since a package's engine has no profiled provider.
+ * A run of the workflow `workflowType` in the language `language` on the package engine `engine` as the drive builds it:
+ * its facts from its record (`agentEngineDeclarations`), its read-only statement session over the real
+ * `readOnlyStatementSession`, and an acquirer that fails the case if called, since a package's engine has no profiled
+ * provider.
  */
-async function packageRun(engine: string) {
+async function packageRun(
+  engine: string,
+  workflowType: "investigation" | "data-analysis" = "investigation",
+  language: string = PKG_LANGUAGE.name,
+) {
   const record = servedEngineRecord(engine);
   const connection = {
     id: `seed:${randomUUID()}`,
@@ -626,8 +662,8 @@ async function packageRun(engine: string) {
       runId: "run-pkg",
       modelId: "unmeasured-model-for-tests",
       mode: "agent" as const,
-      workflowType: "investigation" as const,
-      statementLanguage: PKG_LANGUAGE.name as typeof ACME,
+      workflowType,
+      statementLanguage: language as typeof ACME,
       actor: { sessionId: "session-1", role: "user" as const },
       connection,
       capabilities,
@@ -637,7 +673,7 @@ async function packageRun(engine: string) {
       tracker: new ExecutionBudgetTracker(),
       artifacts: new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 }),
       deadline: new AgentRunDeadline(
-        AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxTotalRunMs * 2,
+        AGENT_WORKFLOW_BUDGETS[workflowType].policy.budgets.maxTotalRunMs * 2,
         () => 1_000,
       ),
       repairs: new AgentRepairLedger(),
@@ -720,6 +756,120 @@ describe("a provider package's own declared language", () => {
     });
     // The crafted catalog is back, and it composes no language of the package's.
     expect(Object.hasOwn(servedClientPacks(), PKG_LANGUAGE.name)).toBe(false);
+  });
+
+  test("a package's declared language that states a data-analysis group runs the workflow with the shared tools, budget and verifier", async () => {
+    await withPackageCatalog(async () => {
+      const language = PKG_ANALYSIS_LANGUAGE.name as typeof ACME;
+      const group = PKG_ANALYSIS_LANGUAGE.agent.text.dataAnalysis as NonNullable<
+        typeof PKG_ANALYSIS_LANGUAGE.agent.text.dataAnalysis
+      >;
+      const packs = servedClientPacks();
+      const record = servedEngineRecord(PKG_ANALYSIS);
+      const variant = packs[language]?.variants["data-analysis"];
+      expect(variant).toEqual({
+        tools: ["run_read_query", "present_answer", "compose_report"],
+        narrowedExtras: ["present_answer"],
+        classifierDescription: group.classifierDescription as string,
+        objective: group.objective as string,
+        planDeliverable: { kind: "statement", noun: group.planStatement as string },
+        canAutoExecute: false,
+        requires: [],
+        verifier: "agent-data-analysis.1",
+      });
+      expect(workflowAvailability("agent", "data-analysis", record, servedAvailabilityTables())).toEqual({
+        open: true,
+        statementLanguage: language,
+        variant: variant ?? null,
+      });
+      // The package language with no group, granted beside it, keeps its two variants.
+      const plain = servedEngineRecord(PKG_READ);
+      expect(workflowAvailability("agent", "data-analysis", plain, servedAvailabilityTables())).toMatchObject({
+        open: false,
+        cause: "no-variant",
+      });
+
+      // The tools, the rule and the definitions: the investigation's read, Studio's present_answer.
+      expect(
+        selectAgentTools({ mode: "agent", workflowType: "data-analysis", statementLanguage: language }).map(
+          (tool) => tool.name,
+        ),
+      ).toEqual(["run_read_query", "present_answer", "compose_report"]);
+      expect(agentToolDefinition(language, "data-analysis", "run_read_query")).toBe(
+        agentToolDefinition(language, "investigation", "run_read_query"),
+      );
+      expect(agentToolDefinition(language, "data-analysis", "present_answer")).toBe(
+        AGENT_TOOL_DEFINITIONS.present_answer,
+      );
+      expect(workflowToolRules()[language]?.["data-analysis"]).toBe(
+        `${group.toolRule as string} ${AGENT_ANSWER_CONTRACT} ${DATA_ANALYSIS_REPORT_RULE}`,
+      );
+      // The budget row is the workflow's, as on every module language.
+      const ceilings = deriveDriveCeilings({ workflowType: "data-analysis", createdAtMs: 0, events: [] }, 0);
+      expect(ceilings).toMatchObject({
+        deadlineMs: AGENT_WORKFLOW_BUDGETS["data-analysis"].runDeadlineMs,
+        artifactAllowance: AGENT_WORKFLOW_BUDGETS["data-analysis"].policy.budgets.maxStatementsPerRun,
+      });
+      // A plan of the workflow reads the language's own objective and statement.
+      expect(planDeliverableOf(language, "data-analysis", packs)).toEqual({
+        kind: "statement",
+        noun: group.planStatement as string,
+      });
+      expect(planObjectiveOf(language, "data-analysis", packs)).toBe(group.objective as string);
+      // The rail composes the declared entry: the variant offers no hand-over.
+      expect(agentRailOf(record, packs)).not.toBeNull();
+
+      // A read run under the language's read operation is the answer present_answer accepts, and the verdict is
+      // measured by agent-data-analysis.1.
+      packageHooks(PKG_ANALYSIS);
+      const run = await packageRun(PKG_ANALYSIS, "data-analysis", language);
+      const statement = '{"read":"topics"}';
+      const outcome = await runReadQueryTool(run.context, { statement });
+      if (outcome.kind !== "completed") throw new Error(`expected a completed read, got ${JSON.stringify(outcome)}`);
+      expect(outcome.artifact.operationId).toBe(`${language}.query.read`);
+      const read = [
+        { kind: "statement-drafted", atMs: 1, stepId: "step_1", sql: statement, rationale: "r" },
+        { kind: "tool-completed", atMs: 2, stepId: "step_1", artifact: outcome.artifact },
+      ] as const;
+      const answer = presentAnswerTool(
+        run.context,
+        { runId: run.context.runId, events: read, autoExecute: false },
+        { artifact: outcome.artifact.correlationId, presentation: { kind: "table" } },
+      );
+      if (answer.kind !== "answered") throw new Error(`expected an answer, got ${answer.kind}`);
+      expect(answer.answer.sql).toBe(statement);
+      const report = {
+        kind: "report-composed",
+        atMs: 4,
+        claims: [
+          {
+            claim: "The cluster holds one topic.",
+            evidence: [{ source: "artifact", correlationId: outcome.artifact.correlationId }],
+          },
+        ],
+      } as const;
+      const verdict = (events: readonly unknown[]) =>
+        verifyRunGoal(
+          {
+            mode: "agent",
+            workflowType: "data-analysis",
+            status: "succeeded",
+            statementLanguage: language,
+            events: events as Parameters<typeof verifyRunGoal>[0]["events"],
+          },
+          packs,
+        );
+      expect(verdict([...read, { kind: "answer-composed", atMs: 3, ...answer.answer }, report])).toEqual({
+        outcome: "answered",
+        verifier: "agent-data-analysis.1",
+        unmet: [],
+      });
+      expect(verdict([...read, report])).toEqual({
+        outcome: "unanswered",
+        verifier: "agent-data-analysis.1",
+        unmet: ["no-answer"],
+      });
+    });
   });
 
   test("a package engine whose row reviews no grammar is fenced under the default grammar and its query events keep none of its statement text", async () => {

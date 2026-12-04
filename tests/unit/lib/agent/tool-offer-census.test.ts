@@ -17,13 +17,14 @@ import { composeDeclaredAdmission } from "@/lib/db/operations/declared-language-
 import { languageToolArms } from "@/lib/agent/languages/index";
 import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import { languageServer, workflowToolRules } from "@/lib/agent/languages/server";
-import { OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
+import { DATA_ANALYSIS_REPORT_RULE, OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
+import { AGENT_ANSWER_CONTRACT } from "@/lib/agent/tool-contracts";
 import { AGENT_TOOL_DEFINITIONS, type AgentToolName, agentToolDefinition } from "@/lib/agent/tools";
 import type { AgentRunWorkflowType } from "@/lib/agent/types";
 import { createCanonicalOperationRegistry, isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import { toolsNamedIn } from "../../../helpers/agent-tool-rules";
-import { acmereadData } from "../../../helpers/declared-agent-language";
+import { acmeanalysisData, acmereadData } from "../../../helpers/declared-agent-language";
 import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 
 const LANGUAGES = Object.keys(AGENT_LANGUAGE_COPY) as AgentStatementLanguageId[];
@@ -94,40 +95,81 @@ describe("the SDK's vocabulary of each workflow's tools", () => {
     expect([...vocabulary]).toEqual(Object.keys(AGENT_TOOL_DEFINITIONS));
     expect(new Set(AGENT_TOOL_NAMES).size).toBe(AGENT_TOOL_NAMES.length);
 
-    /** A declared language's offer and rules, held to the SDK's list of each workflow's tools. */
+    /**
+     * A declared language's offer and rules, held to the SDK's list of each workflow's tools: every workflow of the
+     * vocabulary, less `data-analysis` where its text states no data analysis group, each narrowed to the tools its
+     * verdict requires, `present_answer` for `data-analysis` and none elsewhere.
+     */
     const holds = (
       client: AgentLanguageClientPack,
       rules: Readonly<Partial<Record<AgentRunWorkflowType, string>>>,
+      analyses: boolean,
       label: string,
     ) => {
-      expect(Object.keys(client.variants), label).toEqual(Object.keys(AGENT_WORKFLOW_TOOLS));
-      expect(Object.keys(rules), label).toEqual(Object.keys(AGENT_WORKFLOW_TOOLS));
-      for (const [workflow, tools] of Object.entries(AGENT_WORKFLOW_TOOLS)) {
-        const variant = client.variants[workflow as AgentRunWorkflowType];
-        expect(variant?.tools, `${label} ${workflow}`).toEqual(tools);
-        expect(variant?.narrowedExtras, `${label} ${workflow}`).toEqual([]);
-        for (const tool of toolsNamedIn(rules[workflow as AgentRunWorkflowType] as string)) {
-          expect(tools as readonly string[], `${label} ${workflow} names ${tool}`).toContain(tool);
+      expect(Object.hasOwn(client.variants, "data-analysis"), label).toBe(analyses);
+      const offered = Object.keys(AGENT_WORKFLOW_TOOLS).filter((workflow) => analyses || workflow !== "data-analysis");
+      expect(Object.keys(client.variants), label).toEqual(offered);
+      expect(Object.keys(rules), label).toEqual(offered);
+      for (const workflow of offered as AgentRunWorkflowType[]) {
+        const tools: readonly string[] = AGENT_WORKFLOW_TOOLS[workflow as keyof typeof AGENT_WORKFLOW_TOOLS];
+        const variant = client.variants[workflow];
+        expect<readonly string[] | undefined>(variant?.tools, `${label} ${workflow}`).toEqual(tools);
+        expect(variant?.narrowedExtras, `${label} ${workflow}`).toEqual(
+          workflow === "data-analysis" ? ["present_answer"] : [],
+        );
+        for (const tool of toolsNamedIn(rules[workflow] as string)) {
+          expect(tools, `${label} ${workflow} names ${tool}`).toContain(tool);
         }
       }
     };
 
-    // A language Studio's composers compose from generated data.
-    const name = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
-    const agent = acmereadData(name).agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
-    holds(
-      composeDeclaredClientPack(agent.text),
-      composeDeclaredServerPack(name, agent, "not a data read", composeDeclaredAdmission(agent.request, null))
-        .workflowToolRules,
-      name,
-    );
+    // A language Studio's composers compose from generated data, its text stating no data analysis group and one.
+    for (const analyses of [false, true]) {
+      const name = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+      const data = analyses ? acmeanalysisData(name, "run_acme_read") : acmereadData(name);
+      const agent = data.agent as NonNullable<typeof data.agent>;
+      holds(
+        composeDeclaredClientPack(agent.text),
+        composeDeclaredServerPack(
+          name,
+          agent,
+          "not a data read",
+          AGENT_ANSWER_CONTRACT,
+          composeDeclaredAdmission(agent.request, null),
+        ).workflowToolRules,
+        analyses,
+        name,
+      );
+    }
     // Every declared language the server composes now.
     const served = composeDeclaredLanguages(servedLanguageData());
-    for (const language of served) holds(declaredClientPack(language), workflowToolRules()[language.id], language.id);
+    for (const language of served) {
+      const analyses = language.agent.text.dataAnalysis !== undefined;
+      holds(declaredClientPack(language), workflowToolRules()[language.id], analyses, language.id);
+    }
     // The operations rule is Studio's, one text for every language.
     for (const tool of toolsNamedIn(OPERATIONS_TOOL_RULE)) {
       expect(AGENT_WORKFLOW_TOOLS.operations as readonly string[], `operations names ${tool}`).toContain(tool);
     }
+  });
+});
+
+describe("the data-analysis rules", () => {
+  test("every data-analysis rule closes with the presentation contract and the report rules", () => {
+    // A declared language's rule is its declared head and this close, which Studio appends (`declared-server.ts`), so
+    // the close is the one every module language's rule ends with, word for word. Read over the registry, no language
+    // named: SQL keeps the census from being vacuous.
+    const close = ` ${AGENT_ANSWER_CONTRACT} ${DATA_ANALYSIS_REPORT_RULE}`;
+    let checked = 0;
+    for (const language of LANGUAGES) {
+      if (AGENT_WORKFLOW_VARIANTS[language]["data-analysis"] === undefined) continue;
+      const rule = workflowToolRules()[language]["data-analysis"];
+      expect({ language, closes: rule?.endsWith(close) }).toEqual({ language, closes: true });
+      expect((rule as string).length, language).toBeGreaterThan(close.length);
+      checked += 1;
+    }
+    expect(AGENT_WORKFLOW_VARIANTS.sql["data-analysis"]).toBeDefined();
+    expect(checked).toBeGreaterThan(0);
   });
 });
 
