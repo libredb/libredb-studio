@@ -1,3 +1,8 @@
+# Each engine's fixture kit (its README, seed and certificate scripts) sits under docker/ or in its
+# provider package's tests/fixtures/docker/, and its provider's captures under tests/fixtures/ or in
+# that package's tests/fixtures/. The comments below name those files by role and file name, not by
+# path, so moving a kit changes only the mounts and the commands that read it.
+#
 # Shared configuration for every Druid process. Druid is configured entirely through
 # `druid_*` environment variables (the image's entrypoint translates them into
 # runtime.properties), so one anchor keeps the five processes provably identical - a cluster
@@ -57,8 +62,8 @@ services:
       - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
   mongodb:
     # Pinned by digest: the agent read-only profile's privilege allowlist, plan shapes and memory figures are measured
-    # on this build (docs/providers/mongodb.md), and tests/live/mongodb-agent-profile.ts and its CI step run the same
-    # reference; tests/unit/db/mongodb/live-environment.test.ts holds the three equal.
+    # on this build (docs/providers/mongodb.md), and the engine's live agent profile check and its CI step run
+    # the same reference; a unit test of the engine's live environment holds the three equal.
     image: mongo:9.0.4@sha256:f90507905ce6e52e4a63d0ff8964fc254fa4d37ccbe56c56f4bc0186eb02edea
     container_name: libredb-mongodb
     restart: unless-stopped
@@ -95,7 +100,7 @@ services:
     container_name: libredb-mssql
     restart: unless-stopped
     # No init-script mount, and that is the image rather than an omission: this one has no
-    # init-script directory at all. `docker/mssql-init/` holds two scripts to apply by hand,
+    # init-script directory at all. The engine's init kit holds two scripts to apply by hand,
     # each carrying its own `docker cp` + `sqlcmd` line - the object-browser fixture, and the
     # least-privilege principal the agent read-only execution profile requires.
     environment:
@@ -656,7 +661,7 @@ services:
   # start. `spark` carries no token and exercises the tokenless path; `spark-auth` takes its
   # token from SPARK_CONNECT_TOKEN and refuses to start without one; `spark-tls` is an HTTP/2
   # TLS proxy in front of it, with certificates from SPARK_TLS_DIR, which
-  # docker/spark/make-certs.sh writes outside the repository. No `${VAR:?}` form is used: one
+  # the kit's make-certs.sh writes outside the repository. No `${VAR:?}` form is used: one
   # anywhere in this file makes every compose command fail without that variable.
   # Start on request only:
   #   docker compose -f database-compose.yml up -d spark
@@ -944,7 +949,7 @@ services:
   prometheus:
     # Pinned to the exact build the provider was live-verified against, the same rule the
     # clickhouse and trino services follow: the envelope, the truncation warning, the lexer's
-    # reserved words and the 401 answer recorded in tests/fixtures/prometheus/README.md are
+    # reserved words and the 401 answer recorded in the provider's capture README are
     # claims about 3.13.3, the 3.13 LTS line, not about Prometheus in general.
     image: prom/prometheus:v3.13.3
     container_name: libredb-prometheus
@@ -1015,14 +1020,14 @@ services:
 
   # ---------------------------------------------------------------------------------------
   # Apache Kafka (issue #1088). A single combined KRaft node is the default fixture, seeded
-  # by a one-shot sidecar and by docker/kafka/seed-binary.ts from the host. Two more
+  # by a one-shot sidecar and by the kit's seed-binary.ts from the host. Two more
   # fixtures sit behind profiles: `kafka-cluster`, three nodes for replication, and
   # `kafka-auth`, TLS plus SCRAM plus an authorizer, for the answers only such a broker gives.
   # ---------------------------------------------------------------------------------------
   kafka:
     # Pinned to the exact build the provider was live-verified against (docs/providers/kafka.md):
     # the error names, the config sources and the group states captured under
-    # tests/fixtures/kafka are claims about 4.3.1, not about Kafka in general.
+    # the provider's captures are claims about 4.3.1, not about Kafka in general.
     # A single combined KRaft node; the listener names follow apache/kafka's own
     # docker/examples single-node plaintext compose.
     image: apache/kafka:4.3.1
@@ -1314,18 +1319,18 @@ services:
     memswap_limit: 1G
 
   # ---------------------------------------------------------------------------------------
-  # RabbitMQ (issue #1656), served from packages/provider-rabbitmq. One 4.3.6 node is the
-  # default fixture, seeded by a one-shot that runs the package's tests/live/rabbitmq-seed.ts.
+  # RabbitMQ (issue #1656), served from its provider package. One 4.3.6 node is the
+  # default fixture, seeded by a one-shot that runs the package's live seed, rabbitmq-seed.ts.
   # Three more sit behind profiles: `rabbitmq-42`, a 4.2.9 node, the permanent home of the
   # broker's 541 conversion close; `rabbitmq-cluster`, three 4.3.6 nodes, for the stream read
   # with no running replica; and `rabbitmq-tls`, a node whose AMQP and management listeners take
   # TLS from certificates generated at start. The image references below are the ones the
   # package's manifest names as tested and its live check holds; the CI step runs the 4.3.6 one.
-  # packages/provider-rabbitmq/tests/fixtures/docker/README.md lists the files.
+  # The engine's fixture README lists the files.
   # ---------------------------------------------------------------------------------------
   rabbitmq:
-    # Pinned by digest: the expected outcomes of the live check and the captures under
-    # packages/provider-rabbitmq/tests/fixtures are keyed by this digest, never by a version
+    # Pinned by digest: the expected outcomes of the live check and the provider's
+    # captures are keyed by this digest, never by a version
     # the broker reports.
     image: &rabbitmq-436 rabbitmq:4.3.6-management@sha256:8dd6e3570ddaa2ef82a6c3a8950e79c1f73893adfbdddbc374fc1f1ac8a0f5dd
     container_name: libredb-rabbitmq
@@ -1551,11 +1556,11 @@ services:
   # three members for member list, a leader change, one member's defragmentation, a stopped
   # member and a lost quorum; and `etcd-auth`, two TLS servers with RBAC on, one reading client
   # certificates and one taking passwords only. The scripts, the seeded keys, the users and the
-  # certificates are described in docker/etcd/README.md.
+  # certificates are described in the engine's fixture README.
   # ---------------------------------------------------------------------------------------
   etcd:
     # Pinned to the exact build the provider is verified against, by tag and by digest: the
-    # error texts, the gateway's answers and the captures under tests/fixtures/etcd are claims
+    # error texts, the gateway's answers and the provider's captures are claims
     # about 3.7.2, not about etcd in general. The image is distroless: etcd, etcdctl and
     # etcdutl, and no shell, so every command below is an exec form.
     image: gcr.io/etcd-development/etcd:v3.7.2@sha256:7c6c239825d00e3f6328a69caafd54be92063acf0c2ce78b8394699f52b75dc3
@@ -1603,7 +1608,7 @@ services:
     memswap_limit: 1G
 
   etcd-seed:
-    # One-shot seed through the gateway (docker/etcd/seed.sh), which carries a key or a value
+    # One-shot seed through the gateway (the kit's seed.sh), which carries a key or a value
     # as base64 of its exact bytes. Idempotent, so it may run again on a seeded server.
     image: alpine/curl:8.21.0@sha256:a1c44bab54d88e18ea9a6a4ecefab7f2d230b968567b78960fcaff8d51b7f067
     container_name: libredb-etcd-seed
@@ -1731,7 +1736,7 @@ services:
 
   etcd-auth-certs:
     # Generates a throwaway CA, the servers' certificate, the users' client certificates and
-    # the users' passwords into a named volume at first start (docker/etcd/certs.sh), so no
+    # the users' passwords into a named volume at first start (the kit's certs.sh), so no
     # private key and no password is ever committed.
     image: alpine/openssl:3.5.8@sha256:3f25da71f70eba788067daac3f3df03bd1de7a7c52ed89fa93b94ad2c92d986b
     container_name: libredb-etcd-auth-certs
@@ -1806,8 +1811,8 @@ services:
     <<: *etcd-member-limits
 
   etcd-auth-init:
-    # The seed, then RBAC (docker/etcd/rbac.sh), over TLS with the one certificate that has
-    # no Common Name, which etcd's gateway still accepts once RBAC is on (docker/etcd/certs.sh).
+    # The seed, then RBAC (the kit's rbac.sh), over TLS with the one certificate that has
+    # no Common Name, which etcd's gateway still accepts once RBAC is on (the kit's certs.sh).
     # Idempotent: a second run signs in with root's password first.
     image: alpine/curl:8.21.0@sha256:a1c44bab54d88e18ea9a6a4ecefab7f2d230b968567b78960fcaff8d51b7f067
     container_name: libredb-etcd-auth-init
@@ -1899,12 +1904,12 @@ services:
   # same seed on the 0.17 line), `oxia-auth` (TLS and an OIDC token) and `oxia-cluster` (a
   # coordinator and three data servers, for the dial policy). Keys the CLI cannot write are
   # added by hand with the provider package's raw seeder (`bun run seed:raw` in
-  # packages/provider-oxia). The scripts, the seeded keys and the certificates are described in
-  # packages/provider-oxia/tests/fixtures/docker/README.md.
+  # its provider package). The scripts, the seeded keys and the certificates are described in
+  # the engine's fixture README.
   # ---------------------------------------------------------------------------------------
   oxia:
     # Pinned to the exact build the provider is verified against, by tag and by digest: the
-    # captures under packages/provider-oxia/tests/fixtures/oxia and the provider's error texts are claims about
+    # provider's captures and its error texts are claims about
     # 0.16.10, not about Oxia in general. The 0.17 line has its own fixture, oxia-017.
     image: oxia/oxia:0.16.10@sha256:da5133e862715b2ea03aada42593d0cb16b7b079bbba2035f82b870a3ccfb322
     container_name: libredb-oxia
@@ -1953,7 +1958,7 @@ services:
     memswap_limit: 1G
 
   oxia-seed:
-    # One-shot seed through the Oxia CLI of the server's own image (packages/provider-oxia/tests/fixtures/docker/seed.sh). It
+    # One-shot seed through the Oxia CLI of the server's own image (the kit's seed.sh). It
     # wipes the namespace first, so it may run again on a seeded server.
     image: oxia/oxia:0.16.10@sha256:da5133e862715b2ea03aada42593d0cb16b7b079bbba2035f82b870a3ccfb322
     container_name: libredb-oxia-seed
@@ -2053,7 +2058,7 @@ services:
 
   oxia-017:
     # The same server and seed on 0.17.1, pinned by digest: the line the provider doc
-    # recommends, and the captures under packages/provider-oxia/tests/fixtures/oxia/0.17.1 are
+    # recommends, and the provider's 0.17.1 captures are
     # claims about it.
     # Profile-gated:
     #   docker compose -f database-compose.yml --profile oxia-017 up -d --wait oxia-017
@@ -2106,7 +2111,7 @@ services:
 
   oxia-auth-certs:
     # Generates a throwaway CA, the server certificate, a client pair, the JWT key pair and the
-    # tokens into a named volume at first start (packages/provider-oxia/tests/fixtures/docker/certs.sh), so no certificate, key
+    # tokens into a named volume at first start (the kit's certs.sh), so no certificate, key
     # or token is ever committed.
     image: alpine/openssl:3.5.8@sha256:3f25da71f70eba788067daac3f3df03bd1de7a7c52ed89fa93b94ad2c92d986b
     container_name: libredb-oxia-auth-certs
@@ -2173,7 +2178,7 @@ services:
   # -- Oxia, a coordinator and three data servers ------------------------------
 
   oxia-cluster-coordinator:
-    # The cluster of packages/provider-oxia/tests/fixtures/docker/cluster.yaml, for the dial policy: each shard leader is
+    # The cluster of the kit's cluster.yaml, for the dial policy: each shard leader is
     # advertised at its own loopback port. Profile-gated:
     #   docker compose -f database-compose.yml --profile oxia-cluster up -d --wait \
     #     oxia-cluster-coordinator oxia-cluster-1 oxia-cluster-2 oxia-cluster-3
@@ -2267,12 +2272,12 @@ services:
   # tag v3.0.2 with three measured changes: a named volume per server, because the image runs
   # as uid 999 and the script's bind mount crashed it with exit code 134; image v3.0.2, where
   # the script at that tag pins v3.0.1; and, for TLS, REST on a listener of its own, because
-  # TLS forces separate ports. packages/provider-milvus/tests/fixtures/docker/README.md
+  # TLS forces separate ports. The engine's fixture README
   # describes the servers, the seeded objects, the users and the certificates.
   # ---------------------------------------------------------------------------------------
   milvus:
     # Pinned to the exact build the vector fixtures were captured from, by tag and by digest:
-    # the captures under packages/provider-milvus/tests/fixtures/vector are claims about 3.0.2.
+    # the provider's vector captures are claims about 3.0.2.
     image: milvusdb/milvus:v3.0.2@sha256:5f13bf88e110a517911c3e6dd8172454e90042c21e606a868084615a4302c8a0
     container_name: libredb-milvus
     # During the research the embedded etcd of one server stalled on fdatasync for 7.8 s, lost
@@ -2319,9 +2324,9 @@ services:
       memswap_limit: 4G
 
   milvus-seed:
-    # One-shot seed (packages/provider-milvus/tests/fixtures/docker/seed.py) in a pinned
+    # One-shot seed (the kit's seed.py) in a pinned
     # Python image, which installs pymilvus and its dependencies from
-    # packages/provider-milvus/tests/fixtures/docker/requirements.txt, pinned with hashes. It creates
+    # the kit's requirements.txt, pinned with hashes. It creates
     # what is missing and leaves what exists, so it may run again on a seeded server, and it
     # generates the passwords of the users reader and nobody into the milvus-credentials volume.
     # pip writes to stderr, so `run ... milvus-seed ... --manifest` prints the manifest alone.
@@ -2358,7 +2363,7 @@ services:
 
   milvus-certs:
     # Generates a throwaway CA, the servers' certificate and the client certificates into a
-    # named volume at first start (packages/provider-milvus/tests/fixtures/docker/certs.sh), so
+    # named volume at first start (the kit's certs.sh), so
     # no private key is ever committed.
     image: alpine/openssl:3.5.8@sha256:3f25da71f70eba788067daac3f3df03bd1de7a7c52ed89fa93b94ad2c92d986b
     container_name: libredb-milvus-certs
@@ -2443,7 +2448,7 @@ services:
   # server as the local.yaml qdrant-keys generates into a volume, never as an environment
   # variable here. No server publishes gRPC 6334 or the internal port 6335, which the provider
   # never dials, and no server has a data volume: removing its container resets it.
-  # packages/provider-qdrant/tests/fixtures/docker/README.md describes the servers, the seeded
+  # The engine's fixture README describes the servers, the seeded
   # collections and the keys.
   # ---------------------------------------------------------------------------------------
   qdrant:
@@ -2480,12 +2485,12 @@ services:
       memswap_limit: 2G
 
   qdrant-seed:
-    # One-shot seed (packages/provider-qdrant/tests/fixtures/docker/seed.py) in a pinned Python
+    # One-shot seed (the kit's seed.py) in a pinned Python
     # image, which installs qdrant-client and its dependencies from
-    # packages/provider-qdrant/tests/fixtures/docker/requirements.txt, pinned with hashes. It
+    # the kit's requirements.txt, pinned with hashes. It
     # creates what is missing and leaves what exists. It mounts the keys read-only, so the
     # same one-shot seeds qdrant-auth with --api-key-file
-    # (packages/provider-qdrant/tests/fixtures/docker/README.md).
+    # (the engine's fixture README).
     # requirements.txt hashes the linux/amd64 wheels, so the seed runs as linux/amd64 everywhere.
     image: python:3.14-slim@sha256:0741d101873c12ab927e6f8653feb8862b9bd58771177acb1b885b95141f91b4
     platform: linux/amd64
@@ -2511,7 +2516,7 @@ services:
   qdrant-keys:
     # Generates each keyed server's admin and read-only keys, its local.yaml and the TLS
     # material into a named volume at first start
-    # (packages/provider-qdrant/tests/fixtures/docker/keys.sh), so no key and no private key is
+    # (the kit's keys.sh), so no key and no private key is
     # ever committed.
     image: alpine/openssl:3.5.8@sha256:3f25da71f70eba788067daac3f3df03bd1de7a7c52ed89fa93b94ad2c92d986b
     container_name: libredb-qdrant-keys
@@ -2598,9 +2603,9 @@ services:
   # Cloud clusters are created with. Every server runs with
   # no vectorizer and API_BASED_MODULES_DISABLED, so /v1/meta lists no module and no request
   # can reach a model provider: an empty ENABLE_MODULES alone still loads every API-based
-  # module. Each server is seeded by a one-shot Python sidecar (packages/provider-weaviate/tests/fixtures/docker/seed.py, stdlib
+  # module. Each server is seeded by a one-shot Python sidecar (the kit's seed.py, stdlib
   # only). gRPC 50051, which the provider never dials, is not published, and no server has a
-  # data volume: removing its container resets it. packages/provider-weaviate/tests/fixtures/docker/README.md describes the
+  # data volume: removing its container resets it. The engine's fixture README describes the
   # servers and the seeded collections.
   # ---------------------------------------------------------------------------------------
   weaviate:
@@ -2716,7 +2721,7 @@ services:
 
   weaviate-keys:
     # Generates the root key and the TLS material into a named volume at first start
-    # (packages/provider-weaviate/tests/fixtures/docker/keys.sh), so no key and no private key is ever committed.
+    # (the kit's keys.sh), so no key and no private key is ever committed.
     image: alpine/openssl:3.5.8@sha256:3f25da71f70eba788067daac3f3df03bd1de7a7c52ed89fa93b94ad2c92d986b
     container_name: libredb-weaviate-keys
     profiles: ["weaviate-secure"]
@@ -2832,14 +2837,14 @@ services:
   # API, and 3.12.0 Core, which both types read. Each is pinned by tag and by digest, and each
   # has authentication on with the fixed test credentials below, as the clickhouse and neo4j
   # services spell theirs; the read principals are added by the seed. influxdb-seed is a
-  # one-shot that runs docker/influxdb/seed.sh, the only writer of these fixtures: it creates
+  # one-shot that runs the kit's seed.sh, the only writer of these fixtures: it creates
   # the 1.x reader (READ on home), the 2.x read-only token for bucket home, which it keeps in
   # the influxdb2-read-token volume, and the home and edge data on each server.
   # influxdb3-filelimit, behind its profile, is the file-limit fixture (--query-file-limit 1),
   # seeded by hand. No server has a named data volume; the 1.x and 2.x images declare anonymous
   # ones, which survive --force-recreate, so a reset removes them with the container
   # (`rm -s -f -v`), and the seed writes the server again with fresh timestamps.
-  # docker/influxdb/README.md describes the servers, the principals and the seed data.
+  # The engine's fixture README describes the servers, the principals and the seed data.
   # ---------------------------------------------------------------------------------------
   influxdb1:
     image: influxdb:1.13.1@sha256:3e3913d3b7512d1749922c8183bbf2a76973dd9f98e1a1e3249c652ec1576fc0
@@ -2864,7 +2869,7 @@ services:
       timeout: 5s
       retries: 3
     # Bounded as the Qdrant fixtures are; no swap past it. 2 GiB leaves room for the hand-run
-    # bench database (docker/influxdb/README.md).
+    # bench database (the engine's fixture README).
     <<: &influxdb-limits
       deploy:
         resources:
@@ -2946,7 +2951,7 @@ services:
     <<: *influxdb-limits
 
   influxdb-seed:
-    # One-shot seed (docker/influxdb/seed.sh) in the 2.9.1 image, which carries bash, curl and
+    # One-shot seed (the kit's seed.sh) in the 2.9.1 image, which carries bash, curl and
     # GNU date, so the seed pulls no image of its own. It creates what is missing and leaves
     # what exists: a second run on a seeded server writes nothing.
     image: influxdb:2.9.1@sha256:db0bdab1e5ad5ee899c127b8c13d9c986a3ced78cd9200dd80a1064bf1533b6e
@@ -2978,7 +2983,7 @@ services:
   # Neo4j (the neo4j provider). One Community server, Bolt for the provider and HTTP for the
   # health probe only. The seed is a graph written for this repository, loaded by hand once the
   # service is healthy; the official Movies graph carries no licence and is not vendored. The
-  # graph and the commands are described in docker/neo4j/README.md.
+  # graph and the commands are described in the engine's fixture README.
   # ---------------------------------------------------------------------------------------
   neo4j:
     # Pinned to the exact build the provider is verified against, by tag and by digest: the
@@ -3023,11 +3028,11 @@ services:
   # Databend over its own HTTP API (the databend provider), the surface Databend Cloud serves on
   # 443 (docs/providers/databend.md). The compat `databend` service below is the mysql provider's
   # MySQL-wire probe and is left alone. The fixture, the seed and the measured bounds are
-  # described in docker/databend/README.md.
+  # described in the engine's fixture README.
   # ---------------------------------------------------------------------------------------
   databend-http:
     # Pinned to the exact build the provider is verified against, by tag and by digest: the
-    # captures under tests/fixtures/databend are claims about this build, not about Databend in
+    # provider's captures are claims about this build, not about Databend in
     # general.
     image: datafuselabs/databend:v1.2.951-nightly@sha256:f63585cae3e096d62580ad51d92abd2f64b57b196af3b51cb01ecae381ec874b
     container_name: libredb-databend-http
@@ -3052,7 +3057,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-    # Bounded from the measured resident size (docker/databend/README.md); no swap past it.
+    # Bounded from the measured resident size (the engine's fixture README); no swap past it.
     deploy:
       resources:
         limits:
@@ -3061,7 +3066,7 @@ services:
     memswap_limit: 1G
 
   databend-http-seed:
-    # One-shot seed (docker/databend/seed.sh) in the server's own image, which carries sh and
+    # One-shot seed (the kit's seed.sh) in the server's own image, which carries sh and
     # curl, so the seed pulls no image of its own. It replaces what it creates, so a second run
     # leaves the same fixture.
     image: datafuselabs/databend:v1.2.951-nightly@sha256:f63585cae3e096d62580ad51d92abd2f64b57b196af3b51cb01ecae381ec874b
@@ -3088,9 +3093,9 @@ services:
   # S3-compatible object storage (the s3 provider). The four servers the provider is verified on
   # (docs/providers/s3.md): MinIO, built here from its last community release because MinIO
   # publishes no image any more, and the region-strict MinIO variant, both behind profiles
-  # because that build is frozen and unpatched (docker/minio/README.md); Silo, Garage and RustFS,
+  # because that build is frozen and unpatched (the MinIO kit's README); Silo, Garage and RustFS,
   # pulled and pinned by tag and digest. Each server's principals and objects come from one-shots
-  # that create what is missing and leave what exists. docker/s3/README.md describes the servers,
+  # that create what is missing and leave what exists. The engine's fixture README describes the servers,
   # the principals and every seeded object.
   # ---------------------------------------------------------------------------------------
   minio:
@@ -3099,12 +3104,12 @@ services:
     pull_policy: build
     container_name: libredb-minio
     profiles: ["s3-minio"]
-    # Frozen and unpatched: never restarted by the daemon (docker/minio/README.md).
+    # Frozen and unpatched: never restarted by the daemon (the MinIO kit's README).
     restart: "no"
     environment: &minio-env
       MINIO_ROOT_USER: libredb
       MINIO_ROOT_PASSWORD: "Probe123pass!"
-      # MinIO checks dl.min.io for a newer release at startup unless this is off (docker/s3/README.md,
+      # MinIO checks dl.min.io for a newer release at startup unless this is off (the engine's fixture README,
       # "Telemetry"); Silo, which shares these variables, has no such check.
       MINIO_UPDATE: "off"
     ports:
@@ -3117,7 +3122,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-    # Four times the peak the first live run measured (docker/s3/README.md, "Bounds, as measured").
+    # Four times the peak the first live run measured (the engine's fixture README, "Bounds, as measured").
     deploy:
       resources:
         limits:
@@ -3139,7 +3144,7 @@ services:
       S3_ROOT_SECRET_KEY: "Probe123pass!"
     entrypoint: ["sh", "/s3/principals.sh", "http://minio:9000"]
     # Four times the largest one-shot peak the first live run measured: pgsty/mc attaching a policy, which ran out of
-    # memory under the first 128M bound (docker/s3/README.md, "Bounds, as measured").
+    # memory under the first 128M bound (the engine's fixture README, "Bounds, as measured").
     <<: &s3-one-shot-limits
       deploy:
         resources:
@@ -3172,7 +3177,7 @@ services:
     pull_policy: build
     container_name: libredb-minio-region
     profiles: ["s3-region"]
-    # Frozen and unpatched: never restarted by the daemon (docker/minio/README.md).
+    # Frozen and unpatched: never restarted by the daemon (the MinIO kit's README).
     restart: "no"
     environment:
       <<: *minio-env
@@ -3214,7 +3219,7 @@ services:
 
   silo:
     # A maintained AGPL fork of MinIO that keeps MINIO_* variables; pinned to the build the
-    # captures under tests/fixtures/s3/captures are claims about.
+    # provider's captures are claims about.
     image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46
     container_name: libredb-silo
     restart: unless-stopped
@@ -3320,7 +3325,7 @@ services:
     healthcheck:
       # The image has no shell, so the probe cannot read the answer's status: it exits 0 once the node
       # answers, before a layout exists. garage-setup polls GetClusterHealth itself until the status is
-      # healthy (docker/s3/README.md).
+      # healthy (the engine's fixture README).
       test: ["CMD", "/garage", "json-api", "GetClusterHealth"]
       start_period: 30s
       start_interval: 1s
@@ -3366,7 +3371,7 @@ services:
     environment:
       RUSTFS_ACCESS_KEY: libredb
       RUSTFS_SECRET_KEY: "Probe123pass!"
-      # RustFS asks version.rustfs.com for the latest release at startup unless this is false (docker/s3/README.md,
+      # RustFS asks version.rustfs.com for the latest release at startup unless this is false (the engine's fixture README,
       # "Telemetry").
       RUSTFS_CHECK_UPDATE: "false"
     ports:
@@ -3387,7 +3392,7 @@ services:
 
   rustfs-principals:
     # pgsty/mc, not the source-built mc: RustFS starts on a plain up, which must never build from
-    # source (docker/s3/README.md).
+    # source (the engine's fixture README).
     image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z@sha256:cfc83108c3abb371f8fb84d99c1fdc88f8c237e022409b0081fb7c0a3be634dd
     container_name: libredb-rustfs-principals
     restart: "no"
@@ -3968,10 +3973,10 @@ services:
   # Hub), so there is no LTS tag to pin instead.
   #
   # It scrapes the targets of the `prometheus` service through the compose network
-  # (docker/victoriametrics/scrape.yml), so the two servers can be asked the same questions
+  # (the VictoriaMetrics kit's scrape.yml), so the two servers can be asked the same questions
   # side by side, and it waits for that service to be healthy because its main target is that
   # service. Single-node VictoriaMetrics evaluates no rules, so every metric the rule files in
-  # docker/prometheus/rules/ produce exists on 9090 only.
+  # the Prometheus kit's rules/ produce exists on 9090 only.
   #
   # No healthcheck, deliberately: which health path this build answers is one of the
   # questions the probe asks, so a check here would presuppose the answer.
@@ -4029,14 +4034,14 @@ services:
   # ---------------------------------------------------------------------------------------
   # Firestore (the firestore provider). The official Cloud SDK emulators image runs the
   # Firestore emulator, which speaks plain HTTP and keeps everything in memory: removing the
-  # container resets it. A one-shot seeder on the same image writes docker/firestore/seed.json
+  # container resets it. A one-shot seeder on the same image writes the kit's seed.json
   # over REST. Studio reaches the emulator only through FIRESTORE_EMULATOR_HOST on the server,
   # never through a connection field: firestore:8080 inside this network, 127.0.0.1:8380 from
-  # the host, because Trino holds host port 8080. docker/firestore/README.md describes the data.
+  # the host, because Trino holds host port 8080. The engine's fixture README describes the data.
   # ---------------------------------------------------------------------------------------
   firestore:
     # Cloud SDK 587.0.0, whose cloud-firestore-emulator component is 1.22.0, the version the
-    # captures under tests/fixtures/firestore/ were recorded from.
+    # provider's captures were recorded from.
     image: gcr.io/google.com/cloudsdktool/google-cloud-cli:587.0.0-emulators@sha256:8d8573471c489a409f03891d2c24d177fa531276184f7002b9a2d853d1b3ed54
     container_name: libredb-firestore
     restart: unless-stopped
@@ -4059,7 +4064,7 @@ services:
     memswap_limit: 2G
 
   firestore-seed:
-    # One-shot seed (docker/firestore/seed.py), standard-library Python on the same image, so
+    # One-shot seed (the kit's seed.py), standard-library Python on the same image, so
     # nothing else is pulled. It rewrites the same documents on every run.
     image: gcr.io/google.com/cloudsdktool/google-cloud-cli:587.0.0-emulators@sha256:8d8573471c489a409f03891d2c24d177fa531276184f7002b9a2d853d1b3ed54
     container_name: libredb-firestore-seed
@@ -4078,7 +4083,7 @@ services:
           memory: 256M
     memswap_limit: 256M
 
-  # Kubernetes has no service here: a cluster is not a compose service. docker/kubernetes/README.md makes the
+  # Kubernetes has no service here: a cluster is not a compose service. The engine's fixture README makes the
   # throwaway k3s clusters its fixtures and its live pass use, and docs/providers/kubernetes.md connects to them.
 
   # -- MTConnect, the agent and the device behind it (#1722) ---------------------

@@ -626,23 +626,23 @@ docker compose -f database-compose.yml --profile druid down -v
 | **Apache Kafka** with TLS and SCRAM-SHA-512 (profile `kafka-auth`) | localhost | 19094 | reader | the password you gave it | none; SASL mechanism SCRAM-SHA-512, TLS `verify-full` with the broker's CA |
 | **etcd** | localhost | 2379 | none | none | none (one connection is one cluster) |
 | **etcd**, three members (profile `etcd-cluster`) | 127.0.0.2, 127.0.0.3 or 127.0.0.4 | 2379 | none | none | none |
-| **etcd** with TLS and client certificates (profile `etcd-auth`) | localhost | 12379 | none | none | none; TLS `verify-full` with the fixture's CA and a client certificate from `docker/etcd/README.md` |
+| **etcd** with TLS and client certificates (profile `etcd-auth`) | localhost | 12379 | none | none | none; TLS `verify-full` with the fixture's CA and a client certificate as the engine's fixture README says |
 | **etcd** with TLS and a password (profile `etcd-auth`) | localhost | 12479 | reader | the password in `reader.password` | none; TLS `verify-full` with the fixture's CA |
-| **Neo4j** | localhost | 7687 | neo4j | password123 | `neo4j` (the default database); load `docker/neo4j/seed.cypher` as `docker/neo4j/README.md` says |
-| **Milvus** | localhost | 19530 | root | the documented default, see `packages/provider-milvus/docs/milvus.md` | `default` |
-| **Qdrant** | localhost | 6333 | none | none, or the read-only key from `packages/provider-qdrant/tests/fixtures/docker/README.md` for `qdrant-auth` on 6343 | none (one connection is one server) |
-| **Weaviate** | localhost | 18280 | none | none, or the `viewer` key from `packages/provider-weaviate/tests/fixtures/docker/README.md` for `weaviate-auth` on 18283 | none (one connection is one server) |
+| **Neo4j** | localhost | 7687 | neo4j | password123 | `neo4j` (the default database); load the fixture's seed as the engine's fixture README says |
+| **Milvus** | localhost | 19530 | root | the documented default, see the engine's provider document | `default` |
+| **Qdrant** | localhost | 6333 | none | none, or the read-only key from the engine's fixture README for `qdrant-auth` on 6343 | none (one connection is one server) |
+| **Weaviate** | localhost | 18280 | none | none, or the `viewer` key from the engine's fixture README for `weaviate-auth` on 18283 | none (one connection is one server) |
 | **InfluxDB (InfluxQL)**, 1.13.1 | localhost | 8087 | reader (READ on `home`), or admin | readonly123, or password123 for admin | `home` |
-| **InfluxDB (InfluxQL)**, 2.9.1 | localhost | 8086 | none | the read-only token for bucket `home` (`docker/influxdb/README.md` says how to read it), or the all-access token `libredb-influxdb2-operator-token` | `home` (org `libredb`) |
+| **InfluxDB (InfluxQL)**, 2.9.1 | localhost | 8086 | none | the read-only token for bucket `home` (the engine's fixture README says how to read it), or the all-access token `libredb-influxdb2-operator-token` | `home` (org `libredb`) |
 | **InfluxDB 3 (SQL)**, 3.12.0 Core | localhost | 8181 | none | the admin token `apiv3_libredb-influxdb3-admin-token` | `home`; the same server answers an InfluxDB (InfluxQL) connection, and the file-limit fixture `influxdb3-filelimit` (profile `influxdb-filelimit`) listens on 8182 |
 | **Oxia** | localhost | 6648 | none | none | `default` (namespace) |
 | **S3-compatible object storage**, MinIO (profile `s3-minio`) | localhost | 9000 | studio-browse | Browse123pass! | none (every bucket the key may list), or a bucket such as `studio-demo` to pin it; Region empty, which signs for `us-east-1` |
 | **S3-compatible object storage**, MinIO with a site region (profile `s3-region`) | localhost | 9030 | studio-browse | Browse123pass! | none; Region `eu-central-1`, which this server enforces |
 | **S3-compatible object storage**, Silo | localhost | 9010 | studio-browse | Browse123pass! | none, or a bucket such as `studio-demo`; Region empty |
-| **S3-compatible object storage**, Silo over TLS (profile `s3-tls`) | localhost | 9443 | libredb | Probe123pass! | none; SSL mode `verify-full` with the fixture's CA, which `docker/s3/README.md` says how to copy out |
-| **S3-compatible object storage**, Garage | localhost | 3900 | GK000000000000000000000002 | the `browse` key's secret, which `docker/s3/README.md` says how to read | none; Region `garage`, which Garage enforces |
+| **S3-compatible object storage**, Silo over TLS (profile `s3-tls`) | localhost | 9443 | libredb | Probe123pass! | none; SSL mode `verify-full` with the fixture's CA, which the engine's fixture README says how to copy out |
+| **S3-compatible object storage**, Garage | localhost | 3900 | GK000000000000000000000002 | the `browse` key's secret, which the engine's fixture README says how to read | none; Region `garage`, which Garage enforces |
 | **S3-compatible object storage**, RustFS | localhost | 9020 | studio-browse | Browse123pass! | none, or a bucket such as `studio-demo`; Region empty |
-| **Kubernetes**, k3s 1.35.5 (`docker/kubernetes/README.md`) | 127.0.0.1 | 26443 | none | a ServiceAccount token from `docker/kubernetes/seed.sh` | `shop` (the Default namespace) |
+| **Kubernetes**, k3s 1.35.5 (see the engine's fixture README) | 127.0.0.1 | 26443 | none | a ServiceAccount token from the fixture's seed script | `shop` (the Default namespace) |
 
 ### PostgreSQL Sample Data
 
