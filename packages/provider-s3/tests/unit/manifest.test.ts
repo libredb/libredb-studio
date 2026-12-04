@@ -76,7 +76,7 @@ describe("the manifest", () => {
     expect(projections).toEqual(legacyCapabilities.metadataOnly as never);
   });
 
-  test("the grants equal the legacy register row, reasons and all, but the digest of the language data they review", () => {
+  test("the grants equal the legacy register row but the reasons that named Studio's modules or a document, restated over the package's, and the digest of the package's own language data", () => {
     const stated = engine?.grants;
     if (stated === undefined) throw new Error("The manifest states no grants.");
     // The digest of the language data, as Studio's language digest hashes an engine that states no console as data;
@@ -87,7 +87,20 @@ describe("the manifest", () => {
     expect(legacyRow.grants.languageSha256).toBeNull();
     expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
     const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
-    expect(reasons).toEqual(legacyRow.reasons);
+    // The reasons are the legacy row's but those that cited a parked document or the legacy provider's guard: a reason
+    // states where its claim is held, and after S3's move the package holds each, so each names the package's modules.
+    const restated = ["statementRead", "readsSqlText", "decidesAlone", "writeReach"];
+    const legacyReasons = legacyRow.reasons as Record<string, string>;
+    expect(Object.keys(reasons).sort()).toEqual(Object.keys(legacyReasons).sort());
+    for (const [key, reason] of Object.entries(reasons)) {
+      if (restated.includes(key)) expect({ key, kept: reason === legacyReasons[key] }).toEqual({ key, kept: false });
+      else expect({ key, reason }).toEqual({ key, reason: legacyReasons[key] });
+      expect({ key, studio: /src\/lib\/|docs\/|the provider's guard/.test(reason) }).toEqual({ key, studio: false });
+    }
+    expect(reasons.statementRead).toContain("src/agent-metadata-read.ts");
+    expect(reasons.readsSqlText).toContain("src/console/lexer.ts");
+    expect(reasons.decidesAlone).toContain("src/language.ts");
+    expect(reasons.writeReach).toContain("src/client.ts");
     expect(reviewed).toStartWith("Agent mode reads one AWS CLI command");
     expect(reviewed).toContain("src/language.ts");
     expect(stated.grants.statementLanguage).toBe("s3api");

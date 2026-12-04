@@ -1,7 +1,7 @@
 # S3 captures
 
 What each S3 fixture server answered the real `s3` provider, one scenario per file, written only by `tests/live/s3-evidence.ts`.
-`tests/integration/db/s3-provider.test.ts` replays every file through the same runner the live check calls; no test here reaches a live server.
+`tests/integration/s3-provider.test.ts` replays every file through the same runner the live check calls; no test here reaches a live server.
 Each file holds only what a server answered: synthetic answers live in the unit tests, never here.
 
 ## Sets
@@ -16,7 +16,7 @@ Each file holds only what a server answered: synthetic answers live in the unit 
 
 ## The scrub
 
-Every exchange passes through `tests/helpers/s3-evidence-scrub.ts` before it is written.
+Every exchange passes through `tests/helpers/evidence-scrub.ts` before it is written.
 The signature never reaches a file: a request keeps its authorization's scheme, credential scope and SignedHeaders only.
 `x-amz-date`, the scope's date and the answer's `date` are kept; request ids become `<request-id>`.
 Only the answer headers the provider asks for are kept, read from the provider's `S3_RESPONSE_HEADERS`.
@@ -45,7 +45,7 @@ Continuation tokens are kept byte for byte; an exchange body over 512 KiB is ref
 | `A14` | studio-demo top level |
 | `A15` | Folder marker dir/ |
 | `A16` | Marker with a body, keys/dirmarker/ |
-| `A17` | Special keys of docker/s3/seed.sh listed under their exact names and opened |
+| `A17` | Special keys of the S3 kit's seed.sh listed under their exact names and opened |
 | `A17b` | Keys panel prefix sp/with space, and list-objects-v2 with --prefix 'sp/*' |
 | `A18` | Tab and U+0001 keys |
 | `A19` | //, . and .. keys |

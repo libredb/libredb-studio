@@ -254,7 +254,7 @@ export interface ServedProvider {
   countObjects(container: readonly string[]): Promise<Readonly<Record<string, KindCount>>>;
   listObjects(container: readonly string[], kind: string): Promise<readonly DatabaseObject[]>;
   describeObject(path: readonly string[], kind: string): Promise<ObjectDetail>;
-  describeObjects(container: readonly string[], kind: string): Promise<ObjectDetailBatch>;
+  describeObjects(container: readonly string[], kind: string, limit?: number): Promise<ObjectDetailBatch>;
   readObjectSource(path: readonly string[], kind: string): Promise<ObjectSourceDocument>;
   scanKeysPage(request: KeyScanRequest): Promise<KeyScanAnswer>;
   getHealth(): Promise<HealthInfo>;
@@ -324,8 +324,13 @@ export function servedProvider(opening: Opening, record: ReturnType<typeof serve
       ((await tree({ action: "list", container, kind })) as TreeAnswerOf<"list">).objects,
     describeObject: async (path, kind) =>
       ((await tree({ action: "describe", path, kind })) as TreeAnswerOf<"describe">).detail,
-    describeObjects: async (container, kind) =>
-      (await tree({ action: "describeMany", container, kind })) as TreeAnswerOf<"describeMany">,
+    describeObjects: async (container, kind, limit) =>
+      (await tree({
+        action: "describeMany",
+        container,
+        kind,
+        ...(limit === undefined ? {} : { limit }),
+      })) as TreeAnswerOf<"describeMany">,
     readObjectSource: (path, kind) => own(record.objects?.source?.(session(), { path, kind }, ctx())),
     scanKeysPage: (request) => own(record.objects?.keyScan?.(session(), request, ctx())),
     getHealth: () => own(record.health(session(), ctx())),

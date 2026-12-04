@@ -2023,14 +2023,14 @@
           "connectionFieldClasses": []
         },
         "reasons": {
-          "writeReach": "Read-only whatever the flag says: the console's closed command table reaches no write, and the provider sends only GET and HEAD.",
+          "writeReach": "Read-only whatever the flag says: the console's closed command table reaches no write, and the package's client (src/client.ts) sends only GET and HEAD.",
           "agentCredentialForm": "An access key ID and secret of its own: an agent key ID equal to the connection's names the same key.",
           "exposable": "Offered with every answer metadata only, as agent mode reads it, and only under the seed's agent read key, which its `mcp.agentCredentialRequired` grant requires: object keys are withheld, so `inspect_schema` refuses an S3 connection by name, since a bucket declares no relation kind, and `run_s3_read` answers bucket names, counts and flags under that key's grants.",
-          "statementRead": "Opened on its own: run_s3_read runs under the boundary agent mode uses, the provider's closed table of six metadata reads over a transport that sends GET and HEAD only, with every answer projected to names, counts and flags, never an object key or value, signed with the seed's agent read key alone, whose grants hold the bucket scope (docs/providers/s3.md section 15.7).",
+          "statementRead": "Opened on its own: run_s3_read runs under the boundary agent mode uses, the package's closed table of six metadata reads (src/agent-statement.ts, src/agent-metadata-read.ts) over a transport that sends GET and HEAD only (src/client.ts), with every answer projected to names, counts and flags, never an object key or value, signed with the seed's agent read key alone, whose grants hold the bucket scope.",
           "agentCredentialRequired": "The agent read key's grants are the only layer that holds the buckets an MCP client reaches: the connection's own key may read every bucket, and S3 has no read-only principal Studio can prove.",
           "agentCredential": "An access key ID and secret of its own: an agent key ID equal to the connection's names the same key.",
-          "readsSqlText": "An S3 read command is split by POSIX shell rules, so a SQL span reader would misread its quoting (docs/providers/s3.md, section 5.9).",
-          "decidesAlone": "The provider's guard reads a command with the parser the provider runs, v1 only reads, and the guard refuses every write command before anything is sent (docs/providers/s3.md, section 5.3).",
+          "readsSqlText": "An S3 read command is split by POSIX shell rules by the package's reader (src/console/lexer.ts), so a SQL span reader would misread its quoting.",
+          "decidesAlone": "The package's confirmation reader (src/language.ts), the parser the record runs, reads a command on Studio's server, and the console's command table (src/console/commands.ts) holds reads only, so every write is refused before anything is sent.",
           "languageSha256": "Agent mode reads one AWS CLI command, read before anything is sent by the package's reader (src/language.ts over src/agent-statement.ts, the console parser the record runs) into one of six metadata reads, which the agent's client (src/client.ts) holds alone over a transport that sends GET and HEAD only, every answer projected to names, counts and flags. The confirmation reader (src/language.ts) is that parser with no connection, and the console's command table (src/console/commands.ts) holds reads only, so no command asks."
         }
       },

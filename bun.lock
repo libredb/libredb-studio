@@ -58,8 +58,6 @@
         "embla-carousel-react": "^8.6.0",
         "framer-motion": "^14.0.0",
         "geist": "^1.7.2",
-        "hyparquet": "1.33.0",
-        "hyparquet-compressors": "1.1.3",
         "input-otp": "^1.5.0",
         "jose": "^6.2.15",
         "lucide-react": "^1.41.0",
@@ -308,6 +306,7 @@
         "@duckdb/node-api": "1.5.5-r.5",
         "esbuild": "0.28.2",
         "typescript": "^6.0.3",
+        "yaml": "^2.9.0",
       },
     },
     "packages/provider-sdk": {

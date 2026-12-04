@@ -39,6 +39,9 @@
     "packages/provider-redis": {
       "entry": ["tests/live/agent-boundary-probe.ts"]
     },
+    "packages/provider-s3": {
+      "entry": ["tests/live/*.ts", "tests/fixtures/docker/s3/make-data.ts"]
+    },
     "packages/provider-qdrant": {
       "entry": ["tests/fixtures/qdrant/*-probe.mjs"]
     },

@@ -37,7 +37,7 @@ const READ = STEPS.find((step) => step.id === "image-node");
 const RUNTIME_FILES = [
   "tests/unit/db/http/node-transport-runtimes.test.ts",
   "packages/provider-sdk/tests/net/request-runtimes.test.ts",
-  "tests/unit/db/s3/client-wire.test.ts",
+  "packages/provider-s3/tests/unit/client-wire.test.ts",
   "packages/provider-rabbitmq/tests/unit/dial-runtimes.test.ts",
   "packages/provider-mqtt/tests/unit/dial-runtimes.test.ts",
   "tests/unit/db/snowflake/key-runtimes.test.ts",

@@ -3,11 +3,10 @@
  * 1,000,000 rows) and parquet/large/wide-zstd.parquet (60 columns, 200,000 rows), the narrow and wide datasets the
  * preview's fetch budget was measured on, written with DuckDB's default row groups and zstd.
  *
- * A copy of Studio's tests/helpers/s3-large-parquet.ts, byte equal but for this paragraph: Studio's
- * tests/live/s3-seed-raw.ts seeds the same two files into studio-demo through that copy, and the package's
- * tests/unit/preview-parquet.test.ts previews them offline through this one, so while the two are equal the k of row
- * A39 that the unit case asserts is the k of the seeded objects. DuckDB is the package's devDependency at the exact
- * version Studio pins. Importing this module runs nothing.
+ * tests/live/s3-seed-raw.ts seeds the two files into studio-demo through this writer, and tests/unit/
+ * preview-parquet.test.ts previews them offline through it, so the k of row A39 that the unit case asserts is the k of
+ * the seeded objects. DuckDB is the package's devDependency at the exact version Studio pins. Importing this module
+ * runs nothing.
  */
 import { mkdirSync } from "node:fs";
 import path from "node:path";

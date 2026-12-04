@@ -20,7 +20,6 @@ import { NEO4J_ENGINE_FACETS } from "@/lib/db/providers/graph/neo4j/engine-facet
 import { OPENSEARCH_ENGINE_FACETS } from "@/lib/db/providers/sql/search/opensearch-engine-facets";
 import { ORACLE_ENGINE_FACETS } from "@/lib/db/providers/sql/oracle-engine-facets";
 import { POSTGRES_ENGINE_FACETS } from "@/lib/db/providers/sql/postgres-engine-facets";
-import { S3_ENGINE_FACETS } from "@/lib/db/providers/objectstore/s3/engine-facets";
 import { SNOWFLAKE_ENGINE_FACETS } from "@/lib/db/providers/sql/snowflake/engine-facets";
 import { SPARK_ENGINE_FACETS } from "@/lib/db/providers/sql/spark/engine-facets";
 import { TRINO_ENGINE_FACETS } from "@/lib/db/providers/sql/trino/engine-facets";
@@ -45,7 +44,6 @@ export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets
   opensearch: OPENSEARCH_ENGINE_FACETS,
   oracle: ORACLE_ENGINE_FACETS,
   postgres: POSTGRES_ENGINE_FACETS,
-  s3: S3_ENGINE_FACETS,
   snowflake: SNOWFLAKE_ENGINE_FACETS,
   spark: SPARK_ENGINE_FACETS,
   trino: TRINO_ENGINE_FACETS,

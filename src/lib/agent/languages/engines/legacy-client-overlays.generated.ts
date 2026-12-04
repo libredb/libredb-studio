@@ -75,7 +75,6 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
       dialect: Object.freeze({ catalogRead: "supported", planEstimate: "supported", catalogCapture: "supported" }),
     }),
   }),
-  s3: Object.freeze({ family: "s3api", overlay: Object.freeze({}) }),
   trino: Object.freeze({
     family: "sql",
     overlay: Object.freeze({

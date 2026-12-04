@@ -10,7 +10,12 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "live:agent-boundary": "bun tests/live/s3-agent-boundary.ts",
+    "live:agent-scope": "bun tests/live/s3-agent-scope.ts",
+    "live:check": "bun tests/live/s3-live-check.ts",
+    "live:evidence": "bun tests/live/s3-evidence.ts",
+    "live:seed-raw": "bun tests/live/s3-seed-raw.ts"
   },
   "dependencies": {
     "hyparquet": "1.33.0",
@@ -19,6 +24,7 @@
   "devDependencies": {
     "@duckdb/node-api": "1.5.5-r.5",
     "esbuild": "0.28.2",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "yaml": "^2.9.0"
   }
 }

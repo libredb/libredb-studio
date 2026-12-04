@@ -149,7 +149,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
   couchbase: { statements: "a SELECT (a WITH is fine)", paging: LIMIT_OFFSET, pagesWithOffset: true },
   neo4j: null,
   databend: null,
-  s3: null,
   kubernetes: null,
   firestore: null,
   libredb: null,

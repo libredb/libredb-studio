@@ -3,7 +3,7 @@
  * (`@libredb/provider-sdk/xml`), which does the scanning, under the bounds of `MTC_XML_BOUNDS`, with the table of
  * who refused and the walker over observations, which are MTConnect's own.
  *
- * S3's reader (`src/lib/db/providers/objectstore/s3/xml.ts`) cannot be reused, MEASURED: given the
+ * S3's reader (`packages/provider-s3/src/xml.ts`) cannot be reused, MEASURED: given the
  * thirteen answers captured from the Institute's demo agent, it refuses seven at the
  * `<?xml-stylesheet?>` instruction, and the six it accepts come back unusable because it parses
  * attributes for syntax and then drops them, and strips any "prefix:" from a name. MTConnect keeps

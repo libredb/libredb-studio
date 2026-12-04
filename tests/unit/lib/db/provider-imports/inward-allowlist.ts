@@ -29,10 +29,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["embedded/libredb-command.ts"],
   },
   {
-    file: "src/lib/agent/languages/s3api/adapter.ts",
-    modules: ["objectstore/s3/agent-statement.ts"],
-  },
-  {
     file: "src/lib/connection-string-parser.ts",
     modules: ["sql/databend/paste.ts", "sql/snowflake/paste.ts"],
   },
@@ -57,7 +53,7 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/destructive-commands.ts",
-    modules: ["document/firestore/destructive.ts", "objectstore/s3/destructive.ts"],
+    modules: ["document/firestore/destructive.ts"],
   },
   {
     file: "src/lib/db/driver-errors/index.ts",
@@ -77,7 +73,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/editor-language.ts",
       "embedded/libredb-editor-language.ts",
       "graph/neo4j/editor-language.ts",
-      "objectstore/s3/editor-language.ts",
       "platform/kubernetes/editor-language.ts",
     ],
   },
@@ -89,7 +84,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/engine-facets.ts",
       "embedded/libredb-engine-facets.ts",
       "graph/neo4j/engine-facets.ts",
-      "objectstore/s3/engine-facets.ts",
       "platform/kubernetes/engine-facets.ts",
       "sql/bigquery/engine-facets.ts",
       "sql/cassandra/engine-facets.ts",
@@ -132,7 +126,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "document/mongodb/index.ts",
       "embedded/libredb.ts",
       "graph/neo4j/index.ts",
-      "objectstore/s3/index.ts",
       "platform/kubernetes/index.ts",
       "sql/bigquery/index.ts",
       "sql/cassandra/index.ts",
@@ -175,17 +168,12 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["document/mongodb/envelope.ts"],
   },
   {
-    file: "src/lib/db/operations/s3api-admission.ts",
-    modules: ["objectstore/s3/agent-statement.ts"],
-  },
-  {
     file: "src/lib/db/query-generators/index.ts",
     modules: [
       "document/couchbase/generators.ts",
       "document/firestore/console/generators.ts",
       "document/mongodb/generators.ts",
       "embedded/libredb-generators.ts",
-      "objectstore/s3/console/generators.ts",
       "platform/kubernetes/generators.ts",
       "sql/druid/generators.ts",
       "sql/mssql-generators.ts",

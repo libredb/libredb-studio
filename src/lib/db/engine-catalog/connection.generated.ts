@@ -35,7 +35,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   opensearch: Object.freeze(["host", "port", "user", "password"] as const),
   oracle: Object.freeze(["host", "port", "user", "password", "database", "serviceName"] as const),
   postgres: Object.freeze(["host", "port", "user", "password", "database"] as const),
-  s3: Object.freeze(["host", "port", "user", "password", "database", "region", "allowInsecureAuth"] as const),
   snowflake: Object.freeze([
     "host",
     "user",
@@ -72,7 +71,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   opensearch: Object.freeze([] as const),
   oracle: Object.freeze([] as const),
   postgres: Object.freeze([] as const),
-  s3: Object.freeze([] as const),
   snowflake: Object.freeze([] as const),
   spark: Object.freeze([] as const),
   trino: Object.freeze([] as const),
@@ -105,7 +103,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   opensearch: null,
   oracle: null,
   postgres: null,
-  s3: null,
   snowflake: null,
   spark: null,
   trino: null,
@@ -138,7 +135,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   }),
   oracle: Object.freeze({}),
   postgres: Object.freeze({}),
-  s3: Object.freeze({}),
   snowflake: Object.freeze({}),
   spark: Object.freeze({
     user: "Apache Spark connections take no user: every Studio request uses one fixed Spark Connect user id, and Token is the credential. Clear User. Nothing was sent.",
@@ -155,22 +151,6 @@ export const BUNDLED_CREDENTIAL_WARNINGS = Object.freeze({
       password: "",
       message:
         "Signing in as root with no password works only when the server's root user has no password, and such a user accepts any password or none, so anyone who can reach the server signs in as its administrator. Set a password for root on the server, or connect as a user of your own.",
-    }),
-  ] as const),
-  s3: Object.freeze([
-    Object.freeze({
-      kind: "pair",
-      user: "minioadmin",
-      password: "minioadmin",
-      message:
-        "This is the documented default root credential a MinIO server starts with when MINIO_ROOT_USER and MINIO_ROOT_PASSWORD are not set, so anyone who knows MinIO can sign in with it as the administrator. Set both on the server, or connect with an access key of your own.",
-    }),
-    Object.freeze({
-      kind: "pair",
-      user: "rustfsadmin",
-      password: "rustfsadmin",
-      message:
-        "This is the documented default credential a RustFS server starts with when RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY are not set, so anyone who knows RustFS can sign in with it. Set both on the server, or connect with an access key of your own.",
     }),
   ] as const),
 }) satisfies Readonly<Partial<Record<BundledEngineId, readonly CredentialWarning[]>>>;

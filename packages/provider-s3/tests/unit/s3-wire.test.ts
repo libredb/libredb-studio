@@ -34,7 +34,6 @@ import {
   readDigestTable,
   renderCapturesReadme,
   S3_CAPTURES_ROOT,
-  S3_TOKEN_CAPTURES_ARRIVING_BY_RENAME,
   type S3Manifest,
 } from "../helpers/fixtures";
 import {
@@ -644,25 +643,6 @@ describe("the capture loader tests/helpers/fixtures.ts", () => {
     expect(() => loadManifest(set, other)).toThrow(`${set}/manifest.json names target garage, not silo`);
     writeFileSync(path.join(other, set, "manifest.json"), JSON.stringify({ target: "silo" }));
     expect(loadManifest(set, other).target).toBe("silo");
-  });
-
-  test("the four token captures are not copied: they arrive by rename in stage 2, and the README's digest table names each", () => {
-    expect(S3_TOKEN_CAPTURES_ARRIVING_BY_RENAME).toEqual([
-      "minio-2026-10-12-RELEASE.2025-10-15T17-29-55Z/console-list-objects-v2-token.json",
-      "minio-region-2026-10-12-RELEASE.2025-10-15T17-29-55Z/console-list-objects-v2-token.json",
-      "rustfs-2026-10-12-1.0.1/console-list-objects-v2-token.json",
-      "silo-2026-10-12-RELEASE.2026-09-16T00-00-00Z/console-list-objects-v2-token.json",
-    ]);
-    const onDisk = captureFilesOnDisk();
-    const listed = readDigestTable(readFileSync(path.join(S3_CAPTURES_ROOT, "README.md"), "utf8")).map(
-      (row) => row.file,
-    );
-    for (const file of S3_TOKEN_CAPTURES_ARRIVING_BY_RENAME) {
-      expect(existsSync(path.join(S3_CAPTURES_ROOT, file))).toBe(false);
-      expect(onDisk).not.toContain(file);
-      expect(listed).toContain(file);
-    }
-    expect(onDisk).toContain("garage-2026-10-12-v2.4.1/console-list-objects-v2-token.json");
   });
 });
 

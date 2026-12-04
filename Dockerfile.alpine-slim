@@ -107,6 +107,7 @@ COPY packages/provider-prometheus/package.json ./packages/provider-prometheus/
 COPY packages/provider-qdrant/package.json ./packages/provider-qdrant/
 COPY packages/provider-rabbitmq/package.json ./packages/provider-rabbitmq/
 COPY packages/provider-redis/package.json ./packages/provider-redis/
+COPY packages/provider-s3/package.json ./packages/provider-s3/
 COPY packages/provider-snmp/package.json ./packages/provider-snmp/
 COPY packages/provider-sparkplug/package.json ./packages/provider-sparkplug/
 COPY packages/provider-sqlite/package.json ./packages/provider-sqlite/

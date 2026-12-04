@@ -404,3 +404,23 @@ test("influxdb and influxdb3 live in one package, influxdb with its language as 
     existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "influxdb3.ts")),
   ).toBe(false);
 });
+
+test("s3 lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-s3", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([["s3", "s3api"]]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("s3");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["s3"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "s3")).toMatchObject({
+    type: "s3",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "objectstore", "s3"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "s3api"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "operations", "s3api-admission.ts"))).toBe(false);
+});

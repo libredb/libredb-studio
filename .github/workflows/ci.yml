@@ -354,7 +354,7 @@ jobs:
           IMAGE_NODE: ${{ steps.image-node.outputs.version }}
         run: |
           test "$(node --version)" = "v$IMAGE_NODE"
-          NODE_TRANSPORT_NODES="$(command -v node)" bun tests/run-tests.ts tests/unit/db/http/node-transport-runtimes.test.ts packages/provider-sdk/tests/net/request-runtimes.test.ts tests/unit/db/s3/client-wire.test.ts packages/provider-rabbitmq/tests/unit/dial-runtimes.test.ts packages/provider-mqtt/tests/unit/dial-runtimes.test.ts tests/unit/db/snowflake/key-runtimes.test.ts packages/provider-redis/tests/integration/driver.test.ts tests/unit/lib/shutdown-drain-runtimes.test.ts tests/unit/lib/provider-host/node-builtins-runtimes.test.ts tests/unit/scripts/providers-lock.test.ts
+          NODE_TRANSPORT_NODES="$(command -v node)" bun tests/run-tests.ts tests/unit/db/http/node-transport-runtimes.test.ts packages/provider-sdk/tests/net/request-runtimes.test.ts packages/provider-s3/tests/unit/client-wire.test.ts packages/provider-rabbitmq/tests/unit/dial-runtimes.test.ts packages/provider-mqtt/tests/unit/dial-runtimes.test.ts tests/unit/db/snowflake/key-runtimes.test.ts packages/provider-redis/tests/integration/driver.test.ts tests/unit/lib/shutdown-drain-runtimes.test.ts tests/unit/lib/provider-host/node-builtins-runtimes.test.ts tests/unit/scripts/providers-lock.test.ts
 
       - name: Upload coverage artifact
         # always(): keep the lcov available for debugging when coverage:check

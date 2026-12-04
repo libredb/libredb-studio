@@ -53,7 +53,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
     countExpression: "COUNT(*)",
   }),
   postgres: null,
-  s3: null,
   snowflake: null,
   spark: null,
   trino: null,

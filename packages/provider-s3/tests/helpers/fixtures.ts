@@ -2,24 +2,15 @@
  * The S3 captures the replay reads: the digest table of the package's tests/fixtures/s3/captures/README.md, the
  * capture sets on disk, each capture and each set's manifest.
  *
- * The captures are byte copies of Studio's tests/fixtures/s3/captures/, which the live harness
- * tests/live/s3-evidence.ts writes, its README rendered with renderCapturesReadme, so the table the replay checks is the
- * table the harness wrote. Four captures are not copied (`S3_TOKEN_CAPTURES_ARRIVING_BY_RENAME`): each holds a Studio
- * notice carrying a server's starting token, which the Secret Scan flags at any new path, so they arrive by a pure
- * rename in stage 2 of S3's move, which removes that list. Nothing here reads xml/ or preview/, the other parts' entries of tests/fixtures/s3/.
+ * The live harness tests/live/s3-evidence.ts writes the captures, its README rendered with renderCapturesReadme, so the
+ * table the replay checks is the table the harness wrote. Nothing here reads xml/ or preview/, the other parts' entries
+ * of tests/fixtures/s3/.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { S3Capture } from "./wire";
 
 export const S3_CAPTURES_ROOT = path.resolve(import.meta.dir, "../fixtures/s3/captures");
-/** The captures the README's digest table names that stage 2 moves in by rename: absent from the root until then. */
-export const S3_TOKEN_CAPTURES_ARRIVING_BY_RENAME: readonly string[] = Object.freeze([
-  "minio-2026-10-12-RELEASE.2025-10-15T17-29-55Z/console-list-objects-v2-token.json",
-  "minio-region-2026-10-12-RELEASE.2025-10-15T17-29-55Z/console-list-objects-v2-token.json",
-  "rustfs-2026-10-12-1.0.1/console-list-objects-v2-token.json",
-  "silo-2026-10-12-RELEASE.2026-09-16T00-00-00Z/console-list-objects-v2-token.json",
-]);
 export const S3_CAPTURE_TARGETS = ["minio", "minio-region", "silo", "garage", "rustfs"] as const;
 export type S3CaptureTarget = (typeof S3_CAPTURE_TARGETS)[number];
 
@@ -119,7 +110,7 @@ export function renderCapturesReadme(
     "# S3 captures",
     "",
     "What each S3 fixture server answered the real `s3` provider, one scenario per file, written only by `tests/live/s3-evidence.ts`.",
-    "`tests/integration/db/s3-provider.test.ts` replays every file through the same runner the live check calls; no test here reaches a live server.",
+    "`tests/integration/s3-provider.test.ts` replays every file through the same runner the live check calls; no test here reaches a live server.",
     "Each file holds only what a server answered: synthetic answers live in the unit tests, never here.",
     "",
     "## Sets",
@@ -133,7 +124,7 @@ export function renderCapturesReadme(
     "",
     "## The scrub",
     "",
-    "Every exchange passes through `tests/helpers/s3-evidence-scrub.ts` before it is written.",
+    "Every exchange passes through `tests/helpers/evidence-scrub.ts` before it is written.",
     "The signature never reaches a file: a request keeps its authorization's scheme, credential scope and SignedHeaders only.",
     "`x-amz-date`, the scope's date and the answer's `date` are kept; request ids become `<request-id>`.",
     "Only the answer headers the provider asks for are kept, read from the provider's `S3_RESPONSE_HEADERS`.",

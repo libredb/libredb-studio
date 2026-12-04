@@ -2,7 +2,7 @@
 # fixture pins: on Docker Hub `sysrepo/netopeer2` has one tag, `latest`, last pushed 2025-05-16,
 # and `sysrepo/sysrepo-netopeer2` was last pushed 2023-02-01 (read 2026-10-13).
 # The four CESNET and sysrepo release tarballs are fetched by tag and checked against the sha256
-# sums measured on 2026-10-13, the way docker/minio builds MinIO from a commit.
+# sums measured on 2026-10-13, the way the S3 package's tests/fixtures/docker/minio builds MinIO from a commit.
 #
 # Three build facts measured on 2026-10-13 while writing this file. Each one breaks the image in a
 # different way if it is dropped, and two of them break it silently:

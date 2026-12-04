@@ -1,7 +1,7 @@
 /**
  * Socket-free S3 transports and the capture format.
  *
- * `recordedS3Transport` answers each request with the next exchange of a capture written by Studio's live harness
+ * `recordedS3Transport` answers each request with the next exchange of a capture written by the package's live harness
  * (tests/live/s3-evidence.ts), in order. `scriptedS3Transport` answers synthetic steps for the unit tests, each marked
  * with the document it is built from, and never reads the captures. Both are the SDK's memory byte transport
  * (`memoryByteTransport`, `@libredb/provider-sdk/testing`) built with the options the session builds its transport
@@ -16,19 +16,22 @@
  * SigV4 gives the same signature, and the signer is proven on the AWS suite vectors. It answers the recorded status,
  * selected headers, content type and encoding, and body, from which the memory transport builds the response the
  * wire transport would; a recorded answer the transport cut (its body or its headers) cannot be rebuilt and is
- * refused by name. `recordingSigner` is the harness's signer wrapper.
+ * refused by name. `recordingSigner` is the harness's signer wrapper, and `answerOf`, `requestOf` and `signingInput`
+ * are how its recorder writes an exchange of a live run in the capture format.
  */
-import type {
-  ByteResponse,
-  ByteTransport,
-  ByteTransportOptions,
-  RequestSigner,
-  SigningInput,
+import {
+  type ByteRequest,
+  type ByteResponse,
+  type ByteTransport,
+  type ByteTransportOptions,
+  originHost,
+  type RequestSigner,
+  type SigningInput,
 } from "@libredb/provider-sdk/net";
 import { type MemoryByteAnswer, type MemoryByteSent, memoryByteTransport } from "@libredb/provider-sdk/testing";
 
 /** The factory shape a session's transport is built by: the SDK's `createByteTransport`, or a replay's. */
-type S3TransportFactory = (options: ByteTransportOptions) => ByteTransport;
+export type S3TransportFactory = (options: ByteTransportOptions) => ByteTransport;
 
 export interface S3RecordedAuthorization {
   readonly scheme: "AWS4-HMAC-SHA256";
@@ -148,10 +151,66 @@ export function recordedBody(bytes: Uint8Array): S3RecordedBody {
   }
 }
 
-function bodyBytes(body: S3RecordedBody): Buffer {
+export function bodyBytes(body: S3RecordedBody): Buffer {
   if ("empty" in body) return Buffer.alloc(0);
   if ("text" in body) return Buffer.from(body.text, "utf8");
   return Buffer.from(body.base64, "base64");
+}
+
+/** What a capture records of one answer a live transport gave. */
+export function answerOf(response: ByteResponse): S3RecordedAnswer {
+  return {
+    status: response.status,
+    headers: response.headers,
+    headersTruncated: response.headersTruncated,
+    contentType: response.contentType,
+    contentEncoding: response.contentEncoding,
+    retryAfter: response.retryAfter,
+    truncated: response.truncated,
+    body: recordedBody(response.bytes),
+  };
+}
+
+/** What a capture records of one request of a live run: the signer's input headers and the headers it returned. */
+export function requestOf(input: SigningInput, returned: Readonly<Record<string, string>>): S3RecordedRequest {
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(input.headers)) headers[name.toLowerCase()] = value;
+  for (const [name, value] of Object.entries(returned))
+    if (name.toLowerCase() !== "authorization") headers[name.toLowerCase()] = value;
+  const authorization = Object.entries(returned).find(([name]) => name.toLowerCase() === "authorization")?.[1];
+  return {
+    method: input.method,
+    path: input.path,
+    query: input.query,
+    headers,
+    authorization: authorization === undefined ? null : parseAuthorization(authorization),
+  };
+}
+
+/**
+ * The input the byte transport hands its signer: every header it sets, with lower-case names, the signer's excluded.
+ * The harness records an unsigned request with it too, so the replay rebuilds the same headers for both.
+ */
+export function signingInput(
+  options: ByteTransportOptions,
+  request: ByteRequest,
+  acceptEncoding: string | undefined,
+): SigningInput {
+  const host = originHost(options.origin, (message) => new Error(message));
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(options.headers)) headers[name.toLowerCase()] = value;
+  for (const [name, value] of Object.entries(request.headers ?? {})) headers[name.toLowerCase()] = value;
+  headers.host = host;
+  // The byte transport's own accept-encoding is never signed; the recording carries the value it sent.
+  if (acceptEncoding !== undefined) headers["accept-encoding"] = acceptEncoding;
+  return Object.freeze({
+    method: request.method,
+    host,
+    path: request.target.path,
+    query: request.target.query,
+    headers: Object.freeze(headers),
+    body: "",
+  });
 }
 
 /**
