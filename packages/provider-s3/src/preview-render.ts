@@ -1,7 +1,15 @@
 /**
- * The S3 preview's words: every preview sentence is one literal here, filled by `previewSentence`. The console's
- * `--max-rows` and `--columns` refusals read them, so the console and the preview word a bound alike. Pure.
+ * The S3 preview's words and its two outward shapes: every preview sentence is one literal here, filled by
+ * `previewSentence`, and a preview becomes the Source tab's parts (`previewSourceParts`) or the console's grid
+ * (`previewQueryResult`). The console's `--max-rows` and `--columns` refusals read the sentences, so the console and
+ * the preview word a bound alike. Pure.
  */
+import { applySourceBound, type ObjectSourcePart, SOURCE_CHARACTER_LIMIT } from "@libredb/provider-sdk/calls";
+import { S3_SHOWN_NAME_CHARS } from "./constants";
+import { shellSpelling } from "./names";
+import type { ParquetSummary, S3Preview, S3PreviewCell, S3PreviewRows } from "./preview";
+import { hexDump } from "./preview-text";
+import type { QueryResult } from "./query-result";
 
 /** Every notice and refusal of the preview, by id; placeholders are filled by `previewSentence`. */
 export const S3_PREVIEW_SENTENCES = Object.freeze({
@@ -82,6 +90,15 @@ export const S3_PREVIEW_SENTENCES = Object.freeze({
 
 export type PreviewSentenceId = keyof typeof S3_PREVIEW_SENTENCES;
 
+/** R-PQ-FOOTER-BAD when no guard reason applies (hyparquet's own parse threw): the same literal without its reason. */
+export const FOOTER_BAD_BARE = S3_PREVIEW_SENTENCES["R-PQ-FOOTER-BAD"].replace(": {reason}", "");
+
+/** The Source part and console warning of a 0-byte object. */
+export const EMPTY_OBJECT_SENTENCE = "The object is empty: 0 bytes.";
+
+/** What a sentence says in place of a name `quoteShellWord` cannot spell (a CR, a U+0000, a lone surrogate). */
+export const UNSPELLABLE_NAME = "a name with a character a command line cannot spell";
+
 /**
  * A sentence with its placeholders filled: numbers in en-US grouping, strings as given (MiB values arrive already
  * written by `inMiB`). A placeholder with no value is a defect in the caller and throws.
@@ -105,4 +122,313 @@ export function previewMaxRowsSentence(cap: number): string {
 /** A count and its noun as a sentence writes them, in en-US grouping: the singular for exactly 1, else the plural. */
 export function counted(count: number, singular: string, plural: string): string {
   return `${count.toLocaleString("en-US")} ${count === 1 ? singular : plural}`;
+}
+
+/** A byte count in MiB with two decimals, as the preview's sentences write budgets and sizes. */
+export function inMiB(bytes: number): string {
+  return (bytes / 1_048_576).toFixed(2);
+}
+
+/**
+ * A name (key, column, header, JSON member) as a sentence spells it: `quoteShellWord`'s form cut at 120 characters
+ * with "...", Oxia's shown-key rule; a name no command line can spell gets the fixed phrase instead.
+ */
+export function spellName(name: string): string {
+  const spelled = shellSpelling(name);
+  if (spelled === undefined) return UNSPELLABLE_NAME;
+  const characters = Array.from(spelled);
+  return characters.length > S3_SHOWN_NAME_CHARS ? `${characters.slice(0, S3_SHOWN_NAME_CHARS).join("")}...` : spelled;
+}
+
+/**
+ * A refusal that is not a QueryError: it becomes the unavailable part or the sole warning. Thrown
+ * inside the Parquet path and turned into the `refused` arm of `S3Preview` by `previewObject`.
+ */
+export class PreviewRefusal extends Error {
+  constructor(readonly sentence: string) {
+    super(sentence);
+    this.name = "PreviewRefusal";
+  }
+}
+
+/** A hint longer than this is not worth a part of the screen. */
+const HINT_MAX_CHARS = 4_096;
+
+/**
+ * The whole path word of the console command that previews this object, `quoteShellWord("s3://bucket/key")`, never
+ * cut; undefined when no command line can spell it or it is longer than 4,096 characters, since a cut command would
+ * preview a different object.
+ */
+export function previewHint(bucket: string, key: string): string | undefined {
+  const word = shellSpelling(`s3://${bucket}/${key}`);
+  return word === undefined || word.length > HINT_MAX_CHARS ? undefined : word;
+}
+
+type SourceParts = [ObjectSourcePart, ...ObjectSourcePart[]];
+type Truncation = { readonly limit: number; readonly reason: string };
+
+/** A text part, cut only by a caller's own limit; a cut read keeps its own truncation mark otherwise. */
+function textPart(
+  id: string,
+  label: string,
+  text: string,
+  language: string,
+  origin: "stored" | "rendered",
+  limit: number | undefined,
+  cut?: Truncation,
+): ObjectSourcePart {
+  const bound = applySourceBound(text, limit);
+  const truncated = bound.truncated ?? cut;
+  return {
+    id,
+    label,
+    text: bound.text,
+    language,
+    form: "complete",
+    origin,
+    ...(truncated === undefined ? {} : { truncated }),
+  };
+}
+
+function withNotes(
+  first: ObjectSourcePart,
+  second: ObjectSourcePart | undefined,
+  notices: readonly string[],
+  limit: number | undefined,
+): SourceParts {
+  const parts: SourceParts = [first];
+  if (second !== undefined) parts.push(second);
+  if (notices.length > 0)
+    parts.push(textPart("preview-notes", "Preview notes", notices.join("\n"), "plaintext", "rendered", limit));
+  return parts;
+}
+
+/**
+ * `entries` as the JSON array `JSON.stringify(entries, null, 2)` writes at `indent`, over already-rendered cells only,
+ * stopping before the entry that would take the array past `room` characters.
+ */
+function boundedArray(
+  entries: readonly unknown[],
+  indent: string,
+  room: number,
+): { readonly text: string; readonly kept: number } {
+  const pieces: string[] = [];
+  let length = 0;
+  for (const entry of entries) {
+    const piece = JSON.stringify(entry, null, 2)
+      .split("\n")
+      .map((line) => `${indent}  ${line}`)
+      .join("\n");
+    const next = pieces.length === 0 ? indent.length + 4 + piece.length : length + 2 + piece.length;
+    if (next > room) break;
+    pieces.push(piece);
+    length = next;
+  }
+  return { text: pieces.length === 0 ? "[]" : `[\n${pieces.join(",\n")}\n${indent}]`, kept: pieces.length };
+}
+
+/** The summary as two-space JSON whose labels say the statistics are the first row group's. */
+function schemaText(summary: ParquetSummary): { readonly text: string; readonly kept: number } {
+  const head = JSON.stringify(
+    {
+      rows: summary.rows,
+      rowGroups: summary.rowGroups,
+      createdBy: summary.createdBy,
+      firstRowGroup: summary.firstRowGroup,
+      columnsOfFirstRowGroup: [],
+    },
+    null,
+    2,
+  );
+  const prefix = head.slice(0, -"[]\n}".length);
+  const columns = boundedArray(
+    summary.columns.map((column) => ({
+      path: column.path,
+      type: column.type,
+      codec: column.codec,
+      nullsInFirstRowGroup: column.nulls,
+      minInFirstRowGroup: column.min,
+      maxInFirstRowGroup: column.max,
+      compressedBytes: column.compressedBytes,
+      uncompressedBytes: column.uncompressedBytes,
+    })),
+    "  ",
+    SOURCE_CHARACTER_LIMIT - prefix.length - 2,
+  );
+  return { text: `${prefix}${columns.text}\n}`, kept: columns.kept };
+}
+
+const keyedRows = (rows: S3PreviewRows): Record<string, S3PreviewCell>[] =>
+  rows.rows.map((cells) => Object.fromEntries(rows.columns.map((column, index) => [column.name, cells[index]])));
+
+/**
+ * N-PQ-SUMMARY filled from a summary: the row count and the row group count each in the singular for exactly 1, as a
+ * sentence writes counts; a row count past 2^53 - 1 arrives as its decimal text and is written as read, in the plural.
+ */
+const summarySentence = (summary: { readonly rows: S3PreviewCell; readonly rowGroups: number }): string =>
+  previewSentence("N-PQ-SUMMARY", {
+    rows: typeof summary.rows === "number" ? counted(summary.rows, "row", "rows") : `${String(summary.rows)} rows`,
+    groups: counted(summary.rowGroups, "row group", "row groups"),
+  });
+
+function parquetParts(
+  preview: Extract<S3Preview, { kind: "parquet" }>,
+  place: { readonly limit?: number },
+): SourceParts {
+  const notices = [...preview.notices];
+  const schema = schemaText(preview.summary);
+  if (schema.kept < preview.summary.columns.length) {
+    notices.push(previewSentence("N-COLUMNS", { cap: schema.kept, n: preview.summary.columns.length }));
+  }
+  const schemaPart = textPart("schema", "Parquet schema", schema.text, "json", "rendered", place.limit);
+  if (preview.rows === undefined) {
+    const reason = preview.notices[0] ?? summarySentence(preview.summary);
+    return withNotes(schemaPart, { id: "rows", label: "First rows", unavailable: reason }, notices, place.limit);
+  }
+  const rows = boundedArray(keyedRows(preview.rows), "", SOURCE_CHARACTER_LIMIT);
+  if (rows.kept < preview.rows.rows.length)
+    notices.push(
+      previewSentence("N-OUTPUT", { shown: counted(rows.kept, "row", "rows"), cap: SOURCE_CHARACTER_LIMIT }),
+    );
+  return withNotes(
+    schemaPart,
+    textPart("rows", "First rows", rows.text, "json", "rendered", place.limit),
+    notices,
+    place.limit,
+  );
+}
+
+/**
+ * The Source tab's parts of a preview, appended after the Metadata part: one to three, each
+ * built to fit SOURCE_CHARACTER_LIMIT, so only a caller's own `limit` cuts one.
+ */
+export function previewSourceParts(
+  preview: S3Preview,
+  place: { readonly bucket: string; readonly key: string; readonly limit?: number },
+): SourceParts {
+  switch (preview.kind) {
+    case "empty":
+      return [
+        textPart(
+          "preview",
+          "Preview",
+          preview.notices[0] ?? EMPTY_OBJECT_SENTENCE,
+          "plaintext",
+          "rendered",
+          place.limit,
+        ),
+      ];
+    case "refused":
+      return [{ id: "preview", label: "Preview", unavailable: preview.sentence }];
+    case "hex":
+      return withNotes(
+        textPart(
+          "preview",
+          "Preview",
+          hexDump(preview.bytes, preview.objectBytes),
+          "plaintext",
+          "rendered",
+          place.limit,
+        ),
+        undefined,
+        preview.notices,
+        place.limit,
+      );
+    case "text": {
+      const cut = preview.cut
+        ? {
+            limit: preview.shownBytes,
+            reason:
+              preview.notices[0] ?? previewSentence("N-CUT", { shown: preview.shownBytes, size: preview.objectBytes }),
+          }
+        : undefined;
+      const rowsPossible =
+        preview.format === "csv" ||
+        preview.format === "tsv" ||
+        preview.format === "ndjson" ||
+        (preview.format === "json" && preview.language === "json");
+      const path = rowsPossible ? previewHint(place.bucket, place.key) : undefined;
+      const notices = path === undefined ? preview.notices : [...preview.notices, previewSentence("N-HINT", { path })];
+      return withNotes(
+        textPart("preview", "Preview", preview.text, preview.language, preview.origin, place.limit, cut),
+        undefined,
+        notices,
+        place.limit,
+      );
+    }
+    default:
+      return parquetParts(preview, place);
+  }
+}
+
+function grid(rows: S3PreviewRows, warnings: readonly string[], executionTime: number): QueryResult {
+  const fields = rows.columns.map((column) => column.name);
+  return {
+    fields,
+    rows: keyedRows(rows),
+    rowCount: rows.rows.length,
+    executionTime,
+    columnTypes: Object.fromEntries(rows.columns.map((column) => [column.name, column.type])),
+    ...(warnings.length > 0 ? { warnings: warnings.map((message) => ({ message })) } : {}),
+  };
+}
+
+const bare = (message: string, executionTime: number): QueryResult => ({
+  fields: [],
+  rows: [],
+  rowCount: 0,
+  executionTime,
+  warnings: [{ message }],
+});
+
+/**
+ * The console grid of a console-purpose preview: the rows it carries (a row format's, a text's lines, hex rows, or
+ * Parquet's); a Parquet summary as one row per leaf column, at most the preview's summaryRows; an empty or refused
+ * preview as its sentence alone. A text or hex preview without rows, or a summary without summaryRows, is a
+ * Source-purpose preview, and passing one is a defect that throws.
+ */
+export function previewQueryResult(preview: S3Preview, executionTime: number): QueryResult {
+  switch (preview.kind) {
+    case "empty":
+      return bare(preview.notices[0] ?? EMPTY_OBJECT_SENTENCE, executionTime);
+    case "refused":
+      return bare(preview.sentence, executionTime);
+    case "hex":
+    case "text":
+      if (preview.rows === undefined) throw new Error("a console preview without rows");
+      return grid(preview.rows, preview.notices, executionTime);
+    default: {
+      if (preview.rows !== undefined) return grid(preview.rows, preview.notices, executionTime);
+      const { summary, summaryRows } = preview;
+      if (summaryRows === undefined) throw new Error("a console Parquet summary without its row count");
+      const columns = [
+        { name: "column", type: "text" },
+        { name: "type", type: "text" },
+        { name: "codec", type: "text" },
+        { name: "nulls", type: "json" },
+        { name: "min", type: "json" },
+        { name: "max", type: "json" },
+        { name: "compressed_bytes", type: "number" },
+        { name: "uncompressed_bytes", type: "number" },
+      ];
+      const rows = summary.columns
+        .slice(0, summaryRows)
+        .map((column) => [
+          column.path,
+          column.type,
+          column.codec,
+          column.nulls,
+          column.min,
+          column.max,
+          column.compressedBytes,
+          column.uncompressedBytes,
+        ]);
+      const warnings = [
+        ...preview.notices,
+        summarySentence(summary),
+        ...(summary.columns.length > summaryRows ? [previewSentence("N-ROWS", { cap: summaryRows })] : []),
+      ];
+      return grid({ columns, rows }, warnings, executionTime);
+    }
+  }
 }
