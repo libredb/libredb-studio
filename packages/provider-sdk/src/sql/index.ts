@@ -11,6 +11,10 @@
  * `hasLoneCarriageReturnInLineComment`, `hasCodeCharacter`, `spanGrammarOf`), and its word readers, `readSqlWord`,
  * `findCodeWord` and `indexCodeWords`; the grammar compiler, `grammarFromFacts`, which turns declared grammar facts into
  * a `SqlGrammar`, and the canonical JSON text it compares a fact by, `canonicalJsonText`.
+ * Studio's statement splitter, `splitStatements` with `splitExecutionUnits`, `unitIsModuleBody`, `splitCursorTargets`,
+ * `isMultiStatement` and `countCodeStatements`; its leading keyword reader, `readLeadingKeyword`; its operative keyword
+ * readers, `readOperativeKeyword`, `readOperativeKeywordAt`, `cteListRuns` and `readCteBodyWrite`; and the
+ * parenthesised run reader they cross a run with, `ParenthesisedRuns`.
  * Studio's SQL readers, every engine's grammar row and Studio's SQL writing import them from
  * `@libredb/provider-sdk/sql` by name, and a provider package writes the literals its declaration names with them.
  */
@@ -29,6 +33,7 @@ export {
   type SqlGrammar,
 } from "./grammar";
 export { grammarFromFacts } from "./grammar-facts";
+export { type LeadingKeyword, readLeadingKeyword } from "./leading-keyword";
 export {
   MIGRATION_DECLINE_FILLS,
   MIGRATION_REMOVAL_FILLS,
@@ -39,6 +44,14 @@ export {
   SHARED_MIGRATION_DDL_FUNCTIONS,
   type SharedMigrationDdlFunction,
 } from "./migration-ddl";
+export {
+  type CteListRuns,
+  cteListRuns,
+  readCteBodyWrite,
+  readOperativeKeyword,
+  readOperativeKeywordAt,
+} from "./operative-keyword";
+export { ParenthesisedRuns, type RunWalk } from "./parenthesised";
 export {
   binaryBinaryHex,
   binaryHexToRaw,
@@ -81,6 +94,16 @@ export {
   type SqlSpanKind,
   spanGrammarOf,
 } from "./spans";
+export {
+  countCodeStatements,
+  type ExecutionUnit,
+  isMultiStatement,
+  type SplitStatement,
+  splitCursorTargets,
+  splitExecutionUnits,
+  splitStatements,
+  unitIsModuleBody,
+} from "./statement-splitter";
 export {
   type CodeWord,
   type CodeWordIndex,

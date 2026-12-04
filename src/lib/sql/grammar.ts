@@ -6,9 +6,9 @@
  * different engines. Where they do, a reader with no dialect has to take one
  * engine's side, and taking the wrong one moves where a construct ends: a `)`
  * that closes a CTE body, a comment that hides a bound, a keyword that types the
- * statement. `operative-keyword.ts` records what that costs - a statement that
- * WRITES typed as a read, and a row bound then appended to it, which on
- * PostgreSQL and MySQL commits part of the write (#287).
+ * statement. The SDK's `sql/operative-keyword.ts` records what that costs - a
+ * statement that WRITES typed as a read, and a row bound then appended to it,
+ * which on PostgreSQL and MySQL commits part of the write (#287).
  *
  * The dialect was always available at the callers - every provider knows its own
  * `type`, the multi-statement route resolves its provider before it asks, and

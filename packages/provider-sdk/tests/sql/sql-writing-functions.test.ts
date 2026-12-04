@@ -41,7 +41,7 @@ const VOCABULARY = (Object.values(SHARED_SQL_WRITING_FUNCTIONS) as readonly (rea
 const TEXTS = ["", "plain", "it's", "a\\b", "ends with \\", "\\'", "''", "line\nbreak", "çağı \u{1F600}"];
 
 describe("the shared SQL writing functions", () => {
-  test("the entry exports a function under every name the vocabulary lists, and no other function but the hash reader, the binary text, the declared column types collector, the span and word readers, the grammar compiler and its canonical JSON text", () => {
+  test("the entry exports a function under every name the vocabulary lists, and no other function but the hash reader, the binary text, the declared column types collector, the span and word readers, the grammar compiler and its canonical JSON text, the statement splitter and the leading and operative keyword readers", () => {
     expect(VOCABULARY.length).toBe(23);
     const functions = Object.entries(sql)
       .filter(([, value]) => typeof value === "function")
@@ -63,6 +63,18 @@ describe("the shared SQL writing functions", () => {
         "readSqlSpan",
         "readSqlWord",
         "spanGrammarOf",
+        "ParenthesisedRuns",
+        "countCodeStatements",
+        "cteListRuns",
+        "isMultiStatement",
+        "readCteBodyWrite",
+        "readLeadingKeyword",
+        "readOperativeKeyword",
+        "readOperativeKeywordAt",
+        "splitCursorTargets",
+        "splitExecutionUnits",
+        "splitStatements",
+        "unitIsModuleBody",
       ].sort(),
     );
   });

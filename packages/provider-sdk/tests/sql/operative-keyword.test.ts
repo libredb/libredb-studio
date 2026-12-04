@@ -1,13 +1,7 @@
 import { describe, test, expect } from "bun:test";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { type SqlGrammar } from "@libredb/provider-sdk/sql";
-import { plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
-import {
-  cteListRuns,
-  readCteBodyWrite,
-  readOperativeKeyword,
-  readOperativeKeywordAt,
-} from "@/lib/sql/operative-keyword";
+import { PLANTED_ROWS, plantedGrammar } from "../helpers/planted-row-grammars";
+import { cteListRuns, readCteBodyWrite, readOperativeKeyword, readOperativeKeywordAt } from "@libredb/provider-sdk/sql";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -317,7 +311,7 @@ describe("readOperativeKeyword", () => {
     // appends a bound to a `DELETE`; read as the literal it is, the keyword after
     // the CTE list is the one the statement operates.
     test("an alternate-quoting grammar reads the q-quoted body as the literal it is", () => {
-      const oracle = resolveSqlGrammar("oracle");
+      const oracle = PLANTED_ROWS.oracle;
 
       expect(operativeOf("WITH t AS (SELECT q'{it's ) SELECT x}' FROM dual) DELETE FROM users", oracle)).toBe("DELETE");
       expect(operativeOf("WITH t AS (SELECT q'{it's}' AS s FROM dual) SELECT * FROM t", oracle)).toBe("SELECT");
@@ -327,7 +321,7 @@ describe("readOperativeKeyword", () => {
     // that costs a partial write rather than a bound: a `SELECT` written inside the
     // literal must not answer for a statement that DELETEs.
     test("the national-charset spelling is read as a literal too", () => {
-      const oracle = resolveSqlGrammar("oracle");
+      const oracle = PLANTED_ROWS.oracle;
 
       expect(operativeOf("WITH t AS (SELECT nq'{it's ) SELECT x}' FROM dual) DELETE FROM users", oracle)).toBe(
         "DELETE",
@@ -365,11 +359,11 @@ describe("readOperativeKeyword", () => {
     test("a comment grammar reads the same statement as the DELETE it operates", () => {
       const sql = "WITH t AS (\n  #- drop the ) SELECT here\n  SELECT id FROM logs\n) DELETE FROM users";
 
-      expect(operativeOf(sql, resolveSqlGrammar("mysql"))).toBe("DELETE");
+      expect(operativeOf(sql, PLANTED_ROWS.mysql)).toBe("DELETE");
     });
 
     test("a code grammar keeps a jsonb-operator CTE readable", () => {
-      const postgres = resolveSqlGrammar("postgres");
+      const postgres = PLANTED_ROWS.postgres;
 
       expect(operativeOf("WITH t AS (SELECT meta #> '{a}' AS v FROM docs) SELECT * FROM t", postgres)).toBe("SELECT");
       expect(operativeOf("WITH t AS (SELECT meta #- '{a}' AS v FROM docs) DELETE FROM users", postgres)).toBe("DELETE");
@@ -406,10 +400,10 @@ describe("readOperativeKeyword", () => {
   // is the entire cost. The subscript reading here is a planted grammar that states it.
 
   describe("a bracketed run under the dialect that owns it", () => {
-    const SUBSCRIPT = plantedSqlGrammar((facts) => {
+    const SUBSCRIPT = plantedGrammar((facts) => {
       facts.bracket = "subscript";
     });
-    const MSSQL = resolveSqlGrammar("mssql");
+    const MSSQL = PLANTED_ROWS.mssql;
 
     test.each<[string, string]>([
       ["a map subscript whose key text carries a close bracket", "WITH m['a]b'] AS v SELECT v"],
@@ -465,8 +459,8 @@ describe("readOperativeKeyword", () => {
   // bound that follows commits part of it.
 
   describe("a nested comment inside a CTE list", () => {
-    const POSTGRES = resolveSqlGrammar("postgres");
-    const MYSQL = resolveSqlGrammar("mysql");
+    const POSTGRES = PLANTED_ROWS.postgres;
+    const MYSQL = PLANTED_ROWS.mysql;
 
     const HIDDEN_WRITE = (write: string) =>
       `WITH recent AS (\n  /* outer /* inner */ ) SELECT 1 */\n  SELECT id FROM logs\n)\n${write}`;
@@ -668,7 +662,7 @@ describe("readCteBodyWrite", () => {
     // Under a dialect that has nested block comments, a write word left inside the
     // inner comment is still a comment.
     test("reads comments under the dialect's own grammar", () => {
-      const postgres = resolveSqlGrammar("postgres");
+      const postgres = PLANTED_ROWS.postgres;
 
       expect(bodyWriteOf("WITH r AS ( /* a /* b */ DELETE */ SELECT 1) SELECT * FROM r", postgres)).toBeNull();
     });
@@ -681,7 +675,7 @@ describe("readCteBodyWrite", () => {
 // asks it of every CTE body that opens with WITH and shares where the runs of the text close between those reads.
 
 describe("readOperativeKeywordAt", () => {
-  const POSTGRES = resolveSqlGrammar("postgres");
+  const POSTGRES = PLANTED_ROWS.postgres;
 
   test.each<[string, string, string, string | null]>([
     [

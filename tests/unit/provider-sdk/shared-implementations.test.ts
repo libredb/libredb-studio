@@ -1,7 +1,8 @@
 /**
  * One implementation: the row helpers, the shared SQL writing functions core exports and binds, the composed
  * statement primitives and catalog rows module of agent mode, the declared column types collector the legacy SQL
- * providers import, Studio's SQL span and word readers with the grammar compiler, the console's tagged JSON values, its
+ * providers import, Studio's SQL span and word readers with the grammar compiler, its statement splitter with the
+ * leading and operative keyword readers and the parenthesised run reader, the console's tagged JSON values, its
  * bounds, lexer, refused route sentences and body readers, and the vector family's pure layer are the SDK's own, by
  * identity,
  * so Studio and a provider package built on the same SDK version compute one answer, and core's `keyRowsByPosition`
@@ -25,7 +26,11 @@ import * as taggedReaders from "@/lib/db/console/tagged-readers";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { QueryError } from "@/lib/db/errors";
 import * as columnTypes from "@/lib/db/providers/sql/column-types";
+import * as leadingKeyword from "@/lib/sql/leading-keyword";
+import * as operativeKeyword from "@/lib/sql/operative-keyword";
+import * as parenthesised from "@/lib/sql/parenthesised";
 import * as spans from "@/lib/sql/spans";
+import * as statementSplitter from "@/lib/sql/statement-splitter";
 import { quoteLiteral } from "@/lib/sql/values";
 import * as words from "@/lib/sql/words";
 import * as objectPath from "@/lib/db/object-path";
@@ -183,6 +188,43 @@ describe("core's shared helpers are the SDK's", () => {
     // digests hash the same text, so core's canonical text is the SDK's too.
     expect(typeof sdkSql.canonicalJsonText).toBe("function");
     expect(canonicalJson.canonicalJsonText).toBe(sdkSql.canonicalJsonText);
+  });
+
+  test("each name core's statement splitter, leading keyword, operative keyword and parenthesised run modules export is the SDK's reader of that name", () => {
+    const modules: readonly [string, Readonly<Record<string, unknown>>, readonly string[]][] = [
+      [
+        "statement-splitter",
+        statementSplitter,
+        [
+          "countCodeStatements",
+          "isMultiStatement",
+          "splitCursorTargets",
+          "splitExecutionUnits",
+          "splitStatements",
+          "unitIsModuleBody",
+        ],
+      ],
+      ["leading-keyword", leadingKeyword, ["readLeadingKeyword"]],
+      [
+        "operative-keyword",
+        operativeKeyword,
+        ["cteListRuns", "readCteBodyWrite", "readOperativeKeyword", "readOperativeKeywordAt"],
+      ],
+      ["parenthesised", parenthesised, ["ParenthesisedRuns"]],
+    ];
+    for (const [module, exported, expected] of modules) {
+      const names = Object.keys(exported).sort();
+      expect({ module, names }).toEqual({ module, names: [...expected] });
+      for (const name of names) {
+        const sdk = (sdkSql as Record<string, unknown>)[name];
+        expect({ module, name, defined: sdk !== undefined, same: exported[name] === sdk }).toEqual({
+          module,
+          name,
+          defined: true,
+          same: true,
+        });
+      }
+    }
   });
 
   test("each name core's tagged-json module exports is the SDK's console entry's binding of that name", () => {

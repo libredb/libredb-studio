@@ -27,8 +27,8 @@
  *
  * A character scanner over `spans.ts`, not a regex, for the reason that module
  * documents: the pattern shape for "everything up to the trailing comment"
- * backtracks catastrophically, and `leading-keyword.ts` records three measured
- * failures of exactly that kind.
+ * backtracks catastrophically, and the SDK's `sql/leading-keyword.ts` records
+ * three measured failures of exactly that kind.
  */
 
 import { DEFAULT_SQL_GRAMMAR, hashRunIsAmbiguous, type SqlGrammar } from "@libredb/provider-sdk/sql";

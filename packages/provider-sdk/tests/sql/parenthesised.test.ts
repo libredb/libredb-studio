@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
-import { ParenthesisedRuns } from "@/lib/sql/parenthesised";
+import { DEFAULT_SQL_GRAMMAR, ParenthesisedRuns } from "@libredb/provider-sdk/sql";
+import { PLANTED_ROWS } from "../helpers/planted-row-grammars";
 
 /**
  * `ParenthesisedRuns`: where a parenthesised run closes, remembered for every index a walk stood on. The expected
  * offsets are counted by hand off each text; the remembering is pinned by asking the same reader in different orders
  * and comparing it with a reader that was asked nothing before.
  */
-const POSTGRES = resolveSqlGrammar("postgres");
+const POSTGRES = PLANTED_ROWS.postgres;
 
 function closeOf(sql: string, open: number, walk: "characters" | "words" = "characters", grammar = POSTGRES): number {
   return new ParenthesisedRuns(sql, grammar, walk).closeOf(open);
@@ -64,7 +63,7 @@ describe("ParenthesisedRuns", () => {
 
   test("reads the text under the dialect it is given", () => {
     const sql = "(# )\n)";
-    expect(closeOf(sql, 0, "characters", resolveSqlGrammar("mysql"))).toBe(6);
+    expect(closeOf(sql, 0, "characters", PLANTED_ROWS.mysql)).toBe(6);
     expect(closeOf(sql, 0, "characters", POSTGRES)).toBe(4);
     expect(closeOf(sql, 0, "words", DEFAULT_SQL_GRAMMAR)).toBe(6);
   });

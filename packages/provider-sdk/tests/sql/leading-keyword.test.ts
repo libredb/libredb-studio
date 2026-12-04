@@ -1,7 +1,6 @@
 import { describe, test, expect } from "bun:test";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import { type SqlGrammar } from "@libredb/provider-sdk/sql";
-import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
+import { readLeadingKeyword, type SqlGrammar } from "@libredb/provider-sdk/sql";
+import { PLANTED_ROWS } from "../helpers/planted-row-grammars";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -67,9 +66,9 @@ describe("readLeadingKeyword", () => {
   // comments met a statement carrying one.
 
   describe("reads leading trivia under the grammar it is given", () => {
-    const POSTGRES = resolveSqlGrammar("postgres");
-    const MSSQL = resolveSqlGrammar("mssql");
-    const MYSQL = resolveSqlGrammar("mysql");
+    const POSTGRES = PLANTED_ROWS.postgres;
+    const MSSQL = PLANTED_ROWS.mssql;
+    const MYSQL = PLANTED_ROWS.mysql;
 
     // The word after the inner `*/` is what a flat reading reports, and it is not a
     // keyword the statement has - it is a word the operator commented out.
@@ -136,7 +135,7 @@ describe("readLeadingKeyword", () => {
     // own text, and a statement cannot open with one.
     test("answers null for an Oracle alternate-quoted literal, under Oracle's grammar only", () => {
       expect(keywordOf("q'{x}' FROM dual")).toBe("Q");
-      expect(keywordOf("q'{x}' FROM dual", resolveSqlGrammar("oracle"))).toBeNull();
+      expect(keywordOf("q'{x}' FROM dual", PLANTED_ROWS.oracle)).toBeNull();
     });
   });
 
@@ -146,7 +145,7 @@ describe("readLeadingKeyword", () => {
   // against a fixed keyword list, because its callers disagree about the list: the
   // query limiter classifies SELECT/INSERT/UPDATE/DELETE/DDL/WITH, while
   // `isReadOnlyQuery` also counts SHOW, DESCRIBE, EXPLAIN and PRAGMA. Neither is
-  // wired to this yet — both arrive with the query-limiter half of #275 — so the
+  // wired to this yet (both arrive with the query-limiter half of #275), so the
   // keywords are covered here to keep that change a rewiring, not a widening.
 
   describe("reports whichever keyword leads the statement", () => {
@@ -348,7 +347,7 @@ describe("readLeadingKeyword", () => {
    */
   test("stays bounded under a nesting grammar, on nests that never close and nests that do", () => {
     const BOUND_MS = 200;
-    const POSTGRES = resolveSqlGrammar("postgres");
+    const POSTGRES = PLANTED_ROWS.postgres;
     const adversarial: [string, string, string | null][] = [
       ["20k unclosed openers", `${"/*".repeat(20000)}(`, null],
       ["20k balanced levels", `${"/*".repeat(20000)}${"*/".repeat(20000)}(`, null],
