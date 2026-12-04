@@ -531,6 +531,22 @@ describe("an agent's refusal reaches the reader as the agent's own sentence", ()
   });
 });
 
+describe("an open's wait", () => {
+  test("the open's read waits the statement timeout it is handed, never only the time left", async () => {
+    const stand = standIn({ "/probe": capture("probe"), "/current": capture("current") });
+    const record = served(mtconnectProviderImpl({ createTransport: stand.createTransport }) as never);
+
+    const handed = { ...openContext(), statementTimeoutMs: 1 };
+    const { handle } = await record.open(handed);
+    const probe = stand.recorded[0]?.signal as AbortSignal;
+    if (!probe.aborted) await new Promise((resolve) => probe.addEventListener("abort", resolve, { once: true }));
+    // The read's signal ends at the statement timeout, a TimeoutError, while the open's own has not ended.
+    expect((probe.reason as Error).name).toBe("TimeoutError");
+    expect(handed.signal.aborted).toBe(false);
+    await record.close(handle, callContext());
+  });
+});
+
 describe("a call's time", () => {
   test("a call's deadline is named in whole seconds, and one with no time left sends nothing", async () => {
     const at = (ms: number) => callContext(ms);
