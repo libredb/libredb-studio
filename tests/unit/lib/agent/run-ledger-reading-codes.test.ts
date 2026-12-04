@@ -7,7 +7,9 @@ import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { createLocalWorld } from "@workflow/world-local";
 import { foldLedgerEntries } from "@/components/agent/timeline";
 import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
+import type { AgentGoalVerifierId } from "@/lib/agent/goal-verifier";
 import { declaredPriorProgress } from "@/lib/agent/languages/server";
+import { AgentRunService } from "@/lib/agent/run-service";
 import { type AgentLedgerEntry, AgentRunStore } from "@/lib/agent/run-store";
 import type {
   AgentArtifactReference,
@@ -15,6 +17,9 @@ import type {
   AgentRunActor,
   AgentRunEvent,
 } from "@/lib/agent/types";
+import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
+import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
+import type { QueryResult } from "@/lib/types";
 import { acmereadData, acmereadReadingData } from "../../../helpers/declared-agent-language";
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { withCatalog } from "../../../helpers/package-catalog";
@@ -210,6 +215,40 @@ describe("a provider package's curated reading in the run ledger", () => {
       expect(
         told({ kind: "declared-evidence", atMs: 4, event: "a b\nc" as AgentDeclaredEvidenceKind, values: {} }),
       ).not.toContain("\n");
+    });
+  });
+
+  test("a run whose provider package dropped its curated reading is read and finishes with its rule withdrawn, no verdict", async () => {
+    // The package's language is still served and states no reading: the reading's rule resolves no more, and the
+    // reading's workflow has no variant on the language, the case a package update that drops a reading leaves.
+    const withdrawn = `agent-database-assessment-${LANGUAGE}.1` as AgentGoalVerifierId;
+    await withCatalog(catalog(false), async () => {
+      const store = freshStore();
+      const service = new AgentRunService({
+        store,
+        resources: {
+          tracker: new ExecutionBudgetTracker(),
+          artifacts: new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 4 }),
+        },
+      });
+      const { runId } = await store.openRun({
+        mode: "agent",
+        actor: ACTOR,
+        connectionId: "conn_codes",
+        objective: "How healthy are the widgets?",
+        workflowType: "database-assessment",
+        statementLanguage: LANGUAGE as AgentStatementLanguageId,
+        verifier: withdrawn,
+        engine: ENGINE,
+      });
+      await store.appendEvent(runId, { kind: "run-started", atMs: 1, mode: "agent" });
+      expect((await store.read(runId))?.record.status).toBe("running");
+
+      await service.finish(runId, "succeeded");
+
+      const ending = (await store.read(runId))?.record.events.at(-1);
+      expect(ending).toMatchObject({ kind: "run-finished", status: "succeeded", goalRuleWithdrawn: withdrawn });
+      expect(ending).not.toHaveProperty("goalVerdict");
     });
   });
 });

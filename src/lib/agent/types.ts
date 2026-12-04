@@ -1996,7 +1996,9 @@ export interface AgentRunRecord {
    * the SQL workflow's verifier), which is what judged every run written then. An agent-mode header naming a
    * verifier with no rule, or a retired one, or a workflow with no variant on its language, is refused when the
    * ledger is read (`runHeaderRefusal`), so a folded agent-mode record only ever resolves to a rule `goalOf`
-   * judges. A plan is judged by the planning rule whatever this field holds, so it is not checked on a plan.
+   * judges, with one exception: a rule a provider package's curated reading stated and no longer states is read
+   * with its verdict withheld (`withheldGoalRule` in `goal-verifier.ts`), and with no variant where the package
+   * dropped the reading, whose variant goes with it. A plan is judged by the planning rule whatever this field holds, so it is not checked on a plan.
    */
   readonly verifier?: AgentGoalVerifierId;
   /**

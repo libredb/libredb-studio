@@ -702,9 +702,12 @@ describe("the goal rule a run header names, stated by a provider package's curat
   });
 
   test("a stored run whose provider package no longer states its declared verifier is read, its goal verdict withheld", async () => {
-    // The package's language is still served and states no reading, so no rule resolves the verifier its run stored.
+    // The package's language is still served and states no reading, so no rule resolves the verifier its run stored,
+    // and the reading's workflow has no variant on the language: this build's own vocabulary, no variant stub.
     await withCatalog(stating(false), () => {
       expect(RUN_HEADER_VOCABULARY.isVerifier(HELD)).toBe(false);
+      expect(RUN_HEADER_VOCABULARY.hasVariant(LANGUAGE, header.workflowType)).toBe(false);
+      expect(runHeaderRefusal(header)).toBeNull();
       expect(runHeaderRefusal(header, VARIANTS)).toBeNull();
       const run = { ...header, statementLanguage: LANGUAGE as never, verifier: HELD as AgentGoalVerifierId };
       expect(withheldGoalRule(run)).toBe(HELD as AgentGoalVerifierId);
@@ -713,6 +716,36 @@ describe("the goal rule a run header names, stated by a provider package's curat
     });
     await withCatalog(stating(true), () => {
       expect(withheldGoalRule({ ...header, statementLanguage: LANGUAGE as never, verifier: HELD as never })).toBeNull();
+    });
+  });
+
+  test("a reading's workflow with no variant on its language is refused by the pair unless its verifier is a withdrawn reading's rule", async () => {
+    const unknownPair: AgentRunHeaderRefusal = {
+      field: "workflowType",
+      reason: "unknown",
+      id: header.workflowType,
+      named: `the workflow "${header.workflowType}" in the statement language "${LANGUAGE}"`,
+      sentence: `This run is for the workflow "${header.workflowType}" in the statement language "${LANGUAGE}", which this LibreDB Studio does not have. The run is kept as it was, and this LibreDB Studio does not open, drive, stop or replay it.`,
+    };
+    await withCatalog(stating(false), () => {
+      const { verifier: _verifier, ...unjudged } = header;
+      expect(runHeaderRefusal(unjudged)).toEqual(unknownPair);
+      for (const verifier of [
+        "agent-database-assessment-acmeother.1",
+        `agent-query-optimization-${LANGUAGE}.1`,
+        `agent-database-assessment-${LANGUAGE}.0`,
+        "agent-investigation.9",
+      ]) {
+        expect(runHeaderRefusal({ ...header, verifier }), verifier).toEqual(unknownPair);
+      }
+      // Plan mode reads no variant, so the pair is never asked of a plan.
+      expect(runHeaderRefusal({ ...header, mode: "planning" })).toBeNull();
+    });
+    // The reading is stated, so its rule resolves: no rule is withdrawn, and a run of a workflow with no variant on
+    // the language is refused by the pair as before.
+    await withCatalog(stating(true), () => {
+      expect(RUN_HEADER_VOCABULARY.isVerifier(HELD)).toBe(true);
+      expect(runHeaderRefusal(header, { ...RUN_HEADER_VOCABULARY, hasVariant: () => false })).toEqual(unknownPair);
     });
   });
 

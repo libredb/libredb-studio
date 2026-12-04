@@ -9,7 +9,11 @@
  * What each id is resolved by decides what is checked:
  *  - the language, in every mode, because the planning deliverable and the agent variant are both read from it;
  *  - the workflow, in every mode, because the planning deliverable is read from it; an agent-mode run also reads its
- *    variant, the workflow on the run's language, for its tools, objective and verifier, so that pair must exist;
+ *    variant, the workflow on the run's language, for its tools, objective and verifier, so that pair must exist,
+ *    except for a run whose goal rule is withdrawn (below): a reading's workflow has its variant on a declared language
+ *    only while a curated reading states it, so a package that drops the reading drops the variant with its rule, and
+ *    such a run is read, as one whose rule alone is gone; a drive reads the variant through `requiredVariant`, which
+ *    throws for it;
  *  - the verifier, in agent mode only, because a plan is judged by the planning rule whatever its header names
  *    (`goalFor` in `goal-verifier.ts`); a rule of Studio's own, or one a provider package's curated reading states,
  *    resolved from the installed catalog while its language states it (`hasGoalRule`). A verifier no rule resolves in
@@ -96,7 +100,8 @@ export interface AgentRunHeaderVocabulary {
   readonly isVerifier: (id: string) => boolean;
   /**
    * Whether `verifier` has the form a curated reading of `language`'s `workflow` names its goal rule in; asked only of
-   * a verifier `isVerifier` does not hold, on a live language and workflow.
+   * a verifier `isVerifier` does not hold, on a live language and workflow, by the workflow check when the pair has no
+   * variant and by the verifier check.
    */
   readonly namesDeclaredRule: (verifier: string, language: string | undefined, workflow: string) => boolean;
   readonly retiredVerifiers: ReadonlySet<string>;
@@ -193,22 +198,36 @@ function workflowRefusal(
   const workflow = header.workflowType ?? DEFAULT_AGENT_WORKFLOW_TYPE;
   if (!vocabulary.isWorkflow(workflow)) return refusal("workflowType", "unknown", workflow);
   if (header.mode === "planning" || vocabulary.hasVariant(header.statementLanguage, workflow)) return null;
+  // A reading's variant goes with its rule when a package drops the reading, so a run whose rule is withdrawn is read.
+  if (namesWithdrawnRule(header, vocabulary)) return null;
   const language = statementFamilyOf(header.statementLanguage as AgentStatementLanguageId | undefined);
   return refusal("workflowType", "unknown", workflow, ` in the statement language ${quoteTypeId(language)}`);
 }
 
 /**
- * The refusal of a verifier no rule resolves, or `null`: also for one in the form the run's own declared language and
- * workflow name a curated reading's rule in, which its package no longer states and the run is read without.
+ * Whether `header`'s verifier is a withdrawn rule: one no rule resolves, in the form the run's own declared language and
+ * workflow name a curated reading's rule in (`namesDeclaredRule`), which its package stated and no longer states.
+ */
+function namesWithdrawnRule(header: AgentRunHeaderIds, vocabulary: AgentRunHeaderVocabulary): boolean {
+  const { verifier } = header;
+  if (verifier === undefined || vocabulary.isVerifier(verifier)) return false;
+  return vocabulary.namesDeclaredRule(
+    verifier,
+    header.statementLanguage,
+    header.workflowType ?? DEFAULT_AGENT_WORKFLOW_TYPE,
+  );
+}
+
+/**
+ * The refusal of a verifier no rule resolves, or `null`: also for a withdrawn rule (`namesWithdrawnRule`), which the run
+ * is read without.
  */
 function verifierRefusal(
   header: AgentRunHeaderIds,
   vocabulary: AgentRunHeaderVocabulary,
 ): AgentRunHeaderRefusal | null {
   const { verifier } = header;
-  if (verifier === undefined || vocabulary.isVerifier(verifier)) return null;
-  const workflow = header.workflowType ?? DEFAULT_AGENT_WORKFLOW_TYPE;
-  if (vocabulary.namesDeclaredRule(verifier, header.statementLanguage, workflow)) return null;
+  if (verifier === undefined || vocabulary.isVerifier(verifier) || namesWithdrawnRule(header, vocabulary)) return null;
   return refusal("verifier", vocabulary.retiredVerifiers.has(verifier) ? "retired" : "unknown", verifier);
 }
 
