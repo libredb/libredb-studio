@@ -1,14 +1,15 @@
 /**
  * Graph values as tagged JSON
  *
- * A Bolt result carries nodes, relationships and paths, which have no JSON form
- * of their own. The transport (`bolt/record-values.ts`) converts each one into a
- * plain object tagged with `"~graph"`, so a row is JSON-safe before it leaves the
- * server and the browser can still tell a node from a map that happens to hold
- * the same keys. The tag is also the hook a future graph view reads.
+ * A graph engine's result carries nodes, relationships and paths, which have no JSON form of their own.
+ * A provider writes each one as a plain object tagged with `"~graph"`, in one of the three forms below, so a row is
+ * JSON-safe before it leaves the server and Studio's graph view can still tell a node from a map that happens to hold
+ * the same keys.
+ * The view draws every tagged value it finds in a result's cells, and a provider names a result column after the one
+ * form its values share with `graphColumnType`.
  *
- * This module holds only the forms and two pure helpers: recognising a tagged
- * value, and naming a result column after the one graph form its values share.
+ * This module holds only the forms and two pure helpers: recognising a tagged value, and naming a result column
+ * after the one graph form its values share.
  * It is browser-safe: no driver import, no I/O.
  */
 

@@ -6,12 +6,12 @@
  * own predicates rather than against look-alike objects. The grid must receive
  * values with no precision loss: a 64-bit integer past 2^53 as its decimal string, a
  * zoned datetime with its nanoseconds and zone, NaN as text, and graph values in the
- * tagged forms of `values.ts`.
+ * SDK's tagged graph forms (`@libredb/provider-sdk/values`).
  */
 import { describe, expect, test } from "bun:test";
 import neo4j from "neo4j-driver-lite";
 import { boundedJsonCell, MAX_CELL_DEPTH, MAX_CELL_JSON_BYTES, toJsonValue } from "@/lib/db/graph/bolt/record-values";
-import { type GraphPathJson, isGraphValueJson } from "@/lib/db/graph/values";
+import { type GraphPathJson, isGraphValueJson } from "@libredb/provider-sdk/values";
 
 const { Node, Relationship, Path, PathSegment, Point, Date: CypherDate, DateTime, Duration } = neo4j.types;
 

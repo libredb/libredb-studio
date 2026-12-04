@@ -185,7 +185,7 @@ describe("the real sources", () => {
   const files = [...filesUnder(GRAPH), ...filesUnder(NEO4J), POLICY_PROFILES];
 
   test("the guard reads the graph layer, including the Bolt transport and the browser-shipped set", () => {
-    expect(files).toContain(`${GRAPH}/values.ts`);
+    expect(files).toContain(`${GRAPH}/result-graph.ts`);
     for (const file of BROWSER_SHIPPED) expect(files).toContain(file);
     expect(files).toContain(`${GRAPH}/bolt/bolt-client.ts`);
     expect(files).toContain(`${GRAPH}/bolt/record-values.ts`);
@@ -314,9 +314,9 @@ describe("planted violations fail by name", () => {
     expect(violations(provider, 'import { x } from "@/lib/db/providers/base-provider";')).toEqual([
       expect.stringContaining("another provider directory"),
     ]);
-    expect(violations(provider, 'import { x } from "./profile";\nimport { y } from "@/lib/db/graph/values";')).toEqual(
-      [],
-    );
+    expect(
+      violations(provider, 'import { x } from "./profile";\nimport { y } from "@libredb/provider-sdk/values";'),
+    ).toEqual([]);
   });
 
   test("a module name that is not a plain string", () => {

@@ -62,7 +62,7 @@ import {
   toDatabaseObjects,
 } from "./objects";
 import type { GraphPolicyProfile } from "./profile";
-import { graphColumnType } from "./values";
+import { graphColumnType } from "@libredb/provider-sdk/values";
 
 /** An engine's catalog reads: each runs its own fixed statements through the client it is handed. */
 export interface GraphCatalog {

@@ -20,9 +20,9 @@ import {
 import { chartTheme } from "@/lib/charts/palette";
 import { DEFAULT_MASKING_CONFIG, detectSensitiveColumnsFromConfig, maskValueByPattern } from "@/lib/data-masking";
 import { buildResultGraph, paletteColor, type ResultGraph } from "@/lib/db/graph/result-graph";
-import type { GraphNodeJson, GraphRelationshipJson } from "@/lib/db/graph/values";
+import type { GraphNodeJson, GraphRelationshipJson } from "@libredb/provider-sdk/values";
 import path from "node:path";
-import { GRAPH_TAG } from "@/lib/db/graph/values";
+import { GRAPH_TAG } from "@libredb/provider-sdk/values";
 import { readFileSync } from "node:fs";
 
 function node(id: string, labels: string[], properties: Record<string, unknown> = {}): GraphNodeJson {

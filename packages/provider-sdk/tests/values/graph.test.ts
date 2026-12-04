@@ -1,7 +1,7 @@
 /**
- * Graph JSON forms and column types (Neo4j provider spec 3.4, revision SR1)
+ * Graph JSON forms and column types
  *
- * The Bolt transport turns nodes, relationships and paths into tagged plain
+ * A graph engine's provider turns nodes, relationships and paths into tagged plain
  * objects before a row leaves the server; these tests pin the browser-safe half:
  * recognising a tagged form, and naming a result column after the one graph form
  * its values share. A map that merely carries a `~graph` key of another value is
@@ -15,7 +15,7 @@ import {
   type GraphRelationshipJson,
   graphColumnType,
   isGraphValueJson,
-} from "@/lib/db/graph/values";
+} from "@libredb/provider-sdk/values";
 
 const alice: GraphNodeJson = {
   "~graph": "node",

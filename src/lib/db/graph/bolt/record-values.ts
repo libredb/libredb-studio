@@ -14,7 +14,7 @@
  * unsigned-byte rule is for bytes only.
  * Nothing loses precision: an Integer past 2^53 becomes its exact decimal string, a
  * temporal value its ISO-8601 text with nanoseconds and zone, a non-finite float its
- * name. Nodes, relationships and paths become the tagged forms of `../values.ts`.
+ * name. Nodes, relationships and paths become the SDK's tagged graph forms (`@libredb/provider-sdk/values`).
  *
  * The cell bound (SR16) keeps one value from sinking a response: a top-level cell whose
  * converted JSON would exceed 1 MiB, or nest deeper than 32 levels, is replaced by a
@@ -41,7 +41,12 @@ import {
   type Relationship,
   Vector,
 } from "neo4j-driver-lite";
-import { GRAPH_TAG, type GraphNodeJson, type GraphPathJson, type GraphRelationshipJson } from "../values";
+import {
+  GRAPH_TAG,
+  type GraphNodeJson,
+  type GraphPathJson,
+  type GraphRelationshipJson,
+} from "@libredb/provider-sdk/values";
 
 /** A top-level cell whose converted JSON is longer than this, in UTF-8 bytes, is replaced. */
 export const MAX_CELL_JSON_BYTES = 1048576;
