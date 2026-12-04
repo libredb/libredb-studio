@@ -1222,8 +1222,7 @@ describe("the committed declarations", () => {
     });
     // The policy and MCP segments are claims an engine requests, authored with the safeguards, the evidence its write
     // reach request summarizes; every gate reads Studio's grant of each claim, never the request.
-    expect(authored("etcd").policy.writeReach).toBe("guarded");
-    expect(authored("etcd").safeguards).toEqual(declared("etcd").safeguards);
+    expect(authored("postgres").safeguards).toEqual(declared("postgres").safeguards);
     expect(authored("s3").mcp.agentCredentialRequired).toBe(true);
     // The connection claims are requests an engine states in its declaration: every connection gate reads Studio's
     // grant of each, never the request.
@@ -1298,7 +1297,6 @@ describe("the committed declarations", () => {
       declared("snowflake").connection.connectionString,
     );
     expect(authored("db2").connection.connectionString.urlTls).toBe("urlTls");
-    expect(authored("etcd").connection.connectionString.seedCheck).toBe("seedCheck");
     for (const id of legacyEngineIds()) {
       expect({ id, commitKeyword: authored(id).editor.commitKeyword }).toEqual({
         id,

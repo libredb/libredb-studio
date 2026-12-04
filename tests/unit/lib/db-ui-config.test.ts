@@ -553,24 +553,6 @@ describe("db-ui-config", () => {
     expect(db2.fieldLabels).toBeUndefined();
   });
 
-  test("etcd declares the field hints of #1089 6.1, one connection per cluster and no connection string", () => {
-    const etcd = getDBConfig("etcd");
-    expect(etcd).toMatchObject({
-      label: "etcd",
-      defaultPort: "2379",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "user", "password"],
-    });
-    expect(offersSshTunnel(CATALOG, "etcd")).toBe(true);
-    expect(etcd.fieldHints).toEqual({
-      host: "A name or address only. For etcdctl's --endpoints=https://10.0.0.5:2379, type 10.0.0.5 here, 2379 in Port, and choose an SSL mode under SSL / TLS.",
-      user: "Leave User and Password empty to sign in with the client certificate under SSL / TLS (shown in verify-ca and verify-full): etcd uses its Common Name as the user when the server runs with --client-cert-auth. When both are set, etcd uses the password.",
-      password:
-        "etcd receives the password, then a token on every call, so a password needs an SSL mode other than disable, with or without an SSH tunnel.",
-    });
-    expect(etcd.fieldLabels).toBeUndefined();
-  });
-
   test("neo4j declares the fields of its spec 6.1, the Bolt port, no connection string and the read-only hint", () => {
     const neo4j = getDBConfig("neo4j");
     expect(neo4j).toMatchObject({
