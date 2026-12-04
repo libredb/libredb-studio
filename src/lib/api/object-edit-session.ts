@@ -1,6 +1,7 @@
 import type {
   EditAnswerOf,
   EditApplyAnswer,
+  EditApplyRevision,
   EditCurrentAnswer,
   EditPlanAnswer,
   EditRequest,
@@ -31,7 +32,8 @@ import type { DatabaseType } from "@/lib/types";
  * core the process's composition root installed when it starts, so a call made before the install fails by name as
  * `HostCoreBootOrderError` and sends the session no call. Each builds a fresh request from its caller's values, so the
  * core freezes nothing a caller holds; the apply's request is rebuilt from the sealed plan alone, its address, strategy,
- * unit, session pins, revision and consequences, and never carries the reader's text again.
+ * unit, session pins, revision and consequences, and never carries the reader's text again, nor an unavailable
+ * revision's reason, which the sealed plan holds as the reader was shown it (`applyRevision`).
  *
  * Deadline. Each call waits until its own deadline, taken at its start from `clock`, the target's statement timeout
  * plus `EXECUTE_SLACK_MS` (`executeDeadlineFor`). The plan and the current read also wait until the caller's signal,
@@ -56,8 +58,8 @@ import type { DatabaseType } from "@/lib/types";
  * the fingerprint of the server the plan request resolved (`packageFingerprint`), so a package can neither address a
  * plan to another object nor name a server; `READ_ONLY_EDIT_REFUSAL` is Studio's refusal of an edit while the
  * connection's read-only mode holds, made by the routes before any open; `CURRENT_UNREAD_REFUSAL` is Studio's refusal of
- * an apply whose part it could not read for the compare; `packageOutcome` writes the apply's duration, which Studio
- * measures.
+ * an apply whose part it could not read for the compare; `APPLY_NOT_SENT_REFUSAL` is Studio's answer to an apply the
+ * host core refused before calling the package; `packageOutcome` writes the apply's duration, which Studio measures.
  *
  * This module value-imports no provider factory module, so a caller hands it a target of any session.
  */
@@ -83,6 +85,19 @@ export const CURRENT_UNREAD_REFUSAL: ObjectEditRefusal = Object.freeze({
   refusal: "guard",
   sentence:
     "Studio could not read what this object holds now, so it could not compare it with the preview, and sent nothing to the database.",
+  at: Object.freeze({ within: "none" }),
+});
+
+/**
+ * Studio's refusal of an apply the host core refused before calling the package, the error's outcome `not-sent`
+ * (`errorOutcome` in src/lib/db/error-record.ts): its deadline had passed when it started, or its request is one the
+ * session's object model does not admit. Class `guard`, one sentence for every such cause, since the reader's next step
+ * is the same; the server's log keeps the error's kind and code.
+ */
+export const APPLY_NOT_SENT_REFUSAL: ObjectEditRefusal = Object.freeze({
+  refusal: "guard",
+  sentence:
+    "Studio refused this apply before calling the provider package, so it sent nothing to the database and nothing changed.",
   at: Object.freeze({ within: "none" }),
 });
 
@@ -175,12 +190,22 @@ export function packageEdit(
           strategy: plan.strategy,
           unit: structuredClone(plan.unit),
           session: structuredClone(plan.session),
-          revision: structuredClone(plan.revision),
+          revision: applyRevision(plan.revision),
           consequences: structuredClone(plan.consequences),
         },
         applying,
       ),
   };
+}
+
+/**
+ * The revision an apply request hands the package back, from the sealed plan's: a token, its basis and scope as sealed,
+ * and an `unavailable` revision with no reason. The sealed plan holds the reason as the reader was shown it, the
+ * package's words or Studio's sentence in their place (`PACKAGE_SENTENCE_WITHHELD`), so neither goes back to the
+ * package as its own.
+ */
+function applyRevision(revision: ObjectEditPlan["revision"]): EditApplyRevision {
+  return revision.check === "unavailable" ? { check: "unavailable" } : structuredClone(revision);
 }
 
 /**

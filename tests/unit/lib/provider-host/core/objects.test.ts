@@ -1128,7 +1128,7 @@ describe("editCall", () => {
     strategy: "replace-in-place-statement",
     unit,
     session: [],
-    revision: { check: "unavailable", reason: "no token" },
+    revision: { check: "unavailable" },
     consequences: [],
   };
   const built = (): EditAnswer => ({

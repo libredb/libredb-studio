@@ -12,6 +12,7 @@ import {
 import { isObjectEditOutcomeShape, isObjectEditPlanShape } from "@/lib/api/object-edit-wire";
 import { digestPreimage, verifyPlanToken } from "@/lib/api/object-edit-plan-token";
 import {
+  APPLY_NOT_SENT_REFUSAL,
   CURRENT_UNREAD_REFUSAL,
   packageEdit,
   packageFingerprint,
@@ -27,6 +28,8 @@ import {
   planExecutableLength,
 } from "@/lib/db/object-edit";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
+import { errorOutcome } from "@/lib/db/error-record";
+import { StudioTimeoutRefusal } from "@/lib/db/errors";
 import { providerConnection } from "@/lib/db/provider-connection";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { requireEditableKind } from "@/lib/db/object-kinds";
@@ -226,9 +229,13 @@ export async function POST(req: NextRequest) {
  *    The compare narrows the window in which another session can change the object and does not close it: another
  *    write can still land between the compare and the apply, which only the package's own guard, its revision's
  *    check, closes.
- * 7. THE APPLY, handed the sealed plan rebuilt into a fresh request and never the reader's text, waiting under its
- *    deadline only, never the caller's signal (`packageEdit`). A throw, a stop or an answer off its form is answered
- *    200 `interrupted`, `committed: "unknown"`, in this route's sentence, logged once.
+ * 7. THE APPLY, handed the sealed plan rebuilt into a fresh request and never the reader's text, nor an unavailable
+ *    revision's reason, waiting under its deadline only, never the caller's signal (`packageEdit`). Each failure is
+ *    logged once. An apply the host core refused before calling the package, the error's outcome `not-sent`, is
+ *    answered 200 `refused` with Studio's guard refusal (`APPLY_NOT_SENT_REFUSAL`): nothing was sent. An apply Studio
+ *    stopped waiting for at its deadline is answered 200 `interrupted`, `committed: "unknown"`, in the deadline's own
+ *    sentence (`interruptedAtDeadline`). Any other throw, and an answer off its form, is answered 200 `interrupted`,
+ *    `committed: "unknown"`, in this route's sentence (`interrupted`).
  * 8. THE WORDS (`readObjectEditOutcome`): the outcome's sentences reach the client as the record grants the package
  *    its words, and the duration is Studio's, measured from before the current read to the outcome.
  * 9. THE QUERY EVENT, with the engine code of a refusal only where the record grants the package its words, and THE
@@ -314,7 +321,12 @@ async function comparedApply(
     return packageWords(packageOutcome(answer, Date.now() - started));
   } catch (error) {
     logger.error("Object edit apply threw", withholdProviderError(context.scrub, error), { route: ROUTE });
-    return studioWords(interrupted(Date.now() - started));
+    const duration = Date.now() - started;
+    if (errorOutcome(error) === "not-sent") {
+      return studioWords({ outcome: "refused", refusal: APPLY_NOT_SENT_REFUSAL, duration });
+    }
+    if (error instanceof StudioTimeoutRefusal) return studioWords(interruptedAtDeadline(error, duration));
+    return studioWords(interrupted(duration));
   }
 }
 
@@ -484,8 +496,12 @@ function auditFields(
   } as const;
 }
 
+/** What every `interrupted` answer this route mints tells the reader to do next. */
+const RETRY_IS_A_SECOND_APPLY = "Re-read the object before trying again: a retry would be a second apply.";
+
 /**
- * The one outcome this ROUTE may mint, and the only one it ever does.
+ * The `interrupted` outcome this ROUTE mints for an apply it sent and read no answer of. Besides it, the package arm
+ * mints only Studio's `refused` answers, each with Studio's own refusal (`packageApply`).
  *
  * `committed: "unknown"` and never `"rolled-back"`: that claim may be made ONLY by a provider that
  * opened and closed the transaction itself, and this route opened nothing. The sentence carries no
@@ -497,7 +513,21 @@ function interrupted(duration: number): ObjectEditOutcome {
     committed: "unknown",
     sentence:
       "This apply was sent and no answer this server could read came back, so whether it was applied is unknown. " +
-      "Re-read the object before trying again: a retry would be a second apply.",
+      RETRY_IS_A_SECOND_APPLY,
+    duration,
+  };
+}
+
+/**
+ * The `interrupted` outcome of a provider package's apply Studio stopped waiting for at its deadline, `committed:
+ * "unknown"` as `interrupted` holds it: the deadline's own sentence, which Studio wrote from the facade's view of the
+ * call (`packageEdit`), naming the statement timeout and the slack, then what the reader does next.
+ */
+function interruptedAtDeadline(error: StudioTimeoutRefusal, duration: number): ObjectEditOutcome {
+  return {
+    outcome: "interrupted",
+    committed: "unknown",
+    sentence: `${error.message} Whether it was applied is unknown. ${RETRY_IS_A_SECOND_APPLY}`,
     duration,
   };
 }

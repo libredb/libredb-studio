@@ -1000,6 +1000,15 @@ export type EditRevision =
     }
   | { readonly check: "unavailable"; readonly reason: string };
 
+/**
+ * The revision an apply request hands back: a `guarded` or `compared` one as the plan answered it, and an `unavailable`
+ * one with no reason. A revision's reason is the package's words for the reader, which Studio may withhold from the
+ * reader in its own sentence, so Studio hands no sentence back as the package's: the package knows the reason it gave.
+ */
+export type EditApplyRevision =
+  | Exclude<EditRevision, { readonly check: "unavailable" }>
+  | { readonly check: "unavailable" };
+
 /** A catalog surface and the value it answered, both as the engine spells them, the value never empty. */
 export interface EditCatalogFact {
   readonly source: string;
@@ -1082,7 +1091,8 @@ export interface EditCurrentRequest {
 
 /**
  * Apply the plan the reader approved to the part `partId` of the object `path` names, of kind `kind`: its strategy,
- * unit, session pins, revision and consequences as Studio sealed them, and never the reader's text again.
+ * unit, session pins, revision and consequences as Studio sealed them, and never the reader's text again. An
+ * `unavailable` revision comes back with no reason (`EditApplyRevision`).
  */
 export interface EditApplyRequest {
   readonly action: "apply";
@@ -1092,7 +1102,7 @@ export interface EditApplyRequest {
   readonly strategy: EditStrategy;
   readonly unit: EditUnit;
   readonly session: readonly EditSessionPin[];
-  readonly revision: EditRevision;
+  readonly revision: EditApplyRevision;
   readonly consequences: readonly EditConsequence[];
 }
 
