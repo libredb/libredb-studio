@@ -142,7 +142,9 @@ const READS: readonly (readonly [string, (page: Page) => boolean])[] = [
   ["get /app/ --prefix", (page) => page.rows.length === 3],
   ["get /app/ --prefix --keys-only", (page) => page.rows.length === 3],
   ["get /app/ --prefix --count-only", (page) => page.rows.length === 1],
-  ["get /history/counter --rev=0", (page) => page.rows.length === 1],
+  // The seed leaves the key space at revision 37 with the counter's third value (tests/fixtures/docker/README.md); a
+  // revision of 0 is not one the console takes (--rev takes 1 or more), so the read names the seed's own revision.
+  ["get /history/counter --rev=37", (page) => page.rows.length === 1 && page.rows[0]?.value === "3"],
   ["endpoint status", (page) => page.rows.length === 1],
   ["member list", (page) => page.rows.length === 1],
   ["alarm list", (page) => page.rows.length === 0],
@@ -224,8 +226,13 @@ async function main(): Promise<void> {
     }
     const scratchKey = `${SCRATCH_PREFIX}${RUN}`;
     await check("a write under the check's prefix is asked for and runs once confirmed", async () => {
-      const asked = await query(PLAIN, `put ${scratchKey} live`);
-      must(asked.status === 428, `the unconfirmed write answered ${asked.status}`);
+      // Studio asks only a request that says so: without a confirmation field the write would run unasked.
+      const asked = await studio.post("/api/db/query", {
+        connection: PLAIN,
+        sql: `put ${scratchKey} live`,
+        confirmation: "ask",
+      });
+      must(asked.status === 428, `the write asked for a confirmation answered ${asked.status}`);
       const body = asked.body as { confirmation?: { token?: string } };
       const token = body.confirmation?.token;
       must(typeof token === "string", `no confirmation token in ${JSON.stringify(asked.body).slice(0, 300)}`);
@@ -234,7 +241,7 @@ async function main(): Promise<void> {
         await studio.post("/api/db/query", {
           connection: PLAIN,
           sql: `put ${scratchKey} live`,
-          confirmationToken: token,
+          confirmation: { token },
         }),
       );
       return `${ran.rows.length} rows`;
