@@ -48,6 +48,7 @@ import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { HOST_DEFECT_PREFIX } from "@/lib/provider-host/access";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
+import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { buildQueryEvent } from "@/lib/query-events/build";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import { parseResponseJSON } from "../../helpers/mock-next";
@@ -1313,6 +1314,37 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
         "A provider package's open failed",
       ]);
       expect(JSON.stringify(error.mock.calls)).not.toContain(secret);
+    } finally {
+      error.mockRestore();
+      hooksFor(WORDS);
+    }
+  });
+
+  test("a package engine's open is handed the connection's statement timeout", async () => {
+    const handed: OpenContext[] = [];
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      hooksFor(WORDS);
+      // The package's connect waited the handed bound and got nothing, so it answers in its own words naming it.
+      setHooks(WORDS, {
+        open: (ctx) => {
+          handed.push(ctx as OpenContext);
+          return Promise.reject(new Error(`no answer within ${(ctx as OpenContext).statementTimeoutMs} ms`));
+        },
+      });
+      const start = Date.now();
+      const refused = await post({ connection: connectionOf(WORDS, { queryTimeout: 5_000 }), sql: "SELECT 1" });
+      expect(handed.map((ctx) => ctx.statementTimeoutMs)).toEqual([5_000]);
+      // Studio still waits the engine's connect budget.
+      expect(handed[0]?.deadline ?? 0).toBeGreaterThanOrEqual(
+        start + packageConnectBudget(engines.get(WORDS) as EngineRecord) - 1_000,
+      );
+      expect([refused.status, refused.body.code, refused.body.outcome, refused.body.error]).toEqual([
+        503,
+        "CONNECTION_ERROR",
+        "not-sent",
+        "no answer within 5000 ms",
+      ]);
     } finally {
       error.mockRestore();
       hooksFor(WORDS);

@@ -67,8 +67,9 @@ import { LITERAL_SEED_FILE, type WithLiteralSeedFile, type WithTunnelFarEnd } fr
  * honestly anyway. So the forged id buys nothing, which is the whole of the fix.
  *
  * WHY `queryTimeout` IS NOT IN THE KEY, though the report suggests it. `getOrCreateProvider`
- * tears down a cached provider whose timeout differs from the request's, so a saved change
- * reaches the next query. Under the old key that was a denial of service: any caller could evict
+ * tears down a cached provider whose timeout differs from the request's, and the factory's
+ * cached open of a provider package's session (`openPackageEntry`) one whose open was handed
+ * another statement timeout, so a saved change reaches the next query. Under the old key that was a denial of service: any caller could evict
  * a stranger's live connection by naming their id with a different number. It is not one now, and
  * for the reason above - the caller had to prove the credentials to reach the entry at all - so
  * the teardown keeps doing its job and stays where it is. Putting the timeout in the key would

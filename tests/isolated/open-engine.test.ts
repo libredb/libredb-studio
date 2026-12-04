@@ -149,6 +149,7 @@ describe("the one open function", () => {
         purpose: "connect",
         options: {},
         within: within(),
+        statementTimeoutMs: 60_000,
       });
       expect(order).toEqual(["check"]);
       expect(check.mock.calls).toEqual([[pkg, opened, owner, "connect"]]);
@@ -164,7 +165,14 @@ describe("the one open function", () => {
         [pkg, packageConnection({ readOnly: "yes" })],
       ] as const) {
         const error = await rejection(
-          openEngine(engine, { connection, execution: {}, purpose: "connect", options: {}, within: within() }),
+          openEngine(engine, {
+            connection,
+            execution: {},
+            purpose: "connect",
+            options: {},
+            within: within(),
+            statementTimeoutMs: 60_000,
+          }),
         );
         expect(error).toBeInstanceOf(DatabaseConfigError);
         expect(errorOutcome(error)).toBe("not-sent");
@@ -197,6 +205,7 @@ describe("the one open function", () => {
       purpose: "connect",
       options: {},
       within: bounds,
+      statementTimeoutMs: 60_000,
     });
     expect(session.form).toBe("session");
     const opened = openedSession(session);
@@ -219,6 +228,7 @@ describe("the one open function", () => {
       purpose: "connect",
       options: {},
       within: within(),
+      statementTimeoutMs: 60_000,
     });
     const handed = opens[0]?.socketEgress;
 
@@ -240,6 +250,7 @@ describe("the one open function", () => {
       purpose: "connect",
       options: {},
       within: within(),
+      statementTimeoutMs: 60_000,
     });
     expect(openedProvider(legacy)).toBe((legacy as { provider: unknown }).provider as never);
     expect(openedSession(session).session).toBe((session as { session: unknown }).session as never);
@@ -277,6 +288,7 @@ describe("the one open function", () => {
       purpose: "connect",
       options: {},
       within: within(),
+      statementTimeoutMs: 60_000,
     });
     const held = { form: "provider" as const, provider: openedProvider(legacy), fact: "the holder's own" };
     expect(providerForm(held)).toBe(held);
@@ -295,7 +307,7 @@ describe("the one open function", () => {
     );
   });
 
-  test("a record's open is handed the statement timeout its caller states, a legacy provider as its query timeout and a package's open as its context's member, and none where it states none", async () => {
+  test("a record's open is handed the statement timeout its caller states, a legacy provider as its query timeout and a package's open as its context's member, and a legacy provider none where it states none", async () => {
     const statementTimeoutMs = 1_000 + Math.floor(Math.random() * 60_000);
     const openLegacyEngine = legacyOpen.openLegacyEngine;
     const legacy = spyOn(legacyOpen, "openLegacyEngine").mockImplementation((...args) => openLegacyEngine(...args));
@@ -322,16 +334,8 @@ describe("the one open function", () => {
       within: within(),
       statementTimeoutMs,
     });
-    await openEngine(pkg, {
-      connection: packageConnection(),
-      execution: {},
-      purpose: "connect",
-      options: {},
-      within: within(),
-    });
-    expect(opens).toHaveLength(2);
+    expect(opens).toHaveLength(1);
     expect(opens[0]?.statementTimeoutMs).toBe(statementTimeoutMs);
-    expect(Object.hasOwn(opens[1] as object, "statementTimeoutMs")).toBe(false);
   });
 
   test("a record's open whose caller states a statement timeout that is no whole number of milliseconds, or states it twice, is a host defect raised before either open is called", async () => {
@@ -388,6 +392,23 @@ describe("the one open function", () => {
     expect(opens).toEqual([]);
   });
 
+  test("a package record's open whose caller states no statement timeout is a host defect raised before the package's open is called", async () => {
+    const error = (await rejection(
+      openEngine(pkg, {
+        connection: packageConnection(),
+        execution: {},
+        purpose: "connect",
+        options: {},
+        within: within(),
+      }),
+    )) as Error;
+    expect(error.constructor).toBe(Error);
+    expect(error.message).toBe(
+      "A provider package's engine was opened without a statement timeout: every Studio open of a package states the one its connection runs under, so a caller that states none is a host defect.",
+    );
+    expect(opens).toEqual([]);
+  });
+
   test("a package's open that fails after its caller stopped waiting is logged by its connection, kind and code, never its text", async () => {
     let opened!: () => void;
     const reached = new Promise<void>((resolve) => {
@@ -419,6 +440,7 @@ describe("the one open function", () => {
         purpose: "connect",
         options: {},
         within: { deadline: Date.now() + 60_000, signal: stop.signal },
+        statementTimeoutMs: 60_000,
       });
       await reached;
       const reason = new Error("the caller stopped waiting");

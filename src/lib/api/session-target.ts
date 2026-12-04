@@ -84,8 +84,8 @@ import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { probePastPage } from "@/lib/api/page-probe";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { declaredSessionModel, type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
+import { connectionStatementTimeout } from "@/lib/db/statement-timeout";
 import {
-  DEFAULT_QUERY_TIMEOUT,
   type DatabaseProvider,
   isTransactionProvider,
   type MaintenanceDeclaration,
@@ -780,7 +780,7 @@ export function entryConsoleTarget(entry: TargetEntry, connection: EngineConnect
     session,
     env: opened.env,
     socketEgress: opened.socketEgress,
-    timeout: () => connection.queryTimeout ?? DEFAULT_QUERY_TIMEOUT,
+    timeout: () => connectionStatementTimeout(connection),
     ...entryMarks(entry),
     statement: (run) => packageStatement(entry, session, run),
     transactionScriptUnit: (open) => packageScriptUnit(entry, session, open, hostTransactionUnitText),
@@ -955,7 +955,7 @@ function packageTarget<Session>(
     session,
     env,
     socketEgress,
-    timeout: () => connection.queryTimeout ?? DEFAULT_QUERY_TIMEOUT,
+    timeout: () => connectionStatementTimeout(connection),
     ...entryMarks(entry),
   };
 }

@@ -14,7 +14,13 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { type CallContext, type ExecuteRequest, type OpenContext, sparseRowsSource } from "@libredb/provider-sdk/calls";
+import {
+  type CallContext,
+  DEFAULT_CONNECT_BUDGET_MS,
+  type ExecuteRequest,
+  type OpenContext,
+  sparseRowsSource,
+} from "@libredb/provider-sdk/calls";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
 import { AGENT_HANDOVER_BUDGET, AGENT_HANDOVER_READ_ALLOWANCE } from "@/lib/agent/execution-policy";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
@@ -189,7 +195,7 @@ function hooksFor(
   engine: string,
   options: {
     hold?: boolean;
-    open?: () => Promise<unknown>;
+    open?: (ctx: OpenContext) => Promise<unknown>;
     execute?: (request: ExecuteRequest, ctx: CallContext) => Promise<unknown>;
   } = {},
 ): Seen {
@@ -205,7 +211,7 @@ function hooksFor(
     open: (...args) => {
       seen.calls.push({ name: "open", args });
       opened.resolve();
-      if (options.open !== undefined) return options.open();
+      if (options.open !== undefined) return options.open(args[0] as OpenContext);
       if (options.hold !== true) return Promise.resolve({ handle: { session: randomUUID() } });
       return new Promise((resolve) => {
         seen.release = () => resolve({ handle: { session: randomUUID() } });
@@ -605,6 +611,32 @@ describe("the hand-over on a provider package's engine", () => {
     expect(JSON.stringify(rows.keysUndefined)).toBe(legacy);
     expect(JSON.stringify((JSON.parse(text) as AnswerBody).result?.rows)).toBe(legacy);
     expect(text).toContain(`"rows":${legacy}`);
+  });
+
+  test("a package engine's open is handed the connection's statement timeout", async () => {
+    const errors = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      resolvedConnection = connectionOf(WORDS, { queryTimeout: 5_000 });
+      // The package's connect waited the handed bound and got nothing, so it answers in its own words naming it.
+      const seen = hooksFor(WORDS, {
+        open: (ctx) => Promise.reject(new Error(`no answer within ${ctx.statementTimeoutMs} ms`)),
+      });
+      const start = Date.now();
+      const res = await POST(request(), params());
+      const body = await parseResponseJSON<AnswerBody>(res);
+      expect(opens(seen).map((ctx) => ctx.statementTimeoutMs)).toEqual([5_000]);
+      // Studio still waits the engine's connect budget.
+      expect(opens(seen)[0]?.deadline ?? 0).toBeGreaterThanOrEqual(start + DEFAULT_CONNECT_BUDGET_MS - 1_000);
+      expect(res.status).toBe(503);
+      expect(body).toMatchObject({
+        code: "CONNECTION_ERROR",
+        kind: "connection",
+        outcome: "not-sent",
+        error: "no answer within 5000 ms",
+      });
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   test("a package engine's open that fails is answered not-sent in the words its record grants, and logged once", async () => {

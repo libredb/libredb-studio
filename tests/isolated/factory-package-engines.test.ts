@@ -319,7 +319,7 @@ describe("the factory and a provider package's engine", () => {
     const within = () => ({ deadline: Date.now() + 60_000, signal: new AbortController().signal });
 
     // Outside the scope the tunnel was never opened: the open check refuses it, not-sent, before any open or dial.
-    const refused = await openEngineOnce(connection, engine, {}, within(), {}).catch((error: unknown) => error);
+    const refused = await openEngineOnce(connection, engine, {}, within(), {}, 60_000).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(DatabaseConfigError);
     expect((refused as DatabaseConfigError).outcome).toBe("not-sent");
     expect(seen).toEqual([]);
@@ -328,7 +328,7 @@ describe("the factory and a provider package's engine", () => {
     // Inside it, one tunnel is dialled to the far end, the open is handed its local end and the far end, and the
     // session closes before the scope closes the tunnel.
     await withOneShotTunnel(connection, async (effective) => {
-      const opened = openedSession(await openEngineOnce(effective, engine, {}, within(), {}));
+      const opened = openedSession(await openEngineOnce(effective, engine, {}, within(), {}, 60_000));
       const outcome = await teardownContractSession(opened.session, opened.env, opened.socketEgress, undefined);
       expect(outcome.close).toBe("done");
     });
@@ -357,7 +357,7 @@ describe("the factory and a provider package's engine", () => {
     const within = () => ({ deadline: Date.now() + 60_000, signal: new AbortController().signal });
 
     await withOneShotTunnel(connection, async (effective) => {
-      const opened = openedSession(await openEngineOnce(effective, engine, {}, within(), {}));
+      const opened = openedSession(await openEngineOnce(effective, engine, {}, within(), {}, 60_000));
       const outcome = await teardownContractSession(opened.session, opened.env, opened.socketEgress, undefined);
       expect(outcome.close).toBe("done");
     });
@@ -605,7 +605,7 @@ describe("the factory's editor cache and a provider package's engine", () => {
     hooks = packageHooks();
     seen.length = 0;
     const { session } = openedSession(
-      await openEngineOnce(packageConnection(), engineOf("acmecached"), ADMIN, within(), {}),
+      await openEngineOnce(packageConnection(), engineOf("acmecached"), ADMIN, within(), {}, 60_000),
     );
     expect(typeof session.health).toBe("function");
     expect(seen).toEqual(["open"]);
@@ -923,7 +923,10 @@ describe("the local file of a provider package's engine", () => {
   ])[] = [
     ["the editor's session", (connection, engine) => getOrCreateEditorSession(connection, engine, ADMIN)],
     ["the metadata session", (connection, engine) => getOrCreateMetadataSession(connection, engine, ADMIN)],
-    ["Test Connection's one open", (connection, engine) => openEngineOnce(connection, engine, ADMIN, within(), {})],
+    [
+      "Test Connection's one open",
+      (connection, engine) => openEngineOnce(connection, engine, ADMIN, within(), {}, 60_000),
+    ],
   ];
 
   /** Every way `open` of `engine` failed to refuse `fields` by `sentence`, not-sent and naming no provider, before the open. */

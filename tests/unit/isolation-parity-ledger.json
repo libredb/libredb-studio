@@ -2780,7 +2780,7 @@
       "surface": "consoleQueryTimeout",
       "openedBy": "#2912",
       "legacy": "A console read ran under the connection's query timeout alone (readDependencies' queryTimeoutMs in src/lib/db/providers/stream/rabbitmq/index.ts@242a431e9): with a query timeout of 1 ms a read was refused in 6 ms, 503 connection, The connection got no answer after 0.1 seconds: ...",
-      "now": "The host hands the package a deadline of the query timeout plus EXECUTE_SLACK_MS, 10 s (executeDeadlineFor in src/lib/api/editor-query.ts), so the same read runs to its 1 s idle stop (RABBITMQ_IDLE_MS) and answers 200 with no rows and the idle warning; a RabbitMQ read now runs up to its query timeout plus 10 s, at most the package's 30 s (RABBITMQ_READ_DEADLINE_MS). Test Connection with a query timeout of 1 ms succeeds on both (measured on the pinned broker's run). Backlog PP279 weighs the host's slack against a configured query timeout for every package engine.",
+      "now": "Every Studio open of the package but Test Connection's is handed the connection's query timeout as its statement timeout (connectionStatementTimeout in src/lib/db/statement-timeout.ts), and the open's two management GETs each wait it, so with a query timeout of 1 ms the console's open is refused before any read, in the package's words, The management API at <host> did not answer the user check within 1 s., kind timeout, which the route answers 504 TIMEOUT_ERROR, not-sent (measured in process with each management answer held 5 ms: refused in 4 ms, where an open handed none opened). A read on an opened session runs under the host's deadline of the query timeout plus EXECUTE_SLACK_MS, 10 s (executeDeadlineFor in src/lib/api/editor-query.ts), up to its 1 s idle stop (RABBITMQ_IDLE_MS), at most the package's 30 s (RABBITMQ_READ_DEADLINE_MS). Test Connection hands its own statement timeout, so with a query timeout of 1 ms it succeeds on both (measured on the pinned broker's run). Backlog PP279 weighs the host's slack against a configured query timeout for every package engine.",
       "why": "The slack is the host's rule for every package engine, so the engine's own deadline answers first; RabbitMQ's read has no engine-side timeout. Its consumer is the connection dialog's query timeout."
     },
     {
@@ -3932,7 +3932,7 @@
       "surface": "callerStopCancelled",
       "openedBy": "#2938",
       "legacy": "A connect, the SELECT of a numbered database and each command waited for the driver's own timeouts, whatever the caller's deadline or signal (src/lib/db/providers/keyvalue/redis.ts@7bb89f0f0).",
-      "now": "Every wait ends at the call's deadline or signal, each connection the package opens waiting its own call's time left: the console, the tree, the panels and agent reads.",
+      "now": "Every wait ends at the call's deadline or signal; the open's connect waits the shorter of its time left and the statement timeout every Studio open hands it, the connection's query timeout or Studio's 60 s default (measured in process on a silent address with 8 s left: refused at 2 s handed 2,000 ms, connect ETIMEDOUT, and at the deadline handed none), and each later connection the package opens waits its own call's time left: the console, the tree, the panels and agent reads.",
       "why": "The package threads the SDK's CallContext through every wait."
     },
     {

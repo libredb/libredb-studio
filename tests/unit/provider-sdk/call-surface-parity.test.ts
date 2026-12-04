@@ -412,7 +412,7 @@ const OPTIONS_CENSUS = {
   queryTimeout: {
     where: "host",
     reason:
-      "The host turns the statement timeout into the deadline of each call it makes, and hands it to a package's open as statementTimeoutMs where the open's caller states one.",
+      "The host turns the statement timeout into the deadline of each call it makes, and hands it to a package's open as statementTimeoutMs: the connection's own on every route, Test Connection's on its test.",
   },
   ssl: {
     where: "host",

@@ -32,6 +32,7 @@ import {
   newQueryCallScope,
   type QueryPrepareOptions,
 } from "@/lib/db/types";
+import { QUERY_TIMEOUT_REFUSAL, validQueryTimeout } from "@/lib/db/statement-timeout";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { logger } from "@/lib/logger";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
@@ -94,19 +95,9 @@ export interface EditorQueryRefusal {
 const TIMER_MAX_MS = 2_147_483_647;
 
 /**
- * The connection dialog's bounds of a statement timeout, refused by name here because the host's deadline is computed
- * from it: a value that is not a whole number of milliseconds made that deadline NaN, and every query answered 500.
- */
-const QUERY_TIMEOUT_REFUSAL = `The connection's queryTimeout must be a whole number of milliseconds from 1 to ${TIMER_MAX_MS}.`;
-
-/** Whether `value` is a statement timeout the host can wait on: absent, or a whole number from 1 to `TIMER_MAX_MS`. */
-function validQueryTimeout(value: unknown): boolean {
-  if (value === undefined || value === null) return true;
-  return Number.isInteger(value) && (value as number) >= 1 && (value as number) <= TIMER_MAX_MS;
-}
-
-/**
- * Why a connection's statement timeout `value` is refused, or null when the host can wait on it. Read by
+ * Why a connection's statement timeout `value` is refused, or null when the host can wait on it: the one rule and
+ * sentence of src/lib/db/statement-timeout.ts, refused by name here because the host's deadline is computed from it (a
+ * value that is not a whole number of milliseconds made that deadline NaN, and every query answered 500). Read by
  * `checkEditorQuery`, by `POST /api/db/multi-query`, whose units each wait on it, and by `POST /api/db/profile`, whose
  * reads each wait on it.
  */

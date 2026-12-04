@@ -26,6 +26,7 @@ import path from "node:path";
 import {
   type Column,
   KEY_SCAN_OPAQUE_CURSOR_MAX_LENGTH,
+  type OpenContext,
   type ProviderImpl,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
@@ -53,6 +54,7 @@ import {
   StudioTimeoutRefusal,
 } from "@/lib/db/errors";
 import { openDeadlineSentence } from "@/lib/db/connect-budget";
+import { QUERY_TIMEOUT_REFUSAL } from "@/lib/db/statement-timeout";
 import { RESERVED_PROVIDERS_PATH, RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
 import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
 import { prepareHostPage } from "@/lib/db/host-paging";
@@ -811,6 +813,49 @@ describe("the published library's session-backed provider", () => {
     const refused = await rejection(() => createDatabaseProvider(connectionOf(FULL, { port: 70_000 })));
     expect(refused).toBeInstanceOf(DatabaseConfigError);
     expect(notSent(refused)).toBe(true);
+    expect(names(seen)).toEqual([]);
+  });
+
+  test("a package engine's open is handed the connection's statement timeout, by createDatabaseProvider's own session and getOrCreateProvider's cached one", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const budget = packageConnectBudget(servedEngineRecord(WORDS));
+      for (const [holder, connect] of [
+        [
+          "createDatabaseProvider",
+          async (connection: DatabaseConnection) => (await createDatabaseProvider(connection)).connect(),
+        ],
+        ["getOrCreateProvider", (connection: DatabaseConnection) => getOrCreateProvider(connection)],
+      ] as const) {
+        // The package's connect waited the handed bound and got nothing, so it answers in its own words naming it.
+        const seen = hooksFor(WORDS, {
+          open: (ctx) => Promise.reject(new Error(`no answer within ${(ctx as OpenContext).statementTimeoutMs} ms`)),
+        });
+        const start = Date.now();
+        const refused = await rejection(() => connect(connectionOf(WORDS, { queryTimeout: 5_000 })));
+        const handed = seen.calls.filter(({ name }) => name === "open").map(({ args }) => args[0] as OpenContext);
+        expect({ holder, handed: handed.map((ctx) => ctx.statementTimeoutMs) }).toEqual({ holder, handed: [5_000] });
+        // Studio still waits the engine's connect budget.
+        expect(handed[0]?.deadline ?? 0).toBeGreaterThanOrEqual(start + budget - 1_000);
+        expect({ holder, refused }).toEqual({ holder, refused: expect.any(ConnectionError) });
+        expect(notSent(refused)).toBe(true);
+        expect((refused as Error).message).toBe("no answer within 5000 ms");
+      }
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a connection whose query timeout is no whole number of milliseconds is refused by name when the provider is built, not-sent, before the package's open", async () => {
+    const seen = hooksFor(FULL);
+    for (const queryTimeout of [0, "5000"]) {
+      for (const build of [createDatabaseProvider, getOrCreateProvider]) {
+        const refused = await rejection(() => build(connectionOf(FULL, { queryTimeout })));
+        expect(refused).toBeInstanceOf(DatabaseConfigError);
+        expect((refused as Error).message).toBe(QUERY_TIMEOUT_REFUSAL);
+        expect(notSent(refused)).toBe(true);
+      }
+    }
     expect(names(seen)).toEqual([]);
   });
 
@@ -2179,27 +2224,27 @@ describe("the published library's cached session-backed provider", () => {
     expect(tunnelEvents.slice(5)).toEqual([`tunnels closed of ${connection.id}`]);
   });
 
-  test("two callers of one cached session each run their statements under their own connection's statement timeout", async () => {
+  test("a cached provider acquired under another query timeout reopens the cache's session handed its own statement timeout and runs its statements under it, and the provider acquired before reads not connected", async () => {
     const seen = hooksFor(FULL);
     const base = connectionOf(FULL);
     const brief = { ...base, queryTimeout: 5_000 } as DatabaseConnection;
     const patient = { ...base, queryTimeout: 600_000 } as DatabaseConnection;
     const first = await getOrCreateProvider(brief);
     const second = await getOrCreateProvider(patient);
-    expect(names(seen)).toEqual(["open"]);
-    expect(first.config).toBe(brief);
+    // As a legacy cached provider opened with another query timeout is disconnected and opened again.
+    expect(names(seen)).toEqual(["open", "close", "open"]);
+    const handed = seen.calls.filter(({ name }) => name === "open").map(({ args }) => args[0] as OpenContext);
+    expect(handed.map((ctx) => ctx.statementTimeoutMs)).toEqual([5_000, 600_000]);
+    expect(first.isConnected()).toBe(false);
     expect(second.config).toBe(patient);
-    await first.query("SELECT 1");
+    const before = Date.now();
     await second.query("SELECT 1");
-    const deadlines = seen.calls
+    const [deadline] = seen.calls
       .filter(({ name }) => name === "execute")
       .map(({ args }) => (args[2] as { deadline: number }).deadline);
-    expect(deadlines).toHaveLength(2);
-    // The second statement starts after the first, so its deadline is later by the timeouts' difference and the time
-    // between the two starts, which this tolerance bounds.
-    const apart = (deadlines[1] as number) - (deadlines[0] as number);
-    expect(apart).toBeGreaterThanOrEqual(595_000);
-    expect(apart).toBeLessThan(605_000);
+    // The statement's deadline is its connection's statement timeout plus the host's slack, which this tolerance bounds.
+    expect((deadline as number) - before).toBeGreaterThanOrEqual(600_000);
+    expect((deadline as number) - before).toBeLessThan(615_000);
     await removeProvider(base.id);
   });
 

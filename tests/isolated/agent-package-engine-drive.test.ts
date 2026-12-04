@@ -24,7 +24,13 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { CallContext, ExecuteRequest, OpenContext, TreeRequest } from "@libredb/provider-sdk/calls";
+import {
+  type CallContext,
+  DEFAULT_CONNECT_BUDGET_MS,
+  type ExecuteRequest,
+  type OpenContext,
+  type TreeRequest,
+} from "@libredb/provider-sdk/calls";
 import { PROVIDER_PROFILE_DENY_CODES, type ProviderProfileDenyCode, providerError } from "@libredb/provider-sdk/errors";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { createLocalWorld } from "@workflow/world-local";
@@ -1107,6 +1113,42 @@ describe("an agent run's drive on a provider package's engine", () => {
     } finally {
       error.mockRestore();
     }
+  });
+
+  test("a package engine's open is handed the connection's statement timeout", async () => {
+    const opens: OpenContext[] = [];
+    // The package's connect waited the handed bound and got nothing, so it answers in words naming it.
+    hooksFor(LANG, {
+      open: (ctx) => {
+        opens.push(ctx);
+        return Promise.reject(new Error(`no answer within ${ctx.statementTimeoutMs} ms`));
+      },
+    });
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    let run: Driven;
+    const start = Date.now();
+    try {
+      run = await drive(
+        { ...connectionOf(LANG), queryTimeout: 5_000 },
+        "agent",
+        "investigation",
+        [answersProse("No report.")],
+        undefined,
+        LANGUAGE_DATA.name,
+      );
+    } finally {
+      error.mockRestore();
+    }
+    expect(opens.map((ctx) => ctx.statementTimeoutMs)).toEqual([5_000]);
+    // Studio still waits the engine's connect budget.
+    expect(opens[0]?.deadline ?? 0).toBeGreaterThanOrEqual(start + DEFAULT_CONNECT_BUDGET_MS - 1_000);
+    // The run's grounding answers the open's failure in Studio's sentence, as for any failed open of a package: this
+    // route never carries a package's words.
+    expect(run.events.filter((event) => event.kind === "context-unavailable")).toEqual([
+      expect.objectContaining({ reasonCode: "CATALOG_READ_REFUSED" }),
+    ]);
+    expect(JSON.stringify(run.events)).not.toContain("no answer within");
+    policies.length = 0;
   });
 
   test("an agent-mode run on a package engine charges its read-only executes to the run's read allowance, records what they spent, and a spent allowance refuses the next read as Studio's own refusal", async () => {
