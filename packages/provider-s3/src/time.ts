@@ -19,7 +19,9 @@
  * wait in the limiter (`limiter.ts`) rejects with the signal's own reason, which the error mapping (`errors.ts`) words:
  * a timer's DOMException as the timeout, a cancel's reason as itself.
  *
- * A copy of the Qdrant package's module of the same rule, byte equal but for its docblocks.
+ * A copy of the Qdrant package's module of the same rule, byte equal but for its docblocks and for Qdrant's
+ * `stopError`, which S3 has no caller for: the record's own stop of a call carries its cancel as the signal's reason
+ * (provider.ts, `callerStop`), which the error mapping reads.
  *
  * The clock is a seam (`now`), so a test fixes it and asserts whole-second figures, never one read from the wall clock.
  */
@@ -65,9 +67,4 @@ export function callBudget(ctx: CallTimeSource, capMs: number, now: () => number
     signal: AbortSignal.any([ctx.signal, timer]),
     stoppedAtDeadline: () => timer.aborted || (ctx.signal.aborted && now() >= ctx.deadline),
   };
-}
-
-/** The error a stop of `budget`'s signal answers: `timedOut` for the deadline, `cancelled` for the caller going. */
-export function stopError(budget: CallBudget, timedOut: () => Error, cancelled: () => Error): Error {
-  return budget.stoppedAtDeadline() ? timedOut() : cancelled();
 }

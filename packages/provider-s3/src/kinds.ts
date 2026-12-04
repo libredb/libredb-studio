@@ -8,11 +8,13 @@
  * `QueryError`, a deadline `TimeoutError` and a cancel `QueryCancelledError`. An agent read past one of its budgets is
  * that budget's refusal (`RowBudgetRefusal`, `ByteBudgetRefusal`, `TimeBudgetRefusal`), each a `QueryError` as Studio's
  * classes of those kinds are Studio's query error, so a branch that asks whether a failure is a query error reads them
- * as the legacy branch did. None of them is Studio's class: the package imports nothing of Studio's core, and Studio
- * reads only the kind each one carries. Unlike Studio's classes, none carries the type-id or the statement: the engine
- * and the statement are the call's, never the error's.
+ * as the legacy branch did. A request the record refuses before anything is sent, on a session whose profile does not
+ * read it, is `RefusedBeforeSendError`. None of them is Studio's class: the package imports nothing of Studio's core,
+ * and Studio reads only the kind each one carries, which `toThrown` turns every one into at the record's edge. Unlike
+ * Studio's classes, none carries the type-id or the statement: the engine and the statement are the call's, never the
+ * error's, and Studio's host names the statement beside the refusal it reads.
  */
-import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
+import { type ProviderErrorKind, providerError } from "@libredb/provider-sdk/errors";
 
 /** The contract kinds the package raises. */
 export type S3ErrorKind = Extract<
@@ -21,6 +23,7 @@ export type S3ErrorKind = Extract<
   | "connection"
   | "authentication"
   | "query"
+  | "refused-before-send"
   | "row-budget-refusal"
   | "byte-budget-refusal"
   | "time-budget-refusal"
@@ -112,4 +115,28 @@ export class QueryCancelledError extends S3Failure {
     super(message, "cancelled");
     this.name = "QueryCancelledError";
   }
+}
+
+/** A request the record refused before anything was sent: the contract's `refused-before-send` kind, not sent. */
+export class RefusedBeforeSendError extends S3Failure {
+  constructor(message: string) {
+    super(message, "refused-before-send");
+    this.name = "RefusedBeforeSendError";
+  }
+}
+
+/**
+ * What the record throws for `error`: a failure of this package as the SDK's provider error of its kind and sentence,
+ * the outcome `not-sent` on a refusal before anything was sent, with the package's own failure as its `cause`, as the
+ * `Error` constructor's option installs one. Anything else leaves as itself: a refusal of the call's egress service is
+ * Studio's own answer and passes as the very object, and a defect is never reworded.
+ */
+export function toThrown(error: unknown): unknown {
+  if (!(error instanceof S3Failure)) return error;
+  const thrown = providerError(error.kind, {
+    message: error.message,
+    ...(error.kind === "refused-before-send" ? { outcome: "not-sent" as const } : {}),
+  });
+  Object.defineProperty(thrown, "cause", { value: error, writable: true, enumerable: false, configurable: true });
+  return thrown;
 }

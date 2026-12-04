@@ -1,5 +1,5 @@
 /**
- * The package's build, `node build.mjs`: an entry that holds the record, the manifest and the function table and loads
+ * The package's build, `node build.mjs`: an entry that holds the record and the manifest and loads
  * no driver, and the Parquet driver in chunks only the first Parquet preview imports, hyparquet 1.33.0 in one and
  * hyparquet-compressors 1.1.3 with fzstd and hysnappy in the other, with the notices of every bundled package, and no
  * output that imports the file system.
@@ -7,13 +7,15 @@
  * Each of the build's five metafile checks is held here on planted metafiles, shaped as esbuild's split build writes
  * them (an entry output, a shared chunk it imports, and the two driver chunks it imports dynamically), so a check that
  * stops refusing what it refuses fails a test. The CLI's argument refusals run `node build.mjs` itself in a child,
- * since they end its process. The real build's titles come with the record, which src/index.ts serves.
+ * since they end its process. The real build's titles build src/index.ts, the record, once, and read its metafile and
+ * its outputs.
  */
-import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  buildPackage,
   DRIVER_PACKAGES,
   DRIVER_VERSIONS,
   refuseDependencies,
@@ -258,5 +260,94 @@ describe("the build's command line", () => {
       expect(run.stdout.toString()).toBe("");
     },
     30_000,
+  );
+});
+
+/** The real build takes a few seconds; each test that waits on it carries an explicit bound. */
+const BUILD_BOUND_MS = 120_000;
+
+describe("the real build", () => {
+  let out = "";
+  let built: Planted = { inputs: {}, outputs: {} };
+
+  beforeAll(async () => {
+    const working = mkdtempSync(path.join(tmpdir(), "s3-real-build-"));
+    scratch.push(working);
+    out = path.join(working, "out");
+    await buildPackage({ outdir: out, metafile: path.join(working, "meta.json") });
+    built = JSON.parse(readFileSync(path.join(working, "meta.json"), "utf8")) as Planted;
+  }, BUILD_BOUND_MS);
+
+  /** The outputs `starts` reach by edges of `kind`, `starts` among them. */
+  function reached(starts: readonly string[], kind: Edge["kind"]): Set<string> {
+    const seen = new Set<string>();
+    const pending = [...starts];
+    while (pending.length > 0) {
+      const output = pending.pop() as string;
+      if (seen.has(output)) continue;
+      seen.add(output);
+      for (const edge of built.outputs[output]?.imports ?? []) {
+        if (edge.kind === kind && edge.external !== true) pending.push(edge.path);
+      }
+    }
+    return seen;
+  }
+
+  test(
+    "the entry's static closure holds the record and no driver, and two chunks hold hyparquet 1.33.0 and hyparquet-compressors 1.1.3",
+    () => {
+      const entry = Object.keys(built.outputs).find((output) => built.outputs[output]?.entryPoint === "src/index.ts");
+      if (entry === undefined) throw new Error("the metafile names no output for src/index.ts");
+      const statics = reached([entry], "import-statement");
+      const entryInputs = [...statics].flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
+      for (const held of ["src/provider.ts", "src/client.ts", "src/console/commands.ts", "src/preview-parquet.ts"])
+        expect(entryInputs).toContain(held);
+      expect(entryInputs.filter((input) => input.includes("node_modules/"))).toEqual([]);
+      // The two chunks the entry's closure imports dynamically hold the driver, one package set each.
+      const dynamics = [
+        ...new Set(
+          [...statics].flatMap((output) =>
+            (built.outputs[output]?.imports ?? [])
+              .filter((edge) => edge.kind === "dynamic-import")
+              .map((edge) => edge.path),
+          ),
+        ),
+      ];
+      expect(dynamics).toHaveLength(2);
+      const lazyInputs = [...reached(dynamics, "import-statement")]
+        .filter((output) => !statics.has(output))
+        .flatMap((output) => Object.keys(built.outputs[output]?.inputs ?? {}));
+      const packages = new Set(
+        lazyInputs.flatMap((input) => {
+          const match = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input);
+          return match === null ? [] : [match[1]];
+        }),
+      );
+      expect([...packages].sort()).toEqual([...DRIVER_PACKAGES]);
+      for (const [name, version] of Object.entries(DRIVER_VERSIONS)) {
+        const manifest = JSON.parse(
+          readFileSync(path.join(PACKAGE, "../../node_modules", name, "package.json"), "utf8"),
+        ) as { version: string };
+        expect({ name, version: manifest.version }).toEqual({ name, version });
+      }
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the build writes the entry, its chunks and the notices and nothing else",
+    () => {
+      const written = readdirSync(out, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => path.relative(out, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
+        .sort();
+      const chunks = written.filter((file) => /^dist\/chunks\/[^/]+\.mjs$/.test(file));
+      expect(chunks.length).toBeGreaterThanOrEqual(2);
+      expect(written.filter((file) => !chunks.includes(file))).toEqual(["THIRD_PARTY_NOTICES.txt", "dist/index.mjs"]);
+      // The entry loads no module by a computed name: every import() it holds names a chunk literally.
+      const entryText = readFileSync(path.join(out, "dist", "index.mjs"), "utf8");
+      expect(entryText.match(/\bimport\(\s*[^"'`\s)]/g)).toBeNull();
+    },
+    BUILD_BOUND_MS,
   );
 });
