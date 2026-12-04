@@ -60,6 +60,7 @@ COPY packages/provider-opcua/package.json ./packages/provider-opcua/
 COPY packages/provider-oxia/package.json ./packages/provider-oxia/
 COPY packages/provider-qdrant/package.json ./packages/provider-qdrant/
 COPY packages/provider-rabbitmq/package.json ./packages/provider-rabbitmq/
+COPY packages/provider-redis/package.json ./packages/provider-redis/
 COPY packages/provider-snmp/package.json ./packages/provider-snmp/
 COPY packages/provider-sparkplug/package.json ./packages/provider-sparkplug/
 COPY packages/provider-sqlite/package.json ./packages/provider-sqlite/

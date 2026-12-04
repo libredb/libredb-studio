@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Re-records every capture in this directory on a fresh digest-pinned Redis 8.10.2 server:
 #
-#   tests/fixtures/redis/8.10.2/agent-boundary/run.sh
+#   packages/provider-redis/tests/fixtures/8.10.2/agent-boundary/run.sh
 #
 # One container named <REDIS_PREFIX>redis (default prefix libredb-agent-), with the image's own configuration, so its
 # `default` user is the stock `on nopass ~* &* +@all`, on 127.0.0.1:REDIS_PORT (default 16390), removed when the run
@@ -16,4 +16,4 @@ trap cleanup EXIT
 cleanup
 docker run -d --name "$name" -p "127.0.0.1:$port:6379" "$image" >/dev/null
 until [ "$(docker exec "$name" redis-cli ping 2>/dev/null || true)" = PONG ]; do sleep 1; done
-REDIS_TARGET="127.0.0.1:$port" REDIS_IMAGE="$image" REDIS_OUT="$dir" bun "$dir/../../agent-boundary-probe.ts"
+REDIS_TARGET="127.0.0.1:$port" REDIS_IMAGE="$image" REDIS_OUT="$dir" bun "$dir/../../../live/agent-boundary-probe.ts"

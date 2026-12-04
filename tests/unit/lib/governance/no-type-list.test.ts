@@ -6,7 +6,7 @@
  * "a provider this Studio has", which drifts from the first the day the two are built differently.
  *
  * It reads every module under `src/lib/governance`, recursively, as text. `ALLOWED_ENGINES_DEFAULT` in `config.ts`
- * names six type ids as a policy default, which `tests/unit/lib/no-engine-branches.test.ts` lists among its
+ * names five type ids as a policy default, which `tests/unit/lib/no-engine-branches.test.ts` lists among its
  * registries; it says which engines governance admits when the variable is unset, not which type ids name a provider.
  *
  * The scan matches names, so it sees a set built from either list `compatibility.ts` exports and a check declared

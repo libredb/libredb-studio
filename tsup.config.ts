@@ -131,7 +131,6 @@ export default defineConfig({
     // its optional `require('kerberos')` is unresolvable at build time.
     "cassandra-driver",
     "mongodb",
-    "ioredis",
     // The etcd provider's gRPC client and the loader that reads its generated descriptor.
     "@grpc/grpc-js",
     "@grpc/proto-loader",

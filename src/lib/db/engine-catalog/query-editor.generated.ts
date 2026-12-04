@@ -48,15 +48,6 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     historyMask: null,
     generators: null,
   }),
-  redis: Object.freeze({
-    tabType: "redis",
-    offersColumnProfiling: false,
-    offersCodeGeneration: true,
-    offersCountQuery: false,
-    offersSqlExport: true,
-    historyMask: null,
-    generators: null,
-  }),
   s3: Object.freeze({
     tabType: "s3",
     offersColumnProfiling: false,
@@ -78,7 +69,6 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
   libredb: Object.freeze({ monacoId: "libredb" }),
   mongodb: Object.freeze({ monacoId: "json" }),
   promql: Object.freeze({ monacoId: "promql" }),
-  redis: Object.freeze({ monacoId: "redis" }),
   s3: Object.freeze({ monacoId: "s3" }),
   sql: Object.freeze({ monacoId: "sql" }),
 });
@@ -93,7 +83,6 @@ export const BUNDLED_EDITOR_LANGUAGES = Object.freeze({
   kubectl: Object.freeze({ accent: "border-hue-teal-alt/40", console: false }),
   libredb: Object.freeze({ accent: "border-hue-violet/40", console: false }),
   promql: Object.freeze({ accent: "border-hue-indigo/40", console: false }),
-  redis: Object.freeze({ accent: "border-hue-fuchsia/40", console: false }),
   s3: Object.freeze({ accent: "border-hue-indigo-alt/40", console: false }),
   sql: Object.freeze({ accent: "border-hue-blue/40", console: false }),
 });

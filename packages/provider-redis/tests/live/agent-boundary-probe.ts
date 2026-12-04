@@ -2,7 +2,7 @@
  * Seeds the server a <version>/agent-boundary/run.sh started, sends the agent boundary plan as every principal the
  * agent read-only profile may meet, and writes what the server answered into that run.sh's directory.
  *
- *   bun tests/fixtures/redis/agent-boundary-probe.ts
+ *   bun packages/provider-redis/tests/live/agent-boundary-probe.ts
  *
  * The environment carries REDIS_TARGET (host:port of a server whose `default` user is the stock `nopass`), REDIS_IMAGE
  * (the image with its digest) and REDIS_OUT (the directory to write). Every ACL user's password is generated here for

@@ -450,7 +450,7 @@
         },
         "language": {
           "queryLanguage": "json",
-          "monacoId": "redis",
+          "monacoId": "rediscli",
           "accent": "border-hue-fuchsia/40",
           "console": false,
           "tokenizerData": {
@@ -1102,8 +1102,8 @@
           "connectionFieldClasses": []
         },
         "reasons": {
-          "statementRead": "Opened on its own: run_redis_read runs under the boundary agent mode uses, the closed table of metadata reads and an ACL user the server refuses every write probe before every command, on that command's own connection, with every answer projected to counts, types and sizes (docs/providers/redis.md section 16).",
-          "redaction": "The one command `readRedisCommandText()` reads for the provider: its name is kept.",
+          "statementRead": "Opened on its own: run_redis_read runs under the boundary agent mode uses, the closed table of metadata reads and an ACL user the server refuses every write probe before every command, on that command's own connection, with every answer projected to counts, types and sizes (src/agent-read.ts, src/read-only-proof.ts, src/metadata-read.ts).",
+          "redaction": "The package's redaction reader (src/redaction.ts) keeps the one command `readRedisCommandText()` (src/command-text.ts) reads: its name, and a ? per argument.",
           "readsSqlText": "A Redis command line is read by the provider's own command reader, and it never reaches the SQL readers on the query path (#297).",
           "languageSha256": "Redis: the package's closed table of metadata reads (src/agent-statement.ts), DBSIZE and, for one key a command names, TYPE, EXISTS, TTL, PTTL, STRLEN, LLEN, HLEN, SCARD, ZCARD, XLEN, OBJECT ENCODING and MEMORY USAGE, which agent mode's request reader (src/language.ts) and the provider both read before anything is sent; before every agent command, on that command's own connection, the server must refuse the connection's ACL user the write, admin, dangerous, scripting and pubsub probes (src/read-only-proof.ts), and every answer is projected to counts, types and sizes (src/metadata-read.ts). The confirmation reader (src/confirmation.ts) is the legacy row's, read by the console's own command reader, and does not decide alone."
         }

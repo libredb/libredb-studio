@@ -55,12 +55,15 @@ describe("the manifest", () => {
     // Studio's own paste reader for Redis read, its editor tokenizer, which the legacy Monarch grammar drew, the
     // schema refresh pattern of its capabilities, its grants, its object model, its presentation, rediscli, which
     // Studio's own language leg stated (language.test.ts holds it to that leg), and the request functions of its dialect,
-    // Studio's own generator row for Redis (generators.test.ts).
+    // Studio's own generator row for Redis (generators.test.ts). The Monaco language is the statement language's name:
+    // the installed editor registers a language of its own called `redis`, and a tokenizer stated as data is drawn only
+    // under an id the editor does not take, so Studio's admission refuses `redis` beside tokenizerData.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/formats",
       "/connection/connectionString/paste/reader",
       "/connection/connectionString/paste/urlForm (added)",
       "/editor/dialect/requestFunctions (added)",
+      "/editor/language/monacoId",
       "/editor/language/tokenizerData (added)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
@@ -69,6 +72,10 @@ describe("the manifest", () => {
       "/statementLanguageData",
     ]);
     expect(legacyDeclaration.statementLanguageData).toBeNull();
+    expect([legacyDeclaration.editor.language.monacoId, engine?.editor.language.monacoId]).toEqual([
+      "redis",
+      "rediscli",
+    ]);
     // The legacy provider answers no caution at open and Redis declares no credential warning, so the manifest states
     // neither.
     expect(engine?.cautions).toBeUndefined();
@@ -82,7 +89,7 @@ describe("the manifest", () => {
     expect(engine?.safeguards.writePaths).toEqual(legacyDeclaration.safeguards.writePaths as never);
   });
 
-  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data and its reason", () => {
+  test("the grants equal the legacy register row, and the reasons but the two that named Studio's files or a document, but the digest of the package's own language data and its reason", () => {
     const stated = engine?.grants;
     if (stated === undefined || engine?.statementLanguageData == null) {
       throw new Error("The manifest states no grants or no language data.");
@@ -95,8 +102,26 @@ describe("the manifest", () => {
       .digest("hex");
     expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
-    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
-    expect(reasons).toEqual(legacyRow.reasons);
+    const { languageSha256: reviewed, statementRead, redaction, ...reasons } = stated.reasons as Record<string, string>;
+    const {
+      statementRead: legacyStatementRead,
+      redaction: legacyRedaction,
+      ...legacyReasons
+    } = legacyRow.reasons as Record<string, string>;
+    expect(reasons).toEqual(legacyReasons);
+    // The two legacy reasons named a Studio document and a reader Studio held; the package's name its own modules.
+    expect(legacyStatementRead).toContain("docs/providers/redis.md");
+    expect(statementRead).toBe(
+      "Opened on its own: run_redis_read runs under the boundary agent mode uses, the closed table of metadata reads and an ACL user the server refuses every write probe before every command, on that command's own connection, with every answer projected to counts, types and sizes (src/agent-read.ts, src/read-only-proof.ts, src/metadata-read.ts).",
+    );
+    expect(legacyRedaction).toBe("The one command `readRedisCommandText()` reads for the provider: its name is kept.");
+    expect(redaction).toBe(
+      "The package's redaction reader (src/redaction.ts) keeps the one command `readRedisCommandText()` (src/command-text.ts) reads: its name, and a ? per argument.",
+    );
+    for (const reason of Object.values(stated.reasons as Record<string, string>)) {
+      expect(reason).not.toContain("src/lib");
+      expect(reason).not.toContain("docs/");
+    }
     expect(reviewed).toStartWith("Redis: the package's closed table of metadata reads");
     // The command redaction names the reader the package's function table exports, and the confirmation does not decide
     // alone, so Studio's SQL keyword reading stays in front of the reader.

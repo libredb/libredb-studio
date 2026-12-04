@@ -41,7 +41,7 @@ const RUNTIME_FILES = [
   "packages/provider-rabbitmq/tests/unit/dial-runtimes.test.ts",
   "packages/provider-mqtt/tests/unit/dial-runtimes.test.ts",
   "tests/unit/db/snowflake/key-runtimes.test.ts",
-  "tests/integration/db/redis-driver.test.ts",
+  "packages/provider-redis/tests/integration/driver.test.ts",
   "tests/unit/lib/shutdown-drain-runtimes.test.ts",
   "tests/unit/lib/provider-host/node-builtins-runtimes.test.ts",
   "tests/unit/scripts/providers-lock.test.ts",

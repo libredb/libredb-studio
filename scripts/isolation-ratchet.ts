@@ -709,6 +709,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/db/types.ts", ids: ["netconf"], line: '| "netconf"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["opcua"], line: '| "opcua"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["opcua"], line: '| "opcua"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["redis"], line: '| "redis"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["redis"], line: '| "redis"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =

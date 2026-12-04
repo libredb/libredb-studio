@@ -65,27 +65,6 @@ export const MongoDBIcon: React.FC<IconProps> = ({ className, ...props }) => (
   </svg>
 );
 
-/** Redis diamond/stack logo */
-export const RedisIcon: React.FC<IconProps> = ({ className, ...props }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    {...props}
-  >
-    <path d="M12 3L2 9l10 6 10-6-10-6z" />
-    <path d="M2 15l10 6 10-6" />
-    <path d="M2 9v6" />
-    <path d="M22 9v6" />
-    <path d="M12 15v6" />
-    <path d="M2 12l10 6 10-6" />
-  </svg>
-);
-
 /** Oracle arch/pillar logo (simplified) */
 export const OracleIcon: React.FC<IconProps> = ({ className, ...props }) => (
   <svg

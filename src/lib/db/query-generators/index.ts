@@ -12,7 +12,6 @@ import {
 import { FIRESTORE_GENERATORS } from "@/lib/db/providers/document/firestore/console/generators";
 import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generators";
 import { ETCD_GENERATORS } from "@/lib/db/providers/keyvalue/etcd/generators";
-import { REDIS_GENERATORS } from "@/lib/db/providers/keyvalue/redis-generators";
 import { S3_GENERATORS } from "@/lib/db/providers/objectstore/s3/console/generators";
 import { KUBECTL_GENERATORS } from "@/lib/db/providers/platform/kubernetes/generators";
 import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
@@ -55,7 +54,6 @@ type TemplateDialect = {
  */
 const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   libredb: LIBREDB_GENERATORS,
-  redis: REDIS_GENERATORS,
   etcd: ETCD_GENERATORS,
   firestore: FIRESTORE_GENERATORS,
   s3: S3_GENERATORS,

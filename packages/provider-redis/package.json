@@ -10,7 +10,9 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "live:nested-reply": "bun tests/live/nested-reply-live.ts",
+    "live:mcp-read": "bun tests/live/redis-mcp-read.ts"
   },
   "dependencies": {
     "ioredis": "5.11.1"

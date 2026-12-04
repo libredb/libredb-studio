@@ -62,11 +62,11 @@
     },
     {
       "title": "NoSQL Database Providers",
-      "purpose": "Document the MongoDB provider (src/lib/db/providers/document/mongodb/index.ts) and Redis provider (src/lib/db/providers/keyvalue/redis.ts). Cover JSON-based query format for MongoDB (collection, operation, filter, options), Redis command execution, and how both extend BaseDatabaseProvider.",
+      "purpose": "Document the MongoDB provider (src/lib/db/providers/document/mongodb/index.ts) and the Redis provider package (packages/provider-redis). Cover JSON-based query format for MongoDB (collection, operation, filter, options), Redis command execution, how MongoDB extends BaseDatabaseProvider, and how the Redis package serves its record through the provider SDK.",
       "parent": "Database Provider System",
       "page_notes": [
-        "Redis maps onto the SQL-oriented provider interface by convention: getSchema() uses a non-blocking SCAN (never KEYS *) and groups key prefixes as 'tables'; health/metrics come from INFO; slow queries / sessions from SLOWLOG GET / CLIENT LIST. See docs/providers/redis.md.",
-        "MongoDB, Redis and the embedded LibreDB extend BaseDatabaseProvider directly (NOT SQLBaseProvider) - they are the three providers with no SQL grammar."
+        "Redis's package maps onto Studio's object surface by convention: its tree uses a non-blocking SCAN (never KEYS *) and groups key prefixes as key patterns; health/metrics come from INFO; slow queries / sessions from SLOWLOG GET / CLIENT LIST. See docs/providers/redis.md.",
+        "MongoDB and the embedded LibreDB extend BaseDatabaseProvider directly (NOT SQLBaseProvider) - they are the two legacy providers with no SQL grammar; Redis is served from its provider package."
       ]
     },
     {
@@ -165,7 +165,7 @@
     },
     {
       "title": "Integration, Hook & Component Tests",
-      "purpose": "Document integration tests (tests/integration/db/) that test each database provider (postgres, mysql, sqlite, oracle, mssql, mongodb, redis) with mocked drivers. Document hook tests (tests/hooks/) that test all 12 custom React hooks. Document component tests (tests/components/) covering all major UI components including Studio, QueryEditor, ResultsGrid, ConnectionModal, admin tabs, monitoring tabs, sidebar, schema-explorer, and studio sub-components.",
+      "purpose": "Document integration tests (tests/integration/db/) that test each database provider (postgres, mysql, sqlite, oracle, mssql, mongodb) with mocked drivers. Document hook tests (tests/hooks/) that test all 12 custom React hooks. Document component tests (tests/components/) covering all major UI components including Studio, QueryEditor, ResultsGrid, ConnectionModal, admin tabs, monitoring tabs, sidebar, schema-explorer, and studio sub-components.",
       "parent": "Testing Strategy"
     },
     {

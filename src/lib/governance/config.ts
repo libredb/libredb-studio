@@ -114,21 +114,14 @@ export function governanceMaxStalenessMs(): number {
 }
 
 /** The engines a governance install admits when `GOVERNANCE_ALLOWED_ENGINES` is unset. */
-const ALLOWED_ENGINES_DEFAULT: readonly string[] = Object.freeze([
-  "postgres",
-  "mysql",
-  "mssql",
-  "oracle",
-  "mongodb",
-  "redis",
-]);
+const ALLOWED_ENGINES_DEFAULT: readonly string[] = Object.freeze(["postgres", "mysql", "mssql", "oracle", "mongodb"]);
 
 /** The shape of a Studio connection type id, which the contract's CHECK on `connections_v1.engine` enforces. */
 const ENGINE_ID = /^[a-z][a-z0-9]{0,31}$/;
 
 /**
  * The connection type ids governance admits: `GOVERNANCE_ALLOWED_ENGINES` as a comma list, trimmed, with empty
- * entries dropped and each engine kept once, or the six engines of a governance install when unset or blank. An
+ * entries dropped and each engine kept once, or the five engines of a governance install when unset or blank. An
  * engine that opens a local file is never admitted, whatever this list says (docs/GOVERNANCE.md, row admission).
  */
 export function governanceAllowedEngines(): readonly string[] {

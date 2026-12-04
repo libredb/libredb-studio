@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Re-records every capture in this directory on a fresh digest-pinned Valkey 9.1.2 server:
 #
-#   tests/fixtures/redis/valkey-9.1.2/agent-boundary/run.sh
+#   packages/provider-redis/tests/fixtures/valkey-9.1.2/agent-boundary/run.sh
 #
 # One container named <REDIS_PREFIX>valkey (default prefix libredb-agent-), with the image's own configuration, so its
 # `default` user is the stock `on nopass ~* &* +@all`, on 127.0.0.1:REDIS_PORT (default 16391), removed when the run
@@ -16,4 +16,4 @@ trap cleanup EXIT
 cleanup
 docker run -d --name "$name" -p "127.0.0.1:$port:6379" "$image" >/dev/null
 until [ "$(docker exec "$name" valkey-cli ping 2>/dev/null || true)" = PONG ]; do sleep 1; done
-REDIS_TARGET="127.0.0.1:$port" REDIS_IMAGE="$image" REDIS_OUT="$dir" bun "$dir/../../agent-boundary-probe.ts"
+REDIS_TARGET="127.0.0.1:$port" REDIS_IMAGE="$image" REDIS_OUT="$dir" bun "$dir/../../../live/agent-boundary-probe.ts"

@@ -34,7 +34,6 @@ export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<Le
   postgres: () => import("@/lib/db/providers/sql/postgres").then((loaded) => loaded.POSTGRES_LEGACY_PROVIDER),
   prometheus: () =>
     import("@/lib/db/providers/timeseries/prometheus/index").then((loaded) => loaded.PROMETHEUS_LEGACY_PROVIDER),
-  redis: () => import("@/lib/db/providers/keyvalue/redis").then((loaded) => loaded.REDIS_LEGACY_PROVIDER),
   s3: () => import("@/lib/db/providers/objectstore/s3/index").then((loaded) => loaded.S3_LEGACY_PROVIDER),
   snowflake: () => import("@/lib/db/providers/sql/snowflake/index").then((loaded) => loaded.SNOWFLAKE_LEGACY_PROVIDER),
   spark: () => import("@/lib/db/providers/sql/spark/index").then((loaded) => loaded.SPARK_LEGACY_PROVIDER),

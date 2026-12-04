@@ -17,7 +17,6 @@ export interface LegacyLanguageFamilies {
   readonly libredbkv: ModuleLanguageFamily<"libredbkv">;
   readonly mongo: MongoFamily;
   readonly promql: ModuleLanguageFamily<"promql">;
-  readonly rediscli: ModuleLanguageFamily<"rediscli">;
   readonly s3api: ModuleLanguageFamily<"s3api">;
 }
 

@@ -302,12 +302,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "A metric is written by scrapes and recording rules, not declared with columns, so there is no column definition to change.",
     ] as const),
   }),
-  redis: Object.freeze({
-    tableDdl: "refused",
-    refusal: "-- Redis: Cannot generate table DDL. Keys are not tables and have no column definitions to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze(["Keys are not tables and have no column definitions to change."] as const),
-  }),
   s3: Object.freeze({
     tableDdl: "refused",
     refusal:

@@ -9,9 +9,13 @@
  * to an entry, bun.lock must record the entries, and every image
  * build that installs from a partial file set must copy the patches in first (Bun itself refuses an install whose
  * patch file is missing or does not apply).
+ *
+ * A provider package that ships a patched driver keeps its own copy of the patch under its patches/ directory, since
+ * its build reads it there, while the root install applies the root's. The two must not drift, so every package copy
+ * must be a byte copy of the root's patch of the same name, and that patch an entry of patchedDependencies.
  */
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -52,6 +56,35 @@ function hunks(patch: string): Hunk[] {
   return found;
 }
 
+/**
+ * Each provider package's copy of a patch under `root` that is not a byte copy of the root's patch of the same name, or
+ * whose name no entry of the root's patchedDependencies names, in one sentence each.
+ */
+function patchCopyDrift(root: string): string[] {
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+    readonly patchedDependencies?: Record<string, string>;
+  };
+  const named = new Set(Object.values(manifest.patchedDependencies ?? {}));
+  const drift: string[] = [];
+  for (const directory of readdirSync(join(root, "packages"))
+    .filter((name) => name.startsWith("provider-"))
+    .sort()) {
+    const patches = join(root, "packages", directory, "patches");
+    if (!existsSync(patches)) continue;
+    for (const file of readdirSync(patches)
+      .filter((name) => name.endsWith(".patch"))
+      .sort()) {
+      const copy = `packages/${directory}/patches/${file}`;
+      const original = `patches/${file}`;
+      if (!named.has(original)) drift.push(`${copy}: patchedDependencies names no ${original}`);
+      else if (!readFileSync(join(root, copy)).equals(readFileSync(join(root, original)))) {
+        drift.push(`${copy} is not a byte copy of ${original}`);
+      }
+    }
+  }
+  return drift;
+}
+
 describe("patched dependencies", () => {
   const entries = Object.entries(PATCHED);
 
@@ -90,6 +123,10 @@ describe("patched dependencies", () => {
     expect(found.length).toBeGreaterThan(0);
     const missing = found.filter(({ file, after }) => !read(join("node_modules", name, file)).includes(after));
     expect(missing.map(({ file }) => file)).toEqual([]);
+  });
+
+  test("every provider package's copy of a patch is a byte copy of the root's patch of the same name, which patchedDependencies names", () => {
+    expect(patchCopyDrift(ROOT)).toEqual([]);
   });
 
   test("every file in patches/ belongs to an entry", () => {

@@ -3,7 +3,6 @@ import {
   PostgreSQLIcon,
   MySQLIcon,
   MongoDBIcon,
-  RedisIcon,
   OracleIcon,
   MSSQLIcon,
   LibreDBIcon,
@@ -89,7 +88,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
   duckdb: branded(CONNECTION_FORM.duckdb, DuckDBIcon, "text-hue-yellow-alt"),
   mongodb: branded(CONNECTION_FORM.mongodb, MongoDBIcon, "text-hue-emerald"),
-  redis: branded(CONNECTION_FORM.redis, RedisIcon, "text-hue-rose"),
   oracle: branded(CONNECTION_FORM.oracle, OracleIcon, "text-hue-red"),
   db2: branded(CONNECTION_FORM.db2, Db2Icon, "text-hue-purple"),
   mssql: branded(CONNECTION_FORM.mssql, MSSQLIcon, "text-hue-sky"),

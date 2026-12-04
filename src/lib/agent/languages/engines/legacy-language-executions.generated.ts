@@ -16,6 +16,5 @@ export const LEGACY_LANGUAGE_EXECUTIONS = Object.freeze({
   libredbkv: NO_TOOL_EXECUTION,
   mongo: MONGO_EXECUTION,
   promql: NO_TOOL_EXECUTION,
-  rediscli: NO_TOOL_EXECUTION,
   s3api: NO_TOOL_EXECUTION,
 } satisfies Readonly<Record<LegacyModuleLanguageId, AgentLanguageExecutionPack>>);
