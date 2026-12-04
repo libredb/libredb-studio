@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "4558a4ba88609f07f0afbbee7bf4d9f6eb70bfc8ba3d37febc656bcda8b7bf13";
+export const MANIFEST_SCHEMA_SHA256 = "238d350fdbda9b7e02b8b0db5f98f7df165551ab937b73046e43225b4cc3379e";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {

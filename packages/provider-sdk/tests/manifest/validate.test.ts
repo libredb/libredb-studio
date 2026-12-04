@@ -2379,10 +2379,10 @@ describe("schema refusals", () => {
       expect(refusalsFor(refreshing({ source, flags: "i" }))).toEqual([]);
     }
     expect(refusalsFor(refreshing({ source: "", flags: "i" }))).toEqual([refusal("out-of-range", `${AT}/source`)]);
-    expect(refusalsFor(refreshing({ source: "C".repeat(513), flags: "i" }))).toEqual([
+    expect(refusalsFor(refreshing({ source: "C".repeat(2049), flags: "i" }))).toEqual([
       refusal("out-of-range", `${AT}/source`),
     ]);
-    expect(refusalsFor(refreshing({ source: "C".repeat(512), flags: "i" }))).toEqual([]);
+    expect(refusalsFor(refreshing({ source: "C".repeat(2048), flags: "i" }))).toEqual([]);
     expect(refusalsFor(refreshing({ source: "CREATE" }))).toEqual([refusal("missing-key", AT, "flags")]);
     expect(refusalsFor(refreshing({ source: "CREATE", flags: "i", bogus: 1 }))).toEqual([
       refusal("unknown-key", AT, "bogus"),

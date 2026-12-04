@@ -5027,7 +5027,7 @@ export const MANIFEST_SCHEMA_TEXT = [
   '        "source": {',
   '          "type": "string",',
   '          "minLength": 1,',
-  '          "maxLength": 512',
+  '          "maxLength": 2048',
   "        },",
   '        "flags": {',
   '          "description": "i, so a statement\'s words match in any case.",',
