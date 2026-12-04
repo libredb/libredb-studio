@@ -112,8 +112,6 @@ describe("quoteLiteral", () => {
     // Prometheus writes PromQL, and no SQL statement is ever built for it either, so the same
     // portable claim holds for it (#1085).
     expect(quoteLiteral("a\\b", "prometheus")).toBe("'a\\b'");
-    // Nor for an etcdctl command (#1089).
-    expect(quoteLiteral("a\\b", "etcd")).toBe("'a\\b'");
   });
 
   test("escapes with a backslash for InfluxQL and doubles the quote for InfluxDB 3's SQL", () => {
@@ -198,8 +196,6 @@ describe("positionalPlaceholder", () => {
     expect(positionalPlaceholder("libredb", 1)).toBeNull();
     // PromQL binds nothing at all (#1085 5.1), so there is no placeholder to emit.
     expect(positionalPlaceholder("prometheus", 1)).toBeNull();
-    // Nor an etcdctl command: the provider refuses bound params outright (#1089 5.4).
-    expect(positionalPlaceholder("etcd", 1)).toBeNull();
     // Nor a Cypher statement: Cypher binds named `$name` parameters only, and the provider sends none in
     // this version, so the read policy refuses a parameter in the text before it is sent.
     expect(positionalPlaceholder("neo4j", 1)).toBeNull();

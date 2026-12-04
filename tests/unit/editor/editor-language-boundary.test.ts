@@ -92,13 +92,13 @@ export function literalUnionsOver(text: string, ids: ReadonlySet<string>, min: n
 describe("the helpers read what they claim", () => {
   test("importedPaths resolves alias, relative and dynamic imports and leaves packages out", () => {
     const text = [
-      'import { a } from "@/lib/db/providers/keyvalue/etcd/lexer";',
+      'import { a } from "@/lib/db/providers/keyvalue/acmekv/lexer";',
       'import type * as Monaco from "monaco-editor";',
       'import { b } from "../db/providers/objectstore/s3/names";',
       'const c = await import("./sql-completions");',
     ].join("\n");
     expect(importedPaths("src/lib/editor/x.ts", text)).toEqual([
-      "src/lib/db/providers/keyvalue/etcd/lexer",
+      "src/lib/db/providers/keyvalue/acmekv/lexer",
       "src/lib/db/providers/objectstore/s3/names",
       "src/lib/editor/sql-completions",
     ]);
@@ -106,11 +106,11 @@ describe("the helpers read what they claim", () => {
 
   test("registerLanguageCalls finds calls and skips a declaration", () => {
     const text = [
-      "export function registerEtcdLanguage(monaco) {}",
-      "registerEtcdLanguage(monaco);",
+      "export function registerAcmekvLanguage(monaco) {}",
+      "registerAcmekvLanguage(monaco);",
       "registerConsoleLanguage (monaco, language);",
     ].join("\n");
-    expect(registerLanguageCalls(text)).toEqual(["registerEtcdLanguage", "registerConsoleLanguage"]);
+    expect(registerLanguageCalls(text)).toEqual(["registerAcmekvLanguage", "registerConsoleLanguage"]);
   });
 
   test("registerCompletionCalls finds calls and skips a declaration", () => {

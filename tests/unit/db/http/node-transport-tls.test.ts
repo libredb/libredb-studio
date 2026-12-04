@@ -1,6 +1,6 @@
 /**
  * createNodeTransport over TLS: the material of the SSL / TLS panel reaches the handshake, and the certificate is
- * checked against the connection's identity (vector-family spec 3.7, the TLS matrix of R32 9, etcd E5).
+ * checked against the connection's identity (vector-family spec 3.7, the TLS matrix of R32 9, #1089 E5).
  *
  * The certificates are made with openssl when this file starts and never committed (makeCertificates in
  * tests/helpers/node-transport-fixtures.ts). A tunnel-shaped connection is the local forward, 127.0.0.1, dialled with
@@ -102,7 +102,7 @@ describe("the panel's material reaches the handshake", () => {
   });
 });
 
-describe("the identity the certificate is checked against (R32 9, etcd E5)", () => {
+describe("the identity the certificate is checked against (R32 9, #1089 E5)", () => {
   const TLS_FAILURE = /^The TLS connection failed \([A-Z][A-Z0-9_]*\)$/;
 
   async function refused(run: () => Promise<unknown>): Promise<TransportError> {

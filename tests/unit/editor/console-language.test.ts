@@ -16,7 +16,7 @@ interface MockState {
   completionProviders: { languageId: string; provider: Monaco.languages.CompletionItemProvider }[];
 }
 
-/** The harness of etcd-language.test.ts, kept local so no mock module is shared between test files (bun's module mocks are process-wide), plus completions. */
+/** The Monaco harness each editor language test keeps local, so no mock module is shared between test files (bun's module mocks are process-wide), plus completions. */
 function createMockMonaco() {
   const state: MockState = { registered: [], tokensProviders: [], configurations: [], completionProviders: [] };
   const monaco = {

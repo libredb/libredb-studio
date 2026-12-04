@@ -14,7 +14,7 @@
  * too, so the list cannot outlive the code it describes.
  *
  * It reads the repository's files through git's own lists (tracked, and untracked but not ignored), as
- * `tests/unit/db/etcd/seam-guard.test.ts` does, so a new file is read the day it is written.
+ * `tests/unit/db/auth/seam-guard.test.ts` does, so a new file is read the day it is written.
  */
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -158,7 +158,7 @@ function allowlistFindings(root: string, env?: NodeJS.ProcessEnv): string[] {
 
 /**
  * git's environment for a temporary repository: every GIT_ variable dropped and an empty global configuration,
- * so the caller's own settings cannot change what git lists (the etcd seam guard's helper).
+ * so the caller's own settings cannot change what git lists (the auth seam guard's helper).
  */
 function isolatedGitEnvironment(home: string): NodeJS.ProcessEnv {
   mkdirSync(home, { recursive: true });
@@ -244,7 +244,7 @@ describe("planted readers fail by name", () => {
   });
 
   test("a comparison inside a registry is the registry's own, and a test file is out of scope", () => {
-    const plant = 'export const x = (c: { queryDialect?: string }) => c.queryDialect !== "etcd";\n';
+    const plant = 'export const x = (c: { queryDialect?: string }) => c.queryDialect !== "acmekv";\n';
     const registry = readFileSync(join(ROOT, "src/lib/db/query-dialects.ts"), "utf8");
     expect(
       inPlantedRepository(

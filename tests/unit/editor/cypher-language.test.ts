@@ -17,8 +17,8 @@ import { editorLanguageForTabType } from "@/lib/editor/tab-language";
 import { CYPHER_CORPUS } from "../../fixtures/graph/cypher-corpus";
 
 // ---------------------------------------------------------------------------
-// Mock Monaco: the harness of etcd-language.test.ts, kept local for the reason that file gives, so no
-// mock module is shared between test files.
+// Mock Monaco: the harness each editor language test keeps local, so no mock module is shared between
+// test files (bun's module mocks are process-wide).
 // ---------------------------------------------------------------------------
 
 interface MockMonacoState {

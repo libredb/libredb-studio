@@ -11,9 +11,11 @@
  * requests `DELETE FROM` too. The register is planted through its reader (tests/helpers/planted-legacy-register.ts):
  * SQL Server's row reviews no grammar, and Databend's row grants `DELETE FROM`. A row that lists the form though the
  * engine's grammar does not request it is a planted package engine's, composed beside the bundled ones with its own
- * register row (`rowListedEngine`). Both modules are mocked before anything that reaches the grammar registry or the
- * grant reader is imported, because `SQL_GRAMMAR` and the legacy grants are composed from them when they load. So this
- * file imports only `bun:test` statically.
+ * register row (`rowListedEngine`). A row its register row grants decides alone is a planted package engine whose
+ * statement language data names a confirmation reader (`confirmationCatalog` in
+ * tests/helpers/planted-confirmation-readers.ts). Both modules are mocked before anything that reaches the grammar
+ * registry or the grant reader is imported, because `SQL_GRAMMAR` and the legacy grants are composed from them when
+ * they load. So this file imports only `bun:test` statically.
  */
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
@@ -61,6 +63,7 @@ const { LEGACY_ENGINE_IDS } = await import("@/lib/provider-host/legacy-adapter/i
 const { agentRailOfRecords } = await import("../../helpers/bundled-agent-registry");
 const { plantedEngineId } = await import("../../helpers/generator-engine");
 const { admittedFor, admittedManifest, generatedDigest, packageRow } = await import("../../helpers/package-catalog");
+const { confirmationCatalog, namingDrop } = await import("../../helpers/planted-confirmation-readers");
 type ClientCatalog = import("@/lib/catalog/client-catalog").ClientCatalog;
 
 /**
@@ -173,6 +176,21 @@ describe("a text-not-sql claim its register row does not grant", () => {
 describe("a listed claim", () => {
   test("the prometheus row is the whole answer", () => {
     expect(isDangerousQuery("update", "prometheus")).toBe(false);
+  });
+
+  test("a row its register row grants decides alone is the whole answer, and a write asks where the grant is withheld", () => {
+    const granted = confirmationCatalog(plantedEngineId(), namingDrop);
+    expect(granted.record.grants.decidesAlone).toBe(true);
+    // The row names no operation in an update, and its answer stands alone: the SQL reading is not asked.
+    expect(gate.statementAsks("update t set a = 1", gate.readingOfRecord(granted.record))).toBe(false);
+    // The control: the operation the row names asks.
+    expect(gate.statementAsks("drop x", gate.readingOfRecord(granted.record))).toBe(true);
+    // The same row with the grant withheld keeps the reading in front of it, and the write asks.
+    const withheld = confirmationCatalog(plantedEngineId(), namingDrop, { grants: { decidesAlone: false } });
+    expect(withheld.record.grants.decidesAlone).toBe(false);
+    expect(gate.statementAsks("update t set a = 1", gate.readingOfRecord(withheld.record))).toBe(true);
+    // The browser holds no package function, so its entry of the same engine asks about every statement.
+    expect(gate.isDangerousQuery("update t set a = 1", granted.entry)).toBe(true);
   });
 
   test("snowflake's session forms stay exempt", () => {

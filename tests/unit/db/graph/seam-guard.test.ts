@@ -25,7 +25,7 @@
  * - every module name in these files is a plain string.
  *
  * Each rule is proven both ways: the real sources pass, and a planted sample fails
- * by name. The guard is syntactic, as the Kafka and etcd guards are: a name built at
+ * by name. The guard is syntactic, as the other provider seam guards are: a name built at
  * run time, reflection, or text run as code is stated here rather than chased.
  */
 import { describe, expect, test } from "bun:test";

@@ -30,6 +30,8 @@ import {
   type AgentRunFailureReason,
   type AgentRunStatus,
 } from "@/lib/agent/types";
+import type { EditorLanguage } from "@/lib/editor/tab-language";
+import { bundledGeneratorCatalog } from "../../helpers/generator-engine";
 
 const OPENED: AgentLedgerEntry = {
   kind: "run-opened",
@@ -613,10 +615,18 @@ describe("foldLedgerEntries", () => {
     /*
       The language the server resolved from the run's capabilities when it recorded the draft
       (#1089). The rail renders the card with no capabilities, so this is the one fact that tints
-      an etcd draft in etcd's accent rather than the neutral one, and the fold carries it as
-      recorded. A ledger written before the field existed carries none, and the fold adds none.
+      a draft of a JSON dialect in its own accent rather than the neutral one, and the fold carries
+      it as recorded. A ledger written before the field existed carries none, and the fold adds none.
+      The dialect and its tab's Monaco id are read at run time from the first served engine whose
+      entry states a dialect.
     */
     test("the card is handed the editor language the server recorded with the draft", () => {
+      const editor = bundledGeneratorCatalog().engines.find((engine) => engine.client.editor.dialect !== null)?.client
+        .editor;
+      if (editor === undefined || editor.queryDialect === null) {
+        throw new Error("the bundled catalog serves no engine whose entry states a dialect");
+      }
+      const language = editor.tabEditor.monacoId as EditorLanguage;
       const item = drafted(
         event({
           kind: "event",
@@ -624,8 +634,8 @@ describe("foldLedgerEntries", () => {
             kind: "plan-statement-drafted",
             atMs: 8,
             sql: "get /config/ --prefix",
-            dialect: "etcd",
-            language: "etcd",
+            dialect: editor.queryDialect,
+            language,
             readOnly: false,
             guardApplicable: false,
             identifiers: { kind: "not-applicable" },
@@ -633,7 +643,7 @@ describe("foldLedgerEntries", () => {
         }),
       );
 
-      expect(item?.planStatement?.language).toBe("etcd");
+      expect(item?.planStatement?.language).toBe(language);
     });
 
     /*
