@@ -456,11 +456,14 @@ export const STATEMENT_LANGUAGE_PROJECTION = "src/lib/db/engine-catalog/statemen
  * not engine knowledge, and the word `kubernetes` there names a deployment platform, not the engine. And the Monaco
  * languages the installed editor registers itself (`bun run editor:languages` from the installed monaco-editor), the
  * editor package's vocabulary: an id there spelled like an engine id (`redis`, `mysql`) names Monaco's own language,
- * no engine's fact.
+ * no engine's fact. And the YAML parser entry with its declaration (`bun run yaml:entry:generate` from the installed
+ * yaml package), a parser package's own build, which states no engine fact.
  */
 export const NON_ENGINE_GENERATED: readonly string[] = [
   "src/lib/distribution/channels.generated.ts",
   "src/lib/editor/monaco-languages.generated.ts",
+  "src/lib/yaml/yaml-entry.generated.mjs",
+  "src/lib/yaml/yaml-entry.generated.d.mts",
 ];
 
 /** The engine-neutral modules that serve a statement language declared as data, counted by the language machinery report. */

@@ -185,7 +185,24 @@ describe("merge-lcov and workspace packages", () => {
     ]);
 
     expect([...records.keys()]).toEqual(["src/virtual/kept.ts"]);
-    expect(stdout).toContain("Filtered 4 record(s) outside src/ and packages/<name>/src/, or under src/components/ui/");
+    expect(stdout).toContain(
+      "Filtered 4 record(s) outside src/ and packages/<name>/src/, under src/components/ui/, or of the generated YAML parser entry",
+    );
+  });
+
+  test("drops the generated YAML parser entry, a third-party build, and names what it filters", () => {
+    const { records, stdout } = mergeWithLog("yaml-entry", [
+      lcov("src/lib/yaml/yaml-entry.generated.mjs", [
+        [1, 1],
+        [2, 0],
+      ]),
+      lcov("src/lib/yaml/parse.ts", [[1, 1]]),
+    ]);
+
+    expect([...records.keys()]).toEqual(["src/lib/yaml/parse.ts"]);
+    expect(stdout).toContain(
+      "Filtered 1 record(s) outside src/ and packages/<name>/src/, under src/components/ui/, or of the generated YAML parser entry",
+    );
   });
 
   test("a planted package's uncovered line reaches the 100% gate", () => {
