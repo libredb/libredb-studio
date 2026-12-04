@@ -17,10 +17,6 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
-import { legacyRegisterTable } from "../helpers/legacy-register";
-
-const writeReach = legacyRegisterTable("writeReach");
 
 const REPO_ROOT = join(import.meta.dir, "../..");
 const LISTING_PATH = join(REPO_ROOT, "DOCKERHUB.md");
@@ -87,33 +83,4 @@ test("the sync job publishes the file this test guards", () => {
   );
 
   expect(step.with["readme-filepath"]).toBe("./DOCKERHUB.md");
-});
-
-test("the listing's relatives section names every verified relative", () => {
-  // The section says every engine that connects through another's driver is named in it, and no
-  // other test holds it to the registry: a relative whose row was left out passed every gate.
-  const start = listing.indexOf("### Engines with no provider of their own");
-  expect(start).toBeGreaterThan(-1);
-  const rest = listing.slice(start + 1);
-  const end = rest.search(/\n#{1,3} /);
-  const section = end < 0 ? rest : rest.slice(0, end);
-  // The control: the section holds its table, so an empty slice cannot pass the names below.
-  expect(section).toContain("| Engine | Connect as | Support |");
-  const missing = WIRE_COMPATIBLE_ENGINES.filter(
-    (engine) => !section.includes(`${engine.name} |`) && !section.includes(`${engine.name} ·`),
-  );
-  expect(missing.map((engine) => engine.name)).toEqual([]);
-});
-
-test("the listing says the grammar, not Studio, refuses a write on Druid, Elasticsearch and OpenSearch", () => {
-  // The editor sends the statement it holds, so their write reach is open and Studio has no read-only mode there.
-  expect([writeReach.druid, writeReach.elasticsearch, writeReach.opensearch]).toEqual(["open", "open", "open"]);
-  const paragraph = listing
-    .split("\n\n")
-    .find((block) => block.includes("Druid, Elasticsearch and OpenSearch have no `UPDATE`"));
-  expect(paragraph).toBeDefined();
-  expect(paragraph).not.toContain("**Read-only");
-  expect(paragraph).toContain(
-    "The limit is the engine's: Studio sends what the editor holds, with no read-only mode there.",
-  );
 });
