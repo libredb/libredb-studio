@@ -1523,6 +1523,24 @@ describe("one record, two engines", () => {
     expect(wire.closed()).toBe(2);
   });
 
+  test("each engine's open waits at most the statement timeout it is handed, and its timeout sentence names that bound", async () => {
+    // Test Connection hands the open a statement timeout (`OpenContext.statementTimeoutMs`), as it handed the legacy
+    // providers their query timeout, which bounded their connect at min(10 s, the query timeout). A server that never
+    // answers /ping is answered at that bound, under a deadline a minute away.
+    for (const [engine, port] of [
+      ["influxdb", 8086],
+      ["influxdb3", 8181],
+    ] as const) {
+      const hanging = hangingAfter(0);
+      const record = served(implOver(wired([], hanging).factory));
+      const ctx = { ...openContext({ engine, connection: { host: "127.0.0.1", port } }), statementTimeoutMs: 1_000 };
+      // oxlint-disable-next-line no-await-in-loop -- each engine's open is checked in turn.
+      const error = await rejection(record.open(ctx));
+      expect(refusalOf(error)).toEqual({ kind: "timeout", message: S.timeout("1000") });
+      expect(hanging.held()).toBe(1);
+    }
+  }, 30_000);
+
   test("a handle of another engine's session is refused as a defect naming its kind, never read", async () => {
     const impl = influxdbProviderImpl({ createTransport: wired([]).factory, now: CLOCK.now });
     const planted = { kind: "flux" } as unknown as InfluxSessionHandle;

@@ -17,8 +17,9 @@
  * text passes the read policy and the `system` schema fence before it is sent.
  *
  * Every request takes one permit of InfluxDB 3's limiter table (E16) while it is in flight. A statement takes the
- * call's deadline, and its run is registered for `console.cancel`; the open, the tree, health and the overview take
- * `min(10 s, the call's time left)`. A cancel or a close drops the socket, which frees the server's work (spec 5.6).
+ * call's deadline, and its run is registered for `console.cancel`; the tree, health and the overview take
+ * `min(10 s, the call's time left)`, and the open the same or the statement timeout it is handed where that is lower.
+ * A cancel or a close drops the socket, which frees the server's work (spec 5.6).
  */
 import type {
   CallContext,
@@ -51,7 +52,15 @@ import { callerBoundTruncationReason } from "./object-paths";
 import type { InfluxAgentBudget } from "./read-only-budget";
 import { SQL_ROUTES, type SqlRouteId } from "./routes";
 import { resolveSessionDatabase } from "./run-database";
-import { answerOf, type Built, errorContext, permitted, REFUSAL_STATUSES, SHAPE_LIMITS } from "./session-common";
+import {
+  answerOf,
+  type Built,
+  errorContext,
+  openCapMs,
+  permitted,
+  REFUSAL_STATUSES,
+  SHAPE_LIMITS,
+} from "./session-common";
 import {
   agentReadFailure,
   agentResponseCap,
@@ -199,7 +208,7 @@ export async function openSql(built: Built, ctx: OpenContext): Promise<OpenAnswe
   let options: InfluxConnectionOptions | undefined;
   let client: InfluxClient<SqlRouteId> | undefined;
   let generation: InfluxGeneration = "unknown";
-  const budget = callBudget(ctx, INFLUX_SURFACE_TIMEOUT_MS, built.now);
+  const budget = callBudget(ctx, openCapMs(ctx), built.now);
   try {
     options = buildInfluxConnectionOptions({
       engine: "influxdb3",

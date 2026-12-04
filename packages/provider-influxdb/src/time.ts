@@ -5,14 +5,16 @@
  *
  * Studio hands every call one absolute deadline (`ctx.deadline`, epoch milliseconds on `Date.now()`'s clock) and a
  * signal that aborts when that deadline passes or the caller goes (`ctx.signal`). The package's requests take a
- * deadline of their own, D, in whole seconds, never more than the call has left:
+ * deadline of their own, D, never more than the call has left:
  *
  * - The call's time is `floor((ctx.deadline - now) / 1000) * 1000` milliseconds, and 0 when less than a second is
  *   left (`callTimeMs`). Flooring, never rounding: a 10.9 s budget is a 10 s deadline, so the package never asks for
- *   more time than the call holds, and every sentence that names D names whole seconds.
- * - D is the call's time capped by the request's own bound (`callBudget`): `INFLUX_SURFACE_TIMEOUT_MS`, 10 s, for the
- *   open, a tree and a monitoring read, and the call's time for a statement and the agent's read. A D of 0 is no
- *   time: the caller answers its timeout before anything is queued or sent.
+ *   more time than the call holds.
+ * - D is the call's time capped by the request's own bound (`callBudget`): `INFLUX_SURFACE_TIMEOUT_MS`, 10 s, for a
+ *   tree and a monitoring read, the same lowered to the statement timeout an open is handed for the open
+ *   (`openCapMs`), and the call's time for a statement and the agent's read. D is whole seconds but where a statement
+ *   timeout below the call's time sets it, which is the figure that timeout states. A D of 0 is no time: the caller
+ *   answers its timeout before anything is queued or sent.
  * - The request's signal is `ctx.signal` joined with a timer of D (`AbortSignal.timeout`), which the transport reads
  *   as its time limit.
  *
@@ -20,7 +22,7 @@
  * `ctx.deadline`, is the deadline, which answers the request's timeout sentence naming D; `ctx.signal` aborted while
  * `now() < ctx.deadline` is the caller going, which answers a cancel, as a run's cancel by its run id does.
  *
- * The clock is a seam (`now`), so a test fixes it and asserts whole-second figures, never one read from the wall clock.
+ * The clock is a seam (`now`), so a test fixes it and asserts the figures it set, never one read from the wall clock.
  */
 
 /** What a call gives its time from: Studio's deadline for it and the signal that aborts at that deadline or a stop. */
@@ -36,7 +38,7 @@ export function callTimeMs(deadline: number, now: () => number): number {
 
 /** One request's time: its deadline D, its signal, and whether a stop of that signal was the deadline. */
 export interface CallBudget {
-  /** D, in milliseconds: whole seconds, 0 where the call has no time left. */
+  /** D, in milliseconds: the lower of the call's time (whole seconds) and the cap; 0 where the call has no time left. */
   readonly ms: number;
   /** `ctx.signal` joined with a timer of D; already aborted where D is 0. */
   readonly signal: AbortSignal;

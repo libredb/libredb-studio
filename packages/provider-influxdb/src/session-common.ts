@@ -5,11 +5,12 @@
  * refusal, and a shaped result as the contract carries it. Nothing here reads the engine: each session hands its own
  * client, limiter and options.
  */
-import { type ExecuteAnswer, rowsSource, type Warning } from "@libredb/provider-sdk/calls";
+import { type ExecuteAnswer, type OpenContext, rowsSource, type Warning } from "@libredb/provider-sdk/calls";
 import type { InfluxAnswer, InfluxClient, InfluxRequest, InfluxTransportFactory } from "./client";
 import {
   INFLUX_CELL_BUDGET,
   INFLUX_ROW_CUT,
+  INFLUX_SURFACE_TIMEOUT_MS,
   type InfluxConnectionOptions,
   type InfluxType,
 } from "./connection-options";
@@ -34,6 +35,18 @@ export const SHAPE_LIMITS = { rowCut: INFLUX_ROW_CUT, cellBudget: INFLUX_CELL_BU
  * as the error table reads them: a credential it does not accept, one without the grant, and a route it does not serve.
  */
 export const REFUSAL_STATUSES: ReadonlySet<number> = new Set([401, 403, 404]);
+
+/**
+ * The most an open's reads wait (`callBudget`'s cap): `INFLUX_SURFACE_TIMEOUT_MS`, lowered to the statement timeout the
+ * open is handed (`OpenContext.statementTimeoutMs`, which Test Connection hands), as the legacy providers bounded their
+ * connect by `min(10 s, the query timeout)`. The open's time left lowers it further, and its timeout sentence names the
+ * wait it made. The statement timeout bounds the open alone: Studio hands it on the open's context only.
+ */
+export function openCapMs(ctx: Pick<OpenContext, "statementTimeoutMs">): number {
+  return ctx.statementTimeoutMs === undefined
+    ? INFLUX_SURFACE_TIMEOUT_MS
+    : Math.min(INFLUX_SURFACE_TIMEOUT_MS, ctx.statementTimeoutMs);
+}
 
 /** What a permit wait stopped says, in the shared transport's words for a stop. */
 const WAIT_STOPPED = "The request was stopped while it waited for a permit";

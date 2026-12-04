@@ -5,10 +5,24 @@
  */
 import { describe, expect, test } from "bun:test";
 import { INFLUX_SURFACE_TIMEOUT_MS } from "../../src/connection-options";
+import { openCapMs } from "../../src/session-common";
 import { callBudget, callTimeMs, stopError } from "../../src/time";
 
 const at = (ms: number) => () => ms;
 const open = () => new AbortController().signal;
+
+describe("the open's bound", () => {
+  test("the open's bound is min(10 s, the statement timeout it is handed), and 10 s where it is handed none", () => {
+    expect(openCapMs({})).toBe(INFLUX_SURFACE_TIMEOUT_MS);
+    expect(openCapMs({ statementTimeoutMs: 2_500 })).toBe(2_500);
+    expect(openCapMs({ statementTimeoutMs: 10_000 })).toBe(10_000);
+    expect(openCapMs({ statementTimeoutMs: 30_000 })).toBe(INFLUX_SURFACE_TIMEOUT_MS);
+    // The bound is not floored to whole seconds: the call's time left is, and the request takes the lower of the two.
+    expect(callBudget({ deadline: 60_000, signal: open() }, openCapMs({ statementTimeoutMs: 2_500 }), at(0)).ms).toBe(
+      2_500,
+    );
+  });
+});
 
 describe("the call's time", () => {
   test("the call's time is whole seconds and never more than it has left", () => {

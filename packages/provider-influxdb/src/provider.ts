@@ -26,12 +26,13 @@
  * the open's service answered (`client.ts`, `egress.ts`), and an open without the service is refused by name before
  * any transport is built. A refusal of the service reaches the caller as the very object.
  *
- * TIME IS THE CALL'S DEADLINE, in whole seconds, floored (`time.ts`): the open, a tree call, the health read and the
- * overview take at most 10 s of it, every read of a call sharing that one deadline (R43), and a statement and the
- * agent's read all of it. A stop at the deadline answers the timeout naming it, also where the transport read the
- * host's stop as a cancel (`InfluxErrorContext.stoppedAtDeadline`), and a caller's stop before it a cancel; a permit
- * wait stopped either way answers the same. No `KILL QUERY` is ever sent: a cancel or a close drops the socket, which
- * stops the server's work (spec 5.6).
+ * TIME IS THE CALL'S DEADLINE, in whole seconds, floored (`time.ts`): a tree call, the health read and the overview
+ * take at most 10 s of it, every read of a call sharing that one deadline (R43), the open at most 10 s or the statement
+ * timeout it is handed where that is lower (`openCapMs`), and a statement and the agent's read all of it. A stop at the
+ * deadline answers the timeout naming it, also where the transport read the host's stop as a cancel
+ * (`InfluxErrorContext.stoppedAtDeadline`), and a caller's stop before it a cancel; a permit wait stopped either way
+ * answers the same. No `KILL QUERY` is ever sent: a cancel or a close drops the socket, which stops the server's work
+ * (spec 5.6).
  *
  * A session opened to be sent statements under a read-only policy is the agent's: its open proves the principal reads
  * only (`influxql-agent-read.ts`), and its read-only execute proves it again before every request, with no verdict
@@ -100,7 +101,15 @@ import { evaluateInfluxql, INFLUXQL_POLICY_SENTENCES } from "./policy";
 import type { InfluxAgentBudget } from "./read-only-budget";
 import { INFLUXQL_ROUTES, type InfluxqlRouteId } from "./routes";
 import { resolveRunDatabase } from "./run-database";
-import { answerOf, type Built, errorContext, permitted, REFUSAL_STATUSES, SHAPE_LIMITS } from "./session-common";
+import {
+  answerOf,
+  type Built,
+  errorContext,
+  openCapMs,
+  permitted,
+  REFUSAL_STATUSES,
+  SHAPE_LIMITS,
+} from "./session-common";
 import { executeSql, healthSql, openSql, panelSql, type SqlSession, treeSql } from "./sql-session";
 import { type CallBudget, callBudget } from "./time";
 import {
@@ -241,7 +250,7 @@ async function openInfluxql(built: Built, ctx: OpenContext): Promise<OpenAnswer<
   let options: InfluxConnectionOptions | undefined;
   let client: InfluxClient<InfluxqlRouteId> | undefined;
   let generation: InfluxGeneration = "unknown";
-  const budget = callBudget(ctx, INFLUX_SURFACE_TIMEOUT_MS, built.now);
+  const budget = callBudget(ctx, openCapMs(ctx), built.now);
   try {
     options = buildInfluxConnectionOptions({
       engine: "influxdb",

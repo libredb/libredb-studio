@@ -67,7 +67,7 @@ export interface InfluxErrorContext {
   readonly hasUser: boolean;
   /** The database the run or the session reads, which Studio sent. */
   readonly database: string | undefined;
-  /** The request's deadline in milliseconds, whole seconds (`time.ts`), which a timeout's sentence names. */
+  /** The request's deadline in milliseconds (`time.ts`, `CallBudget.ms`), which a timeout's sentence names. */
   readonly timeoutMs: number;
   /**
    * Whether the stop of the request's signal was its deadline (`time.ts`): a stop the transport reads as a cancel is
