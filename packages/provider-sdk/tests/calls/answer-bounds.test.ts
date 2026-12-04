@@ -9,7 +9,12 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import path from "node:path";
-import type { CallRefusal, checkExecuteAnswer, checkTreeAnswer } from "@libredb/provider-sdk/calls";
+import type {
+  CallRefusal,
+  checkAgentReadingAnswer,
+  checkExecuteAnswer,
+  checkTreeAnswer,
+} from "@libredb/provider-sdk/calls";
 import { boundedChild } from "../helpers/node-child";
 
 /** The old space each child may use: far less than a refusal per hole of the longest array would need. */
@@ -18,18 +23,22 @@ const HEAP_LIMIT_MIB = 64;
 interface ChildDeps {
   readonly checkExecuteAnswer: typeof checkExecuteAnswer;
   readonly checkTreeAnswer: typeof checkTreeAnswer;
+  readonly checkAgentReadingAnswer: typeof checkAgentReadingAnswer;
 }
 
 interface ChildReport {
   readonly name: string;
   readonly refusals: readonly CallRefusal[];
+  /** The kind of the answer a check read, where it refused nothing. */
+  readonly read?: string;
 }
 
 /**
  * Runs in the child, from its text: an answer one of whose lists is a sparse array of the longest length an array can
  * have, or, for the two `holes` cases, a list within its bound whose every item is a hole, or, for the `shifting`
  * cases, a list whose length converts to 0 on its first conversion and to the longest length on every later one, and
- * whose every index answers an item its form refuses. Only the answer's refusals are reported.
+ * whose every index answers an item its form refuses. The answer's refusals are reported, and the kind of the answer a
+ * check read where it refused nothing.
  */
 function runCase(deps: ChildDeps, name: string): ChildReport {
   const longest: unknown[] = [];
@@ -49,7 +58,21 @@ function runCase(deps: ChildDeps, name: string): ChildReport {
   };
   const execute = (answer: Record<string, unknown>) =>
     deps.checkExecuteAnswer({ results: [], warnings: [], executionTimeMs: 1, ...answer });
-  const checks: Record<string, () => ReturnType<typeof checkExecuteAnswer> | ReturnType<typeof checkTreeAnswer>> = {
+  // A curated reading of no refusal, asked for at most 50 rows: only its refusal codes and the request's maxRows
+  // are read.
+  const reading = (answer: Record<string, unknown>) =>
+    deps.checkAgentReadingAnswer(
+      { refusals: [] } as unknown as Parameters<typeof checkAgentReadingAnswer>[0],
+      { reading: "sample", input: {}, maxRows: 50, maxBytes: 65_536 },
+      { kind: "rows", columns: [], rows: [], ...answer },
+    );
+  const checks: Record<
+    string,
+    () =>
+      | ReturnType<typeof checkExecuteAnswer>
+      | ReturnType<typeof checkTreeAnswer>
+      | ReturnType<typeof checkAgentReadingAnswer>
+  > = {
     results: () => execute({ results: longest }),
     columns: () => execute({ results: [{ columns: longest }] }),
     warnings: () => execute({ warnings: longest }),
@@ -64,9 +87,16 @@ function runCase(deps: ChildDeps, name: string): ChildReport {
     shiftingObjects: () => deps.checkTreeAnswer({ action: "list", container, kind: "table" }, { objects: shifting() }),
     shiftingDetails: () =>
       deps.checkTreeAnswer({ action: "describeMany", container, kind: "table", limit: 2 }, { details: shifting() }),
+    readingColumns: () => reading({ columns: longest }),
+    readingRows: () => reading({ rows: longest }),
+    readingHoles: () => reading({ rows: holes.slice(0, 50) }),
+    shiftingReadingRows: () => reading({ rows: shifting() }),
   };
   const check = checks[name]();
-  return { name, refusals: check.kind === "read" ? [] : check.refusals };
+  if (check.kind === "refused") return { name, refusals: check.refusals };
+  const answer: unknown = check.answer;
+  const kind = (answer as { readonly kind?: unknown }).kind;
+  return typeof kind === "string" ? { name, refusals: [], read: kind } : { name, refusals: [] };
 }
 
 const child = boundedChild({
@@ -74,7 +104,7 @@ const child = boundedChild({
   imports: [
     {
       from: path.join(import.meta.dir, "..", "..", "src", "calls", "index.ts"),
-      names: ["checkExecuteAnswer", "checkTreeAnswer"],
+      names: ["checkExecuteAnswer", "checkTreeAnswer", "checkAgentReadingAnswer"],
     },
   ],
   runCase,
@@ -90,6 +120,7 @@ afterAll(() => {
 
 const execute = (pointer: string): CallRefusal => ({ rule: "execute-answer-unreadable", pointer });
 const tree = (pointer: string): CallRefusal => ({ rule: "tree-answer-unreadable", pointer });
+const reading = (pointer: string): CallRefusal => ({ rule: "agent-reading-answer-unreadable", pointer });
 
 describe(`the answer checks' lists in a Node child under --max-old-space-size=${HEAP_LIMIT_MIB}`, () => {
   test.each([
@@ -100,6 +131,7 @@ describe(`the answer checks' lists in a Node child under --max-old-space-size=${
     ["path", [tree("/containers/0/path")]],
     ["objects", [tree("/objects")]],
     ["details", [tree("/details")]],
+    ["readingColumns", [reading("/columns")]],
   ])(
     "an answer list of the longest length, %s, is refused at the list, in a bounded child",
     async (name, refusals) => {
@@ -114,6 +146,24 @@ describe(`the answer checks' lists in a Node child under --max-old-space-size=${
       refusals: [execute("/warnings/0")],
     });
     expect(await child.run<ChildReport>("treeHoles")).toEqual({ name: "treeHoles", refusals: [tree("/objects/0")] });
+    expect(await child.run<ChildReport>("readingHoles")).toEqual({
+      name: "readingHoles",
+      refusals: [reading("/rows/0")],
+    });
+  }, 60_000);
+
+  test("an agent reading's rows of the longest length read as over-ceiling, and a length that shifts is refused, in a bounded child", async () => {
+    // Past the request's maxRows the rows are never read: the answer is the reading's over-ceiling.
+    expect(await child.run<ChildReport>("readingRows")).toEqual({
+      name: "readingRows",
+      refusals: [],
+      read: "over-ceiling",
+    });
+    // A length read once from its descriptor that is no count is refused at the list, before any row is read.
+    expect(await child.run<ChildReport>("shiftingReadingRows")).toEqual({
+      name: "shiftingReadingRows",
+      refusals: [reading("/rows")],
+    });
   }, 60_000);
 
   test.each([

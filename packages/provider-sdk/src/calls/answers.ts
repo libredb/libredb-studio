@@ -38,6 +38,11 @@
  * pointer as `key-scan-answer-unreadable`; a refusal inside `types` points at the record, never at a key, since a key
  * is the engine's data.
  *
+ * The host passes an agent reading's answer on to the run whole, by reference, so `checkAgentReadingAnswer` reads it
+ * once, here, against its closed forms for the reading and its request: rows of one cell for each column, each in the
+ * value codec's domain, a refusal by one of the reading's declared codes, or `over-ceiling`, which rows past the
+ * request's `maxRows` read as too, before any of them is read.
+ *
  * The host passes a cancel's `cancelled` and an end of scope's `openTransaction` on to the caller, so
  * `checkCancelAnswer` and `checkEndScopeAnswer` read each answer once, here, as a closed record of that one member, a
  * boolean and one of `none` and `rolled-back`, each refusing as its own rule, so a malformed outcome is never read as
@@ -61,8 +66,8 @@
  * property whose value is `undefined` reads as absent, in every answer, since the SDK's optional types admit it, and
  * so does a member of another arm of a union in a tree or a source answer; a required member present so is missing.
  */
-import { isPlainRecord, type OwnRead, pointerTo, readOwn } from "./records";
-import type { KeyScanShape } from "../manifest/manifest-types.generated";
+import { isPlainRecord, type OwnRead, pointerTo, readOwn, valueOf } from "./records";
+import type { AgentCuratedReading, KeyScanShape } from "../manifest/manifest-types.generated";
 import type { CallRefusal } from "./refusals";
 import { PAGE_MAX_BYTES, utf8Length } from "./results";
 import { SOURCE_CHARACTER_LIMIT, SOURCE_PART_LIMIT } from "./source";
@@ -70,7 +75,10 @@ import { encodeValue } from "../values/codec";
 import type {
   ActiveSession,
   ActiveSessionDetails,
+  AgentReadingAnswer,
+  AgentReadingRequest,
   CancelAnswer,
+  Column,
   ColumnSchema,
   Container,
   DatabaseOverview,
@@ -190,7 +198,8 @@ interface Refusals {
     | "maintenance-preview-answer-unreadable"
     | "cancel-answer-unreadable"
     | "end-scope-answer-unreadable"
-    | "key-scan-answer-unreadable";
+    | "key-scan-answer-unreadable"
+    | "agent-reading-answer-unreadable";
   readonly list: CallRefusal[];
 }
 
@@ -1570,4 +1579,166 @@ export function checkKeyScanAnswer(
   answer: unknown,
 ): AnswerCheck<KeyScanAnswer> {
   return checked(answer, keyScanAnswerRefusals(request, shape, answer));
+}
+
+/**
+ * The most columns an agent reading answers: room for a curated reading's own result, whose columns its package fixes,
+ * far past the widest one written so far.
+ */
+export const AGENT_READING_COLUMNS_MAX = 256;
+
+/** The kinds of an agent reading answer, the SDK's `AgentReadingAnswer` arms. */
+const AGENT_READING_KINDS = Object.freeze<Record<AgentReadingAnswer["kind"], true>>({
+  rows: true,
+  refused: true,
+  "over-ceiling": true,
+});
+
+/** An agent reading answer that holds more rows than its request's `maxRows`, as Studio reads one: frozen. */
+const OVER_CEILING: AgentReadingAnswer = Object.freeze({ kind: "over-ceiling" });
+
+/**
+ * An agent reading answer's columns, a closed list of at most `AGENT_READING_COLUMNS_MAX` (`listForm`), each the SDK's
+ * `Column` closed: a name that is text, not empty and no earlier column's, refused at the name's pointer otherwise; a
+ * type that is text; a vector shape read as `vectorShapeForm`. `counted` is told the list's length within its bound. A
+ * fresh form for each answer, since it holds the names it has read.
+ */
+function readingColumnsForm(counted: (length: number) => void): Form {
+  const seen = new Set<string>();
+  const column = recordForm<Column>({
+    name: required((value, pointer, out) => {
+      if (typeof value !== "string" || value === "" || seen.has(value)) refuse(out, pointer);
+      else seen.add(value);
+    }),
+    type: optional(textForm),
+    vector: optional(vectorShapeForm),
+  });
+  return listForm(column, AGENT_READING_COLUMNS_MAX, true, counted);
+}
+
+/**
+ * An agent reading answer's row: an own data array, refused at its pointer otherwise, of exactly `columns` cells, its
+ * length read once and refused at the row where it is no count or another number, before any cell is read; then each
+ * cell in order, a hole or an accessor refused at its index, and a value the value codec refuses (`encodeValue`, the
+ * codec's own definition of its domain) refused there; and no own key but its indexes and `length`, any other refused
+ * by name.
+ */
+function readingRowForm(columns: number): Form {
+  return guarded((value, pointer, out) => {
+    if (!Array.isArray(value)) {
+      refuse(out, pointer);
+      return;
+    }
+    const cells: readonly unknown[] = value;
+    const length = lengthOf(cells, pointer, out);
+    if (length === undefined) return;
+    if (length !== columns) {
+      refuse(out, pointer);
+      return;
+    }
+    for (let index = 0; index < length; index++) {
+      const at = pointerTo(pointer, index);
+      const read = readAt(cells, String(index), at, out);
+      if (read === undefined) continue;
+      if (read.kind !== "data") {
+        refuse(out, at);
+        continue;
+      }
+      try {
+        encodeValue(read.value);
+      } catch {
+        refuse(out, at);
+      }
+    }
+    for (const key of Object.getOwnPropertyNames(cells)) {
+      if (key !== "length" && !isIndexOf(key, length)) refuse(out, pointerTo(pointer, key), key);
+    }
+  });
+}
+
+/**
+ * `answer`, what an `agent.reading` call answered for `request`, a request of the curated reading `reading`, read as
+ * the SDK's `AgentReadingAnswer` closed, as `agent-reading-answer-unreadable` at a pointer into the answer: a plain
+ * record, refused at the top level otherwise; its own data `kind` one of the three, refused at `/kind` otherwise, with
+ * nothing more read; then the record closed over its arm's members. `refused`: a `code` one of the codes the reading's
+ * refusals state, compared by equality so an inherited name is none. `rows`: its columns (`readingColumnsForm`), and,
+ * where they were read with no refusal, its rows, an own data array whose length is read once and refused at `/rows`
+ * where it is no count; a length past the request's `maxRows` is no refusal but the reading's `over-ceiling`, answered
+ * as Studio's own frozen copy before any row is read, so a package may answer more rows than asked and its rows are
+ * never read; within it, each row in order (`readingRowForm`, one cell for each column), the first hole refused at its
+ * index and ending the list, and no own key but its indexes and `length`. Otherwise the answer itself, by reference,
+ * where nothing is refused, and its refusals where any is. Never throws.
+ */
+export function checkAgentReadingAnswer(
+  reading: AgentCuratedReading,
+  request: AgentReadingRequest,
+  answer: unknown,
+): AnswerCheck<AgentReadingAnswer> {
+  const out: Refusals = { rule: "agent-reading-answer-unreadable", list: [] };
+  if (!isPlainRecord(answer)) {
+    refuse(out, "");
+    return checked(answer, out.list);
+  }
+  const kindRead = readAt(answer, "kind", "/kind", out);
+  if (kindRead === undefined) return checked(answer, out.list);
+  const kind = valueOf(kindRead);
+  if (kindRead.kind !== "data" || typeof kind !== "string" || !Object.hasOwn(AGENT_READING_KINDS, kind)) {
+    refuse(out, "/kind");
+    return checked(answer, out.list);
+  }
+  if (kind === "over-ceiling") {
+    recordForm<Extract<AgentReadingAnswer, { kind: "over-ceiling" }>>({ kind: required(exactlyForm(kind)) })(
+      answer,
+      "",
+      out,
+    );
+    return checked(answer, out.list);
+  }
+  if (kind === "refused") {
+    recordForm<Extract<AgentReadingAnswer, { kind: "refused" }>>({
+      kind: required(exactlyForm(kind)),
+      code: required((value, pointer, into) => {
+        if (!reading.refusals.some(({ code }) => code === value)) refuse(into, pointer);
+      }),
+    })(answer, "", out);
+    return checked(answer, out.list);
+  }
+  let columns: number | undefined;
+  let rows: { readonly value: unknown } | undefined;
+  recordForm<Extract<AgentReadingAnswer, { kind: "rows" }>>({
+    kind: required(exactlyForm(kind)),
+    columns: required(
+      readingColumnsForm((length) => {
+        columns = length;
+      }),
+    ),
+    rows: required((value) => {
+      rows = { value };
+    }),
+  })(answer, "", out);
+  if (out.list.length > 0 || columns === undefined || rows === undefined) return checked(answer, out.list);
+  if (!Array.isArray(rows.value)) {
+    refuse(out, "/rows");
+    return checked(answer, out.list);
+  }
+  const list: readonly unknown[] = rows.value;
+  const length = lengthOf(list, "/rows", out);
+  if (length === undefined) return checked(answer, out.list);
+  if (length > request.maxRows) return { kind: "read", answer: OVER_CEILING };
+  const row = readingRowForm(columns);
+  for (let index = 0; index < length; index++) {
+    const at = pointerTo("/rows", index);
+    const read = readAt(list, String(index), at, out);
+    if (read === undefined) continue;
+    if (read.kind === "absent") {
+      refuse(out, at);
+      break;
+    }
+    if (read.kind === "data") row(read.value, at, out);
+    else refuse(out, at);
+  }
+  for (const key of Object.getOwnPropertyNames(list)) {
+    if (key !== "length" && !isIndexOf(key, length)) refuse(out, pointerTo("/rows", key), key);
+  }
+  return checked(answer, out.list);
 }

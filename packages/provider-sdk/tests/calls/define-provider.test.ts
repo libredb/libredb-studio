@@ -420,6 +420,73 @@ describe("checkProviderModule", () => {
     ]);
   });
 
+  test("the agent reading call is held to its manifest both ways", () => {
+    const reading = async () => ({ kind: "over-ceiling" as const });
+    const name = "agent.reading";
+    const pointer = "/impl/agent/reading";
+    const offered = manifest((m) => (m.calls.agent = { reading: "offered" }));
+    const implemented = impl((i) => (i.agent = { reading }));
+
+    // A manifest that leaves the segment out offers no agent call, and an implementation may leave it out too.
+    expect(Object.hasOwn(manifest().calls, "agent")).toBe(false);
+    expect(checkProviderModule(record((r) => (r.impl.agent = undefined)))).toEqual([]);
+    expect(checkProviderModule(record((r) => (r.manifest.calls.agent = { reading: "not-offered" })))).toEqual([]);
+    // A function the manifest does not offer, by leaving the segment out or declaring it not-offered, is undeclared.
+    expect(checkProviderModule(record((r) => (r.impl = implemented)))).toEqual([
+      refusal("facet-undeclared", pointer, { name }),
+    ]);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest.calls.agent = { reading: "not-offered" };
+          r.impl = implemented;
+        }),
+      ),
+    ).toEqual([refusal("facet-undeclared", pointer, { name })]);
+    // Offered, its function is required, and a function is kept as given, its segment frozen.
+    const defined = defineProvider(offered, implemented);
+    expect(defined.impl.agent?.reading).toBe(reading);
+    expect(Object.isFrozen(defined.impl.agent)).toBe(true);
+    expect(checkProviderModule(record((r) => (r.manifest = offered)))).toEqual([
+      refusal("facet-unimplemented", pointer, { name }),
+    ]);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest = offered;
+          r.impl.agent = { reading: "reading" };
+        }),
+      ),
+    ).toEqual([refusal("facet-unimplemented", pointer, { name })]);
+    // The segment is read as the other segments are, and the segments after it are still read.
+    expect(checkProviderModule(record((r) => (r.impl.agent = [reading])))).toEqual([
+      refusal("impl-segment-not-a-record", "/impl/agent", { key: "agent" }),
+    ]);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest = offered;
+          r.impl.agent = { reading, profile: reading };
+        }),
+      ),
+    ).toEqual([refusal("impl-key-unknown", "/impl/agent/profile", { key: "profile" })]);
+    expect(checkProviderModule(record((r) => (r.manifest.calls.agent = { reading: "maybe" })))).toEqual([
+      refusal("manifest-unreadable", "/manifest/calls/agent/reading"),
+    ]);
+    expect(checkProviderModule(record((r) => (r.manifest.calls.agent = "offered")))).toEqual([
+      refusal("manifest-unreadable", "/manifest/calls/agent"),
+    ]);
+    // Both optional segments are read whichever of them a manifest leaves out.
+    const both = manifest((m) => {
+      m.calls.agent = { reading: "offered" };
+      m.calls.testConnection = { check: "offered" };
+    });
+    expect(checkProviderModule(record((r) => (r.manifest = both)))).toEqual([
+      refusal("facet-unimplemented", "/impl/testConnection/check", { name: "testConnection.check" }),
+      refusal("facet-unimplemented", pointer, { name }),
+    ]);
+  });
+
   test("the maintenance facets are declared and implemented both ways, like every console facet", () => {
     const run = async () => ({ success: true, executionTime: 0, message: "done" });
     const preview = async () => ({ summary: "nothing", facts: [] });

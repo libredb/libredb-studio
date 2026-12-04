@@ -8,19 +8,29 @@
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { AGENT_TOOL_NAMES, AGENT_WORKFLOW_TOOLS } from "@libredb/provider-sdk/manifest";
+import {
+  AGENT_STUDIO_EVENT_KINDS,
+  AGENT_STUDIO_READING_REFUSAL_CODES,
+  AGENT_STUDIO_SHORTFALLS,
+  AGENT_STUDIO_TOOL_NAMES,
+  AGENT_TOOL_NAMES,
+  AGENT_WORKFLOW_TOOLS,
+} from "@libredb/provider-sdk/manifest";
 import { type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { composeDeclaredLanguages, declaredClientPack } from "@/lib/agent/languages/declared-registry";
 import { composeDeclaredClientPack } from "@/lib/agent/languages/declared-client";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
 import { composeDeclaredAdmission } from "@/lib/db/operations/declared-language-read";
+import { AGENT_EVIDENCE_EVENTS, AGENT_PACK_SHORTFALL_SENTENCES } from "@/lib/agent/languages/client";
+import type { AgentGoalShortfall } from "@/lib/agent/goal-verifier";
 import { languageToolArms } from "@/lib/agent/languages/index";
-import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
-import { languageServer, workflowToolRules } from "@/lib/agent/languages/server";
+import type { AgentLanguageClientPack, AgentPackEvidenceEvent, AgentPackShortfall } from "@/lib/agent/languages/pack";
+import { LANGUAGE_READING_REFUSAL_TEXT } from "@/lib/agent/languages/refusals";
+import { LANGUAGE_BASE_DEFINITIONS, languageServer, workflowToolRules } from "@/lib/agent/languages/server";
 import { DATA_ANALYSIS_REPORT_RULE, OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
-import { AGENT_ANSWER_CONTRACT } from "@/lib/agent/tool-contracts";
+import { AGENT_ANSWER_CONTRACT, READING_REFUSAL_TEXT } from "@/lib/agent/tool-contracts";
 import { AGENT_TOOL_DEFINITIONS, type AgentToolName, agentToolDefinition } from "@/lib/agent/tools";
-import type { AgentRunWorkflowType } from "@/lib/agent/types";
+import type { AgentRunEvent, AgentRunWorkflowType } from "@/lib/agent/types";
 import { createCanonicalOperationRegistry, isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { forgetServerCatalog, installServerCatalog, serverCatalogInstalled } from "@/lib/db/server-catalog";
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
@@ -162,6 +172,46 @@ describe("the SDK's vocabulary of each workflow's tools", () => {
     // The operations rule is Studio's, one text for every language.
     for (const tool of toolsNamedIn(OPERATIONS_TOOL_RULE)) {
       expect(AGENT_WORKFLOW_TOOLS.operations as readonly string[], `operations names ${tool}`).toContain(tool);
+    }
+  });
+});
+
+/** Whether two unions of names are one: true exactly when each is assignable to the other. */
+type SameNames<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+
+describe("the SDK's names of Studio's own agent", () => {
+  test("the SDK's lists of Studio's own tools, event kinds, reading refusal codes and shortfalls equal core's", () => {
+    // The SDK refuses a curated reading that takes one of these names, so each list is what Studio's agent defines
+    // less what a language pack defines: a name Studio adds is refused for a reading, and one a pack adds is not.
+    const packTools = new Set(Object.keys(LANGUAGE_BASE_DEFINITIONS));
+    expect<readonly string[]>([...AGENT_STUDIO_TOOL_NAMES]).toEqual(
+      Object.keys(AGENT_TOOL_DEFINITIONS).filter((tool) => !packTools.has(tool)),
+    );
+    const packCodes = new Set(Object.keys(LANGUAGE_READING_REFUSAL_TEXT));
+    expect<readonly string[]>([...AGENT_STUDIO_READING_REFUSAL_CODES]).toEqual(
+      Object.keys(READING_REFUSAL_TEXT).filter((code) => !packCodes.has(code)),
+    );
+    // Core keeps no list of its own event kinds or shortfalls at run time, only their unions: the unions are held
+    // equal here at typecheck, and at run time each SDK name is none of a pack's and named once.
+    const eventKinds: SameNames<
+      (typeof AGENT_STUDIO_EVENT_KINDS)[number],
+      Exclude<AgentRunEvent["kind"], AgentPackEvidenceEvent["kind"]>
+    > = true;
+    const shortfalls: SameNames<
+      (typeof AGENT_STUDIO_SHORTFALLS)[number],
+      Exclude<AgentGoalShortfall, AgentPackShortfall>
+    > = true;
+    expect([eventKinds, shortfalls]).toEqual([true, true]);
+    for (const kind of AGENT_STUDIO_EVENT_KINDS) expect(Object.hasOwn(AGENT_EVIDENCE_EVENTS, kind), kind).toBe(false);
+    for (const id of AGENT_STUDIO_SHORTFALLS) expect(Object.hasOwn(AGENT_PACK_SHORTFALL_SENTENCES, id), id).toBe(false);
+    for (const list of [
+      AGENT_STUDIO_TOOL_NAMES,
+      AGENT_STUDIO_EVENT_KINDS,
+      AGENT_STUDIO_READING_REFUSAL_CODES,
+      AGENT_STUDIO_SHORTFALLS,
+    ]) {
+      expect(new Set<string>(list).size).toBe(list.length);
+      expect(Object.isFrozen(list)).toBe(true);
     }
   });
 });

@@ -344,6 +344,12 @@ describe("the manifest schema", () => {
       "agentMcpTool.answersWarnings",
       "agentMcpTool.leastTimeout",
       "agentMcpTool.withholdsDatabase",
+      "agentReadingEvidence.heldNotice",
+      "agentReadingField.maxLength",
+      "agentReadingRefusal.event",
+      "agentReadingShortfalls.unavailable",
+      "agentReadingShortfalls.uncited",
+      "agentReadingWorkflow.planStatement",
       "agentRequestObjectForm.reader",
       "agentRequestObjectForm.readerRefusals",
       "agentRequestRefusedNames.contains",
@@ -352,6 +358,7 @@ describe("the manifest schema", () => {
       "agentTextInvestigation.planDeliverable",
       "agentTextPosture.plan",
       "statementConfirmation.function",
+      "statementLanguageAgent.readings",
     ]);
   });
 

@@ -20,11 +20,14 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  type AgentReadingRequest,
   ANSWER_LIST_MAX,
   CALL_REFUSAL_RULES,
   type CallRefusal,
   CallRefusalError,
   callRefusalSentence,
+  checkAgentFacet,
+  checkAgentReadingRequest,
   checkConsoleFacet,
   checkEditRequest,
   checkExecuteRequest,
@@ -53,6 +56,7 @@ import {
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import type {
+  AgentCuratedReading,
   Calls,
   KeyScanShape,
   MaintenanceOperation,
@@ -61,6 +65,7 @@ import type {
   ObjectKind,
   ObjectModel,
 } from "@libredb/provider-sdk/manifest";
+import { plantedReading } from "../helpers/planted-reading";
 
 /** The calls of a package that honours nothing and offers no facet. */
 const NOTHING: Calls = {
@@ -1144,5 +1149,167 @@ describe("CallRefusalError", () => {
       expect(callRefusalSentence(forms[0])).toContain("the top level");
       expect(callRefusalSentence(forms[1])).toContain('"/a\\nb"');
     }
+  });
+});
+
+describe("checkAgentFacet and checkAgentReadingRequest", () => {
+  test("a call of the agent reading is refused on a session that does not offer it", () => {
+    const refused: CallRefusal = { rule: "facet-not-offered", pointer: "/agent/reading", name: "agent.reading" };
+    // A session whose manifest leaves the segment out, or declares the call not-offered, does not offer it.
+    expect(checkAgentFacet(NOTHING, "reading")).toEqual([refused]);
+    expect(checkAgentFacet(sessionCalls(EVERYTHING, undefined), "reading")).toEqual([refused]);
+    expect(checkAgentFacet({ ...EVERYTHING, agent: { reading: "not-offered" } }, "reading")).toEqual([refused]);
+    // A session that offers it is called, and no refinement withdraws it.
+    const reading: Calls = { ...EVERYTHING, agent: { reading: "offered" } };
+    expect(checkAgentFacet(reading, "reading")).toEqual([]);
+    expect(sessionCalls(reading, undefined).agent).toEqual({ reading: "offered" });
+    expect(Object.isFrozen(sessionCalls(reading, undefined).agent)).toBe(true);
+    expect(
+      checkAgentFacet(sessionCalls(reading, { calls: { monitoring: { panel: "not-offered" } } }), "reading"),
+    ).toEqual([]);
+    expect(() => sessionCalls(reading, { calls: { agent: { reading: "not-offered" } } } as never)).toThrow(
+      CallRefusalError,
+    );
+  });
+
+  test("an agent reading request outside its stated input is refused by rule", () => {
+    const readings = [plantedReading()];
+    const value = randomUUID().replaceAll("-", "");
+    const request = (change: Partial<AgentReadingRequest> = {}): AgentReadingRequest => ({
+      reading: "sample",
+      input: { space: `s${value}`.slice(0, 63) },
+      maxRows: 50,
+      maxBytes: 262_144,
+      ...change,
+    });
+    const input = (pointer: string): CallRefusal => ({ rule: "request-input-value-refused", pointer });
+    const limit = (name: string): CallRefusal => ({ rule: "request-limit-out-of-range", pointer: `/${name}`, name });
+    let called = false;
+    const accessor = Object.defineProperty({}, "space", {
+      enumerable: true,
+      get: () => {
+        called = true;
+        return "a";
+      },
+    });
+    const cases: [string, AgentReadingRequest, CallRefusal[]][] = [
+      ["a label and a text within their bounds", request({ input: { space: "a-1", filter: "x".repeat(256) } }), []],
+      ["the longest label", request({ input: { space: "a".repeat(63) } }), []],
+      ["a ceiling's worth of rows", request({ maxRows: 1 }), []],
+      [
+        "an undeclared reading",
+        request({ reading: "gauge" }),
+        [{ rule: "request-reading-not-stated", pointer: "/reading" }],
+      ],
+      [
+        "an inherited reading",
+        request({ reading: "__proto__" }),
+        [{ rule: "request-reading-not-stated", pointer: "/reading" }],
+      ],
+      [
+        "an input key the reading does not state",
+        request({ input: { space: "a", [value]: "x" } }),
+        [{ rule: "request-input-key-not-stated", pointer: `/input/${value}`, name: value }],
+      ],
+      ["a required field absent", request({ input: { filter: "x" } }), [input("/input/space")]],
+      ["a label with an upper-case letter", request({ input: { space: "Bad_Label" } }), [input("/input/space")]],
+      ["a label of 64 characters", request({ input: { space: "a".repeat(64) } }), [input("/input/space")]],
+      ["an empty label", request({ input: { space: "" } }), [input("/input/space")]],
+      ["a label ending in a hyphen", request({ input: { space: "a-" } }), [input("/input/space")]],
+      ["a blank text", request({ input: { space: "a", filter: "   " } }), [input("/input/filter")]],
+      ["an empty text", request({ input: { space: "a", filter: "" } }), [input("/input/filter")]],
+      ["a text past its bound", request({ input: { space: "a", filter: "x".repeat(257) } }), [input("/input/filter")]],
+      ["a value that is no text", request({ input: { space: 5 } as never }), [input("/input/space")]],
+      ["a value behind an accessor", request({ input: accessor }), [input("/input/space")]],
+      ["an input that is no record", request({ input: ["a"] as never }), [input("/input")]],
+      ["rows past the ceiling", request({ maxRows: 51 }), [limit("maxRows")]],
+      ["no rows", request({ maxRows: 0 }), [limit("maxRows")]],
+      ["a fraction of a row", request({ maxRows: 1.5 }), [limit("maxRows")]],
+      ["no bytes", request({ maxBytes: 0 }), [limit("maxBytes")]],
+      ["an endless budget", request({ maxBytes: Number.POSITIVE_INFINITY }), [limit("maxBytes")]],
+    ];
+    expect(cases.map(([name, sent]) => [name, checkAgentReadingRequest(readings, sent)])).toEqual(
+      cases.map(([name, , refusals]) => [name, refusals]),
+    );
+    expect(called).toBe(false);
+    // An engine that states no reading takes none.
+    expect(checkAgentReadingRequest(undefined, request())).toEqual([
+      { rule: "request-reading-not-stated", pointer: "/reading" },
+    ]);
+    // No refusal carries a value of the request.
+    for (const [, sent] of cases) {
+      const refusals = checkAgentReadingRequest(readings, sent);
+      expect(new CallRefusalError(refusals).message).not.toContain(`s${value}`.slice(0, 63));
+    }
+    expect(callRefusalSentence({ rule: "request-input-value-refused", pointer: "/input/space" })).toBe(
+      'The request\'s input at "/input/space" is missing where the reading requires it, an accessor, or not a value of the kind and the bound the reading states for it, so the call was not made.',
+    );
+  });
+
+  test("a text value holding a control, separator or bidi format character is refused by its own rule, never repeating the value", () => {
+    // The value is stored in the reading's evidence event and filled into the timeline's texts, so a character that
+    // breaks a line or reorders the text around it never reaches the package.
+    const readings = [plantedReading()];
+    const value = randomUUID();
+    const request = (filter: string): AgentReadingRequest => ({
+      reading: "sample",
+      input: { space: "a", filter },
+      maxRows: 50,
+      maxBytes: 262_144,
+    });
+    const refused: CallRefusal[] = [{ rule: "request-input-character-refused", pointer: "/input/filter" }];
+    const cases: [string, string][] = [
+      ["a C0 control character", `${value}\u000a${value}`],
+      ["the delete character", `${value}\u007f`],
+      ["a C1 control character", `\u0085${value}`],
+      ["a line separator", `${value}\u2028${value}`],
+      ["a bidi format character", `${value}\u202e${value}`],
+    ];
+    expect(cases.map(([name, filter]) => [name, checkAgentReadingRequest(readings, request(filter))])).toEqual(
+      cases.map(([name]) => [name, refused]),
+    );
+    // Every refused code point, each range's ends included, and none of its neighbours.
+    const refusedPoints = [
+      [0x00, 0x1f],
+      [0x7f, 0x9f],
+      [0x061c, 0x061c],
+      [0x200e, 0x200f],
+      [0x2028, 0x2029],
+      [0x202a, 0x202e],
+      [0x2066, 0x2069],
+    ].flatMap(([from, to]) => Array.from({ length: to - from + 1 }, (_, offset) => from + offset));
+    for (const point of refusedPoints) {
+      expect([point, checkAgentReadingRequest(readings, request(`a${String.fromCharCode(point)}b`))]).toEqual([
+        point,
+        refused,
+      ]);
+    }
+    for (const point of [0x20, 0x7e, 0xa0, 0x061b, 0x061d, 0x200d, 0x2010, 0x2027, 0x202f, 0x2065, 0x206a]) {
+      expect([point, checkAgentReadingRequest(readings, request(`a${String.fromCharCode(point)}b`))]).toEqual([
+        point,
+        [],
+      ]);
+    }
+    for (const [, filter] of cases) {
+      const message = new CallRefusalError(checkAgentReadingRequest(readings, request(filter))).message;
+      expect(message).not.toContain(value);
+    }
+    expect(callRefusalSentence(refused[0])).toBe(
+      "The request's input at \"/input/filter\" holds a control character, a line or paragraph separator or a bidi format character, which a reading's text field takes none of, so the call was not made.",
+    );
+  });
+
+  test("a text field that states no maxLength is a host defect naming the field, never a silent refusal", () => {
+    const reading = plantedReading();
+    const unbounded = { ...reading, input: [reading.input[0], { name: "filter", kind: "text", required: false }] };
+    const request: AgentReadingRequest = {
+      reading: "sample",
+      input: { space: "a", filter: "x" },
+      maxRows: 50,
+      maxBytes: 262_144,
+    };
+    expect(() => checkAgentReadingRequest([unbounded as AgentCuratedReading], request)).toThrow(
+      'The text field "filter" of the curated reading "sample" states no maxLength',
+    );
   });
 });

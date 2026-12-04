@@ -29,6 +29,8 @@ import { tokenizerRefusals } from "../tokenizer/tokenize";
 import {
   type AgentCredentialForm,
   type AgentCredentialFormClaim,
+  type AgentCuratedReading,
+  type AgentReadingField,
   type AgentLanguageText,
   type AgentMcpText,
   type AgentRequestForm,
@@ -189,6 +191,25 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "agent-analysis-rule-answer-unnamed",
   "agent-mcp-description-over-bound",
   "agent-mcp-description-engines-unfilled",
+  "agent-reading-id-duplicate",
+  "agent-reading-id-reserved",
+  "agent-reading-tool-duplicate",
+  "agent-reading-tool-studio",
+  "agent-reading-workflow-duplicate",
+  "agent-reading-field-duplicate",
+  "agent-reading-field-reserved",
+  "agent-reading-field-length-unpaired",
+  "agent-reading-refusal-duplicate",
+  "agent-reading-refusal-studio",
+  "agent-reading-event-duplicate",
+  "agent-reading-event-studio",
+  "agent-reading-verifier-misnamed",
+  "agent-reading-shortfall-unpaired",
+  "agent-reading-shortfall-duplicate",
+  "agent-reading-shortfall-studio",
+  "agent-reading-text-over-bound",
+  "agent-reading-call-not-offered",
+  "agent-reading-call-unused",
   "statistics-without-catalog-read",
   "catalog-capture-without-catalog-read",
   "capture-kind-word-duplicate",
@@ -1685,6 +1706,110 @@ export const AGENT_TOOL_NAMES = Object.freeze([
 type AgentToolVocabularyName = (typeof AGENT_TOOL_NAMES)[number];
 
 /**
+ * The tools Studio's own agent defines, in every workflow and every statement language: the names no curated reading's
+ * tool may take (`agent-reading-tool-studio`), since a reading's tool is defined beside them in its workflow. Studio's
+ * census, tests/unit/lib/agent/tool-offer-census.test.ts, holds it equal to the tools Studio's agent defines less the
+ * ones a language pack defines. Frozen.
+ */
+export const AGENT_STUDIO_TOOL_NAMES = Object.freeze([
+  "inspect_schema",
+  "run_read_query",
+  "inspect_plan",
+  "profile_table",
+  "compare_plans",
+  "recommend_change",
+  "inspect_operations",
+  "present_answer",
+  "compose_report",
+] as const);
+
+/**
+ * The kinds of the events Studio's own run ledger stores, the names no curated reading's event may take
+ * (`agent-reading-event-studio`), since a stored event is told apart by its kind alone. Studio's census,
+ * tests/unit/lib/agent/tool-offer-census.test.ts, holds it equal to the kinds Studio's agent defines less the ones a
+ * language pack defines. Frozen.
+ */
+export const AGENT_STUDIO_EVENT_KINDS = Object.freeze([
+  "run-started",
+  "run-paused",
+  "run-resumed",
+  "driver-resolved",
+  "context-captured",
+  "context-reused",
+  "context-unavailable",
+  "statement-drafted",
+  "tool-invoked",
+  "tool-completed",
+  "tool-refused",
+  "report-composed",
+  "table-profiled",
+  "plan-comparison",
+  "recommendation",
+  "call-held",
+  "call-declined",
+  "model-stopped-saying",
+  "guidance-issued",
+  "closing-statement",
+  "plan-statement-drafted",
+  "answer-composed",
+  "run-finished",
+] as const);
+
+/**
+ * The codes Studio's own readings are refused with, the codes no curated reading's refusal may take
+ * (`agent-reading-refusal-studio`), since a stored refusal is told apart by its code alone. Studio's census,
+ * tests/unit/lib/agent/tool-offer-census.test.ts, holds it equal to the reading refusal codes Studio's agent defines
+ * less the ones a language pack defines. Frozen.
+ */
+export const AGENT_STUDIO_READING_REFUSAL_CODES = Object.freeze([
+  "KIND_UNSUPPORTED_BY_PROVIDER",
+  "READING_OVER_BUDGET",
+] as const);
+
+/**
+ * The shortfalls Studio's own goal rules report, the ids no curated reading's shortfall may take
+ * (`agent-reading-shortfall-studio`), since a stored verdict names a shortfall by its id alone. Studio's census,
+ * tests/unit/lib/agent/tool-offer-census.test.ts, holds it equal to the shortfalls Studio's agent defines less the ones
+ * a language pack defines. Frozen.
+ */
+export const AGENT_STUDIO_SHORTFALLS = Object.freeze([
+  "no-report",
+  "empty-evidence",
+  "no-plan",
+  "no-statement",
+  "no-plan-comparison",
+  "no-plan-evidence",
+  "no-plan-cited",
+  "no-table-profile",
+  "no-reading",
+  "no-answer",
+  "answer-uncited",
+  "cancelled",
+] as const);
+
+/**
+ * The values Studio fills into each text of a curated reading that takes one, by the text: `fields` true where the
+ * text takes the value of each input field the reading states, by the field's name, and `values` the other values it
+ * takes. label, `text.label`, what the timeline calls one reading; overCeiling, `text.overCeiling`, the advice past the
+ * row ceiling, filled with ceiling, the reading's ceiling; overBudget, `text.overBudget`, the advice past the run's
+ * byte budget, filled with allowed, the bytes the run may carry; evidenceTimeline, the headline and the detail of
+ * `evidence.timeline`, filled with rows, the rows the reading answered; evidencePriorProgress,
+ * `evidence.priorProgress`, filled with artifact, the reading's artifact id; refusalTimeline and refusalPriorProgress,
+ * the same texts of a refusal's `event`, which holds no artifact. Every other text of a reading takes no fill. A text
+ * names only its own values in a fill, which `curatedReadingRefusals` holds; core fills each text from this table.
+ * Frozen whole, each list included.
+ */
+export const AGENT_READING_TEXT_FILLS = Object.freeze({
+  label: Object.freeze({ fields: true, values: fills() }),
+  overCeiling: Object.freeze({ fields: false, values: fills("ceiling") }),
+  overBudget: Object.freeze({ fields: false, values: fills("allowed") }),
+  evidenceTimeline: Object.freeze({ fields: true, values: fills("rows") }),
+  evidencePriorProgress: Object.freeze({ fields: true, values: fills("artifact") }),
+  refusalTimeline: Object.freeze({ fields: true, values: fills() }),
+  refusalPriorProgress: Object.freeze({ fields: true, values: fills() }),
+} as const satisfies { readonly [Text: string]: { readonly fields: boolean; readonly values: readonly string[] } });
+
+/**
  * The tools Studio's agent mode offers each workflow of an engine's declared statement language, by workflow. A
  * declared language's text states two rules: the investigation's, `agent.text.investigation.toolRule`, which with the
  * investigation's tool description and the omission advice names only the investigation's tools, and, where the text
@@ -1707,7 +1832,16 @@ export const AGENT_WORKFLOW_TOOLS = Object.freeze({
  * underscores, so it is written into the expression as it stands and matched as written.
  */
 export function agentToolsNamedIn(text: string): AgentToolVocabularyName[] {
-  return AGENT_TOOL_NAMES.filter((tool) => new RegExp(`(?<!\\b[Nn][Oo] )\\b${tool}\\b`).test(text));
+  return toolsNamedIn(text, AGENT_TOOL_NAMES);
+}
+
+/**
+ * The tools of `vocabulary` that `text` names, in the vocabulary's order, read as `agentToolsNamedIn` reads Studio's: a
+ * tool name, Studio's or a curated reading's, is lower-case letters and underscores, so it is written into the
+ * expression as it stands.
+ */
+function toolsNamedIn<const Tool extends string>(text: string, vocabulary: readonly Tool[]): Tool[] {
+  return vocabulary.filter((tool) => new RegExp(`(?<!\\b[Nn][Oo] )\\b${tool}\\b`).test(text));
 }
 
 /**
@@ -1727,11 +1861,12 @@ function stringPartsOf(parts: AgentText): string {
  * a naming written as an absence not counting. One refusal of a rule at each such text's pointer, however many such tools
  * it names; each text is read as its string parts joined (`stringPartsOf`). The grounding's ungrounded planning
  * sentences are read in a plan, which is offered no tool, so a sentence naming any tool of Studio's agent is refused,
- * one refusal at each such sentence's own pointer.
+ * one refusal at each such sentence's own pointer. A tool is any of `vocabulary`: Studio's (`AGENT_TOOL_NAMES`) and the
+ * tools of the language's curated readings, which only a reading's own workflow is offered.
  */
-function agentToolTextRefusals(text: AgentLanguageText, at: string): SchemaRefusal[] {
+function agentToolTextRefusals(text: AgentLanguageText, vocabulary: readonly string[], at: string): SchemaRefusal[] {
   const unoffered = (parts: AgentText, offered: readonly string[], pointer: string): SchemaRefusal[] =>
-    agentToolsNamedIn(stringPartsOf(parts)).some((tool) => !offered.includes(tool))
+    toolsNamedIn(stringPartsOf(parts), vocabulary).some((tool) => !offered.includes(tool))
       ? [schemaRefusal("agent-tool-not-offered", pointer)]
       : [];
   const texts: readonly (readonly [AgentText, string])[] = [
@@ -1751,7 +1886,7 @@ function agentToolTextRefusals(text: AgentLanguageText, at: string): SchemaRefus
     }
   }
   const planRefusals = (text.grounding.ungroundedPlanning ?? []).flatMap((sentence, index) =>
-    agentToolsNamedIn(sentence).length > 0
+    toolsNamedIn(sentence, vocabulary).length > 0
       ? [schemaRefusal("agent-tool-not-offered", `${at}/grounding/ungroundedPlanning/${index}`)]
       : [],
   );
@@ -1814,6 +1949,294 @@ function agentTextRefusals(text: AgentLanguageText, at: string): SchemaRefusal[]
     const texts = groups[group];
     return texts === undefined ? [] : textFillRefusals(texts, members, `${at}/${group}`);
   });
+}
+
+/** The most UTF-16 code units the string parts of a curated reading's line hold together, its fills not counted. */
+const READING_LINE_MAX = 256;
+
+/** The most UTF-16 code units the string parts of a curated reading's paragraph hold together, its fills not counted. */
+const READING_PARAGRAPH_MAX = 2_048;
+
+/**
+ * The id no curated reading takes: its operation id, `<language>.<id>.read`, would be the language's statement read's.
+ */
+const READING_ID_RESERVED = "query";
+
+/**
+ * The names no input field of a curated reading takes, besides the members every object inherits: the members a stored
+ * event holds beside the input values, `kind` and `artifact` (`atMs`, the third, is outside a field name's form), and
+ * the values a reading's texts fill beside the input values (`AGENT_READING_TEXT_FILLS`), so no fill names two values.
+ */
+const READING_FIELD_RESERVED: readonly string[] = Object.freeze(["kind", "artifact", "rows", "ceiling", "allowed"]);
+
+/** The tools Studio offers a curated reading's workflow besides the reading's own tool. */
+const READING_WORKFLOW_TOOLS: readonly string[] = Object.freeze(["run_read_query", "compose_report"]);
+
+/**
+ * One text of a curated reading, as the reading rules read it: the text, its pointer, the most UTF-16 code units its
+ * string parts hold together, the values it takes in a fill, and whether the model is told it in the reading's
+ * workflow, so that it names only the tools that workflow is offered.
+ */
+interface ReadingText {
+  readonly text: AgentText;
+  readonly pointer: string;
+  readonly bound: number;
+  readonly fills: readonly string[];
+  readonly told: boolean;
+}
+
+/** Every text of `reading`, at pointers under `at`, the reading's pointer, in schema order. */
+function readingTexts(reading: AgentCuratedReading, at: string): ReadingText[] {
+  const fields = reading.input.map(({ name }) => name);
+  const takes = (fill: { readonly fields: boolean; readonly values: readonly string[] }) =>
+    fill.fields ? [...fields, ...fill.values] : fill.values;
+  const fills = AGENT_READING_TEXT_FILLS;
+  const line = (text: AgentText, pointer: string, taken: readonly string[] = []): ReadingText => ({
+    text,
+    pointer,
+    bound: READING_LINE_MAX,
+    fills: taken,
+    told: false,
+  });
+  const paragraph = (text: AgentText, pointer: string, taken: readonly string[] = [], told = false): ReadingText => ({
+    text,
+    pointer,
+    bound: READING_PARAGRAPH_MAX,
+    fills: taken,
+    told,
+  });
+  const texts: ReadingText[] = [
+    paragraph(reading.tool.description, `${at}/tool/description`, [], true),
+    line(reading.text.label, `${at}/text/label`, takes(fills.label)),
+    paragraph(reading.text.overCeiling, `${at}/text/overCeiling`, takes(fills.overCeiling)),
+    paragraph(reading.text.overBudget, `${at}/text/overBudget`, takes(fills.overBudget)),
+  ];
+  reading.refusals.forEach((refusal, index) => {
+    const pointer = `${at}/refusals/${index}`;
+    texts.push(paragraph(refusal.text, `${pointer}/text`, [], true), line(refusal.headline, `${pointer}/headline`));
+    if (refusal.event === undefined) return;
+    const { timeline, priorProgress } = refusal.event;
+    texts.push(
+      line(timeline.headline, `${pointer}/event/timeline/headline`, takes(fills.refusalTimeline)),
+      line(timeline.detail, `${pointer}/event/timeline/detail`, takes(fills.refusalTimeline)),
+      paragraph(priorProgress, `${pointer}/event/priorProgress`, takes(fills.refusalPriorProgress)),
+    );
+  });
+  const { evidence, workflow, goal } = reading;
+  texts.push(
+    line(evidence.timeline.headline, `${at}/evidence/timeline/headline`, takes(fills.evidenceTimeline)),
+    line(evidence.timeline.detail, `${at}/evidence/timeline/detail`, takes(fills.evidenceTimeline)),
+    paragraph(evidence.priorProgress, `${at}/evidence/priorProgress`, takes(fills.evidencePriorProgress)),
+  );
+  if (evidence.heldNotice !== undefined) {
+    texts.push(paragraph(evidence.heldNotice, `${at}/evidence/heldNotice`, [], true));
+  }
+  texts.push(
+    line(workflow.classifierDescription, `${at}/workflow/classifierDescription`),
+    paragraph(workflow.objective, `${at}/workflow/objective`),
+    paragraph(workflow.toolRule, `${at}/workflow/toolRule`, [], true),
+  );
+  for (const name of ["none", "uncited"] as const) {
+    const shortfall = goal.shortfalls[name];
+    if (shortfall === undefined) continue;
+    const pointer = `${at}/goal/shortfalls/${name}`;
+    texts.push(
+      line(shortfall.sentence, `${pointer}/sentence`),
+      paragraph(shortfall.notice, `${pointer}/notice`, [], true),
+    );
+  }
+  if (goal.shortfalls.unavailable !== undefined) {
+    texts.push(line(goal.shortfalls.unavailable.sentence, `${at}/goal/shortfalls/unavailable/sentence`));
+  }
+  return texts;
+}
+
+/**
+ * The rules of one text of a curated reading the schema cannot state: each fill names a value the text takes
+ * (`agent-text-fill-unknown`, at the fill), its string parts together are at most its bound
+ * (`agent-reading-text-over-bound`, at the text), and a text the model is told in the reading's workflow names no tool
+ * of `vocabulary`, Studio's tools and the language's readings' tools, but the ones the workflow is offered, `offered`
+ * (`agent-tool-not-offered`, at the text), a naming written as an absence not counting.
+ */
+function readingTextRefusals(
+  { text, pointer, bound, fills: taken, told }: ReadingText,
+  vocabulary: readonly string[],
+  offered: readonly string[],
+): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  if (typeof text !== "string") {
+    text.forEach((part, index) => {
+      if (typeof part !== "string" && !taken.includes(part.fill)) {
+        refusals.push(schemaRefusal("agent-text-fill-unknown", `${pointer}/${index}/fill`));
+      }
+    });
+  }
+  const words = stringPartsOf(text);
+  if (words.length > bound) refusals.push(schemaRefusal("agent-reading-text-over-bound", pointer));
+  if (told && toolsNamedIn(words, vocabulary).some((tool) => !offered.includes(tool))) {
+    refusals.push(schemaRefusal("agent-tool-not-offered", pointer));
+  }
+  return refusals;
+}
+
+/**
+ * The rules of one input field of a curated reading the schema cannot state, at pointers under `at`, the field's
+ * pointer: a name no earlier field of the reading has (`agent-reading-field-duplicate`), and none of
+ * `READING_FIELD_RESERVED` or `Object.prototype`'s (`agent-reading-field-reserved`), both at the name; and a
+ * `maxLength` exactly on a text field (`agent-reading-field-length-unpaired`, at the length a label field states, or at
+ * a text field that states none).
+ */
+function readingFieldRefusals(field: AgentReadingField, seen: Set<string>, at: string): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  if (seen.has(field.name)) refusals.push(schemaRefusal("agent-reading-field-duplicate", `${at}/name`));
+  seen.add(field.name);
+  if (READING_FIELD_RESERVED.includes(field.name) || PROTOTYPE_NAMES.includes(field.name)) {
+    refusals.push(schemaRefusal("agent-reading-field-reserved", `${at}/name`));
+  }
+  if (field.kind === "dnsLabel" && field.maxLength !== undefined) {
+    refusals.push(schemaRefusal("agent-reading-field-length-unpaired", `${at}/maxLength`));
+  } else if (field.kind === "text" && field.maxLength === undefined) {
+    refusals.push(schemaRefusal("agent-reading-field-length-unpaired", at));
+  }
+  return refusals;
+}
+
+/**
+ * The names a language's curated readings hold in common, each of which one reading of the language states at most
+ * once: ids, tool names, workflow types, refusal codes, event kinds and shortfall ids, each read in reading order.
+ */
+interface ReadingNames {
+  readonly ids: Set<string>;
+  readonly tools: Set<string>;
+  readonly workflows: Set<string>;
+  readonly codes: Set<string>;
+  readonly events: Set<string>;
+  readonly shortfalls: Set<string>;
+}
+
+/**
+ * The refusals of `name` at `pointer`: `duplicateRule` where an earlier reading of the language stated it in `seen`,
+ * which then records it, and, where `studio` is given, its rule where the name is one of Studio's own of its kind.
+ */
+function nameRefusals(
+  name: string,
+  pointer: string,
+  seen: Set<string>,
+  duplicateRule: SchemaRefusalRule,
+  studio?: { readonly names: readonly string[]; readonly rule: SchemaRefusalRule },
+): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  if (studio !== undefined && studio.names.includes(name)) refusals.push(schemaRefusal(studio.rule, pointer));
+  if (seen.has(name)) refusals.push(schemaRefusal(duplicateRule, pointer));
+  seen.add(name);
+  return refusals;
+}
+
+/**
+ * The rules of one curated reading of the language `language` the schema cannot state, at pointers under `at`, the
+ * reading's pointer, its names read against `names`, the names the language's earlier readings stated: its id is not
+ * `query` (`agent-reading-id-reserved`) and no earlier reading's; its tool is none of Studio's own
+ * (`AGENT_STUDIO_TOOL_NAMES`) and no earlier reading's; its workflow is no earlier reading's; each refusal code none of
+ * Studio's (`AGENT_STUDIO_READING_REFUSAL_CODES`) and no earlier refusal's of the language; its evidence event, then
+ * each refusal's event, none of Studio's kinds (`AGENT_STUDIO_EVENT_KINDS`) and no earlier event's of the language; its
+ * fields read by `readingFieldRefusals`; its verifier names its workflow and its language
+ * (`agent-reading-verifier-misnamed`); it states the uncited shortfall exactly where its bar is cited and the
+ * unavailable one exactly where a refusal of it writes an event (`agent-reading-shortfall-unpaired`, at the shortfall
+ * it states, or at the shortfalls where it states none); each shortfall id none of Studio's (`AGENT_STUDIO_SHORTFALLS`)
+ * and no earlier shortfall's of the language; and each text read by `readingTextRefusals`, its tools against
+ * `vocabulary`.
+ */
+function curatedReadingRefusals(
+  reading: AgentCuratedReading,
+  language: string,
+  names: ReadingNames,
+  vocabulary: readonly string[],
+  at: string,
+): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  if (reading.id === READING_ID_RESERVED) refusals.push(schemaRefusal("agent-reading-id-reserved", `${at}/id`));
+  refusals.push(...nameRefusals(reading.id, `${at}/id`, names.ids, "agent-reading-id-duplicate"));
+  refusals.push(
+    ...nameRefusals(reading.tool.name, `${at}/tool/name`, names.tools, "agent-reading-tool-duplicate", {
+      names: AGENT_STUDIO_TOOL_NAMES,
+      rule: "agent-reading-tool-studio",
+    }),
+  );
+  refusals.push(
+    ...nameRefusals(reading.workflow.type, `${at}/workflow/type`, names.workflows, "agent-reading-workflow-duplicate"),
+  );
+  const seenFields = new Set<string>();
+  reading.input.forEach((field, index) => {
+    refusals.push(...readingFieldRefusals(field, seenFields, `${at}/input/${index}`));
+  });
+  const studioEvents = { names: AGENT_STUDIO_EVENT_KINDS, rule: "agent-reading-event-studio" } as const;
+  const eventRule = "agent-reading-event-duplicate";
+  refusals.push(...nameRefusals(reading.evidence.event, `${at}/evidence/event`, names.events, eventRule, studioEvents));
+  reading.refusals.forEach((refusal, index) => {
+    const pointer = `${at}/refusals/${index}`;
+    refusals.push(
+      ...nameRefusals(refusal.code, `${pointer}/code`, names.codes, "agent-reading-refusal-duplicate", {
+        names: AGENT_STUDIO_READING_REFUSAL_CODES,
+        rule: "agent-reading-refusal-studio",
+      }),
+    );
+    if (refusal.event !== undefined) {
+      refusals.push(
+        ...nameRefusals(refusal.event.kind, `${pointer}/event/kind`, names.events, eventRule, studioEvents),
+      );
+    }
+  });
+  const { verifier, bar, shortfalls } = reading.goal;
+  if (verifier.slice(0, verifier.lastIndexOf(".")) !== `agent-${reading.workflow.type}-${language}`) {
+    refusals.push(schemaRefusal("agent-reading-verifier-misnamed", `${at}/goal/verifier`));
+  }
+  const pointer = `${at}/goal/shortfalls`;
+  if ((bar === "cited") !== (shortfalls.uncited !== undefined)) {
+    const stated = shortfalls.uncited === undefined ? pointer : `${pointer}/uncited`;
+    refusals.push(schemaRefusal("agent-reading-shortfall-unpaired", stated));
+  }
+  const eventful = reading.refusals.some((refusal) => refusal.event !== undefined);
+  if (eventful !== (shortfalls.unavailable !== undefined)) {
+    const stated = shortfalls.unavailable === undefined ? pointer : `${pointer}/unavailable`;
+    refusals.push(schemaRefusal("agent-reading-shortfall-unpaired", stated));
+  }
+  for (const name of ["none", "uncited", "unavailable"] as const) {
+    const shortfall = shortfalls[name];
+    if (shortfall === undefined) continue;
+    refusals.push(
+      ...nameRefusals(shortfall.id, `${pointer}/${name}/id`, names.shortfalls, "agent-reading-shortfall-duplicate", {
+        names: AGENT_STUDIO_SHORTFALLS,
+        rule: "agent-reading-shortfall-studio",
+      }),
+    );
+  }
+  const offered = [...READING_WORKFLOW_TOOLS, reading.tool.name];
+  for (const text of readingTexts(reading, at)) refusals.push(...readingTextRefusals(text, vocabulary, offered));
+  return refusals;
+}
+
+/**
+ * The rules of a language's curated readings the schema cannot state, at pointers under `at`, the readings' pointer:
+ * each reading read by `curatedReadingRefusals`, in order, against the names its earlier readings stated, its texts'
+ * tools against `vocabulary`.
+ */
+function curatedReadingsRefusals(
+  readings: readonly AgentCuratedReading[],
+  language: string,
+  vocabulary: readonly string[],
+  at: string,
+): SchemaRefusal[] {
+  const names: ReadingNames = {
+    ids: new Set(),
+    tools: new Set(),
+    workflows: new Set(),
+    codes: new Set(),
+    events: new Set(),
+    shortfalls: new Set(),
+  };
+  return readings.flatMap((reading, index) =>
+    curatedReadingRefusals(reading, language, names, vocabulary, `${at}/${index}`),
+  );
 }
 
 /**
@@ -1906,8 +2329,9 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
  * value Studio fills into that text (`agentTextRefusals`, `textFillRefusals`), whose investigation tool description,
  * tool rule and omission advice name only tools the investigation is offered, whose data analysis rule, where the text
  * states that group, names only the data analysis tools and names present_answer, and whose ungrounded planning
- * sentences name none (`agentToolTextRefusals`), and whose MCP
- * description is at most the SDK's bound and names its engines (`mcpDescriptionRefusals`).
+ * sentences name none (`agentToolTextRefusals`, which reads the language's curated readings' tools as tools too), whose
+ * MCP description is at most the SDK's bound and names its engines (`mcpDescriptionRefusals`), and whose curated
+ * readings are read whole (`curatedReadingsRefusals`).
  */
 function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const data = engine.statementLanguageData;
@@ -1940,7 +2364,10 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
     if (plan !== undefined && plan !== null) {
       refusals.push(...textFillRefusals(plan, AGENT_PLAN_POSTURE_FILLS, `${pointer}/agent/text/posture/plan`));
     }
-    refusals.push(...agentToolTextRefusals(data.agent.text, `${pointer}/agent/text`));
+    const readings = data.agent.readings ?? [];
+    const vocabulary = [...new Set<string>([...AGENT_TOOL_NAMES, ...readings.map(({ tool }) => tool.name)])];
+    refusals.push(...agentToolTextRefusals(data.agent.text, vocabulary, `${pointer}/agent/text`));
+    refusals.push(...curatedReadingsRefusals(readings, data.name, vocabulary, `${pointer}/agent/readings`));
     if (data.agent.mcp !== null) {
       const texts = data.agent.mcp.text as Readonly<Record<keyof AgentMcpText, AgentText>>;
       refusals.push(...textFillRefusals(texts, AGENT_MCP_TEXT_FILLS, `${pointer}/agent/mcp/text`));
@@ -2258,6 +2685,30 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
 }
 
 /**
+ * The rule of a manifest's curated readings and its agent reading call the schema cannot state: an engine states
+ * readings only where the package offers `calls.agent.reading` (`agent-reading-call-not-offered`, at the engine's
+ * readings), since the host makes that call for each one, and the package offers it only where an engine states one
+ * (`agent-reading-call-unused`, at the offer), since no request could ever reach it. A segment left out offers nothing.
+ * The rule is the manifest's and not the engine's, so `validateEngine` does not read it.
+ */
+function readingCallRefusals(manifest: ProviderManifest): SchemaRefusal[] {
+  const offered = manifest.calls.agent?.reading === "offered";
+  const refusals: SchemaRefusal[] = [];
+  let stated = false;
+  manifest.engines.forEach((engine, index) => {
+    if (engine.statementLanguageData?.agent?.readings === undefined) return;
+    stated = true;
+    if (!offered) {
+      refusals.push(
+        schemaRefusal("agent-reading-call-not-offered", `/engines/${index}/statementLanguageData/agent/readings`),
+      );
+    }
+  });
+  if (offered && !stated) refusals.push(schemaRefusal("agent-reading-call-unused", "/calls/agent/reading"));
+  return refusals;
+}
+
+/**
  * The rule of an engine's Create Table form the schema cannot state, at its pointer under `at`: the key type is one of
  * the types the form lists, compared as written, since the form's dropdown offers exactly those.
  */
@@ -2398,6 +2849,7 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
   if (editOffered && manifest.calls.objects.source !== "offered") {
     refusals.push(schemaRefusal("object-edit-without-source", "/calls/objects/edit"));
   }
+  refusals.push(...readingCallRefusals(manifest));
   const declared = new Set<string>();
   const covered = new Set(manifest.compatibility.map((entry) => entry.engine));
   manifest.engines.forEach((engine, index) => {
@@ -2794,6 +3246,44 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The fill at ${at} names a value Studio does not fill into that text.`;
     case "agent-tool-not-offered":
       return `The text at ${at} names a tool of Studio's agent that the workflow it is read in does not offer.`;
+    case "agent-reading-id-duplicate":
+      return `The curated reading id at ${at} is already the id of an earlier reading of the language.`;
+    case "agent-reading-id-reserved":
+      return `The curated reading id at ${at} is query, whose operation id is the language's statement read's.`;
+    case "agent-reading-tool-duplicate":
+      return `The curated reading's tool name at ${at} is already the tool of an earlier reading of the language.`;
+    case "agent-reading-tool-studio":
+      return `The curated reading's tool name at ${at} is a tool of Studio's own agent.`;
+    case "agent-reading-workflow-duplicate":
+      return `The curated reading's workflow at ${at} is already the workflow of an earlier reading of the language.`;
+    case "agent-reading-field-duplicate":
+      return `The input field name at ${at} is already the name of an earlier field of the reading.`;
+    case "agent-reading-field-reserved":
+      return `The input field name at ${at} is a name a stored event or a reading's text reads itself, or a name of Object.prototype.`;
+    case "agent-reading-field-length-unpaired":
+      return `The input field at ${at} states a maxLength on a label field, or states none on a text field.`;
+    case "agent-reading-refusal-duplicate":
+      return `The refusal code at ${at} is already the code of an earlier refusal of the language's readings.`;
+    case "agent-reading-refusal-studio":
+      return `The refusal code at ${at} is a code Studio's own readings are refused with.`;
+    case "agent-reading-event-duplicate":
+      return `The event kind at ${at} is already the kind of an earlier event of the language's readings.`;
+    case "agent-reading-event-studio":
+      return `The event kind at ${at} is a kind of Studio's own run ledger.`;
+    case "agent-reading-verifier-misnamed":
+      return `The verifier at ${at} does not name the reading's workflow and its language as agent-<workflow>-<language>.<version>.`;
+    case "agent-reading-shortfall-unpaired":
+      return `The shortfalls at ${at} do not state uncited exactly where the bar is cited, or unavailable exactly where a refusal of the reading writes an event.`;
+    case "agent-reading-shortfall-duplicate":
+      return `The shortfall id at ${at} is already the id of an earlier shortfall of the language's readings.`;
+    case "agent-reading-shortfall-studio":
+      return `The shortfall id at ${at} is a shortfall of Studio's own goal rules.`;
+    case "agent-reading-text-over-bound":
+      return `The text at ${at} holds more UTF-16 code units in its string parts than its kind of text may, 256 for a line and 2048 for a paragraph.`;
+    case "agent-reading-call-not-offered":
+      return `The curated readings at ${at} are stated while the package does not offer calls.agent.reading, which answers them.`;
+    case "agent-reading-call-unused":
+      return `The package offers calls.agent.reading at ${at} while no engine of it states a curated reading.`;
     case "agent-analysis-rule-answer-unnamed":
       return `The data analysis tool rule at ${at} does not name present_answer, the tool the workflow's answer is given with, so a run would never be told how to answer.`;
     case "agent-mcp-description-over-bound":
