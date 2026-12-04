@@ -234,6 +234,17 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-neo4j": {
+      "name": "@libredb/provider-neo4j",
+      "version": "0.1.0",
+      "dependencies": {
+        "neo4j-driver-lite": "6.2.0",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-netconf": {
       "name": "@libredb/provider-netconf",
       "version": "0.1.0",
@@ -760,6 +771,8 @@
     "@libredb/provider-mqtt": ["@libredb/provider-mqtt@workspace:packages/provider-mqtt"],
 
     "@libredb/provider-mtconnect": ["@libredb/provider-mtconnect@workspace:packages/provider-mtconnect"],
+
+    "@libredb/provider-neo4j": ["@libredb/provider-neo4j@workspace:packages/provider-neo4j"],
 
     "@libredb/provider-netconf": ["@libredb/provider-netconf@workspace:packages/provider-netconf"],
 

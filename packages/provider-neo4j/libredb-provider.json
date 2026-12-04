@@ -1,0 +1,597 @@
+{
+  "contract": "0.1",
+  "runtime": {
+    "entry": "dist/index.mjs"
+  },
+  "calls": {
+    "console": {
+      "execute": {
+        "honours": [
+          "readOnly"
+        ]
+      },
+      "cancel": "offered",
+      "endScope": "not-offered",
+      "transaction": "not-offered"
+    },
+    "objects": {
+      "tree": "offered",
+      "source": "not-offered",
+      "keyScan": "not-offered"
+    },
+    "maintenance": {
+      "run": "not-offered",
+      "preview": "not-offered"
+    },
+    "monitoring": {
+      "panel": "offered",
+      "poolStats": "not-offered"
+    }
+  },
+  "engines": [
+    {
+      "id": "neo4j",
+      "displayName": "Neo4j",
+      "location": "external",
+      "connection": {
+        "fields": [
+          "host",
+          "port",
+          "user",
+          "password",
+          "database"
+        ],
+        "declaredFields": [],
+        "defaults": {
+          "port": 7687
+        },
+        "seedOnly": null,
+        "refused": [],
+        "connectionString": {
+          "accepted": false,
+          "dialogOffersUri": false,
+          "scheme": null,
+          "urlTls": null,
+          "paste": null,
+          "seedCheck": null
+        },
+        "tls": {
+          "modes": [
+            "disable",
+            "require",
+            "verify-system",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "readsTrustMaterial": false,
+        "sshTunnel": {
+          "offered": true
+        },
+        "hostPathFields": [],
+        "opensLocalFile": false,
+        "serverLevelWithoutDatabase": false,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "dialog": {
+          "order": null,
+          "labels": [],
+          "hints": [
+            {
+              "field": "database",
+              "text": "Leave empty to use the server's home database."
+            }
+          ],
+          "placeholders": [],
+          "placement": [],
+          "options": [],
+          "shownWhen": [],
+          "absentValues": []
+        },
+        "hostUriSchemes": [],
+        "credentialWarnings": [],
+        "fieldRules": [],
+        "hostHint": null,
+        "hostIdentity": null,
+        "import": null,
+        "connectBudgetMs": null
+      },
+      "facets": {
+        "monitoring": {
+          "overview": "offered",
+          "performance": "not-offered",
+          "slowQueries": "not-offered",
+          "activeSessions": "offered",
+          "tables": "offered",
+          "indexes": "offered",
+          "storage": "not-offered"
+        },
+        "maintenance": [],
+        "maintenanceSpecs": [],
+        "agentReadings": [
+          "sessions",
+          "table-stats",
+          "index-stats",
+          "health"
+        ]
+      },
+      "agent": {
+        "statementLanguage": "cypher",
+        "overlay": {
+          "dialect": null,
+          "grounding": null
+        }
+      },
+      "statementLanguageData": null,
+      "editor": {
+        "commitKeyword": "COMMIT",
+        "consentDeadline": null,
+        "fenceAliases": [
+          "cypher"
+        ],
+        "explainFormat": null,
+        "dialect": null,
+        "language": {
+          "queryLanguage": "cypher",
+          "monacoId": "graph-cypher",
+          "accent": "border-hue-purple/40",
+          "console": false
+        }
+      },
+      "sqlText": {
+        "readsSqlText": false,
+        "grammar": {
+          "hash": "comment-unless-operator",
+          "bracket": "quoted-identifier",
+          "blockComment": "flat",
+          "alternateQuoting": false,
+          "doubleSlashComment": false,
+          "backslashAlwaysEscapes": false,
+          "tripleQuotedStrings": false,
+          "backtickBackslashEscapes": false,
+          "dollarTags": true,
+          "doubleQuoteBackslashEscapes": null,
+          "singleQuoteBackslashEscapes": null,
+          "rawStrings": false,
+          "hintsAreCode": false,
+          "lineCommentBackslashContinues": false,
+          "lineCommentEndsAtCarriageReturn": false,
+          "script": {
+            "blocks": "none",
+            "separatorLine": null,
+            "unit": "statement",
+            "terminatedStatements": []
+          },
+          "trailingLimitClauses": [],
+          "nonNumericRowBounds": [],
+          "confirmForms": [],
+          "confirmCodeForms": [],
+          "confirmFormsWhen": [],
+          "confirmExemptForms": [],
+          "formatterLanguage": "postgresql",
+          "completionWords": {
+            "keywords": [],
+            "functions": []
+          },
+          "confirmConfigKeys": null,
+          "explainExecutesWithAnalyze": false
+        },
+        "redaction": {
+          "kind": "none"
+        },
+        "updateTarget": {
+          "dashCommentNeedsSeparator": false,
+          "extraQueryOpeners": [],
+          "extraSetOperators": []
+        },
+        "completion": {
+          "formatSegment": null,
+          "readQuotedQualifier": null
+        }
+      },
+      "sqlWriting": {
+        "escapeLiteral": "literalBackslash",
+        "unescapeLiteral": "unquoteBackslash",
+        "quoteIdentifier": "identifierDoubleQuoted",
+        "placeholder": null,
+        "temporalLiteral": null,
+        "inlineEdit": {
+          "instantTypeNames": [
+            "date",
+            "date32",
+            "datetime",
+            "datetime2",
+            "datetime64",
+            "datetimeoffset",
+            "smalldatetime",
+            "timestamp",
+            "timestamptz"
+          ],
+          "exactDecimalTypeNames": [
+            "number",
+            "numeric",
+            "decimal",
+            "dec",
+            "money",
+            "smallmoney"
+          ],
+          "float64TypeNames": [
+            "double",
+            "float8",
+            "float64",
+            "binary_double"
+          ],
+          "boundEdit": null
+        },
+        "export": {
+          "ddlTypes": {
+            "text": "TEXT",
+            "integer": "BIGINT",
+            "numeric": "DOUBLE PRECISION",
+            "boolean": "BOOLEAN",
+            "timestamp": "TIMESTAMP",
+            "binary": "BLOB"
+          },
+          "standsAlone": [],
+          "bareSpelling": [],
+          "typeVocabulary": {
+            "bareTypeFamily": {
+              "text": [
+                "character varying",
+                "varchar",
+                "varchar2",
+                "nvarchar",
+                "nvarchar2",
+                "character",
+                "char",
+                "nchar",
+                "text",
+                "ntext",
+                "tinytext",
+                "mediumtext",
+                "longtext",
+                "clob",
+                "nclob",
+                "enum",
+                "set",
+                "uniqueidentifier",
+                "rowid"
+              ],
+              "integer": [
+                "year"
+              ],
+              "numeric": [
+                "numeric",
+                "decimal",
+                "number",
+                "binary_double",
+                "binary_float",
+                "money"
+              ],
+              "boolean": [],
+              "timestamp": [
+                "timestamp",
+                "timestamp without time zone",
+                "timestamp with time zone",
+                "datetime",
+                "datetime2",
+                "smalldatetime",
+                "datetimeoffset"
+              ],
+              "binary": [
+                "binary",
+                "varbinary",
+                "raw",
+                "blob",
+                "tinyblob",
+                "mediumblob",
+                "longblob",
+                "bytea",
+                "image"
+              ]
+            },
+            "floatType": {
+              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
+              "flags": "i"
+            },
+            "exactNumericType": {
+              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
+              "flags": "i"
+            },
+            "numericWrapper": {
+              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
+              "flags": ""
+            }
+          },
+          "binaryLiteral": "binaryStandardHex",
+          "nonFinite": {
+            "NaN": "NULL",
+            "Infinity": "NULL",
+            "-Infinity": "NULL"
+          },
+          "insertForm": "values",
+          "rewriteDeclared": null,
+          "declareFromSample": null,
+          "typedLiteral": null,
+          "columnWriters": null,
+          "createTableKey": null
+        },
+        "insertDocuments": null
+      },
+      "migrationDdl": {
+        "tableDdl": "refused",
+        "refusal": "-- Neo4j: Cannot generate table DDL. A node label groups nodes whose properties are not declared columns, so there is no column definition to change.",
+        "transactionWrapper": null,
+        "reasons": [
+          "A node label groups nodes whose properties are not declared columns, so there is no column definition to change."
+        ]
+      },
+      "sqlGenerators": null,
+      "policy": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "pair",
+        "maskingExemptColumns": null
+      },
+      "mcp": {
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false
+      },
+      "safeguards": {
+        "writePaths": {
+          "editor": {
+            "reach": "absent",
+            "proof": {
+              "module": "src/read-policy.ts",
+              "symbol": "checkCypherRead"
+            }
+          },
+          "objectEdit": {
+            "reach": "absent",
+            "proof": null
+          },
+          "maintenance": {
+            "reach": "absent",
+            "proof": null
+          },
+          "transaction": {
+            "reach": "absent",
+            "proof": null
+          }
+        },
+        "metadataOnly": null,
+        "inlineEditRefusedColumns": null
+      },
+      "objects": {
+        "containerLevels": [
+          {
+            "id": "catalog",
+            "label": "Database",
+            "labelPlural": "Databases"
+          }
+        ],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "label",
+            "role": "relation",
+            "label": "Node label",
+            "labelPlural": "Node labels",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "relationship_type",
+            "role": "relation",
+            "label": "Relationship type",
+            "labelPlural": "Relationship types",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "index",
+            "role": "config",
+            "label": "Index",
+            "labelPlural": "Indexes",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "constraint",
+            "role": "config",
+            "label": "Constraint",
+            "labelPlural": "Constraints",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          }
+        ],
+        "rowActions": [],
+        "containersNameKinds": false,
+        "tablesNeedContainer": false,
+        "tablesAreDerivedGroupings": false,
+        "agentWalkScope": null,
+        "schemaDiffScope": null,
+        "maskedNameKinds": [],
+        "declaresForeignKeys": false
+      },
+      "grants": {
+        "grants": {
+          "writeReach": "none",
+          "readsFileAccessPosture": false,
+          "deniedFileAccessRefusal": null,
+          "singleWriterFile": false,
+          "readRootsRequired": false,
+          "agentCredentialForm": null,
+          "maskingExemptColumns": null,
+          "exposable": true,
+          "statementRead": true,
+          "metadataReadChangesState": false,
+          "agentCredentialRequired": false,
+          "opensLocalFile": false,
+          "hostPathFields": [],
+          "serverLevelWithoutDatabase": false,
+          "sshTunnel": null,
+          "agentCredential": {
+            "form": "pair",
+            "supersededBy": []
+          },
+          "statementLanguage": "cypher",
+          "agentReadings": [
+            "sessions",
+            "table-stats",
+            "index-stats",
+            "health"
+          ],
+          "catalogReadCommandShaped": false,
+          "servesOneSession": null,
+          "agentExecution": true,
+          "ownWords": "scrubbed",
+          "redaction": {
+            "kind": "none"
+          },
+          "readsSqlText": false,
+          "confirmExemptForms": [],
+          "decidesAlone": true,
+          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
+          "languageSha256": null,
+          "connectionFieldClasses": []
+        },
+        "reasons": {
+          "writeReach": "Read-only whatever the flag says: this version of the provider refuses every write before it is sent, offers no object edit and no maintenance operation, so a connection marked read-only keeps the promise.",
+          "exposable": "Offered for the metadata tools, `list_connections` and `inspect_schema`, and for `run_cypher_read`, which its `mcp.statementRead` grant opens on it.",
+          "statementRead": "Opened on its own: run_cypher_read runs under the boundary agent mode uses, on Enterprise Edition only, a user the server proves before every statement to hold only reads, no LOAD and no extension it can execute (src/agent-boundary.ts), and the server's own classification of every statement (src/statement-gate.ts).",
+          "agentExecution": "The boundary is the user's, on Enterprise Edition only: before every statement the server must name Enterprise at a version whose built-in routines are pinned, every granted privilege of every role must be a read, LOAD must be revoked or denied, and every procedure and function the user can execute must be a built-in, so an administrator, a user that writes or loads, a server with an extension the user can run and Community Edition, which has no roles, are refused. The package's reader (src/agent-statement.ts) admits one statement of the editor's read policy (src/read-policy.ts) with no comment, and the server's EXPLAIN classification (src/statement-gate.ts) and a READ session stand behind it; the proof is src/agent-boundary.ts.",
+          "readsSqlText": "A Cypher statement escapes with a backslash and is read by the package's Cypher lexer (src/lexer.ts), which the read policy (src/read-policy.ts) reads to refuse every write.",
+          "decidesAlone": "The package reads a Cypher statement with its Cypher lexer and read policy (src/lexer.ts, src/read-policy.ts) and refuses every write before sending it."
+        }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "graph object",
+          "entityNamePlural": "graph objects",
+          "rowName": "node",
+          "rowNamePlural": "nodes",
+          "selectAction": "Match Nodes",
+          "generateAction": "Generate Cypher",
+          "analyzeAction": "Label Statistics",
+          "vacuumAction": "Compact Store",
+          "searchPlaceholder": "Search labels and relationship types...",
+          "analyzeGlobalLabel": "Statistics",
+          "analyzeGlobalTitle": "Not available",
+          "analyzeGlobalDesc": "Neo4j keeps its counts in the count store; the Tables tab reads them when it opens.",
+          "vacuumGlobalLabel": "Compact",
+          "vacuumGlobalTitle": "Not available",
+          "vacuumGlobalDesc": "Neo4j connections are read-only in this version: no maintenance operation runs.",
+          "sessionsEmptyState": "No transaction is running.",
+          "tableStatsCaption": "Node counts per label, from the count store."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "circle": {
+                "cx": 6,
+                "cy": 7,
+                "r": 2.5
+              }
+            },
+            {
+              "circle": {
+                "cx": 18,
+                "cy": 6,
+                "r": 2.5
+              }
+            },
+            {
+              "circle": {
+                "cx": 12,
+                "cy": 18,
+                "r": 2.5
+              }
+            },
+            {
+              "path": {
+                "d": "M8.49 6.79 15.51 6.21"
+              }
+            },
+            {
+              "path": {
+                "d": "M7.2 9.19 10.8 15.81"
+              }
+            },
+            {
+              "path": {
+                "d": "M16.88 8.24 13.12 15.76"
+              }
+            }
+          ]
+        },
+        "color": "hue-fuchsia-alt"
+      }
+    }
+  ],
+  "compatibility": [
+    {
+      "engine": "neo4j",
+      "product": "Neo4j",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "5.26.31"
+        ]
+      },
+      "tested": [
+        {
+          "version": "5.26.31",
+          "image": {
+            "repository": "neo4j",
+            "digest": "sha256:d9cfe82983d27f5a75b3aaae8f316d04f9a698a3b7f6103a508f7caf8362f255"
+          }
+        }
+      ]
+    }
+  ]
+}
