@@ -1,17 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { GOOGLE_CREDENTIAL_SENTENCES } from "@/lib/db/auth/google/credentials";
-import { DatabaseConfigError } from "@/lib/db/errors";
-import { FIRESTORE_TYPE } from "@/lib/db/providers/document/firestore/constants";
+import type { EnvReader } from "@libredb/provider-sdk/calls";
+import { GOOGLE_CREDENTIAL_SENTENCES } from "../../src/google/credentials";
+import { DatabaseConfigError } from "../../src/kinds";
 import {
   emulatorAddressOf,
   FIRESTORE_CREDENTIAL_RULES,
   FIRESTORE_CREDENTIAL_SENTENCES as S,
   parseEmulatorHost,
   resolveFirestoreAuth,
-} from "@/lib/db/providers/document/firestore/credential-policy";
-import { projectIdRefusal } from "@/lib/db/providers/document/firestore/names";
-import { LITERAL_SEED_FILE } from "@/lib/types";
-import { fakeSeams } from "../../../helpers/firestore-seams";
+} from "../../src/credential-policy";
+import { projectIdRefusal } from "../../src/names";
+import { fakeSeams } from "../helpers/firestore-seams";
 
 const TOKEN = "ya29.a0AfB_byC-test-token_value.123";
 const userFile = JSON.stringify({
@@ -21,6 +20,14 @@ const userFile = JSON.stringify({
   refresh_token: "1//refresh-token-value",
   quota_project_id: "demo-quota-1",
 });
+
+/** The open policy of an operator seed, a browser-sent connection and a seed-file row read in literal mode. */
+const SEEDED = { managed: true, literalSeedFile: false } as const;
+const BROWSER = { managed: false, literalSeedFile: false } as const;
+const LITERAL = { managed: true, literalSeedFile: true } as const;
+
+/** A reader over `values` alone, for the cases that read the emulator variable only. */
+const reader = (values: Readonly<Record<string, string | undefined>>): EnvReader => ({ get: (name) => values[name] });
 
 function refusal(run: () => unknown): DatabaseConfigError {
   try {
@@ -51,13 +58,11 @@ describe("firestore credential sentences", () => {
     );
   });
 
-  test("the rules carry the provider and the project id rule", () => {
-    expect(FIRESTORE_CREDENTIAL_RULES.provider).toBe(FIRESTORE_TYPE);
+  test("the rules carry the project id rule", () => {
     expect(FIRESTORE_CREDENTIAL_RULES.quotaProjectRefusal).toBe(projectIdRefusal);
   });
 
-  test("the rules accept exactly the three kinds, and gate the server's identity on Firestore's opt-in and sentences", () => {
-    expect(FIRESTORE_CREDENTIAL_RULES.accepts).toEqual(["service_account", "authorized_user", "access_token"]);
+  test("the rules gate the server's identity on Firestore's opt-in and sentences", () => {
     expect(FIRESTORE_CREDENTIAL_RULES.serverIdentity).toEqual({
       optIn: "FIRESTORE_SERVER_CREDENTIALS",
       unmanaged: S.browserEmpty,
@@ -70,9 +75,9 @@ describe("firestore credential sentences", () => {
     const accepted = "paste a service-account key JSON, an authorized-user JSON or an access token";
     for (const type of ["external_account", "impersonated_service_account"]) {
       const password = JSON.stringify({ type, token_url: "https://evil.example/sts" });
-      const error = refusal(() => resolveFirestoreAuth({ password, managed: true }, fakeSeams()));
+      const error = refusal(() => resolveFirestoreAuth(password, SEEDED, fakeSeams()));
       expect(error.message).toBe(`Credentials of type "${type}" are not supported: ${accepted}`);
-      expect(error.provider).toBe(FIRESTORE_TYPE);
+      expect(error.kind).toBe("config");
     }
   });
 });
@@ -118,17 +123,17 @@ describe("firestore parseEmulatorHost", () => {
     for (const shape of shapes) {
       const error = refusal(() => parseEmulatorHost(shape));
       expect(error.message).toBe(S.emulatorHost);
-      expect(error.provider).toBe(FIRESTORE_TYPE);
+      expect(error.kind).toBe("config");
     }
   });
 });
 
 describe("firestore emulatorAddressOf", () => {
   test("unset or blank is no emulator", () => {
-    expect(emulatorAddressOf({})).toBeNull();
-    expect(emulatorAddressOf({ FIRESTORE_EMULATOR_HOST: undefined })).toBeNull();
-    expect(emulatorAddressOf({ FIRESTORE_EMULATOR_HOST: "" })).toBeNull();
-    expect(emulatorAddressOf({ FIRESTORE_EMULATOR_HOST: "   " })).toBeNull();
+    expect(emulatorAddressOf(reader({}))).toBeNull();
+    expect(emulatorAddressOf(reader({ FIRESTORE_EMULATOR_HOST: undefined }))).toBeNull();
+    expect(emulatorAddressOf(reader({ FIRESTORE_EMULATOR_HOST: "" }))).toBeNull();
+    expect(emulatorAddressOf(reader({ FIRESTORE_EMULATOR_HOST: "   " }))).toBeNull();
   });
 
   test("a set value is the address parseEmulatorHost reads, and only the emulator variable is read", () => {
@@ -138,9 +143,9 @@ describe("firestore emulatorAddressOf", () => {
   });
 
   test("a value with a scheme is refused with the variable's sentence", () => {
-    const error = refusal(() => emulatorAddressOf({ FIRESTORE_EMULATOR_HOST: "http://127.0.0.1:8080" }));
+    const error = refusal(() => emulatorAddressOf(reader({ FIRESTORE_EMULATOR_HOST: "http://127.0.0.1:8080" })));
     expect(error.message).toBe(S.emulatorHost);
-    expect(error.provider).toBe(FIRESTORE_TYPE);
+    expect(error.kind).toBe("config");
   });
 });
 
@@ -154,8 +159,8 @@ describe("firestore resolveFirestoreAuth with the emulator", () => {
       },
       files: { "/srv/key.json": userFile },
     });
-    for (const managed of [true, false, undefined]) {
-      expect(resolveFirestoreAuth({ password: "", managed }, seams)).toEqual({
+    for (const policy of [SEEDED, BROWSER, LITERAL]) {
+      expect(resolveFirestoreAuth("", policy, seams)).toEqual({
         mode: "emulator",
         emulator: parseEmulatorHost("127.0.0.1:8080"),
       });
@@ -167,7 +172,7 @@ describe("firestore resolveFirestoreAuth with the emulator", () => {
   test("a credential in the field is refused naming the variable and the address, and is never parsed", () => {
     for (const password of [TOKEN, userFile, "{not json at all"]) {
       const seams = fakeSeams({ env: { FIRESTORE_EMULATOR_HOST: "[::1]:9000" } });
-      const error = refusal(() => resolveFirestoreAuth({ password, managed: true }, seams));
+      const error = refusal(() => resolveFirestoreAuth(password, SEEDED, seams));
       expect(error.message).toBe(S.emulatorCredential("[::1]:9000"));
       expect(error.message).toContain("FIRESTORE_EMULATOR_HOST");
       expect(error.message).not.toContain("user-secret-value");
@@ -178,12 +183,12 @@ describe("firestore resolveFirestoreAuth with the emulator", () => {
 
   test("a malformed emulator variable is refused before anything else", () => {
     const seams = fakeSeams({ env: { FIRESTORE_EMULATOR_HOST: "http://127.0.0.1:8080" } });
-    expect(refusal(() => resolveFirestoreAuth({ password: "" }, seams)).message).toBe(S.emulatorHost);
+    expect(refusal(() => resolveFirestoreAuth("", BROWSER, seams)).message).toBe(S.emulatorHost);
   });
 
   test("a blank emulator variable counts as unset", () => {
     const seams = fakeSeams({ env: { FIRESTORE_EMULATOR_HOST: "   " } });
-    expect(resolveFirestoreAuth({ password: TOKEN }, seams)).toEqual({
+    expect(resolveFirestoreAuth(TOKEN, BROWSER, seams)).toEqual({
       mode: "google",
       credentials: { type: "access_token", token: TOKEN },
     });
@@ -192,9 +197,9 @@ describe("firestore resolveFirestoreAuth with the emulator", () => {
 
 describe("firestore resolveFirestoreAuth against Google", () => {
   test("a pasted credential is used, browser-sent or seeded, and the opt-in is not read", () => {
-    for (const managed of [true, false, undefined]) {
+    for (const policy of [SEEDED, BROWSER]) {
       const seams = fakeSeams({ env: { FIRESTORE_SERVER_CREDENTIALS: "true" } });
-      expect(resolveFirestoreAuth({ password: `  Bearer ${TOKEN}\n`, managed }, seams)).toEqual({
+      expect(resolveFirestoreAuth(`  Bearer ${TOKEN}\n`, policy, seams)).toEqual({
         mode: "google",
         credentials: { type: "access_token", token: TOKEN },
       });
@@ -204,26 +209,24 @@ describe("firestore resolveFirestoreAuth against Google", () => {
 
   test("a pasted user JSON's quota project passes the project id rule or is refused", () => {
     const seams = fakeSeams();
-    const auth = resolveFirestoreAuth({ password: userFile }, seams);
+    const auth = resolveFirestoreAuth(userFile, BROWSER, seams);
     expect(auth).toMatchObject({
       mode: "google",
       credentials: { type: "authorized_user", quotaProjectId: "demo-quota-1" },
     });
     const bad = userFile.replace("demo-quota-1", "Bad Quota");
-    const error = refusal(() => resolveFirestoreAuth({ password: bad }, seams));
+    const error = refusal(() => resolveFirestoreAuth(bad, BROWSER, seams));
     expect(error.message).toBe(GOOGLE_CREDENTIAL_SENTENCES.quotaProject(projectIdRefusal("Bad Quota") ?? ""));
   });
 
   test("an empty field on a browser-sent connection is refused, whatever the opt-in says", () => {
-    for (const managed of [false, undefined]) {
-      for (const password of ["", "   ", undefined]) {
-        const seams = fakeSeams({
-          env: { FIRESTORE_SERVER_CREDENTIALS: "true" },
-          files: { "/srv/key.json": userFile },
-        });
-        expect(refusal(() => resolveFirestoreAuth({ password, managed }, seams)).message).toBe(S.browserEmpty);
-        expect(seams.fileReads).toEqual([]);
-      }
+    for (const password of ["", "   ", undefined]) {
+      const seams = fakeSeams({
+        env: { FIRESTORE_SERVER_CREDENTIALS: "true" },
+        files: { "/srv/key.json": userFile },
+      });
+      expect(refusal(() => resolveFirestoreAuth(password, BROWSER, seams)).message).toBe(S.browserEmpty);
+      expect(seams.fileReads).toEqual([]);
     }
   });
 
@@ -232,20 +235,16 @@ describe("firestore resolveFirestoreAuth against Google", () => {
       env: { FIRESTORE_SERVER_CREDENTIALS: "true", GOOGLE_APPLICATION_CREDENTIALS: "/srv/key.json" },
       files: { "/srv/key.json": userFile },
     });
-    const error = refusal(() =>
-      resolveFirestoreAuth({ password: "", managed: true, [LITERAL_SEED_FILE]: true }, seams),
-    );
+    const error = refusal(() => resolveFirestoreAuth("", LITERAL, seams));
     expect(error.message).toBe(S.literalSeedFile);
-    expect(error.provider).toBe(FIRESTORE_TYPE);
+    expect(error.kind).toBe("config");
     expect(seams.fileReads).toEqual([]);
   });
 
   test("an empty field on a seeded connection without the exact opt-in is refused", () => {
     for (const value of [undefined, "", "1", "TRUE", "yes", " true"]) {
       const seams = fakeSeams({ env: value === undefined ? {} : { FIRESTORE_SERVER_CREDENTIALS: value } });
-      expect(refusal(() => resolveFirestoreAuth({ password: "", managed: true }, seams)).message).toBe(
-        S.seedWithoutOptIn,
-      );
+      expect(refusal(() => resolveFirestoreAuth("", SEEDED, seams)).message).toBe(S.seedWithoutOptIn);
       expect(seams.fileReads).toEqual([]);
     }
   });
@@ -255,12 +254,12 @@ describe("firestore resolveFirestoreAuth against Google", () => {
       env: { FIRESTORE_SERVER_CREDENTIALS: "true", GOOGLE_APPLICATION_CREDENTIALS: "/srv/key.json" },
       files: { "/srv/key.json": userFile },
     });
-    expect(resolveFirestoreAuth({ password: "", managed: true }, named)).toMatchObject({
+    expect(resolveFirestoreAuth("", SEEDED, named)).toMatchObject({
       mode: "google",
       credentials: { type: "authorized_user", clientId: "cid.apps.googleusercontent.com" },
     });
     const workload = fakeSeams({ env: { FIRESTORE_SERVER_CREDENTIALS: "true" } });
-    expect(resolveFirestoreAuth({ password: "", managed: true }, workload)).toEqual({
+    expect(resolveFirestoreAuth("", SEEDED, workload)).toEqual({
       mode: "google",
       credentials: { type: "metadata", host: "metadata.google.internal" },
     });

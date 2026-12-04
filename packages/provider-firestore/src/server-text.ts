@@ -108,9 +108,9 @@ function* readings(raw: string): Generator<string> {
  * readings: through JSON string escapes, nested up to `MAX_ESCAPE_LEVELS` levels, and without the control characters
  * the logger drops (`withoutDroppedControls`), so a form written with JSON string escapes, or with such a character
  * between its characters, is found. A tab, a line feed or a carriage return is read as written, as the logger keeps
- * it. The one predicate `serverText` applies.
+ * it. The predicate `serverText` applies, and the one the error table (`errors.ts`) withholds a Google message by.
  */
-function holdsSecretForm(raw: string, forms: readonly string[]): boolean {
+export function holdsSecretForm(raw: string, forms: readonly string[]): boolean {
   const present = forms.filter((form) => form !== "");
   if (present.length === 0) return false;
   for (const reading of readings(raw)) if (present.some((form) => reading.includes(form))) return true;

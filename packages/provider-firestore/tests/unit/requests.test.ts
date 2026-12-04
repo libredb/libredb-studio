@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { QueryError } from "../../src/kinds";
 import { SENTENCES } from "../../src/constants";
+import type { RequestKind } from "../../src/errors";
 import { type FirestoreTarget, NAME_SENTENCES as N } from "../../src/names";
 import { buildRequest, type FirestoreRequest, REQUEST_SENTENCES as R } from "../../src/requests";
 
@@ -38,6 +39,12 @@ function refusal(request: unknown, target: FirestoreTarget = T): string {
 }
 
 describe("the seven requests", () => {
+  test("errors.ts spells the same seven kinds (a typecheck pin)", () => {
+    const forward: readonly RequestKind[] = [] as readonly FirestoreRequest["kind"][];
+    const back: readonly FirestoreRequest["kind"][] = [] as readonly RequestKind[];
+    expect(forward.length + back.length).toBe(0);
+  });
+
   test("the database resource, for the default, a named and a legacy-domain project", () => {
     expect(buildRequest(T, { kind: "database" })).toEqual({ method: "GET", path: BASE, query: [], cap: "small" });
     expect(buildRequest({ projectId: "demo-libredb", databaseId: "orders" }, { kind: "database" }).path).toBe(

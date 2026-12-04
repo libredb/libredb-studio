@@ -1,27 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { AuthenticationError, QueryError, TimeoutError } from "@/lib/db/errors";
-import type { NodeRequest } from "@/lib/db/http/node-transport";
-import { TransportError } from "@/lib/db/http/node-transport";
-import { DEFAULT_DATABASE_ID, FIRESTORE_API_ORIGIN, LIMITS } from "@/lib/db/providers/document/firestore/constants";
-import type { FirestoreAuth } from "@/lib/db/providers/document/firestore/credential-policy";
+import { FIRESTORE_NO_EGRESS_SERVICE } from "../../src/egress";
+import { AuthenticationError, DatabaseConfigError, QueryError, TimeoutError } from "../../src/kinds";
+import type { TextRequest } from "@libredb/provider-sdk/net";
+import { DEFAULT_DATABASE_ID, FIRESTORE_API_ORIGIN, LIMITS } from "../../src/constants";
+import type { FirestoreAuth } from "../../src/credential-policy";
 import {
   ERROR_SENTENCES,
   type ErrorContext,
   mapGoogleError,
   mapTransportFailure,
   readGoogleError,
-} from "@/lib/db/providers/document/firestore/errors";
-import type { GoogleCredentials } from "@/lib/db/auth/google/credentials";
-import type { FirestoreTarget } from "@/lib/db/providers/document/firestore/names";
-import { buildRequest, type FirestoreRequest } from "@/lib/db/providers/document/firestore/requests";
-import type { LaneKind } from "@/lib/db/providers/document/firestore/seams";
-import {
-  createFirestoreClient,
-  FIRESTORE_TRANSPORT_SENTENCES as S,
-  routingHeaders,
-} from "@/lib/db/providers/document/firestore/transport";
-import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
-import { type FirestoreAnswer, fakeSeams, held, jsonAnswer, tokenAnswer } from "../../../helpers/firestore-seams";
+} from "../../src/errors";
+import type { GoogleCredentials } from "../../src/google/credentials";
+import type { FirestoreTarget } from "../../src/names";
+import { buildRequest, type FirestoreRequest } from "../../src/requests";
+import type { LaneKind } from "../../src/seams";
+import { createFirestoreClient, FIRESTORE_TRANSPORT_SENTENCES as S, routingHeaders } from "../../src/transport";
+import { FIRESTORE_FAILURES, FirestoreTransportFailure } from "../../src/transport-failures";
+import { recordingEgress, throwingEgress } from "../helpers/egress";
+import { type FirestoreAnswer, fakeSeams, held, jsonAnswer, tokenAnswer } from "../helpers/firestore-seams";
 
 const target: FirestoreTarget = { projectId: "demo-p", databaseId: DEFAULT_DATABASE_ID };
 const named: FirestoreTarget = { projectId: "demo-p", databaseId: "orders" };
@@ -41,7 +38,7 @@ const google = (credentials: GoogleCredentials): Extract<FirestoreAuth, { mode: 
 const API = { scheme: "https", host: "firestore.googleapis.com", port: 443 } as const;
 
 /** Token lanes answer a fresh token; API lanes answer through `api`. */
-function routed(api: (request: NodeRequest) => ReturnType<FirestoreAnswer>, ttl = 3600): FirestoreAnswer {
+function routed(api: (request: TextRequest) => ReturnType<FirestoreAnswer>, ttl = 3600): FirestoreAnswer {
   let issued = 0;
   return (request, lane: LaneKind) => (lane === "api" ? api(request) : tokenAnswer(`t${++issued}`, ttl));
 }
@@ -85,9 +82,8 @@ describe("firestore routingHeaders", () => {
 describe("firestore transport API lanes", () => {
   test("a pasted token opens one API lane with the bearer, both routing headers and the lane guards", async () => {
     const seams = fakeSeams({ answer: () => jsonAnswer({ name: "projects/demo-p/databases/(default)" }) });
-    const client = createFirestoreClient(target, google({ type: "access_token", token: TOKEN }), seams, {
-      egress: ALLOWS_PRIVATE_HOSTS,
-    });
+    const egress = recordingEgress();
+    const client = createFirestoreClient(target, google({ type: "access_token", token: TOKEN }), seams, { egress });
     expect(client.mode).toBe("google");
     expect(client.target).toBe(target);
     expect(await client.send({ kind: "database" }, { signal, context })).toEqual({
@@ -98,13 +94,14 @@ describe("firestore transport API lanes", () => {
       origin: API,
       tls: { rejectUnauthorized: true, identity: "firestore.googleapis.com" },
       maxSockets: 8,
-      egress: ALLOWS_PRIVATE_HOSTS,
+      lookup: expect.any(Function),
+      failures: FIRESTORE_FAILURES,
       headers: { authorization: `Bearer ${TOKEN}`, ...routingHeaders(target) },
-      refusesLinkLocal: true,
       refusesUpgrade: true,
     });
-    // FirestoreClientOptions.egress, by identity.
-    expect(seams.lanes[0].options.egress).toBe(ALLOWS_PRIVATE_HOSTS);
+    // The lookup the call's egress service answered for the API host when the client was built, by identity.
+    expect(egress.asked).toEqual(["firestore.googleapis.com"]);
+    expect(seams.lanes[0].options.lookup("firestore.googleapis.com")).toBe(egress.answered[0]);
     const request = seams.lanes[0].requests[0];
     expect(request.method).toBe("GET");
     expect(request.url).toBe(urlOf({ kind: "database" }));
@@ -115,14 +112,14 @@ describe("firestore transport API lanes", () => {
   test("a named database sends its own routing headers", async () => {
     const seams = fakeSeams();
     await createFirestoreClient(named, google({ type: "access_token", token: TOKEN }), seams, {
-      egress: ALLOWS_PRIVATE_HOSTS,
+      egress: recordingEgress(),
     }).send({ kind: "database" }, { signal, context });
     expect(seams.lanes[0].options.headers).toEqual({ authorization: `Bearer ${TOKEN}`, ...routingHeaders(named) });
   });
 
   test("an authorized user gets its token on a guarded token lane, and its quota project as x-goog-user-project", async () => {
     const plain = fakeSeams({ answer: routed(() => jsonAnswer({})) });
-    await createFirestoreClient(target, google(user), plain, { egress: ALLOWS_PRIVATE_HOSTS }).send(
+    await createFirestoreClient(target, google(user), plain, { egress: recordingEgress() }).send(
       { kind: "database" },
       { signal, context },
     );
@@ -131,15 +128,15 @@ describe("firestore transport API lanes", () => {
       origin: { scheme: "https", host: "oauth2.googleapis.com", port: 443 },
       tls: { rejectUnauthorized: true, identity: "oauth2.googleapis.com" },
       maxSockets: 1,
-      egress: ALLOWS_PRIVATE_HOSTS,
+      lookup: expect.any(Function),
+      failures: FIRESTORE_FAILURES,
       headers: {},
-      refusesLinkLocal: true,
       refusesUpgrade: true,
     });
     expect(plain.lanesOf("api")[0].options.headers).toEqual({ authorization: "Bearer t1", ...routingHeaders(target) });
     const quota = fakeSeams({ answer: routed(() => jsonAnswer({})) });
     await createFirestoreClient(target, google({ ...user, quotaProjectId: "demo-quota-1" }), quota, {
-      egress: ALLOWS_PRIVATE_HOSTS,
+      egress: recordingEgress(),
     }).send({ kind: "database" }, { signal, context });
     expect(quota.lanesOf("api")[0].options.headers).toEqual({
       authorization: "Bearer t1",
@@ -148,27 +145,32 @@ describe("firestore transport API lanes", () => {
     });
   });
 
-  test("the metadata lane is plain HTTP with the flavor header and no link-local refusal", async () => {
+  test("the metadata lane is plain HTTP with the flavor header, and dials through the egress service as every lane does", async () => {
     const seams = fakeSeams({ answer: routed(() => jsonAnswer({})) });
+    const egress = recordingEgress();
     await createFirestoreClient(target, google({ type: "metadata", host: "meta.internal:8080" }), seams, {
-      egress: ALLOWS_PRIVATE_HOSTS,
+      egress,
     }).send({ kind: "database" }, { signal, context });
     expect(seams.lanes.map((lane) => lane.lane)).toEqual(["metadata", "api"]);
     expect(seams.lanesOf("metadata")[0].options).toEqual({
       origin: { scheme: "http", host: "meta.internal", port: 8080 },
       tls: null,
       maxSockets: 1,
-      egress: ALLOWS_PRIVATE_HOSTS,
+      lookup: expect.any(Function),
+      failures: FIRESTORE_FAILURES,
       headers: { "metadata-flavor": "Google" },
       refusesUpgrade: true,
     });
+    // No lane carries a link-local flag: the service decides the metadata address as it decides every other (D3).
+    expect(seams.lanesOf("metadata")[0].options.lookup("meta.internal")).toBe(egress.answered[1]);
+    expect(egress.asked).toEqual(["firestore.googleapis.com", "meta.internal"]);
   });
 
   test("each bearer gets its own lane, and a replaced lane closes once its requests finish", async () => {
     const first = held<ReturnType<typeof jsonAnswer>>();
     let calls = 0;
     const seams = fakeSeams({ answer: routed(() => (++calls === 1 ? first.promise : jsonAnswer({ n: calls })), 30) });
-    const client = createFirestoreClient(target, google(user), seams, { egress: ALLOWS_PRIVATE_HOSTS });
+    const client = createFirestoreClient(target, google(user), seams, { egress: recordingEgress() });
     const slow = client.send({ kind: "database" }, { signal, context });
     // Without this the second send would share the first send's single-flight refresh and get t1 too.
     await settle();
@@ -196,7 +198,7 @@ describe("firestore transport API lanes", () => {
     const stream = [{ document: { name: "projects/demo-p/databases/(default)/documents/users/a" } }];
     const seams = fakeSeams({ answer: () => jsonAnswer(stream) });
     const client = createFirestoreClient(target, google({ type: "access_token", token: TOKEN }), seams, {
-      egress: ALLOWS_PRIVATE_HOSTS,
+      egress: recordingEgress(),
     });
     expect(await client.send(request, { signal, context })).toEqual(stream);
     const sent = seams.lanes[0].requests[0];
@@ -217,7 +219,7 @@ describe("firestore transport API lanes", () => {
     };
     const seams = fakeSeams({ answer: () => jsonAnswer({ documents: [] }) });
     await createFirestoreClient(target, google({ type: "access_token", token: TOKEN }), seams, {
-      egress: ALLOWS_PRIVATE_HOSTS,
+      egress: recordingEgress(),
     }).send(request, {
       signal,
       context,
@@ -247,7 +249,7 @@ describe("firestore transport refuses before any token or socket", () => {
   for (const request of forbidden) {
     test(`${JSON.stringify(request)} is refused by the closed table`, async () => {
       const seams = fakeSeams({ answer: routed(() => jsonAnswer({})) });
-      const client = createFirestoreClient(target, google(user), seams, { egress: ALLOWS_PRIVATE_HOSTS });
+      const client = createFirestoreClient(target, google(user), seams, { egress: recordingEgress() });
       expect(await failureOf(client.send(request, { signal, context }))).toBeInstanceOf(QueryError);
       expect(seams.lanes).toEqual([]);
     });
@@ -260,7 +262,7 @@ describe("firestore transport answers", () => {
     return {
       seams,
       client: createFirestoreClient(target, google({ type: "access_token", token: TOKEN }), seams, {
-        egress: ALLOWS_PRIVATE_HOSTS,
+        egress: recordingEgress(),
       }),
     };
   };
@@ -365,7 +367,7 @@ describe("firestore transport answers", () => {
   });
 
   test("a transport failure is mapped with the call's context and its request kind", async () => {
-    const thrown = new TransportError("too-large", "fake too large");
+    const thrown = new FirestoreTransportFailure("too-large", "fake too large");
     const { client: firestore } = client(() => {
       throw thrown;
     });
@@ -376,7 +378,7 @@ describe("firestore transport answers", () => {
   });
 
   test("a too-large document read answers the one-document sentence on the console too", async () => {
-    const thrown = new TransportError("too-large", "fake too large");
+    const thrown = new FirestoreTransportFailure("too-large", "fake too large");
     const { client: firestore } = client(() => {
       throw thrown;
     });
@@ -391,7 +393,7 @@ describe("firestore transport answers", () => {
         jsonAnswer({ error: "invalid_grant", error_description: "Token has been expired or revoked." }, 400),
     });
     const error = await failureOf(
-      createFirestoreClient(target, google(user), seams, { egress: ALLOWS_PRIVATE_HOSTS }).send(
+      createFirestoreClient(target, google(user), seams, { egress: recordingEgress() }).send(
         { kind: "database" },
         { signal, context },
       ),
@@ -403,12 +405,54 @@ describe("firestore transport answers", () => {
 
   test("close closes every API lane and the token lane", async () => {
     const seams = fakeSeams({ answer: routed(() => jsonAnswer({})) });
-    const firestore = createFirestoreClient(target, google(user), seams, { egress: ALLOWS_PRIVATE_HOSTS });
+    const firestore = createFirestoreClient(target, google(user), seams, { egress: recordingEgress() });
     await firestore.send({ kind: "database" }, { signal, context });
     firestore.close();
     expect(seams.lanes.map((lane) => [lane.lane, lane.closed])).toEqual([
       ["token", 1],
       ["api", 1],
     ]);
+  });
+});
+
+describe("firestore transport and the call's egress service", () => {
+  test("a call without the egress service dials nothing", () => {
+    const seams = fakeSeams({ answer: routed(() => jsonAnswer({})) });
+    let caught: unknown;
+    try {
+      createFirestoreClient(target, google(user), seams, { egress: undefined });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(DatabaseConfigError);
+    expect((caught as DatabaseConfigError).kind).toBe("config");
+    expect((caught as Error).message).toBe(FIRESTORE_NO_EGRESS_SERVICE);
+    expect(seams.lanes).toEqual([]);
+  });
+
+  test("a refusal the service throws for the API host reaches the caller as the very object, before any lane", () => {
+    const seams = fakeSeams({ answer: routed(() => jsonAnswer({})) });
+    const refusal = new Error("refused by the egress rule");
+    const egress = throwingEgress(refusal);
+    let caught: unknown;
+    try {
+      createFirestoreClient(target, google(user), seams, { egress });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBe(refusal);
+    expect(egress.asked).toEqual(["firestore.googleapis.com"]);
+    expect(seams.lanes).toEqual([]);
+  });
+
+  test("the token lane asks the service for the token host, never for the API's", async () => {
+    const seams = fakeSeams({ answer: routed(() => jsonAnswer({})) });
+    const egress = recordingEgress();
+    await createFirestoreClient(target, google(user), seams, { egress }).send(
+      { kind: "database" },
+      { signal, context },
+    );
+    expect(seams.lanesOf("token")[0].options.lookup("oauth2.googleapis.com")).toBe(egress.answered[1]);
+    expect(egress.asked).toEqual(["firestore.googleapis.com", "oauth2.googleapis.com"]);
   });
 });

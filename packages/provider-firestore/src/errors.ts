@@ -5,17 +5,12 @@
  * `mapGoogleError` tries the rows in order and the first match wins; every sentence leads with Google's message and
  * reason when Google sent them. The first row of spec 8.1, a token endpoint refusal, belongs to the token source;
  * the two probe rows are 200 answers and live in `databaseResourceRefusal`. A transport failure is matched by its
- * name and kind, so this module imports no transport and stays browser-safe.
+ * class (`transport-failures.ts`, which opens no socket) and worded by its kind.
  */
-import {
-  AuthenticationError,
-  DatabaseConfigError,
-  QueryCancelledError,
-  QueryError,
-  TimeoutError,
-} from "@/lib/db/errors";
-import { holdsSecretForm } from "@/lib/db/utils/server-text";
-import { FIRESTORE_TYPE, type FirestoreTarget, LIMITS, SENTENCES } from "./constants";
+import { type FirestoreTarget, LIMITS, SENTENCES } from "./constants";
+import { AuthenticationError, DatabaseConfigError, QueryCancelledError, QueryError, TimeoutError } from "./kinds";
+import { holdsSecretForm } from "./server-text";
+import { FirestoreTransportFailure } from "./transport-failures";
 
 /**
  * `FirestoreRequest["kind"]`, spelt here so this module imports nothing from `requests.ts`; requests.test.ts pins the
@@ -164,51 +159,48 @@ function mapGoogleErrorRow(error: GoogleError, context: ErrorContext): Error {
     error.httpStatus >= 200 && error.httpStatus < 300 && error.code !== undefined ? error.code : error.httpStatus;
   const head = lead(error, status, context.secretForms ?? []);
   const connect = context.phase === "connect";
-  const P = FIRESTORE_TYPE;
   if (context.credential === "emulator" && (error.message ?? "").includes(EMULATOR_DATASTORE_MODE))
-    return new DatabaseConfigError(compose(head, ERROR_SENTENCES.emulatorDatastoreMode), P);
+    return new DatabaseConfigError(compose(head, ERROR_SENTENCES.emulatorDatastoreMode));
   if (status === 404 && connect)
-    return new DatabaseConfigError(compose(head, ERROR_SENTENCES.databaseNotFound(context.target)), P);
+    return new DatabaseConfigError(compose(head, ERROR_SENTENCES.databaseNotFound(context.target)));
   if (status === 401)
     return new AuthenticationError(
       compose(
         head,
         context.credential === "access_token" ? ERROR_SENTENCES.accessTokenRefused : ERROR_SENTENCES.credentialRefused,
       ),
-      P,
     );
   if (status === 403 && error.reason === "SERVICE_DISABLED")
     return new DatabaseConfigError(
       compose(head, ERROR_SENTENCES.apiDisabled(context.target.projectId, error.links?.[0])),
-      P,
     );
   if (
     status === 403 &&
     (error.reason === "USER_PROJECT_DENIED" ||
       (context.credential === "authorized_user" && QUOTA_PROJECT.test(error.message ?? "")))
   )
-    return new AuthenticationError(compose(head, ERROR_SENTENCES.quotaProject(context.target.projectId)), P);
+    return new AuthenticationError(compose(head, ERROR_SENTENCES.quotaProject(context.target.projectId)));
   if (status === 403) {
     const sentence = compose(
       head,
       ERROR_SENTENCES.permission(error.permission ?? error.message?.match(PERMISSION)?.[0]),
     );
-    return connect ? new AuthenticationError(sentence, P) : new QueryError(sentence, P);
+    return connect ? new AuthenticationError(sentence) : new QueryError(sentence);
   }
-  if (status === 404 || status === 400) return new QueryError(head, P);
+  if (status === 404 || status === 400) return new QueryError(head);
   if (status === 429 || error.status === "RESOURCE_EXHAUSTED")
-    return new QueryError(compose(head, ERROR_SENTENCES.quotaExhausted(retryClause(error))), P);
+    return new QueryError(compose(head, ERROR_SENTENCES.quotaExhausted(retryClause(error))));
   if (status === 504 || error.status === "DEADLINE_EXCEEDED")
-    return new TimeoutError(compose(head, timeoutSentence(context)), P);
+    return new TimeoutError(compose(head, timeoutSentence(context)));
   // 5xx and every status no row names.
-  return new QueryError(hasMessage(error) ? compose(head, ERROR_SENTENCES.httpStatus(status)) : head, P);
+  return new QueryError(hasMessage(error) ? compose(head, ERROR_SENTENCES.httpStatus(status)) : head);
 }
 
 export function mapTransportFailure(error: unknown, context: ErrorContext): Error {
-  if (isTransportFailure(error)) {
-    if (error.kind === "timeout") return new TimeoutError(`${timeoutSentence(context)}.`, FIRESTORE_TYPE);
-    if (error.kind === "too-large") return new QueryError(`${tooLargeSentence(context)}.`, FIRESTORE_TYPE);
-    if (error.kind === "aborted") return new QueryCancelledError(`${ERROR_SENTENCES.cancelled}.`, FIRESTORE_TYPE);
+  if (error instanceof FirestoreTransportFailure) {
+    if (error.failureKind === "timeout") return new TimeoutError(`${timeoutSentence(context)}.`);
+    if (error.failureKind === "too-large") return new QueryError(`${tooLargeSentence(context)}.`);
+    if (error.failureKind === "aborted") return new QueryCancelledError(`${ERROR_SENTENCES.cancelled}.`);
     return error;
   }
   if (error instanceof Error) return error;
@@ -217,11 +209,10 @@ export function mapTransportFailure(error: unknown, context: ErrorContext): Erro
 
 /** The probe's two refusals of a database resource Google did answer (spec 4.4); null for a Firestore database. */
 export function databaseResourceRefusal(resource: unknown): DatabaseConfigError | null {
-  if (!isRecord(resource)) return new DatabaseConfigError(`${ERROR_SENTENCES.probeUnreadable}.`, FIRESTORE_TYPE);
-  if (resource.type === "DATASTORE_MODE")
-    return new DatabaseConfigError(`${ERROR_SENTENCES.datastoreMode}.`, FIRESTORE_TYPE);
+  if (!isRecord(resource)) return new DatabaseConfigError(`${ERROR_SENTENCES.probeUnreadable}.`);
+  if (resource.type === "DATASTORE_MODE") return new DatabaseConfigError(`${ERROR_SENTENCES.datastoreMode}.`);
   if (resource.firestoreDataAccessMode === "DATA_ACCESS_MODE_DISABLED")
-    return new DatabaseConfigError(`${ERROR_SENTENCES.dataAccessDisabled}.`, FIRESTORE_TYPE);
+    return new DatabaseConfigError(`${ERROR_SENTENCES.dataAccessDisabled}.`);
   return null;
 }
 
@@ -272,13 +263,6 @@ function timeoutSentence(context: ErrorContext): string {
 function detailType(detail: Readonly<Record<string, unknown>>, name: string): boolean {
   const type = detail["@type"];
   return typeof type === "string" && type.endsWith(name);
-}
-
-/** The shared transport's error, recognised by shape so this module stays free of the transport. */
-function isTransportFailure(error: unknown): error is Error & { readonly kind: string } {
-  return (
-    error instanceof Error && error.name === "TransportError" && typeof (error as { kind?: unknown }).kind === "string"
-  );
 }
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {

@@ -1,26 +1,33 @@
 /**
- * Firestore REST v1 over the shared node transport, the only module that puts a Firestore request on the wire.
+ * Firestore REST v1 over the SDK's text transport, the only module that puts a Firestore request on the wire.
  *
  * Every request passes buildRequest, the closed table of spec S1, before a token is asked for or a socket opened.
- * The bearer token is a connection header of the node transport, so each token gets its own API lane; a lane a newer
+ * The bearer token is a connection header of the text transport, so each token gets its own API lane; a lane a newer
  * token replaced closes once its in-flight requests finish. Every API lane carries both routing headers and, for an
- * authorized-user credential with a quota project, x-goog-user-project. The API and token lanes refuse link-local
- * addresses; the metadata lane cannot, since the metadata server lives at one. A non-2xx answer is read as Google's
- * error envelope and mapped by errors.ts; a 2xx body that is not JSON is an explicit error.
+ * authorized-user credential with a quota project, x-goog-user-project. Every lane dials through the call's socket
+ * egress service (`ctx.socketEgress`): a client built without it is refused by name before anything else, the API
+ * lanes take the lookup the service answered for the origin's host when the client was built, so a literal address
+ * the service refuses is refused then, before any lane, and the token and metadata lanes ask the service for their
+ * own hosts. The service decides link-local and metadata addresses for every lane alike, the metadata server's
+ * included, and its refusal is the answer (plan D3). A non-2xx answer is read as Google's error envelope and mapped by
+ * errors.ts; a 2xx body that is not JSON is an explicit error.
  * Against the emulator, one plain-HTTP lane whose only authorization header is the literal `Bearer owner` serves every
  * request, and no token source, token request or metadata request is ever built.
  * Every request runs under one signal: the caller's cancel, the client's close and a deadline of the connection's query
  * timeout plus LIMITS.deadlineGraceMs; close() aborts what is in flight, closes every lane and the token source, and
  * refuses every later send.
  */
-import { quotaProjectHeaders } from "@/lib/db/auth/google/credentials";
-import { createGoogleTokenSource } from "@/lib/db/auth/google/token-source";
-import { DatabaseError, QueryError } from "@/lib/db/errors";
-import { endpointUrl, type HttpOrigin, httpOrigin } from "@/lib/db/http/endpoint";
-import { type NodeResponse, type NodeTransport, TransportError } from "@/lib/db/http/node-transport";
-import { DEFAULT_QUERY_TIMEOUT, type EgressDecision } from "@/lib/db/types";
-import { DEFAULT_DATABASE_ID, FIRESTORE_API_ORIGIN, FIRESTORE_SCOPE, FIRESTORE_TYPE, LIMITS } from "./constants";
+import type { SocketEgress } from "@libredb/provider-sdk/calls";
+import {
+  endpointUrl,
+  type HttpOrigin,
+  httpOrigin,
+  type TextResponse,
+  type TextTransport,
+} from "@libredb/provider-sdk/net";
+import { DEFAULT_DATABASE_ID, FIRESTORE_API_ORIGIN, FIRESTORE_SCOPE, LIMITS } from "./constants";
 import type { FirestoreAuth } from "./credential-policy";
+import { requireEgress } from "./egress";
 import {
   type ErrorContext,
   endsInError,
@@ -29,9 +36,13 @@ import {
   mapTransportFailure,
   readGoogleError,
 } from "./errors";
+import { quotaProjectHeaders } from "./google/credentials";
+import { createGoogleTokenSource } from "./google/token-source";
+import { FirestoreFailure, QueryError } from "./kinds";
 import { databaseName, type FirestoreTarget } from "./names";
 import { buildRequest, type FirestoreRequest } from "./requests";
 import type { FirestoreSeams } from "./seams";
+import { FIRESTORE_FAILURES, FirestoreTransportFailure } from "./transport-failures";
 
 export interface SendOptions {
   readonly signal: AbortSignal;
@@ -39,16 +50,16 @@ export interface SendOptions {
 }
 
 export interface FirestoreClientOptions {
-  /** The connection's query timeout; DEFAULT_QUERY_TIMEOUT when absent. */
+  /** The connection's query timeout; DEFAULT_QUERY_TIMEOUT_MS when absent. */
   readonly queryTimeoutMs?: number;
-  /** The egress decision the provider was built with, which every origin the client builds is checked against. */
-  readonly egress: EgressDecision;
+  /** The call's socket egress service (`ctx.socketEgress`), which every lane dials through; absent, nothing is dialled. */
+  readonly egress: SocketEgress | undefined;
 }
 
 export interface FirestoreClient {
   readonly mode: "google" | "emulator";
   readonly target: FirestoreTarget;
-  /** The parsed JSON of a 2xx answer; a mapped Studio error otherwise. */
+  /** The parsed JSON of a 2xx answer; a mapped error otherwise. */
   send(request: FirestoreRequest, options: SendOptions): Promise<unknown>;
   close(): void;
 }
@@ -61,10 +72,12 @@ export const FIRESTORE_TRANSPORT_SENTENCES = Object.freeze({
 const S = FIRESTORE_TRANSPORT_SENTENCES;
 const API_MAX_SOCKETS = 8;
 const EMULATOR_BEARER = "owner";
+/** Studio's default query timeout, in milliseconds, for a connection that states none. */
+const DEFAULT_QUERY_TIMEOUT_MS = 60_000;
 
 interface Lane {
   readonly bearer: string;
-  readonly node: NodeTransport;
+  readonly node: TextTransport;
   inFlight: number;
 }
 
@@ -77,8 +90,8 @@ export function routingHeaders(target: FirestoreTarget): Readonly<Record<string,
   return { "x-goog-request-params": params, "google-cloud-resource-prefix": databaseName(target) };
 }
 
-function httpsOrigin(url: string, egress: EgressDecision): HttpOrigin {
-  return httpOrigin("https", new URL(url).hostname, 443, egress);
+function httpsOrigin(url: string): HttpOrigin {
+  return httpOrigin("https", new URL(url).hostname, 443, FIRESTORE_FAILURES.refusal);
 }
 
 function tlsFor(origin: HttpOrigin) {
@@ -89,14 +102,17 @@ function tlsFor(origin: HttpOrigin) {
  * Google's error envelope plus the Retry-After header as received; errors.ts chooses between RetryInfo's delay and
  * the header and writes the 429 sentence, so this module normalises neither.
  */
-function answerError(response: NodeResponse): GoogleError {
+function answerError(response: TextResponse): GoogleError {
   const error = readGoogleError(response.status, response.text);
   return response.retryAfter === null ? error : { ...error, retryAfter: response.retryAfter };
 }
 
-/** A Studio error raised on the way (the closed table, a token refusal, a URL refusal) passes; the rest is mapped. */
+/**
+ * The package's own refusal raised on the way (the closed table, a token refusal, a URL refusal) passes; the rest is
+ * mapped, the transport's failure by its kind.
+ */
 function failure(error: unknown, context: ErrorContext): unknown {
-  return error instanceof DatabaseError && !(error instanceof TransportError)
+  return error instanceof FirestoreFailure && !(error instanceof FirestoreTransportFailure)
     ? error
     : mapTransportFailure(error, context);
 }
@@ -107,23 +123,26 @@ export function createFirestoreClient(
   seams: FirestoreSeams,
   options: FirestoreClientOptions,
 ): FirestoreClient {
-  const deadlineMs = (options.queryTimeoutMs ?? DEFAULT_QUERY_TIMEOUT) + LIMITS.deadlineGraceMs;
+  const egress = requireEgress(options.egress);
+  const deadlineMs = (options.queryTimeoutMs ?? DEFAULT_QUERY_TIMEOUT_MS) + LIMITS.deadlineGraceMs;
   const closer = new AbortController();
   const origin =
     auth.mode === "emulator"
-      ? httpOrigin("http", auth.emulator.host, auth.emulator.port, options.egress)
-      : httpsOrigin(FIRESTORE_API_ORIGIN, options.egress);
+      ? httpOrigin("http", auth.emulator.host, auth.emulator.port, FIRESTORE_FAILURES.refusal)
+      : httpsOrigin(FIRESTORE_API_ORIGIN);
+  // Asked once, here: a literal address the service refuses is refused before any lane or token request.
+  const apiLookup = egress.lookup(origin.host);
   const tokens =
     auth.mode === "emulator"
       ? null
       : createGoogleTokenSource(auth.credentials, {
           scope: FIRESTORE_SCOPE,
-          provider: FIRESTORE_TYPE,
           maxResponseBytes: LIMITS.tokenResponseBytes,
           now: () => seams.now(),
           timeoutSignal: (ms) => seams.timeoutSignal(ms),
           createTransport: seams.createTransport,
-          egress: options.egress,
+          lookup: (host) => egress.lookup(host),
+          failures: FIRESTORE_FAILURES,
         });
   // The emulator lane carries Bearer owner alone: no routing header and no quota project, since no credential exists.
   const extraHeaders: Readonly<Record<string, string>> =
@@ -141,7 +160,7 @@ export function createFirestoreClient(
   async function laneFor(signal: AbortSignal): Promise<Lane> {
     const bearer = tokens === null ? EMULATOR_BEARER : await tokens.token(signal);
     // Checked after the await too: close() may land while the token is on its way.
-    if (closer.signal.aborted) throw new TransportError("aborted", S.closed);
+    if (closer.signal.aborted) throw FIRESTORE_FAILURES.failure("aborted", S.closed);
     if (current?.bearer !== bearer) {
       const previous = current;
       current = {
@@ -151,9 +170,9 @@ export function createFirestoreClient(
             origin,
             tls: tlsFor(origin),
             maxSockets: API_MAX_SOCKETS,
-            egress: options.egress,
             headers: { authorization: `Bearer ${bearer}`, ...extraHeaders },
-            refusesLinkLocal: true,
+            lookup: () => apiLookup,
+            failures: FIRESTORE_FAILURES,
             refusesUpgrade: true,
           },
           tokens === null ? "emulator" : "api",
@@ -166,11 +185,16 @@ export function createFirestoreClient(
     return current;
   }
 
-  async function exchange(request: FirestoreRequest, signal: AbortSignal): Promise<NodeResponse> {
+  async function exchange(request: FirestoreRequest, signal: AbortSignal): Promise<TextResponse> {
     // The closed table first: a refused request costs no token and no socket.
     const built = buildRequest(target, request);
     const params = new URLSearchParams(built.query.map(([name, value]) => [name, value]));
-    const url = endpointUrl(origin, built.path, built.query.length === 0 ? undefined : params);
+    const url = endpointUrl(
+      origin,
+      built.path,
+      FIRESTORE_FAILURES.refusal,
+      built.query.length === 0 ? undefined : params,
+    );
     const lane = await laneFor(signal);
     lane.inFlight += 1;
     try {
@@ -192,11 +216,14 @@ export function createFirestoreClient(
     target,
     async send(request, { signal, context }) {
       if (closer.signal.aborted) {
-        throw mapTransportFailure(new TransportError("aborted", S.closed), { ...context, requestKind: request.kind });
+        throw mapTransportFailure(FIRESTORE_FAILURES.failure("aborted", S.closed), {
+          ...context,
+          requestKind: request.kind,
+        });
       }
       // One signal for the token wait and the request: the caller's cancel, this client's close, and the deadline.
       const bounded = AbortSignal.any([signal, closer.signal, seams.timeoutSignal(deadlineMs)]);
-      let response: NodeResponse;
+      let response: TextResponse;
       try {
         response = await exchange(request, bounded);
       } catch (error) {
@@ -210,7 +237,7 @@ export function createFirestoreClient(
       try {
         answer = JSON.parse(response.text) as unknown;
       } catch {
-        throw new QueryError(S.notJson, FIRESTORE_TYPE);
+        throw new QueryError(S.notJson);
       }
       // A stream that fails after its first element still answers 2xx: its error element names the failure, and the
       // elements before it are never shown as a whole answer.

@@ -1,13 +1,14 @@
 /**
- * The replay of the Firestore captures, which the integration test and the end-to-end stub both answer through, and
- * the recorder the capture harness writes them with: each lane's record, each request's key per lane, the 404 for a
+ * The replay of the Firestore captures, which the provider tests answer through, and the recorder the captures are
+ * written with: each lane's record, each request's key per lane, the 404 for a
  * request nobody recorded.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { NodeRequest, NodeResponse, NodeTransport, NodeTransportOptions } from "@/lib/db/http/node-transport";
+import type { TextRequest, TextResponse, TextTransport, TextTransportOptions } from "@libredb/provider-sdk/net";
+import { FIRESTORE_FAILURES } from "../../src/transport-failures";
 import {
   authorizationClass,
   type CaptureSink,
@@ -23,19 +24,19 @@ import {
   replayTransport,
   scriptedTransport,
   UNRECORDED_ANSWER,
-} from "../../../helpers/firestore-replay";
-import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
+} from "../helpers/firestore-replay";
 
-const options = (overrides: Partial<NodeTransportOptions> = {}): NodeTransportOptions => ({
+const options = (overrides: Partial<TextTransportOptions> = {}): TextTransportOptions => ({
   origin: { scheme: "http", host: "127.0.0.1", port: 8080 },
   tls: null,
   maxSockets: 4,
-  egress: ALLOWS_PRIVATE_HOSTS,
   headers: { authorization: "Bearer owner" },
+  lookup: () => null,
+  failures: FIRESTORE_FAILURES,
   ...overrides,
 });
 
-const request = (url: string, extra: Partial<NodeRequest> = {}): NodeRequest => ({
+const request = (url: string, extra: Partial<TextRequest> = {}): TextRequest => ({
   method: "GET",
   url,
   signal: new AbortController().signal,
@@ -74,7 +75,7 @@ describe("authorizationClass", () => {
 });
 
 describe("laneRecord", () => {
-  test("names the lane, the origin, the sorted header names and the link-local refusal, never a header value", () => {
+  test("names the lane, the origin and the sorted header names, never a header value", () => {
     const lane = laneRecord(
       options({
         origin: { scheme: "https", host: "firestore.googleapis.com", port: 443 },
@@ -83,7 +84,6 @@ describe("laneRecord", () => {
           authorization: "Bearer ya29.secret",
           "google-cloud-resource-prefix": "projects/p/databases/(default)",
         },
-        refusesLinkLocal: true,
       }),
       "api",
     );
@@ -92,13 +92,8 @@ describe("laneRecord", () => {
       origin: "https://firestore.googleapis.com:443",
       headerNames: ["authorization", "google-cloud-resource-prefix", "x-goog-request-params"],
       authorization: "Bearer <token>",
-      refusesLinkLocal: true,
     });
     expect(JSON.stringify(lane)).not.toContain("secret");
-  });
-
-  test("a lane without the option records refusesLinkLocal false", () => {
-    expect(laneRecord(options({ headers: {} }), "metadata").refusesLinkLocal).toBe(false);
   });
 });
 
@@ -206,7 +201,6 @@ describe("replayTransport", () => {
         origin: "http://127.0.0.1:8080",
         headerNames: ["authorization"],
         authorization: "Bearer owner",
-        refusesLinkLocal: false,
       },
     ]);
     expect(replay.asked).toEqual(['emulator POST /v1/d:listCollectionIds {"pageSize":1}', "emulator GET /v1/other"]);
@@ -248,15 +242,15 @@ describe("recordingTransport", () => {
   test("sends through the inner transport and keeps the lane and each exchange as a capture holds them", async () => {
     const sink: CaptureSink = { lanes: [], exchanges: [] };
     let closed = 0;
-    const inner = (): NodeTransport => ({
-      async request(): Promise<NodeResponse> {
+    const inner = (): TextTransport => ({
+      async request(): Promise<TextResponse> {
         return jsonAnswer({ collectionIds: [] });
       },
       close() {
         closed += 1;
       },
     });
-    const transport = recordingTransport(inner, sink)(options({ refusesLinkLocal: true }), "emulator");
+    const transport = recordingTransport(inner, sink)(options(), "emulator");
     await transport.request(request("http://127.0.0.1:8080/v1/d:listCollectionIds", { method: "POST", body: "{}" }));
     transport.close();
     expect(closed).toBe(1);
@@ -266,7 +260,6 @@ describe("recordingTransport", () => {
         origin: "http://127.0.0.1:8080",
         headerNames: ["authorization"],
         authorization: "Bearer owner",
-        refusesLinkLocal: true,
       },
     ]);
     expect(sink.exchanges).toEqual([
@@ -280,8 +273,8 @@ describe("recordingTransport", () => {
 
   test("a request the inner transport rejects is not recorded, and the rejection passes through", async () => {
     const sink: CaptureSink = { lanes: [], exchanges: [] };
-    const inner = (): NodeTransport => ({
-      async request(): Promise<NodeResponse> {
+    const inner = (): TextTransport => ({
+      async request(): Promise<TextResponse> {
         throw new Error("unreachable");
       },
       close() {},

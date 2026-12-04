@@ -1,68 +1,39 @@
 import { describe, expect, test } from "bun:test";
-import { homedir } from "node:os";
-import { createNodeTransport } from "@/lib/db/http/node-transport";
-import { FIRESTORE_ENV_NAMES, readFirestoreEnv, resolveSeams } from "@/lib/db/providers/document/firestore/seams";
-import { fakeSeams } from "../../../helpers/firestore-seams";
-import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
+import { homedir, platform } from "node:os";
+import { envReader } from "@libredb/provider-sdk/calls";
+import manifest from "../../libredb-provider.json" with { type: "json" };
+import { resolveSeams } from "../../src/seams";
+import { FIRESTORE_FAILURES } from "../../src/transport-failures";
+import { fakeSeams } from "../helpers/firestore-seams";
 
 const LANE_OPTIONS = {
   origin: { scheme: "http", host: "127.0.0.1", port: 9 },
   tls: null,
   maxSockets: 1,
-  egress: ALLOWS_PRIVATE_HOSTS,
   headers: {},
+  lookup: () => null,
+  failures: FIRESTORE_FAILURES,
 } as const;
 
-describe("firestore readFirestoreEnv", () => {
-  test("names exactly the variables the provider reads", () => {
-    expect(FIRESTORE_ENV_NAMES).toEqual([
-      "FIRESTORE_EMULATOR_HOST",
-      "FIRESTORE_SERVER_CREDENTIALS",
-      "GOOGLE_APPLICATION_CREDENTIALS",
-      "GCE_METADATA_HOST",
-      "APPDATA",
-      "HOME",
-    ]);
-  });
+/** The call's declared environment over `values`, as the host builds `ctx.env` from the manifest's runtime.env. */
+const callEnv = (values: Readonly<Record<string, string>> = {}) =>
+  envReader(manifest.runtime.env, (name) => (Object.hasOwn(values, name) ? values[name] : undefined));
 
-  test("keeps those variables and nothing else, frozen", () => {
-    const env = readFirestoreEnv({
-      FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080",
-      FIRESTORE_SERVER_CREDENTIALS: "true",
-      GOOGLE_APPLICATION_CREDENTIALS: "/srv/key.json",
-      GCE_METADATA_HOST: "meta.internal:8080",
-      APPDATA: "C:\\Users\\ana\\AppData\\Roaming",
-      HOME: "/home/ana",
-      PATH: "/usr/bin",
-      JWT_SECRET: "not-for-firestore",
-    });
-    expect(env).toEqual({
-      FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080",
-      FIRESTORE_SERVER_CREDENTIALS: "true",
-      GOOGLE_APPLICATION_CREDENTIALS: "/srv/key.json",
-      GCE_METADATA_HOST: "meta.internal:8080",
-      APPDATA: "C:\\Users\\ana\\AppData\\Roaming",
-      HOME: "/home/ana",
-    });
-    expect(Object.isFrozen(env)).toBe(true);
-  });
-
-  test("leaves an unset variable out", () => {
-    expect(readFirestoreEnv({ PATH: "/usr/bin" })).toEqual({});
+describe("firestore resolveSeams environment", () => {
+  test("the environment is the call's declared reader, by identity, and a name the manifest does not declare is refused", () => {
+    const env = callEnv({ FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080" });
+    const seams = resolveSeams(env);
+    expect(seams.env).toBe(env);
+    expect(seams.env.get("FIRESTORE_EMULATOR_HOST")).toBe("127.0.0.1:8080");
+    expect(() => seams.env.get("PATH")).toThrow("which its manifest does not declare in runtime.env");
   });
 });
 
 describe("firestore resolveSeams real defaults", () => {
-  const seams = resolveSeams();
+  const seams = resolveSeams(callEnv());
 
-  test("is frozen, and its environment holds only the provider's variables", () => {
+  test("is frozen", () => {
     expect(Object.isFrozen(seams)).toBe(true);
-    expect(Object.isFrozen(seams.env)).toBe(true);
-    for (const name of Object.keys(seams.env)) expect(FIRESTORE_ENV_NAMES).toContain(name);
-  });
-
-  test("the transport factory is the shared node transport's own, so its identity can be pinned", () => {
-    expect(seams.createTransport).toBe(createNodeTransport);
   });
 
   test("clock, platform, home directory and file read are the runtime's", () => {
@@ -70,7 +41,7 @@ describe("firestore resolveSeams real defaults", () => {
     const now = seams.now();
     expect(now).toBeGreaterThanOrEqual(before);
     expect(now).toBeLessThanOrEqual(Date.now());
-    expect(seams.platform).toBe(process.platform);
+    expect(seams.platform).toBe(platform());
     expect(seams.homeDir()).toBe(homedir());
     expect(seams.readFile(import.meta.path)).toContain("firestore resolveSeams real defaults");
     expect(() => seams.readFile(`${import.meta.path}.missing`)).toThrow();
@@ -102,7 +73,7 @@ describe("firestore resolveSeams real defaults", () => {
     expect((short.reason as DOMException).name).toBe("TimeoutError");
   });
 
-  test("createTransport builds a shared node transport without opening a socket", () => {
+  test("createTransport builds the SDK's text transport without opening a socket", () => {
     const transport = seams.createTransport(LANE_OPTIONS, "emulator");
     expect(typeof transport.request).toBe("function");
     transport.close();
@@ -117,16 +88,15 @@ describe("firestore resolveSeams overrides", () => {
       platform: "win32",
       home: "C:\\Users\\ana",
     });
-    const seams = resolveSeams({
+    const seams = resolveSeams(fake.env, {
       createTransport: fake.createTransport,
       now: fake.now,
-      env: fake.env,
       homeDir: fake.homeDir,
       platform: fake.platform,
       timeoutSignal: fake.timeoutSignal,
     });
     expect(seams.now()).toBe(42);
-    expect(seams.env.FIRESTORE_EMULATOR_HOST).toBe("127.0.0.1:8080");
+    expect(seams.env.get("FIRESTORE_EMULATOR_HOST")).toBe("127.0.0.1:8080");
     expect(seams.platform).toBe("win32");
     expect(seams.homeDir()).toBe("C:\\Users\\ana");
     seams.timeoutSignal(5);
@@ -138,26 +108,11 @@ describe("firestore resolveSeams overrides", () => {
 
   test("sleep and readFile are replaced too", async () => {
     const fake = fakeSeams({ files: { "/x": "fake text" } });
-    const seams = resolveSeams({ sleep: fake.sleep, readFile: fake.readFile });
+    const seams = resolveSeams(fake.env, { sleep: fake.sleep, readFile: fake.readFile });
     await seams.sleep(7);
     expect(fake.sleeps).toEqual([7]);
     expect(seams.readFile("/x")).toBe("fake text");
     expect(fake.fileReads).toEqual(["/x"]);
-  });
-
-  test("the environment is read from the process only when env is not given", () => {
-    const saved = process.env.FIRESTORE_EMULATOR_HOST;
-    process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:7777";
-    try {
-      const fake = fakeSeams({ env: {} });
-      const given = resolveSeams({ env: fake.env });
-      expect(given.env).toBe(fake.env);
-      expect(given.env.FIRESTORE_EMULATOR_HOST).toBeUndefined();
-      expect(resolveSeams().env.FIRESTORE_EMULATOR_HOST).toBe("127.0.0.1:7777");
-    } finally {
-      if (saved === undefined) delete process.env.FIRESTORE_EMULATOR_HOST;
-      else process.env.FIRESTORE_EMULATOR_HOST = saved;
-    }
   });
 });
 

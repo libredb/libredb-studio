@@ -1,18 +1,13 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { DatabaseConfigError } from "@/lib/db/errors";
-import { BLOCKED_HOST } from "@/lib/db/http/egress-policy";
-import { DEFAULT_DATABASE_ID } from "@/lib/db/providers/document/firestore/constants";
-import {
-  FIRESTORE_CREDENTIAL_SENTENCES,
-  resolveFirestoreAuth,
-} from "@/lib/db/providers/document/firestore/credential-policy";
-import { type ErrorContext, mapGoogleError, readGoogleError } from "@/lib/db/providers/document/firestore/errors";
-import type { FirestoreTarget } from "@/lib/db/providers/document/firestore/names";
-import type { FirestoreRequest } from "@/lib/db/providers/document/firestore/requests";
-import { createFirestoreClient } from "@/lib/db/providers/document/firestore/transport";
-import { ALLOWS_PRIVATE_HOSTS, BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
-import { setEgressFlag } from "../../../helpers/egress-flag";
-import { FIXED_NOW, fakeSeams, jsonAnswer } from "../../../helpers/firestore-seams";
+import { describe, expect, test } from "bun:test";
+import { DEFAULT_DATABASE_ID } from "../../src/constants";
+import { FIRESTORE_CREDENTIAL_SENTENCES, resolveFirestoreAuth } from "../../src/credential-policy";
+import { type ErrorContext, mapGoogleError, readGoogleError } from "../../src/errors";
+import type { FirestoreTarget } from "../../src/names";
+import type { FirestoreRequest } from "../../src/requests";
+import { createFirestoreClient } from "../../src/transport";
+import { FIRESTORE_FAILURES } from "../../src/transport-failures";
+import { recordingEgress, throwingEgress } from "../helpers/egress";
+import { FIXED_NOW, fakeSeams, jsonAnswer } from "../helpers/firestore-seams";
 
 const target: FirestoreTarget = { projectId: "demo-p", databaseId: DEFAULT_DATABASE_ID };
 const signal = new AbortController().signal;
@@ -28,14 +23,8 @@ const keyFile = JSON.stringify({
   client_email: "reader@demo-p.iam.gserviceaccount.com",
   private_key: "-----BEGIN PRIVATE KEY-----\nMIIEvQ\n-----END PRIVATE KEY-----\n",
 });
-// The client checks its origin against the decision it is handed; the case that hands a blocking one leaves this flag
-// unset, to show the flag is not read there, and the flag is restored after each case.
-const BLOCK_FLAG = "DB_HTTP_BLOCK_PRIVATE_HOSTS";
-const originalBlockFlag = process.env[BLOCK_FLAG];
-
-afterEach(() => {
-  setEgressFlag(originalBlockFlag);
-});
+const OPERATOR_SEED = { managed: true, literalSeedFile: false } as const;
+const BROWSER = { managed: false, literalSeedFile: false } as const;
 
 describe("firestore emulator lane", () => {
   test("no credential is read, no token or metadata lane exists, and every request says Bearer owner over HTTP", async () => {
@@ -49,9 +38,8 @@ describe("firestore emulator lane", () => {
       files: { "/srv/key.json": keyFile },
       answer: () => jsonAnswer({ collectionIds: ["users"] }),
     });
-    const client = createFirestoreClient(target, resolveFirestoreAuth({ password: "", managed: true }, seams), seams, {
-      egress: ALLOWS_PRIVATE_HOSTS,
-    });
+    const egress = recordingEgress();
+    const client = createFirestoreClient(target, resolveFirestoreAuth("", OPERATOR_SEED, seams), seams, { egress });
     expect(client.mode).toBe("emulator");
     await client.send(listing, { signal, context });
     seams.setClock(FIXED_NOW + 2 * 3_600_000);
@@ -61,13 +49,14 @@ describe("firestore emulator lane", () => {
       origin: { scheme: "http", host: "127.0.0.1", port: 8080 },
       tls: null,
       maxSockets: 8,
-      egress: ALLOWS_PRIVATE_HOSTS,
+      lookup: expect.any(Function),
+      failures: FIRESTORE_FAILURES,
       headers: { authorization: "Bearer owner" },
-      refusesLinkLocal: true,
       refusesUpgrade: true,
     });
-    // FirestoreClientOptions.egress, by identity.
-    expect(seams.lanes[0].options.egress).toBe(ALLOWS_PRIVATE_HOSTS);
+    // The lookup the call's egress service answered for the emulator host when the client was built, by identity.
+    expect(egress.asked).toEqual(["127.0.0.1"]);
+    expect(seams.lanes[0].options.lookup("127.0.0.1")).toBe(egress.answered[0]);
     expect(seams.lanes[0].requests).toHaveLength(2);
     for (const request of seams.lanes[0].requests) {
       expect(request.url).toStartWith("http://127.0.0.1:8080/v1/projects/demo-p/databases/");
@@ -78,8 +67,8 @@ describe("firestore emulator lane", () => {
 
   test("an IPv6 emulator address is dialled in brackets", async () => {
     const seams = fakeSeams({ env: { FIRESTORE_EMULATOR_HOST: "[::1]:9000" }, answer: () => jsonAnswer({}) });
-    const client = createFirestoreClient(target, resolveFirestoreAuth({ password: "" }, seams), seams, {
-      egress: ALLOWS_PRIVATE_HOSTS,
+    const client = createFirestoreClient(target, resolveFirestoreAuth("", BROWSER, seams), seams, {
+      egress: recordingEgress(),
     });
     await client.send(listing, { signal, context });
     expect(seams.lanes[0].options.origin).toEqual({ scheme: "http", host: "[::1]", port: 9000 });
@@ -88,7 +77,7 @@ describe("firestore emulator lane", () => {
 
   test("a pasted credential never reaches a lane: the policy refuses it first", () => {
     const seams = fakeSeams({ env: { FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080" } });
-    expect(() => resolveFirestoreAuth({ password: keyFile, managed: false }, seams)).toThrow(
+    expect(() => resolveFirestoreAuth(keyFile, BROWSER, seams)).toThrow(
       FIRESTORE_CREDENTIAL_SENTENCES.emulatorCredential("127.0.0.1:8080"),
     );
     expect(seams.lanes).toEqual([]);
@@ -102,8 +91,8 @@ describe("firestore emulator lane", () => {
       env: { FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080" },
       answer: () => ({ status: 400, contentType: "application/json", retryAfter: null, text }),
     });
-    const client = createFirestoreClient(target, resolveFirestoreAuth({ password: "" }, seams), seams, {
-      egress: ALLOWS_PRIVATE_HOSTS,
+    const client = createFirestoreClient(target, resolveFirestoreAuth("", BROWSER, seams), seams, {
+      egress: recordingEgress(),
     });
     const error = (await client.send(listing, { signal, context }).catch((caught: unknown) => caught)) as Error;
     const expected = mapGoogleError(readGoogleError(400, text), context);
@@ -111,25 +100,24 @@ describe("firestore emulator lane", () => {
     expect(error.message).toBe(expected.message);
   });
 
-  test("a blocking egress decision refuses a loopback emulator when the client is built, before any lane, while DB_HTTP_BLOCK_PRIVATE_HOSTS is unset", () => {
-    setEgressFlag(undefined);
+  test("an egress service that refuses a loopback emulator refuses it when the client is built, before any lane", () => {
     const seams = fakeSeams({ env: { FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080" }, answer: () => jsonAnswer({}) });
-    const auth = resolveFirestoreAuth({ password: "" }, seams);
+    const auth = resolveFirestoreAuth("", BROWSER, seams);
+    const refusal = new Error("refused by the egress rule");
     let caught: unknown;
     try {
-      createFirestoreClient(target, auth, seams, { egress: BLOCKS_PRIVATE_HOSTS });
+      createFirestoreClient(target, auth, seams, { egress: throwingEgress(refusal) });
     } catch (error) {
       caught = error;
     }
-    expect(caught).toBeInstanceOf(DatabaseConfigError);
-    expect((caught as Error).message).toBe(BLOCKED_HOST);
+    expect(caught).toBe(refusal);
     expect(seams.lanes).toEqual([]);
   });
 
   test("close closes the one emulator lane", async () => {
     const seams = fakeSeams({ env: { FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080" }, answer: () => jsonAnswer({}) });
-    const client = createFirestoreClient(target, resolveFirestoreAuth({ password: "" }, seams), seams, {
-      egress: ALLOWS_PRIVATE_HOSTS,
+    const client = createFirestoreClient(target, resolveFirestoreAuth("", BROWSER, seams), seams, {
+      egress: recordingEgress(),
     });
     await client.send(listing, { signal, context });
     client.close();

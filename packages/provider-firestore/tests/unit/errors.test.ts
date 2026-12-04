@@ -3,15 +3,7 @@
  * its exact sentence and the rows' order proven where two could match.
  */
 import { describe, expect, test } from "bun:test";
-import {
-  AuthenticationError,
-  DatabaseConfigError,
-  QueryCancelledError,
-  QueryError,
-  TimeoutError,
-} from "@/lib/db/errors";
-import { TransportError } from "@/lib/db/http/node-transport";
-import { FIRESTORE_TYPE, type FirestoreTarget, SENTENCES } from "@/lib/db/providers/document/firestore/constants";
+import { type FirestoreTarget, SENTENCES } from "../../src/constants";
 import {
   databaseResourceRefusal,
   ERROR_SENTENCES as E,
@@ -22,10 +14,18 @@ import {
   mapTransportFailure,
   readGoogleError,
   ERROR_SENTENCES,
-} from "@/lib/db/providers/document/firestore/errors";
-import { secretForms } from "@/lib/db/utils/server-text";
-import { FIRESTORE_CURSOR_SENTENCES } from "@/lib/db/providers/document/firestore/cursor";
-import { FIRESTORE_KEY_SCAN_SENTENCES } from "@/lib/db/providers/document/firestore/key-scan";
+} from "../../src/errors";
+import {
+  AuthenticationError,
+  DatabaseConfigError,
+  FirestoreFailure,
+  QueryCancelledError,
+  QueryError,
+  TimeoutError,
+} from "../../src/kinds";
+import { secretForms } from "../../src/server-text";
+import { FirestoreTransportFailure } from "../../src/transport-failures";
+import { FIRESTORE_CURSOR_SENTENCES } from "../../src/cursor";
 
 const T: FirestoreTarget = { projectId: "demo-libredb", databaseId: "(default)" };
 const STATEMENT: ErrorContext = { phase: "statement", credential: "service_account", target: T };
@@ -35,7 +35,7 @@ const ACTIVATION =
 
 function mapped(error: GoogleError, context: ErrorContext): Error {
   const result = mapGoogleError(error, context);
-  expect((result as QueryError).provider).toBe(FIRESTORE_TYPE);
+  expect(result).toBeInstanceOf(FirestoreFailure);
   return result;
 }
 
@@ -443,7 +443,9 @@ describe("googleErrorOf", () => {
 
   test("answers nothing for any value mapGoogleError did not return", () => {
     expect(googleErrorOf(new QueryError("x"))).toBeUndefined();
-    expect(googleErrorOf(mapTransportFailure(new TransportError("timeout", "timed out"), STATEMENT))).toBeUndefined();
+    expect(
+      googleErrorOf(mapTransportFailure(new FirestoreTransportFailure("timeout", "timed out"), STATEMENT)),
+    ).toBeUndefined();
     expect(googleErrorOf(databaseResourceRefusal(null))).toBeUndefined();
     expect(googleErrorOf("text")).toBeUndefined();
     expect(googleErrorOf(undefined)).toBeUndefined();
@@ -452,16 +454,17 @@ describe("googleErrorOf", () => {
 
 describe("mapTransportFailure", () => {
   test("a timeout is a TimeoutError", () => {
-    const plain = mapTransportFailure(new TransportError("timeout", "timed out"), STATEMENT);
+    const plain = mapTransportFailure(new FirestoreTransportFailure("timeout", "timed out"), STATEMENT);
     expect(plain).toBeInstanceOf(TimeoutError);
     expect(plain.message).toBe("The statement ran past the connection's query timeout.");
     expect(
-      mapTransportFailure(new TransportError("timeout", "timed out"), { ...STATEMENT, aggregation: true }).message,
+      mapTransportFailure(new FirestoreTransportFailure("timeout", "timed out"), { ...STATEMENT, aggregation: true })
+        .message,
     ).toBe("The statement ran past the connection's query timeout. Firestore stops an aggregation at 60 seconds.");
   });
 
   test("too-large answers its surface's sentence", () => {
-    const keys = mapTransportFailure(new TransportError("too-large", "too large"), {
+    const keys = mapTransportFailure(new FirestoreTransportFailure("too-large", "too large"), {
       ...STATEMENT,
       phase: "listing",
       surface: "keys",
@@ -470,7 +473,7 @@ describe("mapTransportFailure", () => {
     expect(keys.message).toBe(
       "These documents are too large to list this many at a time; list the level with a smaller count.",
     );
-    const statement = mapTransportFailure(new TransportError("too-large", "too large"), {
+    const statement = mapTransportFailure(new FirestoreTransportFailure("too-large", "too large"), {
       ...STATEMENT,
       surface: "console",
     });
@@ -479,7 +482,7 @@ describe("mapTransportFailure", () => {
     );
     const one =
       "This document's answer passed Studio's 4 MiB cap for a single document read, so Studio cannot show it.";
-    const tooLarge = new TransportError("too-large", "too large");
+    const tooLarge = new FirestoreTransportFailure("too-large", "too large");
     expect(mapTransportFailure(tooLarge, { ...STATEMENT, surface: "source", requestKind: "get" }).message).toBe(one);
     expect(mapTransportFailure(tooLarge, { ...STATEMENT, surface: "source" }).message).toBe(one);
     expect(mapTransportFailure(tooLarge, { ...STATEMENT, surface: "console", requestKind: "get" }).message).toBe(one);
@@ -491,11 +494,11 @@ describe("mapTransportFailure", () => {
     );
   });
 
-  test("an abort is a cancellation; every other transport failure and every Studio error pass through", () => {
-    const aborted = mapTransportFailure(new TransportError("aborted", "aborted"), STATEMENT);
+  test("an abort is a cancellation; every other transport failure and every error of the package pass through", () => {
+    const aborted = mapTransportFailure(new FirestoreTransportFailure("aborted", "aborted"), STATEMENT);
     expect(aborted).toBeInstanceOf(QueryCancelledError);
     expect(aborted.message).toBe("The Firestore request was cancelled.");
-    const unreachable = new TransportError("unreachable", "Could not reach firestore.googleapis.com");
+    const unreachable = new FirestoreTransportFailure("unreachable", "Could not reach firestore.googleapis.com");
     expect(mapTransportFailure(unreachable, STATEMENT)).toBe(unreachable);
     const query = new QueryError("x");
     expect(mapTransportFailure(query, STATEMENT)).toBe(query);
@@ -549,7 +552,6 @@ describe("the refusal sentences", () => {
     ["ERROR_SENTENCES.dataAccessDisabled", ERROR_SENTENCES.dataAccessDisabled],
     ["SENTENCES.keysTooLarge", SENTENCES.keysTooLarge],
     ["FIRESTORE_CURSOR_SENTENCES.expired", FIRESTORE_CURSOR_SENTENCES.expired],
-    ["FIRESTORE_KEY_SCAN_SENTENCES.partialUnknown", FIRESTORE_KEY_SCAN_SENTENCES.partialUnknown],
   ])("the exported sentence %s is a string", (_name, sentence) => {
     expect(typeof sentence).toBe("string");
   });

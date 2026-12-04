@@ -3,16 +3,16 @@
  * real transport, and these turn a per-request handler into the seams' answer function and every recorded request
  * into one flat view with its lane, method, path, query, authorization header and parsed body.
  */
-import type { NodeRequest, NodeResponse, NodeTransportOptions } from "@/lib/db/http/node-transport";
-import type { FirestoreTarget } from "@/lib/db/providers/document/firestore/names";
-import { buildRequest } from "@/lib/db/providers/document/firestore/requests";
-import type { LaneKind } from "@/lib/db/providers/document/firestore/seams";
-import type { DatabaseConnection } from "@/lib/types";
+import type { ConnectionFieldValues } from "@libredb/provider-sdk/calls";
+import type { TextRequest, TextResponse, TextTransportOptions } from "@libredb/provider-sdk/net";
+import type { FirestoreTarget } from "../../src/names";
+import { buildRequest } from "../../src/requests";
+import type { LaneKind } from "../../src/seams";
 import { type FakeFirestoreSeams, type FirestoreAnswer, jsonAnswer } from "./firestore-seams";
 
 export const PROVIDER_TARGET: FirestoreTarget = Object.freeze({ projectId: "demo-studio", databaseId: "(default)" });
 export const PROVIDER_DOCS = "projects/demo-studio/databases/(default)/documents";
-/** Long enough for the access-token rule in src/lib/db/auth/google/credentials.ts (20 URL-safe characters or more). */
+/** Long enough for the access-token rule in src/google/credentials.ts (20 URL-safe characters or more). */
 export const PASTED_TOKEN = "ya29.pasted-token-value-123";
 export const DATABASE = Object.freeze({
   name: "projects/demo-studio/databases/(default)",
@@ -21,16 +21,9 @@ export const DATABASE = Object.freeze({
   databaseEdition: "STANDARD",
 });
 
-export function firestoreConnection(overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
-  return {
-    id: "fs-1",
-    name: "Firestore",
-    type: "firestore",
-    database: "demo-studio",
-    password: PASTED_TOKEN,
-    createdAt: new Date(0),
-    ...overrides,
-  };
+/** The connection's field values as a call's context carries them: the Project ID and the pasted token. */
+export function firestoreConnection(overrides: Partial<ConnectionFieldValues> = {}): ConnectionFieldValues {
+  return { database: "demo-studio", password: PASTED_TOKEN, ...overrides };
 }
 
 export interface WireRequest {
@@ -46,9 +39,9 @@ export interface SentWireRequest extends WireRequest {
   readonly authorization: string | undefined;
 }
 
-export type WireHandler = (request: WireRequest) => NodeResponse | Promise<NodeResponse>;
+export type WireHandler = (request: WireRequest) => TextResponse | Promise<TextResponse>;
 
-function viewOf(request: NodeRequest, lane: LaneKind): WireRequest {
+function viewOf(request: TextRequest, lane: LaneKind): WireRequest {
   const url = new URL(request.url);
   return {
     lane,
@@ -71,7 +64,7 @@ export function requestsOf(seams: FakeFirestoreSeams): SentWireRequest[] {
   );
 }
 
-function authorization(options: NodeTransportOptions): string | undefined {
+function authorization(options: TextTransportOptions): string | undefined {
   return options.headers.authorization;
 }
 
@@ -85,7 +78,7 @@ export function googleServer(database: unknown = DATABASE, rest: WireHandler = (
 }
 
 /** An answer that never comes; the fake transport rejects it when the request's signal aborts. */
-export const HANG = (): Promise<NodeResponse> => new Promise<NodeResponse>(() => {});
+export const HANG = (): Promise<TextResponse> => new Promise<TextResponse>(() => {});
 
 /** Fires the most recent request deadline of `ms` the transport asked the seams for. */
 export function fireRequestDeadline(seams: FakeFirestoreSeams, ms: number): void {

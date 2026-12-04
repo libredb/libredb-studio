@@ -3,30 +3,30 @@
  * lane and options, every request is answered from memory, and the clock, deadlines, environment and files are
  * fixed, so no test opens a socket, reads a real variable or file, or waits on a timer.
  *
- * A request settles the way the shared node transport settles one: its signal aborting rejects it with a
- * TransportError of kind "timeout" when the reason is a TimeoutError DOMException and "aborted" otherwise, and
- * close() rejects every request still in flight with kind "aborted".
+ * A request settles the way the SDK's text transport settles one under the package's failure factory: its signal
+ * aborting rejects it with a FirestoreTransportFailure of kind "timeout" when the reason is a TimeoutError DOMException
+ * and "aborted" otherwise, and close() rejects every request still in flight with kind "aborted".
+ *
+ * The environment is the SDK's declared reader over the manifest's `runtime.env`, as the call's `ctx.env` is, so a
+ * read of a name the manifest does not declare throws here as it would for the record; every name read is recorded.
  *
  * sleep records its milliseconds and resolves at once, or rejects with the signal's reason when the signal is
  * already aborted, as the real sleep does; it never waits, so an abort during a sleep cannot be staged through it.
  */
-import {
-  type NodeRequest,
-  type NodeResponse,
-  type NodeTransport,
-  type NodeTransportOptions,
-  TransportError,
-} from "@/lib/db/http/node-transport";
-import type { FirestoreEnv, FirestoreSeams, LaneKind } from "@/lib/db/providers/document/firestore/seams";
+import { envReader } from "@libredb/provider-sdk/calls";
+import type { TextRequest, TextResponse, TextTransport, TextTransportOptions } from "@libredb/provider-sdk/net";
+import manifest from "../../libredb-provider.json" with { type: "json" };
+import type { FirestoreSeams, LaneKind } from "../../src/seams";
+import { FirestoreTransportFailure } from "../../src/transport-failures";
 
-export type FirestoreAnswer = (request: NodeRequest, lane: LaneKind) => NodeResponse | Promise<NodeResponse>;
+export type FirestoreAnswer = (request: TextRequest, lane: LaneKind) => TextResponse | Promise<TextResponse>;
 
 export interface FakeLane {
   readonly lane: LaneKind;
-  readonly options: NodeTransportOptions;
-  readonly requests: NodeRequest[];
-  /** Every TransportError a request on this lane was rejected with, in order. */
-  readonly failures: TransportError[];
+  readonly options: TextTransportOptions;
+  readonly requests: TextRequest[];
+  /** Every FirestoreTransportFailure a request on this lane was rejected with, in order. */
+  readonly failures: FirestoreTransportFailure[];
   closed: number;
 }
 
@@ -61,11 +61,11 @@ export interface FakeSeamsOptions {
 
 export const FIXED_NOW = Date.UTC(2026, 9, 12, 12, 0, 0);
 
-export function jsonAnswer(body: unknown, status = 200, retryAfter: string | null = null): NodeResponse {
+export function jsonAnswer(body: unknown, status = 200, retryAfter: string | null = null): TextResponse {
   return { status, contentType: "application/json", retryAfter, text: JSON.stringify(body) };
 }
 
-export function tokenAnswer(token: string, expiresIn = 3600): NodeResponse {
+export function tokenAnswer(token: string, expiresIn = 3600): TextResponse {
   return jsonAnswer({ access_token: token, expires_in: expiresIn, token_type: "Bearer" });
 }
 
@@ -78,11 +78,11 @@ export function held<T>(): { readonly promise: Promise<T>; resolve(value: T): vo
   return { promise, resolve: (value) => resolve(value) };
 }
 
-function abortFailure(signal: AbortSignal): TransportError {
+function abortFailure(signal: AbortSignal): FirestoreTransportFailure {
   const reason: unknown = signal.reason;
   return reason instanceof DOMException && reason.name === "TimeoutError"
-    ? new TransportError("timeout", "fake deadline")
-    : new TransportError("aborted", "fake cancel");
+    ? new FirestoreTransportFailure("timeout", "fake deadline")
+    : new FirestoreTransportFailure("aborted", "fake cancel");
 }
 
 export function fakeSeams(options: FakeSeamsOptions = {}): FakeFirestoreSeams {
@@ -93,28 +93,27 @@ export function fakeSeams(options: FakeSeamsOptions = {}): FakeFirestoreSeams {
   const sleeps: number[] = [];
   let clock = options.now ?? FIXED_NOW;
   const answer: FirestoreAnswer = options.answer ?? (() => jsonAnswer({}));
-  const env: FirestoreEnv = new Proxy(Object.freeze({ ...options.env }), {
-    get(target, name) {
-      if (typeof name === "string") envReads.push(name);
-      return Reflect.get(target, name);
-    },
+  const values: Readonly<Record<string, string>> = Object.freeze({ ...options.env });
+  const env = envReader(manifest.runtime.env, (name) => {
+    envReads.push(name);
+    return Object.hasOwn(values, name) ? values[name] : undefined;
   });
 
-  const createTransport = (transportOptions: NodeTransportOptions, lane: LaneKind): NodeTransport => {
+  const createTransport = (transportOptions: TextTransportOptions, lane: LaneKind): TextTransport => {
     const entry: FakeLane = { lane, options: transportOptions, requests: [], failures: [], closed: 0 };
     lanes.push(entry);
-    const inFlight = new Set<(error: TransportError) => void>();
+    const inFlight = new Set<(error: FirestoreTransportFailure) => void>();
     return {
       request(request) {
         entry.requests.push(request);
-        return new Promise<NodeResponse>((resolve, reject) => {
+        return new Promise<TextResponse>((resolve, reject) => {
           let settled = false;
           const settle = () => {
             settled = true;
             inFlight.delete(fail);
             request.signal.removeEventListener("abort", onAbort);
           };
-          const fail = (error: TransportError) => {
+          const fail = (error: FirestoreTransportFailure) => {
             if (settled) return;
             settle();
             entry.failures.push(error);
@@ -136,7 +135,7 @@ export function fakeSeams(options: FakeSeamsOptions = {}): FakeFirestoreSeams {
                 resolve(response);
               },
               (error: unknown) => {
-                if (error instanceof TransportError) {
+                if (error instanceof FirestoreTransportFailure) {
                   fail(error);
                   return;
                 }
@@ -149,7 +148,7 @@ export function fakeSeams(options: FakeSeamsOptions = {}): FakeFirestoreSeams {
       },
       close() {
         entry.closed += 1;
-        for (const fail of [...inFlight]) fail(new TransportError("aborted", "fake transport closed"));
+        for (const fail of [...inFlight]) fail(new FirestoreTransportFailure("aborted", "fake transport closed"));
       },
     };
   };

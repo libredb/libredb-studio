@@ -1,16 +1,15 @@
 /**
  * The Firestore connection fields of spec 4.1: Project ID required, Database ID optional with empty meaning
- * "(default)". The parameter is named config, as tests/unit/lib/db-ui-config.test.ts reads it.
+ * "(default)".
  */
 import { describe, expect, test } from "bun:test";
-import { DatabaseConfigError } from "@/lib/db/errors";
+import { DatabaseConfigError } from "../../src/kinds";
 import {
   CONNECTION_SENTENCES as C,
   firestoreTargetOf,
   validateFirestoreConnection,
-} from "@/lib/db/providers/document/firestore/connection-options";
-import { FIRESTORE_TYPE } from "@/lib/db/providers/document/firestore/constants";
-import { NAME_SENTENCES as N } from "@/lib/db/providers/document/firestore/names";
+} from "../../src/connection-options";
+import { NAME_SENTENCES as N } from "../../src/names";
 
 describe("validateFirestoreConnection", () => {
   test("a valid project, with no, empty, default and named database ids", () => {
@@ -62,7 +61,7 @@ describe("firestoreTargetOf", () => {
       caught = error;
     }
     expect(caught).toBeInstanceOf(DatabaseConfigError);
-    expect((caught as DatabaseConfigError).provider).toBe(FIRESTORE_TYPE);
+    expect((caught as DatabaseConfigError).kind).toBe("config");
     expect((caught as Error).message).toBe(N.projectId);
   });
 });

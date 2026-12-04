@@ -3,16 +3,16 @@
  * the Database ID, where empty means "(default)". The credential field is read by the credential policy, not here.
  * A null or an empty string reads as absent; any other string is read as typed, so spaces are refused by the rule,
  * never trimmed. Browser-safe.
- *
- * The parameter is named `config` on purpose: tests/unit/lib/db-ui-config.test.ts finds which addressing fields a
- * provider reads by the `config.<field>` pattern.
  */
-import { DatabaseConfigError } from "@/lib/db/errors";
-import type { DatabaseConnection } from "@/lib/types";
-import { DEFAULT_DATABASE_ID, FIRESTORE_TYPE, type FirestoreTarget } from "./constants";
+import { DEFAULT_DATABASE_ID, type FirestoreTarget } from "./constants";
+import { DatabaseConfigError } from "./kinds";
 import { databaseIdRefusal, projectIdRefusal } from "./names";
 
-type FirestoreFields = Pick<DatabaseConnection, "database" | "schema">;
+/** The two addressing fields as the connection carries them, read as unknown: a wrong type is refused by name. */
+interface FirestoreFields {
+  readonly database?: unknown;
+  readonly schema?: unknown;
+}
 
 export const CONNECTION_SENTENCES = Object.freeze({
   projectMissing: "Project ID is required: the Google Cloud project that holds the Firestore database",
@@ -37,7 +37,7 @@ export function validateFirestoreConnection(config: FirestoreFields): string[] {
 /** The connection's target; throws DatabaseConfigError with the first refusal. */
 export function firestoreTargetOf(config: FirestoreFields): FirestoreTarget {
   const [first] = validateFirestoreConnection(config);
-  if (first !== undefined) throw new DatabaseConfigError(first, FIRESTORE_TYPE);
+  if (first !== undefined) throw new DatabaseConfigError(first);
   const schema: unknown = config.schema;
   return {
     projectId: String(config.database),

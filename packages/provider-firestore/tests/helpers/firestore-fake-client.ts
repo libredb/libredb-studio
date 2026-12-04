@@ -5,17 +5,17 @@
  * Firestore would, or throws a failure built by errors.ts's own mapping with the context the code under test sent, so a
  * surface's wording and the credential's redaction are exercised exactly as the transport would exercise them.
  */
-import { TransportError } from "@/lib/db/http/node-transport";
-import {
-  type ErrorContext,
-  mapGoogleError,
-  mapTransportFailure,
-  readGoogleError,
-} from "@/lib/db/providers/document/firestore/errors";
-import type { FirestoreTarget } from "@/lib/db/providers/document/firestore/names";
-import type { CallBase } from "@/lib/db/providers/document/firestore/objects";
-import { type BuiltRequest, buildRequest, type FirestoreRequest } from "@/lib/db/providers/document/firestore/requests";
-import type { FirestoreClient, SendOptions } from "@/lib/db/providers/document/firestore/transport";
+import { type ErrorContext, mapGoogleError, mapTransportFailure, readGoogleError } from "../../src/errors";
+import type { FirestoreTarget } from "../../src/names";
+import { type BuiltRequest, buildRequest, type FirestoreRequest } from "../../src/requests";
+import type { FirestoreClient, SendOptions } from "../../src/transport";
+import { FirestoreTransportFailure } from "../../src/transport-failures";
+
+/** What every surface call carries besides its client: the credential's kind and its secret forms. */
+interface CallBase {
+  readonly credential: ErrorContext["credential"];
+  readonly secretForms: readonly string[];
+}
 
 export const FAKE_TARGET: FirestoreTarget = Object.freeze({ projectId: "demo-studio", databaseId: "(default)" });
 export const FAKE_BASE: CallBase = Object.freeze({ credential: "service_account", secretForms: Object.freeze([]) });
@@ -70,5 +70,8 @@ export function googleFailure(
  * sent.
  */
 export function tooLargeFailure(context: ErrorContext): Error {
-  return mapTransportFailure(new TransportError("too-large", "The response passed its size bound."), context);
+  return mapTransportFailure(
+    new FirestoreTransportFailure("too-large", "The response passed its size bound."),
+    context,
+  );
 }
