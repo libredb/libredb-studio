@@ -14,6 +14,7 @@ import {
   checkKeyScanRequest,
   type KeyScanAnswer,
   type KeyScanRequest,
+  PAGE_MAX_BYTES,
 } from "@libredb/provider-sdk/calls";
 import type { KeyScanShape } from "@libredb/provider-sdk/manifest";
 import manifest from "../../libredb-provider.json" with { type: "json" };
@@ -262,6 +263,43 @@ describe("what the SDK's key scan check asks of a Redis page", () => {
     server.scanOverflows = true;
     const answered = await scanKeysPage({ cursor: "0", count: 2 });
     expect(answered.keys.length).toBeGreaterThan(2);
+  });
+
+  test("a page whose key names come past the SDK's page bound is refused in the package's words, before any TYPE", async () => {
+    // Redis keys may be up to 512 MB, so a page of long keys can pass what one page may carry. The SDK refuses such an
+    // answer as the package's defect; the package refuses the page itself, naming the bound and what to change, and
+    // sends no TYPE for keys it will not answer. Measured at stage 4: 1,000 keys of 40,000 bytes on Redis 8.10.2.
+    const half = PAGE_MAX_BYTES / 2;
+    server.scanPages = [`a:${"k".repeat(half)}`, `b:${"k".repeat(half)}`];
+    const request = { cursor: "0", count: 10 };
+    const error = await rejection(request);
+    expect(error).toBeInstanceOf(QueryError);
+    expect(error.message).toBe(
+      "The keys of this page come to more than 32 MiB, the most one page of the walk carries: walk with a smaller count or a narrower pattern.",
+    );
+    expect(server.pipelineBatches).toEqual([["DBSIZE", "INFO"]]);
+    // What the SDK would have answered for the whole page: a refusal, so the bound is the SDK's own.
+    const whole = { keys: server.scanPages, cursor: "0", types: {}, total: 2 };
+    expect(checkKeyScanAnswer(request, shape, whole).kind).not.toBe("read");
+  });
+
+  test("a page at the bound with its types is answered, and one whose types tip it past is refused", async () => {
+    // The SDK counts each key, and each key again with the type it is answered with: "string" is six bytes, so one
+    // key of (bound - 6) / 2 bytes fills the page exactly.
+    const fills = (PAGE_MAX_BYTES - 6) / 2;
+    server.scanPages = ["k".repeat(fills)];
+    const answered = await scanKeysPage({ cursor: "0", count: 10 });
+    expect(answered.keys).toHaveLength(1);
+    expect(Object.values(answered.types)).toEqual(["string"]);
+
+    server.scanPages = ["k".repeat(fills + 1)];
+    server.pipelineBatches.length = 0;
+    const error = await rejection({ cursor: "0", count: 10 });
+    expect(error).toBeInstanceOf(QueryError);
+    expect(error.message).toBe(
+      "The keys of this page come to more than 32 MiB, the most one page of the walk carries: walk with a smaller count or a narrower pattern.",
+    );
+    expect(server.pipelineBatches).toEqual([["DBSIZE", "INFO"], ["TYPE"]]);
   });
 
   test("a session of the agent read-only profile walks no key, and opens nothing", async () => {

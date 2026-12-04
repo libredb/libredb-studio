@@ -39,6 +39,7 @@ import {
   type ObjectSourceDocument,
   type SourceRequest,
   type TreeAnswer,
+  PAGE_MAX_BYTES,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import { comparePaths } from "@libredb/provider-sdk/objects";
@@ -722,6 +723,29 @@ async function readKeyTypes(client: Redis, keys: readonly string[]): Promise<Rec
   return types;
 }
 
+/**
+ * The refusal of a page whose key names pass what one page may carry. Redis keys may be up to 512 MB, so a page of long
+ * keys can pass the SDK's `PAGE_MAX_BYTES`, which the host would refuse as the package's defect; the walk can go on
+ * from the same cursor with a smaller count.
+ */
+const PAGE_TOO_LARGE = `The keys of this page come to more than ${PAGE_MAX_BYTES / 1048576} MiB, the most one page of the walk carries: walk with a smaller count or a narrower pattern.`;
+
+/**
+ * The bytes the SDK's key scan check counts for a page (`checkKeyScanAnswer`): each key, each described key again with
+ * its type, and the skipped sentence.
+ */
+function pageBytes(
+  keys: readonly string[],
+  types: Readonly<Record<string, string>>,
+  skipped: string | undefined,
+): number {
+  let bytes = skipped === undefined ? 0 : Buffer.byteLength(skipped, "utf8");
+  for (const key of keys) bytes += Buffer.byteLength(key, "utf8");
+  for (const [key, type] of Object.entries(types))
+    bytes += Buffer.byteLength(key, "utf8") + Buffer.byteLength(type, "utf8");
+  return bytes;
+}
+
 /** Why a page left out a key whose name is empty, completing "N keys left out of this walk: ". */
 const EMPTY_KEY_NAME_SKIPPED =
   'its name is empty, and the key browser shows no key without a name; the console reads it as "".';
@@ -746,6 +770,9 @@ const EMPTY_KEY_NAME_SKIPPED =
  * `SCAN` may return a key twice, even within one page, and promises no order; the page answers each key once, in the
  * server's order, and a later page may name a key again. A key whose name is empty is left out and counted under
  * `skipped`, since the key browser shows no key without a name.
+ *
+ * A page whose bytes, as the SDK counts them (`pageBytes`), pass `PAGE_MAX_BYTES` is refused as a `QueryError`
+ * (`PAGE_TOO_LARGE`): before the `TYPE` batch where its keys alone pass it, after it where their types tip it past.
  */
 export async function redisKeyScanPage(
   session: RedisSession,
@@ -768,14 +795,17 @@ export async function redisKeyScanPage(
     const clustered = parseClusterEnabled(replies?.[1]?.[1]);
     const keys = [...new Set(scanned.filter((key) => key !== ""))];
     const emptyNames = scanned.filter((key) => key === "").length;
+    const skippedReason = emptyNames === 0 ? undefined : EMPTY_KEY_NAME_SKIPPED;
+    if (pageBytes(keys, {}, skippedReason) > PAGE_MAX_BYTES) throw new QueryError(PAGE_TOO_LARGE);
     const types = await readKeyTypes(client, keys);
+    if (pageBytes(keys, types, skippedReason) > PAGE_MAX_BYTES) throw new QueryError(PAGE_TOO_LARGE);
     return {
       keys,
       cursor,
       types,
       total,
       ...(clustered === undefined ? {} : { clustered }),
-      ...(emptyNames === 0 ? {} : { skipped: { count: emptyNames, reason: EMPTY_KEY_NAME_SKIPPED } }),
+      ...(skippedReason === undefined ? {} : { skipped: { count: emptyNames, reason: skippedReason } }),
     };
   });
 }
