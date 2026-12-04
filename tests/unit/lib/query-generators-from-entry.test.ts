@@ -48,7 +48,12 @@ import type { ColumnSchema } from "@/lib/types";
 import { bundledGeneratorCatalog, plantedSqlEngines } from "../../helpers/generator-engine";
 import { withSqlStatements } from "../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
-import { PLANTED_REQUEST_FUNCTIONS, plantedEditorEngine } from "../../helpers/planted-editor-engine";
+import {
+  PLANTED_REQUEST_FUNCTIONS,
+  PLANTED_ROW_ACTION_FUNCTION,
+  PLANTED_ROW_ACTION_MODEL,
+  plantedEditorEngine,
+} from "../../helpers/planted-editor-engine";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 
@@ -170,6 +175,22 @@ describe("the generators read the engine's catalog entry", () => {
     expect(requestWrittenOnServer(plantedEditorEngine().engine)).toBe(false);
     expect(requestWrittenOnServer(plantedEditorEngine({ templates: false }).engine)).toBe(false);
     expect(requestWrittenOnServer(undefined)).toBe(false);
+  });
+
+  test("a row naming a row action function carries its name in the catalog entry, as the manifest states it", () => {
+    const rowAction = () => "inspect";
+    const { engine } = plantedEditorEngine({
+      model: PLANTED_ROW_ACTION_MODEL,
+      requests: { table: () => "walk", select: () => "walk", rowAction },
+    });
+    expect(engine.client.editor.dialect?.requestFunctions).toEqual({
+      ...PLANTED_REQUEST_FUNCTIONS,
+      rowAction: PLANTED_ROW_ACTION_FUNCTION,
+    });
+    expect(requestWrittenOnServer(engine)).toBe(true);
+    // A row naming the two functions alone states no row action member.
+    const { engine: plain } = plantedEditorEngine({ requests: { table: () => "walk", select: () => "walk" } });
+    expect(Object.keys(plain.client.editor.dialect?.requestFunctions ?? {}).sort()).toEqual(["select", "table"]);
   });
 
   test("every bundled dialect row states no request functions", () => {

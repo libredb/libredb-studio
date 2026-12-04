@@ -32,6 +32,8 @@ import {
   type DialectRequestFunction,
   type DialectRequestScope,
   dialectRequestArguments,
+  dialectRowActionArguments,
+  type DialectRowActionFunction,
   ESTIMATE_NAME_MAX_CHARACTERS,
   FUNCTION_ANSWER_FORMS,
   FUNCTION_TABLE_SLOTS,
@@ -56,6 +58,7 @@ const SEED_CHECK = "/connection/connectionString/seedCheck";
 const REDACTION_READER = "/sqlText/redaction/reader";
 const CONFIRMATION_READER = "/statementLanguageData/confirmation/function";
 const CONNECTION_IMPORTER = "/connection/import/importer";
+const ROW_ACTION = "/editor/dialect/requestFunctions/rowAction";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -77,9 +80,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's twenty slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(20);
-    expect(FUNCTION_TABLE_SLOTS.slice(-7)).toEqual([
+  test("reads the names an engine states at the table's twenty-one slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(21);
+    expect(FUNCTION_TABLE_SLOTS.slice(-8)).toEqual([
       READER,
       TREE_CLICK,
       GENERATE_QUERY,
@@ -87,6 +90,7 @@ describe("readFunctionSlots", () => {
       REDACTION_READER,
       CONFIRMATION_READER,
       CONNECTION_IMPORTER,
+      ROW_ACTION,
     ]);
     const engine = {
       agent: {
@@ -109,7 +113,12 @@ describe("readFunctionSlots", () => {
         confirmation: { reader: "package-function", function: "readConfirmation" },
         agent: { request: { reader: "readRequest" } },
       },
-      editor: { dialect: { name: "acme", requestFunctions: { table: "treeClick", select: "generateQuery" } } },
+      editor: {
+        dialect: {
+          name: "acme",
+          requestFunctions: { table: "treeClick", select: "generateQuery", rowAction: "rowActionRequest" },
+        },
+      },
       connection: {
         connectionString: { accepted: false, urlTls: "readUrlTls", seedCheck: "checkSeed" },
         import: { label: "Import a profile", importer: "importProfile" },
@@ -133,6 +142,7 @@ describe("readFunctionSlots", () => {
         { slot: REDACTION_READER, name: "redactionReader" },
         { slot: CONFIRMATION_READER, name: "readConfirmation" },
         { slot: CONNECTION_IMPORTER, name: "importProfile" },
+        { slot: ROW_ACTION, name: "rowActionRequest" },
       ],
       unread: [],
     });
@@ -290,7 +300,7 @@ describe("checkFunctionAnswer", () => {
 
   test("a request answer is a text of 1 to 2,097,152 bytes with no control character but a line feed, or null", () => {
     expect(DIALECT_REQUEST_MAX_BYTES).toBe(2_097_152);
-    for (const slot of [TREE_CLICK, GENERATE_QUERY] as const) {
+    for (const slot of [TREE_CLICK, GENERATE_QUERY, ROW_ACTION] as const) {
       expect(FUNCTION_ANSWER_FORMS[slot]).toBe("request");
       const within = {
         one: verdict(slot, "x"),
@@ -329,7 +339,7 @@ describe("checkFunctionAnswer", () => {
   });
 
   test("a request answer holding a format character (category Cf) or a line or paragraph separator is refused", () => {
-    for (const slot of [TREE_CLICK, GENERATE_QUERY] as const) {
+    for (const slot of [TREE_CLICK, GENERATE_QUERY, ROW_ACTION] as const) {
       const cases: [string, string][] = [
         ["soft hyphen", "\u00ad"],
         ["zero width space", "\u200b"],
@@ -922,7 +932,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(16);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(17);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {
@@ -1252,5 +1262,29 @@ describe("dialectRequestArguments", () => {
     expect(scope).toEqual({ namesKey: false, readOnly: false });
     expect(Object.keys(scope)).toEqual(["namesKey", "readOnly"]);
     expect(Object.isFrozen(scope)).toBe(true);
+  });
+});
+
+describe("dialectRowActionArguments", () => {
+  test("a dialect's row action function is handed a frozen copy of the path, the action's id and a scope of the kind and the read-only mode alone", () => {
+    const path = ["shelf", "widget-1"];
+    const caller = { kind: "widgets", readOnly: true, namesKey: true, columns: ["x"] };
+    const handed = dialectRowActionArguments(path, "inspect", caller);
+    expect(handed).toEqual([["shelf", "widget-1"], "inspect", { kind: "widgets", readOnly: true }]);
+    const [handedPath, actionId, scope] = handed;
+    expect(Object.isFrozen(handed)).toBe(true);
+    expect(Object.isFrozen(handedPath)).toBe(true);
+    expect(Object.isFrozen(scope)).toBe(true);
+    expect(Object.keys(scope)).toEqual(["kind", "readOnly"]);
+    expect(actionId).toBe("inspect");
+    // A copy: the caller's own path and record are neither handed nor changed.
+    expect(handedPath).not.toBe(path);
+    expect(scope).not.toBe(caller);
+    path.push("moved");
+    expect(handedPath).toEqual(["shelf", "widget-1"]);
+    // The form a package types its row action function with reads the three arguments as handed.
+    const write: DialectRowActionFunction = (objectPath, id, { kind, readOnly }) =>
+      `${id} ${objectPath.at(-1)} ${kind} ${readOnly}`;
+    expect(write(...handed)).toBe("inspect widget-1 widgets true");
   });
 });

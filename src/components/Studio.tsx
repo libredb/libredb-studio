@@ -61,8 +61,13 @@ import { useConnectionOrder } from "@/hooks/use-connection-order";
 import { useConnectionGroups } from "@/hooks/use-connection-groups";
 import { useAuth } from "@/hooks/use-auth";
 import { useConnectionManager } from "@/hooks/use-connection-manager";
-import { type RunTabStatement, type ServerRequestWriter, useTabManager } from "@/hooks/use-tab-manager";
-import { httpServerRequestWriter } from "@/hooks/server-request";
+import {
+  type RunTabStatement,
+  type ServerRequestWriter,
+  type ServerRowActionWriter,
+  useTabManager,
+} from "@/hooks/use-tab-manager";
+import { httpServerRequestWriter, httpServerRowActionWriter } from "@/hooks/server-request";
 import { useTabSummaries } from "@/hooks/use-tab-summaries";
 import { useTransactionControl } from "@/hooks/use-transaction-control";
 import { useQueryExecution } from "@/hooks/use-query-execution";
@@ -169,10 +174,11 @@ export default function Studio() {
    */
   const applyInFlightNow = useRef(false);
   /**
-   * A package engine whose requests its package writes on Studio's server: the tab manager fetches them from this
-   * shell's own route for the active connection. An answer that arrives while an object apply is in flight is refused,
-   * so no tab is opened or activated under the apply dialog (D82): the click was taken before the apply began, and only
-   * its answer is late. The tab manager toasts the refusal's sentence.
+   * A package engine whose requests its package writes on Studio's server: the tab manager fetches them, a tree click's
+   * and Generate Query's here and a row action's in `writeServerRowAction` below, from this shell's own route for the
+   * active connection. An answer that arrives while an object apply is in flight is refused, so no tab is opened or
+   * activated under the apply dialog (D82): the click was taken before the apply began, and only its answer is late.
+   * The tab manager toasts the refusal's sentence.
    */
   const writeServerRequest = useMemo<ServerRequestWriter | undefined>(() => {
     if (conn.activeConnection === null) return undefined;
@@ -183,11 +189,21 @@ export default function Studio() {
       return text;
     };
   }, [conn.activeConnection]);
+  const writeServerRowAction = useMemo<ServerRowActionWriter | undefined>(() => {
+    if (conn.activeConnection === null) return undefined;
+    const write = httpServerRowActionWriter(conn.activeConnection);
+    return async (path, action) => {
+      const text = await write(path, action);
+      if (applyInFlightNow.current) throw new Error(REQUEST_ANSWERED_WHILE_APPLYING_SENTENCE);
+      return text;
+    };
+  }, [conn.activeConnection]);
   const tabMgr = useTabManager({
     activeConnection: conn.activeConnection,
     metadata,
     schema: conn.schema,
     writeServerRequest,
+    writeServerRowAction,
   });
 
   // A live scan estimate, only where the connection's explain strategy declares its plan request a free dry run.

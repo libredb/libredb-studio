@@ -1448,6 +1448,98 @@ describe("the import and the record", () => {
     );
   });
 
+  test("admission refuses a package engine that declares a row action and names no row action function, by name at its pointer", async () => {
+    // An object model of one kind declaring one row action, and a dialect row of the package's own naming its tree
+    // click's and Generate Query's request functions, with `rowAction` beside them where `named`.
+    const declaring = (named: boolean): { own: ReturnType<typeof names>; manifest: Manifest } => {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      ((manifest.calls as Record<string, Record<string, unknown>>).objects as Record<string, unknown>).tree = "offered";
+      const engine = manifest.engines[0] as Record<string, unknown>;
+      engine.objects = {
+        containerLevels: [],
+        containerPathShapes: "exact",
+        containerNameSpelling: null,
+        objectKinds: [
+          {
+            id: "widgets",
+            role: "config",
+            label: "Widget",
+            labelPlural: "Widgets",
+            hasSource: false,
+            sourceLanguage: null,
+            hasColumns: false,
+            acceptsSourceEdits: false,
+            childKinds: [],
+            attachedTo: null,
+            acceptsRowWrites: false,
+            enumeratedBy: null,
+            countIsListing: false,
+            machineNames: null,
+            group: null,
+          },
+        ],
+        rowActions: [{ id: "inspect", label: "Inspect", kinds: ["widgets"], activates: false }],
+        containersNameKinds: false,
+        tablesNeedContainer: false,
+        tablesAreDerivedGroupings: false,
+        agentWalkScope: null,
+        schemaDiffScope: null,
+        maskedNameKinds: [],
+      };
+      (engine.editor as Record<string, unknown>).dialect = {
+        name: `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`,
+        offersColumnProfiling: false,
+        offersCodeGeneration: false,
+        offersCountQuery: false,
+        offersSqlExport: false,
+        historyMask: null,
+        generators: null,
+        requestFunctions: {
+          table: "treeClickRequest",
+          select: "generateQueryRequest",
+          ...(named ? { rowAction: "rowActionRequest" } : {}),
+        },
+      };
+      return { own, manifest };
+    };
+    const pointer = "/engines/0/objects/rowActions";
+    // The minimal manifest's calls and the object tree the package now offers.
+    const TREE_IMPL =
+      "{ open: f, close: f, health: f, console: { execute: f }, monitoring: { panel: f }, objects: { tree: f } }";
+
+    const { own, manifest } = declaring(false);
+    const written = write({
+      name: own.name,
+      id: own.id,
+      manifest,
+      impl: TREE_IMPL,
+      edit: tableEdit(own.id, ["treeClickRequest", "generateQueryRequest"]),
+    });
+    const refusal = refusalOf(await admit(verified(written)));
+    expect(refusal).toEqual({
+      code: "PROVIDER_SCHEMA_INVALID",
+      rule: "row-actions-unwritten",
+      name: own.name,
+      version: "1.0.0",
+      pointer,
+      more: 0,
+      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: row-actions-unwritten at ${pointer}`,
+    });
+    expect(fs.existsSync(written.sentinel)).toBe(false);
+
+    // Vacuity: the same package naming its row action function, and exporting it, is admitted.
+    const named = declaring(true);
+    const namedWritten = write({
+      name: named.own.name,
+      id: named.own.id,
+      manifest: named.manifest,
+      impl: TREE_IMPL,
+      edit: tableEdit(named.own.id, ["treeClickRequest", "generateQueryRequest", "rowActionRequest"]),
+    });
+    expect(await outcome(verified(namedWritten))).toBe("admitted");
+  });
+
   test("admission refuses no claim request and grants none", async () => {
     const own = names();
     const manifest = manifestFor(own.id);

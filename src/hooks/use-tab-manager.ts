@@ -47,7 +47,8 @@ function generatedOrRefused<Answer>(generate: () => Answer): Answer | undefined 
 
 /**
  * The sentence a tree click and Generate Query are refused with on an engine whose requests its provider package writes
- * on Studio's server, in a shell that hands the tab manager no `writeServerRequest`: a fixed sentence, naming nothing.
+ * on Studio's server, in a shell that hands the tab manager no `writeServerRequest`, and a row action on such an engine
+ * in a shell that hands it no `writeServerRowAction`: a fixed sentence, naming nothing.
  */
 export const SERVER_REQUEST_UNAVAILABLE_SENTENCE =
   "This workspace cannot open this object: its provider package writes the object's request on Studio's server, which this workspace does not reach.";
@@ -71,6 +72,17 @@ export type ServerRequestWriter = (
   path: readonly string[],
   columns: readonly DialectRequestColumn[],
   scope: ServerRequestScope,
+) => Promise<string>;
+
+/**
+ * Fetches the request an engine's provider package writes on a server for the row action `action.id` on the object at
+ * `path`, whose kind is `action.kind`: the action and the kind as the row menu read them from the engine's object
+ * model, which the server checks against that model before the package is called. Rejects with a sentence the user
+ * reads where it was refused.
+ */
+export type ServerRowActionWriter = (
+  path: readonly string[],
+  action: { readonly id: string; readonly kind: string },
 ) => Promise<string>;
 
 /** The scope of a tree click and Generate Query, whose path names the object the tree drew and no single key. */
@@ -240,8 +252,9 @@ interface UseTabManagerParams {
   schema: readonly DetailedObject[];
   persistWorkspace?: boolean;
   /**
-   * What writes a declared row action's statement. Absent is `generateRowActionQuery`, which every shell
-   * uses; a test passes its own, because no dialect shipped beside this hook writes a row action yet.
+   * What writes a declared row action's statement on an engine whose requests are written in the browser. Absent is
+   * `generateRowActionQuery`, which every shell uses; a test passes its own. An engine whose dialect row names request
+   * functions (`requestWrittenOnServer`) never reaches it: its row action is asked of `writeServerRowAction`.
    */
   generateRowAction?: typeof generateRowActionQuery;
   /**
@@ -253,6 +266,14 @@ interface UseTabManagerParams {
    * the browser and never asks it.
    */
   writeServerRequest?: ServerRequestWriter;
+  /**
+   * What fetches the request of a row action on an engine whose dialect row names request functions, whose text its
+   * provider package writes on a server: the standalone shell's fetch of `POST /api/db/objects/request`'s `rowAction`
+   * form for the active connection. Absent where the shell reaches no such server, and then such an engine's row
+   * action is refused with `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. Every other engine's row action is written in the
+   * browser and never asks it.
+   */
+  writeServerRowAction?: ServerRowActionWriter;
 }
 
 export function useTabManager({
@@ -262,6 +283,7 @@ export function useTabManager({
   persistWorkspace,
   generateRowAction = generateRowActionQuery,
   writeServerRequest,
+  writeServerRowAction,
 }: UseTabManagerParams) {
   const [tabs, setTabs] = useState<QueryTab[]>([DEFAULT_TAB]);
   const [activeTabId, setActiveTabId] = useState<string>("default");
@@ -327,6 +349,13 @@ export function useTabManager({
    * instead; the key leaves the set when the answer is handled or refused, so a later click asks again.
    */
   const tableRequestsInFlight = useRef(new Set<string>());
+
+  /*
+   * The row activations whose request the server is still writing, by connection, path and action, for the reason of
+   * `tableRequestsInFlight`: an activation's tab is found and focused only once it exists. A menu press is not held
+   * here, since each press opens and runs a tab of its own.
+   */
+  const rowActivationsInFlight = useRef(new Set<string>());
 
   // LOAD EFFECT — restore tabs from localStorage on connection switch
   useEffect(() => {
@@ -793,6 +822,13 @@ export function useTabManager({
    *
    * `activation` is set by `activateRowAction` alone, and records the gesture on the tab's `origin` so
    * that a later activation can find it; a menu item's tab carries no origin and is never focused.
+   *
+   * An engine whose dialect row names request functions (`requestWrittenOnServer`) has the statement written on a
+   * server by its provider package: it is asked of `writeServerRowAction` with the path, the action's id and the
+   * object's kind, and the tab opens when the answer arrives, only while the connection that asked is still the active
+   * one. A refusal is toasted in the writer's sentence and opens nothing; with no writer, the action is refused with
+   * `SERVER_REQUEST_UNAVAILABLE_SENTENCE`. An activation asked again while its request is in flight asks nothing
+   * (`rowActivationsInFlight`), so it opens one tab, as the browser path's activation does.
    */
   const openRowActionTab = useCallback(
     (object: DatabaseObject, actionId: string, executeQueryFn: RunTabStatement, activation: boolean) => {
@@ -802,38 +838,65 @@ export function useTabManager({
       if (action === undefined) {
         throw new Error(`no row action "${actionId}" is declared for the kind "${object.kind}"`);
       }
+      const openTab = (query: string) => {
+        const id = newLocalId();
+        setTabs((prev) => [
+          ...prev,
+          {
+            id,
+            name: `${action.label}: ${object.name}`,
+            query,
+            result: null,
+            isExecuting: false,
+            type: tabTypeOf(activeEngine),
+            ...(activation
+              ? {
+                  origin: {
+                    path: object.path,
+                    ...(activeConnection === null ? {} : { connectionId: activeConnection.id }),
+                    query,
+                    rowAction: actionId,
+                  },
+                }
+              : {}),
+          },
+        ]);
+        setActiveTabId(id);
+        // Deferred like a tree click's run, so the tab exists before the run writes into it.
+        setTimeout(() => executeQueryFn(query, id, false, { limit: PREVIEW_PAGE_SIZE }), 100);
+      };
+
+      if (requestWrittenOnServer(activeEngine ?? undefined)) {
+        if (writeServerRowAction === undefined) {
+          toast.error(SERVER_REQUEST_UNAVAILABLE_SENTENCE);
+          return;
+        }
+        const inFlight = JSON.stringify([activeConnection?.id ?? null, pathKey(object.path), actionId]);
+        if (activation && rowActivationsInFlight.current.has(inFlight)) return;
+        const askedFor = activeConnection?.id;
+        const asked = writeServerRowAction(object.path, { id: actionId, kind: object.kind }).then(
+          (text) => {
+            if (activeConnectionId.current === askedFor) openTab(text);
+          },
+          (error: unknown) => {
+            if (!(error instanceof Error)) throw error;
+            toast.error(error.message);
+          },
+        );
+        if (activation) {
+          rowActivationsInFlight.current.add(inFlight);
+          void asked.finally(() => rowActivationsInFlight.current.delete(inFlight));
+        }
+        return;
+      }
       const scope = { kind: object.kind };
       const query = generatedOrRefused(() =>
         generateRowAction(object.path, actionId, activeEngine ?? undefined, capabilities, scope),
       );
       if (query === undefined) return;
-      const id = newLocalId();
-      setTabs((prev) => [
-        ...prev,
-        {
-          id,
-          name: `${action.label}: ${object.name}`,
-          query,
-          result: null,
-          isExecuting: false,
-          type: tabTypeOf(activeEngine),
-          ...(activation
-            ? {
-                origin: {
-                  path: object.path,
-                  ...(activeConnection === null ? {} : { connectionId: activeConnection.id }),
-                  query,
-                  rowAction: actionId,
-                },
-              }
-            : {}),
-        },
-      ]);
-      setActiveTabId(id);
-      // Deferred like a tree click's run, so the tab exists before the run writes into it.
-      setTimeout(() => executeQueryFn(query, id, false, { limit: PREVIEW_PAGE_SIZE }), 100);
+      openTab(query);
     },
-    [activeConnection, activeEngine, generateRowAction, metadata],
+    [activeConnection, activeEngine, generateRowAction, metadata, writeServerRowAction],
   );
 
   /** The row menu's item: see `openRowActionTab`. */

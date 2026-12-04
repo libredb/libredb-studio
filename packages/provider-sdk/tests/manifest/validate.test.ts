@@ -585,7 +585,7 @@ function objectKind(id: string, rest: Json = {}): Json {
 
 /**
  * A small object model, every member written out: one schema level, a kind `item`, a kind `part` attached to it, and
- * one row action on `item`.
+ * no row action, since an engine that declares one names the function that writes its request (`withRowAction`).
  */
 function objectModel(): Json {
   return {
@@ -593,7 +593,7 @@ function objectModel(): Json {
     containerPathShapes: "exact",
     containerNameSpelling: null,
     objectKinds: [objectKind("item"), objectKind("part", { role: "attached", attachedTo: "item", hasColumns: false })],
-    rowActions: [{ id: "inspect", label: "Inspect", kinds: ["item"], activates: false }],
+    rowActions: [],
     containersNameKinds: false,
     tablesNeedContainer: false,
     tablesAreDerivedGroupings: false,
@@ -610,6 +610,26 @@ function objectModel(): Json {
 function statingKinds(m: Json, kinds: readonly string[]): void {
   m.engines[0].objects ??= objectModel();
   objectsOf(m).objectKinds.push(...kinds.map((kind) => objectKind(kind)));
+}
+
+/**
+ * The names a dialect row states for its three request functions: the tree click's, Generate Query's and a row
+ * action's.
+ */
+const ROW_ACTION_REQUEST_FUNCTIONS = Object.freeze({
+  table: "treeClickRequest",
+  select: "generateQueryRequest",
+  rowAction: "rowActionRequest",
+});
+
+/**
+ * The fixture's one engine, which states `objectModel()`, declaring `actions` as its model's row actions (one row
+ * action `inspect` on `item` where none are given), and its editor a dialect row named `acmecli` that names the three
+ * request functions, so the function that writes a row action's request is named.
+ */
+function withRowAction(m: Json, actions?: readonly Json[]): void {
+  objectsOf(m).rowActions = actions ?? [{ id: "inspect", label: "Inspect", kinds: ["item"], activates: false }];
+  editorOf(m).dialect = { ...dialect(), name: "acmecli", requestFunctions: { ...ROW_ACTION_REQUEST_FUNCTIONS } };
 }
 
 /** The fixture with its package offering `objects.tree` and its one engine stating `objectModel()`, then `change`. */
@@ -6663,6 +6683,60 @@ describe("rules the schema cannot state", () => {
     );
   });
 
+  test("a dialect row names a row action function exactly where the engine's object model declares row actions", () => {
+    const ROW_ACTIONS = "/engines/0/objects/rowActions";
+    const ROW_ACTION_FUNCTION = "/engines/0/editor/dialect/requestFunctions/rowAction";
+    const { table, select } = ROW_ACTION_REQUEST_FUNCTIONS;
+    const declaring = (change: (m: Json) => void = () => {}) =>
+      modelled((m) => {
+        withRowAction(m);
+        change(m);
+      });
+
+    // Row actions beside the function that writes their request are admitted.
+    const written = declaring();
+    expect(refusalsFor(written)).toEqual([]);
+    // Row actions whose request nothing writes: a dialect of null, a row of request templates, a row naming only the
+    // tree click's and Generate Query's functions.
+    const unwritten = [
+      declaring((m) => (editorOf(m).dialect = null)),
+      declaring((m) => {
+        const template = { objectMember: "item", members: [{ name: "limit", value: 50 }] };
+        editorOf(m).dialect = { ...dialect(), name: "acmecli", generators: { table: template, select: template } };
+      }),
+      declaring((m) => (editorOf(m).dialect.requestFunctions = { table, select })),
+    ];
+    for (const value of unwritten) {
+      expect(refusalsFor(value)).toEqual([refusal("row-actions-unwritten", ROW_ACTIONS)]);
+    }
+    // A row action function named for an engine that declares no row action, or no object model, is never called.
+    const empty = declaring((m) => (objectsOf(m).rowActions = []));
+    expect(refusalsFor(empty)).toEqual([refusal("row-action-function-unused", ROW_ACTION_FUNCTION)]);
+    const modelless = manifest(
+      (m) =>
+        (editorOf(m).dialect = {
+          ...dialect(),
+          name: "acmecli",
+          requestFunctions: { ...ROW_ACTION_REQUEST_FUNCTIONS },
+        }),
+    );
+    expect(refusalsFor(modelless)).toEqual([refusal("row-action-function-unused", ROW_ACTION_FUNCTION)]);
+    // Both rules are the manifest's: an engine read alone, as a bundled engine's declaration is, is admitted by them.
+    for (const value of [...unwritten, empty, modelless]) {
+      expect(validator.validateEngine(value.engines[0]).admitted).toBe(true);
+    }
+    // The schema holds the name's form.
+    expect(refusalsFor(declaring((m) => (editorOf(m).dialect.requestFunctions.rowAction = "Row-action")))).toEqual([
+      refusal("pattern-mismatch", `${ROW_ACTION_FUNCTION}`),
+    ]);
+    expect(refusalSentence(refusal("row-actions-unwritten", ROW_ACTIONS))).toBe(
+      `The row actions at ${ROW_ACTIONS} are declared for an engine whose dialect row names no row action function, and a package engine's row action request is written only by that function.`,
+    );
+    expect(refusalSentence(refusal("row-action-function-unused", ROW_ACTION_FUNCTION))).toBe(
+      `The row action function at ${ROW_ACTION_FUNCTION} is named for an engine whose object model declares no row action, so Studio would never call it.`,
+    );
+  });
+
   test("a statement read on an engine not exposed to MCP is refused as statement-read-unexposed", () => {
     const changed = kafkaManifest();
     mcpOf(changed).exposable = false;
@@ -8726,7 +8800,7 @@ describe("the object model", () => {
           group: { id: "access-control", label: "Access Control" },
         }),
       );
-      objectsOf(m).rowActions[0].activates = true;
+      withRowAction(m, [{ id: "inspect", label: "Inspect", kinds: ["item"], activates: true }]);
     });
 
     expect(refusalsFor(modelled())).toEqual([]);
@@ -8768,9 +8842,14 @@ describe("the object model", () => {
     expect(refusalsFor(modelled((m) => (objectsOf(m).agentWalkScope = { mode: "everything" })))).toEqual([
       refusal("no-variant", `${OBJECTS}/agentWalkScope`),
     ]);
-    expect(refusalsFor(modelled((m) => (objectsOf(m).rowActions[0].kinds = [])))).toEqual([
-      refusal("too-few", `${OBJECTS}/rowActions/0/kinds`),
-    ]);
+    expect(
+      refusalsFor(
+        modelled((m) => {
+          withRowAction(m);
+          objectsOf(m).rowActions[0].kinds = [];
+        }),
+      ),
+    ).toEqual([refusal("too-few", `${OBJECTS}/rowActions/0/kinds`)]);
   });
 
   test("an engine of a package that offers objects.tree is refused as object-model-missing unless its declaration states its object model", () => {
@@ -9273,28 +9352,28 @@ describe("the object model", () => {
   });
 
   test("a second row action stating activates for a kind an earlier activating action names is refused at its activates", () => {
-    const twice = modelled((m) => {
-      objectsOf(m).rowActions = [
+    const twice = modelled((m) =>
+      withRowAction(m, [
         { id: "open", label: "Open", kinds: ["item"], activates: true },
         { id: "peek", label: "Peek", kinds: ["part"], activates: true },
         { id: "inspect", label: "Inspect", kinds: ["item"], activates: false },
         { id: "run", label: "Run", kinds: ["part", "item"], activates: true },
         { id: "again", label: "Again", kinds: ["item"], activates: true },
-      ];
-    });
+      ]),
+    );
 
     expect(refusalsFor(twice)).toEqual([
       refusal("object-row-activation-duplicate", `${OBJECTS}/rowActions/3/activates`),
       refusal("object-row-activation-duplicate", `${OBJECTS}/rowActions/4/activates`),
     ]);
     // One activating action per kind, beside any number that do not activate, is admitted.
-    const once = modelled((m) => {
-      objectsOf(m).rowActions = [
+    const once = modelled((m) =>
+      withRowAction(m, [
         { id: "open", label: "Open", kinds: ["item"], activates: true },
         { id: "peek", label: "Peek", kinds: ["part"], activates: true },
         { id: "inspect", label: "Inspect", kinds: ["item", "part"], activates: false },
-      ];
-    });
+      ]),
+    );
     expect(refusalsFor(once)).toEqual([]);
     expect(validator.validateEngine(twice.engines[0])).toEqual({
       admitted: false,
@@ -9333,6 +9412,7 @@ describe("the object model", () => {
     const unstated = modelled((m) => {
       withSqlDialect(m);
       sqlDialectOf(m).catalogCapture.kindWords[1].kind = "lost";
+      withRowAction(m);
       objectsOf(m).rowActions[0].kinds = ["item", "missing"];
       objectsOf(m).objectKinds[0].childKinds = ["absent"];
       objectsOf(m).objectKinds[1].attachedTo = "gone";
@@ -9405,6 +9485,7 @@ describe("the object model", () => {
       modelled((m) => {
         objectsOf(m).maskedNameKinds = [planted];
         objectsOf(m).objectKinds.push(objectKind(planted), objectKind(planted));
+        withRowAction(m);
         objectsOf(m).rowActions[0].kinds = [`${planted}x`];
       }),
     );

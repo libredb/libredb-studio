@@ -20,15 +20,21 @@ import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import {
   NAMES_KEY_SENTENCE,
+  NOT_WRITTEN_ON_SERVER_SENTENCE,
   PACKAGE_REQUEST_DECLINED_SENTENCE,
   REQUEST_COLUMNS_SENTENCE,
   REQUEST_READ_RANGES_SENTENCE,
+  UNDECLARED_ROW_ACTION_SENTENCE,
 } from "@/lib/provider-host/dialect-requests";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import { resetCache } from "@/lib/seed";
 import { parseResponseJSON } from "../helpers/mock-next";
 import { withCatalog } from "../helpers/package-catalog";
-import { PLANTED_EDITOR_ENGINE_ID, plantedEditorEngine } from "../helpers/planted-editor-engine";
+import {
+  PLANTED_EDITOR_ENGINE_ID,
+  PLANTED_ROW_ACTION_MODEL,
+  plantedEditorEngine,
+} from "../helpers/planted-editor-engine";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 
 const realAuth = await import("@/lib/auth");
@@ -117,7 +123,7 @@ describe("the object request route", () => {
     // A form outside the two and a path that names no object are refused by the route's readers.
     expect(await post(counting, { connection: planted, form: "count", path: ["u1", "a"], columns: [] })).toEqual({
       status: 400,
-      body: { error: '"form" must be "table" or "select"' },
+      body: { error: '"form" must be "table", "select" or "rowAction"' },
     });
     expect(await post(counting, { connection: planted, form: "table", path: [], columns: [] })).toEqual({
       status: 400,
@@ -322,6 +328,137 @@ describe("the object request route", () => {
     } finally {
       logged.mockRestore();
     }
+  });
+});
+
+/**
+ * A planted engine's catalog declaring `PLANTED_ROW_ACTION_MODEL`'s row actions, whose row action requests `rowAction`
+ * writes; its tree click's and Generate Query's functions throw, since no row action calls them.
+ */
+function catalogWritingRowActions(rowAction: ProviderFunction): ServerCatalog {
+  const unused = () => {
+    throw new Error("a row action never calls the tree click's or Generate Query's function");
+  };
+  return plantedEditorEngine({
+    model: PLANTED_ROW_ACTION_MODEL,
+    requests: { table: unused, select: unused, rowAction },
+  }).server;
+}
+
+describe("the object request route's row action form", () => {
+  test("the request route answers the text a package engine's row action function wrote, handed the action, the kind and the served connection's read-only mode", async () => {
+    const marker = randomUUID();
+    const handed: unknown[][] = [];
+    const catalog = catalogWritingRowActions((...args: never[]) => {
+      handed.push(args);
+      const [path, actionId, scope] = args as unknown as [
+        readonly string[],
+        string,
+        { kind: string; readOnly: boolean },
+      ];
+      return `${actionId} ${path.at(-1)} ${scope.kind} ${scope.readOnly}`;
+    });
+    const own = connectionOf(PLANTED_EDITOR_ENGINE_ID);
+    const asked = { form: "rowAction", path: ["shelf", marker], action: "inspect", kind: "widgets" };
+
+    expect(await post(catalog, { ...asked, connection: own })).toEqual({
+      status: 200,
+      body: { text: `inspect ${marker} widgets false` },
+    });
+    // The mode is the served connection's, never a member of the body; columns and scope members are not read.
+    expect(
+      await post(catalog, {
+        ...asked,
+        action: "trace",
+        connection: { ...own, readOnly: true },
+        readOnly: false,
+        columns: "not read",
+        namesKey: "not read",
+        readRanges: "not read",
+      }),
+    ).toEqual({ status: 200, body: { text: `trace ${marker} widgets true` } });
+    expect(handed).toEqual([
+      [["shelf", marker], "inspect", { kind: "widgets", readOnly: false }],
+      [["shelf", marker], "trace", { kind: "widgets", readOnly: true }],
+    ]);
+  });
+
+  test("the route refuses a row action the engine does not declare for the kind, or a body with no action or kind, at 400 before any call", async () => {
+    let calls = 0;
+    const catalog = catalogWritingRowActions(() => {
+      calls += 1;
+      return "inspect";
+    });
+    const connection = connectionOf(PLANTED_EDITOR_ENGINE_ID);
+    const asked = { connection, form: "rowAction", path: ["shelf", "w"], action: "inspect", kind: "widgets" };
+
+    for (const [body, error] of [
+      [{ ...asked, action: "undeclared" }, UNDECLARED_ROW_ACTION_SENTENCE],
+      [{ ...asked, kind: "gadgets" }, UNDECLARED_ROW_ACTION_SENTENCE],
+      [{ ...asked, kind: "missing" }, UNDECLARED_ROW_ACTION_SENTENCE],
+      [{ ...asked, action: undefined }, '"action" must be a non-empty string'],
+      [{ ...asked, kind: undefined }, '"kind" must be a non-empty string'],
+      [{ ...asked, action: 7 }, '"action" must be a non-empty string'],
+      [{ ...asked, path: [] }, '"path" must name an object, and an empty path names none'],
+    ] as const) {
+      expect(await post(catalog, body)).toEqual({ status: 400, body: { error } });
+    }
+    expect(calls).toBe(0);
+  });
+
+  test("a row action the package declines answers 422, and one whose function threw answers 502, quoting nothing", async () => {
+    const marker = randomUUID();
+    const connection = connectionOf(PLANTED_EDITOR_ENGINE_ID);
+    const asked = { connection, form: "rowAction", path: ["shelf", marker], action: "inspect", kind: "widgets" };
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      expect(
+        await post(
+          catalogWritingRowActions(() => null),
+          asked,
+        ),
+      ).toEqual({
+        status: 422,
+        body: { error: PACKAGE_REQUEST_DECLINED_SENTENCE },
+      });
+      expect(logged).not.toHaveBeenCalled();
+
+      const threw = await post(
+        catalogWritingRowActions(() => {
+          throw new Error(`no such widget ${marker}`);
+        }),
+        asked,
+      );
+      const refusal = new PackageFunctionError(
+        PLANTED_EDITOR_ENGINE_ID,
+        "/editor/dialect/requestFunctions/rowAction",
+        "threw",
+      );
+      expect(threw).toEqual({ status: 502, body: { error: refusal.message } });
+      expect(JSON.stringify(threw.body)).not.toContain(marker);
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(logged.mock.calls)).not.toContain(marker);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  test("the route refuses a row action on an engine whose requests are written in the browser", async () => {
+    const catalog = catalogWritingRowActions(() => "inspect");
+    // A bundled engine whose dialect row Studio's own functions write, chosen by its record, never by its id.
+    const legacy = [...catalog.engines.values()].find(
+      (record) => record.source.package === null && record.client.editor.dialect?.generators === null,
+    );
+    if (legacy === undefined) throw new Error("no bundled engine states a dialect written by Studio's functions");
+    expect(
+      await post(catalog, {
+        connection: connectionOf(legacy.id),
+        form: "rowAction",
+        path: ["shelf", "w"],
+        action: "inspect",
+        kind: "widgets",
+      }),
+    ).toEqual({ status: 400, body: { error: NOT_WRITTEN_ON_SERVER_SENTENCE } });
   });
 });
 

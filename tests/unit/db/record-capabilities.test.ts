@@ -602,6 +602,8 @@ describe("record capabilities", () => {
     const modelled = answerOf(ids.modelled);
     expect(modelled).toStrictEqual({
       ...sql,
+      // Its row actions are written by the request functions of a dialect row of its own.
+      queryDialect: "acmecapsrows" as ProviderCapabilities["queryDialect"],
       containerLevels: [
         { id: "catalog", label: "Acme vault", labelPlural: "Acme vaults" },
         { id: "schema", label: "Acme shelf", labelPlural: "Acme shelves" },

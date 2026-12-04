@@ -241,6 +241,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "request-template-unaddressed",
   "dialect-requests-twice",
   "dialect-request-count",
+  "row-actions-unwritten",
+  "row-action-function-unused",
   "console-data-not-console",
   "console-route-method-undeclared",
   "console-route-duplicate",
@@ -2826,9 +2828,12 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * list readOnly exactly where execute honours it, so the read-only statement session is one fact stated twice alike,
  * no completion reader named by a package's engine (S-9), since a completion reader runs in the browser and no
  * package function runs there (M-32), and no migration DDL function a package's engine names but one of Studio's shared
- * functions for its slot (`SHARED_MIGRATION_DDL_FUNCTIONS`, S-19), for the same reason. Those last two rules are the
- * manifest's and not the engine's: a bundled engine's declaration, read alone by `validateEngine`, names Studio's own
- * completion readers and migration DDL functions.
+ * functions for its slot (`SHARED_MIGRATION_DDL_FUNCTIONS`, S-19), for the same reason, and a row action function its
+ * dialect row names exactly where its object model declares at least one row action, since a package engine's row
+ * action request is written by that function alone and Studio never calls one named for an engine that declares none.
+ * Those last three rules are the manifest's and not the engine's: a bundled engine's declaration, read alone by
+ * `validateEngine`, names Studio's own completion readers and migration DDL functions, and its row actions are written
+ * by Studio's own dialect generators.
  */
 function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -2901,6 +2906,15 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       if (typeof value === "string" && !shared.includes(value)) {
         refusals.push(schemaRefusal("value-not-allowed", `/engines/${index}/migrationDdl/${path}`));
       }
+    }
+    const declaresRowActions = (engine.objects?.rowActions.length ?? 0) > 0;
+    const namesRowActionFunction = engine.editor.dialect?.requestFunctions?.rowAction !== undefined;
+    if (declaresRowActions && !namesRowActionFunction) {
+      refusals.push(schemaRefusal("row-actions-unwritten", `/engines/${index}/objects/rowActions`));
+    } else if (!declaresRowActions && namesRowActionFunction) {
+      refusals.push(
+        schemaRefusal("row-action-function-unused", `/engines/${index}/editor/dialect/requestFunctions/rowAction`),
+      );
     }
   });
   refusals.push(...fenceAliasRuleRefusals(manifest.engines));
@@ -3352,6 +3366,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The request functions at ${at} are named beside request templates, and a dialect's requests have one writer.`;
     case "dialect-request-count":
       return `The request functions at ${at} are named on a row that offers Generate Count Query, and a request function writes no count.`;
+    case "row-actions-unwritten":
+      return `The row actions at ${at} are declared for an engine whose dialect row names no row action function, and a package engine's row action request is written only by that function.`;
+    case "row-action-function-unused":
+      return `The row action function at ${at} is named for an engine whose object model declares no row action, so Studio would never call it.`;
     case "console-data-not-console":
       return `The console data at ${at} is stated for an editor language whose console is false, so Studio never registers it.`;
     case "console-route-method-undeclared":

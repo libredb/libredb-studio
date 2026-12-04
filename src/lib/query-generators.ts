@@ -43,8 +43,9 @@ export type { DialectGenerators, GeneratorEngine, GeneratorScope } from "@/lib/d
  * The four that write a dialect's text (`generateTableQuery`, `generateSelectQuery`, `generateCountQuery`,
  * `generateRowActionQuery`) take the dialect from the engine's entry too, and with `undefined` no dialect row is read.
  * An engine whose dialect row names request functions is written by its provider package on Studio's server
- * (src/lib/provider-host/dialect-requests.ts), never here: a caller asks `requestWrittenOnServer` first, and these
- * raise a plain `Error` for such an engine, a caller's defect, from `dialectGeneratorsOf`.
+ * (src/lib/provider-host/dialect-requests.ts), its row actions among them, never here: a caller asks
+ * `requestWrittenOnServer` first, and these raise a plain `Error` for such an engine, a caller's defect, from
+ * `dialectGeneratorsOf`.
  * `requestAddress` reads only a language row, so it takes no engine.
  * The declared `defaultPort` is never read. Nothing here names an engine;
  * `tests/unit/lib/query-generators-isolation.test.ts` holds that.
@@ -588,7 +589,10 @@ export function generateSelectQuery(
  * Raises when the engine's entry states no dialect or the dialect writes no row action, naming the entry's dialect, or
  * the declaration's query language where it states none: a provider that declares `rowActions` without a generator
  * behind them has a broken declaration, and a menu item that opened an empty tab would hide it. A row stating request
- * templates writes no row action. `registry` is the dialect record this module holds; a test passes its own.
+ * templates writes no row action. A row naming request functions has its row actions written on Studio's server by the
+ * function it names for them (`writePackageRowAction`, src/lib/provider-host/dialect-requests.ts): a caller asks
+ * `requestWrittenOnServer` first and never reaches here for such an engine. `registry` is the dialect record this
+ * module holds; a test passes its own.
  */
 export function generateRowActionQuery(
   path: readonly string[],
