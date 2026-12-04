@@ -1,8 +1,8 @@
 /**
- * The tokenizer entry, `@libredb/provider-sdk/tokenizer`: the compiler, the line tokenizer, the refusals and the state
- * helpers, each value also exported by the package root; no name it exports holds an engine id, as the isolation
- * ratchet defines one; and its files import nothing but each other and the manifest's generated types, so the entry
- * loads in a browser as on a server and a package's own tests run the tokenizer the browser runs.
+ * The tokenizer entry, `@libredb/provider-sdk/tokenizer`: the compiler, the line tokenizer and its trace, the refusals
+ * and the state helpers, each value also exported by the package root; no name it exports holds an engine id, as the
+ * isolation ratchet defines one; and its files import nothing but each other and the manifest's generated types, so the
+ * entry loads in a browser as on a server and a package's own tests run the tokenizer the browser runs.
  * The entry's names are read from its source text with the TypeScript parser, so its type names count beside its
  * run-time ones. The test lists a directory and reads specifiers; it compares no path, so it reaches the same step on
  * Linux, macOS and Windows.
@@ -40,6 +40,7 @@ describe("the tokenizer entry", () => {
       "tokenizeEditorLine",
       "tokenizerRefusals",
       "tokenizerStatesEqual",
+      "traceEditorLine",
     ]);
     for (const name of values) {
       expect({
@@ -56,14 +57,17 @@ describe("the tokenizer entry", () => {
       "TokenizedLine",
       "TokenizerDataError",
       "TokenizerLineState",
+      "TokenizerMatch",
       "TokenizerPatternReason",
       "TokenizerRefusal",
       "TokenizerRefusalRule",
       "TokenizerToken",
+      "TracedLine",
       "compileTokenizer",
       "tokenizeEditorLine",
       "tokenizerRefusals",
       "tokenizerStatesEqual",
+      "traceEditorLine",
     ]);
     const ids = engineIds();
     expect(ids.size).toBeGreaterThan(40);

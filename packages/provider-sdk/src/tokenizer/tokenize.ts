@@ -284,23 +284,51 @@ function isStateOf(tokenizer: CompiledTokenizer, state: TokenizerLineState): boo
   return Number.isInteger(state.nested) && tokenizer.states[state.nested]?.nested === true;
 }
 
+/** One match of a line read: where it starts and ends, how it is drawn, and the states before and after it. */
+export interface TokenizerMatch {
+  readonly start: number;
+  readonly end: number;
+  readonly token: EditorTokenName;
+  readonly before: TokenizerLineState;
+  /** The state after the match, before the line end is applied. */
+  readonly after: TokenizerLineState;
+}
+
 /**
- * One line of text read from `state`: its tokens and the state the next line starts in, within the line's step
- * budget, as the entry's docblock states.
- *
- * @throws {TypeError} Where `state` is not one of the tokenizer's states.
+ * One line read match by match: every match in order, unmerged, covering the line from 0 to its end; and the state the
+ * next line starts in, its steps and its budget, as `tokenizeEditorLine` answers them.
  */
-export function tokenizeEditorLine(
+export interface TracedLine {
+  readonly matches: readonly TokenizerMatch[];
+  readonly state: TokenizerLineState;
+  readonly steps: number;
+  readonly exhausted: boolean;
+}
+
+/** Called for each match of a line, in order, with the main and nested state indices before and after it. */
+type MatchVisitor = (
+  start: number,
+  end: number,
+  token: EditorTokenName,
+  beforeMain: number,
+  beforeNested: number | null,
+  afterMain: number,
+  afterNested: number | null,
+) => void;
+
+/**
+ * The one loop both readers of a line run, so a line's tokens and its trace cannot differ: Monarch's loop within the
+ * line's step budget, as the entry's docblock states, each match handed to `visit`. A code unit no rule matches is a
+ * plain match of its own, and past the budget the rest of the line is one plain match.
+ */
+function readLine(
   tokenizer: CompiledTokenizer,
   line: string,
   state: TokenizerLineState,
-): TokenizedLine {
+  visit: MatchVisitor,
+): Omit<TokenizedLine, "tokens"> {
   if (!isStateOf(tokenizer, state)) throw new TypeError("The line state is not one of this tokenizer's states.");
   const scratch = createMatchScratch(tokenizer.longestProgram, TOKENIZER_STEPS_PER_CHARACTER * (line.length + 1));
-  const tokens: TokenizerToken[] = [];
-  const draw = (start: number, token: EditorTokenName): void => {
-    if (tokens.at(-1)?.token !== token) tokens.push({ start, token });
-  };
   let main = state.main;
   let nested = state.nested;
   let exhausted = false;
@@ -312,7 +340,7 @@ export function tokenizeEditorLine(
       const length = matchPrefix(rule.program, line, position, scratch);
       if (length === EXHAUSTED) {
         exhausted = true;
-        draw(position, "plain");
+        visit(position, line.length, "plain", main, nested, main, nested);
         break reading;
       }
       if (length === NO_MATCH) continue;
@@ -322,17 +350,63 @@ export function tokenizeEditorLine(
         const key = tokenizer.ignoreCase ? text.toLowerCase() : text;
         token = rule.words.find((wordCase) => wordCase.list.has(key))?.token ?? rule.token;
       }
-      draw(position, token);
-      position += length;
+      const beforeMain = main;
+      const beforeNested = nested;
       const { transition } = rule;
       if (transition.kind === "push") nested = transition.state;
       else if (transition.kind === "pop") nested = null;
       else if (transition.kind === "switch") main = transition.state;
+      visit(position, position + length, token, beforeMain, beforeNested, main, nested);
+      position += length;
       continue reading;
     }
-    draw(position, "plain");
+    visit(position, position + 1, "plain", main, nested, main, nested);
     position++;
   }
   if (nested === null) main = (tokenizer.states[main] as CompiledState).lineEnd ?? main;
-  return { tokens, state: Object.freeze({ main, nested }), steps: scratch.steps, exhausted };
+  return { state: Object.freeze({ main, nested }), steps: scratch.steps, exhausted };
+}
+
+/**
+ * One line of text read from `state`: its tokens and the state the next line starts in, within the line's step
+ * budget, as the entry's docblock states.
+ *
+ * @throws {TypeError} Where `state` is not one of the tokenizer's states.
+ */
+export function tokenizeEditorLine(
+  tokenizer: CompiledTokenizer,
+  line: string,
+  state: TokenizerLineState,
+): TokenizedLine {
+  const tokens: TokenizerToken[] = [];
+  const read = readLine(tokenizer, line, state, (start, _end, token) => {
+    if (tokens.at(-1)?.token !== token) tokens.push({ start, token });
+  });
+  return { tokens, ...read };
+}
+
+/**
+ * One line of text read from `state` match by match, as `tokenizeEditorLine` reads it: merging adjacent matches drawn
+ * alike gives its tokens. The completion entry reads where the cursor stands from it: the state after the last match
+ * is the state at the line's end before the line end applies.
+ *
+ * @throws {TypeError} Where `state` is not one of the tokenizer's states.
+ */
+export function traceEditorLine(tokenizer: CompiledTokenizer, line: string, state: TokenizerLineState): TracedLine {
+  const matches: TokenizerMatch[] = [];
+  const read = readLine(
+    tokenizer,
+    line,
+    state,
+    (start, end, token, beforeMain, beforeNested, afterMain, afterNested) => {
+      matches.push({
+        start,
+        end,
+        token,
+        before: Object.freeze({ main: beforeMain, nested: beforeNested }),
+        after: Object.freeze({ main: afterMain, nested: afterNested }),
+      });
+    },
+  );
+  return { matches, ...read };
 }
