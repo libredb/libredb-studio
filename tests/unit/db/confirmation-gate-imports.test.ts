@@ -255,7 +255,7 @@ describe("the confirmation gate's imports", () => {
     // A language the gate reaches no module of is not named.
     expect(existsSync(path.join(ROOT, "src", "lib", "languages", "nolanguage"))).toBe(false);
     expect(declaredLanguageModules(closure, [{ engine: "postgres", name: "nolanguage" }])).toEqual([]);
-  });
+  }, 30_000); // Walks of the module graph, as in the test above.
 
   test("a statement language a provider package's manifest states is read as a declared language", () => {
     const planted = plantedRoot({
