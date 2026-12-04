@@ -192,6 +192,20 @@ function planted(id: string, edit: (engine: EditableEngine) => void = () => unde
   return admittedManifest(id, edit).engines[0] as BundledDeclaration;
 }
 
+/**
+ * A declaration edit that requests a guarded write reach with the write paths it summarizes: editor, object edit and
+ * maintenance each gated by a planted gate (as the declarations' validator title plants one), and the transaction path
+ * absent, so the validator admits the request.
+ */
+function withGuardedWriteReach(engine: EditableEngine): void {
+  const gated = { reach: "gated", gate: { module: "src/lib/db/read-only-gate.ts", symbol: "refuseWrites" } } as const;
+  engine.policy = { ...engine.policy, writeReach: "guarded" };
+  engine.safeguards = {
+    ...engine.safeguards,
+    writePaths: { editor: gated, objectEdit: gated, maintenance: gated, transaction: { reach: "absent", proof: null } },
+  };
+}
+
 /** The refused-field sentence `plantedWarned` states for `user`. */
 const PLANTED_USER_REFUSAL = "Acme has no user name. Nothing was sent.";
 
@@ -1273,8 +1287,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         deniedFileAccessRefusal: refusals.file,
         maskingExemptColumns: exemption,
       };
+      withGuardedWriteReach(engine);
     });
-    const set = [claims, ...["etcd", "s3", "elasticsearch", "postgres", "bigquery"].map(admitted)];
+    const set = [claims, ...["s3", "elasticsearch", "postgres", "bigquery"].map(admitted)];
     const requests = projectClaimRequests(set);
     const expected = (declaration: BundledDeclaration) => ({
       policy: declaration.policy,
@@ -1293,7 +1308,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       },
     });
 
-    expect(Object.keys(requests)).toEqual(["acmeclaims", "bigquery", "elasticsearch", "etcd", "postgres", "s3"]);
+    expect(Object.keys(requests)).toEqual(["acmeclaims", "bigquery", "elasticsearch", "postgres", "s3"]);
     for (const declaration of set) {
       expect(requests[declaration.id]).toEqual(expected(declaration));
       // Each member in the declaration's order, every key its own property.
@@ -1321,8 +1336,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(requests.acmeclaims?.connection.agentCredential).toBeNull();
     // The declaration's vocabulary: a pair agent credential is `pair`, a refusal its sentence, an exemption its
     // pattern and reason.
-    expect(requests.etcd?.policy.agentCredentialForm).toBe("pair");
-    expect(requests.etcd?.policy.writeReach).toBe("guarded");
+    expect(requests.postgres?.policy.agentCredentialForm).toBe("pair");
+    expect(requests.acmeclaims?.policy.writeReach).toBe("guarded");
     expect(requests.acmeclaims?.policy.deniedFileAccessRefusal).toBe(refusals.file);
     expect(requests.acmeclaims?.policy.maskingExemptColumns).toEqual(exemption);
     expect(requests.s3?.mcp.agentCredentialRequired).toBe(true);
@@ -1867,9 +1882,14 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect([...committed.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual([
       "BUNDLED_CLAIM_REQUESTS",
     ]);
-    // Each engine's request as its declaration words it: a pair agent credential as `pair`.
+    // Each engine's request as its declaration words it: a pair agent credential as `pair`, and each write reach a
+    // declaration requests by its word, a guarded one held on a planted declaration's rendered request.
     expect(committed).toContain('agentCredentialForm: "pair"');
-    expect(committed).toContain('writeReach: "guarded"');
+    const reaches = [...new Set(ADMITTED.map((declaration) => declaration.policy.writeReach))];
+    expect(reaches.length).toBeGreaterThan(0);
+    for (const reach of reaches) expect(committed).toContain(`writeReach: "${reach}",`);
+    const guarded = renderClaimRequests(projectClaimRequests([planted("acmeguarded", withGuardedWriteReach)]));
+    expect(guarded).toContain('writeReach: "guarded",');
     // Type imports only, so a reader of the module loads no other module through it.
     const imports = [...committed.matchAll(/^import .*$/gm)].map((match) => match[0]);
     expect(imports.length).toBeGreaterThan(0);
@@ -2465,13 +2485,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const text = readFileSync(claims, "utf8");
       expect(text).toBe(readFileSync(path.join(ROOT, ENGINE_CLAIMS_MODULE), "utf8"));
 
-      // etcd's write reach request edited by hand in the generated module is named, and only that module.
-      const etcdEntry = /^ {2}etcd: Object\.freeze\(\{$[\s\S]*?^ {2}\}\),$/m.exec(text)?.[0] ?? "";
-      expect(etcdEntry).toContain('writeReach: "guarded",');
-      writeFileSync(
-        claims,
-        text.replace(etcdEntry, etcdEntry.replace('writeReach: "guarded",', 'writeReach: "none",')),
-      );
+      // One engine's write reach request edited by hand in the generated module is named, and only that module: the
+      // first entry of the rendered module, its write reach replaced by another of the three values.
+      const entry = /^ {2}([a-z0-9]+): Object\.freeze\(\{$[\s\S]*?^ {2}\}\),$/m.exec(text)?.[0] ?? "";
+      const reach = /writeReach: "(none|guarded|open)",/.exec(entry)?.[1];
+      if (reach === undefined) throw new Error("the first entry of the claim requests module states no write reach");
+      const other = reach === "none" ? "open" : "none";
+      writeFileSync(claims, text.replace(entry, entry.replace(`writeReach: "${reach}",`, `writeReach: "${other}",`)));
       const stale = run("--check", "--out", dir);
       expect(stale.exitCode).toBe(1);
       expect(stale.stderr.toString()).toBe(
@@ -3120,15 +3140,26 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const file = path.join(directory, "mysql.json");
       const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
       expect(committed.policy.writeReach).toBe("open");
-      // etcd's guarded write reach with its gated write paths, the summary the validator holds the request to, and MCP
-      // closed: the requests an engine's own declaration states, whatever Studio's records hold.
-      const etcd = admitted("etcd");
-      expect(etcd.policy.writeReach).toBe("guarded");
+      // A guarded write reach with gated write paths, each gated by a planted gate and the transaction path absent, the
+      // summary the validator holds the request to, and MCP closed: the requests an engine's own declaration states,
+      // whatever Studio's records hold.
+      const gated = {
+        reach: "gated",
+        gate: { module: "src/lib/db/read-only-gate.ts", symbol: "refuseWrites" },
+      } as const;
       const mysql: BundledDeclaration = {
         ...committed,
         policy: { ...committed.policy, writeReach: "guarded" },
         mcp: { ...committed.mcp, exposable: false, statementRead: false },
-        safeguards: { ...committed.safeguards, writePaths: etcd.safeguards.writePaths },
+        safeguards: {
+          ...committed.safeguards,
+          writePaths: {
+            editor: gated,
+            objectEdit: gated,
+            maintenance: gated,
+            transaction: { reach: "absent", proof: null },
+          },
+        },
       };
       writeFileSync(file, `${JSON.stringify(mysql, null, 2)}\n`);
 

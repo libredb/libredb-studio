@@ -6,7 +6,7 @@ import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-cat
 
 import { useConnectionForm } from "@/hooks/use-connection-form";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
-import type { DatabaseConnection } from "@/lib/types";
+import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { CREDENTIAL_WARNINGS, credentialWarningFor } from "@/lib/db/credential-warnings";
 import { bundledClientCatalog } from "../helpers/engine-catalog";
 import { withClientConnection } from "../helpers/planted-client-catalog";
@@ -17,14 +17,45 @@ import { SYNTHETIC_PAIR, SYNTHETIC_PASSWORD } from "../helpers/synthetic-credent
  * real form hook and the real composer: unlike tests/hooks/use-connection-form.test.ts, nothing here mocks
  * `@/lib/db-ui-config`, because the form is composed from the engine's entry in the page's catalog. Both
  * InfluxDB types are among the shipped entries that declare an address; the synthetic cases render in a copy of
- * the bundled catalog whose etcd (or DuckDB) entry declares it (`withClientConnection`), and no shared table changes.
+ * the bundled catalog whose stand-in (or DuckDB) entry declares it (`withClientConnection`), and no shared table
+ * changes. The stand-in is read at run time by the form the cases need, never named.
  */
 
 const BUNDLED = bundledClientCatalog();
-/** The bundled catalog with etcd's Host box taking an `http://` or `https://` address. */
-const ETCD_URI = withClientConnection(BUNDLED, "etcd", { form: { hostUriSchemes: ["http", "https"] } });
-/** The bundled catalog with etcd declaring the synthetic published default pair. */
-const ETCD_PAIR = withClientConnection(BUNDLED, "etcd", { connection: { credentialWarnings: [SYNTHETIC_PAIR] } });
+
+/**
+ * The stand-in, read at run time: the first bundled engine whose connection fields are exactly host, port, user and
+ * password, whose form declares no Host address scheme and no credential warning, and whose TLS modes hold disable
+ * and verify-system, so a written declaration is the only thing that makes its Host box take an address or its form
+ * warn.
+ */
+const URI_ENGINE = (() => {
+  const engine = BUNDLED.engines.find(({ client: { connection } }) => {
+    const modes: readonly string[] = connection.form.tls.modes;
+    return (
+      JSON.stringify(connection.fields) === JSON.stringify(["host", "port", "user", "password"]) &&
+      connection.form.hostUriSchemes.length === 0 &&
+      connection.credentialWarnings.length === 0 &&
+      modes.includes("disable") &&
+      modes.includes("verify-system")
+    );
+  });
+  if (engine === undefined) {
+    throw new Error(
+      "no bundled engine takes exactly host, port, user and password, declares no address scheme and no credential warning, and offers disable and verify-system",
+    );
+  }
+  return engine;
+})();
+const URI_TYPE = URI_ENGINE.id as DatabaseType;
+/** The stand-in's default port, as its form declares it. */
+const URI_PORT = String(URI_ENGINE.client.connection.form.defaults.port);
+/** The bundled catalog with the stand-in's Host box taking an `http://` or `https://` address. */
+const URI_CATALOG = withClientConnection(BUNDLED, URI_TYPE, { form: { hostUriSchemes: ["http", "https"] } });
+/** The bundled catalog with the stand-in declaring the synthetic published default pair. */
+const PAIR_CATALOG = withClientConnection(BUNDLED, URI_TYPE, {
+  connection: { credentialWarnings: [SYNTHETIC_PAIR] },
+});
 /** The bundled catalog with DuckDB, which takes no user, declaring the synthetic published default pair. */
 const DUCKDB_PAIR = withClientConnection(BUNDLED, "duckdb", { connection: { credentialWarnings: [SYNTHETIC_PAIR] } });
 
@@ -45,8 +76,8 @@ function renderForm(editConnection: DatabaseConnection | null = null, catalog: C
 
 describe("useConnectionForm: an address in the Host box", () => {
   test("a pasted http:// address fills Host and Port and leaves SSL Mode as it was", () => {
-    const { result } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setHost("http://localhost:6333", "insertFromPaste"));
     expect([result.current.host, result.current.port, result.current.sslMode]).toEqual([
       "localhost",
@@ -56,8 +87,8 @@ describe("useConnectionForm: an address in the Host box", () => {
   });
 
   test("a pasted https:// address keeps an explicit 443 and raises a disabled SSL Mode to verify-system", () => {
-    const { result } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setHost("https://h.example:443", "insertFromPaste"));
     expect([result.current.host, result.current.port, result.current.sslMode, result.current.showSSL]).toEqual([
       "h.example",
@@ -68,8 +99,8 @@ describe("useConnectionForm: an address in the Host box", () => {
   });
 
   test("a dropped https:// address with no port means 443, and a stricter SSL Mode stays", () => {
-    const { result } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setSSLMode("verify-full"));
     act(() => result.current.setHost("https://h.example", "insertFromDrop"));
     expect([result.current.host, result.current.port, result.current.sslMode]).toEqual([
@@ -80,22 +111,22 @@ describe("useConnectionForm: an address in the Host box", () => {
   });
 
   test("a pasted http:// address never lowers a TLS mode the dialog holds", () => {
-    const { result } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setSSLMode("require"));
     act(() => result.current.setHost("http://h.example:80", "insertFromPaste"));
     expect([result.current.host, result.current.port, result.current.sslMode]).toEqual(["h.example", "80", "require"]);
   });
 
   test("a typed address is kept as typed, and split when the connection is tested", async () => {
-    const { result, onTestConnection } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result, onTestConnection } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     const text = "http://localhost:6333";
     for (let end = 1; end <= text.length; end++) {
       act(() => result.current.setHost(text.slice(0, end), "insertText"));
     }
-    // The port is etcd's default: choosing an engine opens its port, not the previous engine's (SF-002).
-    expect([result.current.host, result.current.port, result.current.testResult]).toEqual([text, "2379", null]);
+    // The port is the engine's default: choosing an engine opens its port, not the previous engine's (SF-002).
+    expect([result.current.host, result.current.port, result.current.testResult]).toEqual([text, URI_PORT, null]);
     await act(async () => {
       await result.current.handleTestConnection();
     });
@@ -104,8 +135,8 @@ describe("useConnectionForm: an address in the Host box", () => {
   });
 
   test("a typed address is split when the user leaves the Host box, so the dialog shows what Test and Save use", () => {
-    const { result } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setPort("6333"));
     act(() => result.current.setHost("https://localhost", "insertText"));
     expect([result.current.host, result.current.port, result.current.sslMode]).toEqual([
@@ -122,8 +153,8 @@ describe("useConnectionForm: an address in the Host box", () => {
   });
 
   test("leaving a Host box that holds a host, or a refused address, changes nothing but the refusal", () => {
-    const { result } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setPort("2379"));
     act(() => result.current.setHost("db.internal", "insertText"));
     act(() => result.current.settleHost());
@@ -139,8 +170,8 @@ describe("useConnectionForm: an address in the Host box", () => {
   });
 
   test("a typed https:// address is saved split, with SSL Mode raised", async () => {
-    const { result, onConnect } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result, onConnect } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setHost("https://h.example"));
     await act(async () => {
       await result.current.handleConnect();
@@ -150,8 +181,8 @@ describe("useConnectionForm: an address in the Host box", () => {
   });
 
   test("a refused paste says which part to remove, keeps the text, and Test Connection sends nothing", async () => {
-    const { result, onTestConnection } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result, onTestConnection } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setHost("https://user:s3cret-value@h.example", "insertFromPaste"));
     expect(result.current.host).toBe("https://user:s3cret-value@h.example");
     expect(result.current.testResult).toEqual({ tone: "error", message: USERINFO_SENTENCE });
@@ -166,8 +197,8 @@ describe("useConnectionForm: an address in the Host box", () => {
   });
 
   test("a refusal clears once the Host box is edited, and a test result it did not write stays", async () => {
-    const { result } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setHost("http://u:p@h.example:1", "insertFromPaste"));
     expect(result.current.testResult).toEqual({ tone: "error", message: USERINFO_SENTENCE });
     act(() => result.current.setHost("h.example", "deleteContentBackward"));
@@ -182,8 +213,8 @@ describe("useConnectionForm: an address in the Host box", () => {
   });
 
   test("a refusal Test Connection said clears once the Host box is edited", async () => {
-    const { result } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setHost("http://h.example/path", "insertText"));
     await act(async () => {
       await result.current.handleTestConnection();
@@ -210,14 +241,14 @@ describe("useConnectionForm: an address in the Host box", () => {
 
   test("editing a saved connection shows its stored host as it was saved, and a save splits it", async () => {
     const stored: DatabaseConnection = {
-      id: "conn-etcd",
+      id: "conn-stand-in",
       name: "Stored",
-      type: "etcd",
+      type: URI_TYPE,
       host: "http://legacy.example:2379",
       port: 2379,
       createdAt: new Date(),
     };
-    const { result, onConnect } = renderForm(stored, ETCD_URI);
+    const { result, onConnect } = renderForm(stored, URI_CATALOG);
     expect([result.current.host, result.current.port]).toEqual(["http://legacy.example:2379", "2379"]);
     await act(async () => {
       await result.current.handleConnect();
@@ -229,8 +260,8 @@ describe("useConnectionForm: an address in the Host box", () => {
 
 describe("useConnectionForm: an address pasted into a Host box that already holds text", () => {
   test("replaces the prefilled host and is split, whatever the box held", () => {
-    const { result } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setPort("2379"));
     expect(result.current.host).toBe("localhost");
     let taken = false;
@@ -247,8 +278,8 @@ describe("useConnectionForm: an address pasted into a Host box that already hold
   });
 
   test("a refused address replaces the box too, and shows its refusal", () => {
-    const { result } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     let taken = false;
     act(() => {
       taken = result.current.takeHostAddress("https://user:pw@h.example.test");
@@ -259,8 +290,8 @@ describe("useConnectionForm: an address pasted into a Host box that already hold
   });
 
   test("text that is not an address is left to the box, which inserts it at the caret", () => {
-    const { result } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     let taken = true;
     act(() => {
       taken = result.current.takeHostAddress("cluster.example.test");
@@ -282,8 +313,8 @@ describe("useConnectionForm: an address pasted into a Host box that already hold
 
 describe("useConnectionForm: the Host box's own refusal", () => {
   test("names the refusal of a pasted address, and drops it once the box is edited", () => {
-    const { result } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     expect(result.current.hostError).toBeUndefined();
     act(() => result.current.setHost("https://user:pw@h.example.test", "insertFromPaste"));
     expect(result.current.hostError).toBe(USERINFO_SENTENCE);
@@ -292,8 +323,8 @@ describe("useConnectionForm: the Host box's own refusal", () => {
   });
 
   test("names the refusal Test Connection said about the Host box", async () => {
-    const { result } = renderForm(null, ETCD_URI);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, URI_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setHost("http://h.example/path", "insertText"));
     await act(async () => {
       await result.current.handleTestConnection();
@@ -318,8 +349,8 @@ describe("useConnectionForm: the declared credential warning", () => {
   const PAIR_SENTENCE = `Credential warning: ${SYNTHETIC_PAIR.message}`;
 
   test("warns for the declared pair, with the sentence its declared warnings give", () => {
-    const { result } = renderForm(null, ETCD_PAIR);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, PAIR_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setUser("root"));
     act(() => result.current.setPassword(SYNTHETIC_PASSWORD));
     const credential = { user: "root", password: SYNTHETIC_PASSWORD };
@@ -328,16 +359,16 @@ describe("useConnectionForm: the declared credential warning", () => {
   });
 
   test("no warning for the declared user with another password", () => {
-    const { result } = renderForm(null, ETCD_PAIR);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, PAIR_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setUser("root"));
     act(() => result.current.setPassword("Other1"));
     expect(result.current.credentialWarning).toBeUndefined();
   });
 
   test("an empty user with the password root:<the declared password> is read as the pair", () => {
-    const { result } = renderForm(null, ETCD_PAIR);
-    act(() => result.current.setType("etcd"));
+    const { result } = renderForm(null, PAIR_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setPassword(`root:${SYNTHETIC_PASSWORD}`));
     expect(result.current.credentialWarning).toBe(PAIR_SENTENCE);
   });
@@ -351,8 +382,8 @@ describe("useConnectionForm: the declared credential warning", () => {
   });
 
   test("the warning blocks nothing: Test Connection and Establish Connection still run", async () => {
-    const { result, onTestConnection, onConnect } = renderForm(null, ETCD_PAIR);
-    act(() => result.current.setType("etcd"));
+    const { result, onTestConnection, onConnect } = renderForm(null, PAIR_CATALOG);
+    act(() => result.current.setType(URI_TYPE));
     act(() => result.current.setUser("root"));
     act(() => result.current.setPassword(SYNTHETIC_PASSWORD));
     await act(async () => {

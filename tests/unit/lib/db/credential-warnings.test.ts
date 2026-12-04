@@ -22,6 +22,17 @@ const OTHER_PASSWORD = ["Other", "1"].join("");
 /** Engine `type`'s row of the shared record, or none: the warnings its catalog entry holds for a bundled engine. */
 const warningsOf = (type: DatabaseType): readonly CredentialWarning[] => CREDENTIAL_WARNINGS[type] ?? [];
 
+/**
+ * The type the synthetic pair and no-secret cases declare on, read at run time: the first shipped type that declares no
+ * credential warning of its own. `readOnlySeedRefusal` reads the type's declared warnings and no write reach, so any
+ * such type holds the rule.
+ */
+const SYNTHETIC_TYPE: DatabaseType = (() => {
+  const type = legacyEngineIds().find((candidate) => warningsOf(candidate).length === 0);
+  if (type === undefined) throw new Error("no shipped type declares no credential warning");
+  return type;
+})();
+
 const restores: (() => void)[] = [];
 afterEach(() => {
   for (const restore of restores.splice(0)) restore();
@@ -213,32 +224,36 @@ describe("credentialWarningFor: a no-secret entry", () => {
 
 describe("readOnlySeedRefusal", () => {
   test("refuses the declared pair with the dialog's own sentence", () => {
-    restores.push(declareCredentialWarnings("etcd", [SYNTHETIC_PAIR]));
+    restores.push(declareCredentialWarnings(SYNTHETIC_TYPE, [SYNTHETIC_PAIR]));
     const credential = { user: "root", password: SYNTHETIC_PASSWORD };
-    expect(readOnlySeedRefusal("etcd", credential)).toBe(PAIR_SENTENCE);
-    expect(readOnlySeedRefusal("etcd", credential)).toBe(credentialWarningFor(warningsOf("etcd"), credential));
+    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, credential)).toBe(PAIR_SENTENCE);
+    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, credential)).toBe(
+      credentialWarningFor(warningsOf(SYNTHETIC_TYPE), credential),
+    );
   });
 
   test("refuses the pair written as user:password with an empty user", () => {
-    restores.push(declareCredentialWarnings("etcd", [SYNTHETIC_PAIR]));
-    expect(readOnlySeedRefusal("etcd", { user: "", password: `root:${SYNTHETIC_PASSWORD}` })).toBe(PAIR_SENTENCE);
+    restores.push(declareCredentialWarnings(SYNTHETIC_TYPE, [SYNTHETIC_PAIR]));
+    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, { user: "", password: `root:${SYNTHETIC_PASSWORD}` })).toBe(
+      PAIR_SENTENCE,
+    );
   });
 
   test("accepts the declared user with another password", () => {
-    restores.push(declareCredentialWarnings("etcd", [SYNTHETIC_PAIR]));
-    expect(readOnlySeedRefusal("etcd", { user: "root", password: "Other1" })).toBeUndefined();
+    restores.push(declareCredentialWarnings(SYNTHETIC_TYPE, [SYNTHETIC_PAIR]));
+    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, { user: "root", password: "Other1" })).toBeUndefined();
   });
 
   test("refuses no password, and an empty one, where the type declares no-secret", () => {
-    restores.push(declareCredentialWarnings("etcd", [SYNTHETIC_PAIR, SYNTHETIC_NO_SECRET]));
-    expect(readOnlySeedRefusal("etcd", { user: "reader" })).toBe(NO_SECRET_SENTENCE);
-    expect(readOnlySeedRefusal("etcd", { user: "reader", password: "" })).toBe(NO_SECRET_SENTENCE);
-    expect(readOnlySeedRefusal("etcd", { user: "reader", password: "x" })).toBeUndefined();
+    restores.push(declareCredentialWarnings(SYNTHETIC_TYPE, [SYNTHETIC_PAIR, SYNTHETIC_NO_SECRET]));
+    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, { user: "reader" })).toBe(NO_SECRET_SENTENCE);
+    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, { user: "reader", password: "" })).toBe(NO_SECRET_SENTENCE);
+    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, { user: "reader", password: "x" })).toBeUndefined();
   });
 
   test("accepts no password where the type declares no no-secret entry", () => {
-    restores.push(declareCredentialWarnings("etcd", [SYNTHETIC_PAIR]));
-    expect(readOnlySeedRefusal("etcd", {})).toBeUndefined();
+    restores.push(declareCredentialWarnings(SYNTHETIC_TYPE, [SYNTHETIC_PAIR]));
+    expect(readOnlySeedRefusal(SYNTHETIC_TYPE, {})).toBeUndefined();
   });
 
   test("a jwt entry refuses nothing", () => {
@@ -254,10 +269,10 @@ describe("readOnlySeedRefusal", () => {
 /** The pair-only reader the seed schema holds an agent credential to: a published default, never a token caution. */
 describe("publishedDefaultPairWarning", () => {
   test("answers the declared pair with the dialog's own sentence", () => {
-    restores.push(declareCredentialWarnings("etcd", [SYNTHETIC_PAIR]));
+    restores.push(declareCredentialWarnings(SYNTHETIC_TYPE, [SYNTHETIC_PAIR]));
     const credential = { user: "root", password: SYNTHETIC_PASSWORD };
-    expect(publishedDefaultPairWarning("etcd", credential)).toBe(PAIR_SENTENCE);
-    expect(publishedDefaultPairWarning("etcd", { user: "root", password: OTHER_PASSWORD })).toBeUndefined();
+    expect(publishedDefaultPairWarning(SYNTHETIC_TYPE, credential)).toBe(PAIR_SENTENCE);
+    expect(publishedDefaultPairWarning(SYNTHETIC_TYPE, { user: "root", password: OTHER_PASSWORD })).toBeUndefined();
   });
 
   test("answers nothing for a jwt or no-secret entry, which are cautions and not a published default", () => {

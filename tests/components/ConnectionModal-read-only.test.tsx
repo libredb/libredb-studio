@@ -2,7 +2,7 @@ import "../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal as AppConnectionModal } from "@/components/ConnectionModal";
@@ -13,6 +13,7 @@ import { getDBConfig } from "@/lib/db-ui-config";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../helpers/legacy-register";
+import { withGrants } from "../helpers/planted-client-catalog";
 
 const writeReach = legacyRegisterTable("writeReach");
 
@@ -38,6 +39,28 @@ const SURFACES = [
 ] as const;
 
 const byReach = (reach: string): DatabaseType[] => SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === reach);
+
+/** The first shipped engine Studio grants an open write reach, read at run time: the stand-in a crafted grant guards. */
+const OPEN_STAND_IN: DatabaseType = (() => {
+  const type = byReach("open")[0];
+  if (type === undefined) throw new Error("no shipped engine has write reach open");
+  return type;
+})();
+
+/** The bundled catalog with `OPEN_STAND_IN` granted a guarded write reach. */
+const GUARDED = withGrants(bundledClientCatalog(), OPEN_STAND_IN, { writeReach: "guarded" });
+
+/** A seed copy of a connection of type `type`. */
+function seed(type: DatabaseType): DatabaseConnection {
+  return {
+    id: `seed:prod-${type}`,
+    seedId: `prod-${type}`,
+    name: `Prod ${type}`,
+    type,
+    host: "seed.internal",
+    createdAt: new Date(0),
+  };
+}
 
 function choose(type: DatabaseType): void {
   fireEvent.click(screen.getByRole("button", { name: getDBConfig(type).label }));
@@ -78,23 +101,6 @@ describe.each(SURFACES)("the read-only control in %s", (_surface, Modal) => {
     },
   );
 
-  test("the guarded engines are a population, so the rows below run", () => {
-    // Vacuity: the rows below draw each engine of the population, so an empty one would hold nothing.
-    expect(byReach("guarded").length).toBeGreaterThan(0);
-  });
-
-  test.each(byReach("guarded"))("%s, a guarded engine, draws the toggle with the toggle's sentence", (type) => {
-    render(<Modal isOpen onClose={() => {}} onConnect={() => {}} />);
-    choose(type);
-    const box = screen.getByLabelText("Read-only") as HTMLInputElement;
-    expect({ type, kind: box.type, label: document.getElementById("readOnly-label"), hint: hint() }).toEqual({
-      type,
-      kind: "checkbox",
-      label: null,
-      hint: TOGGLE_HINT,
-    });
-  });
-
   test("the engines whose reach is open include postgres", () => {
     expect(byReach("open")).toContain("postgres");
   });
@@ -109,27 +115,39 @@ describe.each(SURFACES)("the read-only control in %s", (_surface, Modal) => {
     }).toEqual({ type, box: null, label: null });
   });
 
-  test("a seed copy keeps the fixed label where Studio has no write path, and loses the toggle where it is guarded", () => {
-    const seed = (type: DatabaseType): DatabaseConnection => ({
-      id: `seed:prod-${type}`,
-      seedId: `prod-${type}`,
-      name: `Prod ${type}`,
-      type,
-      host: "seed.internal",
-      createdAt: new Date(0),
-    });
+  test("a seed copy keeps the fixed label where Studio has no write path", () => {
     // An engine of the reach-none population, read by property: the packaged surface draws the dialog inside the
     // library's own catalog, so a crafted catalog handed to the render would not reach it.
     const noWritePath = byReach("none")[0];
     if (noWritePath === undefined) throw new Error("no shipped engine has write reach none");
-    const { unmount } = render(
-      <Modal isOpen onClose={() => {}} onConnect={() => {}} editConnection={seed(noWritePath)} />,
-    );
+    render(<Modal isOpen onClose={() => {}} onConnect={() => {}} editConnection={seed(noWritePath)} />);
     expect(document.getElementById("readOnly-label")?.textContent).toBe("Read-only");
     expect(hint()).toBe(FIXED_HINT);
-    unmount();
+  });
+});
 
-    render(<Modal isOpen onClose={() => {}} onConnect={() => {}} editConnection={seed("etcd")} />);
+/**
+ * A guarded grant on a crafted catalog: Studio grants each engine its write reach, so the toggle's rule is held on a
+ * grant written here rather than on a shipped engine that happens to be guarded. Only the app's dialog takes a catalog
+ * from its caller; the packaged dialog draws inside the library's fixed catalog, and the first test of this file holds
+ * that it draws the app's dialog there.
+ */
+describe("the read-only control in the app's dialog, on a guarded grant", () => {
+  test("an engine granted guarded draws the toggle with the toggle's sentence", () => {
+    render(<AppConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog: GUARDED });
+    choose(OPEN_STAND_IN);
+    const box = screen.getByLabelText("Read-only") as HTMLInputElement;
+    expect({ kind: box.type, label: document.getElementById("readOnly-label"), hint: hint() }).toEqual({
+      kind: "checkbox",
+      label: null,
+      hint: TOGGLE_HINT,
+    });
+  });
+
+  test("a seed copy of a guarded engine loses the toggle", () => {
+    render(<AppConnectionModal isOpen onClose={() => {}} onConnect={() => {}} editConnection={seed(OPEN_STAND_IN)} />, {
+      catalog: GUARDED,
+    });
     expect(document.getElementById("readOnly")).toBeNull();
     expect(document.getElementById("readOnly-label")).toBeNull();
     expect(hint()).toBeNull();

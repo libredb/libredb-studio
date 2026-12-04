@@ -275,6 +275,16 @@ import { legacyRegisterTable } from "../helpers/legacy-register";
 
 const writeReach = legacyRegisterTable("writeReach");
 
+/** The bundled catalog with postgres granted a guarded write reach: the crafted stand-in for a guarded engine. */
+const guardedPostgres = (): ClientCatalog => withGrants(bundledClientCatalog(), "postgres", { writeReach: "guarded" });
+
+/** The first shipped engine other than postgres whose granted write reach is open, read at run time. */
+const OPEN_OTHER_THAN_POSTGRES: DatabaseType = (() => {
+  const type = SHIPPED_DATABASE_TYPES.find((candidate) => candidate !== "postgres" && writeReach[candidate] === "open");
+  if (type === undefined) throw new Error("no shipped engine other than postgres has write reach open");
+  return type;
+})();
+
 // =============================================================================
 // useConnectionForm Tests
 // =============================================================================
@@ -2875,30 +2885,30 @@ describe("useConnectionForm", () => {
   test("draws the fixed Read-only label on every engine Studio has no write path on, and the toggle on every guarded one", () => {
     const { result } = renderHook(() => useConnectionForm(defaultProps));
     const none = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "none");
-    const guarded = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "guarded");
     // Vacuity: an empty population would draw nothing and pass.
     expect(none.length).toBeGreaterThan(0);
-    expect(guarded).toContain("etcd");
     for (const type of none) {
       act(() => result.current.setType(type));
       expect({ type, control: result.current.readOnlyControl }).toEqual({ type, control: "fixed" });
     }
-    for (const type of guarded) {
-      act(() => result.current.setType(type));
-      expect({ type, control: result.current.readOnlyControl }).toEqual({ type, control: "toggle" });
-    }
+    // A guarded engine is one the catalog grants guarded: the crafted stand-in this file guards.
+    const guarded = renderHook(() => useConnectionForm(defaultProps), { catalog: guardedPostgres() });
+    act(() => guarded.result.current.setType("postgres"));
+    expect(guarded.result.current.readOnlyControl).toBe("toggle");
   });
 
   test("never writes readOnly for an engine Studio has no write path on, ticked or loaded", async () => {
     // A state left ticked by a guarded engine, and the stored field of an edited connection, both stay out: the
     // field changes no write there.
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
-    const { result } = renderHook(() =>
-      useConnectionForm({ ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) }),
+    const { result } = renderHook(
+      () => useConnectionForm({ ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) }),
+      { catalog: guardedPostgres() },
     );
     const none = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "none");
     for (const type of none) {
-      act(() => result.current.setType("etcd"));
+      act(() => result.current.setType("postgres"));
+      expect(result.current.readOnlyControl).toBe("toggle");
       act(() => result.current.setReadOnly(true));
       act(() => result.current.setType(type));
       expect(result.current.readOnly).toBe(true);
@@ -2955,29 +2965,31 @@ describe("useConnectionForm", () => {
     expect(after).toBe(absent);
   });
 
-  test("offers the Read-only toggle on etcd, whose provider enforces the mode, and writes a tick as readOnly: true (#1089)", async () => {
+  test("offers the Read-only toggle on a guarded engine, and writes a tick as readOnly: true (#1089)", async () => {
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
-    const { result } = renderHook(() =>
-      useConnectionForm({ ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) }),
+    const { result } = renderHook(
+      () => useConnectionForm({ ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) }),
+      { catalog: guardedPostgres() },
     );
-    act(() => result.current.setType("etcd"));
+    act(() => result.current.setType("postgres"));
     expect(result.current.readOnlyControl).toBe("toggle");
     act(() => result.current.setReadOnly(true));
     await act(async () => {
       await result.current.handleConnect();
     });
     expect(onConnect).toHaveBeenCalledTimes(1);
-    expect(onConnect.mock.calls[0][0]).toMatchObject({ type: "etcd", readOnly: true });
+    expect(onConnect.mock.calls[0][0]).toMatchObject({ type: "postgres", readOnly: true });
   });
 
-  test("a tick left on etcd is not written after a switch to an engine that ignores the mode (#1089)", async () => {
+  test("a tick left on a guarded engine is not written after a switch to an engine that ignores the mode (#1089)", async () => {
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
-    const { result } = renderHook(() =>
-      useConnectionForm({ ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) }),
+    const { result } = renderHook(
+      () => useConnectionForm({ ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) }),
+      { catalog: guardedPostgres() },
     );
-    act(() => result.current.setType("etcd"));
-    act(() => result.current.setReadOnly(true));
     act(() => result.current.setType("postgres"));
+    act(() => result.current.setReadOnly(true));
+    act(() => result.current.setType(OPEN_OTHER_THAN_POSTGRES));
     expect(result.current.readOnlyControl).toBe("none");
     await act(async () => {
       await result.current.handleConnect();
@@ -2986,18 +2998,20 @@ describe("useConnectionForm", () => {
     expect("readOnly" in onConnect.mock.calls[0][0]).toBe(false);
   });
 
-  test("a copy of an etcd seed offers no Read-only toggle, since the server re-resolves the seed (#1089)", () => {
+  test("a copy of a guarded engine's seed offers no Read-only toggle, since the server re-resolves the seed (#1089)", () => {
     const seedCopy: DatabaseConnection = {
-      id: "seed:prod-etcd",
-      seedId: "prod-etcd",
-      name: "Prod etcd",
-      type: "etcd",
-      host: "etcd.internal",
-      port: 2379,
+      id: "seed:prod-db",
+      seedId: "prod-db",
+      name: "Prod db",
+      type: "postgres",
+      host: "db.internal",
+      port: 5432,
       createdAt: new Date(0),
     };
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: seedCopy }));
-    expect(result.current.type).toBe("etcd");
+    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: seedCopy }), {
+      catalog: guardedPostgres(),
+    });
+    expect(result.current.type).toBe("postgres");
     expect(result.current.readOnlyControl).toBe("none");
   });
 

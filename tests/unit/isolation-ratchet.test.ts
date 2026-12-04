@@ -1669,7 +1669,7 @@ describe("statement languages", () => {
       { ...legacyRow("postgres"), grants: { statementLanguage: "sql" } },
       { ...packageRow("mysql"), grants: { statementLanguage: "sql" } },
       { ...legacyRow("mqtt"), grants: { statementLanguage: null } },
-      legacyRow("etcd"),
+      legacyRow("beta"),
     ]);
     const before = measureFiles(rows);
     const named = measureFiles({

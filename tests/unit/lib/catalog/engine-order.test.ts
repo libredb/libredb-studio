@@ -33,15 +33,20 @@ describe("inPickerOrder", () => {
     const ordered = ids(inPickerOrder(engines));
 
     const bundled = inPickerOrder(bundledClientCatalog().engines);
-    const bundledExternal = ids(bundled.filter((engine) => engine.client.location === "external"));
-    const etcd = bundledExternal.indexOf("etcd");
-    expect(bundledExternal[etcd + 1]).toBe("firestore");
+    const external = bundled.filter((engine) => engine.client.location === "external");
+    const bundledExternal = ids(external);
+    // "ExampleDB" goes after every bundled name the collator src/lib/catalog/engine-order.ts names puts before it,
+    // and that split falls inside the bundled list, so the planted engine really sits between two bundled ones.
+    const collator = new Intl.Collator("en", { sensitivity: "base" });
+    const split = external.filter((engine) => collator.compare(engine.client.displayName, "ExampleDB") < 0).length;
+    expect(split).toBeGreaterThan(0);
+    expect(split).toBeLessThan(bundledExternal.length);
     expect(ordered).toEqual([
       "acmealpha",
       "acmealphb",
-      ...bundledExternal.slice(0, etcd + 1),
+      ...bundledExternal.slice(0, split),
       "acmeexample",
-      ...bundledExternal.slice(etcd + 1),
+      ...bundledExternal.slice(split),
       "acmezeta",
       "acmestore",
       "libredb",

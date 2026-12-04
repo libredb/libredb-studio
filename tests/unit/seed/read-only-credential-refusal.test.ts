@@ -8,7 +8,8 @@ mock.module("@/lib/logger", () => ({
   logger: { debug, info, warn, error },
 }));
 
-import { readOnlySeedRefusal } from "@/lib/db/credential-warnings";
+import { CREDENTIAL_WARNINGS, readOnlySeedRefusal } from "@/lib/db/credential-warnings";
+import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import {
   resetPlaintextWarnings,
   resolveConnectionCredentials,
@@ -22,22 +23,50 @@ import {
   SYNTHETIC_PAIR,
   SYNTHETIC_PASSWORD,
 } from "../../helpers/synthetic-credential-warnings";
+import { bundledClientCatalog } from "../../helpers/engine-catalog";
+import { legacyRegisterTable } from "../../helpers/legacy-register";
+import type { DatabaseType } from "@/lib/types";
 
 /**
  * "Load refuses what the file shows; resolution refuses the rest." The load stage is the seed schema; the
  * resolution stage is `readOnlySeedRefusal` over what the resolver returns, which a declaring type's provider
- * runs before it dials. The declarations are synthetic, on etcd, a type whose write reach is not open.
+ * runs before it dials. The declarations are synthetic, on `READ_ONLY_TYPE`, a type read at run time whose write
+ * reach is not open, so a read-only seed of it loads at all.
  */
+
+/**
+ * The first shipped engine Studio grants no write path, whose connection fields take a host, a user and a password,
+ * and which declares no credential warning of its own, read at run time.
+ */
+const READ_ONLY_TYPE: DatabaseType = (() => {
+  const writeReach = legacyRegisterTable("writeReach");
+  const catalog = bundledClientCatalog();
+  const type = SHIPPED_DATABASE_TYPES.find((candidate) => {
+    const fields: readonly string[] =
+      catalog.engines.find((engine) => engine.id === candidate)?.client.connection.fields ?? [];
+    return (
+      writeReach[candidate] === "none" &&
+      ["host", "user", "password"].every((field) => fields.includes(field)) &&
+      CREDENTIAL_WARNINGS[candidate] === undefined
+    );
+  });
+  if (type === undefined) {
+    throw new Error(
+      "no shipped engine has write reach none, takes a host, a user and a password, and declares no credential warning",
+    );
+  }
+  return type;
+})();
 
 const PAIR_SENTENCE = `Credential warning: ${SYNTHETIC_PAIR.message}`;
 const NO_SECRET_SENTENCE = `Credential warning: ${SYNTHETIC_NO_SECRET.message}`;
-const VAULT_REFERENCE = "${vault:secret/data/etcd#password}";
+const VAULT_REFERENCE = "${vault:secret/data/cluster#password}";
 
 const base = {
   id: "cluster-read",
   name: "Cluster",
-  type: "etcd",
-  host: "etcd.internal",
+  type: READ_ONLY_TYPE,
+  host: "db.internal",
   port: 2379,
   roles: ["*"],
   managed: true,
@@ -63,7 +92,7 @@ function secretResponse(password: string): Response {
 let restore: () => void = () => {};
 
 beforeEach(() => {
-  restore = declareCredentialWarnings("etcd", [SYNTHETIC_PAIR, SYNTHETIC_NO_SECRET]);
+  restore = declareCredentialWarnings(READ_ONLY_TYPE, [SYNTHETIC_PAIR, SYNTHETIC_NO_SECRET]);
   resetPlaintextWarnings();
   resetVaultCache();
 });
@@ -121,7 +150,7 @@ describe("load: what the file shows", () => {
     expect(issuesOf({ ...base, user: "${SYNTH_SEED_USER}", password: "" })).toEqual([
       ["password", refusedAtLoad(NO_SECRET_SENTENCE)],
     ]);
-    expect(issuesOf({ ...base, user: "${vault:secret/data/etcd#user}" })).toEqual([
+    expect(issuesOf({ ...base, user: "${vault:secret/data/cluster#user}" })).toEqual([
       ["password", refusedAtLoad(NO_SECRET_SENTENCE)],
     ]);
   });
@@ -132,7 +161,7 @@ describe("load: what the file shows", () => {
     ]);
     expect(issuesOf({ ...base, user: "root", password: "${not a ref}" })).toEqual([]);
     restore();
-    restore = declareCredentialWarnings("etcd", [{ ...SYNTHETIC_PAIR, password: "${lower}" }]);
+    restore = declareCredentialWarnings(READ_ONLY_TYPE, [{ ...SYNTHETIC_PAIR, password: "${lower}" }]);
     expect(issuesOf({ ...base, user: "root", password: "${lower}" })).toEqual([
       ["password", refusedAtLoad(PAIR_SENTENCE)],
     ]);

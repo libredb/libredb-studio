@@ -672,9 +672,25 @@ describe("workflowAvailability", () => {
   });
 
   test("a workflow with no variant on an engine without a reading names only plan mode as the way forward", () => {
-    // etcd's language has no query-optimization variant; its grants here hold no agent reading.
-    const etcd = legacyAgentEngine("etcd");
-    const unread = { id: etcd.id, grants: { ...etcd.grants, agentReadings: [] }, offers: etcd.offers };
+    // The first legacy engine granted agent execution, a read-only statement session and a statement language that has
+    // no query-optimization variant, read at run time from the variants the availability reads; its grants here hold
+    // no agent reading.
+    const engine = legacyEngineIds()
+      .map((id) => legacyAgentEngine(id))
+      .find(({ grants, offers }) => {
+        const language = grants.statementLanguage as AgentStatementLanguageId | null;
+        return (
+          language !== null &&
+          Object.hasOwn(AGENT_WORKFLOW_VARIANTS, language) &&
+          grants.agentExecution &&
+          offers.readOnlyStatements &&
+          !Object.hasOwn(AGENT_WORKFLOW_VARIANTS[language], "query-optimization")
+        );
+      });
+    if (engine === undefined) {
+      throw new Error("no legacy engine runs agent statements in a language without a query-optimization variant");
+    }
+    const unread = { id: engine.id, grants: { ...engine.grants, agentReadings: [] }, offers: engine.offers };
     expect(workflowAvailability("agent", "query-optimization", unread)).toEqual({
       open: false,
       cause: "no-variant",

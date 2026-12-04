@@ -553,24 +553,6 @@ describe("db-ui-config", () => {
     expect(db2.fieldLabels).toBeUndefined();
   });
 
-  test("etcd declares the field hints of #1089 6.1, one connection per cluster and no connection string", () => {
-    const etcd = getDBConfig("etcd");
-    expect(etcd).toMatchObject({
-      label: "etcd",
-      defaultPort: "2379",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "user", "password"],
-    });
-    expect(offersSshTunnel(CATALOG, "etcd")).toBe(true);
-    expect(etcd.fieldHints).toEqual({
-      host: "A name or address only. For etcdctl's --endpoints=https://10.0.0.5:2379, type 10.0.0.5 here, 2379 in Port, and choose an SSL mode under SSL / TLS.",
-      user: "Leave User and Password empty to sign in with the client certificate under SSL / TLS (shown in verify-ca and verify-full): etcd uses its Common Name as the user when the server runs with --client-cert-auth. When both are set, etcd uses the password.",
-      password:
-        "etcd receives the password, then a token on every call, so a password needs an SSL mode other than disable, with or without an SSH tunnel.",
-    });
-    expect(etcd.fieldLabels).toBeUndefined();
-  });
-
   test("neo4j declares the fields of its spec 6.1, the Bolt port, no connection string and the read-only hint", () => {
     const neo4j = getDBConfig("neo4j");
     expect(neo4j).toMatchObject({
@@ -1148,6 +1130,24 @@ describe("a declared character range", () => {
 });
 
 describe("Host box addresses and credential warnings", () => {
+  /** The first bundled engine other than postgres whose form declares no Host address scheme, read at run time. */
+  const NO_SCHEME_TYPE: DatabaseType = (() => {
+    const engine = CATALOG.engines.find(
+      ({ id, client }) => id !== "postgres" && client.connection.form.hostUriSchemes.length === 0,
+    );
+    if (engine === undefined) throw new Error("no bundled engine other than postgres declares no Host address scheme");
+    return engine.id as DatabaseType;
+  })();
+
+  /** The first shipped type other than postgres that declares no credential warning of its own, read at run time. */
+  const NO_WARNING_TYPE: DatabaseType = (() => {
+    const type = ALL_TYPES.find(
+      (candidate) => candidate !== "postgres" && CREDENTIAL_WARNINGS[candidate] === undefined,
+    );
+    if (type === undefined) throw new Error("no shipped type other than postgres declares no credential warning");
+    return type;
+  })();
+
   test("only the engines whose declaration names Host URI schemes declare hostAcceptsUri, so every other Host box takes a host alone", () => {
     expect<readonly string[]>(ALL_TYPES.filter((type) => hostUriSchemes(getDBConfig(type)).length > 0).sort()).toEqual(
       legacyStating(({ hostUriSchemes: schemes }) => schemes.length > 0),
@@ -1155,10 +1155,10 @@ describe("Host box addresses and credential warnings", () => {
   });
 
   test("hostUriSchemes reads a form's declaration, and only that form's", () => {
-    const declared = withClientConnection(CATALOG, "etcd", { form: { hostUriSchemes: ["http", "https"] } });
-    expect(hostUriSchemes(engineConnectionForm(declared, "etcd"))).toEqual(["http", "https"]);
+    const declared = withClientConnection(CATALOG, NO_SCHEME_TYPE, { form: { hostUriSchemes: ["http", "https"] } });
+    expect(hostUriSchemes(engineConnectionForm(declared, NO_SCHEME_TYPE))).toEqual(["http", "https"]);
     expect(hostUriSchemes(engineConnectionForm(declared, "postgres"))).toEqual([]);
-    expect(hostUriSchemes(engineConnectionForm(CATALOG, "etcd"))).toEqual([]);
+    expect(hostUriSchemes(engineConnectionForm(CATALOG, NO_SCHEME_TYPE))).toEqual([]);
   });
 
   test("every entry's credentialWarnings is the shared record's own array, never a copy", () => {
@@ -1172,15 +1172,15 @@ describe("Host box addresses and credential warnings", () => {
 
   test("an entry's credentialWarnings is the shared record's array once a type declares one", () => {
     const declared = [SYNTHETIC_PAIR, SYNTHETIC_NO_SECRET];
-    const restore = declareCredentialWarnings("etcd", declared);
+    const restore = declareCredentialWarnings(NO_WARNING_TYPE, declared);
     try {
-      expect(getDBConfig("etcd").credentialWarnings).toBe(declared);
-      expect(getDBConfig("etcd").credentialWarnings).toBe(CREDENTIAL_WARNINGS.etcd);
+      expect(getDBConfig(NO_WARNING_TYPE).credentialWarnings).toBe(declared);
+      expect(getDBConfig(NO_WARNING_TYPE).credentialWarnings).toBe(CREDENTIAL_WARNINGS[NO_WARNING_TYPE]);
       expect(getDBConfig("postgres").credentialWarnings).toBeUndefined();
     } finally {
       restore();
     }
-    expect(getDBConfig("etcd").credentialWarnings).toBeUndefined();
+    expect(getDBConfig(NO_WARNING_TYPE).credentialWarnings).toBeUndefined();
   });
 });
 

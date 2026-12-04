@@ -14,7 +14,6 @@ import { z } from "zod";
 import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { CREDENTIAL_WARNINGS, type CredentialWarning } from "@/lib/db/credential-warnings";
-import { ETCD_MCP_ROOT_REFUSAL } from "@/lib/db/providers/keyvalue/etcd/connection-string";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { readRootsShapeRefusal } from "@/lib/db/read-roots";
 import { admittedFile } from "@/lib/db/provider-files";
@@ -83,6 +82,19 @@ const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 const exposable = legacyRegisterTable("exposable");
 const readRootsRequired = legacyRegisterTable("readRootsRequired");
 const writeReach = legacyRegisterTable("writeReach");
+
+/**
+ * An engine whose provider keeps the read-only mode, read at run time: the first shipped engine Studio grants no write
+ * path and that declares no credential warning, so a read-only seed of it with no secret is judged by the read-only
+ * rules alone.
+ */
+const KEEPS_THE_MODE: DatabaseType = (() => {
+  const type = SHIPPED_DATABASE_TYPES.find(
+    (candidate) => writeReach[candidate] === "none" && CREDENTIAL_WARNINGS[candidate] === undefined,
+  );
+  if (type === undefined) throw new Error("no shipped engine has write reach none and declares no credential warning");
+  return type;
+})();
 const agentCredential = legacyAgentCredentialTable();
 
 const STAND_IN_MARKER = ["not", "a", "real", "marker"].join("-");
@@ -1185,10 +1197,10 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
     }
   });
 
-  it("accepts readOnly: true on every engine whose write reach is not open, none and guarded alike", () => {
+  it("accepts readOnly: true on every shipped engine whose write reach is not open", () => {
     const keeping = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] !== "open");
-    // Vacuity: one engine of each reach, so an empty or one-sided population fails.
-    expect(keeping).toContain("etcd");
+    // Vacuity: the none population is read, so an empty population fails; the guarded reach is held by the reader
+    // handed a guarded answer in the next test.
     expect(keeping.some((type) => writeReach[type] === "none")).toBe(true);
     // A secret reference, so the credential refusal below, which judges only what the file shows, stays out of it.
     const secret = ["${SEED", "SECRET}"].join("_");
@@ -1204,14 +1216,18 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
    * The rule is pinned through `refuseReadOnlyWhereOpen` handed a reader of the legacy rows' write reach that answers otherwise for
    * one engine each way, so the refusal is read from the record it is handed and from no other answer.
    */
-  it("reads the record it is handed: an engine recorded open is refused, and one recorded none is admitted", () => {
+  it("reads the record it is handed: an engine recorded open is refused, and one recorded none or guarded is admitted", () => {
     const schema = (reach: LegacyRegisterTable<"writeReach">) =>
       SeedConnectionSchema.superRefine(refuseReadOnlyWhereOpen((engine) => ({ writeReach: reach[engine] })));
     const issuesOf = (reach: LegacyRegisterTable<"writeReach">, type: string) =>
       schema(reach)
         .safeParse({ ...validConn, type, password: ["${SEED", "SECRET}"].join("_"), readOnly: true })
         .error?.issues.map((issue) => [issue.path.join("."), issue.message]);
-    expect(issuesOf({ ...writeReach, etcd: "open" }, "etcd")).toEqual([["readOnly", unenforced("etcd")]]);
+    expect(issuesOf({ ...writeReach, [KEEPS_THE_MODE]: "open" }, KEEPS_THE_MODE)).toEqual([
+      ["readOnly", unenforced(KEEPS_THE_MODE)],
+    ]);
+    // The handed reader says guarded where the installed record says none: a guarded engine is admitted too.
+    expect(issuesOf({ ...writeReach, [KEEPS_THE_MODE]: "guarded" }, KEEPS_THE_MODE)).toBeUndefined();
     // The installed record says none and the handed reader says open: the reader is what the rule reads.
     const none = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
       ...engine,
@@ -1318,8 +1334,8 @@ describe("SeedConfigSchema: a read-only seed must be managed (#1089)", () => {
   const fromDefaults = `readOnly: true needs a managed connection, and this one has managed: false from defaults.managed: ${why}`;
   // This describe's engine, postgres, does not enforce the mode, so each read-only case also carries the
   // engine's own refusal first; the managed rule is the second issue, and its absence is the assertion where
-  // the seed is managed. The same cases over etcd, which enforces it, are in the describe
-  // "SeedConfigSchema: a read-only etcd seed (#1089 E6)" below.
+  // the seed is managed. The same cases over an engine that keeps the mode are in the describe
+  // "SeedConfigSchema: a read-only seed of an engine that keeps the mode (#1089 E6)" below.
   const enginePostgres =
     "readOnly is not offered for postgres: its provider does not enforce a read-only mode, so the connection would be listed as read-only and still write. Remove readOnly from this connection, or connect with a database role that cannot write.";
 
@@ -1377,11 +1393,11 @@ describe("SeedConfigSchema: a read-only seed must be managed (#1089)", () => {
 });
 
 /**
- * The cases of the read-only rules that need an engine whose provider enforces the mode (#1089 E6), which no
- * engine did until etcd: each seed is refused by the managed rule alone, as one issue, or loads.
+ * The cases of the read-only rules that need an engine whose provider keeps the mode (#1089 E6), `KEEPS_THE_MODE`
+ * read at run time: each seed is refused by the managed rule alone, as one issue, or loads.
  */
-describe("SeedConfigSchema: a read-only etcd seed (#1089 E6)", () => {
-  const etcd = { id: "cluster", name: "Cluster", type: "etcd", host: "etcd.internal", roles: ["*"] };
+describe("SeedConfigSchema: a read-only seed of an engine that keeps the mode (#1089 E6)", () => {
+  const keeping = { id: "cluster", name: "Cluster", type: KEEPS_THE_MODE, host: "db.internal", roles: ["*"] };
   const issuesOf = (config: unknown) => {
     const result = SeedConfigSchema.safeParse(config);
     return result.success ? [] : result.error.issues.map((issue) => [issue.path.join("."), issue.message]);
@@ -1390,14 +1406,14 @@ describe("SeedConfigSchema: a read-only etcd seed (#1089 E6)", () => {
     "an unmanaged seed is copied into the browser of every user its roles admit, with its password and TLS client key, and Duplicate turns that copy into a connection of the user's own whose readOnly can be cleared. Set managed: true on this connection, or remove readOnly.";
 
   it("refuses readOnly: true beside managed: false, as the one managed issue", () => {
-    expect(issuesOf({ version: "1", connections: [{ ...etcd, readOnly: true, managed: false }] })).toEqual([
+    expect(issuesOf({ version: "1", connections: [{ ...keeping, readOnly: true, managed: false }] })).toEqual([
       ["connections.0.readOnly", `readOnly: true needs a managed connection, and this one has managed: false: ${why}`],
     ]);
   });
 
   it("refuses it when managed: false comes from defaults.managed, naming defaults.managed", () => {
     expect(
-      issuesOf({ version: "1", defaults: { managed: false }, connections: [{ ...etcd, readOnly: true }] }),
+      issuesOf({ version: "1", defaults: { managed: false }, connections: [{ ...keeping, readOnly: true }] }),
     ).toEqual([
       [
         "connections.0.readOnly",
@@ -1411,81 +1427,22 @@ describe("SeedConfigSchema: a read-only etcd seed (#1089 E6)", () => {
       issuesOf({
         version: "1",
         defaults: { managed: false },
-        connections: [{ ...etcd, readOnly: true, managed: true }],
+        connections: [{ ...keeping, readOnly: true, managed: true }],
       }),
     ).toEqual([]);
-    expect(issuesOf({ version: "1", connections: [{ ...etcd, readOnly: true }] })).toEqual([]);
+    expect(issuesOf({ version: "1", connections: [{ ...keeping, readOnly: true }] })).toEqual([]);
   });
 
-  it("refuses a string readOnly on an etcd seed, naming the field", () => {
-    const result = SeedConnectionSchema.safeParse({ ...etcd, readOnly: "true" });
+  it("refuses a string readOnly on such a seed, naming the field", () => {
+    const result = SeedConnectionSchema.safeParse({ ...keeping, readOnly: "true" });
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["readOnly"]);
   });
 
-  it("carries readOnly: true on an etcd seed through validation", () => {
-    const result = SeedConnectionSchema.safeParse({ ...etcd, readOnly: true });
+  it("carries readOnly: true on such a seed through validation", () => {
+    const result = SeedConnectionSchema.safeParse({ ...keeping, readOnly: true });
     expect(result.success).toBe(true);
     expect(result.data?.readOnly).toBe(true);
-  });
-});
-
-describe("SeedConfigSchema: an etcd seed opted into MCP", () => {
-  const etcd = { id: "cluster", name: "Cluster", type: "etcd", host: "etcd.internal", roles: ["*"] };
-  const issuesOf = (connection: Record<string, unknown>) =>
-    (SeedConfigSchema.safeParse({ version: "1", connections: [connection] }).error?.issues ?? []).map((issue) => [
-      issue.path.join("."),
-      issue.message,
-    ]);
-
-  it("parses one with mcp: true and a user of its own, which the server proves reads only when it opens", () => {
-    expect(issuesOf({ ...etcd, user: "agent_reader", password: "${ETCD_READER_PASSWORD}", mcp: true })).toEqual([]);
-  });
-
-  it("refuses one with mcp: true that signs in as root, naming the field and why", () => {
-    expect(issuesOf({ ...etcd, user: "root", password: "${ETCD_ROOT_PASSWORD}", mcp: true })).toEqual([
-      ["connections.0.user", `Seed connection "cluster": user is refused: ${ETCD_MCP_ROOT_REFUSAL}`],
-    ]);
-  });
-
-  it("leaves root, and a user written as a reference, to the editor and to the check at open", () => {
-    expect(issuesOf({ ...etcd, user: "root", password: "${ETCD_ROOT_PASSWORD}" })).toEqual([]);
-    expect(issuesOf({ ...etcd, user: "root", password: "${ETCD_ROOT_PASSWORD}", mcp: false })).toEqual([]);
-    expect(issuesOf({ ...etcd, user: "${ETCD_USER}", password: "${ETCD_PASSWORD}", mcp: true })).toEqual([]);
-  });
-
-  it("parses one that says nothing of mcp", () => {
-    expect(SeedConfigSchema.safeParse({ version: "1", connections: [etcd] }).success).toBe(true);
-  });
-
-  it("judges the agent user MCP signs in as, so root as the seed's user beside an agent user of its own loads", () => {
-    const owner = { ...etcd, user: "root", password: "${ETCD_ROOT_PASSWORD}", mcp: true };
-    expect(issuesOf({ ...owner, agentUser: "agent_reader", agentPassword: "${ETCD_AGENT_PASSWORD}" })).toEqual([]);
-    // A reference agent user is unknown at load, and the proof refuses root when the connection opens.
-    expect(issuesOf({ ...owner, agentUser: "${ETCD_AGENT_USER}", agentPassword: "${ETCD_AGENT_PASSWORD}" })).toEqual(
-      [],
-    );
-  });
-
-  it("judges the seed's user when the agent user is empty, so root as that user is refused at user", () => {
-    expect(
-      issuesOf({
-        ...etcd,
-        user: "root",
-        password: "${ETCD_ROOT_PASSWORD}",
-        mcp: true,
-        agentUser: "",
-        agentPassword: "",
-      }),
-    ).toEqual([["connections.0.user", `Seed connection "cluster": user is refused: ${ETCD_MCP_ROOT_REFUSAL}`]]);
-  });
-
-  it("refuses root as the agent user, at agentUser", () => {
-    expect(
-      issuesOf({ ...etcd, user: "owner", mcp: true, agentUser: "root", agentPassword: "${ETCD_AGENT_PASSWORD}" }),
-    ).toEqual([
-      ["connections.0.agentUser", `Seed connection "cluster": agentUser is refused: ${ETCD_MCP_ROOT_REFUSAL}`],
-    ]);
   });
 });
 
@@ -2199,7 +2156,7 @@ describe("SeedConfigSchema: an entry whose type names no provider (FND-1)", () =
  */
 describe("SeedConfigSchema: the file-wide checks run once every entry's own fields are valid", () => {
   const pg = { name: "PG", type: "postgres", host: "db", roles: ["*"] };
-  const etcd = { id: "cluster", name: "Cluster", type: "etcd", host: "etcd.internal", roles: ["*"] };
+  const keeping = { id: "cluster", name: "Cluster", type: KEEPS_THE_MODE, host: "db.internal", roles: ["*"] };
   const pathsOf = (connections: unknown[]) => {
     const result = SeedConfigSchema.safeParse({ version: "1", connections });
     if (result.success) throw new Error("the premise: the file is refused");
@@ -2224,7 +2181,7 @@ describe("SeedConfigSchema: the file-wide checks run once every entry's own fiel
   });
 
   it("reports a field refusal and not an unmanaged readOnly behind it", () => {
-    const unmanagedReadOnly = { ...etcd, readOnly: true, managed: false };
+    const unmanagedReadOnly = { ...keeping, readOnly: true, managed: false };
     expect(pathsOf([{ ...pg, id: "a", name: "" }, unmanagedReadOnly])).toEqual(["connections.0.name"]);
     expect(pathsOf([{ ...pg, id: "a" }, unmanagedReadOnly])).toEqual(["connections.1.readOnly"]);
   });

@@ -237,15 +237,15 @@ describe("Studio's grant of each policy and MCP claim", () => {
   });
 
   test("a write reach request is capped at the grant, and read open where no record exists", () => {
-    const etcd = (writeReach: PolicyClaims["writeReach"]) => grantOf("etcd", request({ writeReach }));
+    const recordedGuarded = (writeReach: PolicyClaims["writeReach"]) =>
+      grantOf(UNRECORDED, request({ writeReach }), rowWith(UNRECORDED, { writeReach: "guarded" }));
     const recordedNone = (writeReach: PolicyClaims["writeReach"]) =>
       grantOf(UNRECORDED, request({ writeReach }), rowWith(UNRECORDED, { writeReach: "none" }));
 
-    expect(legacyRegisterTable("writeReach").etcd).toBe("guarded");
     expect(legacyRegisterTable("writeReach").postgres).toBe("open");
-    expect(etcd("none").writeReach).toBe("guarded");
-    expect(etcd("guarded").writeReach).toBe("guarded");
-    expect(etcd("open").writeReach).toBe("open");
+    expect(recordedGuarded("none").writeReach).toBe("guarded");
+    expect(recordedGuarded("guarded").writeReach).toBe("guarded");
+    expect(recordedGuarded("open").writeReach).toBe("open");
     expect(
       grantOf("postgres", request({ writeReach: "open" }), rowWith("postgres", { writeReach: "none" })).writeReach,
     ).toBe("open");
@@ -458,12 +458,18 @@ describe("Studio's grant of each policy and MCP claim", () => {
         (type) => legacyEngineGrants(type).readOnlyEnforced !== (legacyEngineGrants(type).writeReach !== "open"),
       ),
     ).toEqual([]);
-    expect(grantOf("etcd", request({ writeReach: "guarded" })).readOnlyEnforced).toBe(true);
+    expect(
+      grantOf(UNRECORDED, request({ writeReach: "guarded" }), rowWith(UNRECORDED, { writeReach: "guarded" }))
+        .readOnlyEnforced,
+    ).toBe(true);
     expect(
       grantOf(UNRECORDED, request({ writeReach: "none" }), rowWith(UNRECORDED, { writeReach: "none" }))
         .readOnlyEnforced,
     ).toBe(true);
-    expect(grantOf("etcd", request({ writeReach: "open" })).readOnlyEnforced).toBe(false);
+    expect(
+      grantOf(UNRECORDED, request({ writeReach: "open" }), rowWith(UNRECORDED, { writeReach: "guarded" }))
+        .readOnlyEnforced,
+    ).toBe(false);
     expect(grantOf(UNRECORDED, request({ writeReach: "none" })).readOnlyEnforced).toBe(false);
   });
 
@@ -1156,7 +1162,9 @@ describe("the register's legacy rows the grant reader reads", () => {
       "the grant reader holds no legacy grants for toString: the legacy adapter serves no engine of that id",
     );
     // Vacuity: a served engine's grants are its legacy row's, granted against its request.
-    expect(legacyEngineGrants("etcd")).toEqual(grantOf("etcd", BUNDLED_CLAIM_REQUESTS.etcd));
+    const served = legacyEngineIds()[0];
+    if (served === undefined) throw new Error("the legacy adapter serves no engine");
+    expect(legacyEngineGrants(served)).toEqual(grantOf(served, BUNDLED_CLAIM_REQUESTS[served]));
   });
 
   test("legacyGrantRows refuses an engine the register holds no legacy row for, naming it", () => {
