@@ -4,9 +4,10 @@
  * pasted text into entries the dialog can fill the form from. The dialog calls `load` only when the import opens, so
  * the parser and what it imports reach the browser only then.
  *
- * Types only, so a parser module can name them without importing the dialog, its icons or anything server-side. A
- * parser runs in the browser: it imports no `node:` module and no provider, sends nothing, logs nothing and stores
- * nothing.
+ * Types, and the sentences the dialog and the server route of an import read on the server share
+ * (src/app/api/connections/import/route.ts), with no import of a value, so a parser module can name them without
+ * importing the dialog, its icons or anything server-side. A parser runs in the browser: it imports no `node:` module
+ * and no provider, sends nothing, logs nothing and stores nothing.
  */
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import type { SSLConfig } from "@/lib/types";
@@ -48,3 +49,9 @@ export interface ConnectionImportDeclaration {
   /** Loads the parser; called when the import opens, never before. */
   readonly load: () => Promise<ConnectionImporter>;
 }
+
+/** The refusal of a pasted text over the 1 MiB an import reads, in the dialog before a send and on the server. */
+export const CONNECTION_IMPORT_TEXT_TOO_LARGE = "The pasted text is larger than 1 MiB, the most Studio reads.";
+
+/** The server's refusal of an import for an engine whose import its provider package does not read on the server. */
+export const NO_SERVER_IMPORT = "This engine has no import that is read on the server.";
