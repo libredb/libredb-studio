@@ -60,8 +60,7 @@ What gets mailed is `pcsc-listing.html` beside this file, not the sections below
 > search provider's own account of why it declares none is counted as a declaration, and the
 > answer comes back as eleven. PostgreSQL and MySQL spread the value in from a connect-time
 > probe instead of writing a literal, which is why `DECLARES_EXPLAIN_FORMAT` in
-> `tests/unit/marketplace-copy.test.ts` carries a second alternative for them. Alongside it is the read-only agent rail
-> ([`docs/AGENT.md`](https://github.com/libredb/libredb-studio/blob/main/docs/AGENT.md)),
+> `tests/unit/marketplace-copy.test.ts` carries a second alternative for them. Alongside it is the read-only agent rail,
 > which executes statements on PostgreSQL, SQLite, DuckDB, SQL Server, MySQL, Kubernetes, MongoDB, ClickHouse, libSQL, InfluxDB 3 (SQL), Elasticsearch, OpenSearch, Oracle, Db2 LUW, Apache Cassandra, Couchbase, Apache Druid, LibreDB, InfluxDB (InfluxQL), Weaviate, Qdrant, Neo4j, Milvus, Redis, etcd, Oxia, RabbitMQ, Apache Kafka, S3-compatible object storage, Firestore, SNMP, NETCONF, Modbus, Prometheus, OPC UA, MTConnect, MQTT, Sparkplug B and Trino only (`queryReadOnly`
 > exists on those providers alone), each under the read-only boundary `docs/AGENT.md` documents for it.
 > Do NOT write that the database itself refuses the write: on Kubernetes Studio's request allowlist and the identity's

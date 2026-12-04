@@ -148,7 +148,7 @@ Todos os motores SQL compartilham o mesmo explorador de esquema, diagramas ER, c
 | **PostgreSQL** | `pg` | IDE SQL completo, planos EXPLAIN, transações, cancelamento de consultas (`pg_cancel_backend`) |
 | **MySQL** | `mysql2` | IDE SQL completo, EXPLAIN, transações, cancelamento de consultas (`KILL QUERY`) |
 | **Oracle** | `oracledb` (modo Thin) | IDE SQL completo, paginação com `FETCH FIRST N ROWS`, views de monitoramento `V$`, `ANALYZE TABLE`, `ALTER INDEX REBUILD`, transações |
-| **Db2 LUW** | `db2-node` (um cliente DRDA em Rust num addon N-API nativo, sem cliente da IBM) | IDE SQL para Db2 em Linux, UNIX e Windows: navegador de esquemas com tabelas, views, tabelas de consulta materializada, aliases, sequências, módulos, rotinas e triggers, definições armazenadas, paginação com `FETCH FIRST` / `OFFSET`, RUNSTATS e REORG por tabela. TLS é obrigatório a menos que você o desative de propósito, porque sem ele o driver envia a senha em texto puro. O driver lê errado alguns tipos (texto não ASCII, BIGINT acima de 2^53, BOOLEAN, XML, LOBs), então a edição em linha, a importação, EXPLAIN, as transações e o cancelamento estão desativados; os problemas conhecidos estão em [`docs/providers/db2.md`](docs/providers/db2.md) |
+| **Db2 LUW** | `db2-node` (um cliente DRDA em Rust num addon N-API nativo, sem cliente da IBM) | IDE SQL para Db2 em Linux, UNIX e Windows: navegador de esquemas com tabelas, views, tabelas de consulta materializada, aliases, sequências, módulos, rotinas e triggers, definições armazenadas, paginação com `FETCH FIRST` / `OFFSET`, RUNSTATS e REORG por tabela. TLS é obrigatório a menos que você o desative de propósito, porque sem ele o driver envia a senha em texto puro. O driver lê errado alguns tipos (texto não ASCII, BIGINT acima de 2^53, BOOLEAN, XML, LOBs), então a edição em linha, a importação, EXPLAIN, as transações e o cancelamento estão desativados |
 | **SQL Server** | `mssql` (tedious) | IDE SQL completo, paginação com `TOP N` / `OFFSET FETCH`, DMVs `sys.dm_*`, `UPDATE STATISTICS`, `DBCC CHECKDB`, transações, detecção automática de Azure SQL |
 | **SQLite** | `bun:sqlite` / `node:sqlite` (conforme o runtime) | IDE SQL completo, em arquivo ou em memória |
 | **libSQL** | Sem driver, HTTP puro (protocolo Hrana, `POST /v2/pipeline`, porta 8080) | IDE SQL completo. O mesmo type-id conecta tanto a um servidor libSQL próprio (`sqld`) quanto ao Turso Cloud. É o dialeto SQLite pela rede, e com `dbstat` informa o tamanho real em bytes de tabelas e índices. A credencial é um auth token, não uma senha. Só há duas operações de manutenção — reindex e verificação de integridade: `VACUUM`, `ANALYZE` e `PRAGMA optimize` são rejeitados pelo servidor |
@@ -291,7 +291,6 @@ bun run test:coverage  # relatório de cobertura
 
 O material aprofundado está, por enquanto, só em inglês:
 
-- [Providers de banco de dados](docs/DATABASE_PROVIDERS.md) · [Referência por motor](docs/providers/README.md)
 - [Configuração OIDC](docs/OIDC.md) · [Camada de storage](docs/STORAGE.md)
 - [Helm Chart](docs/HELM_CHART.md) · [Canais de distribuição](docs/CHANNELS.md)
 

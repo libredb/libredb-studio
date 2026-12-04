@@ -187,8 +187,6 @@ Twenty-seven further engines speak the wire protocol of one of the forty-two dri
 | Redpanda | `kafka` | Full |
 | Materialize · RisingWave | `postgres` | Partial |
 
-Details, probed versions and each caveat: [`docs/providers/README.md`](https://github.com/libredb/libredb-studio/blob/main/docs/providers/README.md).
-
 ---
 
 ## Key features

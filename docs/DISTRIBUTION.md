@@ -548,8 +548,8 @@ ships English-only ICU data — safe here because every server-side locale call 
 `en-US` explicitly.
 
 Oracle **Thick** mode needs Oracle Instant Client, which has no musl build, so it is reachable on
-the default tag only — see [providers/oracle.md](providers/oracle.md).
-The darwin-x64 standalone tarball, which `npx @libredb/studio` and Homebrew install on an Intel Mac, has no Thick mode either: node-oracledb 26.0.0 ships no addon for that target ([providers/oracle.md §4.4](providers/oracle.md#44-thick-mode-opt-in-oracle_client_lib_dir)).
+the default tag only.
+The darwin-x64 standalone tarball, which `npx @libredb/studio` and Homebrew install on an Intel Mac, has no Thick mode either: node-oracledb 26.0.0 ships no addon for that target.
 
 **All three prune the payload.** Next's output file tracing sweeps the repository root into
 `.next/standalone`, so every image used to unpack `src/`, `scripts/`, the lockfile and the tooling
@@ -1648,7 +1648,6 @@ LibreDB Studio for VS Code lives in [`vscode-extension/`](../vscode-extension), 
 It has been on the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=libredb.libredb-studio) since 21 October 2026, under the publisher `libredb`: 0.1.0 and 0.1.1 as pre-releases, then 0.2.0 as its first release.
 A listing with pre-releases only refuses a plain install (`code --install-extension libredb.libredb-studio` fails with "it has no release version"), which is why 0.2.0 is a release.
 This section is its release runbook.
-Its build, tests and CI job are in [docs/TOOLCHAIN.md, "VS Code extension"](TOOLCHAIN.md#vs-code-extension-vscode-extension).
 
 ### The version line
 
@@ -1901,7 +1900,7 @@ setups still publish the rest:
 | `AUR_SSH_PRIVATE_KEY` | The aur job: render, build and `git push` of `libredb-studio-bin` to `ssh://aur@aur.archlinux.org/libredb-studio-bin.git`. The private half of the SSH key registered on the project's AUR account (`channels@libredb.org`). Runs only while the `aur` channel is `live` | AUR push skipped |
 | `WINGETCREATE_GITHUB_TOKEN` | The winget job: `wingetcreate update --submit` PRs to `microsoft/winget-pkgs`. Classic PAT with `public_repo` scope — wingetcreate does not support fine-grained PATs | winget submission skipped |
 | `CAPROVER_CATALOG_TOKEN` | `caprover-fork.yml`: fast-forwarding the `libredb/caprover-one-click-apps` fork, creating it first when `update.fork.mode` is `create_or_update`, and pushing the `libredb-studio-<version>` branch a member opens the CapRover catalog PR from. For `mode: update`, a fine-grained PAT with access to `libredb/caprover-one-click-apps` only and Contents read and write; `create_or_update` also needs GitHub's fork endpoint (Administration write on the org's repositories). See [Staging an upstream catalog change on a fork](#staging-an-upstream-catalog-change-on-a-fork) | The workflow validates the templates and pushes nothing |
-| `PLUGIN_MIRROR_TOKEN` | `claude-plugin-mirror.yml`: pushing `plugins/libredb-studio` and `LICENSE` from `main` to the root of `libredb/libredb-studio-claude-plugin`, the read-only copy for Anthropic's plugin directory ([docs/MCP.md, "Plugin and skill"](MCP.md#plugin-and-skill)). A fine-grained PAT, resource owner `libredb`, access to `libredb/libredb-studio-claude-plugin` only, Contents read and write, with an expiry, stored in the `claude-plugin-mirror` environment, which only `main` can deploy to. A run with nothing to push still proves it with a dry-run push, so after replacing it, run the workflow on `main` | The run fails with an error naming the secret, and nothing is pushed |
+| `PLUGIN_MIRROR_TOKEN` | `claude-plugin-mirror.yml`: pushing `plugins/libredb-studio` and `LICENSE` from `main` to the root of `libredb/libredb-studio-claude-plugin`, the read-only copy for Anthropic's plugin directory. A fine-grained PAT, resource owner `libredb`, access to `libredb/libredb-studio-claude-plugin` only, Contents read and write, with an expiry, stored in the `claude-plugin-mirror` environment, which only `main` can deploy to. A run with nothing to push still proves it with a dry-run push, so after replacing it, run the workflow on `main` | The run fails with an error naming the secret, and nothing is pushed |
 
 `PLUGIN_MIRROR_TOKEN` is the exception: the plugin's copy is no channel, and its run fails without the token, because a copy that quietly stopped following `main` would be submitted stale.
 

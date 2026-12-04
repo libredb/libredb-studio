@@ -470,7 +470,7 @@ The exporter, its RBAC, the contract per kind and the checks it runs are in [doc
 
 ## Browsing the cluster with the Kubernetes provider
 
-To browse the cluster itself with the Kubernetes provider, as a seeded connection or as a connection of one's own where custom connections are allowed, give it a ServiceAccount token bound to `view` or a reader role, as [the Kubernetes provider](providers/kubernetes.md#45-a-serviceaccount-token-view-and-studio-reader) shows.
+To browse the cluster itself with the Kubernetes provider, as a seeded connection or as a connection of one's own where custom connections are allowed, give it a ServiceAccount token bound to `view` or a reader role.
 Never paste a personal `sha256~` token, such as `oc whoami -t` prints: it carries every right of that user, stays valid until the cluster expires it, and is saved with the connection.
 
 ## Running the image with an arbitrary user id
