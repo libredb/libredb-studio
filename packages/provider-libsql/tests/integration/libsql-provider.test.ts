@@ -197,6 +197,31 @@ describe("LibSQLProvider configuration", () => {
     );
   });
 
+  test("the open's probe waits the statement timeout it is handed, never past the deadline", async () => {
+    server.hang = (sql) => sql === "SELECT 1";
+    try {
+      const context = { ...openContext(server.port), statementTimeoutMs: 50 };
+      const refused = refusalOf(await rejection(served().open(context)));
+      expect(refused.kind).toBe("connection");
+      expect(refused.message).toBe(
+        "Failed to connect to libSQL: libSQL request failed: The request did not finish within its time limit",
+      );
+      expect(context.signal.aborted).toBe(false);
+
+      // A statement timeout longer than the time left: the open's deadline still ends the probe.
+      const bounded = {
+        ...openContext(server.port),
+        deadline: Date.now() + 50,
+        signal: AbortSignal.timeout(50),
+        statementTimeoutMs: 3_600_000,
+      };
+      const ended = refusalOf(await rejection(served().open(bounded)));
+      expect(ended.kind).toBe("connection");
+    } finally {
+      server.hang = () => false;
+    }
+  });
+
   test("reports an unreachable server as a connection failure naming host and port", async () => {
     const closed = await startHranaServer(answerFor);
     const port = closed.port;

@@ -157,6 +157,17 @@ function probeSignal(ctx: CallContext): AbortSignal {
   return AbortSignal.any([ctx.signal, AbortSignal.timeout(AGENT_PROOF_TIMEOUT_MS)]);
 }
 
+/**
+ * The signal the open's connect probe is sent with: the open's own, and, where the open is handed a statement timeout
+ * (`ctx.statementTimeoutMs`), that timeout as well, whichever ends first, as the legacy provider bounded its probe by
+ * its query timeout. Handed none, the probe waits the open's time left alone.
+ */
+function connectProbeSignal(ctx: OpenContext): AbortSignal {
+  return ctx.statementTimeoutMs === undefined
+    ? ctx.signal
+    : AbortSignal.any([ctx.signal, AbortSignal.timeout(ctx.statementTimeoutMs)]);
+}
+
 async function open(ctx: OpenContext): Promise<OpenAnswer<LibSQLSession>> {
   try {
     const resolved = resolveConnection(ctx);
@@ -179,7 +190,7 @@ async function open(ctx: OpenContext): Promise<OpenAnswer<LibSQLSession>> {
       lookup: (host) => egress.lookup(host),
     });
     try {
-      await transport.execute(CONNECT_PROBE_SQL, { signal: ctx.signal });
+      await transport.execute(CONNECT_PROBE_SQL, { signal: connectProbeSignal(ctx) });
       if (readOnlyProfile) {
         await verifyAgentProfile((sql) => transport.execute(sql, { signal: probeSignal(ctx) }));
       }
