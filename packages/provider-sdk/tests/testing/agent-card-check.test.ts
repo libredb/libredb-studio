@@ -64,7 +64,8 @@ function candidate(low = "1"): Json {
 }
 
 describe("checkAgentCard", () => {
-  test("the kit refuses what the host would refuse and answers what it would read", () => {
+  // One title per case: each kit check compiles the manifest schema, which takes most of a second under coverage on CI.
+  test("an accepting check is called twice, synchronously, with Studio's frozen copy of the stated fields", () => {
     const accepting = planted((() => ({ accepted: true })) as ProviderFunction);
     expect(checkAgentCard(accepting.module, { engine: "exampledb", candidate: candidate() })).toEqual({
       kind: "checked",
@@ -78,8 +79,9 @@ describe("checkAgentCard", () => {
       expect(Object.isFrozen(call.args[0])).toBe(true);
       expect(Object.isFrozen((call.args[0] as AgentCardValues).current)).toBe(true);
     }
+  });
 
-    // A declared refusal at a leaf path is answered with its declared sentence.
+  test("a declared refusal at a leaf path is answered with its declared sentence", () => {
     const refusing = planted(((values: AgentCardValues) =>
       (values.current as Json).limits.low === "1"
         ? { accepted: false, refusals: [{ code: "not-a-size", field: "current.limits.low" }] }
@@ -96,15 +98,17 @@ describe("checkAgentCard", () => {
         ],
       },
     });
+  });
 
-    // A candidate the card's fields refuse never reaches the check.
+  test("a candidate the card's fields refuse never reaches the check", () => {
     const values = planted((() => ({ accepted: true })) as ProviderFunction);
     expect(
       checkAgentCard(values.module, { engine: "exampledb", candidate: { ...candidate(), extra: randomUUID() } }),
     ).toEqual({ kind: "values-refused", refusals: [{ rule: "card-field-unstated", path: "extra" }] });
     expect(values.calls).toEqual([]);
+  });
 
-    // A manifest the host would refuse is answered with its refusals, and the check is never called.
+  test("a manifest the host would refuse is answered with its refusals, and the check is never called", () => {
     const refused = planted(
       (() => ({ accepted: true })) as ProviderFunction,
       (m) => (m.engines[0].statementLanguageData.agent.card.change = "index"),
@@ -117,51 +121,51 @@ describe("checkAgentCard", () => {
       ]);
     }
     expect(refused.calls).toEqual([]);
+  });
 
-    // Every failure the host logs is a finding by its kind, the function's own words never in it.
-    const marker = `marker-${randomUUID()}`;
-    const failures: [string, ProviderFunction, AgentCardCheckFailure][] = [
-      [
-        "a throw",
-        (() => {
-          throw new Error(marker);
-        }) as ProviderFunction,
-        "threw",
-      ],
-      ["a promise", (() => Promise.resolve({ accepted: true })) as ProviderFunction, "thenable"],
-      ["an answer outside the form", (() => ({ accepted: marker })) as ProviderFunction, "wrong-form"],
-      [
-        "an undeclared code",
-        (() => ({ accepted: false, refusals: [{ code: "too-big" }] })) as ProviderFunction,
-        "undeclared-refusal",
-      ],
-      [
-        "the generic code",
-        (() => ({ accepted: false, refusals: [{ code: "resize-unchecked" }] })) as ProviderFunction,
-        "undeclared-refusal",
-      ],
-      [
-        "a group's path",
-        (() => ({ accepted: false, refusals: [{ code: "not-a-size", field: "current.limits" }] })) as ProviderFunction,
-        "undeclared-field",
-      ],
-      [
-        "no path of the card",
-        (() => ({
-          accepted: false,
-          refusals: [{ code: "not-a-size", field: "current.limits.mid" }],
-        })) as ProviderFunction,
-        "undeclared-field",
-      ],
-    ];
-    const found = failures.map(([name, check]) => [
-      name,
-      checkAgentCard(planted(check).module, { engine: "exampledb", candidate: candidate() }),
-    ]);
-    expect(found).toEqual(failures.map(([name, , failure]) => [name, { kind: "check-failed", failure }]));
+  // Every failure the host logs is a finding by its kind, the function's own words never in it.
+  const marker = `marker-${randomUUID()}`;
+  test.each<[string, ProviderFunction, AgentCardCheckFailure]>([
+    [
+      "a throw",
+      (() => {
+        throw new Error(marker);
+      }) as ProviderFunction,
+      "threw",
+    ],
+    ["a promise", (() => Promise.resolve({ accepted: true })) as ProviderFunction, "thenable"],
+    ["an answer outside the form", (() => ({ accepted: marker })) as ProviderFunction, "wrong-form"],
+    [
+      "an undeclared code",
+      (() => ({ accepted: false, refusals: [{ code: "too-big" }] })) as ProviderFunction,
+      "undeclared-refusal",
+    ],
+    [
+      "the generic code",
+      (() => ({ accepted: false, refusals: [{ code: "resize-unchecked" }] })) as ProviderFunction,
+      "undeclared-refusal",
+    ],
+    [
+      "a group's path",
+      (() => ({ accepted: false, refusals: [{ code: "not-a-size", field: "current.limits" }] })) as ProviderFunction,
+      "undeclared-field",
+    ],
+    [
+      "no path of the card",
+      (() => ({
+        accepted: false,
+        refusals: [{ code: "not-a-size", field: "current.limits.mid" }],
+      })) as ProviderFunction,
+      "undeclared-field",
+    ],
+  ])("a check that answers with %s is a finding by its kind, its own words never in it", (_name, check, failure) => {
+    const found = checkAgentCard(planted(check).module, { engine: "exampledb", candidate: candidate() });
+    expect(found).toEqual({ kind: "check-failed", failure });
     expect(JSON.stringify(found)).not.toContain(marker);
+  });
 
-    // A module the loader refuses is thrown, and an engine the manifest does not declare is the test's own defect.
+  test("a module the loader refuses is thrown, and an engine the manifest does not declare is the test's defect", () => {
+    const accepting = planted((() => ({ accepted: true })) as ProviderFunction);
     expect(() =>
       checkAgentCard({ ...accepting.module, functions: {} } as unknown as ProviderModule, {
         engine: "exampledb",
