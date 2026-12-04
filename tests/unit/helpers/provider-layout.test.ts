@@ -129,11 +129,9 @@ describe("the legacy layout", () => {
     expect({
       elasticsearch: providerTriad(REPOSITORY_ROOT, "elasticsearch").code,
       opensearch: providerTriad(REPOSITORY_ROOT, "opensearch").code,
-      influxdb3: providerTriad(REPOSITORY_ROOT, "influxdb3").code,
     }).toEqual({
       elasticsearch: search,
       opensearch: search,
-      influxdb3: path.join(REPOSITORY_ROOT, ...PROVIDERS, "timeseries", "influxdb"),
     });
   });
 

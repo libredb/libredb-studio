@@ -60,8 +60,6 @@ const DEFAULT_PORTS: Record<string, string> = {
   mssql: "1433",
   etcd: "2379",
   milvus: "19530",
-  influxdb: "8086",
-  influxdb3: "8181",
   oxia: "6648",
   databend: "8000",
   snowflake: "",
@@ -91,10 +89,6 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   etcd: ["host", "port", "user", "password"],
   // The consent to a cleartext password is a field of Db2's own (#786).
   db2: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
-  // The consent to a cleartext password or token is both InfluxDB types' too; InfluxDB 3 takes no user name,
-  // its token being the password (InfluxDB spec A.3).
-  influxdb: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
-  influxdb3: ["host", "port", "password", "database", "allowInsecureAuth"],
   // The warehouse and the consent to a cleartext password are fields of Databend's own (design 6.1).
   databend: ["host", "port", "user", "password", "database", "warehouse", "allowInsecureAuth"],
   bigquery: ["database", "schema", "password", "location"],

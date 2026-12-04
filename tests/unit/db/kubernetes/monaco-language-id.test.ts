@@ -7,7 +7,7 @@
  * core languages that file extracts from the installed editor are read here as the generated list of the editor's own
  * languages, which that file's "the generated list of the editor's own languages is every id the served bundle
  * registers" holds to the bundle's three places; the controls `lua` and `pgsql` are read from the same list. The rule
- * over the other custom languages stays in that file on the Cypher, InfluxQL and console titles, whose title no longer
+ * over the other custom languages stays in that file on the Cypher and console titles, whose title no longer
  * names kubectl. Kubernetes' switch ports or removes tests/unit/db/kubernetes/ and names each title here in its case
  * table.
  */

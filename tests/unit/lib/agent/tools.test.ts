@@ -3175,7 +3175,7 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
 
       A row budget refusal states the overrun and stops there. The number it would take to
       succeed is the bound the refusal itself names, so this says it: not the run's row budget,
-      because a provider may refuse at a lower bound of its own (InfluxQL's cell cut, a search
+      because a provider may refuse at a lower bound of its own (a provider's own cell cut, a search
       engine's result limit), and a LIMIT it refuses again costs another repair attempt.
     */
     const rowsBudget = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxResultRows;
@@ -3200,7 +3200,7 @@ describe("runReadQueryTool — a database error is repairable, bounded, and neve
     test("a row budget refusal at a bound below the run's row budget names that bound, never the run's", async () => {
       const allowed = rowsBudget - 163;
       const h = harness({}, async () => {
-        throw new RowBudgetRefusal(rowBudgetSentence(allowed + 1, allowed), "influxdb");
+        throw new RowBudgetRefusal(rowBudgetSentence(allowed + 1, allowed), "postgres");
       });
 
       const outcome = await runReadQueryTool(h.context, { sql: "SELECT * FROM orders" });

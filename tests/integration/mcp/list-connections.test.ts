@@ -206,7 +206,7 @@ describe("the answer", () => {
     // so the two independent pins are the wire's own tools/list and the records read directly, in both directions:
     // a row names a tool exactly when agent mode executes on the engine, MCP offers it, its statement read is open
     // and its language declares a facet, and then the facet's own tool. Druid is the control seed that only its
-    // statement-read record keeps closed; Snowflake and InfluxDB over InfluxQL are closed by their other records.
+    // statement-read record keeps closed; Snowflake is closed by its other records.
     const WAREHOUSE = {
       id: "warehouse",
       type: "snowflake",
@@ -217,8 +217,6 @@ describe("the answer", () => {
       authMethod: "pat",
     };
     const seeds = [
-      { id: "metrics", type: "influxdb3", host: "127.0.0.1", port: 8181, database: "home" },
-      { id: "legacy-metrics", type: "influxdb", host: "127.0.0.1", port: 8086, database: "home" },
       { id: "search", type: "elasticsearch", host: "127.0.0.1", port: 9200 },
       { id: "fork-search", type: "opensearch", host: "127.0.0.1", port: 9201 },
       { id: "ledger", type: "oracle", host: "127.0.0.1", port: 1521, database: "FREEPDB1" },
@@ -249,9 +247,8 @@ describe("the answer", () => {
         const open = AGENT_EXECUTION.includes(type) && exposable[type] && statementRead[type];
         expect([row.id, row.read_tool]).toEqual([row.id, open && facet !== null ? facet.tool : null]);
       }
-      const closed = new Set(["seed:legacy-metrics", "seed:olap", "seed:warehouse"]);
+      const closed = new Set(["seed:olap", "seed:warehouse"]);
       expect(rows.filter((row) => closed.has(row.id)).map((row) => [row.id, row.read_tool])).toEqual([
-        ["seed:legacy-metrics", null],
         ["seed:olap", null],
         ["seed:warehouse", null],
       ]);

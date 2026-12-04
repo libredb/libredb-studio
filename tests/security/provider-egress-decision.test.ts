@@ -162,27 +162,6 @@ async function factoryConnect(type: DatabaseType, host: string, port: number): P
     );
 }
 
-/** The engines whose provider docs say how an address is refused (their "Where the connection may connect" subsection). */
-const N4_ENGINES: readonly DatabaseType[] = ["influxdb", "influxdb3"];
-
-describe("what the provider docs of InfluxDB and InfluxDB 3 say about egress (FND-2 slice 2b-3a)", () => {
-  test.each(N4_ENGINES.flatMap((type) => ["127.0.0.1", "localhost"].map((host) => [type, host] as const)))(
-    "%s built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true refuses %s before any request with the guard's sentence",
-    async (type, host) => {
-      setEgressFlag("true");
-      const server = await countingServer();
-      try {
-        const failure = await factoryConnect(type, host, server.port);
-        expect(failure).toBeInstanceOf(DatabaseConfigError);
-        expect((failure as Error).message).toBe(BLOCKED_HOST);
-        expect(server.hits()).toBe(0);
-      } finally {
-        await server.close();
-      }
-    },
-  );
-});
-
 /** The engines whose provider docs say how DB_HTTP_BLOCK_PRIVATE_HOSTS=true refuses a loopback destination. */
 const LOOPBACK_DOC_ENGINES: readonly DatabaseType[] = ["databend", "firestore"];
 

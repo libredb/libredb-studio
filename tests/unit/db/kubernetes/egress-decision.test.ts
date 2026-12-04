@@ -3,9 +3,8 @@
  * slice 2b-3a)", split out of the shared test tests/security/provider-egress-decision.test.ts under the same describe
  * name and titles: its member of the loopback table and the link-local table, whose one member it is, with their
  * inputs and assertions kept, and the file's `countingServer` and `factoryConnect` copied with the comment of the TLS
- * clause. The rule over every guarded engine, and InfluxDB's and InfluxDB 3's rows under the describe "what the provider
- * docs of InfluxDB and InfluxDB 3 say about egress (FND-2 slice 2b-3a)", stay in that file. Kubernetes' switch ports or
- * removes tests/unit/db/kubernetes/ and names each title here in its case table.
+ * clause. The rule over every guarded engine stays in that file. Kubernetes' switch ports or removes
+ * tests/unit/db/kubernetes/ and names each title here in its case table.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { createServer, type Server } from "node:http";

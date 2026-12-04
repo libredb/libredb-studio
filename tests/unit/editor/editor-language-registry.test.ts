@@ -722,7 +722,7 @@ describe("the formatters", () => {
   });
 
   test("answers none for a language without one, and for an id that is no key", () => {
-    for (const language of ["libredb", "graph-cypher", "influxql"] as const) {
+    for (const language of ["libredb", "graph-cypher"] as const) {
       expect(formatterForLanguage(language)).toBeUndefined();
     }
     expect(formatterForLanguage("not-a-language" as EditorLanguage)).toBeUndefined();
@@ -804,7 +804,7 @@ describe("registerEditorCompletions", () => {
   const KAFKA: ProviderCapabilities = { queryLanguage: "json", queryDialect: "kafka" } as ProviderCapabilities;
 
   test("registers each completing language's source for that language alone", () => {
-    for (const language of ["sql", "graph-cypher", "influxql", "firestore"] as const) {
+    for (const language of ["sql", "graph-cypher", "firestore"] as const) {
       const { monaco, completions } = recordingMonaco();
       const disposable = registerEditorCompletions(monaco, language, {
         ...EMPTY_CONTEXT,

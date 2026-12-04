@@ -4,8 +4,8 @@
  * tests/unit/lib/agent/investigation.test.ts with its title, describe path, inputs, assertions and comments kept. The
  * parts of that file the case reads are copied as it writes them: the host core install, the describe's docblock,
  * `dataDirs` and its cleanup, `Declarations` and `planDrive`. The shared file keeps the same title on a connection of
- * the legacy stand-in's type with planted capabilities, which holds a declared language's rung and the InfluxQL rung of
- * the draft's language; the dialect rung, etcd's own `"etcd"` dialect resolving to its editor language, is held in the plan draft
+ * the legacy stand-in's type with planted capabilities, which holds a declared language's rung of the draft's language;
+ * the dialect rung, etcd's own `"etcd"` dialect resolving to its editor language, is held in the plan draft
  * only here until etcd's switch, and per engine in each engine's own tab language tests. etcd's switch removes
  * tests/unit/db/etcd/ whole and names each title here in its case table.
  */
@@ -172,19 +172,6 @@ describe("the statement a plan run drafted", () => {
       sql: statement,
       dialect: "etcd",
       language: tabEditorOf(declared),
-    });
-
-    // And with InfluxQL declared (InfluxDB spec 6.7): the record follows its own rung of `resolveTabType`.
-    const influxql = await planDrive(
-      connection,
-      { ...etcd, capabilities: { ...etcd.capabilities, queryDialect: undefined, queryLanguage: "influxql" } },
-      statement,
-    );
-
-    expect(influxql.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
-      sql: statement,
-      dialect: "etcd",
-      language: "influxql",
     });
   });
 });

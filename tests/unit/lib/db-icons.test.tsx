@@ -17,7 +17,6 @@ import {
   CassandraIcon,
   Db2Icon,
   Neo4jIcon,
-  InfluxDBIcon,
   DatabendIcon,
   FirestoreIcon,
   SparkIcon,
@@ -41,7 +40,6 @@ describe("db-icons", () => {
     { name: "CassandraIcon", Component: CassandraIcon },
     { name: "Db2Icon", Component: Db2Icon },
     { name: "Neo4jIcon", Component: Neo4jIcon },
-    { name: "InfluxDBIcon", Component: InfluxDBIcon },
     // Databend's published icon rather than a drawn mark: fixed fills, no stroke (see its own test below).
     { name: "DatabendIcon", Component: DatabendIcon, brandAsset: true },
     { name: "FirestoreIcon", Component: FirestoreIcon },
@@ -76,13 +74,6 @@ describe("db-icons", () => {
       expect(svgTag).not.toMatch(/\sheight="/);
     });
   }
-
-  test("InfluxDBIcon is a stroked mark on the house 24-unit grid (InfluxDB spec A.4)", () => {
-    // One generic time-series mark drawn for Studio, shared by both InfluxDB types, never the vendor's logo (E19).
-    const html = renderToStaticMarkup(React.createElement(InfluxDBIcon));
-    expect(html).toContain('viewBox="0 0 24 24"');
-    expect(html).toContain('fill="none"');
-  });
 
   test("DatabendIcon is Databend's published icon, unaltered (databendlabs/databend-docs#3512)", () => {
     // The brand guidelines (https://www.databend.com/brand/) forbid changing the logo's shapes, colours or proportions.

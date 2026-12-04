@@ -7,7 +7,7 @@
  * and the basic, rich and core languages that file extracts from the installed editor are read here as the generated
  * list of the editor's own languages, which that file's "the generated list of the editor's own languages is every id
  * the served bundle registers" holds to the bundle's three places; the controls `lua` and `pgsql` are read from the
- * same list. The rule over the other custom languages stays in that file on the Cypher, InfluxQL and console titles,
+ * same list. The rule over the other custom languages stays in that file on the Cypher and console titles,
  * whose title no longer names s3. S3's switch ports or removes tests/unit/db/s3/ and names each title here in its case
  * table.
  */

@@ -1,4 +1,4 @@
-import { beforeAll, describe, test, expect } from "bun:test";
+import { describe, test, expect } from "bun:test";
 import {
   type DialectGenerators,
   generateRowActionQuery,
@@ -23,10 +23,6 @@ import { type GraphKindId, graphObjectSegment } from "@/lib/db/graph/objects";
 import { Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
 import { NEO4J_POLICY_PROFILE } from "@/lib/db/providers/graph/neo4j/profile";
 import { db2Capabilities } from "@/lib/db/providers/sql/db2/capabilities";
-import { evaluateInfluxql } from "@/lib/languages/influxql/policy";
-import { influxqlSelectQuery, influxqlTableQuery } from "@/lib/db/providers/timeseries/influxdb/influxql-generators";
-import { InfluxqlQuoteError } from "@/lib/db/providers/timeseries/influxdb/influxql-quote";
-import { offersSchemaDiagram } from "@/lib/db/types";
 import { LANGUAGE_GENERATORS } from "@/lib/db/query-generators";
 import { bundledGeneratorCatalog, generatorEngine, plantedSqlEngines } from "../../helpers/generator-engine";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
@@ -738,29 +734,31 @@ describe("Trino (declared capabilities, port 8080) generation", () => {
 });
 
 // ============================================================================
-// The "double-always" declaration, which InfluxDB 3 makes: the "double" arm above
-// leaves a plain lowercase name bare and lets a `$` through bare, and the InfluxDB 3
-// read policy refuses a bare `$`, so a generated Count of a table named `a$b` was
-// refused by Studio itself. This arm quotes every name.
+// The "double-always" declaration: the "double" arm above leaves a plain lowercase
+// name bare and lets a `$` through bare, and a read policy that refuses a bare `$`
+// refused Studio's own Count of a table named `a$b`; this arm quotes every name.
+// The engine is a planted SQL package engine that states no SQL generator forms, so
+// Studio's shared forms write its statements and the quoting reads the capabilities.
 // ============================================================================
 
 describe('identifierQuoting "double-always"', () => {
-  const alwaysCaps = makeCaps({ defaultPort: 8181, identifierQuoting: "double-always", statementTerminator: "none" });
+  const planted = plantedSqlEngines().shared.engine;
+  const alwaysCaps = makeCaps({ defaultPort: 9000, identifierQuoting: "double-always", statementTerminator: "none" });
 
   test("quoteIdentifier quotes every name, the plain lowercase ones the double arm leaves bare included", () => {
-    expect(quoteIdentifier("home", generatorEngine("influxdb3"), alwaysCaps)).toBe('"home"');
-    expect(quoteIdentifier("time", generatorEngine("influxdb3"), alwaysCaps)).toBe('"time"');
-    expect(quoteIdentifier("a$b", generatorEngine("influxdb3"), alwaysCaps)).toBe('"a$b"');
-    expect(quoteIdentifier("Home", generatorEngine("influxdb3"), alwaysCaps)).toBe('"Home"');
+    expect(quoteIdentifier("home", planted, alwaysCaps)).toBe('"home"');
+    expect(quoteIdentifier("time", planted, alwaysCaps)).toBe('"time"');
+    expect(quoteIdentifier("a$b", planted, alwaysCaps)).toBe('"a$b"');
+    expect(quoteIdentifier("Home", planted, alwaysCaps)).toBe('"Home"');
   });
 
   test("quoteIdentifier doubles an embedded double quote so it cannot terminate its quoting", () => {
-    expect(quoteIdentifier('a"b', generatorEngine("influxdb3"), alwaysCaps)).toBe('"a""b"');
+    expect(quoteIdentifier('a"b', planted, alwaysCaps)).toBe('"a""b"');
   });
 
   test("the object path and the Count text name each segment quoted", () => {
-    expect(quoteObjectPath(["home"], generatorEngine("influxdb3"), alwaysCaps)).toBe('"home"');
-    expect(generators.generateCountQuery(["a$b"], generatorEngine("influxdb3"), alwaysCaps)).toBe(
+    expect(quoteObjectPath(["home"], planted, alwaysCaps)).toBe('"home"');
+    expect(generators.generateCountQuery(["a$b"], planted, alwaysCaps)).toBe(
       'SELECT COUNT(*) AS row_count\nFROM "a$b"',
     );
   });
@@ -933,15 +931,17 @@ describe('containerNameSpelling "engine"', () => {
 });
 
 // ============================================================================
-// previewTimeWindow (InfluxDB spec 6.6, I20): a preview that reads a recent window,
-// newest first, driven by the capability and never by the type-id. The window here
-// is the one InfluxDB 3 declares, written out so the generator's rule is pinned on
-// its own; `sql-provider.test.ts` pins the provider's declaration against the same text.
+// previewTimeWindow: a preview that reads a recent window, newest first, driven by
+// the capability and never by the type-id. The window here is written out so the
+// generator's rule is pinned on its own; the engine that declares one pins its
+// declaration against the same text in its own tests. The engine is a planted SQL
+// package engine that states no SQL generator forms, so Studio's shared forms write it.
 // ============================================================================
 
 describe("previewTimeWindow", () => {
+  const planted = plantedSqlEngines().shared.engine;
   const windowed = makeCaps({
-    defaultPort: 8181,
+    defaultPort: 9000,
     identifierQuoting: "double-always",
     statementTerminator: "none",
     previewTimeWindow: {
@@ -966,32 +966,32 @@ describe("previewTimeWindow", () => {
     'SELECT * FROM "home" WHERE "time" >= now() - INTERVAL \'1 hour\' ORDER BY "time" DESC';
 
   test("the table query is the spec 6.6 preview, with no LIMIT in the text", () => {
-    expect(generateTableQuery(["home"], generatorEngine("influxdb3"), windowed)).toBe(PREVIEW);
-    expect(generateTableQuery(["home"], generatorEngine("influxdb3"), windowed, homeColumns)).toBe(PREVIEW);
-    expect(generateTableQuery(["home"], generatorEngine("influxdb3"), windowed)).not.toContain("LIMIT");
+    expect(generateTableQuery(["home"], planted, windowed)).toBe(PREVIEW);
+    expect(generateTableQuery(["home"], planted, windowed, homeColumns)).toBe(PREVIEW);
+    expect(generateTableQuery(["home"], planted, windowed)).not.toContain("LIMIT");
   });
 
   test("the select query adds the example lines, naming the first float or integer column", () => {
     const temp: ColumnSchema[] = [homeColumns[0], homeColumns[1], homeColumns[3], homeColumns[2]];
-    expect(generateSelectQuery(["home"], temp, generatorEngine("influxdb3"), windowed)).toBe(
+    expect(generateSelectQuery(["home"], temp, planted, windowed)).toBe(
       `${PREVIEW}\n` +
         "-- A wider window: WHERE \"time\" >= now() - INTERVAL '1 day'\n" +
         '-- One row per minute: SELECT date_bin(INTERVAL \'1 minute\', "time") AS minute, avg("temp") FROM "home" WHERE "time" >= now() - INTERVAL \'1 hour\' GROUP BY 1 ORDER BY 1\n' +
         "-- Timestamps are UTC with no zone suffix; time AT TIME ZONE 'UTC' shows a Z.",
     );
-    expect(generateSelectQuery(["home"], homeColumns, generatorEngine("influxdb3"), windowed)).toContain('avg("co")');
-    expect(generateSelectQuery(["home"], homeColumns, generatorEngine("influxdb3"), windowed)).not.toContain("LIMIT");
+    expect(generateSelectQuery(["home"], homeColumns, planted, windowed)).toContain('avg("co")');
+    expect(generateSelectQuery(["home"], homeColumns, planted, windowed)).not.toContain("LIMIT");
   });
 
   test('with no numeric column the example names "value"', () => {
-    expect(
-      generateSelectQuery(["home"], [homeColumns[0], homeColumns[1]], generatorEngine("influxdb3"), windowed),
-    ).toContain('avg("value")');
-    expect(generateSelectQuery(["home"], [], generatorEngine("influxdb3"), windowed)).toContain('avg("value")');
+    expect(generateSelectQuery(["home"], [homeColumns[0], homeColumns[1]], planted, windowed)).toContain(
+      'avg("value")',
+    );
+    expect(generateSelectQuery(["home"], [], planted, windowed)).toContain('avg("value")');
   });
 
   test("a table name that needs quotes is quoted with its quote doubled, in the statement and the example", () => {
-    const text = generateSelectQuery(['we"ird name;x'], [], generatorEngine("influxdb3"), windowed);
+    const text = generateSelectQuery(['we"ird name;x'], [], planted, windowed);
     expect(text.split("\n")[1]).toBe(
       'SELECT * FROM "we""ird name;x" WHERE "time" >= now() - INTERVAL \'1 hour\' ORDER BY "time" DESC',
     );
@@ -1002,7 +1002,7 @@ describe("previewTimeWindow", () => {
     const text = generateSelectQuery(
       ["a\nb"],
       [{ name: "x\ry", type: "float", nullable: true, isPrimary: false }],
-      generatorEngine("influxdb3"),
+      planted,
       windowed,
     );
     const lines = text.split("\n");
@@ -1017,7 +1017,7 @@ describe("previewTimeWindow", () => {
     const text = generateSelectQuery(
       ["a$&b"],
       [{ name: "$'", type: "integer", nullable: true, isPrimary: false }],
-      generatorEngine("influxdb3"),
+      planted,
       windowed,
     );
     expect(text).toContain('avg("$\'") FROM "a$&b" WHERE');
@@ -1029,12 +1029,10 @@ describe("previewTimeWindow", () => {
       statementTerminator: "none",
       previewTimeWindow: { column: "ts", since: "now() - INTERVAL '1 hour'", note: "n", examples: [] },
     });
-    expect(generateTableQuery(["t"], generatorEngine("influxdb3"), declared)).toBe(
+    expect(generateTableQuery(["t"], planted, declared)).toBe(
       '-- n\nSELECT * FROM "t" WHERE "ts" >= now() - INTERVAL \'1 hour\' ORDER BY "ts" DESC',
     );
-    expect(generateSelectQuery(["t"], [], generatorEngine("influxdb3"), declared)).toBe(
-      generateTableQuery(["t"], generatorEngine("influxdb3"), declared),
-    );
+    expect(generateSelectQuery(["t"], [], planted, declared)).toBe(generateTableQuery(["t"], planted, declared));
   });
 
   test("a capability set without previewTimeWindow is unchanged", () => {
@@ -1609,81 +1607,6 @@ describe("Cypher tree click and Generate Query (Neo4j spec 6.5)", () => {
   test("quoteIdentifier writes a Cypher name in backticks, a backtick doubled", () => {
     expect(quoteIdentifier("Person", generatorEngine("neo4j"), neo4jCaps)).toBe("`Person`");
     expect(quoteIdentifier("Back`tick", generatorEngine("neo4j"), neo4jCaps)).toBe("`Back``tick`");
-  });
-});
-
-// InfluxQL (InfluxDB spec 6.6, 6.7): the arms read the browser-safe InfluxQL generators and quoter, so a tree click
-// and Generate Query write the text the provider's read policy allows, the measurement source `"db".."m"`.
-describe("the influxql arms", () => {
-  const path = ["home", "home"];
-  const columns: ColumnSchema[] = [
-    { name: "time", type: "time", nullable: false, isPrimary: false },
-    { name: "room", type: "tag", nullable: true, isPrimary: false },
-    { name: "temp", type: "float", nullable: true, isPrimary: false },
-  ];
-  let influxCaps: ProviderCapabilities;
-
-  beforeAll(async () => {
-    influxCaps = (await createDatabaseProvider(censusConnection("influxdb"))).getCapabilities();
-  });
-
-  test("the InfluxDB (InfluxQL) provider declares the influxql language these arms read", () => {
-    expect(influxCaps.queryLanguage).toBe("influxql");
-  });
-
-  test("quoteIdentifier always double-quotes, with the InfluxQL escapes", () => {
-    expect(quoteIdentifier("temp", generatorEngine("influxdb"), influxCaps)).toBe('"temp"');
-    expect(quoteIdentifier('we"ird name;x', generatorEngine("influxdb"), influxCaps)).toBe('"we\\"ird name;x"');
-    expect(() => quoteIdentifier("bad\u0001name", generatorEngine("influxdb"), influxCaps)).toThrow(InfluxqlQuoteError);
-  });
-
-  test('quoteObjectPath writes a [database, measurement] path as the source "db".."m"', () => {
-    expect(quoteObjectPath(path, generatorEngine("influxdb"), influxCaps)).toBe('"home".."home"');
-    expect(quoteObjectPath(["home", 'we"ird name;x'], generatorEngine("influxdb"), influxCaps)).toBe(
-      '"home".."we\\"ird name;x"',
-    );
-    expect(() => quoteObjectPath(["home"], generatorEngine("influxdb"), influxCaps)).toThrow(RangeError);
-    expect(() => quoteObjectPath(["home", "rp", "m"], generatorEngine("influxdb"), influxCaps)).toThrow(RangeError);
-  });
-
-  test("quoteObjectPath writes no object as the empty string, as every other dialect does", () => {
-    // A modal that is mounted before an object is chosen renders with the empty path (StudioModals);
-    // a throw there took the whole Studio down for every influxdb connection.
-    expect(quoteObjectPath([], generatorEngine("influxdb"), influxCaps)).toBe("");
-    expect(quoteObjectPath([], generatorEngine("postgres"), makeCaps())).toBe("");
-  });
-
-  test("a tree click writes the windowed preview of the InfluxQL generator, which the read policy allows", () => {
-    const text = generateTableQuery(path, generatorEngine("influxdb"), influxCaps, columns);
-    expect(text).toBe(influxqlTableQuery(path));
-    expect(text).toBe(
-      "-- Newest points of the last hour, LIMIT 50 per series. No row means no point is newer: widen 1h below.\n" +
-        'SELECT * FROM "home".."home" WHERE time > now() - 1h ORDER BY time DESC LIMIT 50',
-    );
-    expect(evaluateInfluxql(text).allowed).toBe(true);
-  });
-
-  test("Generate Query writes the preview with its example lines, from the described columns", () => {
-    const text = generateSelectQuery(path, columns, generatorEngine("influxdb"), influxCaps);
-    expect(text).toBe(influxqlSelectQuery(path, columns));
-    expect(text).toContain('SELECT mean("temp") FROM "home".."home"');
-    expect(text).toContain('WITH KEY = "room"');
-    expect(evaluateInfluxql(text).allowed).toBe(true);
-  });
-
-  test("a path that is not [database, measurement] is refused, never spelled", () => {
-    expect(() => generateTableQuery(["home"], generatorEngine("influxdb"), influxCaps)).toThrow(RangeError);
-    expect(() => generateSelectQuery(["a", "b", "c"], columns, generatorEngine("influxdb"), influxCaps)).toThrow(
-      RangeError,
-    );
-  });
-
-  test("Count stays gated, and the schema diagram is not offered for influxql", () => {
-    expect(generators.generateCountQuery(path, generatorEngine("influxdb"), influxCaps)).toBeNull();
-    expect(offersSchemaDiagram(influxCaps)).toBe(false);
-    // The control: the language the diagram line above it reads, and SQL, keep their answers.
-    expect(offersSchemaDiagram(makeCaps({ queryLanguage: "cypher" }))).toBe(false);
-    expect(offersSchemaDiagram(makeCaps())).toBe(true);
   });
 });
 

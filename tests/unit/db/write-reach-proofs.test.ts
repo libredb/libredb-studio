@@ -79,7 +79,7 @@ describe("every write-reach gate and proof names a real export", () => {
     "%s: the proof lives in that provider's own directory or in a shared core, never another engine's",
     (_label, { type, proof }) => {
       const provider = /^src\/lib\/db\/providers\/[^/]+\/([^/]+)\//.exec(proof.module)?.[1];
-      // influxdb and influxdb3 share one directory, which is the influxdb provider's.
+      // A directory two type-ids share is named after the one whose name the other begins with.
       if (provider !== undefined) expect(type.startsWith(provider)).toBe(true);
     },
   );

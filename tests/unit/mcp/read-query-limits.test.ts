@@ -104,7 +104,6 @@ const OWN_LIMIT_MSSQL =
 describe("the texts", () => {
   test("are the design's words", () => {
     expect(inSqlPaging("postgres")).toBe("Page it in SQL: LIMIT n OFFSET m.");
-    expect(inSqlPaging("influxdb3")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("opensearch")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("couchbase")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("elasticsearch")).toBe(
@@ -171,8 +170,7 @@ describe("the texts", () => {
 /**
  * The statements each served engine takes, among those the fence admits, as measured on 2026-10-27: SQL Server 2022
  * refuses `TABLE` and a bare `VALUES` and has no `EXPLAIN`, and MariaDB 11.8
- * refuses `TABLE` where MySQL runs it, so a refusal names only what the connection's engine runs. InfluxDB 3 Core 3.12.0, measured on 2026-11-01 through the agent read-only path, runs a bare `VALUES`
- * and `EXPLAIN` (`VERBOSE` too), answers `TABLE` with a parser error, and runs `EXPLAIN ANALYZE`, which the fence refuses. Elasticsearch
+ * refuses `TABLE` where MySQL runs it, so a refusal names only what the connection's engine runs. Elasticsearch
  * 9.1.4, measured on 2026-11-01 through the agent read-only path, runs a `SELECT` and `EXPLAIN`, parses a `WITH` but
  * reads a name it defines as an index ("Unknown index"), and refuses `VALUES`, `TABLE` and `EXPLAIN ANALYZE` in its
  * grammar. OpenSearch 3.8.0, measured on 2026-11-02 through the agent read-only path, runs a `SELECT` and pages it
@@ -196,7 +194,6 @@ describe("the accepted forms each engine's refusal names", () => {
     ["duckdb", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
     ["mssql", "a SELECT (a WITH is fine)"],
     ["mysql", "a SELECT (a WITH is fine), VALUES, TABLE (MySQL, not MariaDB), or EXPLAIN without ANALYZE"],
-    ["influxdb3", "a SELECT (a WITH is fine), VALUES, or EXPLAIN without ANALYZE"],
     [
       "elasticsearch",
       "a SELECT that reads at most one index expression, with no comment, subquery, WITH or JOIN, or an EXPLAIN of such a SELECT",
@@ -333,14 +330,6 @@ describe("the offset rule", () => {
       "SELECT id FROM numbers",
       "mssql",
       "This query cannot be paged with offset. Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.",
-    ],
-    ["SELECT room FROM home ORDER BY time LIMIT 2 OFFSET 1", "influxdb3", OWN_LIMIT],
-    ["SELECT room FROM home", "influxdb3", "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m."],
-    ["VALUES (1), (2), (3)", "influxdb3", "This statement's result cannot be paged. Call again without offset."],
-    [
-      "EXPLAIN SELECT count(*) FROM home",
-      "influxdb3",
-      "This statement's result cannot be paged. Call again without offset.",
     ],
     ["SELECT k FROM probe_buckets", "elasticsearch", NO_OFFSET],
     ["SELECT k FROM probe_buckets ORDER BY k LIMIT 5", "elasticsearch", NO_OFFSET],

@@ -47,9 +47,6 @@ const pagedStatement = (type: BundledEngineId): string =>
  *   own `.limit(n)` and `.startAfter(...)`, and no offset of the route's can ask Firestore for the next one.
  * - `false` for `neo4j`, whose `prepareQuery` (`GraphBaseProvider`) hands the statement on untouched:
  *   the provider bounds a read by the rows it takes from the server, and no offset can page it.
- * - `false` for `influxdb` (InfluxDB spec I19), whose `prepareQuery` hands the InfluxQL text on untouched: the
- *   provider bounds a read by the rows it takes from the answer, and no offset can page it. `influxdb3` is `true`:
- *   it inherits `SQLBaseProvider.prepareQuery`, which writes `LIMIT ... OFFSET` like the other SQL engines.
  * - `false` for `libredb`, the quiet one: it inherits `BaseDatabaseProvider.prepareQuery`,
  *   which echoes `offset: 50` back while applying nothing, so a `true` here would render a
  *   control whose every click re-fetches page one.

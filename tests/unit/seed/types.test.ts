@@ -77,7 +77,11 @@ import {
 } from "../../helpers/planted-seed-checks";
 import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 import { takeReservedScratch } from "../../helpers/reserved-file-paths";
-import { SYNTHETIC_PAIR } from "../../helpers/synthetic-credential-warnings";
+import {
+  declareCredentialWarnings,
+  SYNTHETIC_NO_SECRET,
+  SYNTHETIC_PAIR,
+} from "../../helpers/synthetic-credential-warnings";
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 const exposable = legacyRegisterTable("exposable");
@@ -1203,20 +1207,27 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
   /**
    * A read-only seed is a promise about the host as much as about Studio's code, so an engine with no write path
    * does not discharge the credential refusal: a keyless read-only seed stays refused wherever the type declares
-   * that no secret leaves the server open, whatever its family.
+   * that no secret leaves the server open, whatever its family. A synthetic no-secret declaration on `KEEPS_THE_MODE`,
+   * an engine with write reach none that declares no warning, joins the population for the test's duration, so the
+   * population is never empty whichever shipped engines declare one.
    */
   it("keeps the no-secret refusal on every engine whose write reach is none and that declares one", () => {
-    const declaring = SHIPPED_DATABASE_TYPES.filter(
-      (type) => writeReach[type] === "none" && CREDENTIAL_WARNINGS[type]?.some((entry) => entry.kind === "no-secret"),
-    );
-    // Vacuity: an empty population would refuse nothing and pass.
-    expect(declaring.length).toBeGreaterThan(0);
-    for (const type of declaring) {
-      const result = SeedConnectionSchema.safeParse({ ...validConn, type, readOnly: true });
-      expect({ type, paths: result.error?.issues.map((issue) => issue.path.join(".")) }).toEqual({
-        type,
-        paths: ["password"],
-      });
+    const undo = declareCredentialWarnings(KEEPS_THE_MODE, [SYNTHETIC_NO_SECRET]);
+    try {
+      const declaring = SHIPPED_DATABASE_TYPES.filter(
+        (type) => writeReach[type] === "none" && CREDENTIAL_WARNINGS[type]?.some((entry) => entry.kind === "no-secret"),
+      );
+      // Vacuity: an empty population would refuse nothing and pass.
+      expect(declaring).toContain(KEEPS_THE_MODE);
+      for (const type of declaring) {
+        const result = SeedConnectionSchema.safeParse({ ...validConn, type, readOnly: true });
+        expect({ type, paths: result.error?.issues.map((issue) => issue.path.join(".")) }).toEqual({
+          type,
+          paths: ["password"],
+        });
+      }
+    } finally {
+      undo();
     }
   });
 
@@ -1397,53 +1408,6 @@ describe("SeedConfigSchema: a read-only seed of an engine that keeps the mode (#
     expect(result.data?.readOnly).toBe(true);
   });
 });
-
-// The same five cases for each InfluxDB type: the type loads, a managed read-only seed with a secret reference
-// loads, a read-only seed with no secret is refused with the type's no-secret sentence, and mcp and
-// allowInsecureAuth both load.
-for (const { type, secret } of [
-  { type: "influxdb", secret: "${INFLUX_READER_PASSWORD}" },
-  { type: "influxdb3", secret: "${INFLUXDB3_TOKEN}" },
-] as const) {
-  describe(`SeedConnectionSchema: an ${type} seed`, () => {
-    const seed = { id: "metrics", name: "Metrics", type, host: "influx.internal", roles: ["*"] };
-
-    it(`accepts the ${type} type`, () => {
-      expect(SeedConnectionSchema.safeParse(seed).success).toBe(true);
-    });
-
-    it(`loads a managed read-only ${type} seed holding a secret reference`, () => {
-      const result = SeedConfigSchema.safeParse({
-        version: "1",
-        connections: [{ ...seed, user: "reader", password: secret, readOnly: true, managed: true }],
-      });
-      expect(result.success).toBe(true);
-    });
-
-    it(`refuses a read-only ${type} seed with no secret, naming the no-secret warning`, () => {
-      const result = SeedConfigSchema.safeParse({
-        version: "1",
-        connections: [{ ...seed, readOnly: true, managed: true }],
-      });
-      expect(result.success).toBe(false);
-      const issues = result.error?.issues ?? [];
-      expect(issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.password"]);
-      const warning = CREDENTIAL_WARNINGS[type]?.find((entry) => entry.kind === "no-secret");
-      expect(warning).toBeDefined();
-      expect(issues[0]?.message).toContain(warning?.message ?? "");
-    });
-
-    it(`loads an ${type} seed with mcp: true`, () => {
-      expect(SeedConfigSchema.safeParse({ version: "1", connections: [{ ...seed, mcp: true }] }).success).toBe(true);
-    });
-
-    it(`loads an ${type} seed with allowInsecureAuth: true`, () => {
-      const result = SeedConnectionSchema.safeParse({ ...seed, allowInsecureAuth: true });
-      expect(result.success).toBe(true);
-      expect(result.data?.allowInsecureAuth).toBe(true);
-    });
-  });
-}
 
 /**
  * A connection string the type's provider does not read (Spec A section 7, defect 2). Before this refusal the

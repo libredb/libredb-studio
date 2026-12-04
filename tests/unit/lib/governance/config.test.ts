@@ -233,7 +233,7 @@ describe("GOVERNANCE_ALLOWED_ENGINES", () => {
 
   test("an entry is accepted exactly when it has the shape the contract's engine CHECK admits", () => {
     const engineShape = contractPattern("connections_v1", "engine");
-    for (const entry of ["postgres", "db2", "influxdb3", "Postgres", "my-sql", "sql_server", "2db", "a".repeat(33)]) {
+    for (const entry of ["postgres", "db2", "acme3", "Postgres", "my-sql", "sql_server", "2db", "a".repeat(33)]) {
       process.env.GOVERNANCE_ALLOWED_ENGINES = `mysql,${entry}`;
       if (engineShape.test(entry)) {
         expect(governanceAllowedEngines(), entry).toEqual(["mysql", entry]);

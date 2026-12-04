@@ -2,8 +2,8 @@
  * The HTTP origins take the egress decision their provider was built with (FND-2 slices 2b-3a and 2b-3b,
  * docs/SECURITY.md row 0.6).
  *
- * Databend, InfluxDB, InfluxDB 3 and Firestore's emulator each build their origin through `httpOrigin` in `src/lib/db/http/endpoint.ts`, which checks an address literal
- * against the decision it is handed and reads no setting. Each provider here is built directly, as a test or a live
+ * Databend and Firestore's emulator each build their origin through `httpOrigin` in `src/lib/db/http/endpoint.ts`,
+ * which checks an address literal against the decision it is handed and reads no setting. Each provider here is built directly, as a test or a live
  * script builds it outside Studio's factory, with a decision the test hands it, and connects to a local HTTP server on
  * 127.0.0.1 that counts the connections it accepts and the requests it receives.
  * The variable is left unset, so a refusal shows the handed decision decided. The accepted connections are counted as
@@ -23,7 +23,6 @@ import { BLOCKED_HOST, EGRESS_DECISION_MISSING } from "@/lib/db/http/egress-poli
 import { createBigQueryTransport } from "@/lib/db/providers/sql/bigquery/transport";
 import { FirestoreProvider } from "@/lib/db/providers/document/firestore/index";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend/index";
-import { InfluxDB3Provider, InfluxDBProvider } from "@/lib/db/providers/timeseries/influxdb/index";
 import type { DatabaseConnection, DatabaseProvider, EgressDecision } from "@/lib/db/types";
 import { ALLOWS_PRIVATE_HOSTS, BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { setEgressFlag } from "../../../helpers/egress-flag";
@@ -93,9 +92,6 @@ const BUILDS: readonly [string, Build][] = [
     (host, port, context) =>
       new DatabendProvider({ ...connection("databend", host, port), user: "tester" }, OPTIONS, context),
   ],
-  // Neither user nor password: InfluxDB 3 refuses a user, InfluxDB a user without a password.
-  ["InfluxDB", (host, port, context) => new InfluxDBProvider(connection("influxdb", host, port), OPTIONS, context)],
-  ["InfluxDB 3", (host, port, context) => new InfluxDB3Provider(connection("influxdb3", host, port), OPTIONS, context)],
   [
     "Firestore's emulator",
     // The emulator address comes through the seams' env, never process.env; an emulator connection carries no

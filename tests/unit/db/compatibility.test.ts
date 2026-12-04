@@ -271,18 +271,6 @@ describe("wire-compatibility registry", () => {
     expect(exposable.db2).toBe(true);
   });
 
-  test("influxdb and influxdb3 ship as external engines that keep the read-only mode and are offered to MCP (InfluxDB spec I2, I8, I13)", () => {
-    // Two servers the user already runs, one per query language, served from one provider directory. No relative is
-    // recorded: InfluxDB Cloud, Clustered and Enterprise 1.x are claimed nowhere until a gate-4 probe measures one.
-    for (const type of ["influxdb", "influxdb3"] as const) {
-      expect(SHIPPED_DATABASE_TYPES).toContain(type);
-      expect(isExternalDatabaseType(type)).toBe(true);
-      expect(compatibleEnginesFor(type)).toEqual([]);
-      expect(legacyEngineGrants(type).readOnlyEnforced).toBe(true);
-      expect(exposable[type]).toBe(true);
-    }
-  });
-
   test("databend ships as an external engine, offered to MCP, with no read-only promise and no relatives", () => {
     // Self-hosted Databend and Databend Cloud, reached over the HTTP query API by a client of this repository's own.
     // Its MySQL-wire relative row is retired (owner decision O2): with both, README's "no driver of their own" list

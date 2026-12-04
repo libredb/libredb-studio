@@ -137,7 +137,6 @@ describe("AnswerCard \u2014 a plan run's statement", () => {
       ["json", undefined],
       ["cypher", undefined],
       ["json", "libredb"],
-      ["influxql", undefined],
     ] as const) {
       const other = render(<AnswerCard timeline={s3Draft} engine={engineFor(language, dialect)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-indigo-alt/40");

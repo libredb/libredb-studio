@@ -67,14 +67,6 @@ describe("CREDENTIAL_WARNINGS", () => {
   });
 });
 
-describe("the influxdb rows", () => {
-  test("influxdb and influxdb3 each declare one no-secret entry (InfluxDB spec E12)", () => {
-    const record: Readonly<Record<string, readonly { readonly kind: string }[] | undefined>> = CREDENTIAL_WARNINGS;
-    expect(record.influxdb?.map((entry) => entry.kind)).toEqual(["no-secret"]);
-    expect(record.influxdb3?.map((entry) => entry.kind)).toEqual(["no-secret"]);
-  });
-});
-
 /**
  * Databend's row (design 6.4 and 7.2, probe UC1): a `root` user with no password is `no_password` on the server,
  * which then accepts any password or none for it, so the dialog warns before Test Connection.
