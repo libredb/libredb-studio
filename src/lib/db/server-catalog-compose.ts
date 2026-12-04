@@ -92,7 +92,7 @@
  * object is read by a client's value.
  */
 import type { GrantRegister, RegisterRow } from "@libredb/grant-register";
-import type { Calls, EngineDeclaration, ProviderManifest } from "@libredb/provider-sdk/manifest";
+import type { AgentCuratedReading, Calls, EngineDeclaration, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { CATALOG_CONFLICT_RULES, type CatalogConflictRule } from "@/lib/provider-host/provider-refusals";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { readPackageConfirmation } from "@/lib/provider-host/package-functions";
@@ -343,6 +343,26 @@ function packageDatabaseOffer(
   if (!stated) return { offered: false, withheld: false };
   if (grants.opensLocalFile) return { offered: false, withheld: true };
   return { offered: true, withheld: false };
+}
+
+/**
+ * The curated readings a package engine's declared session holds its agent reading call to
+ * (src/lib/provider-host/core/curated-reading.ts): the ones its statement language data states
+ * (`statementLanguageData.agent.readings`), only where `grants` name that data, `grants.statementLanguage` equal to its
+ * name, which a register row grants only for the data it reviewed by its digest; none otherwise, so a reading the row
+ * did not review is refused `request-reading-not-stated` at the host core, whatever the package offers. The same rule
+ * as the agent's served languages (`servedLanguageData` in ./operations/served-language-data).
+ */
+function grantedReadings(
+  engine: EngineDeclaration,
+  grants: EngineGrants,
+): { readonly readings?: readonly AgentCuratedReading[] } {
+  const data = engine.statementLanguageData;
+  const readings = data?.agent?.readings;
+  if (data === null || data === undefined || readings === undefined || grants.statementLanguage !== data.name) {
+    return {};
+  }
+  return { readings };
 }
 
 /** Whether a package's console execute serves the editor's session: one that states no statement sessions does (C-118). */
@@ -878,6 +898,7 @@ export function composeServerCatalog(
           ...(engine.objects === undefined ? {} : { objectModel: engine.objects }),
           ...(engine.safeguards.metadataOnly === null ? {} : { metadataOnly: engine.safeguards.metadataOnly }),
           ...(engine.cautions === undefined ? {} : { cautions: engine.cautions }),
+          ...grantedReadings(engine, grants),
         }),
       }),
     });

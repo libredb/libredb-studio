@@ -508,6 +508,7 @@ describe("instrumentation register()", () => {
     expect(installedAtReseal).toEqual([true]);
     const core = hostCore();
     expect(Object.keys(core).sort()).toEqual([
+      "agentReadingCall",
       "cancelCall",
       "editCall",
       "endScopeCall",

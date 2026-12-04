@@ -44,10 +44,12 @@
  * down with it, and Test Connection its one session.
  *
  * The session (`ContractSession`) is the object the host core's calls take: frozen, each member present exactly when its
- * calls offer it, the Test Connection check (`testConnectionCheck`) among them, each calling the package's own function as a method of the object that holds it, with the handle
- * first, as a served module calls `open` as a method of its implementation. `execute`, `health` and `close` are always
- * present. The host core's calls check every call against the session's `calls` before it is made, so a facet the
- * package does not offer is refused as a record and the package is never called.
+ * calls offer it, the Test Connection check (`testConnectionCheck`) and the agent reading (`agentReading`) among them,
+ * each calling the package's own function as a method of the object that holds it, with the handle first, as a served
+ * module calls `open` as a method of its implementation. `execute`, `health` and `close` are always present, and so are
+ * the curated readings its engine is granted (`readings`), which the agent reading call holds every request to. The
+ * host core's calls check every call against the session's `calls` before it is made, so a facet the package does not
+ * offer is refused as a record and the package is never called.
  *
  * Core imports only the SDK's public subpaths other than `testing`, Node built-ins and its own files, constructs no
  * class and keeps no module state (tests/unit/lib/provider-host/core-boundary.test.ts).
@@ -58,6 +60,7 @@ import {
   type CallRefusal,
   CallRefusalError,
   CLEANUP_DEADLINE_MS,
+  checkAgentFacet,
   checkCallStart,
   checkConsoleFacet,
   checkMaintenanceFacet,
@@ -82,6 +85,7 @@ import {
   sessionMaintenance,
 } from "@libredb/provider-sdk/calls";
 import type {
+  AgentCuratedReading,
   Calls,
   Caution,
   MetadataOnlyOperation,
@@ -96,6 +100,7 @@ import {
   startCall,
   stoppedBy,
 } from "./console";
+import type { AgentSession } from "./curated-reading";
 import type { MaintenanceSession } from "./maintenance";
 import type { HealthSession, MonitoringSession } from "./monitoring";
 import type { ObjectsSession } from "./objects";
@@ -116,7 +121,8 @@ export interface ContractSession
     MaintenanceSession,
     MonitoringSession,
     HealthSession,
-    TestConnectionSession {
+    TestConnectionSession,
+    AgentSession {
   /** Closes the session's handle; called once, under a cleanup context. */
   close(ctx: CallContext): Promise<void>;
 }
@@ -132,6 +138,12 @@ export interface DeclaredSession {
   readonly metadataOnly?: readonly MetadataOnlyOperation[];
   /** The engine's declared cautions (`cautions`, clause M-93), absent where its declaration states none. */
   readonly cautions?: readonly Caution[];
+  /**
+   * The curated readings the engine's register row grants it (`statementLanguageData.agent.readings`, composed in
+   * src/lib/db/server-catalog-compose.ts only where the engine's grant names its statement language data), absent where
+   * it grants none, so a reading the row did not review under its data's digest is never called.
+   */
+  readonly readings?: readonly AgentCuratedReading[];
 }
 
 /** An open that answered a session, with what the package reported beside its handle. */
@@ -149,6 +161,9 @@ export interface OpenedRecord {
 
 /** How an open ended: a session, refused before the call or of what it answered, or stopped. */
 export type ContractOpenRecord = OpenedRecord | RefusedRecord | StoppedRecord;
+
+/** The readings of a session whose engine is granted none. */
+const NO_READINGS: readonly AgentCuratedReading[] = Object.freeze([]);
 
 /** The package's defect when its open answered no session handle. */
 const NO_HANDLE = "The provider package's open answered no session handle, a defect of the package.";
@@ -235,7 +250,8 @@ function narrowed(
  * and the session is a read-only statement session, and `withholdsInventory` where `readOnly`, the open's policy, is
  * true, `calls` offers `objects.tree` and the model states an agent walk scope of `none`, and
  * `runsStatementsOnHostThread` where `onHostThread`, the claim its open stated, is true. Its Test Connection check is
- * bound where `calls` offer it, which no refinement withdraws.
+ * bound where `calls` offer it, which no refinement withdraws, and so is its agent reading (`agentReading`), with
+ * `readings`, the ones its engine is granted, an empty list where it is granted none.
  */
 function bindSession(
   impl: ProviderImpl<unknown>,
@@ -248,8 +264,9 @@ function bindSession(
   readOnlyStatements: boolean,
   readOnly: boolean,
   onHostThread: boolean,
+  readings: readonly AgentCuratedReading[],
 ): ContractSession {
-  const { console: consoleImpl, objects, maintenance: maintenanceImpl, monitoring, testConnection } = impl;
+  const { console: consoleImpl, objects, maintenance: maintenanceImpl, monitoring, testConnection, agent } = impl;
   const offered = (refusals: readonly CallRefusal[]) => refusals.length === 0;
   return Object.freeze({
     calls,
@@ -258,6 +275,7 @@ function bindSession(
     ...(onHostThread && { runsStatementsOnHostThread: true as const }),
     maintenance,
     panels,
+    readings,
     execute: (request, ctx) => consoleImpl.execute(handle, request, ctx),
     ...(offered(checkConsoleFacet(calls, "cancel")) && {
       cancel: (request, ctx) => consoleImpl.cancel?.(handle, request, ctx),
@@ -299,6 +317,9 @@ function bindSession(
     }),
     ...(offered(checkTestConnectionFacet(calls, "check")) && {
       testConnectionCheck: (ctx) => testConnection?.check?.(handle, ctx),
+    }),
+    ...(offered(checkAgentFacet(calls, "reading")) && {
+      agentReading: (request, ctx) => agent?.reading?.(handle, request, ctx),
     }),
     health: (ctx) => impl.health(handle, ctx),
     close: (ctx) => impl.close(handle, ctx),
@@ -401,6 +422,7 @@ export async function openContractSession(
     ctx.policy.readOnly && ctx.policy.sendsStatements,
     ctx.policy.readOnly,
     runsStatementsOnHostThread(narrowing.refine),
+    declared.readings ?? NO_READINGS,
   );
   return {
     kind: "opened",

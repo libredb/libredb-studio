@@ -1026,6 +1026,7 @@ describe("runEditorQuery on the host core", () => {
         poolStatsCall: real.poolStatsCall,
         healthCall: real.healthCall,
         testConnectionCheckCall: real.testConnectionCheckCall,
+        agentReadingCall: real.agentReadingCall,
       },
       "test",
     );
@@ -1085,6 +1086,7 @@ describe("runEditorQuery on the host core", () => {
         poolStatsCall: real.poolStatsCall,
         healthCall: real.healthCall,
         testConnectionCheckCall: real.testConnectionCheckCall,
+        agentReadingCall: real.agentReadingCall,
       },
       "test",
     );
