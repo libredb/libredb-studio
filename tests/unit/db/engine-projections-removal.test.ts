@@ -307,18 +307,39 @@ describe("each projection of the admitted declarations, built with and without a
     expect(removed).toEqual(shipped);
     expect(renderQueryEditorFacts(removed)).toBe(committed);
 
-    // Kubernetes is the only declaration of the kubectl dialect, tab type and language: removing it gives exactly a
-    // fresh build from the remaining 42, lacking the three kubectl entries and nothing else.
-    const remaining = ADMITTED.filter((d) => d.id !== "kubernetes");
-    const withoutKubernetes = projectQueryEditorFacts([...ADMITTED, FIXTURE].filter((d) => d.id !== "kubernetes"));
-    expect(withoutKubernetes).toEqual(projectQueryEditorFacts(remaining));
-    expect(remaining.length).toBe(ADMITTED.length - 1);
+    // A planted declaration is the only one of its dialect, tab type and language: with it the build gains exactly its
+    // three entries, and removing it gives exactly a fresh build from the remaining set, lacking those and nothing else.
+    const only: BundledDeclaration = {
+      ...structuredClone(FIXTURE),
+      id: "acmeonly",
+      editor: {
+        ...structuredClone(FIXTURE.editor),
+        dialect: {
+          name: "acmeonly",
+          offersColumnProfiling: false,
+          offersCodeGeneration: false,
+          offersCountQuery: false,
+          offersSqlExport: false,
+          historyMask: null,
+          generators: null,
+        },
+        language: { queryLanguage: "json", monacoId: "acmeonly", accent: "border-hue-teal-alt/40", console: false },
+      },
+    };
+    const withOnly = projectQueryEditorFacts([...ADMITTED, FIXTURE, only]);
+    const remaining = [...ADMITTED, FIXTURE];
+    const withoutOnly = projectQueryEditorFacts([...ADMITTED, FIXTURE, only].filter((d) => d.id !== only.id));
+    expect(withoutOnly).toEqual(projectQueryEditorFacts(remaining));
+    expect(withoutOnly).toEqual(shipped);
     const without = <Value>(record: Readonly<Record<string, Value>>, key: string): Record<string, Value> =>
       Object.fromEntries(Object.entries(record).filter(([entry]) => entry !== key));
-    expect(withoutKubernetes.queryDialects).toEqual(without(shipped.queryDialects, "kubectl"));
-    expect(withoutKubernetes.dialectEditors).toEqual(without(shipped.dialectEditors, "kubectl"));
-    expect(withoutKubernetes.editorLanguages).toEqual(without(shipped.editorLanguages, "kubectl"));
-    for (const record of Object.values(withoutKubernetes)) expect(Object.hasOwn(record, "kubectl")).toBe(false);
+    for (const table of ["queryDialects", "dialectEditors", "editorLanguages"] as const) {
+      const withIt: Readonly<Record<string, unknown>> = withOnly[table];
+      const withoutIt: Readonly<Record<string, unknown>> = withoutOnly[table];
+      expect([table, Object.hasOwn(withIt, "acmeonly")]).toEqual([table, true]);
+      expect(without(withIt, "acmeonly")).toEqual({ ...withoutIt });
+      expect([table, Object.hasOwn(withoutIt, "acmeonly")]).toEqual([table, false]);
+    }
   });
 
   test("the query dialects, the tab type editors and the editor languages are the same whatever order the declarations are admitted in", () => {

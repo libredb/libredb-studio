@@ -43,7 +43,7 @@ const PLANTED: Record<string, string> = {
     "  const libDir = process.env.ORACLE_CLIENT_LIB_DIR;",
     "  return libDir;",
     "}",
-    "// From src/lib/db/providers/platform/kubernetes/connection-options.ts, flag.",
+    "// From src/lib/db/providers/platform/acmeplatform/connection-options.ts, flag.",
     "export function flag(name: string): string | undefined {",
     "  const value = process.env[name]?.trim().toLowerCase();",
     "  return value;",

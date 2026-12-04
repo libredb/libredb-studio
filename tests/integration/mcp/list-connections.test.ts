@@ -207,14 +207,6 @@ describe("the answer", () => {
     // a row names a tool exactly when agent mode executes on the engine, MCP offers it, its statement read is open
     // and its language declares a facet, and then the facet's own tool. Druid is the control seed that only its
     // statement-read record keeps closed; Snowflake and InfluxDB over InfluxQL are closed by their other records.
-    const CLUSTER = {
-      id: "cluster",
-      type: "kubernetes",
-      host: "api.example",
-      port: 6443,
-      database: "shop",
-      password: "TEST_PASSWORD",
-    };
     const WAREHOUSE = {
       id: "warehouse",
       type: "snowflake",
@@ -234,7 +226,6 @@ describe("the answer", () => {
       { id: "ring", type: "cassandra", host: "127.0.0.1", port: 9042, database: "shop" },
       { id: "mongo", type: "mongodb", host: "127.0.0.1", port: 27017, database: "app" },
       { id: "travel", type: "couchbase", host: "127.0.0.1", port: 8091, database: "travel" },
-      CLUSTER,
       { id: "kv", type: "libredb", database: join(dir, "kv.libredb") },
       { id: "olap", type: "druid", host: "127.0.0.1", port: 8888 },
       WAREHOUSE,

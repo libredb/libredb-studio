@@ -65,7 +65,6 @@ function kindEnumOf(definition: AgentToolDefinition): unknown {
 }
 
 const OFFERED: readonly (readonly [DatabaseType, AgentRunRecord["statementLanguage"], readonly string[]])[] = [
-  ["kubernetes", "kubectl", ["health"]],
   ["spark", undefined, ["health"]],
   ["duckdb", undefined, ["table-stats", "index-stats", "storage", "health"]],
   ["postgres", undefined, [...CURATED_OPERATION_KINDS]],

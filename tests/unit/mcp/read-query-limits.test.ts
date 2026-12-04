@@ -609,7 +609,7 @@ describe("a failure is answered by its class", () => {
     );
   });
 
-  // kubectl's own refusals are fed to the mapper in tests/unit/db/kubernetes/machine-read.test.ts.
+  // A language's own refusals are fed to the mapper in its provider's own tests.
   test("maps MongoDB's row refusal at the cursor bound to too-large", () => {
     const error = rowBudgetRefusal(201, { statementTimeoutMs: 1, maxResultRows: 200, maxResultBytes: 1 }, "{}", true);
     expect(classifyReadQueryFailure(error, 1_000, 10_000)).toEqual(tooLarge(ROWS));

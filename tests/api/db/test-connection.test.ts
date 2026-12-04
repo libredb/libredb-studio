@@ -639,7 +639,7 @@ describe("POST /api/db/test-connection", () => {
 
     test("a deadline in the connect answers 503 with the connection's sentence, which a browser does not resend", async () => {
       (mockProvider.connect as ReturnType<typeof mock>).mockImplementation(async () => {
-        throw new TimeoutError("The API server did not answer the request within 10 s.", "kubernetes", 10000);
+        throw new TimeoutError("The server did not answer the request within 10 s.", "postgres", 10000);
       });
       const { res, data } = await post();
       expect(res.status).toBe(503);

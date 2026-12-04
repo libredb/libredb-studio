@@ -193,6 +193,7 @@ import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { type BundledTabType, DIALECT_EDITORS, type DialectEditor } from "@/lib/editor/dialect-editors";
 import { editorLanguageOf, resolveTabType } from "@/lib/editor/tab-language";
 import { historyMaskOf } from "@/lib/history-mask";
+import { projectQueryEditorFacts } from "@/lib/db/engine-catalog/projection";
 import { type McpExposure, mcpStatementEngines } from "@/lib/mcp/tools/served-engines";
 import type { NonFiniteWord } from "@/lib/non-finite";
 import { writesUnderGrammar } from "@/lib/sql/dangerous-query";
@@ -334,6 +335,24 @@ function plantedAuthored(language?: BundledDeclaration["editor"]["language"]): A
     };
   }).engines[0] as BundledDeclaration;
   return authoredMembersOf(declaration, `${PLANTED}.json`);
+}
+
+/** A query dialect whose history mask names two credential flags, in their order. */
+const PLANTED_MASKED_DIALECT = Object.freeze({
+  name: `${PLANTED}masked`,
+  offersColumnProfiling: false,
+  offersCodeGeneration: false,
+  offersCountQuery: false,
+  offersSqlExport: false,
+  historyMask: Object.freeze({ credentialFlags: Object.freeze(["--acme-pass", "--acme-key"]) }),
+  generators: null,
+});
+
+/** The SDK's minimal manifest's engine planted under `PLANTED`, stating `PLANTED_MASKED_DIALECT`. */
+function plantedMaskedDeclaration(): BundledDeclaration {
+  return admittedManifest(PLANTED, (engine) => {
+    engine.editor = { ...engine.editor, dialect: structuredClone(PLANTED_MASKED_DIALECT) };
+  }).engines[0] as BundledDeclaration;
 }
 
 /**
@@ -1276,7 +1295,13 @@ describe("the committed declarations", () => {
     expect(authored("snowflake").connection.fieldRules).toEqual(declared("snowflake").connection.fieldRules);
     expect(authored("snowflake").connection.hostHint).toBe("hostHint");
     expect(authored("kubernetes").connection.import).toEqual({ label: "Import kubeconfig", importer: "importer" });
-    expect(authored("kubernetes").connection.hostUriSchemes).toEqual(["https", "http"]);
+    // Every engine's host URI schemes are authored as they are declared; vacuity: some engine declares one.
+    expect(
+      differing((type, declaration) =>
+        sameValue(authored(type).connection.hostUriSchemes, declaration.connection.hostUriSchemes),
+      ),
+    ).toEqual([]);
+    expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).connection.hostUriSchemes.length > 0)).toBe(true);
     expect(authored("postgres").connection.defaults).toEqual({ port: 5432 });
     expect(authored("libredb").location).toBe("embedded");
     expect(authored("libredb").connection.connectBudgetMs).toBeNull();
@@ -1315,8 +1340,10 @@ describe("the committed declarations", () => {
     }
     expect(plantedAuthored().editor.consentDeadline).toEqual(PLANTED_CONSENT_DEADLINE);
     expect(authored("postgres").editor.fenceAliases).toEqual(["postgresql", "pgsql", "psql", "plpgsql"]);
-    expect(authored("kubernetes").editor.dialect).toEqual(declared("kubernetes").editor.dialect);
-    expect(authored("kubernetes").editor.dialect?.historyMask?.credentialFlags).toContain("--token");
+    // A dialect is authored as it is declared, its history mask with it, on a planted declaration stating one.
+    expect(authoredMembersOf(plantedMaskedDeclaration(), `${PLANTED}.json`).editor.dialect).toEqual(
+      PLANTED_MASKED_DIALECT,
+    );
     const consoleLanguage = {
       queryLanguage: "json" as const,
       monacoId: `${PLANTED}console`,
@@ -2827,7 +2854,7 @@ describe("the census", () => {
       "\u00e9t\u00e9",
       "a b",
       "default, kube-system,monitoring",
-      "/k8s/clusters/c-m-12345",
+      "/prefix/c-m-12345",
       "5432",
       "70000",
       "`sales data`",
@@ -3455,10 +3482,13 @@ describe("the census", () => {
     const derived = derivedDialects();
     const dialects = Object.keys(QUERY_DIALECTS) as BundledQueryDialect[];
 
-    expect(dialects.filter((dialect) => historyMaskOf(QUERY_DIALECTS[dialect]) !== undefined)).not.toEqual([]);
     expect(
       dialects.filter((dialect) => !sameValue(historyMaskOf(derived[dialect]), historyMaskOf(QUERY_DIALECTS[dialect]))),
     ).toEqual([]);
+    // Vacuity: a declaration stating a masked dialect is projected into a row history reads the mask from, held on a
+    // planted declaration.
+    const projected = projectQueryEditorFacts([plantedMaskedDeclaration()]).queryDialects[PLANTED_MASKED_DIALECT.name];
+    expect(historyMaskOf(projected)).toEqual(PLANTED_MASKED_DIALECT.historyMask);
   });
 
   test("every member of a dialect row has its member in the declaration", () => {

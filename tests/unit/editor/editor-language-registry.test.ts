@@ -843,7 +843,7 @@ describe("registerEditorCompletions", () => {
 
   test("registers nothing for a language without a source, nor for an id that is no key", () => {
     const { monaco, completions } = recordingMonaco();
-    for (const language of ["libredb", "kubectl"] as const) {
+    for (const language of ["libredb"] as const) {
       expect(registerEditorCompletions(monaco, language, EMPTY_CONTEXT)).toBeUndefined();
     }
     expect(registerEditorCompletions(monaco, "toString" as EditorLanguage, EMPTY_CONTEXT)).toBeUndefined();

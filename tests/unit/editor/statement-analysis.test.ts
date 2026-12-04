@@ -641,8 +641,14 @@ describe("runsAsScript", () => {
   });
 
   test("a type whose vocabulary bounds its console text never runs as a script, whatever language is passed", () => {
-    // The web passes "sql" while the provider's metadata is still loading, and the bound is static.
-    expect(runsAsScript("SELECT 1; SELECT 2", "kubernetes", "sql")).toBe(false);
+    // The web passes "sql" while the provider's metadata is still loading, and the bound is static. A planted package
+    // engine whose statement language states the bound; the control is the same engine stating none.
+    const bounded = confirmationCatalog("acmeboundedtext", namingDrop as ProviderFunction, {
+      confirmation: { ...DROP_CONFIRMATION, maxTextBytes: 4096 },
+    }).entry;
+    const unbounded = confirmationCatalog("acmeunboundedtext", namingDrop as ProviderFunction).entry;
+    expect(entryRunsAsScript("SELECT 1; SELECT 2", unbounded, "sql")).toBe(true);
+    expect(entryRunsAsScript("SELECT 1; SELECT 2", bounded, "sql")).toBe(false);
   });
 
   test("a text in a query language other than SQL never runs as a script", () => {

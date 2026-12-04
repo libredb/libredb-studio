@@ -310,7 +310,7 @@ describe("the posture on MongoDB", () => {
     expect(ticked).toEqual(posture);
   });
 
-  test("autoExecuteTerms on mongo says no hand-over runs there, in the kubectl sentence's shape", () => {
+  test("autoExecuteTerms on mongo says no hand-over runs there, in the shape of a language whose answer is never run in the editor", () => {
     expect(autoExecuteTerms("data-analysis", "mongo")).toBe(
       "A MongoDB answer is never run in your editor: the hand-over is not offered on this engine, so the run produces its answer on its own read-only path only.",
     );

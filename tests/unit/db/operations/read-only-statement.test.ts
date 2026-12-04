@@ -575,14 +575,14 @@ describe("runReadOnlyReading", () => {
     const late = new Promise<Reading>((resolveLate) => {
       resolve = resolveLate;
     });
-    const statement = `usage ${crypto.randomUUID()}`;
+    const statement = `reading ${crypto.randomUUID()}`;
     const warned = spyOn(logger, "warn").mockImplementation(() => {});
     try {
       await settled(
         runReadOnlyReading(
           call(() => late, {
-            type: "kubernetes",
-            scrub: noForms("kubernetes"),
+            type: "postgres",
+            scrub: noForms("postgres"),
             statement,
             budget: { ...budget, statementTimeoutMs: 1 },
           }),
@@ -594,7 +594,7 @@ describe("runReadOnlyReading", () => {
       expect(warned).toHaveBeenCalledTimes(1);
       const [message, context] = warned.mock.calls[0];
       expect(message).toBe("A read-only call settled after Studio stopped waiting for it");
-      expect(context).toMatchObject({ provider: "kubernetes", outcome: "answered" });
+      expect(context).toMatchObject({ provider: "postgres", outcome: "answered" });
       expect(JSON.stringify(warned.mock.calls)).not.toContain(statement);
     } finally {
       warned.mockRestore();

@@ -46,7 +46,7 @@ beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
 /** The provider that relays every inventory this file packs. */
-const RELAYED_BY = providerAuthor("kubernetes");
+const RELAYED_BY = providerAuthor("postgres");
 
 const frozenClock = () => 1_000;
 

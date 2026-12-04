@@ -1272,7 +1272,7 @@ describe("connectPhase", () => {
   });
 
   test("a deadline in the connect is a ConnectionError naming the wait, with the provider and the cause, never a query", async () => {
-    const deadline = new TimeoutError("The API server did not answer the request within 10 s.", "kubernetes", 10000);
+    const deadline = new TimeoutError("The server did not answer the request within 10 s.", "postgres", 10000);
     const error = await connectPhase(async () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
       throw deadline;
@@ -1284,14 +1284,14 @@ describe("connectPhase", () => {
     expect(match).not.toBeNull();
     expect(Number(match?.[1])).toBeGreaterThanOrEqual(0.2);
     expect(Number(match?.[1])).toBeLessThan(2);
-    expect(failure.provider).toBe("kubernetes");
+    expect(failure.provider).toBe("postgres");
     expect(failure.cause).toBe(deadline);
     expect(failure.message.toLowerCase()).not.toContain("query");
   });
 
   test("every other failure passes through as it was raised", async () => {
     const refused = new ConnectionError("No answer from db.test:6443 after 10 seconds: check the address.");
-    const denied = new AuthenticationError("bad token", "kubernetes");
+    const denied = new AuthenticationError("bad token", "postgres");
     expect(await connectPhase(() => Promise.reject(refused)).catch((e: unknown) => e)).toBe(refused);
     expect(await connectPhase(() => Promise.reject(denied)).catch((e: unknown) => e)).toBe(denied);
   });
@@ -1299,7 +1299,7 @@ describe("connectPhase", () => {
   test("a failure the connect raises keeps its identity and answers not-sent", async () => {
     const raised = [
       new ConnectionError("No answer from db.test:5432", "postgres"),
-      new AuthenticationError("bad token", "kubernetes"),
+      new AuthenticationError("bad token", "postgres"),
       new DatabaseConfigError("bad config", "postgres"),
       new StudioProfileRefusal("refused", "PROFILE_UNSUPPORTED_TARGET"),
     ];
@@ -1318,7 +1318,7 @@ describe("connectPhase", () => {
   });
 
   test("a connect deadline becomes a ConnectionError that answers not-sent", async () => {
-    const deadline = new TimeoutError("The API server did not answer the request within 10 s.", "kubernetes", 10000);
+    const deadline = new TimeoutError("The server did not answer the request within 10 s.", "postgres", 10000);
     const error = await connectPhase(() => Promise.reject(deadline)).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ConnectionError);
     expect((error as ConnectionError).outcome).toBe("not-sent");

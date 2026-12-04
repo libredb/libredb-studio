@@ -5,7 +5,6 @@ import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
 describe("grantedAgentLanguage", () => {
   test("a legacy engine is read in the statement language its engine record grants", () => {
     expect(grantedAgentLanguage("postgres")).toBe("sql");
-    expect(grantedAgentLanguage("kubernetes")).toBe("kubectl");
   });
 
   test("an engine whose record grants no statement language has none", () => {
@@ -13,11 +12,12 @@ describe("grantedAgentLanguage", () => {
   });
 
   test("the installed record is what is read, not Studio's tables", async () => {
-    const language = await withCatalog(craftedCatalog({ kubernetes: { statementLanguage: "sql" } }), () =>
-      grantedAgentLanguage("kubernetes"),
+    const language = await withCatalog(craftedCatalog({ postgres: { statementLanguage: "cypher" } }), () =>
+      grantedAgentLanguage("postgres"),
     );
 
-    expect(language).toBe("sql");
+    expect(language).toBe("cypher");
+    expect(grantedAgentLanguage("postgres")).toBe("sql");
   });
 
   test("a granted language agent mode holds no pack for is refused by name, naming the engine and the language", async () => {

@@ -172,7 +172,7 @@ describe("the tool descriptions", () => {
     const withheld = agentExecution.filter(
       (candidate) => !exposable[candidate] || !statementRead[candidate] || statementLanguage[candidate] !== "sql",
     );
-    // Not vacuous while any execution engine is kept out; today Kubernetes and MongoDB are.
+    // Not vacuous while any execution engine is kept out; today every one whose statement language is not SQL is.
     expect(withheld.length).toBeGreaterThan(0);
     for (const type of withheld) {
       expect(RUN_READ_QUERY_TYPES).not.toContain(type);
@@ -207,7 +207,10 @@ describe("the tool descriptions", () => {
     );
     expect(INSPECT_SCHEMA_DESCRIPTION).not.toContain("Works on every engine.");
     // Shared copy names no engine: the refusal names the engine's own tool.
-    expect(INSPECT_SCHEMA_DESCRIPTION).not.toContain("Kubernetes");
+    const named = shippedEngines()
+      .map(({ declaration }) => declaration.displayName)
+      .filter((name) => INSPECT_SCHEMA_DESCRIPTION.includes(name));
+    expect(named).toEqual([]);
   });
 
   test("names no statement form, because the forms differ by engine and the refusal names them", () => {

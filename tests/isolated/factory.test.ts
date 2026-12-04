@@ -4194,10 +4194,16 @@ describe("acquireExecutionProfileProvider", () => {
   });
 
   /**
-   * An engine declaring `agentCredential: "token"` takes `agentPassword` alone as the agent's own bearer token.
-   * Kubernetes' connect dials the API server, so its prototype's connect is stubbed for these tests only.
+   * The token form on the file's PostgreSQL stand-in, granted by a crafted record: the factory reads the form from
+   * the record's grant alone, so the rule is held here whichever shipped engine declares the form. The stand-in's
+   * connect is stubbed for the tests that open it, and none of them names a user of the connection's own, as an engine
+   * that takes its token alone has none.
    */
-  async function kubernetesConnectStubbed(conn: DatabaseConnection): Promise<() => void> {
+  const TOKEN_FORM = craftedCatalog({ postgres: { agentCredentialForm: "token" } });
+  const tokenConn = (overrides: Partial<DatabaseConnection> = {}) =>
+    makeConnection("postgres", { id: "pg-token-agent", ...overrides });
+
+  async function tokenConnectStubbed(conn: DatabaseConnection): Promise<() => void> {
     const prototype = Object.getPrototypeOf(await createDatabaseProvider(conn)) as DatabaseProvider;
     const spy = spyOn(prototype, "connect").mockImplementation(async function (this: DatabaseProvider) {
       (this as unknown as { setConnected(value: boolean): void }).setConnected(true);
@@ -4205,51 +4211,65 @@ describe("acquireExecutionProfileProvider", () => {
     return () => spy.mockRestore();
   }
 
-  const kubernetesConn = (overrides: Partial<DatabaseConnection> = {}) =>
-    makeConnection("kubernetes", { id: "k8s-profile", port: 6443, database: undefined, user: undefined, ...overrides });
-
   test("a token engine's agent password alone is the agent's token, and the provider holds no user", async () => {
-    const conn = kubernetesConn({ id: "k8s-agent-token", password: "connection-token", agentPassword: "agent-token" });
-    const restore = await kubernetesConnectStubbed(conn);
-    try {
-      const agent = await acquireExecutionProfileProvider(conn, "agent-operations");
+    await withCatalog(TOKEN_FORM, async () => {
+      const token = crypto.randomUUID();
+      const conn = tokenConn({
+        id: "pg-agent-token",
+        user: undefined,
+        password: crypto.randomUUID(),
+        agentPassword: token,
+      });
+      const restore = await tokenConnectStubbed(conn);
+      try {
+        const agent = await acquireExecutionProfileProvider(conn, "agent-operations");
 
-      expect(agent.config.password).toBe("agent-token");
-      expect(Object.hasOwn(agent.config, "user")).toBe(false);
-      expect(getExecutionProfileCacheStats().size).toBe(1);
-    } finally {
-      restore();
-    }
+        expect(agent.config.password).toBe(token);
+        expect(agent.config.user).toBeUndefined();
+        expect(getExecutionProfileCacheStats().size).toBe(1);
+      } finally {
+        restore();
+      }
+    });
   });
 
   test("a token engine refuses an agent user beside the agent token", async () => {
-    const conn = kubernetesConn({ id: "k8s-agent-user", agentUser: "agent", agentPassword: "agent-token" });
-    const restore = await kubernetesConnectStubbed(conn);
-    try {
-      const error: unknown = await acquireExecutionProfileProvider(conn, "agent-operations").catch((e: unknown) => e);
+    await withCatalog(TOKEN_FORM, async () => {
+      const conn = tokenConn({
+        id: "pg-agent-user",
+        user: undefined,
+        agentUser: "agent",
+        agentPassword: crypto.randomUUID(),
+      });
+      const restore = await tokenConnectStubbed(conn);
+      try {
+        const error: unknown = await acquireExecutionProfileProvider(conn, "agent-operations").catch((e: unknown) => e);
 
-      expect(error).toBeInstanceOf(ExecutionProfileError);
-      expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
-      expect((error as Error).message).toBe(
-        `Connection "k8s-agent-user" configures an agent user, and this engine takes the agent's token alone: clear the agent user`,
-      );
-      expect(getExecutionProfileCacheStats().size).toBe(0);
-    } finally {
-      restore();
-    }
+        expect(error).toBeInstanceOf(ExecutionProfileError);
+        expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
+        expect((error as Error).message).toBe(
+          `Connection "pg-agent-user" configures an agent user, and this engine takes the agent's token alone: clear the agent user`,
+        );
+        expect(getExecutionProfileCacheStats().size).toBe(0);
+      } finally {
+        restore();
+      }
+    });
   });
 
   test("a token engine refuses an agent user with no agent token", async () => {
-    const conn = kubernetesConn({ id: "k8s-agent-user-only", agentUser: "agent" });
-    const restore = await kubernetesConnectStubbed(conn);
-    try {
-      const error: unknown = await acquireExecutionProfileProvider(conn, "agent-operations").catch((e: unknown) => e);
+    await withCatalog(TOKEN_FORM, async () => {
+      const conn = tokenConn({ id: "pg-agent-user-only", user: undefined, agentUser: "agent" });
+      const restore = await tokenConnectStubbed(conn);
+      try {
+        const error: unknown = await acquireExecutionProfileProvider(conn, "agent-operations").catch((e: unknown) => e);
 
-      expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
-      expect((error as Error).message).toContain("takes the agent's token alone");
-    } finally {
-      restore();
-    }
+        expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
+        expect((error as Error).message).toContain("takes the agent's token alone");
+      } finally {
+        restore();
+      }
+    });
   });
 
   /**
@@ -4282,13 +4302,6 @@ describe("acquireExecutionProfileProvider", () => {
     const libredbConn = (overrides: Partial<DatabaseConnection> = {}) =>
       makeConnection("libredb", { id: "libredb-agent", database: CENSUS_LIBREDB_FILE, ...overrides });
 
-    /**
-     * The token form on the file's PostgreSQL stand-in, granted by a crafted record: the factory reads the form from
-     * the record's grant alone, so the rule is held here whichever shipped engine declares the form.
-     */
-    const TOKEN_FORM = craftedCatalog({ postgres: { agentCredentialForm: "token" } });
-    const tokenConn = (overrides: Partial<DatabaseConnection> = {}) =>
-      makeConnection("postgres", { id: "pg-token-agent", ...overrides });
     const bigqueryConn = (overrides: Partial<DatabaseConnection> = {}) =>
       makeConnection("bigquery", {
         id: "bq-agent",
@@ -4483,25 +4496,28 @@ describe("acquireExecutionProfileProvider", () => {
       }
     });
 
-    test("the form Studio's record holds is read when the provider declares none: Kubernetes takes an agent token alone", async () => {
-      const token = crypto.randomUUID();
-      const conn = kubernetesConn({
-        id: "k8s-declares-none",
-        password: crypto.randomUUID(),
-        agentPassword: token,
-      });
-      const capabilities = await declaringForm(conn, undefined);
-      const connect = await connectStubbed(conn);
-      try {
-        const agent = await acquireExecutionProfileProvider(conn, "agent-operations");
+    test("the form Studio's record holds is read when the provider declares none: a token record takes an agent token alone", async () => {
+      await withCatalog(TOKEN_FORM, async () => {
+        const token = crypto.randomUUID();
+        const conn = tokenConn({
+          id: "pg-declares-none",
+          user: undefined,
+          password: crypto.randomUUID(),
+          agentPassword: token,
+        });
+        const capabilities = await declaringForm(conn, undefined);
+        const connect = await connectStubbed(conn);
+        try {
+          const agent = await acquireExecutionProfileProvider(conn, "agent-operations");
 
-        expect(agent.config.password).toBe(token);
-        expect(Object.hasOwn(agent.config, "user")).toBe(false);
-        expect(connect).toHaveBeenCalledTimes(1);
-      } finally {
-        connect.mockRestore();
-        capabilities.mockRestore();
-      }
+          expect(agent.config.password).toBe(token);
+          expect(agent.config.user).toBeUndefined();
+          expect(connect).toHaveBeenCalledTimes(1);
+        } finally {
+          connect.mockRestore();
+          capabilities.mockRestore();
+        }
+      });
     });
 
     /**
@@ -7342,26 +7358,27 @@ describe("a provider receives only its engine's fields on every entry point (FND
 
   test("a secret-only engine's profiled provider signs in with the agent's secret as its password, and holds no agent field", async () => {
     const agentPassword = crypto.randomUUID();
-    const conn = makeConnection("kubernetes", {
-      id: "k8s-s6-profile",
-      port: 6443,
-      database: undefined,
-      user: undefined,
-      password: crypto.randomUUID(),
-      agentPassword,
+    // The file's PostgreSQL stand-in under a crafted record granting the token form; its connect is stubbed for this
+    // test only.
+    await withCatalog(craftedCatalog({ postgres: { agentCredentialForm: "token" } }), async () => {
+      const conn = makeConnection("postgres", {
+        id: "pg-s6-secret-only",
+        user: undefined,
+        password: crypto.randomUUID(),
+        agentPassword,
+      });
+      const prototype = Object.getPrototypeOf(await createDatabaseProvider(conn)) as DatabaseProvider;
+      const spy = spyOn(prototype, "connect").mockImplementation(async function (this: DatabaseProvider) {
+        (this as unknown as { setConnected(value: boolean): void }).setConnected(true);
+      });
+      try {
+        const provider = await acquireExecutionProfileProvider(conn, "agent-operations");
+        expectOnlyReceivedFields(provider);
+        expect(provider.config.password).toBe(agentPassword);
+      } finally {
+        spy.mockRestore();
+      }
     });
-    // Kubernetes' connect dials the API server, so its prototype's connect is stubbed for this test only.
-    const prototype = Object.getPrototypeOf(await createDatabaseProvider(conn)) as DatabaseProvider;
-    const spy = spyOn(prototype, "connect").mockImplementation(async function (this: DatabaseProvider) {
-      (this as unknown as { setConnected(value: boolean): void }).setConnected(true);
-    });
-    try {
-      const provider = await acquireExecutionProfileProvider(conn, "agent-operations");
-      expectOnlyReceivedFields(provider);
-      expect(provider.config.password).toBe(agentPassword);
-    } finally {
-      spy.mockRestore();
-    }
   });
 
   test("a provider built inside withOneShotTunnel holds only its engine's fields", async () => {
