@@ -15,6 +15,7 @@
  * than the frame text. It still reads every key by its own descriptor, never calling a getter, and stops a list at its
  * first hole, so a value no frame produced is refused by name rather than walked to its length.
  */
+import { isStatementTimeout } from "../calls/deadline";
 import { isPlainRecord, pointerTo, readOwn } from "../calls/records";
 import type { SessionState } from "../errors";
 import type {
@@ -1376,6 +1377,7 @@ const openContext = record<ContextData<OpenContext>>({
     }),
   ),
   timezone: optional(text),
+  statementTimeoutMs: optional(value(isStatementTimeout)),
 });
 
 const openAnswer = record<OpenAnswerFrame>({
