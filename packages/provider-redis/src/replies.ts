@@ -271,8 +271,8 @@ export function formatResult(command: string, args: readonly string[], result: u
   };
 }
 
-/** INFO as one row per `key:value` line, under the `# Section` it follows. */
-function parseInfoResult(info: string): RedisCommandResult {
+/** INFO as one row per `key:value` line, under the `# Section` it follows: a typed `INFO`, and the server info run. */
+export function parseInfoResult(info: string): RedisCommandResult {
   const rows: Record<string, unknown>[] = [];
   let currentSection = "";
 

@@ -49,7 +49,7 @@ interface RedisReopening {
 }
 
 /** The sentence of a call on a session `closeRedisSession` closed. */
-const SESSION_CLOSED = "The Redis session is closed, so nothing was sent.";
+export const SESSION_CLOSED = "The Redis session is closed, so nothing was sent.";
 
 /**
  * The server's own words for "you asked me to discard and there is nothing queued".
@@ -113,7 +113,7 @@ export async function closeRedisSession(session: RedisSession): Promise<void> {
  * timeout sized to its time fails), the failure is that call's own, and a call still live opens the client again
  * within its own time. A call whose own wait stopped raises its own stop.
  */
-async function liveClient(session: RedisSession, call: CallTime): Promise<RedisClientHold> {
+export async function liveClient(session: RedisSession, call: CallTime): Promise<RedisClientHold> {
   if (session.closed) throw new RefusedBeforeSendError(SESSION_CLOSED);
   if (session.hold.client.status !== "end") return session.hold;
   session.reopening ??= {
@@ -153,7 +153,7 @@ async function reopen(session: RedisSession, call: CallTime): Promise<RedisClien
 }
 
 /** Whether `error` is the call's own stop, which leaves as it is rather than as the editor's "Redis error: ...". */
-function isStop(error: unknown): boolean {
+export function isStop(error: unknown): boolean {
   return error instanceof TimeoutError || error instanceof CancelledError;
 }
 
@@ -291,8 +291,15 @@ export async function endRedisScope(session: RedisSession, call: CallTime): Prom
   return { openTransaction: "rolled-back" };
 }
 
-/** One command on the session's client, its failure the editor's "Redis error: ..." unless the call stopped. */
-async function onSharedConnection<T>(hold: RedisClientHold, call: CallTime, command: () => Promise<T>): Promise<T> {
+/**
+ * One command on the session's client, its failure the editor's "Redis error: ..." unless the call stopped. The
+ * monitoring panels read through it too.
+ */
+export async function onSharedConnection<T>(
+  hold: RedisClientHold,
+  call: CallTime,
+  command: () => Promise<T>,
+): Promise<T> {
   try {
     return await within(call, "command", command);
   } catch (error) {

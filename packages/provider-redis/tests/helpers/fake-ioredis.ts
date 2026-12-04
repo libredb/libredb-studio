@@ -11,8 +11,8 @@
  * A client models what the package reads of ioredis 5.11.1: `status` ("wait" until `connect`, "ready" after it, "end"
  * once closed), the `error` event, `connect` (the `db` option's own `SELECT`, whose refusal is only an event, and
  * `READONLY` under the `readOnly` option, whose refusal it swallows), `select`, `call` (a reply decoded) and
- * `callBuffer` (bulk and status strings as Buffers, an integer as its digits under `stringNumbers`), `quit` and
- * `disconnect`.
+ * `callBuffer` (bulk and status strings as Buffers, an integer as its digits under `stringNumbers`), the monitoring
+ * reads' `info`, `dbsize` and `client`, each recorded with the commands, `quit` and `disconnect`.
  */
 import type Redis from "ioredis";
 import type { RedisOptions } from "ioredis";
@@ -25,22 +25,51 @@ export function replyError(message: string): Error {
   return error;
 }
 
+/** The legacy suite's `INFO`: what `info()` and a typed `INFO` answer unless a test replaces `replies.INFO`. */
+export const LEGACY_INFO = [
+  "# Server",
+  "redis_version:7.2.4",
+  "uptime_in_seconds:86400",
+  "maxclients:10000",
+  "",
+  "# Clients",
+  "connected_clients:12",
+  "",
+  "# Memory",
+  "used_memory:2048000",
+  "used_memory_human:1.95MB",
+  "maxmemory:0",
+  "",
+  "# Stats",
+  "instantaneous_ops_per_sec:42",
+  "keyspace_hits:900",
+  "keyspace_misses:100",
+  "",
+].join("\n");
+
+/**
+ * The legacy suite's `CLIENT LIST`. `name=` is the connection name (empty until a client calls CLIENT SETNAME) and is
+ * left blank on purpose, distinct from `user=`, the authenticated ACL user.
+ */
+const LEGACY_CLIENT_LIST =
+  "id=1 addr=127.0.0.1:6379 name= db=0 flags=N cmd=get idle=5 user=studio\nid=2 addr=127.0.0.1:6380 name= db=0 flags=N cmd=set idle=10 user=default";
+
+/**
+ * The legacy suite's `SLOWLOG GET` entries: [id, timestamp, duration in microseconds, args, client address, client
+ * name]. The second carries args that are not a list, which the reader writes as they are.
+ */
+const LEGACY_SLOWLOG: readonly unknown[] = Object.freeze([
+  [1, 1700000000, 1500, ["GET", "user:1"], "127.0.0.1:6379", "app1"],
+  [2, 1700000001, 2500, "HGETALL user:2", "127.0.0.1:6380", "app2"],
+]);
+
 /** The replies the legacy suite's double answered, by command. */
 const DEFAULT_REPLIES: Readonly<Record<string, unknown>> = Object.freeze({
   GET: "hello-world",
   SET: "OK",
   KEYS: ["user:1", "user:2", "session:abc"],
   HGETALL: ["field1", "value1", "field2", "value2"],
-  INFO: [
-    "# Server",
-    "redis_version:7.2.4",
-    "uptime_in_seconds:86400",
-    "maxclients:10000",
-    "",
-    "# Clients",
-    "connected_clients:12",
-    "",
-  ].join("\n"),
+  INFO: LEGACY_INFO,
   DEL: 1,
   PING: "PONG",
   DBSIZE: 42,
@@ -99,6 +128,21 @@ export class FakeRedisServer {
   pingFailure: Error | null = null;
   /** When set, called as a command reaches the server, before it answers: a test's way to act while it waits. */
   beforeCommand: ((command: string) => void | Promise<void>) | null = null;
+  /** When set, `info()` rejects with a plain error of this message, as it does for an ACL user without `+info`. */
+  infoRefusal: string | null = null;
+  /** When set, called as `info()` reaches the server, before it answers, as `beforeCommand` is for a command. */
+  beforeInfo: (() => void | Promise<void>) | null = null;
+  /**
+   * What `dbsize()` answers: an integer reply of 42 by default, handed over as the driver hands it (its digits under
+   * `stringNumbers`); anything a test sets is handed over as it is.
+   */
+  dbsizeReply: unknown = undefined;
+  /** What `CLIENT LIST` answers; null refuses it, as for an ACL user without `+client|list`. */
+  clientList: string | null = LEGACY_CLIENT_LIST;
+  /** The slow log `SLOWLOG GET <count>` answers the first `count` entries of, newest first. */
+  slowlog: readonly unknown[] = LEGACY_SLOWLOG;
+  /** When set, `SLOWLOG` is refused with this sentence, as for an ACL user without `+slowlog`. */
+  slowlogRefusal: string | null = null;
 
   /** Makes a client over this server: the package's `RedisDriver`. */
   readonly driver: RedisDriver = (options) => new FakeRedis(this, options) as unknown as Redis;
@@ -188,6 +232,36 @@ class FakeRedis {
     return this.encodeReply(await this.answer(command, ...args), false);
   }
 
+  /** ioredis's `info([section])`: the INFO text, decoded. */
+  async info(section?: string): Promise<unknown> {
+    if (this.state.disconnected) throw new Error("Connection is closed.");
+    this.server.calls.push({ command: "INFO", args: section === undefined ? [] : [section] });
+    await this.server.beforeInfo?.();
+    if (this.state.disconnected) throw new Error("Connection is closed.");
+    if (this.server.infoRefusal !== null) throw new Error(this.server.infoRefusal);
+    return this.server.replies.INFO;
+  }
+
+  /** ioredis's `dbsize()`. */
+  async dbsize(): Promise<unknown> {
+    if (this.state.disconnected) throw new Error("Connection is closed.");
+    this.server.calls.push({ command: "DBSIZE", args: [] });
+    await this.server.beforeCommand?.("DBSIZE");
+    return this.server.dbsizeReply === undefined ? this.integerReply(42) : this.server.dbsizeReply;
+  }
+
+  /** ioredis's `client(subcommand)`: `CLIENT LIST` answers the server's list, or its refusal. */
+  async client(subcommand: string): Promise<unknown> {
+    if (this.state.disconnected) throw new Error("Connection is closed.");
+    this.server.calls.push({ command: "CLIENT", args: [subcommand] });
+    await this.server.beforeCommand?.("CLIENT");
+    if (subcommand !== "LIST") return "OK";
+    if (this.server.clientList === null) {
+      throw replyError("NOPERM User probe has no permissions to run the 'client|list' command");
+    }
+    return this.server.clientList;
+  }
+
   /** The server's canned answer to one command, before the driver decodes it. */
   private async answer(command: string, ...args: string[]): Promise<unknown> {
     // A closed client fails every command without sending it, with ioredis's own sentence.
@@ -216,6 +290,10 @@ class FakeRedis {
     // Inside a `MULTI` the server answers "QUEUED" instead of the command's own reply and runs nothing.
     if (this.inMulti) return "QUEUED";
     if (cmd === "CONFIG") return ["databases", String(this.server.databases)];
+    if (cmd === "SLOWLOG") {
+      if (this.server.slowlogRefusal !== null) throw replyError(this.server.slowlogRefusal);
+      return this.server.slowlog.slice(0, Number(args[1]));
+    }
     if (cmd in this.server.replies) return this.server.replies[cmd];
     return null;
   }
