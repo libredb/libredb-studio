@@ -16,6 +16,8 @@ import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
 import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
+import { neo4jLabels } from "../../src/labels";
+import { checkCypherRead } from "../../src/read-policy";
 
 const manifest = manifestJson as unknown as ProviderManifest;
 const [engine] = manifest.engines;
@@ -71,6 +73,8 @@ describe("the manifest", () => {
       proof: { module: "src/read-policy.ts", symbol: "checkCypherRead" },
     });
     expect(legacyDeclaration.safeguards.writePaths.editor.proof?.symbol).toBe("checkCypherRead");
+    // The proof names the package's own read policy, which exports the symbol.
+    expect(typeof checkCypherRead).toBe("function");
   });
 
   test("each grant equals the legacy register row, the reasons restated over the package's modules", () => {
@@ -176,6 +180,10 @@ describe("the manifest", () => {
     expect(statementLanguage).toStartWith("Read-only Cypher for Neo4j 5:");
     // The legacy `DB_UI_CONFIG` row's class, `text-hue-fuchsia-alt` (src/lib/db-ui-config.ts), less its `text-` prefix.
     expect(engine?.presentation).toEqual({ labels, icon: LEGACY_ICON, color: "hue-fuchsia-alt" });
+    // The package's own labels, ported with their test, are the same words.
+    const { statementLanguage: written, ...ported } = neo4jLabels();
+    expect(engine?.presentation?.labels).toEqual(ported);
+    expect(written).toBe(statementLanguage);
   });
 
   test("the calls offer the console with readOnly and cancel, the tree and the monitoring panel, and nothing else", () => {

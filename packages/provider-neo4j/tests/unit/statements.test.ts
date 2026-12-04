@@ -3,8 +3,8 @@
  * a statement's text and tokens hold, and the CYPHER, EXPLAIN and PROFILE prefixes it reads.
  */
 import { describe, expect, test } from "bun:test";
-import { lexCypher } from "@/lib/db/graph/cypher/lexer";
-import { type CypherStatement, splitCypherStatements } from "@/lib/db/graph/cypher/statements";
+import { lexCypher } from "../../src/lexer";
+import { type CypherStatement, splitCypherStatements } from "../../src/statements";
 
 const split = (text: string): CypherStatement[] => splitCypherStatements(lexCypher(text));
 const texts = (text: string): string[] => split(text).map((statement) => statement.text);

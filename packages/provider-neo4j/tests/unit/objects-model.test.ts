@@ -15,7 +15,7 @@ import {
   indexesOf,
   parseGraphObjectSegment,
   toDatabaseObjects,
-} from "@/lib/db/graph/objects";
+} from "../../src/objects-model";
 
 const KINDS: readonly GraphKindId[] = ["label", "relationship_type", "index", "constraint"];
 const NAMES = ["Person", "Weird Label", "Back`tick", "Kişi", "a)b", "x]y"];

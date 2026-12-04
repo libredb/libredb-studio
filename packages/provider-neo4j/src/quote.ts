@@ -1,7 +1,7 @@
 /**
  * Cypher quoting (spec 3.2, E11).
  *
- * Pure, and shipped to the browser. Every generator writes a label, relationship type or property
+ * Pure. Every generator writes a label, relationship type or property
  * name through `quoteCypherName` and a literal through `quoteCypherString`, so what the user clicked
  * reaches the server as one token holding exactly that value. A name is always backticked, even
  * when a bare word would do, so a name that happens to be a keyword needs no special case.

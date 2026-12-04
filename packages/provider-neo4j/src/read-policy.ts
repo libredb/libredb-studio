@@ -1,7 +1,7 @@
 /**
  * The Cypher read policy (spec 5.2).
  *
- * Pure, and shipped to the browser. It reads tokens, not text: a word inside a string, a comment or
+ * Pure. It reads tokens, not text: a word inside a string, a comment or
  * a backtick name is never a keyword, and a keyword split by a comment is still one word sequence.
  * It is fail-closed: a bare word that names a denied clause is refused wherever it stands, even where
  * Cypher would read it as a property or a map key, and the refusal tells the user to backtick it.
@@ -18,7 +18,7 @@
  * server reads it; an upper-case U the server keeps as written.
  */
 
-import type { GraphPolicyProfile } from "../profile";
+import type { GraphPolicyProfile } from "./policy-profile";
 import { CYPHER_KEYWORDS, CypherLexError, type CypherLexErrorReason, type CypherToken, lexCypher } from "./lexer";
 import { cypherUnicodeEscapeIn } from "./quote";
 import { type CypherStatement, splitCypherStatements } from "./statements";

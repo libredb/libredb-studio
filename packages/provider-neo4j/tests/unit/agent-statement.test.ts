@@ -5,8 +5,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { readNeo4jAgentStatement } from "@/lib/db/providers/graph/neo4j/agent-statement";
-import { NEO4J_FIXTURES, neo4jCapture } from "../../../helpers/neo4j-fixtures";
+import { readNeo4jAgentStatement } from "../../src/agent-statement";
+import { NEO4J_FIXTURES, neo4jCapture } from "../../../../tests/helpers/neo4j-fixtures";
 
 const AGENT = join(NEO4J_FIXTURES, "agent-boundary", "agent");
 

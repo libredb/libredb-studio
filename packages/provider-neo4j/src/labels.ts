@@ -9,7 +9,7 @@
  * Neo4j offers none of the operations the legacy analyze and vacuum cards send, and the provider declares no
  * maintenance operation, so those cards are never rendered; they are worded true anyway, as etcd's are.
  */
-import type { ProviderLabels } from "@/lib/db/types";
+import type { PresentationLabels } from "@libredb/provider-sdk/manifest";
 import { NEO4J_POLICY_PROFILE } from "./profile";
 
 /** "a, b and c". */
@@ -25,7 +25,7 @@ const STATEMENT_LANGUAGE = [
   "Quote labels, relationship types and property names that are not plain words with backticks.",
 ].join(" ");
 
-export function neo4jLabels(): ProviderLabels {
+export function neo4jLabels(): PresentationLabels & { readonly statementLanguage: string } {
   return {
     // The noun plan mode counts the whole inventory under: labels, relationship types, indexes and constraints.
     entityName: "graph object",

@@ -1,16 +1,15 @@
 /**
  * Cypher texts read one way by the lexer, the read policy and the editor (spec 3.2).
  *
- * One corpus for every reader of `src/lib/db/graph/cypher/lexer.ts`: tests/unit/db/graph/lexer.test.ts
- * holds each case's significant tokens to `lexCypher`, and the read policy's and the editor's tests
- * extend the cases with the verdict the policy gives, so the word the editor draws is the word the
- * policy judges.
+ * One corpus for every reader of `src/lexer.ts`: tests/unit/lexer.test.ts holds each case's
+ * significant tokens to `lexCypher`, and the read policy's and the editor's tests extend the cases
+ * with the verdict the policy gives, so the word the editor draws is the word the policy judges.
  *
  * A case's `tokens` are the tokens `lexCypher` returns without the whitespace ones, as
  * [kind, exact source text]. A token that spans lines holds its newlines.
  */
-import type { CypherTokenKind } from "@/lib/db/graph/cypher/lexer";
-import type { CypherRefusalCode } from "@/lib/db/graph/cypher/read-policy";
+import type { CypherTokenKind } from "../../src/lexer";
+import type { CypherRefusalCode } from "../../src/read-policy";
 
 export interface CorpusCase {
   readonly name: string;
@@ -19,8 +18,8 @@ export interface CorpusCase {
   readonly tokens?: readonly (readonly [CypherTokenKind, string])[];
   /**
    * What `checkCypherRead` answers, held both under the test profile in
-   * tests/unit/db/graph/read-policy.test.ts and under the shipped Neo4j profile in
-   * tests/unit/db/neo4j/profile.test.ts, so a verdict is never true only of a hand-written list.
+   * tests/unit/read-policy.test.ts and under the shipped Neo4j profile in
+   * tests/unit/profile.test.ts, so a verdict is never true only of a hand-written list.
    * A text the lexer refuses has no place here, because every reader lexes every case.
    */
   readonly verdict?: "allowed" | CypherRefusalCode;

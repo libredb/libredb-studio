@@ -5,12 +5,12 @@
  *
  * The test profile is this file's own fixed list, written so each rule of the policy has a case; it
  * is not the shipped Neo4j profile and claims no parity with it. The shipped lists are held to the
- * same corpus verdicts by tests/unit/db/neo4j/profile.test.ts.
+ * same corpus verdicts by tests/unit/profile.test.ts.
  */
 import { describe, expect, test } from "bun:test";
-import { type CypherReadVerdict, type CypherRefusal, checkCypherRead } from "@/lib/db/graph/cypher/read-policy";
-import type { GraphPolicyProfile } from "@/lib/db/graph/profile";
-import { CYPHER_CORPUS } from "../../../fixtures/graph/cypher-corpus";
+import { type CypherReadVerdict, type CypherRefusal, checkCypherRead } from "../../src/read-policy";
+import type { GraphPolicyProfile } from "../../src/policy-profile";
+import { CYPHER_CORPUS } from "../fixtures/cypher-corpus";
 
 const ALLOWED_PROCEDURES = [
   "db.labels",

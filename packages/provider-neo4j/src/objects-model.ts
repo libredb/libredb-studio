@@ -1,17 +1,22 @@
 /**
  * The graph object surface (spec 4.1, 4.3, SR5, SR19).
  *
- * Pure, and shipped to the browser. One container level, the database, holds four kinds: node
- * labels and relationship types, which have rows and columns, and indexes and constraints, which
- * are listed and have no click action in v1. Nothing here reads the server: the catalog
- * (`graph-base-provider.ts` and the engine's own catalog reads) hands rows in, and these functions
- * map them onto the shared object, column and index shapes.
+ * Pure. One container level, the database, holds four kinds: node labels and relationship types,
+ * which have rows and columns, and indexes and constraints, which are listed and have no click
+ * action in v1. Nothing here reads the server: the catalog reads hand rows in, and these functions
+ * map them onto the SDK's object, column and index shapes.
  *
  * A path segment is kind-qualified, so a label and a relationship type of one name never share an
  * address; `DatabaseObject.name` stays the plain name a person reads.
  */
-import type { ContainerLevels, DatabaseObject, ObjectKindSpec } from "@/lib/db/types";
-import type { ColumnSchema, IndexSchema } from "@/lib/types";
+import type { ColumnSchema, DatabaseObject, IndexSchema } from "@libredb/provider-sdk/calls";
+import type { ContainerLevel, ObjectKind } from "@libredb/provider-sdk/manifest";
+
+/** The members of an object kind the legacy model wrote out; the manifest states the others at their defaults. */
+type ObjectKindSpec = Pick<
+  ObjectKind,
+  "id" | "role" | "label" | "labelPlural" | "hasColumns" | "hasSource" | "acceptsSourceEdits" | "acceptsRowWrites"
+>;
 
 export type GraphKindId = "label" | "relationship_type" | "index" | "constraint";
 
@@ -39,7 +44,7 @@ export const GRAPH_OBJECT_KINDS: readonly ObjectKindSpec[] = Object.freeze([
   },
 ] as const);
 
-export const GRAPH_CONTAINER_LEVELS: ContainerLevels = Object.freeze([
+export const GRAPH_CONTAINER_LEVELS: readonly ContainerLevel[] = Object.freeze([
   { id: "catalog", label: "Database", labelPlural: "Databases" },
 ] as const);
 

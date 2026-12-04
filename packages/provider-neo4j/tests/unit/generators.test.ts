@@ -9,11 +9,11 @@ import {
   cypherForSegment,
   cypherSelectLabel,
   cypherSelectRelationship,
-} from "@/lib/db/graph/cypher/generators";
-import { CypherNameError, quoteCypherName } from "@/lib/db/graph/cypher/quote";
-import { checkCypherRead } from "@/lib/db/graph/cypher/read-policy";
-import { graphObjectSegment } from "@/lib/db/graph/objects";
-import type { GraphPolicyProfile } from "@/lib/db/graph/profile";
+} from "../../src/generators";
+import { CypherNameError, quoteCypherName } from "../../src/quote";
+import { checkCypherRead } from "../../src/read-policy";
+import { graphObjectSegment } from "../../src/objects-model";
+import type { GraphPolicyProfile } from "../../src/policy-profile";
 
 const TEST_PROFILE: GraphPolicyProfile = {
   engineLabel: "Neo4j",

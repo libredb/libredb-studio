@@ -14,8 +14,8 @@
  * Not the boundary. The boundary is the principal, proved before every agent statement (`agent-boundary.ts`); this is
  * what lets the model read why it was refused before anything is sent.
  */
-import { lexCypher } from "@/lib/db/graph/cypher/lexer";
-import { type CypherReadVerdict, type CypherRefusalCode, checkCypherRead } from "@/lib/db/graph/cypher/read-policy";
+import { lexCypher } from "./lexer";
+import { type CypherReadVerdict, type CypherRefusalCode, checkCypherRead } from "./read-policy";
 import { NEO4J_POLICY_PROFILE } from "./profile";
 
 export type Neo4jAgentRefusalCode = "agent-carriage-return" | "agent-comment" | CypherRefusalCode;

@@ -4,16 +4,16 @@
  * round trip over a fixed list of samples.
  */
 import { describe, expect, test } from "bun:test";
-import { lexCypher } from "@/lib/db/graph/cypher/lexer";
+import { lexCypher } from "../../src/lexer";
 import {
   CypherNameError,
   cypherUnicodeEscapeIn,
   quoteCypherName,
   quoteCypherString,
   CYPHER_UNICODE_ESCAPE,
-} from "@/lib/db/graph/cypher/quote";
-import { CYPHER_CORPUS } from "../../../fixtures/graph/cypher-corpus";
-import { cypherSelectLabel } from "@/lib/db/graph/cypher/generators";
+} from "../../src/quote";
+import { CYPHER_CORPUS } from "../fixtures/cypher-corpus";
+import { cypherSelectLabel } from "../../src/generators";
 
 function nameErrorOf(name: string): CypherNameError {
   try {
@@ -64,8 +64,8 @@ const NAME_SAMPLES: readonly string[] = [
   "Ελληνικά",
   "日本語のラベル",
   "\u{1F600} emoji",
-  " no-break space",
-  " line separator",
+  "\u00a0no-break space",
+  "\u2028line separator",
   "\u0080 C1",
   "\uD800 lone surrogate",
 ];
@@ -89,7 +89,7 @@ const STRING_SAMPLES: readonly string[] = [
   "Kişi",
   "Ελληνικά 日本語",
   "\u{1F600}",
-  "  ",
+  "\u2028\u2029",
   "\uDFFF",
   "$p",
 ];

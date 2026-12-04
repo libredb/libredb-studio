@@ -11,8 +11,8 @@ import {
   type CypherToken,
   lexCypher,
   tokenizeCypherLine,
-} from "@/lib/db/graph/cypher/lexer";
-import { CYPHER_CORPUS } from "../../../fixtures/graph/cypher-corpus";
+} from "../../src/lexer";
+import { CYPHER_CORPUS } from "../fixtures/cypher-corpus";
 
 const significant = (text: string): CypherToken[] => lexCypher(text).filter((token) => token.kind !== "whitespace");
 const pairs = (text: string): [string, string][] => significant(text).map((token) => [token.kind, token.text]);

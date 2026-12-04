@@ -3,8 +3,8 @@
  * every procedure the read policy allows, so the two cannot drift.
  */
 import { describe, expect, test } from "bun:test";
-import { neo4jLabels } from "@/lib/db/providers/graph/neo4j/labels";
-import { NEO4J_POLICY_PROFILE } from "@/lib/db/providers/graph/neo4j/profile";
+import { neo4jLabels } from "../../src/labels";
+import { NEO4J_POLICY_PROFILE } from "../../src/profile";
 
 const STATEMENT_LANGUAGE =
   "Read-only Cypher for Neo4j 5: one statement per run, no writes, no LOAD CSV, no APOC or GDS. CALL is limited to db.labels, db.relationshipTypes, db.propertyKeys, db.schema.visualization, db.schema.nodeTypeProperties, db.schema.relTypeProperties, db.ping and dbms.components. SHOW is limited to indexes, constraints, databases, procedures and functions. Only built-in functions can be called; parameters are not supported. Quote labels, relationship types and property names that are not plain words with backticks.";

@@ -1,8 +1,8 @@
 /**
  * The Neo4j read policy's lists (Neo4j provider spec 5.2; revisions SR7, SR9).
  *
- * Pure, and shipped to the browser: the read policy and the editor read Neo4j only through this
- * profile. Every list is a decision about Neo4j 5.26, measured on the compose server:
+ * Pure: the read policy reads Neo4j only through this profile. Every list is a decision about Neo4j
+ * 5.26, measured on the compose server:
  *
  * - the denied words name every clause that writes, reaches outside the database (`LOAD CSV`),
  *   changes the session's database (`USE`), or administers the server, and `IN TRANSACTIONS`,
@@ -11,12 +11,12 @@
  *   the network or the file system;
  * - the procedures are the schema and server reads the tree and the health probe use;
  * - the qualified functions are exactly the built-in dotted functions `SHOW FUNCTIONS` lists on
- *   5.26.31 (`tests/unit/db/neo4j/profile.test.ts` pins the list to that capture);
+ *   5.26.31 (`tests/unit/profile.test.ts` pins the list to that capture);
  * - the SHOW forms list indexes, constraints, databases, procedures and functions; `SHOW
  *   TRANSACTIONS` is not one (SR9), because its `YIELD *` returns other sessions' query text and
  *   parameters, and the monitoring panel reads transactions with its own fixed column list.
  */
-import type { GraphPolicyProfile } from "@/lib/db/graph/profile";
+import type { GraphPolicyProfile } from "./policy-profile";
 
 /** Each form as typed after `SHOW`, split into words; `*` matches one name. */
 const SHOW_FORMS = [

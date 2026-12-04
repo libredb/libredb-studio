@@ -4,10 +4,10 @@
  * the ones 5.26.31 lists as built in, and the shared corpus gives its recorded verdict under this profile.
  */
 import { describe, expect, test } from "bun:test";
-import { checkCypherRead } from "@/lib/db/graph/cypher/read-policy";
-import { NEO4J_POLICY_PROFILE } from "@/lib/db/providers/graph/neo4j/profile";
-import { CYPHER_CORPUS } from "../../../fixtures/graph/cypher-corpus";
-import { neo4jCapture } from "../../../helpers/neo4j-fixtures";
+import { checkCypherRead } from "../../src/read-policy";
+import { NEO4J_POLICY_PROFILE } from "../../src/profile";
+import { CYPHER_CORPUS } from "../fixtures/cypher-corpus";
+import { neo4jCapture } from "../../../../tests/helpers/neo4j-fixtures";
 
 const policy = NEO4J_POLICY_PROFILE.readPolicy;
 

@@ -1,7 +1,7 @@
 /**
  * Cypher text, read as statements (spec 3.2).
  *
- * Pure, and shipped to the browser. A statement ends at a `;` the lexer reads as punctuation, so a
+ * Pure. A statement ends at a `;` the lexer reads as punctuation, so a
  * `;` inside a string, a backtick name or a comment never splits. What a statement carries is what
  * the read policy needs: its significant tokens, the source slice they span, and the prefixes that
  * change how the engine runs it (`CYPHER <version>`, then `EXPLAIN` or `PROFILE`).
