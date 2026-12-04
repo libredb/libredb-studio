@@ -11,8 +11,9 @@
  * - `completionItemsAt(compiled, text, offset, objects)`: the items offered at `offset` of `text` with the editor's
  *   schema objects, and the offset the replaced text starts at.
  * - `spelledName(list, segments)`: the text a name list's offered name inserts for an object of the path `segments`,
- *   written by the one writer the items are written by, or undefined where the list has no spelling of it; the agent's
- *   grounding writes an object's address by it where the engine's object model names the list (`addressNameList`).
+ *   written by the one writer the items are written by, or undefined where the list has no spelling of it; a list
+ *   writing the object's own name spells no path and throws. The agent's grounding writes an object's address by it
+ *   where the engine's object model names the list (`addressNameList`).
  *
  * Only the text before the cursor is read, and nothing where it is longer than `COMPLETION_MAX_TEXT` code units; a
  * table is at most `COMPLETION_MAX_BYTES` bytes of canonical JSON. Items scale with the schema objects the editor holds.
@@ -36,9 +37,9 @@
  * The offers. `words`: each word of the list, its label and insert text the word, with the list's kind and detail.
  * `names`: each object of the schema whose kind is one of the list's `objectKinds`, in the schema's order, each written
  * name once: its segments (its path, or its name where it has none; all of them joined by `join`, the first or the
- * last), between `prefix` and `suffix`. A delimited quote writes each segment between `open` and `close`, each
- * character an escape names as the escape's text; a segment holding the close character with no escape of it, which
- * would end the quoting there, or another C0 control character or DEL, or a lone surrogate, has no spelling and its
+ * last; or, under segments `name`, the object's own name and never its path), between `prefix` and `suffix`. A
+ * delimited quote writes each segment between `open` and `close`, each character an escape names as the escape's
+ * text; a segment holding the close character with no escape of it, which would end the quoting there, or another C0 control character or DEL, or a lone surrogate, has no spelling and its
  * object is not offered. The shell-word quote writes prefix, segments and suffix
  * as one word by `quoteShellWord`, and a name holding a carriage return, a NUL or a lone surrogate is not offered.
  * `label`: `inserted` labels the item with its insert text, `plain` with the text unquoted. Under a delimited quote an

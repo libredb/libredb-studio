@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "6d0dfa54244b0451367dbbaa94db8dc9f3027a9f72736d85bfeb5608a74445d2";
+export const MANIFEST_SCHEMA_SHA256 = "953e33fc0c9fae1a2ff4220241bdf797488963aebaa0d58e2cee0790427d81f9";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1612,11 +1612,11 @@ export interface EditorCompletionWordList {
   readonly words: readonly string[];
 }
 
-/** How the names of the schema objects of stated kinds are offered, one item for each written name, in the schema's order. objectKinds: the object kinds read, each one the engine's object model declares. segments: which segments of an object's path are written: all of them, joined by join, which is stated exactly then, or the first or the last; an object with no path is written from its name. prefix and suffix: the text written before and after the segments. quote: how a segment is written, between delimiters or, with shell-word, the whole of prefix, segments and suffix as one word of a command line. label: the item's label, the text inserted or the plain text with no quoting. A name no quote writes is not offered. */
+/** How the names of the schema objects of stated kinds are offered, one item for each written name, in the schema's order. objectKinds: the object kinds read, each one the engine's object model declares. segments: which segments of an object's path are written: all of them, joined by join, which is stated exactly then, or the first or the last; an object with no path is written from its name; or name, the object's own name as one segment, never its path, with no join. prefix and suffix: the text written before and after the segments. quote: how a segment is written, between delimiters or, with shell-word, the whole of prefix, segments and suffix as one word of a command line. label: the item's label, the text inserted or the plain text with no quoting. A name no quote writes is not offered. */
 export interface EditorCompletionNameList {
   readonly name: EditorCompletionName;
   readonly objectKinds: readonly ObjectKindId[];
-  readonly segments: "all" | "first" | "last";
+  readonly segments: "all" | "first" | "last" | "name";
   readonly join?: string;
   readonly prefix?: string;
   readonly suffix?: string;

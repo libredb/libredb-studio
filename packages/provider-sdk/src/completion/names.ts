@@ -123,13 +123,20 @@ const objectsOf = (list: EditorCompletionNameList, objects: readonly CompletionS
 const segmentsOf = (object: CompletionSchemaObject): readonly string[] =>
   object.path !== undefined && object.path.length > 0 ? object.path : [object.name];
 
+/** The segments of `path` a list writing path segments chooses: all of them, the first or the last. */
+function chosenSegments(choice: "all" | "first" | "last", path: readonly string[]): readonly string[] {
+  return choice === "all" ? path : [(choice === "first" ? path[0] : path.at(-1)) as string];
+}
+
 /**
- * The name `list` writes for an object of `segments`: the segments it chooses, written by its quote; undefined where it
- * has no spelling.
+ * The name `list` writes for `object`, written by its quote; undefined where it has no spelling. Under segments `name`
+ * that is the object's own name as its one segment, never its path, so an engine whose path segments are not the names
+ * a statement types (a segment qualified by the object's kind) offers the name; otherwise the segments the list
+ * chooses of its path, or of its name where it has none.
  */
-function listName(list: EditorCompletionNameList, segments: readonly string[]): Written | undefined {
-  const chosen = list.segments === "all" ? segments : [list.segments === "first" ? segments[0] : segments.at(-1)];
-  return written(chosen as string[], list.quote, list.join, list.prefix, list.suffix);
+function objectName(list: EditorCompletionNameList, object: CompletionSchemaObject): Written | undefined {
+  const segments = list.segments === "name" ? [object.name] : chosenSegments(list.segments, segmentsOf(object));
+  return written(segments, list.quote, list.join, list.prefix, list.suffix);
 }
 
 /**
@@ -139,9 +146,15 @@ function listName(list: EditorCompletionNameList, segments: readonly string[]): 
  * offering no item for the object: a delimited quote's segment holding the close character with no escape of it,
  * another C0 control character or DEL, or a lone surrogate; a shell word holding a carriage return, a NUL or a lone
  * surrogate. `segments` is a path of at least one segment.
+ *
+ * @throws {Error} Where `list` writes the object's own name (segments `name`): such a list spells no path, and the
+ * manifest validator refuses it as an address name list (`address-list-segments`).
  */
 export function spelledName(list: EditorCompletionNameList, segments: readonly string[]): string | undefined {
-  return listName(list, segments)?.insertText;
+  if (list.segments === "name") {
+    throw new Error(`The name list "${list.name}" writes an object's own name, not a path, so it spells no path.`);
+  }
+  return written(chosenSegments(list.segments, segments), list.quote, list.join, list.prefix, list.suffix)?.insertText;
 }
 
 /** A word list's words, each label and insert the word itself. */
@@ -163,7 +176,7 @@ export function nameItems(
   const seen = new Set<string>();
   const items: CompletionItem[] = [];
   for (const object of objectsOf(list, objects)) {
-    const name = listName(list, segmentsOf(object));
+    const name = objectName(list, object);
     if (name === undefined || seen.has(name.insertText)) continue;
     seen.add(name.insertText);
     items.push(nameItem(name, list.quote, list.label, list.kind, list.detail, typed));

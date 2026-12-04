@@ -1045,9 +1045,9 @@ function completionDataRuleRefusals(engine: EngineDeclaration, at: string): Sche
 /**
  * The rules of an engine's object model address name list the schema cannot state, at the member under `at`, the
  * engine: it names a name list of the completion table the engine's editor language states, so a language stating no
- * table names none; and that list writes every segment of a path, since a list writing the first or the last alone
- * would give two objects of one kind in two containers one address. A refusal names its rule and pointer, never the
- * list it names. The list's object kinds are held to the model by `completionDataRuleRefusals`.
+ * table names none; and that list writes every segment of a path, since a list writing the first or the last alone,
+ * or the object's own name, would give two objects of one kind in two containers one address. A refusal names its
+ * rule and pointer, never the list it names. The list's object kinds are held to the model by `completionDataRuleRefusals`.
  */
 function addressNameListRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const name = engine.objects?.addressNameList;
@@ -3672,7 +3672,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "address-list-undeclared":
       return `The object model address name list at ${at} names no name list of the completion table the engine's editor language states.`;
     case "address-list-segments":
-      return `The object model address name list at ${at} names a name list that writes one segment of a path, so two objects of one kind in two containers would share one address.`;
+      return `The object model address name list at ${at} names a name list that writes one segment of a path or the object's name, so two objects of one kind in two containers would share one address.`;
     case "execute-sessions-honours-mismatch":
       return `The statement sessions at ${at} disagree with execute's honours: execute serves the read-only statement session exactly where it honours readOnly.`;
     case "caution-id-duplicate":

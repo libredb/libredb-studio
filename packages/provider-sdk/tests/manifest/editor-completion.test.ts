@@ -201,6 +201,12 @@ const CASES: readonly Case[] = [
     refused("completion-join-shape", "/nameLists/0/join"),
   ],
   [
+    "a join on a list writing the object's name",
+    "statement",
+    (data) => (data.nameLists[0].segments = "name"),
+    refused("completion-join-shape", "/nameLists/0/join"),
+  ],
+  [
     "two escapes of one character",
     "statement",
     (data) => data.nameLists[0].quote.escapes.push({ of: "]", as: "\\]" }),
@@ -425,6 +431,20 @@ describe("an object model's address name list", () => {
     expect(cases).toEqual([[refusal], [refusal]]);
     const sentence = refusalSentence(cases[0]?.[0] as SchemaRefusal);
     expect(sentence).toContain(ADDRESS);
+    expect(sentence).not.toContain("shelves");
+  });
+
+  test("an address name list whose list writes the object's name is refused at its pointer", () => {
+    const refusals = refusalsFor(
+      addressedBy("shelves", (data) => {
+        data.nameLists[0].segments = "name";
+        delete data.nameLists[0].join;
+      }),
+    );
+    const refusal: SchemaRefusal = { code: "PROVIDER_SCHEMA_INVALID", rule: "address-list-segments", pointer: ADDRESS };
+    expect(refusals).toEqual([refusal]);
+    const sentence = refusalSentence(refusal);
+    expect(sentence).toContain("the object's name");
     expect(sentence).not.toContain("shelves");
   });
 });
