@@ -6,8 +6,10 @@
  * `queryReadOnly` through the host core's read-only execute (`runReadOnlyExecute` in src/lib/api/read-only-execute.ts,
  * on the legacy bridge's read-only statement session), and no other module reads it, which
  * `tests/unit/db/operations/read-only-statement-callers.test.ts` holds. `holdReadOnlyRows` is the row and byte check
- * below, which `runReadOnlyReading` and the host core's read-only execute both read, so the measure, the order and the
- * sentences are one; the time below is the readings' own, since the host core's execute stops at its own deadline.
+ * below, which `runReadOnlyReading`, the host core's read-only execute and the agent reading facade of a provider
+ * package's curated reading (`runAgentReading` in src/lib/api/agent-reading.ts, its bytes alone, in the reading's own
+ * refusal) all read, so the measure, the order and the sentences are one; the time below is the readings' own, since
+ * the host core's execute stops at its own deadline.
  * Each provider already refuses a result past the row or byte budget it is handed, and bounds its read by the budget's
  * timeout as its engine allows; this module holds the provider's answer to the same budget again, so the caps are
  * Studio's and not only a claim each provider makes. The agent's other budgeted reads, its catalog read on an engine
@@ -151,8 +153,8 @@ export interface ReadOnlyRowsHold {
  * Holds `rows`, the rows a read serves, to `hold`: more rows than `maxRows` are refused in the row sentence, and the
  * UTF-8 JSON bytes of each row are summed (`measureRowBytes`), stopping at the row that carries the sum past
  * `maxBytes`, which is refused in the byte sentence; a row after that one is never serialised. The one hold of
- * `runReadOnlyReading` and of the agent's and the hand-over's read-only execute (`runReadOnlyExecute`), so the measure,
- * the order and the sentences are one.
+ * `runReadOnlyReading`, of the agent's and the hand-over's read-only execute (`runReadOnlyExecute`) and of a provider
+ * package's curated reading (`runAgentReading`), so the measure, the order and the sentences are one.
  *
  * @throws {StudioRowBudgetRefusal} Past the rows, unless `refuseRows` raises its own.
  * @throws {StudioByteBudgetRefusal} Past the bytes, unless `refuseBytes` raises its own.
