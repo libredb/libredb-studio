@@ -888,23 +888,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
       "each legacy completion writes an offered column name the way its language quotes it: MongoDB's field keys in src/lib/db/providers/document/mongodb/editor-completions.ts and Cypher's backtick names (insertName in src/lib/db/providers/graph/neo4j/editor-completions.ts), held by tests/unit/mongodb-completions.test.ts and tests/unit/editor/cypher-completions.test.ts",
   },
   {
-    member: "engines[].sqlStatements",
-    engines: [
-      "bigquery",
-      "databend",
-      "db2",
-      "duckdb",
-      "elasticsearch",
-      "opensearch",
-      "oracle",
-      "snowflake",
-      "spark",
-      "trino",
-    ],
-    reason:
-      "each legacy SQL provider states its generator quoting, its statement terminator or a preview window as capabilities (identifierQuoting, statementTerminator, previewTimeWindow in src/lib/db/providers/sql/{bigquery,databend,duckdb,oracle,search,snowflake,spark,trino}/index.ts and src/lib/db/providers/sql/db2/capabilities.ts), the facts this member states as data, held by tests/unit/lib/query-generators.test.ts and tests/unit/lib/query-generators-from-entry.test.ts",
-  },
-  {
     member: "engines[].sqlStatements.writtenIn",
     engines: ["cassandra", "elasticsearch", "opensearch", "spark"],
     reason:
