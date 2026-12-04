@@ -19,8 +19,6 @@ export const S3_LIMITER_OPTIONS = Object.freeze({ perProvider: 4, perEngine: 16,
 export const S3_SURFACE_DEADLINE_MS = 10_000;
 /** Health, under the query timeout. */
 export const S3_HEALTH_DEADLINE_MS = 5_000;
-/** Entries a Keys panel page asks for by default. */
-export const S3_KEY_SCAN_DEFAULT_COUNT = 500;
 /** S3's own page ceiling, and the one name of the page-size bound the console re-exports. */
 export const S3_KEY_SCAN_MAX_COUNT = 1_000;
 /** The `max-buckets` sent: AWS's documented maximum. */
