@@ -1,15 +1,15 @@
 /**
- * One console run on the server (spec 5.4, 5.7): the Explain button's marker stripped at offset 0, the statement
- * parsed and compiled before any request, the one request sent with the statement phase (a listing page by page up
- * to its cap), and the answer shaped into a QueryResult carrying every warning.
+ * One console run on the server (spec 5.4, 5.7): the statement parsed and compiled before any request, the one request
+ * sent with the statement phase (a listing page by page up to its cap), and the answer shaped into a ConsoleRunResult
+ * carrying every warning. The text runs as written: Studio offers no Explain button for a package engine whose grants
+ * say Studio reads its text as not SQL, so no marker is read here, and a statement's own `.explain()` still plans it
+ * (plan D4).
  */
-import { QueryError } from "@/lib/db/errors";
-import { FIRESTORE_EXPLAIN_MARKER } from "@/lib/explain/firestore-explain";
-import type { QueryResult } from "@/lib/types";
-import { FIRESTORE_TYPE, LIMITS, SENTENCES } from "../constants";
+import { LIMITS, SENTENCES } from "../constants";
 import type { ErrorContext } from "../errors";
+import { QueryError } from "../kinds";
 import type { FirestoreRequest } from "../requests";
-import { RESULT_SENTENCES, readQueryStream, shapeResult } from "../results";
+import { RESULT_SENTENCES, readQueryStream, type ShapedResult, shapeResult } from "../results";
 import type { FirestoreClient } from "../transport";
 import { compileStatement } from "./compile";
 import { parseStatement } from "./parser";
@@ -21,6 +21,14 @@ export interface ExecuteDeps {
   readonly credential: ErrorContext["credential"];
   /** The credential's forms (`CallBase` in objects.ts); a Google message holding one is withheld (spec S7). */
   readonly secretForms?: readonly string[];
+}
+
+/** One run's answer: the shaped rows and columns, the row count, the time it took, and every warning. */
+export interface ConsoleRunResult extends Omit<ShapedResult, "warnings"> {
+  readonly rowCount: number;
+  /** Milliseconds from the start of the run to its shaped answer. */
+  readonly executionTime: number;
+  readonly warnings?: readonly { readonly message: string }[];
 }
 
 type Listing = Extract<FirestoreRequest, { kind: "listCollectionIds" | "listDocuments" }>;
@@ -50,7 +58,7 @@ async function readPages(request: Listing, deps: ExecuteDeps, context: ErrorCont
       context,
     });
     const listed = isRecord(answer) ? (answer[key] ?? []) : undefined;
-    if (!Array.isArray(listed)) throw new QueryError(RESULT_SENTENCES.malformed(what), FIRESTORE_TYPE);
+    if (!Array.isArray(listed)) throw new QueryError(RESULT_SENTENCES.malformed(what));
     items.push(...listed);
     const next = isRecord(answer) && typeof answer.nextPageToken === "string" ? answer.nextPageToken : "";
     if (next === "") return { [key]: items };
@@ -59,17 +67,15 @@ async function readPages(request: Listing, deps: ExecuteDeps, context: ErrorCont
   return { [key]: items, nextPageToken: pageToken };
 }
 
-/** One console statement, run: the text as the editor sent it, with the Explain button's marker when it pressed. */
-export async function executeStatement(text: string, deps: ExecuteDeps): Promise<QueryResult> {
+/** One console statement, run: the text as the editor sent it. */
+export async function executeStatement(text: string, deps: ExecuteDeps): Promise<ConsoleRunResult> {
   const started = deps.now();
-  const explainButton = text.startsWith(FIRESTORE_EXPLAIN_MARKER);
-  const body = explainButton ? text.slice(FIRESTORE_EXPLAIN_MARKER.length) : text;
   const { target } = deps.client;
-  const { request, shape, warnings } = compileStatement(parseStatement(body), body, { target, explainButton });
+  const { request, shape, warnings } = compileStatement(parseStatement(text), text, { target, explainButton: false });
   // The emulator ignores Query Explain (spec 4.3): refused before any request, with the emulator sentence of
   // constants.ts.
   if (shape.kind === "explain" && deps.client.mode === "emulator") {
-    throw new QueryError(SENTENCES.emulatorExplain, FIRESTORE_TYPE, body);
+    throw new QueryError(SENTENCES.emulatorExplain);
   }
   const context: ErrorContext = {
     phase: "statement",
@@ -84,7 +90,7 @@ export async function executeStatement(text: string, deps: ExecuteDeps): Promise
       ? await readPages(request, deps, context)
       : await deps.client.send(request, { signal: deps.signal, context });
   if (shape.kind === "explain" && readQueryStream(answer).explainMetrics === undefined) {
-    throw new QueryError(RESULT_SENTENCES.noPlan, FIRESTORE_TYPE, body);
+    throw new QueryError(RESULT_SENTENCES.noPlan);
   }
   const shaped = shapeResult(answer, shape, target);
   const messages = [...warnings, ...shaped.warnings];

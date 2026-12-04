@@ -1,21 +1,20 @@
 /**
- * One console run (spec 5.4, 5.7): the explain marker at offset 0, the statement refused before any request when it
- * must be, one request sent with the statement phase, the answer shaped with every warning, collection ids read in
- * pages up to the cap, and the explain answer that carries no plan.
+ * One console run (spec 5.4, 5.7): the statement refused before any request when it must be, one request sent with
+ * the statement phase, the answer shaped with every warning, collection ids read in pages up to the cap, and the
+ * explain answer that carries no plan.
  */
 import { describe, expect, test } from "bun:test";
-import { QueryError } from "@/lib/db/errors";
-import { TransportError } from "@/lib/db/http/node-transport";
-import { COMPILE_SENTENCES, COMPILE_WARNINGS } from "@/lib/db/providers/document/firestore/console/compile";
-import { type ExecuteDeps, executeStatement } from "@/lib/db/providers/document/firestore/console/execute";
-import { PARSER_SENTENCES } from "@/lib/db/providers/document/firestore/console/parser";
-import { FIRESTORE_TYPE, LIMITS, SENTENCES } from "@/lib/db/providers/document/firestore/constants";
-import { mapTransportFailure } from "@/lib/db/providers/document/firestore/errors";
-import type { FirestoreRequest } from "@/lib/db/providers/document/firestore/requests";
-import { RESULT_SENTENCES } from "@/lib/db/providers/document/firestore/results";
-import type { FirestoreClient, SendOptions } from "@/lib/db/providers/document/firestore/transport";
-import { FIRESTORE_EXPLAIN_MARKER } from "@/lib/explain/firestore-explain";
-import { full, refusalAsync, TARGET } from "../../../helpers/firestore-console";
+import { COMPILE_SENTENCES, COMPILE_WARNINGS } from "../../src/console/compile";
+import { type ExecuteDeps, executeStatement } from "../../src/console/execute";
+import { PARSER_SENTENCES } from "../../src/console/parser";
+import { LIMITS, SENTENCES } from "../../src/constants";
+import { mapTransportFailure } from "../../src/errors";
+import { QueryError } from "../../src/kinds";
+import type { FirestoreRequest } from "../../src/requests";
+import { RESULT_SENTENCES } from "../../src/results";
+import type { FirestoreClient, SendOptions } from "../../src/transport";
+import { FirestoreTransportFailure } from "../../src/transport-failures";
+import { full, refusalAsync, TARGET } from "../helpers/firestore-console";
 
 const TIME = "2026-10-12T00:00:00Z";
 interface Sent {
@@ -109,7 +108,7 @@ describe("a run", () => {
   });
 
   test("a client error passes through unchanged", async () => {
-    const denied = new QueryError("denied", undefined);
+    const denied = new QueryError("denied");
     const client: FirestoreClient = { mode: "google", target: TARGET, send: () => Promise.reject(denied), close() {} };
     await expect(executeStatement('db.collection("users")', deps(client))).rejects.toBe(denied);
   });
@@ -127,7 +126,7 @@ describe("a run", () => {
       target: TARGET,
       send: (request, options) =>
         Promise.reject(
-          mapTransportFailure(new TransportError("too-large", "too large"), {
+          mapTransportFailure(new FirestoreTransportFailure("too-large", "too large"), {
             ...options.context,
             requestKind: request.kind,
           }),
@@ -140,11 +139,10 @@ describe("a run", () => {
 });
 
 describe("refusals before any request", () => {
-  test("a parse error, a compile error and an explain-button refusal send nothing", async () => {
+  test("a parse error and a compile error send nothing", async () => {
     for (const [text, sentence] of [
       ["db.collection(", PARSER_SENTENCES.expected("a value")],
       ['db.collection("users").limit(5000)', COMPILE_SENTENCES.queryLimit],
-      [`${FIRESTORE_EXPLAIN_MARKER}db.doc("users/a")`, COMPILE_SENTENCES.explainKind("a document read")],
     ] as const) {
       const { client, sent } = fakeClient([]);
       // oxlint-disable-next-line no-await-in-loop -- each statement gets its own client, checked in turn.
@@ -153,47 +151,19 @@ describe("refusals before any request", () => {
       expect(sent).toHaveLength(0);
     }
   });
-
-  test("the marker is recognised only at offset 0 and stripped once", async () => {
-    for (const text of [
-      ` ${FIRESTORE_EXPLAIN_MARKER}db.collection("users")`,
-      `${FIRESTORE_EXPLAIN_MARKER}${FIRESTORE_EXPLAIN_MARKER}db.collection("users")`,
-    ]) {
-      const { client, sent } = fakeClient([]);
-      // oxlint-disable-next-line no-await-in-loop -- each text gets its own client, checked in turn.
-      const error = await refusalAsync(() => executeStatement(text, deps(client)));
-      expect(error.message.startsWith(PARSER_SENTENCES.root)).toBe(true);
-      expect(sent).toHaveLength(0);
-    }
-  });
 });
 
 describe("explain", () => {
-  test("the marker plans the statement, plan-only, and answers the explain row", async () => {
-    expect(FIRESTORE_EXPLAIN_MARKER).toBe("-- libredb:firestore-explain\n");
-    const { client, sent } = fakeClient([
-      [{ explainMetrics: { planSummary: { indexesUsed: [{ query_scope: "Collection" }] } } }],
-    ]);
-    const result = await executeStatement(`${FIRESTORE_EXPLAIN_MARKER}db.collection("users").limit(5)`, deps(client));
-    expect(sent[0].request).toMatchObject({ kind: "runQuery", body: { explainOptions: { analyze: false } } });
-    expect(result).toMatchObject({
-      rows: [{ indexesUsed: [{ query_scope: "Collection" }], executionStats: null }],
-      fields: ["indexesUsed", "executionStats"],
-      warnings: [{ message: RESULT_SENTENCES.explainReturned(0) }],
-    });
-  });
-
   test("on an emulator server every explain is refused with the emulator sentence before any request (spec 4.3)", async () => {
     for (const text of [
       'db.collection("users").explain()',
       'db.collection("users").count().explain({ analyze: true })',
-      `${FIRESTORE_EXPLAIN_MARKER}db.collection("users").limit(5)`,
     ]) {
       const emulator = fakeClient([[{ readTime: TIME }]], "emulator");
       // oxlint-disable-next-line no-await-in-loop -- each statement gets its own client, checked in turn.
       const error = await refusalAsync(() => executeStatement(text, deps(emulator.client)));
       expect(error.message).toBe(SENTENCES.emulatorExplain);
-      expect(error.provider).toBe(FIRESTORE_TYPE);
+      expect(error.kind).toBe("query");
       expect(emulator.sent).toHaveLength(0);
     }
   });
