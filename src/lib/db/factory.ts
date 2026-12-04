@@ -9,7 +9,7 @@
  * The editor cache (`providerCache`) holds one entry type for every engine (`CachedSession`): the engine's record, what
  * its open answered in the form `openEngine` answers it (a legacy provider with the factory's facts of it, or a provider
  * package's connected session with its declared environment), the connection, the owner and the frame its key frames,
- * and the idle clock and running count the sweep reads. `getOrCreateEditorSession` is the editor's cached open of any
+ * a package's session's statement timeout, and the idle clock and running count the sweep reads. `getOrCreateEditorSession` is the editor's cached open of any
  * record: a legacy record's through `getOrCreateProvider`'s body, keyed by `editorCacheKey`, and a package's through
  * the package's own `open`, keyed by `package\0<package name>\0<frame>`, the frame `frameCacheKey`
  * (./provider-cache-key) answers, so a legacy and a package's key never meet. Both run through the cache's one open table
@@ -565,6 +565,12 @@ export interface CachedSession {
   readonly opened: HeldEngine;
   /** The record of the engine the entry serves. */
   readonly engine: EngineRecord;
+  /**
+   * The statement timeout a provider package's session was opened under (`openCachedSession`), which a call for the
+   * connection under another one reopens (`sessionUnder`); absent on a legacy provider's entry, which reads its
+   * provider's `config.queryTimeout` instead (`reusableEntry`).
+   */
+  readonly statementTimeoutMs?: number;
   /**
    * The connection this entry serves. It is NOT the cache key - see
    * {@link providerCacheKey} for why the key may not be a string the caller typed. Every
@@ -1973,7 +1979,8 @@ export async function getOrCreateReadOnlyMetadataSession(
  * refuses a malformed one by name, not-sent, before the tunnel, the cache and the open. The entry is keyed by its
  * package's name and the frame `frameCacheKey` answers for the connection as given, which is the entry's frame, the
  * editor's key, and frames the tunnel's route as a legacy key does; that frame's credentials digest frames the agent
- * credential too, so a connection that differs only in it opens an entry of its own.
+ * credential too, so a connection that differs only in it opens an entry of its own. An entry under the key whose open
+ * was handed another statement timeout is closed and opened again (`sessionUnder`).
  */
 async function openPackageEntry(
   connection: EngineConnection,
@@ -2009,11 +2016,6 @@ async function openPackageEntry(
     owner,
   });
   const key = place.key(`package\u0000${servedPackage(engine).name}\u0000${frame}`);
-  const cached = place.cache.get(key);
-  if (cached !== undefined) {
-    cached.lastUsed = Date.now();
-    return cached;
-  }
   const meta: OpenMeta = {
     connectionId: connection.id,
     owner,
@@ -2029,14 +2031,47 @@ async function openPackageEntry(
     ...(owner !== undefined && { owner, ownerPoolMax: execution.ownerPoolMax }),
     ...place.execution,
   };
-  return openOnce(
-    place.flights,
-    key,
-    meta,
-    (flight) =>
-      openCachedSession(connection, opensAs, engine, opened, flight, place, tunnelDecision, statementTimeoutMs),
-    wait,
-  );
+  const open = () =>
+    openOnce(
+      place.flights,
+      key,
+      meta,
+      (flight) =>
+        openCachedSession(connection, opensAs, engine, opened, flight, place, tunnelDecision, statementTimeoutMs),
+      wait,
+    );
+  const entry = await sessionUnder(place.cache, key, statementTimeoutMs, open);
+  if (entry.statementTimeoutMs === statementTimeoutMs) return entry;
+  // A caller that joined an open under another statement timeout takes the timeout path once more, after the shared
+  // open, and then opens at most once more, as `sharedOpen` does for a legacy provider.
+  return sessionUnder(place.cache, key, statementTimeoutMs, open);
+}
+
+/**
+ * The session `cache` holds under `key` when its open was handed `statementTimeoutMs`, else `open`'s answer. An entry
+ * opened under another statement timeout is torn down first (`teardownEntry`: out of the cache, then closed under the
+ * teardown's deadlines, a close that failed logged by kind and code), and awaited, so the caller that tore it down
+ * opens only after the old handle is closed, and the cache is read again, as legacy's `reusableEntry` disconnects a
+ * provider opened with another query timeout: a saved timeout change reaches the next call while the connection is
+ * open. Another caller that finds the key empty while the old close still runs may open beside it, the same window
+ * `removeProvider` and the idle sweep have. A call still running on the torn-down session fails as on a removal. The
+ * values compared are the resolved ones, so a connection that clears a timeout equal to Studio's default keeps its
+ * session.
+ */
+async function sessionUnder(
+  cache: Map<string, CachedSession>,
+  key: string,
+  statementTimeoutMs: number,
+  open: () => Promise<CachedSession>,
+): Promise<CachedSession> {
+  const cached = cache.get(key);
+  if (cached === undefined) return open();
+  if (cached.statementTimeoutMs === statementTimeoutMs) {
+    cached.lastUsed = Date.now();
+    return cached;
+  }
+  await teardownEntry(cache, key, cached);
+  return sessionUnder(cache, key, statementTimeoutMs, open);
 }
 
 /** A not-sent configuration error with `sentence`: nothing was opened. */
@@ -2118,6 +2153,7 @@ async function openCachedSession(
         admitted = {
           opened: { form: "session", ...opened },
           engine,
+          statementTimeoutMs,
           connectionId: connection.id,
           ...(flight.meta.owner !== undefined && { owner: flight.meta.owner }),
           frame: flight.meta.frame,

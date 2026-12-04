@@ -25,10 +25,11 @@
  * filesystem reports it absent.
  */
 // oxlint-disable no-await-in-loop -- each refusal is read after the one before, so its hooks read one open at a time.
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { OpenContext } from "@libredb/provider-sdk/calls";
 import {
+  type CachedSession,
   clearProviderCache,
   evictIdleProviders,
   getExecutionProfileCacheStats,
@@ -50,6 +51,7 @@ import { installHostCore } from "@/lib/provider-host/instance";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { QUERY_TIMEOUT_REFUSAL } from "@/lib/db/statement-timeout";
 import { DEFAULT_QUERY_TIMEOUT } from "@/lib/db/types";
+import { logger } from "@/lib/logger";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
 import { PROVIDER_TEXT_WITHHELD, scrubProviderText } from "@/lib/db/operations/provider-text";
@@ -278,6 +280,36 @@ const TAKES_NONE = (id: string) =>
 /** The refusal of an agent credential on connection `id` whose `field` half the engine's declaration names no field for. */
 const UNDECLARED = (id: string, field: string) =>
   `Connection "${id}" configures an agent credential, and this engine's provider package declares no ${field} field to receive the agent's ${field}, so no session opens as the agent: clear the agent credential`;
+
+/** Resolves after `count` turns of the event loop, each a `setImmediate`, never a timer. */
+const turns = (count: number): Promise<void> =>
+  count === 0 ? Promise.resolve() : new Promise<void>((resolve) => setImmediate(resolve)).then(() => turns(count - 1));
+
+/**
+ * Every `crypto.subtle.digest` the code under test starts. A call computes its cache key with digests that settle off
+ * the event loop, so a concurrent caller reaches the open in flight only after its digests settle; `settled` resolves
+ * once every digest started so far has settled and a turn passed with none started, as tests/isolated/factory.test.ts
+ * reads a legacy joiner.
+ */
+function trackDigests(): { settled(): Promise<void>; restore(): void } {
+  const started: Promise<ArrayBuffer>[] = [];
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  const spy = spyOn(crypto.subtle, "digest").mockImplementation((...args: Parameters<SubtleCrypto["digest"]>) => {
+    const pending = digest(...args);
+    started.push(pending);
+    return pending;
+  });
+  return {
+    async settled() {
+      for (let seen = -1; seen !== started.length; ) {
+        seen = started.length;
+        await Promise.allSettled(started);
+        await turns(1);
+      }
+    },
+    restore: () => spy.mockRestore(),
+  };
+}
 
 /** What `work` rejected with. */
 async function rejection(work: Promise<unknown>): Promise<unknown> {
@@ -1238,6 +1270,106 @@ describe("the statement timeout of a provider package's cached sessions", () => 
       }
     }
     expect(found).toEqual([]);
+    await clearProviderCache();
+  });
+
+  test("a saved query timeout change closes a cached package session and opens one handed the new statement timeout, on every place", async () => {
+    const found: string[] = [];
+    for (const [place, open] of PLACES) {
+      await clearProviderCache();
+      const hooks = record(MAIN);
+      const connection = connectionOf(MAIN, { queryTimeout: 5_000 });
+      const changed = { ...connection, queryTimeout: 7_000 } as EngineConnection;
+      const first = await open(connection, engineOf(MAIN), ADMIN);
+      const second = await open(changed, engineOf(MAIN), ADMIN);
+      const again = await open(changed, engineOf(MAIN), ADMIN);
+      const back = await open(connection, engineOf(MAIN), ADMIN);
+      const answer = {
+        calls: names(hooks),
+        handed: openContexts(hooks).map((ctx) => ctx.statementTimeoutMs),
+        fresh: first !== second && again === second && back !== second,
+      };
+      const expected = {
+        calls: ["open", "close", "open", "close", "open"],
+        handed: [5_000, 7_000, 5_000],
+        fresh: true,
+      };
+      if (JSON.stringify(answer) !== JSON.stringify(expected)) found.push(`${place}: ${JSON.stringify(answer)}`);
+    }
+    expect(found).toEqual([]);
+    await clearProviderCache();
+  });
+
+  test("a cached package session whose close fails on a query timeout change is still replaced, and the failure is logged by kind and code", async () => {
+    await clearProviderCache();
+    const hooks = record(MAIN);
+    const connection = connectionOf(MAIN, { queryTimeout: 5_000 });
+    const first = await getOrCreateEditorSession(connection, engineOf(MAIN), ADMIN);
+    const words = `the close failed ${randomUUID()}`;
+    setHooks(MAIN, {
+      open: () => Promise.resolve({ handle: { session: randomUUID() } }),
+      close: () => Promise.reject(new Error(words)),
+    });
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const second = await getOrCreateEditorSession(
+        { ...connection, queryTimeout: 7_000 } as EngineConnection,
+        engineOf(MAIN),
+        ADMIN,
+      );
+      expect(second).not.toBe(first);
+      const lines = warn.mock.calls.filter(([line]) => String(line).includes("failed to close"));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]?.[1]).toMatchObject({ connectionId: connection.id, kind: expect.any(String) });
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(words);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(names(hooks)).toEqual(["open"]);
+    await clearProviderCache();
+  });
+
+  test("a joiner naming another query timeout is answered a package session opened under its own after the shared open", async () => {
+    await clearProviderCache();
+    const hooks = record(MAIN, { hold: true });
+    const connection = connectionOf(MAIN, { queryTimeout: 5_000 });
+    const digests = trackDigests();
+    let shared: CachedSession | undefined;
+    let own: CachedSession | undefined;
+    try {
+      const first = getOrCreateEditorSession(connection, engineOf(MAIN), ADMIN);
+      const joiner = getOrCreateEditorSession(
+        { ...connection, queryTimeout: 7_000 } as EngineConnection,
+        engineOf(MAIN),
+        ADMIN,
+      );
+      // The joiner reaches the open in flight once its key's digests settle, before the open answers.
+      await hooks.opened;
+      await digests.settled();
+      await turns(20);
+      hooks.answer({ handle: { session: randomUUID() } });
+      [shared, own] = await Promise.all([first, joiner]);
+    } finally {
+      digests.restore();
+    }
+    expect(own).not.toBe(shared);
+    expect(names(hooks)).toEqual(["open", "close", "open"]);
+    expect(openContexts(hooks).map((ctx) => ctx.statementTimeoutMs)).toEqual([5_000, 7_000]);
+    expect(
+      await getOrCreateEditorSession({ ...connection, queryTimeout: 7_000 } as EngineConnection, engineOf(MAIN), ADMIN),
+    ).toBe(own);
+    await clearProviderCache();
+  });
+
+  test("a query timeout cleared to Studio's default keeps the cached package session", async () => {
+    await clearProviderCache();
+    const hooks = record(MAIN);
+    const connection = connectionOf(MAIN);
+    const first = await getOrCreateEditorSession(connection, engineOf(MAIN), ADMIN);
+    const stated = { ...connection, queryTimeout: DEFAULT_QUERY_TIMEOUT } as EngineConnection;
+    expect(await getOrCreateEditorSession(stated, engineOf(MAIN), ADMIN)).toBe(first);
+    expect(await getOrCreateEditorSession(connection, engineOf(MAIN), ADMIN)).toBe(first);
+    expect(names(hooks)).toEqual(["open"]);
     await clearProviderCache();
   });
 

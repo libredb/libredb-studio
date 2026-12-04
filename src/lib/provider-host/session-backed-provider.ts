@@ -500,7 +500,8 @@ export async function cachedSessionBackedProvider(
  * The hold of the editor cache's session of `connection` under `execution`, acquired once before it is answered (with
  * `wait`) and again by a `connect()` after the session left the cache. The session is held while it is the cache's
  * entry of its key, read before every member (`findCachedEditorEntry` of the connection and the entry's frame), so a
- * session the idle sweep, a removal or a cache close took out reads as not connected. `disconnect()` is the key-scoped
+ * session the idle sweep, a removal, a cache close or a reopen under another statement timeout took out reads as not
+ * connected. `disconnect()` is the key-scoped
  * removal (`removeProvider` with the entry's frame), run only while this hold's entry is the cache's; one that finds
  * its own acquisition in flight marks it overtaken, so it binds nothing and removes the entry it answers, and stops an
  * open in flight under the last entry's key when the cache holds no entry there. So it never closes a session another
