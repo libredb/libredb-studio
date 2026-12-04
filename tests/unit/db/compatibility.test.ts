@@ -323,19 +323,6 @@ describe("wire-compatibility registry", () => {
     expect(CONNECTION_STRING_ACCEPTED.snowflake).toBe(false);
   });
 
-  test("kubernetes ships as an external engine that keeps the read-only mode, is offered to MCP and has no relatives", () => {
-    // A cluster the user already runs, reached over the API server's REST API; no relative is recorded.
-    expect(SHIPPED_DATABASE_TYPES).toContain("kubernetes");
-    expect(isExternalDatabaseType("kubernetes")).toBe(true);
-    expect(compatibleEnginesFor("kubernetes")).toEqual([]);
-    expect(legacyEngineGrants("kubernetes").readOnlyEnforced).toBe(true);
-    // Offered with every answer machine-redacted.
-    expect(exposable.kubernetes).toBe(true);
-    expect(readsFileAccessPosture.kubernetes).toBe(false);
-    expect(CONNECTION_FORM_URI_MODE.kubernetes).toBe(false);
-    expect(CONNECTION_STRING_ACCEPTED.kubernetes).toBe(false);
-  });
-
   test("the Apache Spark row of each record (#1736)", () => {
     expect(SHIPPED_DATABASE_TYPES).toContain("spark");
     expect(EXTERNAL_DATABASE_TYPES).toContain("spark");

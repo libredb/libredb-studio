@@ -77,7 +77,6 @@ import { summarizeWriteReach } from "@/lib/db/write-reach";
 import { secretForms } from "@/lib/db/utils/server-text";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { supportsQueryCancel } from "@/lib/db/query-cancel";
-import { MACHINE_PROFILE_SENTENCE } from "@/lib/db/providers/platform/kubernetes/machine-read";
 import { removeOwnerProviders } from "@/lib/db/owner-removal";
 import { egressDecision, forgetEgressDecision, INVALID_EGRESS_SETTING } from "@/lib/db/egress-decision";
 import { logger } from "@/lib/logger";
@@ -1166,41 +1165,6 @@ describe("createDatabaseProvider", () => {
     expect(() => assertReadOnlyHonoured(conn)).not.toThrow();
     const provider = await createDatabaseProvider(conn);
     expect(provider.type).toBe("neo4j");
-  });
-
-  test("a kubernetes connection is built unconnected, with the kubectl dialect, and keeps readOnly", async () => {
-    const conn = {
-      ...makeConnection("kubernetes", { port: 6443, database: undefined, user: undefined }),
-      readOnly: true,
-    };
-    expect(() => assertReadOnlyHonoured(conn)).not.toThrow();
-    const provider = await createDatabaseProvider(conn);
-    expect(provider.type).toBe("kubernetes");
-    expect(provider.getCapabilities().queryDialect).toBe("kubectl");
-    expect(summarizeWriteReach(provider.getCapabilities().writeReach)).toBe("none");
-    expect(provider.isConnected()).toBe(false);
-  });
-
-  test("the execution context rides along to kubernetes: queryReadOnly answers only under the agent profile", async () => {
-    const conn = makeConnection("kubernetes", { port: 6443, database: undefined, user: undefined });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true });
-    const editor = await createDatabaseProvider(conn);
-    if (profiled.queryReadOnly === undefined || editor.queryReadOnly === undefined) throw new Error("no queryReadOnly");
-    // Unconnected, both refuse at the session before the profile is consulted.
-    await expect(profiled.queryReadOnly("get pods", AGENT_BUDGET)).rejects.toThrow("Provider is not connected");
-    // With a session in place, and a statement the console refuses before sending anything, only the provider built
-    // without the context stops at the profile.
-    const lifetime = new AbortController();
-    for (const provider of [profiled, editor]) {
-      Object.assign(provider, { requireSession: () => ({ surface: {}, explainCache: null, lifetime }) });
-    }
-    const write = "delete pod web-1";
-    await expect(editor.queryReadOnly(write, AGENT_BUDGET)).rejects.toThrow(MACHINE_PROFILE_SENTENCE);
-    const refusal = await profiled.queryReadOnly(write, AGENT_BUDGET).catch((error: unknown) => error);
-    expect(refusal).toBeInstanceOf(Error);
-    expect((refusal as Error).message).toContain("it is not read-only");
-    expect((refusal as Error).message).not.toContain(MACHINE_PROFILE_SENTENCE);
-    lifetime.abort();
   });
 
   test('creates provider for type "libredb"', async () => {

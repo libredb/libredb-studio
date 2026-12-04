@@ -2,12 +2,12 @@
  * The HTTP origins take the egress decision their provider was built with (FND-2 slices 2b-3a and 2b-3b,
  * docs/SECURITY.md row 0.6).
  *
- * Databend, InfluxDB, InfluxDB 3, Kubernetes and Firestore's emulator each build their origin through `httpOrigin` in `src/lib/db/http/endpoint.ts`, which checks an address literal
+ * Databend, InfluxDB, InfluxDB 3 and Firestore's emulator each build their origin through `httpOrigin` in `src/lib/db/http/endpoint.ts`, which checks an address literal
  * against the decision it is handed and reads no setting. Each provider here is built directly, as a test or a live
  * script builds it outside Studio's factory, with a decision the test hands it, and connects to a local HTTP server on
  * 127.0.0.1 that counts the connections it accepts and the requests it receives.
- * The variable is left unset, so a refusal shows the handed decision decided. The accepted connections are the count
- * that matters for Kubernetes: over TLS it opens a socket to a plain HTTP server and never sends a request.
+ * The variable is left unset, so a refusal shows the handed decision decided. The accepted connections are counted as
+ * well as the requests, so a provider that opens a socket and never sends a request is seen.
  *
  * Each provider here also builds its node transport with the same decision (FND-2 slice 2b-4): handed a blocking
  * decision and connected to `localhost`, a name `httpOrigin` lets through, it is refused by the node transport's lookup
@@ -22,7 +22,6 @@ import { DatabaseConfigError } from "@/lib/db/errors";
 import { BLOCKED_HOST, EGRESS_DECISION_MISSING } from "@/lib/db/http/egress-policy";
 import { createBigQueryTransport } from "@/lib/db/providers/sql/bigquery/transport";
 import { FirestoreProvider } from "@/lib/db/providers/document/firestore/index";
-import { KubernetesProvider } from "@/lib/db/providers/platform/kubernetes/index";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend/index";
 import { InfluxDB3Provider, InfluxDBProvider } from "@/lib/db/providers/timeseries/influxdb/index";
 import type { DatabaseConnection, DatabaseProvider, EgressDecision } from "@/lib/db/types";
@@ -98,17 +97,6 @@ const BUILDS: readonly [string, Build][] = [
   ["InfluxDB", (host, port, context) => new InfluxDBProvider(connection("influxdb", host, port), OPTIONS, context)],
   ["InfluxDB 3", (host, port, context) => new InfluxDB3Provider(connection("influxdb3", host, port), OPTIONS, context)],
   [
-    "Kubernetes",
-    // Over TLS, so its own refusal of plain HTTP to a loopback host never comes first.
-    (host, port, context) =>
-      new KubernetesProvider(
-        { ...connection("kubernetes", host, port), ssl: { mode: "verify-full" } },
-        OPTIONS,
-        {},
-        context,
-      ),
-  ],
-  [
     "Firestore's emulator",
     // The emulator address comes through the seams' env, never process.env; an emulator connection carries no
     // credential, and the project id is a valid one.
@@ -178,7 +166,7 @@ describe("a provider builds its node transport by the egress decision it was bui
       setEgressFlag("true");
       const server = await countingServer();
       const failure = await connected(build("127.0.0.1", server.port, { egress: ALLOWS_PRIVATE_HOSTS }));
-      // The engine's own error against a server that answers 500, or Kubernetes' TLS failure against a plain one.
+      // The engine's own error against a server that answers 500, or a TLS engine's failure against a plain one.
       expect((failure as Error | null)?.message).not.toBe(BLOCKED_HOST);
       expect(server.connections()).toBeGreaterThan(0);
     },

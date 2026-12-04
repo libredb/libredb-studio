@@ -2093,14 +2093,6 @@ describe("QueryEditor", () => {
   // Command languages registered before the editor mounts (#1085)
   // -----------------------------------------------------------------------
 
-  test("registers the kubectl language before the editor mounts, beside LibreDB", () => {
-    render(React.createElement(QueryEditor, createDefaultProps({ language: "kubectl", value: "kubectl get pods" })));
-
-    // LibreDB's registration is the control: it reaches the same capture, so a missing "kubectl" is the component.
-    expect(capturedLanguageRegistrations).toContain("libredb");
-    expect(capturedLanguageRegistrations).toContain("kubectl");
-  });
-
   test("registers the firestore language before the editor mounts, beside LibreDB", () => {
     render(
       React.createElement(QueryEditor, createDefaultProps({ language: "firestore", value: 'db.collection("users")' })),

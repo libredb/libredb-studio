@@ -12,8 +12,8 @@ import React from "react";
  * own query-editor test mocks it, cut to what a mount reads; the Monaco instance hook answers the instance a case sets,
  * and the SQL and MongoDB completion modules are mocked as the shared file mocks them, so a case reads which ones
  * registered. The rules over the custom languages and the completion providers stay in that file on the LibreDB,
- * kubectl, Cypher and Firestore titles. S3's switch ports or removes tests/unit/db/s3/ and names each title
- * here in its case table.
+ * Cypher and Firestore titles. S3's switch ports or removes tests/unit/db/s3/ and names each title here in its case
+ * table.
  */
 let capturedLanguageRegistrations: string[] = [];
 

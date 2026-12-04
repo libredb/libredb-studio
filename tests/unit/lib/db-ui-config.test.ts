@@ -15,8 +15,6 @@ import {
   getDBConfig,
   hostUriSchemes,
   isFileBased,
-  KUBERNETES_FIELD_HINTS,
-  KUBERNETES_FIELD_RULES,
   offersSshTunnel,
   offersSslPanel,
   READ_ONLY_FIXED_HINT,
@@ -40,11 +38,6 @@ import {
   buildDatabendConnectionOptions,
   DATABEND_CONNECTION_SENTENCES,
 } from "@/lib/db/providers/sql/databend/connection-options";
-import {
-  DNS1123_LABEL,
-  KUBERNETES_CONNECTION_SENTENCES,
-  readClusterEndpoint,
-} from "@/lib/db/providers/platform/kubernetes/connection-options";
 import { DatabendIcon, FirestoreIcon, InfluxDBIcon, SnowflakeIcon, SparkIcon } from "@/components/icons/db-icons";
 import {
   snowflakeAccountRefusal,
@@ -747,59 +740,6 @@ describe("declared field rules (Databend design 6.3)", () => {
     // Each sentence names its field first and holds no value, so a refusal never repeats what was typed.
     expect(DATABEND_FIELD_RULES.user?.required).toStartWith("User ");
     expect(DATABEND_FIELD_RULES.warehouse?.format?.sentence).toStartWith("Warehouse ");
-  });
-
-  test("Kubernetes' form rules are the provider's patterns and sentences, which the dialog cannot import", () => {
-    const rules = getDBConfig("kubernetes").fieldRules;
-    expect(rules).toBe(KUBERNETES_FIELD_RULES);
-    expect(getDBConfig("kubernetes").fieldHints).toBe(KUBERNETES_FIELD_HINTS);
-    expect(KUBERNETES_FIELD_RULES.database?.format?.sentence).toBe(KUBERNETES_CONNECTION_SENTENCES.defaultNamespace);
-    expect(KUBERNETES_FIELD_RULES.namespaces?.format?.sentence).toBe(KUBERNETES_CONNECTION_SENTENCES.namespacesShape);
-    expect(KUBERNETES_FIELD_RULES.database?.format?.pattern.source).toBe(DNS1123_LABEL.source);
-    const kubernetes = (fields: Partial<DatabaseConnection>): DatabaseConnection => ({
-      id: "k",
-      name: "k",
-      type: "kubernetes",
-      host: "api.example",
-      port: 6443,
-      ssl: { mode: "verify-system" },
-      createdAt: new Date(0),
-      ...fields,
-    });
-    const providerSentence = (fields: Partial<DatabaseConnection>): string | undefined => {
-      try {
-        readClusterEndpoint(kubernetes(fields), {
-          queryTimeout: 30_000,
-          appVersion: null,
-          egress: ALLOWS_PRIVATE_HOSTS,
-        });
-        return undefined;
-      } catch (error) {
-        return (error as Error).message;
-      }
-    };
-    // The control that the two copies agree on the values that matter, not only on their spelling.
-    for (const database of ["default", "shop-1", "Shop", "shop_1", "-a", "a".repeat(63), "a".repeat(64)]) {
-      expect(connectionFieldRefusal(getDBConfig("kubernetes"), kubernetes({ database }))).toBe(
-        providerSentence({ database }),
-      );
-    }
-    // Text of only white space or commas is no list on the provider's side, so the rule takes it too.
-    for (const namespaces of [
-      "default",
-      "default, shop",
-      " default ,shop ",
-      "default Shop",
-      "default,shop_1",
-      " ",
-      ",",
-      " , ",
-      "\t",
-    ]) {
-      expect(connectionFieldRefusal(getDBConfig("kubernetes"), kubernetes({ namespaces }))).toBe(
-        providerSentence({ namespaces }),
-      );
-    }
   });
 
   test("the form's warehouse pattern is the provider's, which the dialog cannot import because it is server code", () => {

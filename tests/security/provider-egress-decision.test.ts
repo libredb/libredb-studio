@@ -24,7 +24,7 @@ import type { AddressInfo } from "node:net";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
-import { BLOCKED_HOST, LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
+import { BLOCKED_HOST } from "@/lib/db/http/egress-policy";
 import type { DatabaseConnection, ProviderExecutionContext } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
 import { censusConnection } from "../helpers/census-connection";
@@ -150,9 +150,6 @@ async function factoryConnect(type: DatabaseType, host: string, port: number): P
     // default one.
     queryTimeout: 1500,
     createdAt: new Date(),
-    // Kubernetes over TLS, so its own refusal of plain HTTP to a loopback host never comes first and no
-    // KUBERNETES_ALLOW_LOOPBACK_PLAINTEXT is written.
-    ...(type === "kubernetes" ? { ssl: { mode: "verify-full" as const } } : {}),
     // Databend with a user and Firestore with a valid project id, so the guard is the first refusal on both.
     ...(type === "databend" ? { user: "tester" } : {}),
     ...(type === "firestore" ? { database: "demo-project" } : {}),
@@ -166,9 +163,9 @@ async function factoryConnect(type: DatabaseType, host: string, port: number): P
 }
 
 /** The engines whose provider docs say how an address is refused (their "Where the connection may connect" subsection). */
-const N4_ENGINES: readonly DatabaseType[] = ["influxdb", "influxdb3", "kubernetes"];
+const N4_ENGINES: readonly DatabaseType[] = ["influxdb", "influxdb3"];
 
-describe("what the provider docs of InfluxDB, InfluxDB 3 and Kubernetes say about egress (FND-2 slice 2b-3a)", () => {
+describe("what the provider docs of InfluxDB and InfluxDB 3 say about egress (FND-2 slice 2b-3a)", () => {
   test.each(N4_ENGINES.flatMap((type) => ["127.0.0.1", "localhost"].map((host) => [type, host] as const)))(
     "%s built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true refuses %s before any request with the guard's sentence",
     async (type, host) => {
@@ -182,24 +179,6 @@ describe("what the provider docs of InfluxDB, InfluxDB 3 and Kubernetes say abou
       } finally {
         await server.close();
       }
-    },
-  );
-
-  // Unset, the link-local rule refuses with its own sentence; true, the blocking decision refuses first with the guard's.
-  test.each(
-    (["kubernetes"] as const).flatMap((type) =>
-      ["169.254.169.254", "[fe80::1]", "[fd00:ec2::254]"].flatMap((host) => [
-        [type, host, "unset", undefined, LINK_LOCAL_HOST] as const,
-        [type, host, "true", "true", BLOCKED_HOST] as const,
-      ]),
-    ),
-  )(
-    "%s built by createDatabaseProvider never reaches the link-local literal %s with DB_HTTP_BLOCK_PRIVATE_HOSTS %s",
-    async (type, host, _label, flag, sentence) => {
-      setEgressFlag(flag);
-      const failure = await factoryConnect(type, host, 6443);
-      expect(failure).toBeInstanceOf(DatabaseConfigError);
-      expect((failure as Error).message).toBe(sentence);
     },
   );
 });

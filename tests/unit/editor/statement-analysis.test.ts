@@ -114,8 +114,6 @@ const WIPE_TWO = "wipe-two /a/ /b/";
 const WIPE_ALL = "wipe-all";
 /** A connection name; the typed asks below expect it as it is written. */
 const ORDERS = "orders";
-const KUBECTL_DELETE =
-  "kubectl delete is refused: it is not read-only, and this console only reads the cluster. Nothing was sent.";
 
 const CASES: readonly Case[] = [
   // 5.1 Run target and routing.
@@ -340,13 +338,6 @@ const CASES: readonly Case[] = [
 
   // 5.4 Engines whose text is not SQL.
   {
-    id: "C5",
-    type: "kubernetes",
-    text: "kubectl delete pod web-1",
-    ...at(24),
-    expected: refuse("kubectl delete pod web-1", 0, 24, KUBECTL_DELETE),
-  },
-  {
     id: "C6",
     type: "mongodb",
     text: '{"collection":"users","operation":"deleteMany","filter":{}}',
@@ -475,14 +466,14 @@ function inputOf(c: Case): StatementAnalysisInput {
 }
 
 describe("analyzeStatement", () => {
-  test("the table holds the 50 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
+  test("the table holds the 49 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
     // W15, a trigger body, runs on a package engine whose grammar reads one (the describe "analyzeStatement of a
-    // package engine's reading"). The twelve cases that are one engine's own (N7, C1 to C4, and C8 to C14) run in that
+    // package engine's reading"). The thirteen cases that are one engine's own (N7, C1 to C5, and C8 to C14) run in that
     // engine's own statement-analysis test under tests/unit/db/, which its switch removes with it; the rules C8 to C14
     // stated are held here on the stand-in row (S1 to S3).
     const ids = [...CASES.map((c) => c.id), "W15"];
-    expect(ids.length).toBe(50);
-    expect(new Set(ids).size).toBe(50);
+    expect(ids.length).toBe(49);
+    expect(new Set(ids).size).toBe(49);
   });
 
   test.each(ALL_CASES.map((c) => [c.id, c] as const))("%s", (_id, c) => {
