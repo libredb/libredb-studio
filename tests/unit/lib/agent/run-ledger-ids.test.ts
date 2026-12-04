@@ -61,7 +61,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   mongo: true,
   libredbkv: true,
   cypher: true,
-  s3api: true,
   fsquery: true,
 };
 
@@ -326,7 +325,7 @@ describe("runHeaderRefusal", () => {
   );
 
   test.each([
-    ["agent", "s3api", "data-analysis"],
+    ["agent", "fsquery", "data-analysis"],
     ["agent", "libredbkv", "database-assessment"],
   ] as const)(
     "in %s mode, a header whose workflow this build holds no variant of for its language is refused as unknown (%s, %s)",
@@ -361,19 +360,19 @@ describe("runHeaderRefusal", () => {
 
   test("a planning header whose language has no variant of a workflow this build holds is readable", () => {
     expect(
-      runHeaderRefusal({ mode: "planning", statementLanguage: "s3api", workflowType: "data-analysis" }),
+      runHeaderRefusal({ mode: "planning", statementLanguage: "fsquery", workflowType: "data-analysis" }),
     ).toBeNull();
   });
 
   test("an agent-mode header with no workflow reads as the default workflow, which every language holds", () => {
-    expect(runHeaderRefusal({ ...AGENT, statementLanguage: "s3api" })).toBeNull();
+    expect(runHeaderRefusal({ ...AGENT, statementLanguage: "fsquery" })).toBeNull();
   });
 
   test("an agent-mode header whose verifier is present still needs its variant", () => {
     expect(
       runHeaderRefusal({
         ...AGENT,
-        statementLanguage: "s3api",
+        statementLanguage: "fsquery",
         workflowType: "data-analysis",
         verifier: "agent-data-analysis.1",
       })?.field,

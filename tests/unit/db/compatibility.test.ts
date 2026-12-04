@@ -31,13 +31,13 @@ import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
-import { legacyAgentCredentialTable, legacyRegisterEngines, legacyRegisterTable } from "../../helpers/legacy-register";
+import { legacyRegisterEngines, legacyRegisterTable } from "../../helpers/legacy-register";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 import { publishedEngineIds } from "../../helpers/published-engines";
 import { admittedFor, admittedManifest, withDeclaredRelative } from "../../helpers/package-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 
-const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 const exposable = legacyRegisterTable("exposable");
 const statementRead = legacyRegisterTable("statementRead");
 const readRootsRequired = legacyRegisterTable("readRootsRequired");
@@ -48,7 +48,6 @@ const hostPathFields = legacyRegisterTable("hostPathFields");
 const serverLevelWithoutDatabase = legacyRegisterTable("serverLevelWithoutDatabase");
 const servesOneSession = legacyRegisterTable("servesOneSession");
 const agentExecution = legacyRegisterEngines("agentExecution");
-const agentCredential = legacyAgentCredentialTable();
 
 /**
  * The compose service that reproduces each registry entry, the union of every legacy engine's census
@@ -462,14 +461,25 @@ describe("the legacy rows' MCP statement read", () => {
 });
 
 /**
- * `mcp.agentCredentialRequired`, as the legacy rows of the grant register review it: the engines MCP reads only under a
- * seed's own agent credential, never under the connection's login. It can only narrow what MCP already offers, and
- * only on an engine a seed can give an agent credential to, or the seed could never be read at all.
+ * `mcp.agentCredentialRequired`, as Studio grants it on every served engine record, a legacy row's or a package's
+ * (`grantEngine` in src/lib/db/claim-grants.ts): the engines MCP reads only under a seed's own agent credential, never
+ * under the connection's login. It can only narrow what MCP already offers, and only on an engine a seed can give an
+ * agent credential to, or the seed could never be read at all. The published catalog is read, so an engine that moves
+ * into its package keeps the rule; the non-vacuity check fails the day no served engine is granted the requirement,
+ * when the rule would hold of nothing.
  */
-describe("the legacy rows' MCP agent credential requirement", () => {
+describe("every served record's MCP agent credential requirement", () => {
   test("is true only where exposure offers the engine and a seed of it may carry an agent credential", () => {
-    for (const type of SHIPPED_DATABASE_TYPES.filter((candidate) => agentCredentialRequired[candidate])) {
-      expect([type, exposable[type], agentCredential[type] !== null]).toEqual([type, true, true]);
+    const required = [...publishedServerCatalog().engines.values()].filter(
+      (engine) => engine.grants.agentCredentialRequired,
+    );
+    expect(required.length).toBeGreaterThan(0);
+    for (const engine of required) {
+      expect([engine.id, engine.grants.exposable, engine.grants.agentCredential !== null]).toEqual([
+        engine.id,
+        true,
+        true,
+      ]);
     }
   });
 });

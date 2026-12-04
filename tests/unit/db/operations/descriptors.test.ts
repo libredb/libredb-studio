@@ -249,7 +249,6 @@ describe("the statement-read operations", () => {
       "kubectl.query.read",
       "libredbkv.query.read",
       "mongo.query.read",
-      "s3api.query.read",
       "sql.query.read",
     ]);
     expect(isStatementReadOperation("mongo.plan.estimate")).toBe(false);
