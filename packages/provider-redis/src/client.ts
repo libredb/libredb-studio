@@ -1,14 +1,23 @@
 /**
- * The package's ioredis client: the options a connection is handed, and the driver it is made by.
+ * The package's ioredis client: the options a connection is handed, the driver it is made by, the open of one
+ * connection, and the wording of what the driver or the server failed.
  *
  * Only this module and wire.ts import ioredis, and only wire.ts value-imports it, so the driver loads with the driver
  * chunk on the first open and never with the package's entry (the build's checks, build-steps.mjs). The driver is a
  * parameter (`RedisDriver`), the ioredis constructor wire.ts hands, so a test hands a stand-in instead of replacing a
  * module.
+ *
+ * NO DRIVER ERROR LEAVES THIS MODULE. A `ReplyError` ioredis raises carries the command it answered on its `command`
+ * field, and the answer to `AUTH` carries the password the connection signed in with. Every failure here is a package
+ * failure built from a fixed sentence and the driver's message alone (`connectFailure`, `redisError`), never the error
+ * object, its cause or its fields.
  */
 import type Redis from "ioredis";
 import type { RedisOptions } from "ioredis";
 import type { RedisConnectionOptions } from "./connection-options";
+import { AuthenticationError, ConnectionError, QueryError } from "./kinds";
+import { REDIS_COMMAND_TIMED_OUT } from "./metadata-read";
+import { type CallTime, callTimeMs, deadlineError, stoppedError, within } from "./time";
 
 /** Makes a client from its options, connecting nothing until its own `connect()` (`lazyConnect`). */
 export type RedisDriver = (options: RedisOptions) => Redis;
@@ -69,4 +78,176 @@ export function redisDriverOptions(
           enableOfflineQueue: false,
         }),
   };
+}
+
+/**
+ * Whether a driver rejection is an error reply the server sent, rather than the driver's own failure (a closed or
+ * unwritable connection, a reply it could not read). `redis-errors` sets `name` on its prototype and ioredis re-exports
+ * the class; the name is read, so the test's stand-in driver needs no copy of the class.
+ */
+function isServerErrorReply(error: unknown): error is Error {
+  return error instanceof Error && error.name === "ReplyError";
+}
+
+/**
+ * A server refusal's reason as an agent-mode handle words it. Redis words a missing command `NOPERM User <user> has no
+ * permissions to run the '<command>' command`, which names the ACL user, so a `NOPERM` reaches an agent or an MCP
+ * client as the command it names and the code, never the user; any other error line keeps the server's words.
+ */
+function agentRefusalReason(error: Error): string {
+  if (!error.message.startsWith("NOPERM")) return error.message;
+  const command = /'([^']+)' command/.exec(error.message)?.[1];
+  return command === undefined
+    ? "the connection's ACL user may not access a key or channel it needs (NOPERM)."
+    : `the connection's ACL user does not hold the '${command}' command it needs (NOPERM).`;
+}
+
+/**
+ * How a server's reply to a refused credential begins.
+ *
+ * Measured 2026-10-04 through ioredis 5.11.1. On redis 8.10.2 and valkey 9.1.2 a wrong password, or an ACL user that
+ * does not exist, is answered "WRONGPASS invalid username-password pair or user is disabled.", and no password against
+ * `requirepass` is "NOAUTH Authentication required." Redis 5.0.14 has no ACL and answers a wrong `requirepass`
+ * password "ERR invalid password", whose first word is the generic ERR, so the prefix is matched rather than the
+ * code. A password sent to a server that requires none is not refused at all: ioredis warns and the connect succeeds.
+ */
+const REDIS_AUTH_REPLIES: readonly string[] = Object.freeze(["WRONGPASS ", "NOAUTH ", "ERR invalid password"]);
+
+/**
+ * A failed connect, as the package failure that names its reason (#1356).
+ *
+ * `cause` is the first `error` event ioredis emitted while connecting, or the `connect()` rejection when it emitted
+ * none. The event is the one that says WHY: measured on ioredis 5.11.1, a wrong password, a refused port, an unknown
+ * host and a certificate the chain check refuses all reject `connect()` with the same "Connection is closed.", and the
+ * reason ("WRONGPASS ...", "connect ECONNREFUSED 127.0.0.1:6379", "getaddrinfo ENOTFOUND host", "self-signed
+ * certificate in certificate chain") travels only on the event. Only its message is carried (the module's docblock).
+ * None of the measured messages contains a credential; the host and port in a network one are the ones the user typed.
+ */
+function connectFailure(cause: unknown): AuthenticationError | ConnectionError {
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  const message = `Failed to connect to Redis: ${reason}`;
+  if (isServerErrorReply(cause) && REDIS_AUTH_REPLIES.some((prefix) => reason.startsWith(prefix))) {
+    return new AuthenticationError(message);
+  }
+  return new ConnectionError(message);
+}
+
+/** One open connection, and why it was closed when the server refused a reconnect's `SELECT` of its database. */
+export interface RedisClientHold {
+  readonly client: Redis;
+  /** The sentence every command on the client fails with once the refusal closed it; undefined until then. */
+  refusedDatabase: string | undefined;
+}
+
+/**
+ * A command the driver or the server failed on `hold`'s client, worded as the editor words its own: `"Redis error: "`
+ * and the message. A reset while the command waited is one such failure, since ioredis does not send it again
+ * (`redisDriverOptions`). On a client closed because a reconnect's `SELECT` of its database was refused, every command
+ * fails with "Connection is closed.", so the refusal is the error instead.
+ */
+export function redisError(hold: RedisClientHold, cause: unknown): QueryError {
+  return new QueryError(
+    hold.refusedDatabase ?? `Redis error: ${cause instanceof Error ? cause.message : String(cause)}`,
+  );
+}
+
+/** What one open is for: the database it is in, how a refusal naming the ACL user is worded, and its one command. */
+export interface RedisOpen {
+  /** The numbered database the connection is put in. */
+  readonly db: number;
+  /** An agent-mode handle's: a server refusal is worded by `agentRefusalReason`, never naming the ACL user. */
+  readonly agentProfile: boolean;
+  /** The agent's one-command connection, closed after its command (`redisDriverOptions`'s `commandTimeoutMs`). */
+  readonly oneCommand: boolean;
+}
+
+/** The driver's `command` field on an error event: the command the reply answered, read by its name only. */
+function answeredCommand(error: Error): unknown {
+  return (error as Error & { readonly command?: { readonly name?: unknown } }).command?.name;
+}
+
+/**
+ * Opens one connection in `open.db` within `call`, or throws the package failure that says why it could not.
+ *
+ * THE WAITS ARE THIS CALL'S. The connect waits what `call` has left, read when the connection is made, never the
+ * `connectTimeoutMs` an earlier call's open read into `options`: the session's connection opened again in a later call
+ * and each agent command's own connection take their own call's time. A call with no time left, or already stopped,
+ * dials nothing. The connect and the `SELECT` end when the call's signal aborts, and the client is closed then.
+ *
+ * Every connection carries an `error` listener before it dials. While connecting, the first event is kept: it is the
+ * reason a connect failed (`connectFailure`). After the connect, an event is not thrown and not logged; a command in
+ * flight fails with it through the driver. The one event acted on is a `SELECT` the server refused on a reconnect:
+ * ioredis sends the `db` option's `SELECT` itself on each connection, a refusal of it is only an event, and the
+ * connection would go on in database 0, so the client is closed at once and every command on it then fails with the
+ * refusal (`redisError`), for good when the server's ACL or database count changed in between, or for a while (a busy
+ * script, a full client table). The session opens its connection again in its next call.
+ *
+ * A database other than 0 is selected once the connect resolves, and a refusal of it is the server's words; a `SELECT`
+ * the driver failed without a reply (one it could not read, a closed connection) is a connect that failed.
+ *
+ * ioredis reports a one-command connection ready once its client-info commands settle, even when its sign-in timed out
+ * and closed it in the same turn, so a one-command connection that failed while connecting is refused here, before
+ * anything is sent on it: a timed-out sign-in as the call's deadline, anything else as the connect's failure.
+ */
+export async function openRedisClient(
+  driver: RedisDriver,
+  options: RedisConnectionOptions,
+  open: RedisOpen,
+  call: CallTime,
+): Promise<RedisClientHold> {
+  const waitMs = callTimeMs(call.deadline, call.now);
+  if (call.signal.aborted || waitMs === 0) throw stoppedError(call, "connect");
+  const client = driver(
+    redisDriverOptions({ ...options, connectTimeoutMs: waitMs }, open.db, open.oneCommand ? waitMs : undefined),
+  );
+  const hold: RedisClientHold = { client, refusedDatabase: undefined };
+  const word = (error: Error): string => (open.agentProfile ? agentRefusalReason(error) : error.message);
+  let connecting = true;
+  let firstError: Error | undefined;
+  client.on("error", (error: Error) => {
+    if (connecting) {
+      firstError ??= error;
+      return;
+    }
+    if (isServerErrorReply(error) && answeredCommand(error) === "select") {
+      hold.refusedDatabase = `Redis refused database ${open.db} after a reconnect: ${word(error)}`;
+      client.disconnect();
+    }
+  });
+  const close = (): void => client.disconnect();
+  try {
+    await within(
+      call,
+      "connect",
+      () =>
+        client
+          .connect()
+          .catch((error: unknown) => {
+            throw connectFailure(firstError ?? error);
+          })
+          .finally(() => {
+            connecting = false;
+          }),
+      close,
+    );
+    if (open.oneCommand && firstError !== undefined) {
+      throw firstError.message === REDIS_COMMAND_TIMED_OUT ? deadlineError("connect") : connectFailure(firstError);
+    }
+    if (open.db !== 0) {
+      await within(
+        call,
+        "connect",
+        () =>
+          client.select(open.db).catch((error: unknown) => {
+            if (!isServerErrorReply(error)) throw connectFailure(error);
+            throw new QueryError(`Redis refused database ${open.db}: ${word(error)}`);
+          }),
+        close,
+      );
+    }
+    return hold;
+  } catch (error) {
+    close();
+    throw error;
+  }
 }

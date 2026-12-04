@@ -78,7 +78,10 @@ export interface RedisConnectionOptions {
   /** Absent for plaintext. */
   readonly tls?: RedisTlsOptions;
   readonly readOnlyProfile: boolean;
-  /** What the call has left when the options were read, which the connect waits at most. */
+  /**
+   * What the open's call had left when the options were read. A connection the package opens takes its own call's time
+   * instead (`openRedisClient`), so a later call's connection never waits what the open had.
+   */
   readonly connectTimeoutMs: number;
 }
 

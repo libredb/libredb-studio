@@ -157,7 +157,7 @@ function codeOf(message: string): string | undefined {
 }
 
 /** The error ioredis rejects a command with when its `commandTimeout` passes without an answer. */
-const REDIS_COMMAND_TIMED_OUT = "Command timed out";
+export const REDIS_COMMAND_TIMED_OUT = "Command timed out";
 
 /**
  * The agent's wording of a failure, or undefined for one the package passes on as it is (a refused connect, whose
