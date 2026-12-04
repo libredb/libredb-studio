@@ -209,7 +209,8 @@ async function browse<T>(
 /**
  * The open: exactly two management GETs and no AMQP connection, who this user is to the management API and then the
  * broker's version, which must be 4.2 or later. A refusal at either closes the client and fails the open. An empty AMQP
- * port browses only, which the open answers as its one caution.
+ * port browses only, which the open answers as its one caution. Each management request waits the shorter of the
+ * statement timeout the open is handed (`ctx.statementTimeoutMs`) and the management cap, never past the deadline.
  */
 async function open(
   seams: RabbitMQSeams,
@@ -235,7 +236,9 @@ async function open(
       endpoint: endpoints.management,
       transport: seams.managementTransport,
       deadlineSignal: seams.deadlineSignal,
-      queryTimeoutMs: RABBITMQ_MGMT_REQUEST_DEADLINE_MS,
+      // The statement timeout the open is handed, under the management cap, as the legacy client's
+      // `min(queryTimeout, 15 s)`; the session keeps the client, so its later management requests wait the same.
+      queryTimeoutMs: ctx.statementTimeoutMs ?? RABBITMQ_MGMT_REQUEST_DEADLINE_MS,
       lifetime: lifetime.signal,
       egress: ctx.socketEgress,
       limiters: { management: providerLimiter(tables.management), bindings: providerLimiter(tables.bindings) },
