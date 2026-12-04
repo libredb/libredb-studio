@@ -159,6 +159,27 @@ describe("parseSeedConfigText", () => {
     expect((error.cause as Error).message).toContain("CanaryAliasPassword");
   });
 
+  // A binary scalar answers a Buffer, so the schema's refusal of it in a text field names a Buffer.
+  it.each([
+    ["the core schema", ""],
+    ["YAML 1.1", "%YAML 1.1\n---\n"],
+  ])("refuses a binary scalar in a text field with the sentence it always had, under %s", (_schema, head) => {
+    const text = [
+      `${head}version: "1"`,
+      "connections:",
+      "  - id: binary",
+      "    name: !!binary aGVsbG8=",
+      "    type: postgres",
+      "    host: db.internal",
+      '    roles: ["*"]',
+      "",
+    ].join("\n");
+    const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/binary.yaml", "yaml", false));
+
+    expect(error.code).toBe("invalid");
+    expect(error.message).toContain("expected string, received Buffer");
+  });
+
   it("says JSON fails to parse without quoting it", () => {
     const origin = fixturePath("malformed-secret-config.json");
     const error = sourceErrorOf(() =>
