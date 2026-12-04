@@ -23,6 +23,10 @@
  * written by the model, so a parameter written into the text (`up&time=0`) is refused at its `&`, and could not reach
  * the request even if it were not, since the expression travels as one form field.
  *
+ * Each refusal names the rule it broke (`PrometheusAgentRule`). The package's reader at the function table
+ * (`language.ts`) answers that rule's code, whose sentence the manifest's language data declares and which quotes no
+ * part of the request; the record's own re-read before it sends answers the sentence written here.
+ *
  * Not the boundary. The boundary is the provider's structural closed table: the transport builds requests only to the
  * paths of its own table, the one POST being the instant query, and PromQL has no construct that writes.
  */
@@ -39,9 +43,32 @@ const PROMETHEUS_AGENT_SENTENCES = {
   refusal: (reason: string): string => `${reason} ${PROMETHEUS_AGENT_READS} ${NOTHING_SENT}`,
 } as const;
 
+/**
+ * The rule a refused read broke, the code the package's reader at the function table answers it by (`language.ts`),
+ * each declared with a fixed sentence in the manifest's language data (`readerRefusals.answered`).
+ */
+export type PrometheusAgentRule =
+  | "unclosed-string"
+  | "dashboard-variable"
+  | "character-in-braces"
+  | "character"
+  | "lone-exclamation"
+  | "unmatched-closer"
+  | "unclosed-bracket"
+  | "empty";
+
+/**
+ * A read's reading: admitted with its expression, or refused with the rule it broke and the record's own sentence,
+ * which names the character and its position (`code` stays `statement`, the record's refusal code).
+ */
 export type PrometheusAgentReading =
   | { readonly ok: true; readonly expression: string }
-  | { readonly ok: false; readonly code: "statement"; readonly message: string };
+  | {
+      readonly ok: false;
+      readonly code: "statement";
+      readonly rule: PrometheusAgentRule;
+      readonly message: string;
+    };
 
 /** Brackets the lexer pairs, by their opening character. */
 const CLOSERS: Readonly<Record<string, string>> = Object.freeze({ "(": ")", "[": "]", "{": "}" });
@@ -74,10 +101,17 @@ function continuesNumber(character: string): boolean {
   return isAlpha(character) || isDigit(character) || character === ".";
 }
 
-class Refusal extends Error {}
+class Refusal extends Error {
+  constructor(
+    readonly rule: PrometheusAgentRule,
+    reason: string,
+  ) {
+    super(reason);
+  }
+}
 
-const refuse = (reason: string): never => {
-  throw new Refusal(reason);
+const refuse = (rule: PrometheusAgentRule, reason: string): never => {
+  throw new Refusal(rule, reason);
 };
 
 /** The index just past the string that opens at `start`, or a refusal when it is not closed. */
@@ -98,6 +132,7 @@ function endOfString(text: string, start: number): number {
     index += 1;
   }
   return refuse(
+    "unclosed-string",
     `A string is not closed: the ${quote} opened at character ${start + 1} has no closing ${quote} on its line.`,
   );
 }
@@ -133,15 +168,18 @@ function unknownCharacter(text: string, position: number, insideBraces: boolean)
   const character = text[position];
   if (character === "$") {
     return refuse(
+      "dashboard-variable",
       `$ is not PromQL: a dashboard variable such as $__range, $__interval or $__rate_interval is a dashboard's time-range directive, which only a dashboard expands (character ${position + 1}); write the duration itself, such as [5m].`,
     );
   }
   if (insideBraces) {
     return refuse(
+      "character-in-braces",
       `The character ${namedCharacter(text, position)} cannot stand inside a label matcher's braces (character ${position + 1}): only label names, quoted strings, commas and the matchers =, !=, =~ and !~ can.`,
     );
   }
   return refuse(
+    "character",
     `The character ${namedCharacter(text, position)} is not PromQL (character ${position + 1}), so the text is not one expression: agent mode sends the expression alone, and a request parameter cannot be written beside it.`,
   );
 }
@@ -169,7 +207,8 @@ function lex(text: string): void {
       index = scanWhile(text, index, insideBraces ? (next) => isAlpha(next) || isDigit(next) : continuesIdentifier);
     } else if (character === "!") {
       const next = text[index + 1];
-      if (next !== "=" && next !== "~") return refuse(`"!" stands only in "!=" and "!~" (character ${index + 1}).`);
+      if (next !== "=" && next !== "~")
+        return refuse("lone-exclamation", `"!" stands only in "!=" and "!~" (character ${index + 1}).`);
       index += 2;
     } else if (character === "=") {
       index += text[index + 1] === "=" || text[index + 1] === "~" ? 2 : 1;
@@ -189,7 +228,7 @@ function lex(text: string): void {
     } else if (Object.hasOwn(OPENERS, character)) {
       const last = open.pop();
       if (last === undefined || last.bracket !== OPENERS[character]) {
-        return refuse(`"${character}" closes nothing that is open (character ${index + 1}).`);
+        return refuse("unmatched-closer", `"${character}" closes nothing that is open (character ${index + 1}).`);
       }
       index += 1;
     } else {
@@ -199,11 +238,12 @@ function lex(text: string): void {
   const unclosed = open.pop();
   if (unclosed !== undefined) {
     refuse(
+      "unclosed-bracket",
       `"${unclosed.bracket}" is not closed: the one opened at character ${unclosed.at + 1} has no "${CLOSERS[unclosed.bracket]}".`,
     );
   }
   if (!holdsToken) {
-    refuse("The text holds no PromQL expression once its # comments and whitespace are removed.");
+    refuse("empty", "The text holds no PromQL expression once its # comments and whitespace are removed.");
   }
 }
 
@@ -218,6 +258,11 @@ export function readPrometheusAgentStatement(text: string): PrometheusAgentReadi
   } catch (error) {
     // The lexer refuses with a Refusal only; anything else is a defect.
     if (!(error instanceof Refusal)) throw error;
-    return { ok: false, code: "statement", message: PROMETHEUS_AGENT_SENTENCES.refusal(error.message) };
+    return {
+      ok: false,
+      code: "statement",
+      rule: error.rule,
+      message: PROMETHEUS_AGENT_SENTENCES.refusal(error.message),
+    };
   }
 }

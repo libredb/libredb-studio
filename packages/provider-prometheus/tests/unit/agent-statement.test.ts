@@ -152,6 +152,27 @@ describe("what the reader refuses before anything is sent", () => {
     expect(message).toEndWith("Nothing was sent.");
   });
 
+  test("each rule the reader refuses by is named on the reading, and the message stays the record's own sentence", () => {
+    // The package's reader at the function table answers the rule (language.ts); the record's own re-read keeps the
+    // code `statement` and the sentence that names the character and its position.
+    for (const [text, rule] of [
+      ['up{job="x}', "unclosed-string"],
+      ["up[$__range]", "dashboard-variable"],
+      ['{"query": "up"}', "character-in-braces"],
+      ["up&time=0", "character"],
+      ["!up", "lone-exclamation"],
+      ["up)", "unmatched-closer"],
+      ["sum(up", "unclosed-bracket"],
+      ["# only a comment", "empty"],
+    ] as const) {
+      const reading = refusedWith(text);
+      expect(reading.rule).toBe(rule);
+      expect(reading.code).toBe("statement");
+      expect(reading.message).toEndWith(`${PROMETHEUS_AGENT_READS} Nothing was sent.`);
+    }
+    expect(refusedWith("up&time=0").message).toStartWith('The character "&" is not PromQL (character 3)');
+  });
+
   test("the list of reads names what is sent and what can never be", () => {
     expect(PROMETHEUS_AGENT_READS).toContain("instant query");
     expect(PROMETHEUS_AGENT_READS).toContain("no time, range, step, limit or other request parameter");
