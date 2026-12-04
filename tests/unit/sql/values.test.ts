@@ -111,16 +111,6 @@ describe("quoteLiteral", () => {
     expect(quoteLiteral("O'Brien", "mongodb")).toBe("'O''Brien'");
   });
 
-  test("escapes with a backslash for InfluxQL and doubles the quote for InfluxDB 3's SQL", () => {
-    // Measured on InfluxDB 1.13.1: `... WHERE room = 'it\'s'` parses and `'it''s'` does not, so the
-    // quote and the backslash are both spelled with a backslash.
-    expect(quoteLiteral("it's", "influxdb")).toBe("'it\\'s'");
-    expect(quoteLiteral("a\\b", "influxdb")).toBe("'a\\\\b'");
-    // Measured on InfluxDB 3.12.0: `SELECT 'a\b'` answers the three characters `a\b`, so a backslash is data.
-    expect(quoteLiteral("a\\b", "influxdb3")).toBe("'a\\b'");
-    expect(quoteLiteral("it's", "influxdb3")).toBe("'it''s'");
-  });
-
   test("escapes with a backslash for Cypher, where a doubled quote is not an escape (Neo4j)", () => {
     // Cypher's string grammar has backslash escapes and no doubling, the reading the graph lexer
     // (`src/lib/db/graph/cypher/lexer.ts`) decodes, so a quote and a backslash are both spelled with one.

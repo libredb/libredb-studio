@@ -5,7 +5,7 @@
  * path and comment kept. One input changed: the three sets that file extracts from the installed editor (its basic,
  * rich and core languages) are read here as the generated list of the editor's own languages, which that file's "the
  * generated list of the editor's own languages is every id the served bundle registers" holds to those three sets.
- * The rule over the other custom languages stays in that file on the Cypher, InfluxQL and console titles.
+ * The rule over the other custom languages stays in that file on the Cypher and console titles.
  * etcd's switch removes tests/unit/db/etcd/ whole and names each title here in its case table.
  */
 import { describe, expect, test } from "bun:test";

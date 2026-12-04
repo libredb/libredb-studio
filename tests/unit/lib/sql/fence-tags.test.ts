@@ -118,20 +118,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("neo4j", BUNDLED_FENCE_TAGS)).toBe("neo4j");
   });
 
-  test("influxql names influxdb, the only type-id that runs InfluxQL; flux names nothing and is no query tag", () => {
-    // The rule of a language tag one type-id runs: InfluxQL is a language, and `influxdb3` runs SQL, so a
-    // ```influxql block on any other connection was written for another engine.
-    expect(fenceTagEngine("influxql", BUNDLED_FENCE_TAGS)).toBe("influxdb");
-    expect(isQueryFenceTag("influxql", BUNDLED_FENCE_TAGS)).toBe(true);
-    // No type-id runs Flux (I3): an alias would make a Flux block look runnable on `influxdb`.
-    expect(fenceTagEngine("flux", BUNDLED_FENCE_TAGS)).toBeNull();
-    expect(isQueryFenceTag("flux", BUNDLED_FENCE_TAGS)).toBe(false);
-    // `influxdb3` has no alias: its blocks are DataFusion SQL, and `sql` names no engine.
-    expect(fenceTagEngine("influxdb3", BUNDLED_FENCE_TAGS)).toBe("influxdb3");
-    expect(isQueryFenceTag("influxdb3", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("sql", BUNDLED_FENCE_TAGS)).toBeNull();
-  });
-
   test("libredbkv names libredb, the agent's name for the only command language libredb runs", () => {
     expect(fenceTagEngine("libredbkv", BUNDLED_FENCE_TAGS)).toBe("libredb");
     expect(isQueryFenceTag("libredbkv", BUNDLED_FENCE_TAGS)).toBe(true);

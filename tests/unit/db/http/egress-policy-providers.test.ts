@@ -8,7 +8,6 @@ import { ElasticsearchProvider, OpenSearchProvider } from "@/lib/db/providers/sq
 import { TrinoProvider } from "@/lib/db/providers/sql/trino";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend";
 import { CouchbaseProvider } from "@/lib/db/providers/document/couchbase";
-import { InfluxDB3Provider, InfluxDBProvider } from "@/lib/db/providers/timeseries/influxdb/index";
 import type { DatabaseConnection, ProviderBuildContext } from "@/lib/db/types";
 import { BLOCKS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { setEgressFlag } from "../../../helpers/egress-flag";
@@ -42,14 +41,7 @@ const handedDecision = [
 const providers = [
   // A user and no password (Databend design 3.14): the plaintext refusal needs a password, so the guard is reached.
   ["Databend", "databend", DatabendProvider],
-  // No user (InfluxDB spec 3.3): InfluxDB 3 refuses one, and InfluxDB refuses a user without a password, each before
-  // the guard is reached; with neither, the guard's DatabaseConfigError passes through toInfluxError unchanged.
-  ["InfluxDB", "influxdb", InfluxDBProvider],
-  ["InfluxDB 3", "influxdb3", InfluxDB3Provider],
 ] as const;
-
-/** A user only where the provider takes one with no password: the two InfluxDB types refuse that before any guard. */
-const USERLESS: ReadonlySet<string> = new Set(["influxdb", "influxdb3"]);
 
 /** A local HTTP server that counts the requests it receives; `close` stops it. */
 async function countingServer(): Promise<{ port: number; hits: () => number; close: () => Promise<void> }> {
@@ -82,7 +74,7 @@ function connectionTo(
     type,
     host,
     port,
-    ...(USERLESS.has(type) ? {} : { user: "tester" }),
+    user: "tester",
     database: "test",
     createdAt: new Date(),
     ...(secure ? { ssl: { mode: "require" as const } } : {}),
@@ -127,7 +119,7 @@ for (const [name, type, Provider] of providers) {
           type,
           host: "localhost",
           port: (server.address() as AddressInfo).port,
-          ...(USERLESS.has(type) ? {} : { user: "tester" }),
+          user: "tester",
           database: "test",
           createdAt: new Date(),
           ...(secure ? { ssl: { mode: "require" as const } } : {}),

@@ -15,8 +15,9 @@ import {
  * state carried from line to line is the lexer's own `InfluxqlLineState`: whether a block comment is open, and
  * the class of the last significant token, which decides whether a `/` on a later line divides or opens a regex.
  *
- * The id `influxql` is not one Monaco 0.57.0 ships (`tests/isolated/monaco-language-ids.test.ts`), so the early
- * return below never leaves Monaco's own tokenizer in charge.
+ * The id `influxql` is not one Monaco 0.57.0 ships (`tests/unit/db/influxdb/monaco-language-id.test.ts` pins that
+ * against the installed editor's own languages), so the early return below never leaves Monaco's own tokenizer in
+ * charge.
  */
 export const INFLUXQL_LANGUAGE_ID = "influxql";
 

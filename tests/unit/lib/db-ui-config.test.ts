@@ -38,7 +38,7 @@ import {
   buildDatabendConnectionOptions,
   DATABEND_CONNECTION_SENTENCES,
 } from "@/lib/db/providers/sql/databend/connection-options";
-import { DatabendIcon, FirestoreIcon, InfluxDBIcon, SnowflakeIcon, SparkIcon } from "@/components/icons/db-icons";
+import { DatabendIcon, FirestoreIcon, SnowflakeIcon, SparkIcon } from "@/components/icons/db-icons";
 import {
   snowflakeAccountRefusal,
   SNOWFLAKE_FIELD_SENTENCES,
@@ -627,62 +627,6 @@ describe("declared connection-field copy (#1085)", () => {
     expect(databend.fieldOptions).toBeUndefined();
     expect(hostUriSchemes(getDBConfig("databend"))).toEqual(["http", "https"]);
     expect(databend.credentialWarnings).toBe(CREDENTIAL_WARNINGS.databend);
-  });
-
-  /** The sentences both InfluxDB types share (InfluxDB spec A.3). */
-  const INFLUX_HOST_HINT =
-    "A name or address, or a pasted http:// or https:// address, which is split into Host and Port. InfluxDB Cloud endpoints are https on port 443.";
-  const INFLUX_CONSENT_HINT =
-    "Ticked, the password or token crosses the network in cleartext to this host. On InfluxDB 3 Core every token is an admin token that reaches server-side code. Prefer TLS or an SSH tunnel; SSL mode require sends the token to a server whose certificate is not checked.";
-
-  test("influxdb declares its label, port, fields, Password or token, the hints, the consent hint and the Host box addresses (InfluxDB spec A.3)", () => {
-    const influxdb = getDBConfig("influxdb");
-    expect(influxdb).toMatchObject({
-      label: "InfluxDB (InfluxQL)",
-      color: "text-hue-purple-alt",
-      defaultPort: "8086",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
-    });
-    expect(influxdb.icon).toBe(InfluxDBIcon);
-    // The SSL panel and the SSH tunnel are both offered.
-    expect(offersSshTunnel(CATALOG, "influxdb")).toBe(true);
-    expect(influxdb.fieldLabels).toEqual({ password: "Password or token" });
-    expect(influxdb.fieldHints).toEqual({
-      host: INFLUX_HOST_HINT,
-      password: "1.x: the user's password. 2.x and InfluxDB 3: an API token, with User empty.",
-      database:
-        'A 1.x database, a 2.x bucket, or an InfluxDB 3 database: the default for a run, not a filter. Empty: the only database the credential can list, or name it in the statement as "db".."measurement".',
-      allowInsecureAuth: INFLUX_CONSENT_HINT,
-    });
-    expect(hostUriSchemes(getDBConfig("influxdb"))).toEqual(["http", "https"]);
-    expect(influxdb.credentialWarnings).toBe(CREDENTIAL_WARNINGS.influxdb);
-  });
-
-  test("influxdb3 declares its label, port, no User field, Token, the hints, the consent hint and the Host box addresses (InfluxDB spec A.3)", () => {
-    const influxdb3 = getDBConfig("influxdb3");
-    expect(influxdb3).toMatchObject({
-      label: "InfluxDB 3 (SQL)",
-      color: "text-hue-violet-alt",
-      defaultPort: "8181",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "password", "database", "allowInsecureAuth"],
-    });
-    // The same generic mark as the InfluxQL type: one product, two query languages.
-    expect(influxdb3.icon).toBe(InfluxDBIcon);
-    expect(offersSshTunnel(CATALOG, "influxdb3")).toBe(true);
-    expect(takesConnectionField("influxdb3", "user")).toBe(false);
-    expect(influxdb3.fieldLabels).toEqual({ password: "Token" });
-    expect(influxdb3.fieldHints).toEqual({
-      host: INFLUX_HOST_HINT,
-      password:
-        "Empty only for a server started with --without-auth. On InfluxDB 3 Core every token is an admin token.",
-      database:
-        "The one InfluxDB 3 database this connection reads. Empty: the only database the token can list; with more than one, set it here.",
-      allowInsecureAuth: INFLUX_CONSENT_HINT,
-    });
-    expect(hostUriSchemes(getDBConfig("influxdb3"))).toEqual(["http", "https"]);
-    expect(influxdb3.credentialWarnings).toBe(CREDENTIAL_WARNINGS.influxdb3);
   });
 
   test("every type that takes allowInsecureAuth declares its hint", () => {

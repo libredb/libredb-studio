@@ -167,14 +167,6 @@ describe("mcpStatementEngines", () => {
     );
   });
 
-  // InfluxDB 3's SQL shares a provider directory with InfluxDB's InfluxQL, and opening the first left the second shut.
-  test("opening InfluxDB 3 leaves InfluxDB over InfluxQL unserved by every statement tool", () => {
-    expect(statementRead.influxdb).toBe(false);
-    expect(statementLanguage.influxdb).toBe("influxql");
-    expect(servedIds("influxql")).toEqual([]);
-    expect(RUN_READ_QUERY_TYPES).not.toContain("influxdb");
-  });
-
   // One provider directory serves Elasticsearch and OpenSearch, and each opened by a row of its own: the two rows are
   // separate, so opening OpenSearch moved Elasticsearch's membership nowhere.
   test("OpenSearch is served by run_read_query alone, through its own row, beside Elasticsearch's", () => {
