@@ -895,7 +895,7 @@ export function renderQueryEditorFacts(facts: QueryEditorFacts): string {
     "",
     ...renderedRecord(
       ENGINE_QUERY_EDITOR_MODULE,
-      "Each editor language's accent, console and console data, `editor.language`, read by `EDITOR_LANGUAGES`.",
+      "Each editor language's accent, console and console, tokenizer and completion data, read by `EDITOR_LANGUAGES`.",
       "export const BUNDLED_EDITOR_LANGUAGES =",
       facts.editorLanguages,
     ),

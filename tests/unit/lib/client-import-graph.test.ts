@@ -62,6 +62,10 @@ const ENGINE_CATALOG_HOOK = "src/hooks/use-client-catalog.ts";
 const COMPONENTS_ENTRY = "src/exports/components.ts";
 /** The one module that wraps each published component that reads the engine catalog in the library's catalog. */
 const LIBRARY_COMPONENTS = "src/workspace/library-components.tsx";
+/** The provider SDK's package directory: the one workspace package named provider- that a browser module may reach. */
+const SDK = "packages/provider-sdk/";
+/** Studio's one Monaco binding of a completion table an engine states as data. */
+const DECLARED_COMPLETIONS = "src/lib/editor/declared-completions.ts";
 
 /** A client module that still imports the grant reader: why, which change removes it, and what alone imports it. */
 interface PendingCrossing {
@@ -400,6 +404,24 @@ describe("the browser's import graph", () => {
     );
     expect(LANGUAGE_DATA_MODULES.filter((target) => app.parent.has(target))).toEqual([]);
     expect(app.parent.has("src/lib/db/statement-language-row.ts")).toBe(true);
+  }, 60_000);
+
+  test("no client module imports a provider package", () => {
+    const tree = repositoryTree();
+    const workspace = repositoryWorkspace();
+    const reached = walk(tree, workspace, clientEntries(tree));
+    const isProviderPackage = (file: string) => file.startsWith("packages/provider-") && !file.startsWith(SDK);
+    expect(
+      importersOf(reached, isProviderPackage).map((importer) => `${importer}, reached by ${pathTo(reached, importer)}`),
+    ).toEqual([]);
+    // The binding of a completion table stated as data is reached, and reaches only the SDK's entries.
+    expect(reached.parent.has(DECLARED_COMPLETIONS)).toBe(true);
+    expect(
+      [...(reached.edges.get(DECLARED_COMPLETIONS) ?? [])].filter(
+        (file) => !file.startsWith("src/") && !file.startsWith(SDK),
+      ),
+    ).toEqual([]);
+    expect(reached.edges.get(DECLARED_COMPLETIONS)?.has(`${SDK}src/completion/index.ts`)).toBe(true);
   }, 60_000);
 
   test("every component the components entry exports that reads the engine catalog serves the library's catalog", () => {

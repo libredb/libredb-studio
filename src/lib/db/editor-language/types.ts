@@ -9,6 +9,11 @@ import type { DatabaseType } from "@/lib/types";
 /** One object of the editor's schema context, as the schema tree hands it to `QueryEditor` in JSON. */
 export interface EditorSchemaObject {
   readonly name: string;
+  /**
+   * The object kind the engine declares it under, where the schema tree states one; a completion table stated as data
+   * offers an object's name only under a name list of its kind.
+   */
+  readonly kind?: string;
   /** The object's address; Cypher completion reads a label or relationship type from its last segment. */
   readonly path?: string[];
   readonly rowCount?: number | null;
@@ -60,7 +65,9 @@ export interface EditorLanguageContribution {
   readonly console?: ConsoleLanguage;
   /**
    * Registers this language's completion source for an editor of it, or answers undefined where the context gives it
-   * nothing to complete. The editor disposes the answer when the language or the context changes.
+   * nothing to complete. The editor disposes the answer when the language or the context changes. A tokenizer stated
+   * as data with a completion table stated as data beside it completes through `registerDeclaredCompletions`
+   * (src/lib/editor/declared-completions.ts), one stated with none has no completion source.
    */
   readonly completions?: (monaco: typeof Monaco, context: EditorCompletionContext) => Monaco.IDisposable | undefined;
   /**

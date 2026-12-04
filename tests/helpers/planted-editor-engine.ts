@@ -3,8 +3,8 @@
  * dialect of its own, its name generated at run time, so no dialect row of Studio's holds it, stating request templates
  * whose member names are generated at run time and the offers a case asks for; the json query language rendered in the
  * Monaco language, accent and console of the bundled engine that speaks json with no dialect, read at run time from the
- * bundled records, or, where a case asks, in a console or a tokenizer it states as data under a Monaco id of its own; a
- * commit keyword
+ * bundled records, or, where a case asks, in a console or a tokenizer it states as data under a Monaco id of its own,
+ * the tokenizer with a completion table beside it where a case asks; a commit keyword
  * and a consent deadline whose texts carry markers generated at run time; no SQL text, SQL writing or migration DDL;
  * where a case asks, an object model its session offers the object tree for; and, where a case asks, a statement
  * language declared as data and granted by a register row; and, where a case asks, request functions in place of the
@@ -20,6 +20,7 @@ import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import type {
   ConsoleData,
   DialectRequests,
+  EditorCompletion,
   EditorTokenizer,
   ObjectModel,
   ProviderManifest,
@@ -95,6 +96,11 @@ export interface PlantedEditorOptions {
    * the engine renders in the bundled json engine's language. A case states at most one of `console` and `tokenizer`.
    */
   readonly tokenizer?: { readonly monacoId: string; readonly accent: string; readonly tokenizerData: EditorTokenizer };
+  /**
+   * The completion table the engine states as data beside its `tokenizer`; its name lists' object kinds are kinds the
+   * case's `model` declares.
+   */
+  readonly completion?: EditorCompletion;
 }
 
 /** The names the planted row states for its request functions, where a case hands it some. */
@@ -174,7 +180,8 @@ function plantedManifest(id: string, edit: (engine: EditableEngine) => void, mod
  * The planted engine's editor language: the console or tokenizer `options` states as data, or the language `lender`'s
  * entry renders in.
  *
- * @throws {Error} Where `options` states both a console and a tokenizer, which no case means.
+ * @throws {Error} Where `options` states both a console and a tokenizer, or a completion table with no tokenizer,
+ * which no case means.
  */
 function plantedLanguage(
   options: PlantedEditorOptions,
@@ -182,6 +189,9 @@ function plantedLanguage(
 ): Record<string, unknown> {
   if (options.console !== undefined && options.tokenizer !== undefined) {
     throw new Error("a planted engine states a console or a tokenizer as data, not both");
+  }
+  if (options.completion !== undefined && options.tokenizer === undefined) {
+    throw new Error("a planted engine states a completion table only beside a tokenizer");
   }
   if (options.console !== undefined) {
     return {
@@ -199,6 +209,7 @@ function plantedLanguage(
       accent: options.tokenizer.accent,
       console: false,
       tokenizerData: structuredClone(options.tokenizer.tokenizerData),
+      ...(options.completion === undefined ? {} : { completionData: structuredClone(options.completion) }),
     };
   }
   return {

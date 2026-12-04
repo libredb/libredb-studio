@@ -73,7 +73,7 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
   sql: Object.freeze({ monacoId: "sql" }),
 });
 
-/** Each editor language's accent, console and console data, `editor.language`, read by `EDITOR_LANGUAGES`. */
+/** Each editor language's accent, console and console, tokenizer and completion data, read by `EDITOR_LANGUAGES`. */
 export const BUNDLED_EDITOR_LANGUAGES = Object.freeze({
   etcd: Object.freeze({ accent: "border-hue-sky/40", console: false }),
   firestore: Object.freeze({ accent: "border-hue-pink-alt/40", console: false }),

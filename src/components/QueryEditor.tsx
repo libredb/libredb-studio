@@ -196,8 +196,9 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     // The consoles the served engines of the page's catalog state as data, composed once per catalog value: registered
     // before the editor mounts, and read for such a tab's formatter and its Format button's title.
     const declaredConsoles = useMemo(() => declaredConsoleLanguages(engineCatalog), [engineCatalog]);
-    // The tokenizers the served engines state as data, composed once per catalog value and registered before the editor
-    // mounts; a tokenizer row has no formatter, so its tab has no Format button.
+    // The tokenizers the served engines state as data, composed once per catalog value, registered before the editor
+    // mounts and read for such a tab's completion source; a tokenizer row has no formatter, so its tab has no Format
+    // button.
     const declaredTokenizers = useMemo(() => declaredTokenizerLanguages(engineCatalog), [engineCatalog]);
     const monaco = useMonacoInstance();
     const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -606,19 +607,34 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     };
 
     // The completion source of the tab's language, from its registry row: SQL's on the connected engine's grammar row,
-    // none where its entry serves none, MongoDB's for MongoDB's JSON only, and each console language's own. Registered
-    // again whenever the schema context or the connection changes, and taken down when the language does.
+    // none where its entry serves none, MongoDB's for MongoDB's JSON only, each console language's own, and a package
+    // language's completion table stated as data from its tokenizer row. Registered again whenever the schema context or
+    // the connection changes, and taken down when the language does.
     useEffect(() => {
       if (!monaco) return;
-      const disposable = registerEditorCompletions(monaco, language, {
-        schemaCache: schemaCompletionCache,
-        schemaObjects: parsedSchema,
-        databaseType,
-        sqlText,
-        capabilities,
-      });
+      const disposable = registerEditorCompletions(
+        monaco,
+        language,
+        {
+          schemaCache: schemaCompletionCache,
+          schemaObjects: parsedSchema,
+          databaseType,
+          sqlText,
+          capabilities,
+        },
+        declaredTokenizers,
+      );
       return () => disposable?.dispose();
-    }, [monaco, language, schemaCompletionCache, parsedSchema, databaseType, sqlText, capabilities]);
+    }, [
+      monaco,
+      language,
+      schemaCompletionCache,
+      parsedSchema,
+      databaseType,
+      sqlText,
+      capabilities,
+      declaredTokenizers,
+    ]);
 
     // Every model change reaches here: a keystroke, and equally the writes Format, Clear
     // and the imperative setValue make, since Monaco reports those through the same

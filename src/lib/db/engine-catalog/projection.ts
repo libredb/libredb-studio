@@ -36,12 +36,12 @@
  * dialect's name; per tab type, the Monaco language its tabs render in (`editor.language.monacoId`), the tab type a
  * declaration's tabs open under being its dialect's name or, for a declaration with no dialect, its query language's
  * tab type; and per Monaco language, its accent, whether it is a console dialect and, where the declaration states them,
- * the console's dialect and routes as data and the language's tokenizer as data (`editor.language.accent`, `console`,
- * `consoleData` and `tokenizerData`). Several
- * declarations may state one dialect, one tab type or one language, and each must state it alike: a dialect stated with
- * different rows, a tab type stated in different languages and a language stated with a different accent, console,
- * console data or tokenizer data are refused by name, naming both engines, before any entry is built. The dialect, tab
- * type and Monaco language vocabularies are closed, so the SDK's validator refuses a value outside them.
+ * the console's dialect and routes as data, the language's tokenizer as data and its completion table as data
+ * (`editor.language.accent`, `console`, `consoleData`, `tokenizerData` and `completionData`). Several declarations may
+ * state one dialect, one tab type or one language, and each must state it alike: a dialect stated with different rows,
+ * a tab type stated in different languages and a language stated with a different accent, console, console data,
+ * tokenizer data or completion data are refused by name, naming both engines, before any entry is built. The dialect,
+ * tab type and Monaco language vocabularies are closed, so the SDK's validator refuses a value outside them.
  *
  * The SQL text answers, per engine, whether its statement text is SQL, its grammar facts, its update target words and
  * the names of its completion readers (`sqlText.readsSqlText`, `grammar`, `updateTarget` and `completion`), each as the
@@ -125,6 +125,7 @@
 import type {
   ConnectBudget,
   ConsoleData,
+  EditorCompletion,
   EditorTokenizer,
   CredentialWarning,
   DeclaredConnectionField,
@@ -438,14 +439,15 @@ export interface DialectEditorEntry {
 
 /**
  * One Monaco language's facts: the accent an agent answer's statement block takes, whether it is a console, the
- * console's dialect and routes where its declaration states them as data, and the language's tokenizer where its
- * declaration states it as data, each member absent otherwise.
+ * console's dialect and routes where its declaration states them as data, and the language's tokenizer and its
+ * completion table where its declaration states them as data, each member absent otherwise.
  */
 export interface EditorLanguageEntry {
   readonly accent: EditorAccent;
   readonly console: boolean;
   readonly consoleData?: ConsoleData;
   readonly tokenizerData?: EditorTokenizer;
+  readonly completionData?: EditorCompletion;
 }
 
 /**
@@ -765,12 +767,13 @@ export function projectQueryEditorFacts(declarations: readonly AuthoredDeclarati
       console: language.console,
       ...(language.consoleData === undefined ? {} : { consoleData: language.consoleData }),
       ...(language.tokenizerData === undefined ? {} : { tokenizerData: language.tokenizerData }),
+      ...(language.completionData === undefined ? {} : { completionData: language.completionData }),
     });
     stateOnce(
       languages,
       { key: language.monacoId, value: facts, id },
       "editor language",
-      "with a different accent, console or tokenizer",
+      "with a different accent, console, tokenizer or completion table",
     );
   }
   return Object.freeze({
