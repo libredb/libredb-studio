@@ -4,8 +4,9 @@
  * A call carries one absolute deadline, `ctx.deadline`, in epoch milliseconds on the clock `Date.now()` reads, and a
  * signal, `ctx.signal`, that aborts when the deadline passes or the caller goes. The legacy provider waited its
  * connection's query timeout for a connect whatever the call allowed, and waited on a command as long as the server
- * took; the package sees only the call, so every connect waits what that call has left, and every wait on a connect, a
- * `SELECT` or a command ends when the call's signal aborts (`within`).
+ * took; the package sees the call, so every connect waits what that call has left, the open's connect the shorter of
+ * that and the statement timeout its context hands (`CallTime.connectWaitMs`), and every wait on a connect, a `SELECT`
+ * or a command ends when the call's signal aborts (`within`).
  *
  * The clock is a parameter, never read from the global scope here, so a test fixes it and asserts exact figures.
  */
@@ -21,6 +22,12 @@ export interface CallTime {
   /** Aborts when the deadline passes or the caller goes. */
   readonly signal: AbortSignal;
   readonly now: Clock;
+  /**
+   * The open's connect wait: the statement timeout the open's context hands (`OpenContext.statementTimeoutMs`), which a
+   * connect the open makes dials with in place of a longer time left, as the legacy provider dialled with its query
+   * timeout. Only the open's own time carries it; a later call's connect waits that call's time left.
+   */
+  readonly connectWaitMs?: number;
 }
 
 /** What the call has left on `now`'s clock, in milliseconds; zero once its deadline has passed. */

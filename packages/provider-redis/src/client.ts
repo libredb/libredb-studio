@@ -170,9 +170,10 @@ function answeredCommand(error: Error): unknown {
 /**
  * Opens one connection in `open.db` within `call`, or throws the package failure that says why it could not.
  *
- * THE WAITS ARE THIS CALL'S. The connect waits what `call` has left, read when the connection is made, never the
- * `connectTimeoutMs` an earlier call's open read into `options`: the session's connection opened again in a later call
- * and each agent command's own connection take their own call's time. A call with no time left, or already stopped,
+ * THE WAITS ARE THIS CALL'S. The connect waits what `call` has left, read when the connection is made, or the open's
+ * connect wait (`call.connectWaitMs`) where it is shorter, never the `connectTimeoutMs` an earlier call's open read into
+ * `options`: the session's connection opened again in a later call and each agent command's own connection take their
+ * own call's time. A call with no time left, or already stopped,
  * dials nothing. The connect and the `SELECT` end when the call's signal aborts, and the client is closed then.
  *
  * Every connection carries an `error` listener before it dials. While connecting, the first event is kept: it is the
@@ -196,8 +197,9 @@ export async function openRedisClient(
   open: RedisOpen,
   call: CallTime,
 ): Promise<RedisClientHold> {
-  const waitMs = callTimeMs(call.deadline, call.now);
-  if (call.signal.aborted || waitMs === 0) throw stoppedError(call, "connect");
+  const leftMs = callTimeMs(call.deadline, call.now);
+  if (call.signal.aborted || leftMs === 0) throw stoppedError(call, "connect");
+  const waitMs = call.connectWaitMs === undefined ? leftMs : Math.min(call.connectWaitMs, leftMs);
   const client = driver(
     redisDriverOptions({ ...options, connectTimeoutMs: waitMs }, open.db, open.oneCommand ? waitMs : undefined),
   );

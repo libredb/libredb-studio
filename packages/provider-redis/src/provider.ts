@@ -112,7 +112,12 @@ async function open(seams: RedisSeams, ctx: OpenContext): Promise<OpenAnswer<Red
       now: seams.now,
     });
     const agentUser = readOnlyProfile ? redisAgentUser(options.username) : undefined;
-    const call = timeOf(seams, ctx);
+    // The open's connect dials with the statement timeout it is handed where that is shorter than its time left; the
+    // session's later connects take their own call's time.
+    const call: CallTime = {
+      ...timeOf(seams, ctx),
+      ...(ctx.statementTimeoutMs === undefined ? {} : { connectWaitMs: ctx.statementTimeoutMs }),
+    };
     const session = await loaded.openRedisSession(driverOf(seams, loaded), options, ctx.policy.readOnly, call);
     if (agentUser !== undefined) await loaded.proveRedisSession(session, agentUser, call);
     return { handle: { session } };
