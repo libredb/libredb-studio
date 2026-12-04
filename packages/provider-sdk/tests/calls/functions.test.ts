@@ -20,6 +20,7 @@ import {
   type ColumnSchema,
   DIALECT_REQUEST_MAX_BYTES,
   type DialectRequestFunction,
+  type DialectRequestScope,
   dialectRequestArguments,
   ESTIMATE_NAME_MAX_CHARACTERS,
   FUNCTION_ANSWER_FORMS,
@@ -875,13 +876,14 @@ describe("dialectRequestArguments", () => {
       },
       { name: "title", type: "text", nullable: false, isPrimary: true },
     ];
-    const handed = dialectRequestArguments(path, rows);
+    const handed = dialectRequestArguments(path, rows, { namesKey: false });
     expect(handed).toEqual([
       path,
       [
         { name: "embedding", type: "Vector(3, cosine, hnsw)" },
         { name: "title", type: "text" },
       ],
+      { namesKey: false },
     ]);
     const [handedPath, columns] = handed;
     expect(handedPath).not.toBe(path);
@@ -909,8 +911,34 @@ describe("dialectRequestArguments", () => {
 
     // The caller's rows are untouched, and an empty list is handed as a frozen empty list.
     expect(Object.keys(rows[0])).toHaveLength(10);
-    const none = dialectRequestArguments(path, []);
-    expect(none).toEqual([path, []]);
+    const none = dialectRequestArguments(path, [], { namesKey: false });
+    expect(none).toEqual([path, [], { namesKey: false }]);
     expect(Object.isFrozen(none[1])).toBe(true);
+  });
+
+  test("a request function is handed a frozen scope saying whether the path names one key", () => {
+    const path = ["0", "cache:*"];
+    const seen: DialectRequestScope[] = [];
+    // A key named like the group the tree draws reads the key where the path names one, and scans the group otherwise.
+    const table: DialectRequestFunction = (objectPath, _columns, scope) => {
+      seen.push(scope);
+      return scope.namesKey ? `GET ${objectPath.at(-1)}` : `SCAN 0 MATCH ${objectPath.at(-1)}`;
+    };
+    // The scope is built from `namesKey` alone, whatever else the caller's record holds.
+    const caller = { namesKey: true, readOnly: true } as DialectRequestScope;
+    const key = dialectRequestArguments(path, [], caller);
+    const group = dialectRequestArguments(path, [], { namesKey: false });
+    expect([table(...key), table(...group)]).toEqual(["GET cache:*", "SCAN 0 MATCH cache:*"]);
+    expect(seen).toEqual([{ namesKey: true }, { namesKey: false }]);
+    expect(seen.map((scope) => Object.keys(scope))).toEqual([["namesKey"], ["namesKey"]]);
+    expect(seen[0]).not.toBe(caller);
+    expect(seen.every((scope) => Object.isFrozen(scope))).toBe(true);
+    expect(() => {
+      (seen[0] as { namesKey: boolean }).namesKey = false;
+    }).toThrow(TypeError);
+
+    // A function written with two parameters is still a request function, and reads what it always read.
+    const twoParameters: DialectRequestFunction = (objectPath) => `walk ${objectPath.join("/")}`;
+    expect(twoParameters(...key)).toBe("walk 0/cache:*");
   });
 });

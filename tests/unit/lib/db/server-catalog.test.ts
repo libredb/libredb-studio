@@ -888,6 +888,99 @@ describe("one engine record for every engine", () => {
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
   });
 
+  /**
+   * A package of the engine `id` offering objects.keyScan, its model one container level, its walk a glob walk with a
+   * database total, naming a numbered database where `numbered`, admitted by the SDK's validator.
+   */
+  const numberedWalkPackage = (name: string, id: string, numbered: boolean) => {
+    const raw = rawManifest(id);
+    const calls = raw.calls as Record<string, Record<string, unknown>>;
+    (calls.objects as Record<string, unknown>).keyScan = "offered";
+    const engine = (raw.engines as Record<string, unknown>[])[0] as Record<string, unknown>;
+    engine.objects = {
+      containerLevels: [{ id: "catalog", label: "Store", labelPlural: "Stores" }],
+      containerPathShapes: "exact",
+      containerNameSpelling: null,
+      objectKinds: [],
+      rowActions: [],
+      containersNameKinds: false,
+      tablesNeedContainer: false,
+      tablesAreDerivedGroupings: false,
+      agentWalkScope: null,
+      schemaDiffScope: null,
+      maskedNameKinds: [],
+      keyScan: {
+        defaultCount: 1_000,
+        maxCount: 10_000,
+        separator: ":",
+        cursor: "decimal",
+        pattern: "glob",
+        totalScope: "database",
+        ...(numbered ? { database: "numbered" } : {}),
+      },
+    };
+    const verdict = VALIDATOR.validate(raw);
+    if (!verdict.admitted) throw new Error(`the manifest of ${name} is refused: ${JSON.stringify(verdict.refusals)}`);
+    return admittedFor(name, verdict.manifest);
+  };
+
+  test("a package engine offers database exactly where its key scan names a numbered database and its grant opens no local file", () => {
+    const numbered = numberedWalkPackage("acme-numbered", "acmenumbered", true);
+    const unnumbered = numberedWalkPackage("acme-unnumbered", "acmeunnumbered", false);
+    // Both rows grant that the connection opens no local file, so only the walk's own shape tells them apart.
+    const register = parseGrantRegister(
+      [
+        packageRow(numbered, "acmenumbered", { opensLocalFile: false }),
+        packageRow(unnumbered, "acmeunnumbered", { opensLocalFile: false }),
+      ],
+      LEGACY_ENGINE_IDS,
+    );
+    installServerCatalog(composeServerCatalog([numbered, unnumbered], [], register));
+    const offered = (id: string) => servedRecord(id).offers.database;
+    expect(["acmenumbered", "acmeunnumbered"].map(offered)).toEqual([true, false]);
+    expect(servedRecord("acmenumbered").grants.opensLocalFile).toBe(false);
+    // The member is the only offer the shape changes, and each record's offers are frozen.
+    expect({ ...servedRecord("acmenumbered").offers, database: false }).toEqual(servedRecord("acmeunnumbered").offers);
+    expect(Object.isFrozen(servedRecord("acmenumbered").offers)).toBe(true);
+    // Every legacy record offers it, as before: its provider's declarations decide at the route.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
+  });
+
+  test("a package engine that states a numbered database under a grant that opens a local file is not offered it, and the composition logs why once", () => {
+    const numbered = numberedWalkPackage("acme-numbered-file", "acmenumberedfile", true);
+    const unnumbered = numberedWalkPackage("acme-unnumbered-file", "acmeunnumberedfile", false);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      // No register row: the grant reads its restrictive value, a connection that opens a local file.
+      installServerCatalog(composeServerCatalog([numbered, unnumbered], [], STUDIO_GRANT_REGISTER));
+      expect(servedRecord("acmenumberedfile").grants.opensLocalFile).toBe(true);
+      expect(["acmenumberedfile", "acmeunnumberedfile"].map((id) => servedRecord(id).offers.database)).toEqual([
+        false,
+        false,
+      ]);
+      const lines = warn.mock.calls.filter(([line]) => String(line).includes("objects.keyScan.database"));
+      expect(lines).toEqual([
+        [
+          "A provider package's engine states objects.keyScan.database, and Studio offers its editor statements no database: its grant opens a local file, which a connection's database names",
+          { route: "server-catalog", package: `${numbered.name} ${numbered.version}`, engine: "acmenumberedfile" },
+        ],
+      ]);
+      forgetServerCatalog();
+
+      // A row granting that the connection opens no local file offers it, and nothing is logged.
+      warn.mockClear();
+      const register = parseGrantRegister(
+        [packageRow(numbered, "acmenumberedfile", { opensLocalFile: false })],
+        LEGACY_ENGINE_IDS,
+      );
+      installServerCatalog(composeServerCatalog([numbered], [], register));
+      expect(servedRecord("acmenumberedfile").offers.database).toBe(true);
+      expect(warn.mock.calls.filter(([line]) => String(line).includes("objects.keyScan.database"))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test("a package engine's record offers the object edit exactly where its package offers objects.edit", () => {
     /** A package of the engine `id` with one editable kind and objects.source, offering objects.edit where `edits`. */
     const packageOf = (name: string, id: string, edits: boolean) => {

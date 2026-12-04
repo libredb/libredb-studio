@@ -1,6 +1,7 @@
 /**
  * The standalone shell's server request writer (src/hooks/server-request.ts): it posts the active connection's payload,
- * the request form, the object's path and its columns' names and types to `POST /api/db/objects/request`, answers the text the route wrote, and
+ * the request form, the object's path and its columns' names and types to `POST /api/db/objects/request`, with
+ * `namesKey: true` only where the path names one key, answers the text the route wrote, and
  * rejects with the route's sentence where it refused. `fetch` is replaced per case; nothing awaits a timer.
  */
 import { afterEach, describe, expect, test } from "bun:test";
@@ -31,7 +32,20 @@ function answering(status: number, body: unknown): { url: string; body: unknown 
   return seen;
 }
 
+/** The scope of a tree click, whose path names no single key. */
+const NO_KEY = { namesKey: false } as const;
+
 describe("httpServerRequestWriter", () => {
+  test("posts namesKey true only where the path names one key, and nothing where it names none", async () => {
+    const text = `read ${randomUUID()}`;
+    const seen = answering(200, { text });
+    expect(await httpServerRequestWriter(connection)("table", ["0", "cache:*"], [], { namesKey: true })).toBe(text);
+    expect(seen.body).toMatchObject({ form: "table", path: ["0", "cache:*"], namesKey: true });
+
+    expect(await httpServerRequestWriter(connection)("table", ["0", "cache:*"], [], NO_KEY)).toBe(text);
+    expect(Object.hasOwn(seen.body as object, "namesKey")).toBe(false);
+  });
+
   test("posts the connection payload, the form, the path and the columns' names and types, and answers the text the route wrote", async () => {
     const text = `walk ${randomUUID()}`;
     const seen = answering(200, { text });
@@ -40,7 +54,7 @@ describe("httpServerRequestWriter", () => {
       { name: "id", type: "text", nullable: false, isPrimary: true },
     ];
 
-    expect(await httpServerRequestWriter(connection)("select", ["u1", "coil"], columns)).toBe(text);
+    expect(await httpServerRequestWriter(connection)("select", ["u1", "coil"], columns, NO_KEY)).toBe(text);
     expect(seen.url.endsWith("/api/db/objects/request")).toBe(true);
     expect(seen.body).toEqual({
       connection: { ...connection, createdAt: connection.createdAt.toISOString() },
@@ -56,15 +70,15 @@ describe("httpServerRequestWriter", () => {
   test("rejects with the route's sentence where it refused, and names a body that holds no text", async () => {
     const sentence = `refused ${randomUUID()}`;
     answering(422, { error: sentence });
-    await expect(httpServerRequestWriter(connection)("table", ["u1"], [])).rejects.toThrow(sentence);
+    await expect(httpServerRequestWriter(connection)("table", ["u1"], [], NO_KEY)).rejects.toThrow(sentence);
 
     answering(502, {});
-    await expect(httpServerRequestWriter(connection)("table", ["u1"], [])).rejects.toThrow(
+    await expect(httpServerRequestWriter(connection)("table", ["u1"], [], NO_KEY)).rejects.toThrow(
       "The object request failed with HTTP 502",
     );
 
     answering(200, { text: 7 });
-    await expect(httpServerRequestWriter(connection)("table", ["u1"], [])).rejects.toThrow(
+    await expect(httpServerRequestWriter(connection)("table", ["u1"], [], NO_KEY)).rejects.toThrow(
       "The object request answered no text.",
     );
   });

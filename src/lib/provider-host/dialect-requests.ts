@@ -6,8 +6,9 @@
  *
  * The function is called on Studio's server only, through Studio's one entry into the package's function table
  * (`callPackageFunction`, ./package-functions), synchronously, with a frozen copy of the object's path and of its
- * columns' names and types as the caller holds them (the SDK's `dialectRequestArguments`), and nothing else: no
- * connection or scope is handed, so the request is the package's composition from the path and the columns. Its answer
+ * columns' names and types as the caller holds them, and a frozen scope saying whether the path names one key (the
+ * SDK's `dialectRequestArguments`), and nothing else: no connection is handed, so the request is the package's
+ * composition from the path, the columns and the scope. Its answer
  * is held to the request form by the SDK's `checkFunctionAnswer`: a text of 1 to `DIALECT_REQUEST_MAX_BYTES` UTF-8 bytes
  * holding no control character but a line feed, no format character and no line or paragraph separator, or null where
  * the function writes no request for that object.
@@ -18,7 +19,12 @@
  * in its own process. Which engines are written here is
  * the engine's catalog entry, `requestWrittenOnServer` (src/lib/db/query-generators/index.ts), never a type.
  */
-import { ANSWER_LIST_MAX, type DialectRequestColumn, dialectRequestArguments } from "@libredb/provider-sdk/calls";
+import {
+  ANSWER_LIST_MAX,
+  type DialectRequestColumn,
+  type DialectRequestScope,
+  dialectRequestArguments,
+} from "@libredb/provider-sdk/calls";
 import { GeneratorRefusedError } from "@/lib/db/query-generators";
 import { objectSegment } from "@/lib/db/query-generators/shared";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -59,6 +65,13 @@ export const NOT_WRITTEN_ON_SERVER_SENTENCE =
 export const REQUEST_COLUMNS_SENTENCE = `"columns" must be a list of at most ${ANSWER_LIST_MAX.columns} columns, each a record of a name and a type, both texts`;
 
 /**
+ * The sentence a request's `namesKey` is refused with where it is anything but the literal true: a caller states it
+ * only where the path names one key, and leaves it out otherwise. The route and the library's writer both refuse with
+ * it, each as its own error.
+ */
+export const NAMES_KEY_SENTENCE = '"namesKey" must be true, where the path names one key, or left out';
+
+/**
  * Whether `value` is the columns a request is written from, as a caller outside Studio's process sends them: a list of
  * at most `ANSWER_LIST_MAX.columns` (the bound a tree answer's columns are read to) plain records whose own members
  * are exactly `name` and `type`, both texts. A record holding any other member is not one: it is refused, never
@@ -80,7 +93,8 @@ export function isRequestColumnList(value: unknown): value is readonly DialectRe
 /**
  * The request the package serving `engine` writes for the object at `path`, in `form`: the text the function its
  * dialect row names for that form answered, called with a frozen copy of `path` and of `columns`' names and types
- * alone, the columns the caller holds for the object (an empty list where it holds none).
+ * alone, the columns the caller holds for the object (an empty list where it holds none), and a frozen copy of
+ * `scope`, whether the path names one key the key browser opened.
  *
  * @throws {Error} `objectSegment`'s sentence, for a path of no segments, before the package is called.
  * @throws {GeneratorRefusedError} With `PACKAGE_REQUEST_DECLINED_SENTENCE`, where the function answered null.
@@ -94,9 +108,10 @@ export function writePackageRequest(
   form: DialectRequestForm,
   path: readonly string[],
   columns: readonly Pick<ColumnSchema, "name" | "type">[],
+  scope: DialectRequestScope,
 ): string {
   objectSegment(path);
-  const request = callPackageFunction(engine, REQUEST_SLOTS[form], dialectRequestArguments(path, columns));
+  const request = callPackageFunction(engine, REQUEST_SLOTS[form], dialectRequestArguments(path, columns, scope));
   if (request === null) throw new GeneratorRefusedError(PACKAGE_REQUEST_DECLINED_SENTENCE);
   return request;
 }

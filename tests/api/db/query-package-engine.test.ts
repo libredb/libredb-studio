@@ -9,7 +9,9 @@
  * not offer, is refused before any call, as is every statement of an engine whose execute serves only the read-only
  * statement session; a caller that leaves sends the package's cancel; a package's own
  * words reach the client only where its register row grants them, and then through core's scrub; and each run records one editor event naming its engine by its id, whose record decides
- * what the event keeps of its text.
+ * what the event keeps of its text. A key tab's `database` on an engine whose walk names a numbered database reaches
+ * the package's open as the operator's `seed:` entry with that member alone changed, after the seed resolve and before
+ * the gate, read from a seed file the describe writes and points `SEED_CONFIG_PATH` at.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. Only `@/lib/auth` is mocked;
@@ -23,7 +25,9 @@
 // oxlint-disable no-await-in-loop -- each post runs after the one before, on one rate limiter cleared per post.
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { type CallRefusal, type Column, callRefusalSentence } from "@libredb/provider-sdk/calls";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+import { type CallRefusal, type Column, callRefusalSentence, type OpenContext } from "@libredb/provider-sdk/calls";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
@@ -39,6 +43,7 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { logger } from "@/lib/logger";
+import { resetCache } from "@/lib/seed";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { HOST_DEFECT_PREFIX } from "@/lib/provider-host/access";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -90,13 +95,15 @@ mock.module(LEGACY_STAND_IN.module, () => ({
     new ExplainingFakeLegacy(connection),
 }));
 
+/** The role of the session every request is made under: admin, but where a case asks as another role. */
+const principal = { role: "admin" };
 const realAuth = await import("@/lib/auth");
 mock.module("@/lib/auth", () => ({
   ...realAuth,
-  getSession: mock(async () => ({ role: "admin", username: "admin", iat: 1_700_000_000 })),
+  getSession: mock(async () => ({ role: principal.role, username: principal.role, iat: 1_700_000_000 })),
   readSession: mock(async () => ({
     kind: "authenticated",
-    session: { role: "admin", username: "admin", iat: 1_700_000_000 },
+    session: { role: principal.role, username: principal.role, iat: 1_700_000_000 },
   })),
 }));
 
@@ -183,6 +190,7 @@ const PLAN_UNREVIEWED = "acmeqplanunreviewed";
 const PLAN_NOT_SQL = "acmeqplannotsql";
 const PLAN_MARKER = "acmeqplanmarker";
 const PLAN_READ_ONLY = "acmeqplanreadonly";
+const NUMBERED = "acmeqnumbered";
 const providers = scratchDirectory("studio-query-package-");
 let engines: Map<string, EngineRecord>;
 
@@ -302,6 +310,42 @@ const PLAN_READ_ONLY_PACKAGE: SessionPackage = {
 };
 
 /**
+ * A package offering the key scan, its model one container level, its walk naming a numbered database; its register
+ * row grants that its connection opens no local file and nothing else, so its record offers a key tab's `database` and
+ * its gate asks about every statement.
+ */
+const NUMBERED_PACKAGE: SessionPackage = {
+  name: "acme-q-numbered",
+  engine: NUMBERED,
+  offered: ["objects.keyScan"],
+  edit: (engine) => {
+    (engine as Record<string, unknown>).objects = {
+      containerLevels: [{ id: "catalog", label: "Store", labelPlural: "Stores" }],
+      containerPathShapes: "exact",
+      containerNameSpelling: null,
+      objectKinds: [],
+      rowActions: [],
+      containersNameKinds: false,
+      tablesNeedContainer: false,
+      tablesAreDerivedGroupings: false,
+      agentWalkScope: null,
+      schemaDiffScope: null,
+      maskedNameKinds: [],
+      keyScan: {
+        defaultCount: 20,
+        maxCount: 50,
+        separator: ":",
+        cursor: "decimal",
+        pattern: "glob",
+        totalScope: "database",
+        database: "numbered",
+        count: "hint",
+      },
+    };
+  },
+};
+
+/**
  * A package declaring the statement language data its register row reviews, with its grammar, and whose row grants the
  * data's claim that its reader's answer is the gate's whole answer.
  */
@@ -340,8 +384,10 @@ beforeAll(async () => {
       PLAN_NOT_SQL_PACKAGE,
       PLAN_MARKER_PACKAGE,
       PLAN_READ_ONLY_PACKAGE,
+      NUMBERED_PACKAGE,
     ],
     {
+      [NUMBERED]: { opensLocalFile: false },
       [PLAN]: { grammarSha256: declaredGrammarSha256(PLAN_PACKAGE) },
       [PLAN_PAGED]: { grammarSha256: declaredGrammarSha256(PLAN_PAGED_PACKAGE) },
       [PLAN_GRANTED]: { grammarSha256: declaredGrammarSha256(PLAN_GRANTED_PACKAGE) },
@@ -1959,5 +2005,127 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
       expect([mode, status, body.error]).toEqual([mode, 400, "Only SELECT statements can be explained"]);
       expect(executeRequests(seen)).toEqual([]);
     }
+  });
+});
+
+describe("POST /api/db/query runs a key tab's statement in the numbered database it names on a package engine", () => {
+  /** The seed id of the operator's entry of NUMBERED, offered to the admin role alone. */
+  const SEED = "keysnumbered";
+  const seeds = scratchDirectory("studio-query-package-seed-");
+  const saved = process.env.SEED_CONFIG_PATH;
+  /** The operator's entry as its seed file states it, each secret generated here. */
+  const entry = {
+    id: SEED,
+    name: "Numbered keys",
+    type: NUMBERED,
+    host: "kv.local",
+    port: 7001,
+    user: "reader",
+    password: randomUUID(),
+    database: "0",
+    roles: ["admin"],
+  };
+
+  beforeAll(() => {
+    const file = path.join(seeds, "seed-connections.json");
+    writeFileSync(file, JSON.stringify({ version: "1", connections: [entry] }));
+    process.env.SEED_CONFIG_PATH = file;
+    resetCache();
+  });
+  afterAll(() => {
+    if (saved === undefined) delete process.env.SEED_CONFIG_PATH;
+    else process.env.SEED_CONFIG_PATH = saved;
+    resetCache();
+    removeScratch(seeds);
+  });
+  beforeEach(() => {
+    principal.role = "admin";
+  });
+
+  /** The connections each open of `seen` was handed. */
+  const openedConnections = (seen: Seen) =>
+    seen.calls.filter(({ name }) => name === "open").map(({ args }) => (args[0] as OpenContext).connection);
+
+  test("a key tab's database reaches the package's open as the operator's entry with that database alone changed", async () => {
+    const seen = hooksFor(NUMBERED);
+    for (const list of [opens, gates, runs]) list.length = 0;
+    const { status, body } = await post({ connectionId: `seed:${SEED}`, sql: "GET app:1", database: 3 });
+    expect([status, body.rowCount]).toEqual([200, 2]);
+    expect(names(seen)).toEqual(["open", "execute"]);
+    // The statement ran on the session that open answered.
+    expect([opens, gates, runs]).toEqual([[NUMBERED], [NUMBERED], ["session"]]);
+    expect(openedConnections(seen)).toEqual([
+      { host: entry.host, port: entry.port, user: entry.user, password: entry.password, database: "3" },
+    ]);
+    // A run that names no database opens the operator's entry as it is, a session of its own.
+    expect((await post({ connectionId: `seed:${SEED}`, sql: "GET app:1" })).status).toBe(200);
+    expect(openedConnections(seen).map(({ database }) => database)).toEqual(["3", entry.database]);
+  });
+
+  test("a seed id beside inline fields keeps the operator's entry, with the database applied", async () => {
+    const seen = hooksFor(NUMBERED);
+    const inline = { ...connectionOf(NUMBERED, { host: "elsewhere.local", database: "9", port: 7999 }) };
+    const { status } = await post({ connectionId: `seed:${SEED}`, connection: inline, sql: "GET app:1", database: 5 });
+    expect(status).toBe(200);
+    expect(openedConnections(seen)).toEqual([
+      { host: entry.host, port: entry.port, user: entry.user, password: entry.password, database: "5" },
+    ]);
+  });
+
+  test("a session that may not open the seed is refused before the field is read", async () => {
+    const seen = hooksFor(NUMBERED);
+    principal.role = "user";
+    for (const fields of [{}, { database: 3 }, { database: -1 }]) {
+      const { status, body } = await post({ connectionId: `seed:${SEED}`, sql: "GET app:1", ...fields });
+      expect([fields, status, body.error]).toEqual([
+        fields,
+        403,
+        `Access denied: connection "${SEED}" not available for role "user"`,
+      ]);
+    }
+    expect(names(seen)).toEqual([]);
+  });
+
+  test("a connection's read-only mode the record does not enforce is refused at the open with the database present", async () => {
+    // The seed file refuses such an entry when it is read, so a stored connection never holds one: the open check is
+    // met by a caller's own connection, with the number applied to it.
+    const seen = hooksFor(NUMBERED);
+    expect(engines.get(NUMBERED)?.grants.readOnlyEnforced).toBe(false);
+    const connection = connectionOf(NUMBERED, { readOnly: true });
+    const { status, body } = await post({ connection, sql: "GET app:1", database: 3 });
+    expect([status, body.error]).toEqual([
+      400,
+      `readOnly: true is refused for ${NUMBERED}: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, so the connection would open able to write. Remove readOnly from the connection, or connect with a database role that cannot write.`,
+    ]);
+    expect(names(seen)).toEqual([]);
+  });
+
+  test("a number that is no database answers its 400 on a package engine that offers the field", async () => {
+    const seen = hooksFor(NUMBERED);
+    for (const database of [-1, 1.5, "3"]) {
+      const { status, body } = await post({ connectionId: `seed:${SEED}`, sql: "GET app:1", database });
+      expect([database, status, body]).toEqual([database, 400, { error: '"database" must be a non-negative integer' }]);
+    }
+    expect(names(seen)).toEqual([]);
+  });
+
+  test("a confirmation binds the database the run reaches on a package engine", async () => {
+    // No session of an earlier case is reused, so the open the confirmed run makes is seen.
+    await clearProviderCache();
+    const seen = hooksFor(NUMBERED);
+    expect(engines.get(NUMBERED)?.grants.reviewedGrammar).toBe(false);
+    const named = { connectionId: `seed:${SEED}`, sql: "GET app:1" };
+    const asked = await post({ ...named, database: 3, confirmation: "ask" });
+    expect([asked.status, asked.body.code]).toEqual([428, "CONFIRMATION_REQUIRED"]);
+    const token = (asked.body.confirmation as { token: string }).token;
+    // The token was minted for database 3: database 4 is another connection, and no database the entry's own.
+    for (const fields of [{ database: 4 }, {}]) {
+      const other = await post({ ...named, ...fields, confirmation: { token } });
+      expect([fields, other.status, other.body.code]).toEqual([fields, 400, "CONFIRMATION_INVALID"]);
+    }
+    expect(names(seen)).toEqual([]);
+    const confirmed = await post({ ...named, database: 3, confirmation: { token } });
+    expect(confirmed.status).toBe(200);
+    expect(openedConnections(seen).map(({ database }) => database)).toEqual(["3"]);
   });
 });

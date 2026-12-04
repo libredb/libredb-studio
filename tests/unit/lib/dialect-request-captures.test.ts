@@ -43,8 +43,8 @@ const CAPTURED = JSON.parse(
 function writtenBy(engine: EngineRecord, at: readonly string[]): { readonly table: string; readonly select: string } {
   if (requestWrittenOnServer(engine)) {
     return {
-      table: writePackageRequest(engine, "table", at, []),
-      select: writePackageRequest(engine, "select", at, []),
+      table: writePackageRequest(engine, "table", at, [], { namesKey: false }),
+      select: writePackageRequest(engine, "select", at, [], { namesKey: false }),
     };
   }
   // A dialect's arm reads no capability; the language is the record's own.

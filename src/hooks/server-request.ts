@@ -5,13 +5,14 @@ import type { DatabaseConnection } from "@/lib/types";
 
 /**
  * The standalone shell's `writeServerRequest` for `connection`: posts the connection's payload (`buildConnectionPayload`,
- * a managed seed by id and anything else in full, as every db route is called), the request form, the object's path
- * and its columns to `POST /api/db/objects/request`, and answers the text the route wrote. Each column is posted as
+ * a managed seed by id and anything else in full, as every db route is called), the request form, the object's path,
+ * its columns and, where the path names one key, `namesKey: true` to `POST /api/db/objects/request`, and answers the
+ * text the route wrote. Each column is posted as
  * its name and type alone, the record the route reads, since a column the tree holds carries more members at run time. Rejects with the route's sentence where it
  * refused, with the status where it answered no sentence, and where its body holds no text.
  */
 export function httpServerRequestWriter(connection: DatabaseConnection): ServerRequestWriter {
-  return async (form, path, columns) => {
+  return async (form, path, columns, scope) => {
     const response = await appFetch("/api/db/objects/request", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -20,6 +21,7 @@ export function httpServerRequestWriter(connection: DatabaseConnection): ServerR
         form,
         path,
         columns: columns.map(({ name, type }) => ({ name, type })),
+        ...(scope.namesKey ? { namesKey: true } : {}),
       }),
     });
     const body = (await response.json()) as { readonly error?: unknown; readonly text?: unknown };

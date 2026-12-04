@@ -550,7 +550,8 @@ export function useConnectionAdapter({
    * answered as it would be called on the object. `async` IS LOAD-BEARING, as it is on `sourceReader`: a method that
    * throws before returning becomes a rejection, and one that returns no promise answers a value the check below
    * refuses. The host is handed a frozen input whose path is a frozen copy and whose columns are frozen records of each
-   * column's name and type alone, so it cannot write into the shell's own and reads no other member of a column row.
+   * column's name and type alone, so it cannot write into the shell's own and reads no other member of a column row,
+   * with `namesKey: true` where the path names one key and no such member otherwise.
    *
    * The answer is held to the request form with the SDK's own check, the one the server holds a package's answer to
    * (`checkFunctionAnswer` at a request slot), whatever backend the host has; a decline (null) is not a text either.
@@ -565,6 +566,7 @@ export function useConnectionAdapter({
         form: input.form,
         path: Object.freeze([...input.path]),
         columns: Object.freeze(input.columns.map(({ name, type }) => Object.freeze({ name, type }))),
+        ...(input.namesKey === true ? { namesKey: true as const } : {}),
       });
       let answer: unknown;
       try {

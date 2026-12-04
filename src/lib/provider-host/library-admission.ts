@@ -84,6 +84,7 @@ import { type ComposedPackage, composedAdmission } from "./composed-admission";
 import {
   DIALECT_REQUEST_FORMS,
   isRequestColumnList,
+  NAMES_KEY_SENTENCE,
   NOT_WRITTEN_ON_SERVER_SENTENCE,
   REQUEST_COLUMNS_SENTENCE,
   writePackageRequest,
@@ -133,13 +134,14 @@ export interface LibraryAdmission {
 }
 
 /** The members an object request's input holds: the only ones read, so any other is refused by name. */
-const OBJECT_REQUEST_MEMBERS: readonly string[] = Object.freeze(["form", "path", "columns"]);
+const OBJECT_REQUEST_MEMBERS: readonly string[] = Object.freeze(["form", "path", "columns", "namesKey"]);
 
 /**
  * `input` held to `ObjectRequestInput` as a host's value, not trusted by its type, since a host's server passes on what
  * its browser sent: a plain record holding `form`, one of the two request forms, `path`, a list of one or more texts,
  * and `columns`, a list of records each holding a name and a type, both texts, and nothing else (`isRequestColumnList`),
- * and no other member. Answers a frozen copy.
+ * where the path names one key the key browser opened `namesKey`, the literal true, which is left out otherwise, and no
+ * other member. Answers a frozen copy.
  *
  * @throws {TypeError} Naming the input or the member it holds wrong.
  */
@@ -166,10 +168,13 @@ function objectRequestInput(input: unknown): ObjectRequestInput {
   if (!isRequestColumnList(record.columns)) {
     throw new TypeError(`The object request input's ${REQUEST_COLUMNS_SENTENCE}.`);
   }
+  const namesKey = Object.hasOwn(record, "namesKey");
+  if (namesKey && record.namesKey !== true) throw new TypeError(`The object request input's ${NAMES_KEY_SENTENCE}.`);
   return Object.freeze({
     form: record.form as ObjectRequestInput["form"],
     path: Object.freeze([...path]),
     columns: Object.freeze(record.columns.map(({ name, type }) => Object.freeze({ name, type }))),
+    ...(namesKey ? { namesKey: true as const } : {}),
   });
 }
 
@@ -271,7 +276,9 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
       await admitFor(connection.type);
       const engine = await buildPhase(async () => servedEngineRecord(connection.type));
       if (!requestWrittenOnServer(engine)) throw new Error(NOT_WRITTEN_ON_SERVER_SENTENCE);
-      return writePackageRequest(engine, request.form, request.path, request.columns);
+      return writePackageRequest(engine, request.form, request.path, request.columns, {
+        namesKey: request.namesKey === true,
+      });
     },
   });
 }

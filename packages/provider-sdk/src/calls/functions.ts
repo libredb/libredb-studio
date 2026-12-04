@@ -189,28 +189,42 @@ export interface DialectRequestColumn {
 }
 
 /**
+ * What a dialect's request function is told about the path it is handed beside the path itself: `namesKey`, true
+ * where the path names one key the key browser opened and never a group of keys, so a key named like the group the
+ * tree draws for a prefix (`cache:*`) is read as that key, and false for a tree click and Generate Query, whose path
+ * names the object the tree drew.
+ */
+export interface DialectRequestScope {
+  readonly namesKey: boolean;
+}
+
+/**
  * The form of a function at either request slot of a dialect row (`editor.dialect.requestFunctions`): handed the
- * object's path and its columns as the caller holds them (an empty list where it holds none), it answers the request's
- * text, or null where it writes no request for the object. A package types its function table's request functions
- * with it.
+ * object's path, its columns as the caller holds them (an empty list where it holds none) and the request's scope, it
+ * answers the request's text, or null where it writes no request for the object. A package types its function table's
+ * request functions with it; a function that reads no scope is written with two parameters and is still one.
  */
 export type DialectRequestFunction = (
   path: readonly string[],
   columns: readonly DialectRequestColumn[],
+  scope: DialectRequestScope,
 ) => string | null;
 
 /**
- * The arguments Studio hands a dialect's request function: a frozen copy of `path`, and a frozen list of a frozen
+ * The arguments Studio hands a dialect's request function: a frozen copy of `path`, a frozen list of a frozen
  * `{ name, type }` record per column, each built from those two members alone, so no other member of a column row
- * reaches the package. Studio calls it for every request function call; a package's own test calls it to hand its
- * functions what Studio hands.
+ * reaches the package, and a frozen scope built from `scope.namesKey` alone. Studio calls it for every request function
+ * call and always states the scope; a package's own test calls it to hand its functions what Studio hands, and one
+ * that leaves `scope` out is handed the scope of a tree click, whose path names no single key.
  */
 export function dialectRequestArguments(
   path: readonly string[],
   columns: readonly Pick<ColumnSchema, "name" | "type">[],
-): readonly [path: readonly string[], columns: readonly DialectRequestColumn[]] {
+  scope: DialectRequestScope = { namesKey: false },
+): readonly [path: readonly string[], columns: readonly DialectRequestColumn[], scope: DialectRequestScope] {
   const handedColumns = Object.freeze(columns.map(({ name, type }) => Object.freeze({ name, type })));
-  return Object.freeze([Object.freeze([...path]), handedColumns] as const);
+  const handedScope = Object.freeze({ namesKey: scope.namesKey });
+  return Object.freeze([Object.freeze([...path]), handedColumns, handedScope] as const);
 }
 
 /** The most refusals a seed check may answer for one seed entry. */

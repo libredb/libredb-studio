@@ -341,8 +341,9 @@ export interface EngineSource {
  * What an engine offers the server paths that tell a legacy engine from a package's engine today, one member per
  * difference, each true for a legacy engine, served by a legacy `DatabaseProvider`, and false for a package's engine,
  * served through the provider contract, except the ones a package's engine offers where its package, its declaration or
- * its grant states the fact: `readOnlyStatements`, `sshTunnel`, `hostFiles`, `keyScan`, `editorStatements`,
- * `testCautions`, `unboundedPage`, `explain` and `columnProfile` (`packageOffers` in ./server-catalog-compose).
+ * its grant states the fact: `readOnlyStatements`, `sshTunnel`, `hostFiles`, `keyScan`, `objectEdit`,
+ * `editorStatements`, `testCautions`, `unboundedPage`, `explain`, `columnProfile` and `database` (`packageOffers` in
+ * ./server-catalog-compose).
  */
 export interface EngineOffers {
   /**
@@ -361,7 +362,12 @@ export interface EngineOffers {
    * docs/providers/CONTRACT.md, clause M-48).
    */
   readonly explain: boolean;
-  /** A key-space `database` on a query, read from a legacy provider's declarations. */
+  /**
+   * A key-space `database` on a query, the numbered database a key tab's statement runs in, applied to the resolved
+   * connection before the confirmation gate and the open: a legacy record's, read further from its provider's
+   * declarations at the route, and a package engine's exactly where its package offers `objects.keyScan`, its walk
+   * states `database: "numbered"` and its grant opens no local file (`packageDatabaseOffer` in ./server-catalog-compose).
+   */
   readonly database: boolean;
   /**
    * A server-level `catalog` on a query, a transaction, a multi-statement script, a monitoring read or a maintenance
@@ -431,7 +437,9 @@ export interface EngineOffers {
   /**
    * A provider built without connecting that answers its per-connection facts (`readProviderDeclarations` in
    * ./factory): fleet health reads whether a connection resumes billed compute from it before it reads the
-   * connection's health. A package's engine states no per-connection fact (M-63), so its rows are health-checked.
+   * connection's health, and the query route reads from it whether a key-space `database` names a database the
+   * engine's walk has, where the record offers the field. A package's engine states no per-connection fact (M-63), so
+   * its rows are health-checked, and its record's `database` offer is the whole answer.
    */
   readonly connectionDeclarations: boolean;
   /**

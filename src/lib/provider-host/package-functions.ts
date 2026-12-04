@@ -93,6 +93,7 @@ import {
   checkFunctionAnswer,
   type ConfirmationReading,
   type DialectRequestColumn,
+  type DialectRequestScope,
   type FunctionAnswer,
   type FunctionAnswerRefusal,
   readFunctionSlots,
@@ -128,6 +129,7 @@ export interface PackageFunctionArguments {
   readonly "/editor/dialect/requestFunctions/table": readonly [
     path: readonly string[],
     columns: readonly DialectRequestColumn[],
+    scope: DialectRequestScope,
   ];
   readonly "/editor/dialect/requestFunctions/select": PackageFunctionArguments["/editor/dialect/requestFunctions/table"];
   readonly "/connection/connectionString/seedCheck": readonly [entry: SeedCheckEntry];

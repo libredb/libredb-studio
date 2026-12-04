@@ -231,7 +231,18 @@ export async function POST(req: NextRequest) {
       unlimited: options.unlimited === true,
     });
 
-    if (database !== undefined) {
+    if (database !== undefined && !engine.offers.connectionDeclarations) {
+      /*
+       * AN ENGINE NO PROVIDER'S DECLARATIONS DESCRIBE, a provider package's (`EngineOffers.connectionDeclarations`): its
+       * record's offer answered both questions the arm below reads from those declarations at boot, its walk naming a
+       * numbered database and its grant opening no local file the field would name instead (`packageDatabaseOffer` in
+       * src/lib/db/server-catalog-compose.ts), and `assertEditorFieldsOffered` above refused the field where it does
+       * not hold. Applied as the arm below applies it, after the seed resolve and to what it answered, touching that
+       * one member, before the gate, so a token binds the connection that runs, and before the open, whose open check
+       * and open context read the connection with the number applied.
+       */
+      connection = { ...connection, database: String(database) };
+    } else if (database !== undefined) {
       /*
        * APPLIED AFTER THE SEED IS RESOLVED, and gated on the walk being declared.
        *
