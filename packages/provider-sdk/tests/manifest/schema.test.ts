@@ -339,6 +339,7 @@ describe("the manifest schema", () => {
     walk({ $ref: "#/$defs/statementLanguageData" }, null);
 
     expect(optional.sort()).toEqual([
+      "agentCardLeaf.maxLength",
       "agentLanguageText.dataAnalysis",
       "agentLanguageText.writtenIn",
       "agentMcpTool.answersWarnings",
@@ -358,6 +359,7 @@ describe("the manifest schema", () => {
       "agentTextInvestigation.planDeliverable",
       "agentTextPosture.plan",
       "statementConfirmation.function",
+      "statementLanguageAgent.card",
       "statementLanguageAgent.readings",
     ]);
   });

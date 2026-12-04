@@ -27,6 +27,8 @@ import {
 import { completionRefusals } from "../completion/refusals";
 import { tokenizerRefusals } from "../tokenizer/tokenize";
 import {
+  type AgentCardField,
+  type AgentCardLeaf,
   type AgentCredentialForm,
   type AgentCredentialFormClaim,
   type AgentCuratedReading,
@@ -37,6 +39,7 @@ import {
   type AgentRequestReaderRefusals,
   type AgentText,
   type AgentRequestKeyCheck,
+  type AgentRecommendationCard,
   type CaptureKindWord,
   type ColumnDefinitionForm,
   type ColumnRestatement,
@@ -210,6 +213,16 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "agent-reading-text-over-bound",
   "agent-reading-call-not-offered",
   "agent-reading-call-unused",
+  "agent-card-change-studio",
+  "agent-card-reading-not-stated",
+  "agent-card-reading-not-cited",
+  "agent-card-field-duplicate",
+  "agent-card-field-reserved",
+  "agent-card-field-length-unpaired",
+  "agent-card-leaves-over-bound",
+  "agent-card-refusal-repeated",
+  "agent-card-fill-not-taken",
+  "agent-card-text-over-bound",
   "statistics-without-catalog-read",
   "catalog-capture-without-catalog-read",
   "capture-kind-word-duplicate",
@@ -1790,6 +1803,35 @@ export const AGENT_STUDIO_SHORTFALLS = Object.freeze([
 ] as const);
 
 /**
+ * The change words Studio's own recommendation card records, the words no declared card's change may take
+ * (`agent-card-change-studio`): Studio's reference card is read in every workflow that offers recommend_change on
+ * Studio's own definition, and a stored recommendation is told apart by its change word. A language pack's own word is
+ * not one of them, since a stored word is read within the run's statement language. Studio's census,
+ * tests/unit/lib/agent/tool-offer-census.test.ts, holds it equal to the change words Studio's reference card admits.
+ * Frozen.
+ */
+export const AGENT_STUDIO_CARD_CHANGES = Object.freeze(["index", "rewrite"] as const);
+
+/**
+ * The values Studio fills into each text of a recommendation card, by the text: `requiredLeaves` true where the text
+ * takes each required leaf the card states, by its path, and `leafGroups` true where it also takes each group whose
+ * fields are all leaves, written by Studio's one rule (the schema's `agentCardTimeline`). toolDescription,
+ * `tool.description`, what the model is told of recommend_change; recorded and priorProgress, `text.recorded` and
+ * `text.priorProgress`, what it is told once a card is recorded and when a run resumes; headline and caveat, the lines
+ * of `timeline`; quoted, `timeline.quoted`, the change as the person reads it. An optional leaf, which a card may leave
+ * unwritten, and a group holding a group fill no text. A text names only its own values in a fill, which
+ * `recommendationCardRefusals` holds; core fills each text from this table. Frozen whole, each row included.
+ */
+export const AGENT_CARD_TEXT_FILLS = Object.freeze({
+  toolDescription: Object.freeze({ requiredLeaves: false, leafGroups: false }),
+  recorded: Object.freeze({ requiredLeaves: true, leafGroups: false }),
+  priorProgress: Object.freeze({ requiredLeaves: true, leafGroups: false }),
+  headline: Object.freeze({ requiredLeaves: false, leafGroups: false }),
+  caveat: Object.freeze({ requiredLeaves: false, leafGroups: false }),
+  quoted: Object.freeze({ requiredLeaves: true, leafGroups: true }),
+} as const satisfies { readonly [Text: string]: { readonly requiredLeaves: boolean; readonly leafGroups: boolean } });
+
+/**
  * The values Studio fills into each text of a curated reading that takes one, by the text: `fields` true where the
  * text takes the value of each input field the reading states, by the field's name, and `values` the other values it
  * takes. label, `text.label`, what the timeline calls one reading; overCeiling, `text.overCeiling`, the advice past the
@@ -1971,8 +2013,14 @@ const READING_ID_RESERVED = "query";
  */
 const READING_FIELD_RESERVED: readonly string[] = Object.freeze(["kind", "artifact", "rows", "ceiling", "allowed"]);
 
-/** The tools Studio offers a curated reading's workflow besides the reading's own tool. */
+/**
+ * The tools Studio offers a curated reading's workflow besides the reading's own tool, and besides `CARD_TOOL` in the
+ * workflow of the reading the language's recommendation card names.
+ */
 const READING_WORKFLOW_TOOLS: readonly string[] = Object.freeze(["run_read_query", "compose_report"]);
+
+/** The tool a recommendation card is offered as, in the workflow of the reading the card names. */
+const CARD_TOOL = "recommend_change";
 
 /**
  * One text of a curated reading, as the reading rules read it: the text, its pointer, the most UTF-16 code units its
@@ -2146,13 +2194,14 @@ function nameRefusals(
  * unavailable one exactly where a refusal of it writes an event (`agent-reading-shortfall-unpaired`, at the shortfall
  * it states, or at the shortfalls where it states none); each shortfall id none of Studio's (`AGENT_STUDIO_SHORTFALLS`)
  * and no earlier shortfall's of the language; and each text read by `readingTextRefusals`, its tools against
- * `vocabulary`.
+ * `vocabulary`, its workflow offered recommend_change too where `carded`, the language's recommendation card naming it.
  */
 function curatedReadingRefusals(
   reading: AgentCuratedReading,
   language: string,
   names: ReadingNames,
   vocabulary: readonly string[],
+  carded: boolean,
   at: string,
 ): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -2212,7 +2261,7 @@ function curatedReadingRefusals(
       }),
     );
   }
-  const offered = [...READING_WORKFLOW_TOOLS, reading.tool.name];
+  const offered = [...READING_WORKFLOW_TOOLS, reading.tool.name, ...(carded ? [CARD_TOOL] : [])];
   for (const text of readingTexts(reading, at)) refusals.push(...readingTextRefusals(text, vocabulary, offered));
   return refusals;
 }
@@ -2220,12 +2269,14 @@ function curatedReadingRefusals(
 /**
  * The rules of a language's curated readings the schema cannot state, at pointers under `at`, the readings' pointer:
  * each reading read by `curatedReadingRefusals`, in order, against the names its earlier readings stated, its texts'
- * tools against `vocabulary`.
+ * tools against `vocabulary`, the reading whose id is `cardReading`, the one the language's card names, offered
+ * recommend_change.
  */
 function curatedReadingsRefusals(
   readings: readonly AgentCuratedReading[],
   language: string,
   vocabulary: readonly string[],
+  cardReading: string | undefined,
   at: string,
 ): SchemaRefusal[] {
   const names: ReadingNames = {
@@ -2237,8 +2288,166 @@ function curatedReadingsRefusals(
     shortfalls: new Set(),
   };
   return readings.flatMap((reading, index) =>
-    curatedReadingRefusals(reading, language, names, vocabulary, `${at}/${index}`),
+    curatedReadingRefusals(reading, language, names, vocabulary, reading.id === cardReading, `${at}/${index}`),
   );
+}
+
+/**
+ * The names no field at the top of a recommendation card takes, besides the members every object inherits, which no
+ * field at any level takes: the members a stored recommendation holds beside the card's fields.
+ */
+const CARD_FIELD_RESERVED: readonly string[] = Object.freeze([
+  "kind",
+  "atMs",
+  "change",
+  "rationale",
+  "evidence",
+  "statement",
+  "artifact",
+]);
+
+/** The most leaves a recommendation card states in all, at every level. */
+const CARD_LEAVES_MAX = 16;
+
+/** A text of a recommendation card: a string, or parts, each a string or a fill. */
+type CardText = string | readonly (string | { readonly fill: string })[];
+
+/**
+ * What a card's fields offer its texts, by path: each required leaf, and each group whose fields are all leaves.
+ */
+interface CardFillPaths {
+  readonly requiredLeaves: string[];
+  readonly leafGroups: string[];
+}
+
+/**
+ * The rules of one level of a card's fields the schema cannot state, at pointers under `at`, the level's list, its
+ * fields' paths under `prefix`, each pushed onto `refusals` and its fills onto `paths`; answers how many leaves the
+ * level holds, its groups' included. A name no earlier field of its level has (`agent-card-field-duplicate`), none of
+ * `CARD_FIELD_RESERVED` at the top and none of `Object.prototype`'s at any level (`agent-card-field-reserved`), both at
+ * the name; and a leaf's `maxLength` exactly on a text (`agent-card-field-length-unpaired`, at the length a label
+ * states, or at a text that states none).
+ */
+function cardLevelRefusals(
+  fields: readonly (AgentCardField | AgentCardLeaf)[],
+  at: string,
+  prefix: string,
+  refusals: SchemaRefusal[],
+  paths: CardFillPaths,
+): number {
+  const seen = new Set<string>();
+  let leaves = 0;
+  fields.forEach((field, index) => {
+    const pointer = `${at}/${index}`;
+    if (seen.has(field.name)) refusals.push(schemaRefusal("agent-card-field-duplicate", `${pointer}/name`));
+    seen.add(field.name);
+    if ((prefix === "" && CARD_FIELD_RESERVED.includes(field.name)) || PROTOTYPE_NAMES.includes(field.name)) {
+      refusals.push(schemaRefusal("agent-card-field-reserved", `${pointer}/name`));
+    }
+    const path = `${prefix}${field.name}`;
+    if (field.kind === "group") {
+      if (field.fields.every((member) => member.kind !== "group")) paths.leafGroups.push(path);
+      leaves += cardLevelRefusals(field.fields, `${pointer}/fields`, `${path}.`, refusals, paths);
+      return;
+    }
+    leaves += 1;
+    if (field.required) paths.requiredLeaves.push(path);
+    if (field.kind === "dnsLabel" && field.maxLength !== undefined) {
+      refusals.push(schemaRefusal("agent-card-field-length-unpaired", `${pointer}/maxLength`));
+    } else if (field.kind === "text" && field.maxLength === undefined) {
+      refusals.push(schemaRefusal("agent-card-field-length-unpaired", pointer));
+    }
+  });
+  return leaves;
+}
+
+/**
+ * The rules of one text of a recommendation card the schema cannot state, at `pointer`, the text's: each fill names a
+ * value of `taken` (`agent-card-fill-not-taken`, at the part), its string parts together are at most `bound`
+ * (`agent-card-text-over-bound`, at the text), and, where the model is told it (`told`), it names no tool of
+ * `vocabulary` but `offered` (`agent-tool-not-offered`, at the text), a naming written as an absence not counting.
+ */
+function cardTextRefusals(
+  text: CardText,
+  pointer: string,
+  bound: number,
+  taken: readonly string[],
+  told: boolean,
+  vocabulary: readonly string[],
+  offered: readonly string[],
+): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  if (typeof text !== "string") {
+    text.forEach((part, index) => {
+      if (typeof part !== "string" && !taken.includes(part.fill)) {
+        refusals.push(schemaRefusal("agent-card-fill-not-taken", `${pointer}/${index}`));
+      }
+    });
+  }
+  const words = stringPartsOf(text as AgentText);
+  if (words.length > bound) refusals.push(schemaRefusal("agent-card-text-over-bound", pointer));
+  if (told && toolsNamedIn(words, vocabulary).some((tool) => !offered.includes(tool))) {
+    refusals.push(schemaRefusal("agent-tool-not-offered", pointer));
+  }
+  return refusals;
+}
+
+/**
+ * The rules of a language's recommendation card the schema cannot state, at pointers under `at`, the card's pointer:
+ * its change is none of Studio's own card's (`agent-card-change-studio`); it names a reading of `readings`, the
+ * language's curated readings (`agent-card-reading-not-stated`), whose bar is cited (`agent-card-reading-not-cited`),
+ * both at the reading; its fields read by `cardLevelRefusals`, sixteen leaves at most in all
+ * (`agent-card-leaves-over-bound`, at the fields); no code of its check's refusals, read as `failed` and then
+ * `answered` in order, repeats an earlier one (`agent-card-refusal-repeated`, at the later); and each text read by
+ * `cardTextRefusals` against the fills `AGENT_CARD_TEXT_FILLS` gives it, a paragraph's bound or a line's, the texts the
+ * model is told (the tool's description, the recorded and the resumed texts) naming only the tools of `vocabulary` the
+ * named reading's workflow is offered, recommend_change among them.
+ */
+function recommendationCardRefusals(
+  card: AgentRecommendationCard,
+  readings: readonly AgentCuratedReading[],
+  vocabulary: readonly string[],
+  at: string,
+): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  if ((AGENT_STUDIO_CARD_CHANGES as readonly string[]).includes(card.change)) {
+    refusals.push(schemaRefusal("agent-card-change-studio", `${at}/change`));
+  }
+  const reading = readings.find(({ id }) => id === card.reading);
+  if (reading === undefined) refusals.push(schemaRefusal("agent-card-reading-not-stated", `${at}/reading`));
+  else if (reading.goal.bar !== "cited") refusals.push(schemaRefusal("agent-card-reading-not-cited", `${at}/reading`));
+  const paths: CardFillPaths = { requiredLeaves: [], leafGroups: [] };
+  if (cardLevelRefusals(card.fields, `${at}/fields`, "", refusals, paths) > CARD_LEAVES_MAX) {
+    refusals.push(schemaRefusal("agent-card-leaves-over-bound", `${at}/fields`));
+  }
+  const codes = new Set<string>([card.checkRefusals.failed.code]);
+  card.checkRefusals.answered.forEach(({ code }, index) => {
+    if (codes.has(code)) {
+      refusals.push(schemaRefusal("agent-card-refusal-repeated", `${at}/checkRefusals/answered/${index}`));
+    }
+    codes.add(code);
+  });
+  const offered = [...READING_WORKFLOW_TOOLS, ...(reading === undefined ? [] : [reading.tool.name]), CARD_TOOL];
+  const takes = ({
+    requiredLeaves,
+    leafGroups,
+  }: {
+    readonly requiredLeaves: boolean;
+    readonly leafGroups: boolean;
+  }) => [...(requiredLeaves ? paths.requiredLeaves : []), ...(leafGroups ? paths.leafGroups : [])];
+  const fills = AGENT_CARD_TEXT_FILLS;
+  const texts: readonly (readonly [CardText, string, number, readonly string[], boolean])[] = [
+    [card.tool.description, `${at}/tool/description`, READING_PARAGRAPH_MAX, takes(fills.toolDescription), true],
+    [card.text.recorded, `${at}/text/recorded`, READING_PARAGRAPH_MAX, takes(fills.recorded), true],
+    [card.text.priorProgress, `${at}/text/priorProgress`, READING_PARAGRAPH_MAX, takes(fills.priorProgress), true],
+    [card.timeline.headline, `${at}/timeline/headline`, READING_LINE_MAX, takes(fills.headline), false],
+    [card.timeline.caveat, `${at}/timeline/caveat`, READING_LINE_MAX, takes(fills.caveat), false],
+    [card.timeline.quoted, `${at}/timeline/quoted`, READING_PARAGRAPH_MAX, takes(fills.quoted), false],
+  ];
+  for (const [text, pointer, bound, taken, told] of texts) {
+    refusals.push(...cardTextRefusals(text, pointer, bound, taken, told, vocabulary, offered));
+  }
+  return refusals;
 }
 
 /**
@@ -2332,8 +2541,9 @@ function requestFormRefusals(form: AgentRequestForm, at: string): SchemaRefusal[
  * tool rule and omission advice name only tools the investigation is offered, whose data analysis rule, where the text
  * states that group, names only the data analysis tools and names present_answer, and whose ungrounded planning
  * sentences name none (`agentToolTextRefusals`, which reads the language's curated readings' tools as tools too), whose
- * MCP description is at most the SDK's bound and names its engines (`mcpDescriptionRefusals`), and whose curated
- * readings are read whole (`curatedReadingsRefusals`).
+ * MCP description is at most the SDK's bound and names its engines (`mcpDescriptionRefusals`), whose curated
+ * readings are read whole (`curatedReadingsRefusals`), and whose recommendation card is read whole
+ * (`recommendationCardRefusals`).
  */
 function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const data = engine.statementLanguageData;
@@ -2369,7 +2579,13 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
     const readings = data.agent.readings ?? [];
     const vocabulary = [...new Set<string>([...AGENT_TOOL_NAMES, ...readings.map(({ tool }) => tool.name)])];
     refusals.push(...agentToolTextRefusals(data.agent.text, vocabulary, `${pointer}/agent/text`));
-    refusals.push(...curatedReadingsRefusals(readings, data.name, vocabulary, `${pointer}/agent/readings`));
+    const { card } = data.agent;
+    refusals.push(
+      ...curatedReadingsRefusals(readings, data.name, vocabulary, card?.reading, `${pointer}/agent/readings`),
+    );
+    if (card !== undefined) {
+      refusals.push(...recommendationCardRefusals(card, readings, vocabulary, `${pointer}/agent/card`));
+    }
     if (data.agent.mcp !== null) {
       const texts = data.agent.mcp.text as Readonly<Record<keyof AgentMcpText, AgentText>>;
       refusals.push(...textFillRefusals(texts, AGENT_MCP_TEXT_FILLS, `${pointer}/agent/mcp/text`));
@@ -3298,6 +3514,26 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The curated readings at ${at} are stated while the package does not offer calls.agent.reading, which answers them.`;
     case "agent-reading-call-unused":
       return `The package offers calls.agent.reading at ${at} while no engine of it states a curated reading.`;
+    case "agent-card-change-studio":
+      return `The card's change word at ${at} is a change word of Studio's own recommendation card.`;
+    case "agent-card-reading-not-stated":
+      return `The card at ${at} names no curated reading of its language.`;
+    case "agent-card-reading-not-cited":
+      return `The card at ${at} names a curated reading whose bar is held, so no workflow of the language would read the card.`;
+    case "agent-card-field-duplicate":
+      return `The card's field name at ${at} is already the name of an earlier field of its level.`;
+    case "agent-card-field-reserved":
+      return `The card's field name at ${at} is a name a stored recommendation holds beside the card's fields, or a name of Object.prototype.`;
+    case "agent-card-field-length-unpaired":
+      return `The card's field at ${at} states a maxLength on a label field, or states none on a text field.`;
+    case "agent-card-leaves-over-bound":
+      return `The card's fields at ${at} hold more than 16 leaves in all.`;
+    case "agent-card-refusal-repeated":
+      return `The refusal code at ${at} is already the code of the card check's generic refusal or of an earlier refusal it answers.`;
+    case "agent-card-fill-not-taken":
+      return `The fill at ${at} names no path the card's text takes: a required leaf, and in the quoted change a group of leaves.`;
+    case "agent-card-text-over-bound":
+      return `The text at ${at} holds more UTF-16 code units in its string parts than its kind of text may, 256 for a line and 2048 for a paragraph.`;
     case "agent-analysis-rule-answer-unnamed":
       return `The data analysis tool rule at ${at} does not name present_answer, the tool the workflow's answer is given with, so a run would never be told how to answer.`;
     case "agent-mcp-description-over-bound":

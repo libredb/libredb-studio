@@ -2529,7 +2529,7 @@
       "additionalProperties": false
     },
     "statementLanguageAgent": {
-      "description": "What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. readings: the curated readings agent mode may take on the language's engines with input the model writes, one to four, absent read as none; added after M-8's amendment, and Studio validates them and composes nothing from them yet, so a manifest that states them is admitted and agent mode offers none of them. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends.",
+      "description": "What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. readings: the curated readings agent mode may take on the language's engines with input the model writes, one to four, absent read as none; added after M-8's amendment, and Studio validates them and composes nothing from them yet, so a manifest that states them is admitted and agent mode offers none of them. card: the one recommendation card recommend_change offers in the workflow of the reading it names, absent read as none; added after M-8's amendment, and Studio validates it and binds its check and composes nothing from it yet, so a manifest that states it is admitted and agent mode offers no card. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends.",
       "type": ["object", "null"],
       "properties": {
         "request": {
@@ -2548,6 +2548,9 @@
           },
           "minItems": 1,
           "maxItems": 4
+        },
+        "card": {
+          "$ref": "#/$defs/agentRecommendationCard"
         }
       },
       "required": ["request", "text", "mcp"],
@@ -2738,7 +2741,7 @@
       "additionalProperties": false
     },
     "agentReadingWorkflow": {
-      "description": "The workflow whose evidence a curated reading is, one reading to a workflow in a language, offered run_read_query, the reading's tool and compose_report. type: query-optimization or database-assessment. classifierDescription: the question the workflow answers, as the classifier reads it, a line. objective: the run's objective, a paragraph. planStatement: what a plan of the workflow hands back, as agentTextPlanStatement, absent where it is the shared plan's. toolRule: the workflow's rules for its tools, a paragraph naming no tool the workflow is not offered. Each text is filled with no value.",
+      "description": "The workflow whose evidence a curated reading is, one reading to a workflow in a language, offered run_read_query, the reading's tool and compose_report, and recommend_change where the language's recommendation card names the reading. type: query-optimization or database-assessment. classifierDescription: the question the workflow answers, as the classifier reads it, a line. objective: the run's objective, a paragraph. planStatement: what a plan of the workflow hands back, as agentTextPlanStatement, absent where it is the shared plan's. toolRule: the workflow's rules for its tools, a paragraph naming no tool the workflow is not offered. Each text is filled with no value.",
       "type": "object",
       "properties": {
         "type": {
@@ -2900,6 +2903,243 @@
       "minLength": 1,
       "maxLength": 2048,
       "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]*$"
+    },
+    "agentRecommendationCard": {
+      "description": "The one recommendation card of the language, as data only: the change recommend_change records in the workflow of the curated reading the card names, and nowhere else. Studio fixes the rest, the same for every card: the tool is recommend_change; a call carries change, the card's word, the fields the card states, rationale, a text that is not empty, and evidence, at least one reference, each verified against the run's ledger before the package's check is called; the check is handed a frozen copy of the stated fields alone; the stored event is {kind: recommendation, change, the fields by name, rationale, evidence}, flat; nothing is applied and nothing is handed to an editor. change: the word a stored event carries. reading: the id of a curated reading of the language under the cited bar, whose workflow offers the card. tool: what the model is told of recommend_change, Studio's evidence contract appended. fields: what the model writes, one to eight at the top, at most sixteen leaves in all. check: the package's check of a card's fields at the function table, answered by checkRefusals. text: what the model is told once a card is recorded and when a run resumes. timeline: what the timeline shows of a recorded card. A stored word and a stored field are read back by the language for as long as a run's ledger holds them, so a package never renames, drops or narrows one, and a changed card takes a new word.",
+      "type": "object",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/agentCardChange"
+        },
+        "reading": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]{0,23}$"
+        },
+        "tool": {
+          "$ref": "#/$defs/agentCardTool"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/agentCardField"
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "check": {
+          "$ref": "#/$defs/functionName"
+        },
+        "checkRefusals": {
+          "$ref": "#/$defs/agentCardCheckRefusals"
+        },
+        "text": {
+          "$ref": "#/$defs/agentCardTexts"
+        },
+        "timeline": {
+          "$ref": "#/$defs/agentCardTimeline"
+        }
+      },
+      "required": ["change", "reading", "tool", "fields", "check", "checkRefusals", "text", "timeline"],
+      "additionalProperties": false
+    },
+    "agentCardChange": {
+      "description": "The word a recommendation card's stored event carries as its change: one to three lower-case words joined by hyphens, at most 32 characters, never a change word of Studio's own card.",
+      "type": "string",
+      "maxLength": 32,
+      "pattern": "^[a-z]+(-[a-z]+){0,2}$"
+    },
+    "agentCardTool": {
+      "description": "What the model is told of recommend_change in the workflow of the reading the card names. description: a paragraph filled with no value, naming no tool that workflow is not offered; Studio appends its evidence contract.",
+      "type": "object",
+      "properties": {
+        "description": {
+          "$ref": "#/$defs/agentReadingParagraph"
+        }
+      },
+      "required": ["description"],
+      "additionalProperties": false
+    },
+    "agentCardField": {
+      "description": "A field at the top of a recommendation card: a leaf, or a group whose fields are leaves or groups of leaves.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/agentCardLeaf"
+        },
+        {
+          "$ref": "#/$defs/agentCardGroup"
+        }
+      ]
+    },
+    "agentCardGroup": {
+      "description": "A group at the top of a recommendation card: a record of exactly its stated fields, always written, one to four fields, each a leaf or a group of leaves. name: as agentCardLeaf's. kind: group.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/agentCardFieldName"
+        },
+        "kind": {
+          "const": "group"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/agentCardGroupField"
+          },
+          "minItems": 1,
+          "maxItems": 4
+        }
+      },
+      "required": ["name", "kind", "fields"],
+      "additionalProperties": false
+    },
+    "agentCardGroupField": {
+      "description": "A field of a group at the top of a recommendation card: a leaf, or a group of leaves.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/agentCardLeaf"
+        },
+        {
+          "$ref": "#/$defs/agentCardLeafGroup"
+        }
+      ]
+    },
+    "agentCardLeafGroup": {
+      "description": "A group of leaves, the deepest a recommendation card's fields go: a record of exactly its stated leaves, always written, an empty record where every leaf is optional and none is written, one to four leaves. name: as agentCardLeaf's. kind: group.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/agentCardFieldName"
+        },
+        "kind": {
+          "const": "group"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/agentCardLeaf"
+          },
+          "minItems": 1,
+          "maxItems": 4
+        }
+      },
+      "required": ["name", "kind", "fields"],
+      "additionalProperties": false
+    },
+    "agentCardLeaf": {
+      "description": "A value of a recommendation card the model writes, read by the rule of a curated reading's input field (agentReadingField). name: the field's key in a stored event, unique in its level; at the top never kind, atMs, change, rationale, evidence, statement or artifact, the members a stored event holds beside the fields, and at any level never a member every object inherits. kind: text, a string of 1 to maxLength UTF-16 code units that is not blank and holds no control character, line or paragraph separator or bidi format character, or dnsLabel, a DNS label (RFC 1123). required: whether the model must write it. maxLength: the longest text, from 1 to 1,024, stated exactly for a text field.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/agentCardFieldName"
+        },
+        "kind": {
+          "enum": ["text", "dnsLabel"]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024
+        }
+      },
+      "required": ["name", "kind", "required"],
+      "additionalProperties": false
+    },
+    "agentCardFieldName": {
+      "description": "The name of a recommendation card's field: a lower-case letter, then up to 31 letters or digits.",
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]{0,31}$"
+    },
+    "agentCardCheckRefusals": {
+      "description": "The refusals a recommendation card's check is answered by, each a declared code and sentence, so every word the model reads is the language's data: failed, the refusal Studio answers where the check throws, answers outside its form, or answers a code or a field the card does not state; answered, the closed list of the refusals the check answers by code, up to 16, no code twice over failed and answered.",
+      "type": "object",
+      "properties": {
+        "failed": {
+          "$ref": "#/$defs/agentRequestRefusal"
+        },
+        "answered": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/agentRequestRefusal"
+          },
+          "maxItems": 16
+        }
+      },
+      "required": ["failed", "answered"],
+      "additionalProperties": false
+    },
+    "agentCardTexts": {
+      "description": "What the model is told of a recommendation card, each told in the workflow of the reading the card names and naming no tool that workflow is not offered: recorded, once a card is recorded; priorProgress, when a run resumes after one was. Each is a card paragraph filled with the card's required leaves by path.",
+      "type": "object",
+      "properties": {
+        "recorded": {
+          "$ref": "#/$defs/agentCardParagraph"
+        },
+        "priorProgress": {
+          "$ref": "#/$defs/agentCardParagraph"
+        }
+      },
+      "required": ["recorded", "priorProgress"],
+      "additionalProperties": false
+    },
+    "agentCardTimeline": {
+      "description": "What the timeline shows of a recorded recommendation card: headline and caveat, lines filled with no value, the caveat shown after the card's rationale; quoted, the change as the person reads it, shown quoted and offered to the clipboard, a card paragraph filled with the card's required leaves and its groups of leaves by path. A group of leaves is written by Studio's one rule: each leaf in its stated order as its name, a space and its value, a leaf not written as its name and unset, joined by a comma and a space, or unset alone where no leaf is written.",
+      "type": "object",
+      "properties": {
+        "headline": {
+          "$ref": "#/$defs/agentReadingLine"
+        },
+        "caveat": {
+          "$ref": "#/$defs/agentReadingLine"
+        },
+        "quoted": {
+          "$ref": "#/$defs/agentCardParagraph"
+        }
+      },
+      "required": ["headline", "caveat", "quoted"],
+      "additionalProperties": false
+    },
+    "agentCardParagraph": {
+      "description": "A long text of a recommendation card: a string, or a list of up to 16 parts joined with nothing between them, a part being a string or a card fill, its string parts together at most 2,048 UTF-16 code units with no control or direction character (as agentTextString). A text holds a fill only where its description names the value.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/agentReadingParagraphString"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/agentCardParagraphPart"
+          },
+          "minItems": 1,
+          "maxItems": 16
+        }
+      ]
+    },
+    "agentCardParagraphPart": {
+      "description": "One part of a card paragraph: a string, or a card fill.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/agentReadingParagraphString"
+        },
+        {
+          "$ref": "#/$defs/agentCardFill"
+        }
+      ]
+    },
+    "agentCardFill": {
+      "description": "A value of a recommendation card Studio fills into a text: fill, the path of a field, its names from the top joined by dots, at most three of them.",
+      "type": "object",
+      "properties": {
+        "fill": {
+          "type": "string",
+          "maxLength": 98,
+          "pattern": "^[a-z][A-Za-z0-9]{0,31}(\\.[a-z][A-Za-z0-9]{0,31}){0,2}$"
+        }
+      },
+      "required": ["fill"],
+      "additionalProperties": false
     },
     "agentMcpTool": {
       "description": "The MCP statement tool a language is served as, as data only, or null where the language has none. tool: the tool's name, run_, a lower-case word and _read, _query or _command. holdsNoTables: true where the language's engines hold no object inspect_schema lists, so inspect_schema refuses them by name and points to this tool. text: the tool's words. leastTimeout: the least timeout a call takes, with the reason a smaller one is refused, absent read as null, where the shared least holds. answersWarnings: true where the tool's answers carry the provider's warnings, absent read as false, where an answer carries none. withholdsDatabase: true where a connection's database setting is a stored value list_connections leaves out, absent read as false, where list_connections keeps it. Studio fixes the rest of the tool: it takes the request as a non-empty string under statement, takes no database key and no offset, refuses an input key it does not name, and fences the request with the language's request form.",
