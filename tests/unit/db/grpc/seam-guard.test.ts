@@ -589,9 +589,14 @@ const RULES: readonly (readonly [string, Rule])[] = [
 // -- the real tree --------------------------------------------------------------------------------------------------
 
 describe("the real tree holds every rule", () => {
-  test.each(RULES)("%s", (_name, rule) => {
-    expect(rule(ROOT)).toEqual([]);
-  });
+  // G14 parses every file in the tree: 7.8 s under CI's coverage run, past bun's 5 s default.
+  test.each(RULES)(
+    "%s",
+    (_name, rule) => {
+      expect(rule(ROOT)).toEqual([]);
+    },
+    platformTimeoutMs(30_000),
+  );
 
   test("G11 the registry is sound", () => {
     expect(g11Registry(ROOT)).toEqual([]);
