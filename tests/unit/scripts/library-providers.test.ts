@@ -5,12 +5,13 @@
  * step copies the staged providers directory alone into `dist/` after it.
  *
  * Every planted package lives in a planted root under the system's temporary directory, never under the repository's
- * packages/: the isolation ratchet counts any `packages/provider-<id>/` directory there as an engine. A planted
- * package's build is a fixed script the test writes, run by Node.js on PATH, and its manifest and entry are the session
- * fixture's (tests/helpers/package-session-fixture.ts), so the stage step admits it through Studio's own boot
- * admission. Each package has its own name and engine id, since the loader's registry keeps every package a process
- * admitted. Paths are compared by real path, since macOS reaches the temporary directory through `/var`, a link to
- * `/private/var`. No file mode is asserted, so every step is reached alike on Linux, macOS and Windows.
+ * packages/: the isolation ratchet reads any `packages/provider-<name>/` directory there as an engine package serving
+ * the engines its manifest declares. A planted package's build is a fixed script the test writes, run by Node.js on
+ * PATH, and its manifest and entry are the session fixture's (tests/helpers/package-session-fixture.ts), so the stage
+ * step admits it through Studio's own boot admission. Each package has its own name and engine id, since the loader's
+ * registry keeps every package a process admitted. Paths are compared by real path, since macOS reaches the temporary
+ * directory through `/var`, a link to `/private/var`. No file mode is asserted, so every step is reached alike on
+ * Linux, macOS and Windows.
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";

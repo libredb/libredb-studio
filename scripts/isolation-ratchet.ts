@@ -33,9 +33,15 @@
  * Definitions:
  * - Files: `git ls-files -z --cached --others --exclude-standard`, deduplicated, kept only when the path exists on
  *   disk, sorted. Ignored files never count, so every checkout of one commit measures the same.
- * - Engine ids: the base name of every `.json` file under `src/lib/db/engine-declarations/`, plus `<id>` of every
- *   `packages/provider-<id>/` directory except those `NON_ENGINE_PACKAGES` lists, so an id survives its move into a
- *   package. Each `NON_ENGINE_PACKAGES` entry must name an existing directory.
+ * - Engine packages: every `packages/provider-<name>/` directory except those `NON_ENGINE_PACKAGES` lists. Each
+ *   `NON_ENGINE_PACKAGES` entry must name an existing directory.
+ * - Packaged engine ids: every `engines[].id` of every engine package's manifest
+ *   `packages/provider-<name>/libredb-provider.json`, read in every tree, the one source of the engines a package
+ *   serves, so one package may serve several and the directory name is no engine id of its own. An engine package
+ *   with no manifest, a manifest that is not a JSON object, whose `engines` is not an array or whose engine has no
+ *   string `id`, and an id two manifests state are refused by name, thrown.
+ * - Engine ids: the base name of every `.json` file under `src/lib/db/engine-declarations/`, plus every packaged
+ *   engine id, so an id survives its move into a package.
  * - A line names an engine when it holds an id as a whole quoted literal (`"id"`, `'id'` or a backtick pair, the same
  *   quote on both sides), or as an object key: the id at line start or after whitespace, `{`, `,` or `;`, then an
  *   optional `?`, optional whitespace and `:`. Comments and string contents count. Matching is case-sensitive: an id
@@ -88,7 +94,7 @@
  *   file, refused even at an unchanged count.
  * - Shipped engines, read only when the tree holds `LANGUAGE_SCHEMA_FILE` (a tree without it has no contract member
  *   and reads no pending entry): every engine declaration, its id its file's base name, and every engine of every
- *   engine package's `packages/provider-<id>/libredb-provider.json` (`engines[]`, its id its `id`). A legacy engine's
+ *   engine package's `packages/provider-<name>/libredb-provider.json` (`engines[]`, its id its `id`). A legacy engine's
  *   instance is its declaration with its legacy grant register row's `grants` and `reasons` as its `grants` member (the
  *   `engineGrant` form), whenever the tree holds the register. A declaration or manifest that is not a JSON object, an
  *   engine package with no manifest, a manifest whose `engines` is not an array or whose engine has no string `id`, an
@@ -154,7 +160,7 @@
  *   closed, when both parity id lists are empty.
  *
  * Gate counters, in the baseline (all only fall, except engines in packages, which only rises):
- * - `enginesInPackages`: engine ids from `packages/provider-<id>/`.
+ * - `enginesInPackages`: the packaged engine ids.
  * - `coreHandwritten.distinctEngineIds`, `.filesNamingAnEngine`, `.linesNamingAnEngine`: hand-written core source,
  *   after the exceptions.
  * - `coreHandwritten.linesNamingASingleEngineLanguage`: lines naming a single-engine statement language in hand-written
@@ -185,7 +191,7 @@
  *   legacy-or-package forks of hand-written core source, defined below.
  * The baseline also lists the ids behind three id counters, `coreHandwritten.engineIdsNamed`, `enginesInPackages.ids`
  * and `nonEnginePackages.engineIdsNamed`: an id named in core or in a non-engine package that the baseline does not
- * list is refused even when the count is unchanged, and a packaged id that is gone is refused.
+ * list is refused even when the count is unchanged, and a packaged engine id no provider package serves now is refused.
  * It lists the files and members behind the two gates above the forks, `coreSource.filesWithEngineInPathList` and
  * `contract.singleConsumerMemberNames`: a file or member the baseline does not list is refused even at an unchanged
  * count, and one that is gone is an improvement to take in.
@@ -195,8 +201,8 @@
  * Admission: a new open id is admitted, a finding of kind `admitted` that `--write` takes in, when its row is not closed
  * in the baseline and either it is a `found` row and nothing outside the parity counters and lists moved (the ratchet's
  * reading of a pull request that adds ledger rows and nothing else; review holds the files no counter counts), or it
- * is a `switch` row whose engine is a provider package now and was not in the baseline (the pull request that first
- * packages it). A rise of `parity.openGaps` whose new open ids are all admitted is admitted too. The comparison admits
+ * is a `switch` row whose engine a provider package serves now and did not in the baseline (the pull request that
+ * first packages it). A rise of `parity.openGaps` whose new open ids are all admitted is admitted too. The comparison admits
  * only when it is given the measurement's open rows (`Measurement.parity.openRows`); without them it admits nothing.
  *
  * Line gates, `LINE_GATES`: every generated core module and every statement language module is counted by exactly one
@@ -1690,10 +1696,53 @@ interface ShippedEngine {
   readonly instance: Readonly<Record<string, unknown>>;
 }
 
-/** An engine package's manifest, read for its package-level members. */
+/** An engine package's manifest, read for the engines it serves and its package-level members. */
 interface ShippedPackage {
+  /** The package's directory name, the `<name>` of `packages/provider-<name>/`. */
   readonly id: string;
+  readonly file: string;
   readonly manifest: Readonly<Record<string, unknown>>;
+  /** Its manifest's engines, in order, each an object with a string `id`. */
+  readonly engines: readonly Readonly<Record<string, unknown> & { readonly id: string }>[];
+}
+
+/**
+ * Every engine package of the tree (a `packages/provider-<name>/` directory holding a file, other than a non-engine
+ * package), its manifest `packages/provider-<name>/libredb-provider.json` read for the engines it serves, sorted by
+ * directory name. The one source of packaged engine ids: an engine package with no manifest, a manifest that is not a JSON
+ * object, whose `engines` is not an array or whose engine has no string `id`, and an engine id two manifests state are
+ * refused by name, thrown.
+ */
+function enginePackages(tree: Tree, files: readonly string[], nonEngine: ReadonlySet<string>): ShippedPackage[] {
+  const fileSet = new Set(files);
+  const directories = new Set<string>();
+  for (const file of files) {
+    const id = PACKAGE.exec(file)?.[1];
+    if (id !== undefined && !nonEngine.has(`provider-${id}`)) directories.add(id);
+  }
+  const stating = new Map<string, string>();
+  return [...directories].sort().map((id) => {
+    const file = `packages/provider-${id}/libredb-provider.json`;
+    if (!fileSet.has(file)) {
+      throw new Error(
+        `packages/provider-${id}/ holds no libredb-provider.json, so the engines it serves cannot be read`,
+      );
+    }
+    const manifest = readJsonObject(tree, file);
+    if (!Array.isArray(manifest.engines)) throw new Error(`${file}: engines is not an array`);
+    const engines = manifest.engines.map((engine: unknown, index) => {
+      if (!isObject(engine) || typeof engine.id !== "string") {
+        throw new Error(`${file}: engine ${index} is not an object with a string id`);
+      }
+      const earlier = stating.get(engine.id);
+      if (earlier !== undefined) {
+        throw new Error(`the engine ${engine.id} is stated twice, by ${earlier} and by ${file}`);
+      }
+      stating.set(engine.id, file);
+      return engine as Readonly<Record<string, unknown> & { readonly id: string }>;
+    });
+    return { id, file, manifest, engines };
+  });
 }
 
 /**
@@ -1703,13 +1752,11 @@ interface ShippedPackage {
  */
 function shippedEngines(
   tree: Tree,
-  files: ReadonlySet<string>,
   declarations: readonly string[],
-  packaged: ReadonlySet<string>,
+  packages: readonly ShippedPackage[],
   registerRows: readonly CountedRow[] | null,
-): { engines: ShippedEngine[]; packages: ShippedPackage[] } {
+): ShippedEngine[] {
   const engines: ShippedEngine[] = [];
-  const packages: ShippedPackage[] = [];
   const add = (engine: ShippedEngine) => {
     const earlier = engines.find(({ id }) => id === engine.id);
     if (earlier !== undefined) {
@@ -1739,24 +1786,10 @@ function shippedEngines(
     }
     add({ id, source: file, packaged: false, instance: { ...declared, grants: row.grant } });
   }
-  for (const id of [...packaged].sort()) {
-    const file = `packages/provider-${id}/libredb-provider.json`;
-    if (!files.has(file)) {
-      throw new Error(
-        `packages/provider-${id}/ holds no libredb-provider.json, so the engines it serves cannot be read`,
-      );
-    }
-    const manifest = readJsonObject(tree, file);
-    if (!Array.isArray(manifest.engines)) throw new Error(`${file}: engines is not an array`);
-    manifest.engines.forEach((engine: unknown, index) => {
-      if (!isObject(engine) || typeof engine.id !== "string") {
-        throw new Error(`${file}: engine ${index} is not an object with a string id`);
-      }
-      add({ id: engine.id, source: file, packaged: true, instance: engine });
-    });
-    packages.push({ id, manifest });
+  for (const { file, engines: served } of packages) {
+    for (const engine of served) add({ id: engine.id, source: file, packaged: true, instance: engine });
   }
-  return { engines, packages };
+  return engines;
 }
 
 /** Every value at `steps` inside `value`; an absent member yields none. */
@@ -1860,15 +1893,14 @@ function branchConsumers(
  */
 function readContract(
   tree: Tree,
-  files: ReadonlySet<string>,
   declarations: readonly string[],
-  packaged: ReadonlySet<string>,
+  packages: readonly ShippedPackage[],
   registerRows: readonly CountedRow[] | null,
   pendingEntries: readonly SecondConsumerPending[],
 ): ContractReading {
   const schema = readJsonObject(tree, LANGUAGE_SCHEMA_FILE);
   const members = contractMembers(schema);
-  const { engines, packages } = shippedEngines(tree, files, declarations, packaged, registerRows);
+  const engines = shippedEngines(tree, declarations, packages, registerRows);
   const consumers = new Map<string, string[]>();
   for (const name of members.fieldNames) {
     const stating = engines.filter(({ instance }) => {
@@ -1940,11 +1972,8 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     }
   }
   const declarations = files.filter((file) => DECLARATION.test(file));
-  const packaged = new Set<string>();
-  for (const file of files) {
-    const id = PACKAGE.exec(file)?.[1];
-    if (id !== undefined && !nonEngine.has(`provider-${id}`)) packaged.add(id);
-  }
+  const packages = enginePackages(tree, files, nonEngine);
+  const packaged = new Set(packages.flatMap(({ engines }) => engines.map(({ id }) => id)));
   const engineIds = new Set([...declarations.map((file) => DECLARATION.exec(file)?.[1] as string), ...packaged]);
   const pattern = engineIds.size === 0 ? null : namingPattern([...engineIds]);
 
@@ -2039,9 +2068,8 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
   const contract = fileSet.has(LANGUAGE_SCHEMA_FILE)
     ? readContract(
         tree,
-        fileSet,
         declarations,
-        packaged,
+        packages,
         registerFiles.length === 0 ? null : registerRows,
         lists.secondConsumerPending,
       )
@@ -2159,8 +2187,8 @@ function counterFinding(baseline: Baseline, current: Baseline, { name, direction
 
 /**
  * The new open gaps the ledger's rule admits, each with its kind: a `found` row when nothing outside the parity
- * counters moved (a pull request that adds ledger rows and nothing else), a `switch` row when its engine is a provider
- * package now and was not in the baseline (the pull request that first packages it). A row the baseline lists as
+ * counters moved (a pull request that adds ledger rows and nothing else), a `switch` row when a provider package
+ * serves its engine now and did not in the baseline (the pull request that first packages it). A row the baseline lists as
  * closed is not new, so reopening one is never admitted.
  */
 function admittedGaps(
@@ -2240,12 +2268,18 @@ export function compareWithBaseline(
   const packaged = "enginesInPackages.ids";
   for (const id of baseline.ids[packaged]) {
     if (!current.ids[packaged].includes(id)) {
-      ids.push({ kind: "worse", message: `${packaged}: ${id} is in the baseline and is no longer a package` });
+      ids.push({
+        kind: "worse",
+        message: `${packaged}: ${id} is in the baseline and no provider package serves it now`,
+      });
     }
   }
   for (const id of current.ids[packaged]) {
     if (!baseline.ids[packaged].includes(id)) {
-      ids.push({ kind: "better", message: `${packaged}: ${id} is a new package; ${REGENERATE_SENTENCE}` });
+      ids.push({
+        kind: "better",
+        message: `${packaged}: ${id} is newly served by a provider package; ${REGENERATE_SENTENCE}`,
+      });
     }
   }
   ids.push(...namedIdFindings(baseline, current, "nonEnginePackages.engineIdsNamed", "a non-engine package"));

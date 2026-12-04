@@ -5,10 +5,10 @@
  * a driver a core module still imports is excepted only by a closed list naming its importer.
  *
  * Every planted root and standalone lives under the system's temporary directory, never under the repository's
- * packages/, where the isolation ratchet would count a planted `packages/provider-<id>/` as an engine. Every planted
- * link is a directory junction, which Windows creates without a privilege and POSIX treats as a symbolic link, so each
- * link case runs on all three platforms (a dangling one is planted by removing its target after the link is made); no
- * file mode is asserted, and a child's lines are split on `\r?\n`, since a Windows child ends them with CRLF.
+ * packages/, where the isolation ratchet would read a planted `packages/provider-<name>/` as an engine package. Every
+ * planted link is a directory junction, which Windows creates without a privilege and POSIX treats as a symbolic link,
+ * so each link case runs on all three platforms (a dangling one is planted by removing its target after the link is
+ * made); no file mode is asserted, and a child's lines are split on `\r?\n`, since a Windows child ends them with CRLF.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";

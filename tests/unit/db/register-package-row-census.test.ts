@@ -21,9 +21,10 @@
  *
  * Each problem names the package and, where it is the engine's, the engine. A planted root proves the census fails and
  * passes: a planted package lives in a planted root under the system's temporary directory, never under the
- * repository's packages/, since the isolation ratchet counts any `packages/provider-<id>/` directory there as an
- * engine, and the census reads only its files, so no planted root needs a build or node_modules. Engine ids are
- * fixture ids of the form `acme<case>`; no file mode or line ending is read, so every platform reaches each step alike.
+ * repository's packages/, since the isolation ratchet reads any `packages/provider-<name>/` directory there as an
+ * engine package serving the engines its manifest declares, and the census reads only its files, so no planted root
+ * needs a build or node_modules. Engine ids are fixture ids of the form `acme<case>`; no file mode or line ending is
+ * read, so every platform reaches each step alike.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
