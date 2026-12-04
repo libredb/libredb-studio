@@ -3,13 +3,15 @@
  *
  * Studio hands every call one absolute deadline (`ctx.deadline`, epoch milliseconds on `Date.now()`'s clock) and a
  * signal that aborts when that deadline passes or the caller goes (`ctx.signal`). The package's requests take a
- * deadline of their own, D, in whole seconds, never more than the call has left:
+ * deadline of their own, D, in whole seconds but the open's (below), never more than the call has left:
  *
  * - The call's time is `floor((ctx.deadline - now) / 1000) * 1000` milliseconds, and 0 when less than a second is
  *   left (`callTimeMs`). Flooring, never rounding: a 10.9 s budget is a 10 s deadline, so the package never asks for
- *   more time than the call holds, and every sentence that names D names whole seconds.
- * - D is the call's time capped by the request's own bound (`callBudget`): 10 s for the open, a surface call and a
- *   key scan page, 5 s for health, the call's time for a console run and for the agent's read. A D of 0 is no time:
+ *   more time than the call holds.
+ * - D is the call's time capped by the request's own bound (`callBudget`): 10 s for a surface call and a key scan page,
+ *   5 s for health, the call's time for a console run and for the agent's read, and for the open 10 s or the statement
+ *   timeout the open is handed, whichever is shorter, in milliseconds as handed. So every sentence that names D names
+ *   whole seconds, but the open's where its statement timeout is shorter. A D of 0 is no time:
  *   the caller answers its timeout before anything is queued or sent. Inside D, each RPC's gRPC deadline is what is
  *   left of D at the send (grpc-client.ts).
  * - The request's signal is `ctx.signal` joined with a timer of D (`AbortSignal.timeout`), which the channel reads as
@@ -37,7 +39,10 @@ export function callTimeMs(deadline: number, now: () => number): number {
 
 /** One request's time: its deadline D, its signal, and whether a stop of that signal was the deadline. */
 export interface CallBudget {
-  /** D, in milliseconds: whole seconds, 0 where the call has no time left. */
+  /**
+   * D, in milliseconds: whole seconds, but the open's where its statement timeout is shorter; 0 where the call has no
+   * time left.
+   */
   readonly ms: number;
   /** When D ends, in epoch milliseconds on the clock the budget was read on: what `CallOptions.deadline` carries. */
   readonly end: number;

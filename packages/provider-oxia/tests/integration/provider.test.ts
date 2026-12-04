@@ -352,6 +352,35 @@ describe("each call's deadline and the session's lifetime (SB1-5.1, ruling R4)",
     expect(within(latest, before, after, expectedMs)).toBe(true);
   });
 
+  // The legacy connect took min(10 s, the query timeout) in exact milliseconds; the time left stays whole seconds.
+  test.each([
+    { handed: 2_500, left: 60_000, named: 2_500 },
+    { handed: 400, left: 60_000, named: 400 },
+    { handed: 60_000, left: 60_000, named: OXIA_SURFACE_DEADLINE_MS },
+    { handed: 5_000, left: 3_400, named: 3_000 },
+  ])(
+    "the open's snapshot read carries the statement timeout it is handed, under the surface deadline and the time left: $handed ms handed, $left ms left",
+    async ({ handed, left, named }) => {
+      const fake = fakeOf();
+      const { client, options } = spied(fake);
+      const record = served({ loadWire: fakeWire(client).loadWire });
+      const context = { ...openContext({ queryTimeout: left }), statementTimeoutMs: handed };
+      const at = CLOCK.now();
+      await record.open(context);
+      // Sent, never refused as no time left: a sub-second statement timeout bounds the read, as legacy's did.
+      expect(options[0]?.deadline).toBe(at + named);
+
+      const failing = fakeOf();
+      const failure = new OxiaError("deadline-exceeded", { rpc: "GetShardAssignments" });
+      failing.failNext({ rpc: "GetShardAssignments" }, failure);
+      const refused = served({ loadWire: fakeWire(failing).loadWire });
+      const error = await rejection(
+        refused.open({ ...openContext({ queryTimeout: left }), statementTimeoutMs: handed }),
+      );
+      expect((error as Error).message).toBe(sentence(failure, "connection test", named));
+    },
+  );
+
   test("a surface read's deadline sentence names the surface deadline, not the query timeout", async () => {
     const fake = fakeOf();
     const { provider, skew } = providerOver(fake);
