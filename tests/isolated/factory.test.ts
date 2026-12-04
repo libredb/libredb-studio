@@ -3995,7 +3995,8 @@ describe("acquireExecutionProfileProvider", () => {
 
   /**
    * The agent credential forms past the user-and-password pair and the token (PR 0.7): `"none"`, which libredb
-   * declares, `"service-account-key"`, which BigQuery declares, the token form on a crafted record, and
+   * declares, `"service-account-key"` on a crafted record of the file's MySQL stand-in (no engine Studio bundles
+   * declares it; BigQuery's provider package does), the token form on a crafted record, and
    * `"dedicated-user"` on a crafted record. The factory reads each form from Studio's grant of
    * `policy.agentCredentialForm`, never from the provider it builds. Every refusal lands before the provider connects, which each test holds by
    * stubbing `connect` and asserting it never ran.
@@ -4023,11 +4024,15 @@ describe("acquireExecutionProfileProvider", () => {
     const libredbConn = (overrides: Partial<DatabaseConnection> = {}) =>
       makeConnection("libredb", { id: "libredb-agent", database: CENSUS_LIBREDB_FILE, ...overrides });
 
-    const bigqueryConn = (overrides: Partial<DatabaseConnection> = {}) =>
-      makeConnection("bigquery", {
-        id: "bq-agent",
-        host: undefined,
-        port: undefined,
+    /** The token form on PostgreSQL and the service-account-key form on MySQL, each granted by the crafted record. */
+    const AGENT_FORMS = craftedCatalog({
+      postgres: { agentCredentialForm: "token" },
+      mysql: { agentCredentialForm: "service-account-key" },
+    });
+
+    const keyConn = (overrides: Partial<DatabaseConnection> = {}) =>
+      makeConnection("mysql", {
+        id: "key-agent",
         user: undefined,
         database: "project",
         password: SERVICE_ACCOUNT_KEY,
@@ -4056,42 +4061,46 @@ describe("acquireExecutionProfileProvider", () => {
     });
 
     test("a service-account-key engine takes the agent's key alone as its password, and keeps the connection's", async () => {
-      const agentKey = SERVICE_ACCOUNT_KEY.replace("agent@", "reader@");
-      const conn = bigqueryConn({ agentPassword: agentKey });
-      const connect = await connectStubbed(conn);
-      try {
-        const agent = await acquireExecutionProfileProvider(conn, "agent-operations");
-
-        expect(agent.config.password).toBe(agentKey);
-        expect(agent.config.user).toBeUndefined();
-        expect(connect).toHaveBeenCalledTimes(1);
-      } finally {
-        connect.mockRestore();
-      }
-    });
-
-    test("a service-account-key engine refuses a sealed agent key without opening it", async () => {
-      // A storage envelope opens only in the store it was sealed in, so the factory refuses it before the key check.
-      await withStorageKey(async () => {
-        const conn = bigqueryConn({ agentPassword: sealVersionOne(SERVICE_ACCOUNT_KEY.replace("agent@", "reader@")) });
+      await withCatalog(AGENT_FORMS, async () => {
+        const agentKey = SERVICE_ACCOUNT_KEY.replace("agent@", "reader@");
+        const conn = keyConn({ agentPassword: agentKey });
         const connect = await connectStubbed(conn);
         try {
-          const error = await refusal(conn);
+          const agent = await acquireExecutionProfileProvider(conn, "agent-operations");
 
-          expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
-          expect(error.message).toContain("cannot be resolved");
-          expect(connect).not.toHaveBeenCalled();
+          expect(agent.config.password).toBe(agentKey);
+          expect(agent.config.user).toBeUndefined();
+          expect(connect).toHaveBeenCalledTimes(1);
         } finally {
           connect.mockRestore();
         }
       });
     });
 
+    test("a service-account-key engine refuses a sealed agent key without opening it", async () => {
+      // A storage envelope opens only in the store it was sealed in, so the factory refuses it before the key check.
+      await withStorageKey(() =>
+        withCatalog(AGENT_FORMS, async () => {
+          const conn = keyConn({ agentPassword: sealVersionOne(SERVICE_ACCOUNT_KEY.replace("agent@", "reader@")) });
+          const connect = await connectStubbed(conn);
+          try {
+            const error = await refusal(conn);
+
+            expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
+            expect(error.message).toContain("cannot be resolved");
+            expect(connect).not.toHaveBeenCalled();
+          } finally {
+            connect.mockRestore();
+          }
+        }),
+      );
+    });
+
     test.each([
-      ["a service-account-key engine", "service-account key", () => bigqueryConn({ agentPassword: "" })],
+      ["a service-account-key engine", "service-account key", () => keyConn({ agentPassword: "" })],
       ["a token engine", "token", () => tokenConn({ agentPassword: "" })],
     ] as const)("%s refuses an empty agent secret by naming the %s it takes", async (_label, secret, make) => {
-      await withCatalog(TOKEN_FORM, async () => {
+      await withCatalog(AGENT_FORMS, async () => {
         const conn = make();
         const connect = await connectStubbed(conn);
         try {
@@ -4109,19 +4118,21 @@ describe("acquireExecutionProfileProvider", () => {
     });
 
     test("a service-account-key engine refuses an agent user beside the key before it connects", async () => {
-      const conn = bigqueryConn({ agentUser: "agent", agentPassword: SERVICE_ACCOUNT_KEY });
-      const connect = await connectStubbed(conn);
-      try {
-        const error = await refusal(conn);
+      await withCatalog(AGENT_FORMS, async () => {
+        const conn = keyConn({ agentUser: "agent", agentPassword: SERVICE_ACCOUNT_KEY });
+        const connect = await connectStubbed(conn);
+        try {
+          const error = await refusal(conn);
 
-        expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
-        expect(error.message).toBe(
-          `Connection "bq-agent" configures an agent user, and this engine takes the agent's service-account key alone: clear the agent user`,
-        );
-        expect(connect).not.toHaveBeenCalled();
-      } finally {
-        connect.mockRestore();
-      }
+          expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
+          expect(error.message).toBe(
+            `Connection "key-agent" configures an agent user, and this engine takes the agent's service-account key alone: clear the agent user`,
+          );
+          expect(connect).not.toHaveBeenCalled();
+        } finally {
+          connect.mockRestore();
+        }
+      });
     });
 
     test.each([
@@ -4133,20 +4144,22 @@ describe("acquireExecutionProfileProvider", () => {
       ["a JSON value that is not an object", "null"],
       ["text that is not JSON", "{not json"],
     ])("a service-account-key engine refuses %s as the agent password before it connects", async (_label, secret) => {
-      const conn = bigqueryConn({ agentPassword: secret });
-      const connect = await connectStubbed(conn);
-      try {
-        const error = await refusal(conn);
+      await withCatalog(AGENT_FORMS, async () => {
+        const conn = keyConn({ agentPassword: secret });
+        const connect = await connectStubbed(conn);
+        try {
+          const error = await refusal(conn);
 
-        expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
-        expect(error.message).toBe(
-          `Connection "bq-agent" configures an agent password that is not a service-account key, and this engine takes only a service-account key, whose access scope Studio requests itself`,
-        );
-        expect(error.message).not.toContain(secret);
-        expect(connect).not.toHaveBeenCalled();
-      } finally {
-        connect.mockRestore();
-      }
+          expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
+          expect(error.message).toBe(
+            `Connection "key-agent" configures an agent password that is not a service-account key, and this engine takes only a service-account key, whose access scope Studio requests itself`,
+          );
+          expect(error.message).not.toContain(secret);
+          expect(connect).not.toHaveBeenCalled();
+        } finally {
+          connect.mockRestore();
+        }
+      });
     });
 
     test.each(["spark"])(
@@ -4334,12 +4347,12 @@ describe("acquireExecutionProfileProvider", () => {
 
     test.each([
       ["none", () => libredbConn()],
-      ["service-account-key", () => bigqueryConn()],
+      ["service-account-key", () => keyConn()],
       ["token", () => tokenConn()],
     ] as const)(
       "the %s form refuses an agent credential beside a connection string, before the provider is built",
       async (_form, build) => {
-        await withCatalog(TOKEN_FORM, async () => {
+        await withCatalog(AGENT_FORMS, async () => {
           const conn = { ...build(), connectionString: "scheme://host/db", agentPassword: "secret" };
 
           const error = await refusal(conn);

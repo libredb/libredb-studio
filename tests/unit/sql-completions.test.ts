@@ -1021,7 +1021,8 @@ describe("Qualified table labels", () => {
     }));
   const tablesAt = (items: ReturnType<typeof tableItems>) => {
     const monaco = createMockMonaco();
-    registerSQLCompletionProvider(monaco, createSchemaCache({ tableItems: items }), "bigquery");
+    // The flag is planted on the items, as a connection whose tables need a container sets it; the dialect is any SQL one.
+    registerSQLCompletionProvider(monaco, createSchemaCache({ tableItems: items }), "postgres");
     const line = "SELECT * FROM prod";
     return monaco
       ._getProvider()!

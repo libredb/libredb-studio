@@ -276,12 +276,12 @@ describe("the Snowflake Schema, Database and User boxes", () => {
     expect(field("user").placeholder).toBe("user");
   });
 
-  test("give BigQuery's credential box an example that fits it, and say what an empty box means beneath it (SF-039)", () => {
+  // BigQuery's own placeholder and hint are held by its package's manifest test, which equals the legacy declaration.
+  test("say beneath Firestore's credential box what an empty box means (SF-039)", () => {
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "BigQuery" }));
-    expect(field("password").placeholder).toBe("key JSON, a ya29… token, or empty");
-    expect(screen.getByTestId("password-hint").textContent).toBe(
-      "The whole key file's JSON, or a bearer token. Empty uses the server's own credentials, where the deployment enables them.",
+    fireEvent.click(screen.getByRole("button", { name: "Firestore" }));
+    expect(screen.getByTestId("password-hint").textContent).toContain(
+      "Leave this empty on an emulator server, or for an operator-seeded connection that uses the server's own identity.",
     );
   });
 

@@ -241,12 +241,12 @@ describe("the engine packs", () => {
     }
     // A name that is no own key holds no row, and a type with no language has no pack.
     expect(engineFamily({ id: "toString", grants: { statementLanguage: null } }, BUNDLED_CLIENT_PACKS)).toBeNull();
-    expect(engineFamily(legacyAgentEngine("bigquery"), BUNDLED_CLIENT_PACKS)).toBeNull();
-    expect(() => engineClientPack(legacyAgentEngine("bigquery"), BUNDLED_CLIENT_PACKS)).toThrow(
-      new Error("no engine pack for bigquery"),
+    expect(engineFamily(legacyAgentEngine("snowflake"), BUNDLED_CLIENT_PACKS)).toBeNull();
+    expect(() => engineClientPack(legacyAgentEngine("snowflake"), BUNDLED_CLIENT_PACKS)).toThrow(
+      new Error("no engine pack for snowflake"),
     );
-    expect(() => agentEnginePack("bigquery")).toThrow(
-      new Error("no engine pack for bigquery: Studio grants it no statement language"),
+    expect(() => agentEnginePack("snowflake")).toThrow(
+      new Error("no engine pack for snowflake: Studio grants it no statement language"),
     );
   });
 

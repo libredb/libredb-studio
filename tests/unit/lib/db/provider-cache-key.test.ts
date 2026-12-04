@@ -135,14 +135,6 @@ describe("providerCacheKey frames the Databend warehouse a statement runs on", (
   });
 });
 
-describe("providerCacheKey frames the BigQuery location", () => {
-  test("identical connections share a key, and a changed location changes it", async () => {
-    const bq: DatabaseConnection = { ...base, type: "bigquery", location: "EU" };
-    expect(await providerCacheKey({ ...bq })).toBe(await providerCacheKey(bq));
-    expect(await providerCacheKey({ ...bq, location: "US" })).not.toBe(await providerCacheKey(bq));
-  });
-});
-
 describe("providerCacheKey frames the Elasticsearch API key pair", () => {
   test("two connections differing only in either half, or in having a pair at all, answer different keys", async () => {
     const paired = await providerCacheKey({ ...base, apiKeyId: "key-one", apiKeySecret: "secret-one" });
@@ -304,11 +296,11 @@ describe("providerCacheKey frames the operator's managed grant", () => {
     expect(await providerCacheKey({ ...base, managed: false })).toBe(today);
   });
 
-  test("a governed-shape keyless BigQuery seed and its demoted copy never share an entry", async () => {
+  test("a governed-shape keyless Firestore seed and its demoted copy never share an entry", async () => {
     const seeded: DatabaseConnection = {
-      id: "seed:bq",
-      name: "Demo BigQuery",
-      type: "bigquery",
+      id: "seed:fs",
+      name: "Demo Firestore",
+      type: "firestore",
       database: "demo-project",
       password: "",
       managed: true,
@@ -330,16 +322,16 @@ describe("providerCacheKey frames the operator's managed grant", () => {
  */
 describe("providerCacheKey frames the literal-mode seed-file marker", () => {
   const seeded: DatabaseConnection & WithLiteralSeedFile = {
-    id: "seed:bq",
-    name: "Demo BigQuery",
-    type: "bigquery",
+    id: "seed:fs",
+    name: "Demo Firestore",
+    type: "firestore",
     database: "demo-project",
     password: "",
     managed: true,
     createdAt: new Date(0),
   };
   const today =
-    "7:seed:bq64:739c7337b3e9ca314d6f2972d0962962bc250329bdbce39c19cfe440640d597b64:e418ef0ce22bc6e06582a93c1f496129e56c82f0f40e5891a880559a71b3ff6e10:read-write";
+    "7:seed:fs64:0765c6850d685882c81bd722b0b11e97a0b22ab757bad5245000e2f315fa922a64:e418ef0ce22bc6e06582a93c1f496129e56c82f0f40e5891a880559a71b3ff6e10:read-write";
 
   test("the same record with and without the marker answers different keys", async () => {
     expect(await providerCacheKey({ ...seeded, [LITERAL_SEED_FILE]: true })).not.toBe(await providerCacheKey(seeded));

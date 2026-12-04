@@ -1,19 +1,20 @@
 /**
  * A seed demoted from `managed: true` to `managed: false`, end to end, the way an operator and a user meet it.
  *
- * `managed: true` is the operator's grant that lets a keyless BigQuery seed sign in as the server
- * (`BIGQUERY_SERVER_CREDENTIALS=true`); rewriting the seed file with `managed: false` withdraws it. The seed file is
+ * `managed: true` is the operator's grant that lets a keyless Firestore seed sign in as the server
+ * (`FIRESTORE_SERVER_CREDENTIALS=true`); rewriting the seed file with `managed: false` withdraws it. The seed file is
  * read again once the operator loader's cache is older than SEED_CACHE_TTL_MS, so after that the same connection id
  * must be refused the server's identity, and a provider opened under the grant must not be served to it.
  *
- * The real POST /api/db/query, operator loader, resolveServedConnection, factory, BigQuery provider and token source
+ * The real POST /api/db/query, operator loader, resolveServedConnection, factory, Firestore provider and token source
  * run here. Only two modules are replaced: the session, and `createNodeTransport` with a fake Google that counts token
- * grants and logs every API request with its `authorization`, so the log shows which provider answered.
+ * grants and logs every API request with its `authorization`, so the log shows which provider answered. BigQuery,
+ * served from its provider package, holds the same gate in that package's own tests (packages/provider-bigquery).
  * `mock.module()` is process-wide, so the runner gives this file its own process.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
@@ -29,25 +30,16 @@ afterAll(forgetHostCore);
 
 type Wire = Record<string, unknown>;
 
-const CAPTURES = join(import.meta.dir, "..", "..", "fixtures", "bigquery", "2026-10-13-eu");
-function captured(scenario: string): { status: number; json: Wire } {
-  const file = JSON.parse(readFileSync(join(CAPTURES, `${scenario}.json`), "utf8")) as {
-    exchanges: { response: { status: number; body: Wire } }[];
-  };
-  const { status, body } = file.exchanges[0].response;
-  return { status, json: body };
-}
-
-/** Google as BigQuery's transport sees it: token grants are counted, every API request is logged with its bearer. */
+/** Google as Firestore's transport sees it: token grants are counted, every API request is logged with its bearer. */
 class FakeGoogle {
   tokensIssued = 0;
   requests: { method: string; path: string; authorization: string | undefined }[] = [];
 
   create(options: NodeTransportOptions) {
-    const authorization = options.headers.authorization;
+    const authorization = options.headers?.authorization;
     return {
       request: async (request: NodeRequest): Promise<NodeResponse> => {
-        const reply = this.route(request, new URL(request.url), authorization);
+        const reply = this.route(request, new URL(request.url), request.headers?.authorization ?? authorization);
         return {
           status: reply.status,
           contentType: "application/json",
@@ -64,10 +56,16 @@ class FakeGoogle {
       this.tokensIssued += 1;
       return { status: 200, json: { access_token: `ya29.fake-token-${this.tokensIssued}`, expires_in: 3600 } };
     }
-    const path = url.pathname.replace("/bigquery/v2/projects/demo-project", "");
+    const path = decodeURIComponent(url.pathname);
     this.requests.push({ method: request.method, path, authorization });
-    if (request.method === "GET" && path === "/datasets") return captured("datasets-list");
-    if (request.method === "POST" && path === "/queries") return captured("select-1");
+    if (url.host === "firestore.googleapis.com") {
+      if (request.method === "GET" && path === "/v1/projects/demo-project/databases/(default)") {
+        return { status: 200, json: { name: "projects/demo-project/databases/(default)", type: "FIRESTORE_NATIVE" } };
+      }
+      if (request.method === "POST" && path.endsWith(":listCollectionIds")) {
+        return { status: 200, json: { collectionIds: ["users"] } };
+      }
+    }
     return { status: 404, json: { error: { code: 404, message: `no route for ${request.method} ${path}` } } };
   }
 }
@@ -90,6 +88,7 @@ mock.module("@/lib/auth", () => ({
 
 const { POST } = await import("@/app/api/db/query/route");
 const { GET: listManaged } = await import("@/app/api/connections/managed/route");
+const { FIRESTORE_CREDENTIAL_SENTENCES } = await import("@/lib/db/providers/document/firestore/credential-policy");
 
 /** Short, so the test waits past it; the reload it runs is the one the 60-second default runs. */
 const SEED_TTL_MS = 50;
@@ -103,7 +102,7 @@ function writeSeed(managed: boolean): void {
     JSON.stringify({
       version: "1",
       connections: [
-        { id: "bq", name: "Demo BigQuery", type: "bigquery", database: "demo-project", managed, roles: ["admin"] },
+        { id: "fs", name: "Demo Firestore", type: "firestore", database: "demo-project", managed, roles: ["admin"] },
       ],
     }),
   );
@@ -112,13 +111,22 @@ function writeSeed(managed: boolean): void {
 async function query(): Promise<{ status: number; data: Record<string, unknown> }> {
   clearRateLimitState();
   const res = await POST(
-    createMockRequest("/api/db/query", { method: "POST", body: { connectionId: "seed:bq", sql: "SELECT 1" } }) as never,
+    createMockRequest("/api/db/query", {
+      method: "POST",
+      body: { connectionId: "seed:fs", sql: "db.listCollections()" },
+    }) as never,
   );
   return { status: res.status, data: await parseResponseJSON<Record<string, unknown>>(res) };
 }
 
 const saved: Record<string, string | undefined> = {};
-const ENV = ["SEED_CONFIG_PATH", "SEED_CACHE_TTL_MS", "BIGQUERY_SERVER_CREDENTIALS", "GOOGLE_APPLICATION_CREDENTIALS"];
+const ENV = [
+  "SEED_CONFIG_PATH",
+  "SEED_CACHE_TTL_MS",
+  "FIRESTORE_SERVER_CREDENTIALS",
+  "FIRESTORE_EMULATOR_HOST",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+];
 
 beforeAll(() => {
   for (const name of ENV) saved[name] = process.env[name];
@@ -140,8 +148,9 @@ beforeAll(() => {
   seedFile = join(scratch, "seed-connections.json");
   process.env.SEED_CONFIG_PATH = seedFile;
   process.env.SEED_CACHE_TTL_MS = String(SEED_TTL_MS);
-  process.env.BIGQUERY_SERVER_CREDENTIALS = "true";
+  process.env.FIRESTORE_SERVER_CREDENTIALS = "true";
   process.env.GOOGLE_APPLICATION_CREDENTIALS = keyFile;
+  delete process.env.FIRESTORE_EMULATOR_HOST;
   resetCache();
 });
 
@@ -154,7 +163,7 @@ afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-describe("a BigQuery seed demoted from managed: true to managed: false", () => {
+describe("a Firestore seed demoted from managed: true to managed: false", () => {
   test("is refused the server's identity on the next request, and the provider opened under the grant is not served", async () => {
     // (a) and (b): the operator grants server identity; a provider signed in as the server is now cached.
     writeSeed(true);
@@ -171,7 +180,7 @@ describe("a BigQuery seed demoted from managed: true to managed: false", () => {
     const listed = await listManaged();
     expect(listed.status).toBe(200);
     const body = await parseResponseJSON<{ connections: { id: string; managed: boolean }[] }>(listed);
-    expect(body.connections.find((c) => c.id === "seed:bq")?.managed).toBe(false);
+    expect(body.connections.find((c) => c.id === "seed:fs")?.managed).toBe(false);
 
     // (d): the same request on the same connection id.
     const second = await query();
@@ -179,8 +188,6 @@ describe("a BigQuery seed demoted from managed: true to managed: false", () => {
     expect(google.requests.slice(requestsUnderGrant)).toEqual([]);
     expect(google.tokensIssued).toBe(1);
     expect(second.status).not.toBe(200);
-    expect(String(second.data.error)).toContain(
-      "BigQuery needs a service-account key or an access token in the password field",
-    );
+    expect(second.data.error).toBe(FIRESTORE_CREDENTIAL_SENTENCES.browserEmpty);
   });
 });

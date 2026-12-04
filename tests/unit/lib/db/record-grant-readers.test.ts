@@ -115,8 +115,8 @@ describe("the db and open readers of a grant", () => {
     expect(await keySplitsOnDeny(postgres)).toBe(false);
     expect(providerOwner(file, "owner")).toBe("owner");
     expect(await keyFramesOwner(file)).toBe(true);
-    // An engine that draws no port field and whose row refuses a tunnel: BigQuery's.
-    expect(providerFields("bigquery")).not.toContain("port");
+    // An engine that draws no port field and whose row refuses a tunnel: Firestore's.
+    expect(providerFields("firestore")).not.toContain("port");
     expect(admittedFileConnection(file)).toBe(file);
     expect(namesInMemoryDatabase(memory, memory.type)).toBe(false);
     expect(ADMITTED_HOST_PATHS in admittedHostPathConnection({ ...postgres, clientCertificatePath: certificate })).toBe(
@@ -133,7 +133,7 @@ describe("the db and open readers of a grant", () => {
         servesOneSession: "The engine serves its object tree from the editor's session in this test.",
       },
       mssql: { singleWriterFile: true, opensLocalFile: true },
-      bigquery: { sshTunnel: null },
+      firestore: { sshTunnel: null },
     });
     await withCatalog(catalog, async () => {
       expect(catalogChoice(postgres, DECLARING)).toBe("engine-not-recorded");
@@ -142,7 +142,7 @@ describe("the db and open readers of a grant", () => {
       expect(providerOwner(file, "owner")).toBeUndefined();
       expect(await keyFramesOwner(file)).toBe(false);
       // A tunnel the record offers hands the provider the host and port core writes its local endpoint to.
-      expect(providerFields("bigquery")).toEqual(expect.arrayContaining(["host", "port"]));
+      expect(providerFields("firestore")).toEqual(expect.arrayContaining(["host", "port"]));
       // A file the record grants is an admitted file, and `:memory:` an in-memory database.
       expect(ADMITTED_FILE in admittedFileConnection(file)).toBe(true);
       expect(namesInMemoryDatabase(memory, memory.type)).toBe(true);

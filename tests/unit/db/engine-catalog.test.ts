@@ -449,11 +449,11 @@ function editMongodbDeclaration(
 
 describe("the engine catalog, projected from the admitted declarations", () => {
   test("the catalog holds one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const catalog = projectCatalog([admitted("snowflake"), admitted("libredb"), admitted("bigquery")]);
+    const catalog = projectCatalog([admitted("snowflake"), admitted("libredb"), admitted("druid")]);
 
-    expect(Object.keys(catalog)).toEqual(["bigquery", "libredb", "snowflake"]);
+    expect(Object.keys(catalog)).toEqual(["druid", "libredb", "snowflake"]);
     expect(catalog).toEqual({
-      bigquery: { location: "external", connectBudgetMs: 140_000 },
+      druid: { location: "external", connectBudgetMs: null },
       libredb: { location: "embedded", connectBudgetMs: null },
       snowflake: { location: "external", connectBudgetMs: 80_000 },
     });
@@ -498,22 +498,22 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection tables hold one row per declaration, keyed in ascending id order whatever order they come in", () => {
-    const tables = projectConnectionTables([admitted("snowflake"), admitted("libredb"), admitted("bigquery")]);
-    const ids = ["bigquery", "libredb", "snowflake"];
+    const tables = projectConnectionTables([admitted("snowflake"), admitted("libredb"), admitted("druid")]);
+    const ids = ["druid", "libredb", "snowflake"];
 
     for (const table of Object.values(tables)) {
       expect(Object.keys(table)).toEqual(table === tables.credentialWarnings ? [] : ids);
     }
     expect(tables.fields).toEqual({
-      bigquery: admitted("bigquery").connection.fields,
+      druid: admitted("druid").connection.fields,
       libredb: ["database"],
       snowflake: admitted("snowflake").connection.fields,
     });
-    expect(tables.seedOnly).toEqual({ bigquery: null, libredb: null, snowflake: null });
-    expect(tables.refused).toEqual({ bigquery: {}, libredb: {}, snowflake: {} });
-    expect(tables.readsTrustMaterial).toEqual({ bigquery: false, libredb: false, snowflake: false });
-    expect(tables.connectionStringAccepted).toEqual({ bigquery: false, libredb: false, snowflake: false });
-    expect(tables.dialogOffersUri).toEqual({ bigquery: false, libredb: false, snowflake: false });
+    expect(tables.seedOnly).toEqual({ druid: null, libredb: null, snowflake: null });
+    expect(tables.refused).toEqual({ druid: {}, libredb: {}, snowflake: {} });
+    expect(tables.readsTrustMaterial).toEqual({ druid: false, libredb: false, snowflake: false });
+    expect(tables.connectionStringAccepted).toEqual({ druid: false, libredb: false, snowflake: false });
+    expect(tables.dialogOffersUri).toEqual({ druid: false, libredb: false, snowflake: false });
     // An id sorts after the id it begins with, given in either order.
     const prefixed = projectConnectionTables(prefixPair());
     expect(Object.keys(prefixed.fields)).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
@@ -698,9 +698,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection strings hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const strings = projectConnectionStrings([admitted("snowflake"), admitted("mssql"), admitted("bigquery")]);
+    const strings = projectConnectionStrings([admitted("snowflake"), admitted("mssql"), admitted("druid")]);
 
-    expect(Object.keys(strings)).toEqual(["bigquery", "mssql", "snowflake"]);
+    expect(Object.keys(strings)).toEqual(["druid", "mssql", "snowflake"]);
     // Each entry holds the four connection string members a declaration authors, in one order, as it states them.
     const entryOf = ({ connection: { connectionString } }: BundledDeclaration): ConnectionStringEntry => ({
       scheme: connectionString.scheme,
@@ -712,7 +712,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       expect(strings[id]).toEqual(entryOf(admitted(id)));
       expect(Object.keys(strings[id] ?? {})).toEqual(["scheme", "urlTls", "paste", "seedCheck"]);
     }
-    expect(strings.bigquery).toEqual({ scheme: null, urlTls: null, paste: null, seedCheck: null });
+    expect(strings.druid).toEqual({ scheme: null, urlTls: null, paste: null, seedCheck: null });
     // Functions stay names, and a paste keeps its reader's name, its catch-all flag and its formats in order.
     expect(strings.mssql).toEqual({
       scheme: "mssql",
@@ -779,12 +779,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     });
     // The fixture engine commits with a keyword of its own and states one fence alias of its own.
     const fixture = fixtureEngineDeclaration(admitted("postgres"));
-    const given = [fixture, stated, admitted("postgres"), admitted("bigquery")];
+    const given = [fixture, stated, admitted("postgres"), admitted("druid")];
     const declarationOf = (id: string) => given.find((d) => d.id === id) ?? admitted(id);
     const facts = projectEditorFacts(given);
 
     expect(Object.keys(facts)).toEqual(["executionUi", "fenceAliases"]);
-    expect(Object.keys(facts.executionUi)).toEqual(["acmeeditorfacts", "acmefoo", "bigquery", "postgres"]);
+    expect(Object.keys(facts.executionUi)).toEqual(["acmeeditorfacts", "acmefoo", "druid", "postgres"]);
     // Each entry holds the two execution UI members a declaration authors, in one order, as it states them.
     for (const id of Object.keys(facts.executionUi)) {
       const { editor } = declarationOf(id);
@@ -794,7 +794,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       });
       expect(Object.keys(facts.executionUi[id] ?? {})).toEqual(["commitKeyword", "consentDeadline"]);
     }
-    expect(facts.executionUi.bigquery).toEqual({ commitKeyword: "COMMIT", consentDeadline: null });
+    expect(facts.executionUi.druid).toEqual({ commitKeyword: "COMMIT", consentDeadline: null });
     expect(facts.executionUi.acmefoo?.commitKeyword).toBe("APPLY");
     expect(facts.executionUi.acmeeditorfacts?.consentDeadline).toEqual(stated.editor.consentDeadline);
     expect(Object.keys(facts.executionUi.acmeeditorfacts?.consentDeadline ?? {})).toEqual(["chip", "sentence"]);
@@ -1019,7 +1019,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
   test("two declarations stating one dialect with different rows, one tab type in different editor languages, or one editor language with a different accent or console are refused by name", () => {
     const acmedial = plantedDialect();
-    const bigquery = admitted("bigquery");
+    const druid = admitted("druid");
     const restated = (
       base: BundledDeclaration,
       editor: (committed: BundledDeclaration["editor"]) => Partial<BundledDeclaration["editor"]>,
@@ -1048,19 +1048,19 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       'The dialect "acmemasked" is stated with different rows by acmefoo and acmemasked.',
     );
     // One tab type in different editor languages: a dialect-less SQL engine rendered in json, json's own facts kept.
-    const inJson = restated(bigquery, (editor) => ({
+    const inJson = restated(druid, (editor) => ({
       language: { ...json, queryLanguage: editor.language.queryLanguage },
     }));
-    expect(() => projectQueryEditorFacts([bigquery, inJson])).toThrow(
-      'The tab type "sql" is stated in different editor languages by acmefoo and bigquery.',
+    expect(() => projectQueryEditorFacts([druid, inJson])).toThrow(
+      'The tab type "sql" is stated in different editor languages by acmefoo and druid.',
     );
     // One editor language with a different accent or console: a package restating Studio's sql or json is refused
     // while a Studio engine states it.
-    const orange = restated(bigquery, (editor) => ({
+    const orange = restated(druid, (editor) => ({
       language: { ...editor.language, accent: "border-hue-orange/40" },
     }));
-    expect(() => projectQueryEditorFacts([bigquery, orange])).toThrow(
-      'The editor language "sql" is stated with a different accent, console, tokenizer or completion table by acmefoo and bigquery.',
+    expect(() => projectQueryEditorFacts([druid, orange])).toThrow(
+      'The editor language "sql" is stated with a different accent, console, tokenizer or completion table by acmefoo and druid.',
     );
     const mongodb = admitted("mongodb");
     const jsonConsole = restated(mongodb, (editor) => ({ language: { ...editor.language, console: true } }));
@@ -1075,11 +1075,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the query editor facts refuse, by engine and name, a query language with no tab type", () => {
-    const bigquery = admitted("bigquery");
+    const druid = admitted("druid");
     const stating = (queryLanguage: string): BundledDeclaration => ({
-      ...bigquery,
+      ...druid,
       id: "acmefoo",
-      editor: { ...bigquery.editor, language: { ...bigquery.editor.language, queryLanguage } },
+      editor: { ...druid.editor, language: { ...druid.editor.language, queryLanguage } },
     });
 
     for (const queryLanguage of ["exampleql", "constructor"]) {
@@ -1340,7 +1340,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       engine.connection = { ...engine.connection, agentCredential: { form: "pair", supersededBy: [] } };
       engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
     });
-    const set = [claims, keyed, ...["elasticsearch", "postgres", "bigquery"].map(admitted)];
+    const set = [claims, keyed, ...["elasticsearch", "postgres", "databend"].map(admitted)];
     const requests = projectClaimRequests(set);
     const expected = (declaration: BundledDeclaration) => ({
       policy: declaration.policy,
@@ -1359,7 +1359,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       },
     });
 
-    expect(Object.keys(requests)).toEqual(["acmeclaimkey", "acmeclaims", "bigquery", "elasticsearch", "postgres"]);
+    expect(Object.keys(requests)).toEqual(["acmeclaimkey", "acmeclaims", "databend", "elasticsearch", "postgres"]);
     for (const declaration of set) {
       expect(requests[declaration.id]).toEqual(expected(declaration));
       // Each member in the declaration's order, every key its own property.
@@ -1370,7 +1370,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // a command, false where the declaration states no overlay, and the curated readings, the empty list included.
     expect(requests.postgres?.agent).toEqual({ statementLanguage: "sql", catalogReadCommandShaped: false });
     expect(requests.elasticsearch?.agent).toEqual({ statementLanguage: "sql", catalogReadCommandShaped: true });
-    expect(requests.bigquery?.agent).toEqual({ statementLanguage: null, catalogReadCommandShaped: false });
+    expect(requests.databend?.agent).toEqual({ statementLanguage: null, catalogReadCommandShaped: false });
     expect(requests.postgres?.facets.agentReadings).toEqual(admitted("postgres").facets.agentReadings);
     expect(requests.acmeclaims?.facets).toEqual({ agentReadings: [] });
     // The connection claims in the declaration's vocabulary: a tunnel offered or refused with its sentence, the host
@@ -2130,7 +2130,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(() => renderConnectionForms(withPort(Number.NaN))).toThrow(
       `The generated module ${ENGINE_CONNECTION_FORM_MODULE} cannot write NaN`,
     );
-    // What the committed declarations hold: patterns with a backslash, an ellipsis and every port.
+    // What the committed declarations hold: patterns with a backslash and every port.
     const rendered = renderConnectionForms(forms);
     expect(rendered).toContain('source: "^[A-Za-z0-9_-]{1,63}$"');
     const backslashed = Object.values(forms).flatMap((entry) =>
@@ -2140,7 +2140,6 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     );
     expect(backslashed.length).toBeGreaterThan(0);
     for (const source of backslashed) expect(rendered).toContain(JSON.stringify(source));
-    expect(rendered).toContain("\u2026");
     expect(rendered).toContain("defaults: Object.freeze({ port: 5432 }),");
   });
 
@@ -2211,7 +2210,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
       expect(run("--write", "--out", dir).exitCode).toBe(0);
       const out = path.join(dir, "catalog.generated.ts");
-      writeFileSync(out, readFileSync(path.join(ROOT, ENGINE_CATALOG_MODULE), "utf8").replace("140000", "150000"));
+      writeFileSync(out, readFileSync(path.join(ROOT, ENGINE_CATALOG_MODULE), "utf8").replace("80000", "90000"));
       const stale = run("--check", "--out", dir);
       expect(stale.exitCode).toBe(1);
       expect(stale.stderr.toString()).toBe(
@@ -2947,7 +2946,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const refused = copy.generate();
       expect(refused.exitCode).toBe(1);
       expect(refused.stderr).toContain(
-        'The editor language "sql" is stated with a different accent, console, tokenizer or completion table by bigquery and mysql.',
+        'The editor language "sql" is stated with a different accent, console, tokenizer or completion table by cassandra and mysql.',
       );
       // Refused before any module or declaration is written.
       expect(readFileSync(queryEditorModule, "utf8")).toBe(before);

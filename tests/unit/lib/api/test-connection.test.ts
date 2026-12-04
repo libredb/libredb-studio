@@ -460,15 +460,23 @@ describe("testConnection", () => {
     test("the deadline names the engine's own budget", async () => {
       const pending = Promise.withResolvers<void>();
       built = recording({ connect: () => pending.promise });
-      const bigquery = { ...connection, type: "bigquery" } as DatabaseConnection;
+      const snowflake = {
+        ...connection,
+        type: "snowflake",
+        user: "app",
+        authMethod: "pat",
+        role: "STUDIO_RO",
+        warehouse: "STUDIO_WH",
+        password: crypto.randomUUID(),
+      } as DatabaseConnection;
 
-      const caught = await testConnection(bigquery, execution, route, deadlineIn(30, 140_000)).catch(
+      const caught = await testConnection(snowflake, execution, route, deadlineIn(30, 80_000)).catch(
         (error: unknown) => error,
       );
 
       expect(caught).toBeInstanceOf(ConnectionError);
-      expect((caught as Error).message).toBe(SENTENCE(140));
-      expect((caught as ConnectionError).provider).toBe("bigquery");
+      expect((caught as Error).message).toBe(SENTENCE(80));
+      expect((caught as ConnectionError).provider).toBe("snowflake");
       pending.resolve();
     });
 

@@ -53,7 +53,7 @@ const PLANTED: Record<string, string> = {
     "  const parent = process.env;",
     "  return { ...parent };",
     "}",
-    "// From src/lib/db/providers/sql/bigquery/credential-policy.ts, bigQueryCredentialIo.",
+    "// From the legacy BigQuery provider's credential-policy.ts, bigQueryCredentialIo, before its package read the env.",
     "export function bigQueryCredentialIo(): { env: Record<string, string | undefined> } {",
     "  return {",
     "    env: process.env,",

@@ -20,7 +20,6 @@ import {
   FLOAT64_TYPE_NAMES,
   firstWord,
   INSTANT_TYPE_NAMES,
-  identifierBacktickBackslash,
   identifierBacktickDoubled,
   identifierBracket,
   identifierDoubleQuoted,
@@ -66,13 +65,14 @@ const LITERALS: ReadonlyArray<
   ["postgres", literalStandard, unquoteStandard],
   ["mssql", literalUnicode, unquoteUnicode],
   ["mysql", literalDoubleAndBackslash, unquoteDoubleAndBackslash],
-  ["bigquery", literalBackslash, unquoteBackslash],
+  ["couchbase", literalBackslash, unquoteBackslash],
 ];
 
+// identifierBacktickBackslash has no bundled engine since BigQuery's move to its provider package, which states it as
+// data; the provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
 const IDENTIFIERS: ReadonlyArray<readonly [DatabaseType, (name: string) => string]> = [
   ["postgres", identifierDoubleQuoted],
   ["mysql", identifierBacktickDoubled],
-  ["bigquery", identifierBacktickBackslash],
   ["mssql", identifierBracket],
 ];
 
@@ -184,7 +184,7 @@ const BINARY_FORMS: ReadonlyArray<
   [bundled("oracle"), binaryHexToRaw, "HEXTORAW('0102deadbeef')", "HEXTORAW('')"],
   [stating("binaryUnhex"), binaryUnhex, "unhex('0102deadbeef')", "unhex('')"],
   [bundled("mysql"), binaryStandardHex, "X'0102deadbeef'", "X''"],
-  [bundled("bigquery"), binaryTextBackslash, "'\\\\x0102deadbeef'", "'\\\\x'"],
+  [bundled("couchbase"), binaryTextBackslash, "'\\\\x0102deadbeef'", "'\\\\x'"],
 ];
 
 /** The literal today's INSERT export writes for a one-cell binary row on `engine`. */

@@ -1620,12 +1620,15 @@ describe("SeedConnectionSchema: Snowflake's static checks (SF-038)", () => {
  * form, its secret superseded by nothing) and to state `warnings` as its credential warnings: the holder of the rules a
  * seed reads from an engine of that form, on the file's own PostgreSQL stand-in.
  */
-const tokenFormPostgres = (warnings: readonly CredentialWarning[] = []): ServerCatalog =>
+const tokenFormPostgres = (
+  warnings: readonly CredentialWarning[] = [],
+  form: "token" | "service-account-key" = "token",
+): ServerCatalog =>
   withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
     ...engine,
     grants: Object.freeze({
       ...engine.grants,
-      agentCredentialForm: "token",
+      agentCredentialForm: form,
       agentCredential: Object.freeze({ form: "secret", supersededBy: Object.freeze([]) }),
     }),
     connection: Object.freeze({ ...engine.connection, credentialWarnings: Object.freeze(warnings) }),
@@ -1681,14 +1684,25 @@ describe("SeedConnectionSchema: an agent credential", () => {
       issue.message,
     ]);
 
-  it.each([
-    ["postgres", { user: "owner", agentUser: "agent_reader", agentPassword: "${AGENT_PASSWORD}" }],
-    ["bigquery", { agentPassword: "${BIGQUERY_AGENT_KEY}" }],
-  ])("keeps the agent credential on a %s seed through validation", (type, fields) => {
-    const result = SeedConnectionSchema.safeParse(base(type, fields));
-    expect(result.error?.issues ?? []).toEqual([]);
-    expect(result.data?.agentUser).toBe((fields as { agentUser?: string }).agentUser);
-    expect(result.data?.agentPassword).toBe(fields.agentPassword);
+  it.each([["postgres", { user: "owner", agentUser: "agent_reader", agentPassword: "${AGENT_PASSWORD}" }]])(
+    "keeps the agent credential on a %s seed through validation",
+    (type, fields) => {
+      const result = SeedConnectionSchema.safeParse(base(type, fields));
+      expect(result.error?.issues ?? []).toEqual([]);
+      expect(result.data?.agentUser).toBe((fields as { agentUser?: string }).agentUser);
+      expect(result.data?.agentPassword).toBe(fields.agentPassword);
+    },
+  );
+
+  // BigQuery, which declares the service-account-key form, is served from its provider package; the form is held here on
+  // a crafted record of postgres.
+  it("keeps the agent credential on a service-account-key seed through validation", () => {
+    installedWhile(tokenFormPostgres([], "service-account-key"), () => {
+      const result = SeedConnectionSchema.safeParse(base("postgres", { agentPassword: "${AGENT_KEY}" }));
+      expect(result.error?.issues ?? []).toEqual([]);
+      expect(result.data?.agentUser).toBeUndefined();
+      expect(result.data?.agentPassword).toBe("${AGENT_KEY}");
+    });
   });
 
   it("keeps the agent credential on a token seed through validation", () => {
