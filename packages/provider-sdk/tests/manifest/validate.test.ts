@@ -10,9 +10,11 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  AGENT_CARD_TEXT_FILLS,
   AGENT_MCP_DESCRIPTION_BOUND,
   AGENT_MCP_TEXT_FILLS,
   AGENT_READING_TEXT_FILLS,
+  AGENT_STUDIO_CARD_CHANGES,
   AGENT_STUDIO_EVENT_KINDS,
   AGENT_STUDIO_READING_REFUSAL_CODES,
   AGENT_STUDIO_SHORTFALLS,
@@ -21,6 +23,7 @@ import {
   AGENT_TOOL_NAMES,
   AGENT_WORKFLOW_TOOLS,
   type AgentCuratedReading,
+  type AgentRecommendationCard,
   agentToolsNamedIn,
   compileManifestValidator,
   type ManifestRefusal,
@@ -37,6 +40,7 @@ import {
   statementCompletion,
   statementTokenizer,
 } from "../helpers/planted-completions";
+import { plantedCard } from "../helpers/planted-reading";
 
 const SCHEMA_BYTES = readFileSync(path.join(import.meta.dir, "../../src/manifest/manifest.schema.json"));
 const validator = compileManifestValidator(SCHEMA_BYTES);
@@ -11446,5 +11450,301 @@ describe("curated readings", () => {
     for (const rule of SCHEMA_REFUSAL_RULES.filter((name) => name.startsWith("agent-reading-"))) {
       expect(refusalSentence(refusal(rule, READING)), rule).toContain(READING);
     }
+  });
+});
+
+/** The pointer of the recommendation card of the fixture's one engine's statement language data. */
+const CARD = `${LANGUAGE_DATA}/agent/card`;
+
+/** The cited reading a card names: `secondReading`, its rule naming recommend_change, which its workflow is offered. */
+function cardReading(): Json {
+  const reading = secondReading();
+  reading.workflow.toolRule = "Call gauge_widgets, call recommend_change for one resize, and cite the gauge.";
+  return reading;
+}
+
+/**
+ * The planted `acmeread` fixture stating `curatedReading` and `cardReading` and the planted card (`plantedCard`),
+ * changed by `change`, whose first argument is the card and whose second is the language's agent part.
+ */
+function cardManifest(change: (card: Json, agent: Json) => void = () => {}): Json {
+  return readingManifest(
+    (agent) => {
+      agent.card = plantedCard();
+      change(agent.card, agent);
+    },
+    (reading) => [reading, cardReading()],
+  );
+}
+
+/** A leaf of a card: an optional text of at most eight code units named `name`. */
+const cardLeaf = (name: string): Json => ({ name, kind: "text", required: false, maxLength: 8 });
+
+/** A group of a card named `name`, holding `fields`. */
+const cardGroup = (name: string, fields: Json[]): Json => ({ name, kind: "group", fields });
+
+describe("recommendation cards", () => {
+  test("a declared recommendation card within its bounds validates, and its reading's workflow is offered recommend_change", () => {
+    expect(refusalsFor(cardManifest())).toEqual([]);
+    // The generated type states the card as the schema does.
+    const typed: AgentRecommendationCard = plantedCard();
+    expect(typed.fields.map(({ kind }) => kind)).toEqual(["dnsLabel", "text", "text", "group", "group"]);
+    // Absent, a language states no card; null is no card the schema admits, since absent is the one way to state none.
+    expect(refusalsFor(readingManifest())).toEqual([]);
+    expect(refusalsFor(cardManifest((_card, agent) => (agent.card = null)))).toEqual([refusal("wrong-type", CARD)]);
+    // The bounds themselves: eight fields at the top, a group of four holding a group of four, sixteen leaves in all,
+    // no answered refusal, and a text at its longest.
+    const atBounds = cardManifest((card) => {
+      card.fields = [
+        { name: "space", kind: "dnsLabel", required: true },
+        { name: "ownerKind", kind: "text", required: true, maxLength: 1024 },
+        cardGroup("current", [cardGroup("limits", ["a", "b", "c", "d"].map(cardLeaf)), cardLeaf("e"), cardLeaf("f")]),
+        cardGroup("proposed", [cardGroup("limits", ["a", "b", "c", "d"].map(cardLeaf))]),
+        cardLeaf("g"),
+        cardLeaf("h"),
+        cardLeaf("i"),
+        cardLeaf("j"),
+      ];
+      card.checkRefusals.answered = [];
+      card.timeline.headline = "x".repeat(256);
+    });
+    expect(refusalsFor(atBounds)).toEqual([]);
+    // The rule of the reading the card names may call recommend_change; the same rule on another reading may not.
+    expect(
+      refusalsFor(cardManifest((_card, agent) => (agent.readings[0].workflow.toolRule = "Call recommend_change."))),
+    ).toEqual([refusal("agent-tool-not-offered", `${READING}/workflow/toolRule`)]);
+    expect(
+      refusalsFor(
+        readingManifest(
+          () => {},
+          (reading) => [reading, cardReading()],
+        ),
+      ),
+    ).toEqual([refusal("agent-tool-not-offered", `${LANGUAGE_DATA}/agent/readings/1/workflow/toolRule`)]);
+  });
+
+  test("a card's change word is of its form and never Studio's", () => {
+    expect([...AGENT_STUDIO_CARD_CHANGES]).toEqual(["index", "rewrite"]);
+    expect(Object.isFrozen(AGENT_STUDIO_CARD_CHANGES)).toBe(true);
+    for (const change of AGENT_STUDIO_CARD_CHANGES) {
+      expect(refusalsFor(cardManifest((card) => (card.change = change))), change).toEqual([
+        refusal("agent-card-change-studio", `${CARD}/change`),
+      ]);
+    }
+    // A language pack's word is no word of Studio's own card, and one to three words joined by hyphens are admitted.
+    for (const change of ["resources", "document-index", "a-b-c"]) {
+      expect(refusalsFor(cardManifest((card) => (card.change = change))), change).toEqual([]);
+    }
+    for (const change of ["Resize", "a-b-c-d", "re_size", "", "-resize"]) {
+      expect(refusalsFor(cardManifest((card) => (card.change = change))), change).toEqual([
+        refusal("pattern-mismatch", `${CARD}/change`),
+      ]);
+    }
+    expect(refusalsFor(cardManifest((card) => (card.change = "x".repeat(33))))).toEqual([
+      refusal("out-of-range", `${CARD}/change`),
+    ]);
+  });
+
+  test("a card names a reading of its language whose bar is cited", () => {
+    expect(refusalsFor(cardManifest((card) => (card.reading = "nosuch")))).toEqual([
+      refusal("agent-card-reading-not-stated", `${CARD}/reading`),
+      // The reading's rule names recommend_change, which only the workflow of the reading a card names is offered.
+      refusal("agent-tool-not-offered", `${LANGUAGE_DATA}/agent/readings/1/workflow/toolRule`),
+    ]);
+    const held = cardManifest((card, agent) => {
+      card.reading = "sample";
+      agent.readings[1].workflow.toolRule = "Call gauge_widgets, and cite the gauge.";
+    });
+    expect(refusalsFor(held)).toEqual([refusal("agent-card-reading-not-cited", `${CARD}/reading`)]);
+    // A language that states no reading states no reading a card could name.
+    expect(refusalsFor(agentManifest((agent) => (agent.card = plantedCard())))).toEqual([
+      refusal("agent-card-reading-not-stated", `${CARD}/reading`),
+    ]);
+  });
+
+  test("a card's fields are leaves and groups within their bounds, each name unique in its level and none reserved", () => {
+    const cases: [string, (card: Json) => void, SchemaRefusal[]][] = [
+      ["no field", (card) => (card.fields = []), [refusal("too-few", `${CARD}/fields`)]],
+      [
+        "nine fields",
+        (card) => card.fields.push(...["a", "b", "c", "d"].map(cardLeaf)),
+        [refusal("too-many", `${CARD}/fields`)],
+      ],
+      [
+        "a group of five",
+        (card) => card.fields[3].fields.push(...["a", "b", "c", "d"].map(cardLeaf)),
+        [refusal("no-variant", `${CARD}/fields/3`)],
+      ],
+      ["an empty group", (card) => (card.fields[3].fields = []), [refusal("no-variant", `${CARD}/fields/3`)]],
+      [
+        "a group below the second level",
+        (card) => card.fields[3].fields[0].fields.push(cardGroup("deep", [cardLeaf("a")])),
+        [refusal("no-variant", `${CARD}/fields/3`)],
+      ],
+      [
+        "a name outside its form",
+        (card) => (card.fields[2].name = "Note"),
+        [refusal("no-variant", `${CARD}/fields/2`)],
+      ],
+      [
+        "a name twice at the top",
+        (card) => card.fields.push(cardLeaf("note")),
+        [refusal("agent-card-field-duplicate", `${CARD}/fields/5/name`)],
+      ],
+      [
+        "a name twice in a group",
+        (card) => (card.fields[3].fields[0].fields[1].name = "low"),
+        [refusal("agent-card-field-duplicate", `${CARD}/fields/3/fields/0/fields/1/name`)],
+      ],
+      [
+        "an inherited member's name in a group",
+        (card) => (card.fields[4].fields[0].fields[0].name = "constructor"),
+        [refusal("agent-card-field-reserved", `${CARD}/fields/4/fields/0/fields/0/name`)],
+      ],
+      [
+        "an inherited member's name at the top",
+        (card) => card.fields.push(cardLeaf("toString")),
+        [refusal("agent-card-field-reserved", `${CARD}/fields/5/name`)],
+      ],
+      [
+        "a length on a label",
+        (card) => (card.fields[0].maxLength = 8),
+        [refusal("agent-card-field-length-unpaired", `${CARD}/fields/0/maxLength`)],
+      ],
+      [
+        "no length on a text",
+        (card) => delete card.fields[3].fields[0].fields[0].maxLength,
+        [refusal("agent-card-field-length-unpaired", `${CARD}/fields/3/fields/0/fields/0`)],
+      ],
+      [
+        "seventeen leaves",
+        (card) =>
+          card.fields.push(
+            cardGroup("a", ["a", "b", "c", "d"].map(cardLeaf)),
+            cardGroup("b", ["a", "b", "c", "d"].map(cardLeaf)),
+            cardGroup("c", ["a", "b"].map(cardLeaf)),
+          ),
+        [refusal("agent-card-leaves-over-bound", `${CARD}/fields`)],
+      ],
+    ];
+    expect(cases.map(([name, change]) => [name, refusalsFor(cardManifest(change))])).toEqual(
+      cases.map(([name, , expected]) => [name, expected]),
+    );
+    // Each name a stored event holds beside the fields is reserved at the top, and only there.
+    for (const name of ["kind", "atMs", "change", "rationale", "evidence", "statement", "artifact"]) {
+      expect(refusalsFor(cardManifest((card) => card.fields.push(cardLeaf(name)))), name).toEqual([
+        refusal("agent-card-field-reserved", `${CARD}/fields/5/name`),
+      ]);
+      expect(refusalsFor(cardManifest((card) => card.fields[3].fields.push(cardLeaf(name)))), name).toEqual([]);
+    }
+    // A name a level states may be stated again at another level, and sixteen leaves are within the bound.
+    expect(refusalsFor(cardManifest((card) => card.fields[3].fields.push(cardLeaf("space"))))).toEqual([]);
+    const sixteen = cardManifest((card) =>
+      card.fields.push(
+        cardGroup("a", ["a", "b", "c", "d"].map(cardLeaf)),
+        cardGroup("b", ["a", "b", "c", "d"].map(cardLeaf)),
+        cardGroup("c", [cardLeaf("a")]),
+      ),
+    );
+    expect(refusalsFor(sixteen)).toEqual([]);
+  });
+
+  test("a card's check refusals state each code once", () => {
+    const answered = (codes: string[]) =>
+      cardManifest((card) => (card.checkRefusals.answered = codes.map((code) => requestRefusal(code))));
+    expect(refusalsFor(answered(["not-a-size", "too-big", "not-a-size"]))).toEqual([
+      refusal("agent-card-refusal-repeated", `${CARD}/checkRefusals/answered/2`),
+    ]);
+    expect(refusalsFor(answered(["resize-unchecked"]))).toEqual([
+      refusal("agent-card-refusal-repeated", `${CARD}/checkRefusals/answered/0`),
+    ]);
+    const seventeen = Array.from({ length: 17 }, (_, index) => `code-${index}`);
+    expect(refusalsFor(answered(seventeen))).toEqual([refusal("too-many", `${CARD}/checkRefusals/answered`)]);
+    expect(refusalsFor(answered(seventeen.slice(1)))).toEqual([]);
+    // A card states its check and its refusals, both.
+    expect(refusalsFor(cardManifest((card) => delete card.check))).toEqual([refusal("missing-key", CARD, "check")]);
+    expect(refusalsFor(cardManifest((card) => delete card.checkRefusals))).toEqual([
+      refusal("missing-key", CARD, "checkRefusals"),
+    ]);
+  });
+
+  test("a card text fills only the fields it takes, and names only the tools its reading's workflow is offered", () => {
+    expect(AGENT_CARD_TEXT_FILLS).toEqual({
+      toolDescription: { requiredLeaves: false, leafGroups: false },
+      recorded: { requiredLeaves: true, leafGroups: false },
+      priorProgress: { requiredLeaves: true, leafGroups: false },
+      headline: { requiredLeaves: false, leafGroups: false },
+      caveat: { requiredLeaves: false, leafGroups: false },
+      quoted: { requiredLeaves: true, leafGroups: true },
+    });
+    expect(Object.isFrozen(AGENT_CARD_TEXT_FILLS)).toBe(true);
+    expect(Object.isFrozen(AGENT_CARD_TEXT_FILLS.quoted)).toBe(true);
+    const filled = (fill: string): (string | Json)[] => ["x ", { fill }];
+    const cases: [string, (card: Json) => void, string][] = [
+      ["an optional leaf in the recorded text", (card) => (card.text.recorded = filled("note")), "text/recorded/1"],
+      ["a group in the recorded text", (card) => (card.text.recorded = filled("current")), "text/recorded/1"],
+      ["no path of the card", (card) => (card.text.priorProgress = filled("owner")), "text/priorProgress/1"],
+      ["a path one name too deep", (card) => (card.text.recorded = filled("space.low")), "text/recorded/1"],
+      ["a group holding a group", (card) => (card.timeline.quoted = filled("current")), "timeline/quoted/1"],
+      ["an optional leaf quoted", (card) => (card.timeline.quoted = filled("current.limits.low")), "timeline/quoted/1"],
+      ["a fill in the headline", (card) => (card.timeline.headline = filled("space")), "timeline/headline/1"],
+      ["a fill in the caveat", (card) => (card.timeline.caveat = filled("space")), "timeline/caveat/1"],
+      ["a fill in the description", (card) => (card.tool.description = filled("space")), "tool/description/1"],
+    ];
+    expect(cases.map(([name, change]) => [name, refusalsFor(cardManifest(change))])).toEqual(
+      cases.map(([name, , pointer]) => [name, [refusal("agent-card-fill-not-taken", `${CARD}/${pointer}`)]]),
+    );
+    // A required leaf and a group of leaves are quoted, and a required leaf in a group is recorded.
+    const taken = cardManifest((card) => {
+      card.fields[3].fields[0].fields[0].required = true;
+      card.text.recorded = ["x ", { fill: "current.limits.low" }, " ", { fill: "space" }];
+      card.timeline.quoted = [{ fill: "ownerKind" }, " ", { fill: "proposed.limits" }, " ", { fill: "space" }];
+    });
+    expect(refusalsFor(taken)).toEqual([]);
+    // A line is at most 256 UTF-16 code units and a paragraph at most 2,048, counted over its string parts.
+    expect(
+      refusalsFor(
+        cardManifest((card) => {
+          card.timeline.headline = ["x".repeat(256), "x"];
+          card.text.recorded = ["y".repeat(2048), { fill: "space" }, "z"];
+        }),
+      ),
+    ).toEqual([
+      refusal("agent-card-text-over-bound", `${CARD}/text/recorded`),
+      refusal("agent-card-text-over-bound", `${CARD}/timeline/headline`),
+    ]);
+    // The texts the model is told name only the tools the reading's workflow is offered.
+    const told: [string, (card: Json) => void, string][] = [
+      [
+        "a description naming profile_table",
+        (card) => (card.tool.description = "Call profile_table."),
+        "tool/description",
+      ],
+      [
+        "a recorded text naming present_answer",
+        (card) => (card.text.recorded = "Call present_answer."),
+        "text/recorded",
+      ],
+      [
+        "a resumed text naming another reading's tool",
+        (card) => (card.text.priorProgress = "Call sample_widgets."),
+        "text/priorProgress",
+      ],
+    ];
+    expect(told.map(([name, change]) => [name, refusalsFor(cardManifest(change))])).toEqual(
+      told.map(([name, , pointer]) => [name, [refusal("agent-tool-not-offered", `${CARD}/${pointer}`)]]),
+    );
+    const offered = cardManifest((card) => {
+      card.tool.description = "Cite what gauge_widgets answered, then call compose_report.";
+      card.text.recorded = "Recorded. Call recommend_change again only for another resize.";
+      card.text.priorProgress = "A resize was already recommended; call run_read_query to explain it.";
+    });
+    expect(refusalsFor(offered)).toEqual([]);
+  });
+
+  test("every card rule is worded in one sentence", () => {
+    const rules = SCHEMA_REFUSAL_RULES.filter((name) => name.startsWith("agent-card-"));
+    expect(rules).toHaveLength(10);
+    for (const rule of rules) expect(refusalSentence(refusal(rule, CARD)), rule).toContain(CARD);
   });
 });

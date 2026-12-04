@@ -4,11 +4,12 @@
  * at most 256 code units, `filter`; a ceiling of 50 rows; one refusal, `SAMPLER_OFFLINE`, which writes an event; the
  * database assessment workflow under the held bar. The calls tests and the testing kit's tests read it, and the kit's
  * tests the manifest that states it (`plantedReadingManifest`); the manifest validator's tests state the same reading
- * as a draft of their own.
+ * as a draft of their own. `plantedCitedReading` is a second reading of the language under the cited bar, and
+ * `plantedCard` the recommendation card its workflow offers, which `plantedCardManifest` states.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { AgentCuratedReading } from "@libredb/provider-sdk/manifest";
+import type { AgentCuratedReading, AgentRecommendationCard } from "@libredb/provider-sdk/manifest";
 
 /** A fresh copy of the planted reading. */
 export function plantedReading(): AgentCuratedReading {
@@ -144,5 +145,114 @@ export function plantedReadingManifest(): Json {
   draft.calls.monitoring.panel = "not-offered";
   engine.facets.monitoring.overview = "not-offered";
   draft.calls.agent = { reading: "offered" };
+  return draft;
+}
+
+/**
+ * A second curated reading of `acmeread`, `gauge`: the query optimization workflow under the cited bar, its own tool,
+ * no refusal, and a tool rule naming recommend_change, which the workflow of the reading a card names is offered.
+ */
+function plantedCitedReading(): AgentCuratedReading {
+  return {
+    id: "gauge",
+    cost: "light",
+    rowCeiling: 100,
+    input: [{ name: "space", kind: "dnsLabel", required: true }],
+    tool: { name: "gauge_widgets", description: "Gauge the widgets of one space." },
+    text: {
+      label: ["widget gauge of ", { fill: "space" }],
+      overCeiling: ["That gauge holds more than ", { fill: "ceiling" }, " rows, so none of it was kept."],
+      overBudget: ["That gauge holds more than the ", { fill: "allowed" }, " bytes this run may carry."],
+    },
+    refusals: [],
+    evidence: {
+      event: "widgets-gauged",
+      timeline: { headline: ["Gauged the widgets of ", { fill: "space" }], detail: [{ fill: "rows" }, " widget(s)."] },
+      priorProgress: ["The widgets of ", { fill: "space" }, " were already gauged, artifact ", { fill: "artifact" }],
+    },
+    workflow: {
+      type: "query-optimization",
+      classifierDescription: "the sizes of a space's widgets",
+      objective: "Your objective is the sizes of this server's widgets in one space.",
+      toolRule: "Call gauge_widgets on the space, call recommend_change for one resize, and cite the gauge.",
+    },
+    goal: {
+      verifier: "agent-query-optimization-acmeread.1",
+      bar: "cited",
+      shortfalls: {
+        none: { id: "no-widget-gauge", sentence: "No widgets were gauged.", notice: "Call gauge_widgets." },
+        uncited: { id: "no-gauge-cited", sentence: "The report cites no gauge.", notice: "Cite the gauge." },
+      },
+    },
+  };
+}
+
+/**
+ * The recommendation card `acmeread` states, offered in the workflow of `gauge`: the change word `resize`; a required
+ * label `space`, a required text `ownerKind` of at most 64 code units and an optional text `note` of at most 128; and
+ * the groups `current` and `proposed`, each holding the group `limits` of two optional texts of at most 32 code units,
+ * `low` and `high`; the package's check `checkResize`, answered by the refusal `not-a-size` or the generic
+ * `resize-unchecked`; the texts the model and the timeline read, each filled only with what it takes.
+ */
+export function plantedCard(): AgentRecommendationCard {
+  const limits = () => ({
+    name: "limits",
+    kind: "group" as const,
+    fields: [
+      { name: "low", kind: "text" as const, required: false, maxLength: 32 },
+      { name: "high", kind: "text" as const, required: false, maxLength: 32 },
+    ],
+  });
+  return {
+    change: "resize",
+    reading: "gauge",
+    tool: { description: "Recommend one resize of a widget's limits, from the gauge you hold." },
+    fields: [
+      { name: "space", kind: "dnsLabel", required: true },
+      { name: "ownerKind", kind: "text", required: true, maxLength: 64 },
+      { name: "note", kind: "text", required: false, maxLength: 128 },
+      { name: "current", kind: "group", fields: [limits()] },
+      { name: "proposed", kind: "group", fields: [limits()] },
+    ],
+    check: "checkResize",
+    checkRefusals: {
+      failed: { code: "resize-unchecked", sentence: "The resize could not be checked, so it was not recorded." },
+      answered: [{ code: "not-a-size", sentence: "That limit is not a size this server reads." }],
+    },
+    text: {
+      recorded: ["Recorded the resize of the ", { fill: "ownerKind" }, " in ", { fill: "space" }, "."],
+      priorProgress: [
+        "A resize of the ",
+        { fill: "ownerKind" },
+        " in ",
+        { fill: "space" },
+        " was already recommended.",
+      ],
+    },
+    timeline: {
+      headline: "Recommended a resize",
+      caveat: "Not applied: nothing here changes the server.",
+      quoted: [
+        "resize ",
+        { fill: "ownerKind" },
+        " from ",
+        { fill: "current.limits" },
+        " to ",
+        { fill: "proposed.limits" },
+      ],
+    },
+  };
+}
+
+/**
+ * The planted reading manifest (`plantedReadingManifest`) whose language also states the cited reading
+ * (`plantedCitedReading`) and the card (`plantedCard`); the package's function table must then export `checkResize`
+ * for `exampledb`.
+ */
+export function plantedCardManifest(): Json {
+  const draft = plantedReadingManifest();
+  const agent = draft.engines[0].statementLanguageData.agent;
+  agent.readings.push(plantedCitedReading());
+  agent.card = plantedCard();
   return draft;
 }

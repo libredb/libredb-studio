@@ -70,8 +70,26 @@
  * `checkAgentReadingSession`, which refuses one asked on a session not opened read-only to be sent statements,
  * `checkAgentReadingRequest`, which refuses a request naming a reading the session's engine does not state or an input
  * outside the reading's fields, and `checkAgentReadingAnswer`, which reads the answer by its closed forms, its columns
- * bounded by `AGENT_READING_COLUMNS_MAX` and its rows past the request's maxRows read as over-ceiling.
+ * bounded by `AGENT_READING_COLUMNS_MAX` and its rows past the request's maxRows read as over-ceiling; and a
+ * recommendation card: `readAgentCardValues`, the one reader of the values written for a card's fields, refusing by
+ * `AGENT_CARD_VALUE_RULES` at a path (`agentCardValueSentence`), `fieldValueFault`, the rule of one value it shares
+ * with the reading request's check, `agentCardArguments`, what Studio hands the card's check (`AgentCardChecker`, its
+ * answer at most `CARD_CHECK_REFUSALS_MAX` refusals), `agentCardLeafPaths`, the paths a check's refusal may name, and
+ * `declaredCardCheck`, which reads a check's answer against the codes and leaves its card declares.
  */
+export {
+  AGENT_CARD_VALUE_RULES,
+  type AgentCardValueRefusal,
+  type AgentCardValueRule,
+  type AgentCardValuesRead,
+  agentCardArguments,
+  agentCardLeafPaths,
+  agentCardValueSentence,
+  type DeclaredCardCheck,
+  type DeclaredCardRefusal,
+  declaredCardCheck,
+  readAgentCardValues,
+} from "./agent-card";
 export {
   checkProviderModule,
   DEFINITION_REFUSAL_RULES,
@@ -114,9 +132,14 @@ export { cautionText, checkOpenCautions, type NamedCaution, type OpenCautionsChe
 export type { SocketEgress } from "./egress";
 export { type EnvReader, envReader, UndeclaredEnvironmentError } from "./env";
 export {
+  type AgentCardCheck,
+  type AgentCardCheckRefusal,
+  type AgentCardChecker,
+  type AgentCardValues,
   type AnsweredFunctionSlot,
   CAPTURE_NAME_MAX_CHARACTERS,
   CAPTURE_TEXT_MAX_CHARACTERS,
+  CARD_CHECK_REFUSALS_MAX,
   checkFunctionAnswer,
   COMPOSED_STATEMENT_MAX_BYTES,
   CONFIRMATION_REFUSAL_MAX_CHARACTERS,
@@ -222,6 +245,8 @@ export {
   checkSourceRequest,
   checkTestConnectionFacet,
   checkTreeRequest,
+  type FieldValueFault,
+  fieldValueFault,
   runsStatementsOnHostThread,
   sessionCalls,
   sessionMaintenance,

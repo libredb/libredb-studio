@@ -8,7 +8,8 @@
  * member finds the declared text and nothing else by accident; each text Studio fills a value into names its fills as
  * parts. Its text states no data analysis group; `acmereadDataAnalysis` answers one, and `acmeanalysisData` a
  * language whose text states it. `acmereadReading` is a curated reading of it, which `acmereadReadingData` states, for
- * the tests of the host's agent reading call.
+ * the tests of the host's agent reading call. `acmereadCardData` states a curated reading under the cited bar,
+ * `acmereadGauge`, and the recommendation card its workflow offers, `acmereadCard`.
  */
 import { randomUUID } from "node:crypto";
 import type {
@@ -18,6 +19,7 @@ import type {
   AgentRequestObjectForm,
   AgentRequestRefusal,
   AgentRequestTextForm,
+  AgentRecommendationCard,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 
@@ -284,4 +286,90 @@ export function acmereadReadingData(name = "acmeread", tool = "run_acme_read"): 
   const data = acmereadData(name, tool);
   const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
   return { ...data, agent: { ...agent, readings: [acmereadReading(name)] } };
+}
+
+/**
+ * A curated reading of the planted language `language` under the cited bar, `gauge`: one required label field,
+ * `space`; the query optimization workflow, its verifier named by it and `language`, its rule naming recommend_change,
+ * which the workflow of the reading a card names is offered.
+ */
+export function acmereadGauge(language: string): AgentCuratedReading {
+  return {
+    id: "gauge",
+    cost: "light",
+    rowCeiling: 100,
+    input: [{ name: "space", kind: "dnsLabel", required: true }],
+    tool: { name: "gauge_widgets", description: "Gauge the widgets of one space." },
+    text: {
+      label: ["widget gauge of ", { fill: "space" }],
+      overCeiling: ["That gauge holds more than ", { fill: "ceiling" }, " rows, so none of it was kept."],
+      overBudget: ["That gauge holds more than the ", { fill: "allowed" }, " bytes this run may carry."],
+    },
+    refusals: [],
+    evidence: {
+      event: "widgets-gauged",
+      timeline: { headline: ["Gauged the widgets of ", { fill: "space" }], detail: [{ fill: "rows" }, " widget(s)."] },
+      priorProgress: ["The widgets of ", { fill: "space" }, " were already gauged, artifact ", { fill: "artifact" }],
+    },
+    workflow: {
+      type: "query-optimization",
+      classifierDescription: "the sizes of a space's widgets",
+      objective: "Your objective is the sizes of this server's widgets in one space.",
+      toolRule: "Call gauge_widgets on the space, call recommend_change for one resize, and cite the gauge.",
+    },
+    goal: {
+      verifier: `agent-query-optimization-${language}.1`,
+      bar: "cited",
+      shortfalls: {
+        none: { id: "no-widget-gauge", sentence: "No widgets were gauged.", notice: "Call gauge_widgets." },
+        uncited: { id: "no-gauge-cited", sentence: "The report cites no gauge.", notice: "Cite the gauge." },
+      },
+    },
+  };
+}
+
+/**
+ * The recommendation card of the planted language, offered in the workflow of `gauge`: the change word `resize`, a
+ * required label `space`, a required text `ownerKind` of at most 64 code units, and the group `current` holding the
+ * group `limits` of an optional text `low` of at most 32; the package's check `checkResize`, its generic refusal
+ * `resize-unchecked` and the one refusal it answers by code, `not-a-size`, each sentence marked.
+ */
+export function acmereadCard(): AgentRecommendationCard {
+  return {
+    change: "resize",
+    reading: "gauge",
+    tool: { description: "Recommend one resize of a widget's limits." },
+    fields: [
+      { name: "space", kind: "dnsLabel", required: true },
+      { name: "ownerKind", kind: "text", required: true, maxLength: 64 },
+      {
+        name: "current",
+        kind: "group",
+        fields: [
+          { name: "limits", kind: "group", fields: [{ name: "low", kind: "text", required: false, maxLength: 32 }] },
+        ],
+      },
+    ],
+    check: "checkResize",
+    checkRefusals: { failed: refusal("resize-unchecked"), answered: [refusal("not-a-size")] },
+    text: {
+      recorded: ["Recorded the resize of the ", { fill: "ownerKind" }, " in ", { fill: "space" }, "."],
+      priorProgress: ["A resize of the ", { fill: "ownerKind" }, " was already recommended."],
+    },
+    timeline: {
+      headline: "Recommended a resize",
+      caveat: "Not applied: nothing here changes the server.",
+      quoted: ["resize ", { fill: "ownerKind" }, " from ", { fill: "current.limits" }],
+    },
+  };
+}
+
+/**
+ * The statement language data `name` states, `acmeread`'s (`acmereadData`) with its MCP statement tool named `tool`,
+ * the curated reading `acmereadGauge` and the recommendation card `acmereadCard`.
+ */
+export function acmereadCardData(name: string, tool: string): NonNullable<StatementLanguageData> {
+  const data = acmereadData(name, tool);
+  const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
+  return { ...data, agent: { ...agent, readings: [acmereadGauge(name)], card: acmereadCard() } };
 }

@@ -8,7 +8,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import type { z } from "zod";
 import {
+  AGENT_STUDIO_CARD_CHANGES,
   AGENT_STUDIO_EVENT_KINDS,
   AGENT_STUDIO_READING_REFUSAL_CODES,
   AGENT_STUDIO_SHORTFALLS,
@@ -26,6 +28,7 @@ import type { AgentGoalShortfall } from "@/lib/agent/goal-verifier";
 import { languageToolArms } from "@/lib/agent/languages/index";
 import type { AgentLanguageClientPack, AgentPackEvidenceEvent, AgentPackShortfall } from "@/lib/agent/languages/pack";
 import { LANGUAGE_READING_REFUSAL_TEXT } from "@/lib/agent/languages/refusals";
+import { SQL_STATEMENT_CARD } from "@/lib/agent/languages/sql/recommendation";
 import { LANGUAGE_BASE_DEFINITIONS, languageServer, workflowToolRules } from "@/lib/agent/languages/server";
 import { DATA_ANALYSIS_REPORT_RULE, OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
 import { AGENT_ANSWER_CONTRACT, READING_REFUSAL_TEXT } from "@/lib/agent/tool-contracts";
@@ -213,6 +216,16 @@ describe("the SDK's names of Studio's own agent", () => {
       expect(new Set<string>(list).size).toBe(list.length);
       expect(Object.isFrozen(list)).toBe(true);
     }
+  });
+
+  test("the SDK's list of Studio's own recommendation changes equals core's", () => {
+    // The SDK refuses a declared card whose change word is one of Studio's own card's, the reference statement card
+    // every workflow that offers recommend_change reads by default: its words are read from that card's schema, so a
+    // word Studio's card gains is refused for a declared card, and a language pack's own word is not.
+    const schema = SQL_STATEMENT_CARD.inputSchema as unknown as z.ZodObject<{ change: z.ZodEnum }>;
+    expect<readonly unknown[]>([...AGENT_STUDIO_CARD_CHANGES]).toEqual(schema.shape.change.options);
+    expect(new Set<string>(AGENT_STUDIO_CARD_CHANGES).size).toBe(AGENT_STUDIO_CARD_CHANGES.length);
+    expect(Object.isFrozen(AGENT_STUDIO_CARD_CHANGES)).toBe(true);
   });
 });
 

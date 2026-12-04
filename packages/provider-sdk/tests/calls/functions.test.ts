@@ -11,6 +11,7 @@ import {
   type AnsweredFunctionSlot,
   CAPTURE_NAME_MAX_CHARACTERS,
   CAPTURE_TEXT_MAX_CHARACTERS,
+  CARD_CHECK_REFUSALS_MAX,
   checkFunctionAnswer,
   COMPOSED_STATEMENT_MAX_BYTES,
   CONFIRMATION_REFUSAL_MAX_CHARACTERS,
@@ -59,6 +60,7 @@ const REDACTION_READER = "/sqlText/redaction/reader";
 const CONFIRMATION_READER = "/statementLanguageData/confirmation/function";
 const CONNECTION_IMPORTER = "/connection/import/importer";
 const ROW_ACTION = "/editor/dialect/requestFunctions/rowAction";
+const CARD_CHECK = "/statementLanguageData/agent/card/check";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -80,9 +82,9 @@ function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly u
 }
 
 describe("readFunctionSlots", () => {
-  test("reads the names an engine states at the table's twenty-one slots in their order, once at each slot", () => {
-    expect(FUNCTION_TABLE_SLOTS).toHaveLength(21);
-    expect(FUNCTION_TABLE_SLOTS.slice(-8)).toEqual([
+  test("reads the names an engine states at the table's twenty-two slots in their order, once at each slot", () => {
+    expect(FUNCTION_TABLE_SLOTS).toHaveLength(22);
+    expect(FUNCTION_TABLE_SLOTS.slice(-9)).toEqual([
       READER,
       TREE_CLICK,
       GENERATE_QUERY,
@@ -91,6 +93,7 @@ describe("readFunctionSlots", () => {
       CONFIRMATION_READER,
       CONNECTION_IMPORTER,
       ROW_ACTION,
+      CARD_CHECK,
     ]);
     const engine = {
       agent: {
@@ -111,7 +114,7 @@ describe("readFunctionSlots", () => {
       },
       statementLanguageData: {
         confirmation: { reader: "package-function", function: "readConfirmation" },
-        agent: { request: { reader: "readRequest" } },
+        agent: { request: { reader: "readRequest" }, card: { check: "checkCard" } },
       },
       editor: {
         dialect: {
@@ -143,6 +146,7 @@ describe("readFunctionSlots", () => {
         { slot: CONFIRMATION_READER, name: "readConfirmation" },
         { slot: CONNECTION_IMPORTER, name: "importProfile" },
         { slot: ROW_ACTION, name: "rowActionRequest" },
+        { slot: CARD_CHECK, name: "checkCard" },
       ],
       unread: [],
     });
@@ -153,6 +157,8 @@ describe("readFunctionSlots", () => {
       { agent: null },
       { agent: { request: {} } },
       { agent: { request: { reader: null } } },
+      { agent: { request: {}, card: {} } },
+      { agent: { request: {}, card: null } },
       { confirmation: { reader: "names-no-operation" }, agent: null },
     ]) {
       expect(readFunctionSlots({ agent: { overlay: null }, statementLanguageData })).toEqual({ names: [], unread: [] });
@@ -248,6 +254,71 @@ describe("checkFunctionAnswer", () => {
     ];
     for (const [name, answer, refusal] of cases) {
       expect({ name, verdict: verdict(READER, answer, []) }).toEqual({ name, verdict: refusal });
+    }
+    expect(calls).toBe(0);
+  });
+
+  test("a card check's answer is accepted or a bounded list of refusals by code and field", () => {
+    expect(FUNCTION_ANSWER_FORMS[CARD_CHECK]).toBe("card-check");
+    expect(CARD_CHECK_REFUSALS_MAX).toBe(16);
+    const accepted = { accepted: true };
+    const read = checkFunctionAnswer(CARD_CHECK, accepted, []);
+    expect(read).toEqual({ kind: "read", answer: { accepted: true } });
+    if (read.kind !== "read") throw new Error("the accepted check was refused");
+    expect(read.answer).not.toBe(accepted);
+    expect(Object.isFrozen(read.answer)).toBe(true);
+    const refusals = [{ code: "not-a-size", field: "current.limits.low" }, { code: "too-big" }];
+    const refused = checkFunctionAnswer(CARD_CHECK, { accepted: false, refusals }, []);
+    expect(refused).toEqual({ kind: "read", answer: { accepted: false, refusals } });
+    if (refused.kind !== "read" || refused.answer.accepted) throw new Error("the refusing check was not read");
+    expect(refused.answer.refusals).not.toBe(refusals);
+    expect(Object.isFrozen(refused.answer)).toBe(true);
+    expect(Object.isFrozen(refused.answer.refusals)).toBe(true);
+    expect(refused.answer.refusals.every((refusal) => Object.isFrozen(refusal))).toBe(true);
+    const most = Array.from({ length: CARD_CHECK_REFUSALS_MAX }, () => ({ code: "not-a-size" }));
+    expect(verdict(CARD_CHECK, { accepted: false, refusals: most })).toBe("read");
+
+    let calls = 0;
+    const getter = { accepted: false };
+    Object.defineProperty(getter, "refusals", {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return [{ code: "not-a-size" }];
+      },
+    });
+    const codeGetter = {};
+    Object.defineProperty(codeGetter, "code", {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return "not-a-size";
+      },
+    });
+    const holed: unknown[] = [];
+    holed[1] = { code: "x" };
+    const cases: [string, unknown, string][] = [
+      ["a promise", Promise.resolve(accepted), "thenable"],
+      ["accepted no boolean", { accepted: "true" }, "wrong-form"],
+      ["accepted with refusals", { accepted: true, refusals: [{ code: "not-a-size" }] }, "wrong-form"],
+      ["refused with none", { accepted: false, refusals: [] }, "wrong-form"],
+      ["refused with no list", { accepted: false }, "wrong-form"],
+      ["an extra own key", { accepted: true, note: "x" }, "wrong-form"],
+      ["a refusal that is no record", { accepted: false, refusals: ["not-a-size"] }, "wrong-form"],
+      ["a refusal with an extra key", { accepted: false, refusals: [{ code: "not-a-size", why: "x" }] }, "wrong-form"],
+      ["a code outside its form", { accepted: false, refusals: [{ code: "Not A Size" }] }, "wrong-form"],
+      ["a code past 32 characters", { accepted: false, refusals: [{ code: "c".repeat(33) }] }, "wrong-form"],
+      ["a field outside its form", { accepted: false, refusals: [{ code: "x", field: "a.b.c.d" }] }, "wrong-form"],
+      ["a field that is no text", { accepted: false, refusals: [{ code: "x", field: 1 }] }, "wrong-form"],
+      ["a list behind a getter", getter, "wrong-form"],
+      ["a code behind a getter", { accepted: false, refusals: [codeGetter] }, "wrong-form"],
+      ["a hole", { accepted: false, refusals: holed }, "wrong-form"],
+      ["a text", "accepted", "wrong-form"],
+      ["null", null, "wrong-form"],
+      ["seventeen refusals", { accepted: false, refusals: [...most, { code: "x" }] }, "over-bound"],
+    ];
+    for (const [name, answer, refusal] of cases) {
+      expect({ name, verdict: verdict(CARD_CHECK, answer) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
   });
@@ -932,7 +1003,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(17);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(18);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {

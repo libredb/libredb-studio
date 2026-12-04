@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "018d1c2c129e958f59f0157c9be9ae1edff150fba136807ade8470dd245132e6";
+export const MANIFEST_SCHEMA_SHA256 = "6f819aaeec6a44a13cf6f6fa6fd310c075aa3a81ff95a345c5a7f7ec3f1d0224";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -973,12 +973,13 @@ export interface StatementConfirmation {
   readonly maxTextBytes: number | null;
 }
 
-/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. readings: the curated readings agent mode may take on the language's engines with input the model writes, one to four, absent read as none; added after M-8's amendment, and Studio validates them and composes nothing from them yet, so a manifest that states them is admitted and agent mode offers none of them. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
+/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. readings: the curated readings agent mode may take on the language's engines with input the model writes, one to four, absent read as none; added after M-8's amendment, and Studio validates them and composes nothing from them yet, so a manifest that states them is admitted and agent mode offers none of them. card: the one recommendation card recommend_change offers in the workflow of the reading it names, absent read as none; added after M-8's amendment, and Studio validates it and binds its check and composes nothing from it yet, so a manifest that states it is admitted and agent mode offers no card. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
 export type StatementLanguageAgent = {
   readonly request: AgentRequestForm;
   readonly text: AgentLanguageText;
   readonly mcp: AgentMcpTool;
   readonly readings?: readonly AgentCuratedReading[];
+  readonly card?: AgentRecommendationCard;
 } | null;
 
 /** One curated reading agent mode may take on the language's engines with input the model writes, answered by the package's agent.reading call on the engine's read-only statement session, as data only. Studio fixes the rest: risk class 1, the data-read access level, no approval and no dry run, the operation id <language>.<id>.read, the agent's read-only budget, machine redaction, and one audited call and one charge per reading. id: the reading's name in its language, a lower-case letter then up to 23 lower-case letters or digits, never query. cost: light or heavy, what one call is charged. rowCeiling: the most rows one reading may carry, from 1 to 1,000; a reading past it, or past the run's byte budget, is refused in the reading's own advice and none of it is kept. input: the fields the model writes, one to four. tool: the evidence tool the reading is offered as. text: the reading's own words. refusals: the refusals the reading may answer, up to four. evidence: what a reading that answered rows writes. workflow: the workflow whose evidence the reading is, with that workflow's words. goal: the rule a run of that workflow is judged by. A stored code, event kind, verifier or shortfall id is read back by its language for as long as a run's ledger holds it, so a package never renames or drops one, and a changed meaning takes a new one. */
@@ -1048,7 +1049,7 @@ export interface AgentReadingEvidence {
   readonly heldNotice?: AgentReadingParagraph;
 }
 
-/** The workflow whose evidence a curated reading is, one reading to a workflow in a language, offered run_read_query, the reading's tool and compose_report. type: query-optimization or database-assessment. classifierDescription: the question the workflow answers, as the classifier reads it, a line. objective: the run's objective, a paragraph. planStatement: what a plan of the workflow hands back, as agentTextPlanStatement, absent where it is the shared plan's. toolRule: the workflow's rules for its tools, a paragraph naming no tool the workflow is not offered. Each text is filled with no value. */
+/** The workflow whose evidence a curated reading is, one reading to a workflow in a language, offered run_read_query, the reading's tool and compose_report, and recommend_change where the language's recommendation card names the reading. type: query-optimization or database-assessment. classifierDescription: the question the workflow answers, as the classifier reads it, a line. objective: the run's objective, a paragraph. planStatement: what a plan of the workflow hands back, as agentTextPlanStatement, absent where it is the shared plan's. toolRule: the workflow's rules for its tools, a paragraph naming no tool the workflow is not offered. Each text is filled with no value. */
 export interface AgentReadingWorkflow {
   readonly type: "query-optimization" | "database-assessment";
   readonly classifierDescription: AgentReadingLine;
@@ -1104,6 +1105,87 @@ export type AgentReadingParagraphPart = AgentReadingParagraphString | AgentTextF
 
 /** The words of a paragraph or of a part of one: 1 to 2,048 UTF-16 code units with no control or direction character (as agentTextString). */
 export type AgentReadingParagraphString = string;
+
+/** The one recommendation card of the language, as data only: the change recommend_change records in the workflow of the curated reading the card names, and nowhere else. Studio fixes the rest, the same for every card: the tool is recommend_change; a call carries change, the card's word, the fields the card states, rationale, a text that is not empty, and evidence, at least one reference, each verified against the run's ledger before the package's check is called; the check is handed a frozen copy of the stated fields alone; the stored event is {kind: recommendation, change, the fields by name, rationale, evidence}, flat; nothing is applied and nothing is handed to an editor. change: the word a stored event carries. reading: the id of a curated reading of the language under the cited bar, whose workflow offers the card. tool: what the model is told of recommend_change, Studio's evidence contract appended. fields: what the model writes, one to eight at the top, at most sixteen leaves in all. check: the package's check of a card's fields at the function table, answered by checkRefusals. text: what the model is told once a card is recorded and when a run resumes. timeline: what the timeline shows of a recorded card. A stored word and a stored field are read back by the language for as long as a run's ledger holds them, so a package never renames, drops or narrows one, and a changed card takes a new word. */
+export interface AgentRecommendationCard {
+  readonly change: AgentCardChange;
+  readonly reading: string;
+  readonly tool: AgentCardTool;
+  readonly fields: readonly AgentCardField[];
+  readonly check: FunctionName;
+  readonly checkRefusals: AgentCardCheckRefusals;
+  readonly text: AgentCardTexts;
+  readonly timeline: AgentCardTimeline;
+}
+
+/** The word a recommendation card's stored event carries as its change: one to three lower-case words joined by hyphens, at most 32 characters, never a change word of Studio's own card. */
+export type AgentCardChange = string;
+
+/** What the model is told of recommend_change in the workflow of the reading the card names. description: a paragraph filled with no value, naming no tool that workflow is not offered; Studio appends its evidence contract. */
+export interface AgentCardTool {
+  readonly description: AgentReadingParagraph;
+}
+
+/** A field at the top of a recommendation card: a leaf, or a group whose fields are leaves or groups of leaves. */
+export type AgentCardField = AgentCardLeaf | AgentCardGroup;
+
+/** A group at the top of a recommendation card: a record of exactly its stated fields, always written, one to four fields, each a leaf or a group of leaves. name: as agentCardLeaf's. kind: group. */
+export interface AgentCardGroup {
+  readonly name: AgentCardFieldName;
+  readonly kind: "group";
+  readonly fields: readonly AgentCardGroupField[];
+}
+
+/** A field of a group at the top of a recommendation card: a leaf, or a group of leaves. */
+export type AgentCardGroupField = AgentCardLeaf | AgentCardLeafGroup;
+
+/** A group of leaves, the deepest a recommendation card's fields go: a record of exactly its stated leaves, always written, an empty record where every leaf is optional and none is written, one to four leaves. name: as agentCardLeaf's. kind: group. */
+export interface AgentCardLeafGroup {
+  readonly name: AgentCardFieldName;
+  readonly kind: "group";
+  readonly fields: readonly AgentCardLeaf[];
+}
+
+/** A value of a recommendation card the model writes, read by the rule of a curated reading's input field (agentReadingField). name: the field's key in a stored event, unique in its level; at the top never kind, atMs, change, rationale, evidence, statement or artifact, the members a stored event holds beside the fields, and at any level never a member every object inherits. kind: text, a string of 1 to maxLength UTF-16 code units that is not blank and holds no control character, line or paragraph separator or bidi format character, or dnsLabel, a DNS label (RFC 1123). required: whether the model must write it. maxLength: the longest text, from 1 to 1,024, stated exactly for a text field. */
+export interface AgentCardLeaf {
+  readonly name: AgentCardFieldName;
+  readonly kind: "text" | "dnsLabel";
+  readonly required: boolean;
+  readonly maxLength?: number;
+}
+
+/** The name of a recommendation card's field: a lower-case letter, then up to 31 letters or digits. */
+export type AgentCardFieldName = string;
+
+/** The refusals a recommendation card's check is answered by, each a declared code and sentence, so every word the model reads is the language's data: failed, the refusal Studio answers where the check throws, answers outside its form, or answers a code or a field the card does not state; answered, the closed list of the refusals the check answers by code, up to 16, no code twice over failed and answered. */
+export interface AgentCardCheckRefusals {
+  readonly failed: AgentRequestRefusal;
+  readonly answered: readonly AgentRequestRefusal[];
+}
+
+/** What the model is told of a recommendation card, each told in the workflow of the reading the card names and naming no tool that workflow is not offered: recorded, once a card is recorded; priorProgress, when a run resumes after one was. Each is a card paragraph filled with the card's required leaves by path. */
+export interface AgentCardTexts {
+  readonly recorded: AgentCardParagraph;
+  readonly priorProgress: AgentCardParagraph;
+}
+
+/** What the timeline shows of a recorded recommendation card: headline and caveat, lines filled with no value, the caveat shown after the card's rationale; quoted, the change as the person reads it, shown quoted and offered to the clipboard, a card paragraph filled with the card's required leaves and its groups of leaves by path. A group of leaves is written by Studio's one rule: each leaf in its stated order as its name, a space and its value, a leaf not written as its name and unset, joined by a comma and a space, or unset alone where no leaf is written. */
+export interface AgentCardTimeline {
+  readonly headline: AgentReadingLine;
+  readonly caveat: AgentReadingLine;
+  readonly quoted: AgentCardParagraph;
+}
+
+/** A long text of a recommendation card: a string, or a list of up to 16 parts joined with nothing between them, a part being a string or a card fill, its string parts together at most 2,048 UTF-16 code units with no control or direction character (as agentTextString). A text holds a fill only where its description names the value. */
+export type AgentCardParagraph = AgentReadingParagraphString | readonly AgentCardParagraphPart[];
+
+/** One part of a card paragraph: a string, or a card fill. */
+export type AgentCardParagraphPart = AgentReadingParagraphString | AgentCardFill;
+
+/** A value of a recommendation card Studio fills into a text: fill, the path of a field, its names from the top joined by dots, at most three of them. */
+export interface AgentCardFill {
+  readonly fill: string;
+}
 
 /** The MCP statement tool a language is served as, as data only, or null where the language has none. tool: the tool's name, run_, a lower-case word and _read, _query or _command. holdsNoTables: true where the language's engines hold no object inspect_schema lists, so inspect_schema refuses them by name and points to this tool. text: the tool's words. leastTimeout: the least timeout a call takes, with the reason a smaller one is refused, absent read as null, where the shared least holds. answersWarnings: true where the tool's answers carry the provider's warnings, absent read as false, where an answer carries none. withholdsDatabase: true where a connection's database setting is a stored value list_connections leaves out, absent read as false, where list_connections keeps it. Studio fixes the rest of the tool: it takes the request as a non-empty string under statement, takes no database key and no offset, refuses an input key it does not name, and fences the request with the language's request form. */
 export type AgentMcpTool = {
