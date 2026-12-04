@@ -11,7 +11,6 @@ import {
 } from "@/lib/db/providers/document/couchbase/generators";
 import { FIRESTORE_GENERATORS } from "@/lib/db/providers/document/firestore/console/generators";
 import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generators";
-import { S3_GENERATORS } from "@/lib/db/providers/objectstore/s3/console/generators";
 import { KUBECTL_GENERATORS } from "@/lib/db/providers/platform/kubernetes/generators";
 import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
 import { MSSQL_GENERATOR_QUOTE, MSSQL_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/mssql-generators";
@@ -52,7 +51,6 @@ type TemplateDialect = {
 const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   libredb: LIBREDB_GENERATORS,
   firestore: FIRESTORE_GENERATORS,
-  s3: S3_GENERATORS,
   kubectl: KUBECTL_GENERATORS,
 } satisfies Record<Exclude<BundledQueryDialect, TemplateDialect>, DialectGenerators>);
 

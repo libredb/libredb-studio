@@ -1092,7 +1092,8 @@ export interface ProviderCapabilities {
    * package states as data; no arm of Studio's names it.
    *
    * `"s3"` is the S3 provider's: one AWS CLI read command per run, `aws s3 ls`, the `aws s3api` reads its table names,
-   * or Studio's own `preview`.
+   * or the package's own `preview`, the command language its provider package states as data; no arm of Studio's
+   * names it.
    *
    * `"kubectl"` is the Kubernetes provider's: one statement of a read-only kubectl subset per run. It landed through one
    * record in each registry and no arm anywhere else.

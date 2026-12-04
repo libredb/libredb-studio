@@ -849,23 +849,6 @@ export const SPARK_FIELD_RULES: Readonly<Partial<Record<ConnectionField, Connect
 );
 
 /**
- * The form checks of S3-compatible object storage, in the provider's own sentences, as its declaration states them.
- * The provider module is server code the dialog cannot import, so the three patterns and the access key ID's range are
- * copies of the exports of src/lib/db/providers/objectstore/s3/connection-options.ts and constants.ts, and
- * tests/unit/lib/db-ui-config.test.ts holds each copy, and each sentence, to the provider's.
- */
-export const S3_FIELD_RULES: Readonly<Partial<Record<ConnectionField, ConnectionFieldRule>>> = declaredMember(
-  "s3",
-  "fieldRules",
-);
-
-/**
- * The sentences the connection dialog draws under the fields of S3-compatible object storage, as its declaration
- * states them, exported so the docs and the tests can be held to the same words.
- */
-export const S3_FIELD_HINTS: Readonly<Partial<Record<ConnectionField, string>>> = declaredMember("s3", "fieldHints");
-
-/**
  * Kubernetes' form checks, in the provider's own sentences, as its declaration states them. The provider module is
  * server code the dialog cannot import, so each pattern states its rule, and tests/unit/lib/db-ui-config.test.ts
  * holds each pattern and sentence to the provider's: Default namespace is a copy of the provider's label pattern, and

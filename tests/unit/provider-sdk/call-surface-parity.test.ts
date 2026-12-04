@@ -1712,7 +1712,14 @@ describe("the call surface census", () => {
     }
 
     expect(differing).toEqual([]);
-    expect(vacuity.runs).toBeGreaterThan(200);
+    // Every placement of every spec, and every operation at once per placement, of every declaration: counted from the
+    // declarations, so the floor moves with the fleet, and at least one spec is walked.
+    const specs = engineDeclarations().reduce(
+      (sum, declaration) => sum + declaration.facets.maintenanceSpecs.length,
+      0,
+    );
+    expect(specs).toBeGreaterThan(0);
+    expect(vacuity.runs).toBe((specs + engineDeclarations().length) * PLACEMENT_ANSWERS.length);
     expect(vacuity.withdrawsOperation).toBeGreaterThan(0);
     expect(vacuity.withdrawsPlacement).toBeGreaterThan(0);
     expect(vacuity.namesKill).toBeGreaterThan(0);
@@ -1762,7 +1769,14 @@ describe("the call surface census", () => {
     }
 
     expect(differing).toEqual([]);
-    expect(vacuity.runs).toBeGreaterThan(200);
+    // Every placement of every spec, and every operation at once per placement, of every declaration: counted from the
+    // declarations, so the floor moves with the fleet, and at least one spec is walked.
+    const specs = engineDeclarations().reduce(
+      (sum, declaration) => sum + declaration.facets.maintenanceSpecs.length,
+      0,
+    );
+    expect(specs).toBeGreaterThan(0);
+    expect(vacuity.runs).toBe((specs + engineDeclarations().length) * PLACEMENT_ANSWERS.length);
     expect(vacuity.withdrawsOperation).toBeGreaterThan(0);
     expect(vacuity.withdrawsPlacement).toBeGreaterThan(0);
     expect(vacuity.namesKill).toBeGreaterThan(0);

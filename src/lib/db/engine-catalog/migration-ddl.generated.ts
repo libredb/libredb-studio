@@ -266,15 +266,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
     dropTable: "dropTableStandard",
     reasons: Object.freeze([] as const),
   }),
-  s3: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- S3-compatible object storage: Cannot generate table DDL. S3 stores objects under keys with no schema, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "S3 stores objects under keys with no schema, so there is no column definition to change.",
-    ] as const),
-  }),
   snowflake: Object.freeze({
     tableDdl: "written",
     transactionWrapper: null,

@@ -3099,7 +3099,7 @@ services:
   # the principals and every seeded object.
   # ---------------------------------------------------------------------------------------
   minio:
-    build: { context: ./docker/minio, target: server }
+    build: { context: ./packages/provider-s3/tests/fixtures/docker/minio, target: server }
     image: libredb-fixture/minio:RELEASE.2025-10-15T17-29-55Z
     pull_policy: build
     container_name: libredb-minio
@@ -3131,14 +3131,14 @@ services:
     memswap_limit: 2816M
 
   minio-principals:
-    build: { context: ./docker/minio, target: mc }
+    build: { context: ./packages/provider-s3/tests/fixtures/docker/minio, target: mc }
     image: libredb-fixture/mc:RELEASE.2025-08-13T08-35-41Z
     pull_policy: build
     container_name: libredb-minio-principals
     profiles: ["s3-minio"]
     restart: "no"
     depends_on: { minio: { condition: service_healthy } }
-    volumes: ["./docker/s3:/s3:ro"]
+    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro"]
     environment: &s3-root-env
       S3_ROOT_ACCESS_KEY: libredb
       S3_ROOT_SECRET_KEY: "Probe123pass!"
@@ -3164,7 +3164,7 @@ services:
     profiles: ["s3-minio"]
     restart: "no"
     depends_on: { minio: { condition: service_healthy } }
-    volumes: &s3-seed-mounts ["./docker/s3:/s3:ro", "./tests/fixtures/s3/preview:/preview:ro"]
+    volumes: &s3-seed-mounts ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro", "./packages/provider-s3/tests/fixtures/s3/preview:/preview:ro"]
     environment: &s3-seed-root-env
       S3_SEED_ACCESS_KEY: libredb
       S3_SEED_SECRET_KEY: "Probe123pass!"
@@ -3172,7 +3172,7 @@ services:
     <<: *s3-one-shot-limits
 
   minio-region:
-    build: { context: ./docker/minio, target: server }
+    build: { context: ./packages/provider-s3/tests/fixtures/docker/minio, target: server }
     image: libredb-fixture/minio:RELEASE.2025-10-15T17-29-55Z
     pull_policy: build
     container_name: libredb-minio-region
@@ -3194,14 +3194,14 @@ services:
     memswap_limit: 2560M
 
   minio-region-principals:
-    build: { context: ./docker/minio, target: mc }
+    build: { context: ./packages/provider-s3/tests/fixtures/docker/minio, target: mc }
     image: libredb-fixture/mc:RELEASE.2025-08-13T08-35-41Z
     pull_policy: build
     container_name: libredb-minio-region-principals
     profiles: ["s3-region"]
     restart: "no"
     depends_on: { minio-region: { condition: service_healthy } }
-    volumes: ["./docker/s3:/s3:ro"]
+    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro"]
     environment: *s3-root-env
     entrypoint: ["sh", "/s3/principals.sh", "http://minio-region:9000"]
     <<: *s3-one-shot-limits
@@ -3247,7 +3247,7 @@ services:
     container_name: libredb-silo-principals
     restart: "no"
     depends_on: { silo: { condition: service_healthy } }
-    volumes: ["./docker/s3:/s3:ro"]
+    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro"]
     environment:
       <<: *s3-root-env
       MC_CONFIG_DIR: /tmp/.mc
@@ -3270,7 +3270,7 @@ services:
     container_name: libredb-s3-certs
     profiles: ["s3-tls"]
     restart: "no"
-    volumes: ["./docker/s3:/s3:ro", "s3-certs:/certs"]
+    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro", "s3-certs:/certs"]
     entrypoint: ["sh", "/s3/certs.sh", "/certs", "0"]
     <<: *s3-one-shot-limits
 
@@ -3305,7 +3305,7 @@ services:
     image: alpine/openssl:3.5.8@sha256:3f25da71f70eba788067daac3f3df03bd1de7a7c52ed89fa93b94ad2c92d986b
     container_name: libredb-garage-keys
     restart: "no"
-    volumes: ["./docker/s3:/s3:ro", "s3-garage-keys:/keys"]
+    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro", "s3-garage-keys:/keys"]
     entrypoint: ["sh", "/s3/garage-keys.sh", "/keys"]
     <<: *s3-one-shot-limits
 
@@ -3318,7 +3318,7 @@ services:
       GARAGE_RPC_SECRET_FILE: /keys/rpc.secret
       GARAGE_ADMIN_TOKEN_FILE: /keys/admin.token
       GARAGE_METRICS_TOKEN_FILE: /keys/metrics.token
-    volumes: ["./docker/s3/garage.toml:/etc/garage.toml:ro", "s3-garage-keys:/keys:ro"]
+    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3/garage.toml:/etc/garage.toml:ro", "s3-garage-keys:/keys:ro"]
     ports:
       # Only the S3 API; RPC (3901) and admin (3903) stay on the compose network.
       - "127.0.0.1:3900:3900"
@@ -3346,7 +3346,7 @@ services:
     # service_started: the health probe passes before any layout exists, so garage-setup polls
     # GetClusterHealth itself until the status is healthy.
     depends_on: { garage: { condition: service_started } }
-    volumes: ["./docker/s3:/s3:ro", "s3-garage-keys:/keys:ro"]
+    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro", "s3-garage-keys:/keys:ro"]
     environment:
       GARAGE_KEYS_DIR: /keys
     entrypoint: ["sh", "/s3/garage-setup.sh", "http://garage:3903"]
@@ -3357,7 +3357,7 @@ services:
     container_name: libredb-garage-seed
     restart: "no"
     depends_on: { garage-setup: { condition: service_completed_successfully } }
-    volumes: ["./docker/s3:/s3:ro", "./tests/fixtures/s3/preview:/preview:ro", "s3-garage-keys:/keys:ro"]
+    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro", "./packages/provider-s3/tests/fixtures/s3/preview:/preview:ro", "s3-garage-keys:/keys:ro"]
     environment:
       S3_SEED_ACCESS_KEY: GK000000000000000000000001
       S3_SEED_SECRET_KEY_FILE: /keys/rw.secret
@@ -3397,7 +3397,7 @@ services:
     container_name: libredb-rustfs-principals
     restart: "no"
     depends_on: { rustfs: { condition: service_healthy } }
-    volumes: ["./docker/s3:/s3:ro"]
+    volumes: ["./packages/provider-s3/tests/fixtures/docker/s3:/s3:ro"]
     environment:
       <<: *s3-root-env
       MC_CONFIG_DIR: /tmp/.mc

@@ -22,7 +22,6 @@ export const BUNDLED_CATALOG = Object.freeze({
   opensearch: Object.freeze({ location: "external", connectBudgetMs: null }),
   oracle: Object.freeze({ location: "external", connectBudgetMs: null }),
   postgres: Object.freeze({ location: "external", connectBudgetMs: null }),
-  s3: Object.freeze({ location: "external", connectBudgetMs: null }),
   snowflake: Object.freeze({ location: "external", connectBudgetMs: 80000 }),
   spark: Object.freeze({ location: "external", connectBudgetMs: null }),
   trino: Object.freeze({ location: "external", connectBudgetMs: null }),

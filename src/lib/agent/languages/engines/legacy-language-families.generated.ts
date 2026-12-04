@@ -14,7 +14,6 @@ export interface LegacyLanguageFamilies {
   readonly kubectl: KubectlFamily;
   readonly libredbkv: ModuleLanguageFamily<"libredbkv">;
   readonly mongo: MongoFamily;
-  readonly s3api: ModuleLanguageFamily<"s3api">;
 }
 
 /** The module languages besides Studio's reference language, one directory each under src/lib/agent/languages. */

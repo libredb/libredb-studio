@@ -177,7 +177,6 @@ describe("the plan-estimate operation of each language", () => {
       mongo: "mongo.plan.estimate",
       libredbkv: null,
       cypher: null,
-      s3api: null,
       fsquery: null,
     });
     expect(Object.isFrozen(AGENT_PLAN_ESTIMATE_OPERATION)).toBe(true);

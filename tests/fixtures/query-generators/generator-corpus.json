@@ -17,7 +17,6 @@
  "provider opensearch": "2b19aa30a6c832004bcc13949858e0c7b37af237b15631593bde31e4feeb3177",
  "provider oracle": "240f6e2db123fd591c4b43d4ebb3cff60bfa658a784866f7508ea63015787c1a",
  "provider postgres": "679bfcb1686fcef81a284ed52a9eed05b7ca66af131defa27000e3513cdbc468",
- "provider s3": "714c7c7ff23486fcf9df93f4cfe50af7b993f33e9f1fe6083b488e86def5f086",
  "provider snowflake": "da456dbc41331eedc0a35ac6c44cc8b11e785060194f2a573a851e844bc6e30d",
  "provider spark": "841c62fd39a1dd11390fb9d7a53e568eda8bcbadc0ec6038880e1603fa77cd12",
  "provider trino": "5ba5931f0260893a42dd250bb49ea461b890bc853e6a09cd19da328efdf44ebe",

@@ -712,6 +712,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/db/types.ts", ids: ["etcd"], line: '| "etcd"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["influxdb"], line: '| "influxdb"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["influxdb3"], line: '| "influxdb3"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["s3"], line: '| "s3"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["s3"], line: '| "s3"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -813,12 +815,6 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
       "MongoDB's legacy command envelope takes on every read a name key of at least one character: readMongoCommand in src/lib/db/providers/document/mongodb/envelope.ts refuses a collection that is no string or empty by missing-collection",
   },
   {
-    member: "engines[].editor.language.completionData",
-    engines: ["s3"],
-    reason:
-      "S3's legacy console completes its command line from a provider of its own: registerS3CompletionProvider in src/lib/db/providers/objectstore/s3/editor-completions.ts, held by tests/unit/editor/s3-completions.test.ts",
-  },
-  {
     member: "engines[].editor.language.completionData.positions",
     engines: ["firestore", "neo4j"],
     reason:
@@ -912,6 +908,18 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     engines: ["cassandra", "elasticsearch", "opensearch", "spark"],
     reason:
       "each legacy SQL provider says what its SQL is written in as its statementLanguage label (src/lib/db/providers/sql/{cassandra,search,spark}/index.ts), the words this member states as data, held by tests/unit/lib/agent/engine-view.test.ts",
+  },
+  {
+    member: "engines[].objects.keyScan.levels|keyScanRootedLevels",
+    engines: ["firestore"],
+    reason:
+      'Firestore\'s legacy Keys panel walks its keys one level at a time from a root of its own kind, levels { rootKind: "collection" }: FIRESTORE_KEY_SCAN in src/lib/db/providers/document/firestore/key-scan.ts, held by tests/unit/db/firestore/key-scan-ids.test.ts "the Keys panel declaration"',
+  },
+  {
+    member: "engines[].presentation.icon.shapes[]|iconEllipseShape",
+    engines: ["db2", "duckdb", "libredb", "mssql", "oracle"],
+    reason:
+      "each legacy mark draws an ellipse: OracleIcon, MSSQLIcon, LibreDBIcon, DuckDBIcon and Db2Icon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows",
   },
 ];
 
