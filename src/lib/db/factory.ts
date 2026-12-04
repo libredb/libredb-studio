@@ -66,6 +66,7 @@ import { registerOwnerRemoval } from "./owner-removal";
 import { type SessionCapacity, sessionCapacity } from "./session-capacity";
 import { assertStatementsReviewed } from "./statement-review";
 import { handedReadRoots } from "./read-roots";
+import { connectionStatementTimeout } from "./statement-timeout";
 import { clientCapabilities } from "./client-capabilities";
 import { IDLE_TIMEOUT_MS, SWEEP_INTERVAL_MS } from "./idle-sweep";
 import {
@@ -1967,10 +1968,12 @@ export async function getOrCreateReadOnlyMetadataSession(
  * as the connection as given. A read-only place then reads the read roots its open would be handed (`handedReadRoots` in
  * ./read-roots), the rule `packageOpenContext` runs again at the open, so a connection it refuses reads no cache and
  * dials no tunnel. The connection the package is handed is checked next (`assertOpenableBeforeTunnel` in
- * ./open-check, which takes a tunnel that is on and not yet opened), and the entry is keyed by its package's name and
- * the frame `frameCacheKey` answers for the connection as given, which is the entry's frame, the editor's key, and
- * frames the tunnel's route as a legacy key does; that frame's credentials digest frames the agent credential too, so
- * a connection that differs only in it opens an entry of its own.
+ * ./open-check, which takes a tunnel that is on and not yet opened), then the statement timeout the open is handed,
+ * the connection's query timeout or Studio's default (`connectionStatementTimeout` in ./statement-timeout), which
+ * refuses a malformed one by name, not-sent, before the tunnel, the cache and the open. The entry is keyed by its
+ * package's name and the frame `frameCacheKey` answers for the connection as given, which is the entry's frame, the
+ * editor's key, and frames the tunnel's route as a legacy key does; that frame's credentials digest frames the agent
+ * credential too, so a connection that differs only in it opens an entry of its own.
  */
 async function openPackageEntry(
   connection: EngineConnection,
@@ -1992,6 +1995,9 @@ async function openPackageEntry(
   const allowExternalFileAccess = execution.allowExternalFileAccess === true;
   const framed: EditorExecutionContext = isPlainData(execution) ? { ...execution, allowExternalFileAccess } : execution;
   assertOpenableBeforeTunnel(engine, opensAs, framed);
+  // The statement timeout the package's open is handed, the connection's own or Studio's default; a malformed one is
+  // refused by name here, before the tunnel, the cache and the open.
+  const statementTimeoutMs = connectionStatementTimeout(connection);
   // Pure, and already passed by the check above, which refused every tunnel this would refuse.
   const tunnelDecision = decideTunnel(opensAs, engine);
   const owner = engine.grants.singleWriterFile ? undefined : execution.owner;
@@ -2027,7 +2033,8 @@ async function openPackageEntry(
     place.flights,
     key,
     meta,
-    (flight) => openCachedSession(connection, opensAs, engine, opened, flight, place, tunnelDecision),
+    (flight) =>
+      openCachedSession(connection, opensAs, engine, opened, flight, place, tunnelDecision, statementTimeoutMs),
     wait,
   );
 }
@@ -2042,8 +2049,8 @@ function refused(sentence: string): DatabaseConfigError {
 /**
  * The open `openPackageEntry` shares under `flight.key` for a provider package's record: it opens the session as
  * `opensAs`, the connection or the copy `agentSessionConnection` answers for a read-only session, through the one open
- * function within the engine's connect budget, with the flight's signal as the open's stop and
- * `place`'s pool, and admits it into `place`'s cache, unless a removal or a cache close overtook it (`flight.signal`, or a close of the
+ * function within the engine's connect budget, with the flight's signal as the open's stop, `statementTimeoutMs`, the
+ * connection's statement timeout, as the open's, and `place`'s pool, and admits it into `place`'s cache, unless a removal or a cache close overtook it (`flight.signal`, or a close of the
  * caches still running, `cacheClosesRunning`), in which case it closes what it opened under the teardown's deadlines
  * and fails as overtaken, admitting nothing. A stop of the package's open by the flight's signal fails as overtaken
  * too. Nothing is awaited between the check and the admission. A read-only statement session whose open's refinement
@@ -2070,6 +2077,7 @@ async function openCachedSession(
   flight: Flight<OpenMeta>,
   place: PackagePlace,
   tunnelDecision: TunnelDecision,
+  statementTimeoutMs: number,
 ): Promise<CachedSession> {
   const deadline = Date.now() + flight.meta.budget;
   let admitted: CachedSession | undefined;
@@ -2089,6 +2097,7 @@ async function openCachedSession(
             execution,
             purpose: "connect",
             options: {},
+            statementTimeoutMs,
             within: { deadline, signal: flight.signal },
             ...(place.pool !== undefined && { pool: place.pool }),
           }),
@@ -2135,9 +2144,11 @@ async function openCachedSession(
 }
 
 /**
- * Opens `engine` for `connection` once, never cached, for Test Connection: the one open function, which runs the one
- * ordered open check first, with the open's deadline and the signal that stops it, `within`, the test's own, and the
- * statement timeout the caller states, `statementTimeoutMs` (`EngineOpen.statementTimeoutMs`). A legacy record answers
+ * Opens `engine` for `connection` once, never cached, for Test Connection and the published library's own session
+ * (`sessionBackedProvider` in src/lib/provider-host/session-backed-provider.ts): the one open function, which runs the
+ * one ordered open check first, with the open's deadline and the signal that stops it, `within`, the caller's own, and
+ * the statement timeout the caller states, `statementTimeoutMs` (`EngineOpen.statementTimeoutMs`), which a provider
+ * package's record requires: Test Connection's own, the library's the connection's. A legacy record answers
  * its provider built with `options`, that statement timeout as its query timeout, and `execution`, and not connected,
  * which the caller connects under its own deadline; a provider package's record answers its connected session, its
  * open handed that statement timeout, and a session the package answers after the stop is closed by the host core.

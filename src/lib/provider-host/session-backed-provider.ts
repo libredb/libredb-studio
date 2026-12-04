@@ -12,8 +12,10 @@
  *    `readOnlyStatements`, `FacetNotOfferedError` naming `console.execute`, not-sent, since its package's execute takes
  *    no read-only request and its `queryReadOnly` would be absent;
  * 2. runs the one ordered open check for the connection and `execution`, purpose connect (`assertOpenable` in
- *    src/lib/db/open-check.ts), every refusal marked not-sent, so a connection that can never open is refused when the
- *    provider is built, as the factory refuses it;
+ *    src/lib/db/open-check.ts), then reads the connection's statement timeout (`connectionStatementTimeout` in
+ *    src/lib/db/statement-timeout.ts), every refusal marked not-sent, so a connection that can never open, or whose
+ *    query timeout is no whole number of milliseconds, is refused when the provider is built, as the factory refuses
+ *    it;
  * 3. installs the host core once from the `library` composition root (`installHostCoreOf` in ./instance), built only
  *    when none is installed and never at import, so a host that builds no such provider builds and installs none. A
  *    core another root installed first, Studio's server or a test's, is refused by name (`HostCoreBootOrderError`) and
@@ -21,7 +23,8 @@
  * 4. answers the provider, frozen.
  *
  * Its `connect()` opens the session through the factory's one-shot open of any record (`openEngineOnce` in
- * src/lib/db/factory.ts), the one open function, under the engine's connect budget (`packageConnectBudget`); the
+ * src/lib/db/factory.ts), the one open function, under the engine's connect budget (`packageConnectBudget`), handed
+ * that statement timeout; the
  * execution context reaches the package's open context (`packageOpenContext` in ./open-context), so `readOnly` with
  * `sendsStatements` opens a read-only statement session, `readOnly` alone a read-only session, and the file-access
  * posture, the owner and its pool share are handed as the open context states them. A second call while connected, or
@@ -35,7 +38,8 @@
  * the open's signal and resolves once the open settled; a session the package answers afterwards is closed (by the host
  * core when the stop reached the open first, by this provider when the answer did), and every waiting `connect()` is
  * refused with a `ConnectionError` naming the disconnect, not-sent. `ProviderOptions` are not read: a provider package's open reads none (the pool
- * is core's, TLS is the connection's `ssl`, the statement timeout the connection's `queryTimeout`).
+ * is core's, TLS is the connection's `ssl`, the statement timeout the connection's `queryTimeout`, which the open is
+ * handed too).
  *
  * Each member reads through the caller facade Studio's route of that call reads through, on a target of the
  * provider's one session (`TargetEntry` in src/lib/api/session-target.ts), so what a facade answers a route it
@@ -190,6 +194,7 @@ import {
   StudioTimeoutRefusal,
 } from "@/lib/db/errors";
 import { openDeadlineSentence } from "@/lib/db/connect-budget";
+import { connectionStatementTimeout } from "@/lib/db/statement-timeout";
 import { assertMaintenanceOffered } from "@/lib/db/engine-facets/maintenance";
 import { prepareHostPage } from "@/lib/db/host-paging";
 import {
@@ -346,7 +351,8 @@ interface SessionHold {
  * see the module's docblock.
  *
  * @throws {FacetNotOfferedError} Not-sent, for a read-only statement session of an engine that offers none.
- * @throws {DatabaseConfigError} Not-sent, when the open check refuses the connection.
+ * @throws {DatabaseConfigError} Not-sent, when the open check refuses the connection, or its query timeout is no whole
+ *   number of milliseconds from 1 to 2147483647.
  * @throws {HostCoreBootOrderError} When another composition root installed the process's host core.
  */
 export async function sessionBackedProvider(
@@ -355,26 +361,29 @@ export async function sessionBackedProvider(
   execution: ProviderExecutionContext,
 ): Promise<DatabaseProvider> {
   const readOnlyStatementSession = execution.readOnly === true && execution.sendsStatements === true;
-  await buildPhase(async () => {
+  const statementTimeoutMs = await buildPhase(async () => {
     if (readOnlyStatementSession && !engine.offers.readOnlyStatements) {
       throw new FacetNotOfferedError(NO_READ_ONLY_EXECUTE, undefined, "console", "execute");
     }
     assertOpenable(engine, connection, execution, "connect");
+    return connectionStatementTimeout(connection);
   });
   installHostCoreOf(createHostCore, "library");
   const scrub = providerTextScrub(connection, "any");
-  const hold = ownSessionHold(connection, engine, execution, answeredBy(engine, scrub));
+  const hold = ownSessionHold(connection, engine, execution, statementTimeoutMs, answeredBy(engine, scrub));
   return providerOver(connection, engine, scrub, hold, readOnlyStatementSession);
 }
 
 /**
  * The hold of ONE session of the provider's own: `connect()` opens it through `openEngineOnce` under the engine's
- * connect budget and `disconnect()` closes it under the teardown's deadlines; see the module's docblock.
+ * connect budget, handed `statementTimeoutMs`, and `disconnect()` closes it under the teardown's deadlines; see the
+ * module's docblock.
  */
 function ownSessionHold(
   connection: DatabaseConnection,
   engine: EngineRecord,
   execution: ProviderExecutionContext,
+  statementTimeoutMs: number,
   answered: Answered,
 ): SessionHold {
   /** The provider's one session, held while connected. */
@@ -410,7 +419,7 @@ function ownSessionHold(
     const signal = deadlineSignal(deadline, stop);
     let current: TargetEntry;
     try {
-      const answer = await openEngineOnce(connection, engine, execution, { deadline, signal }, {});
+      const answer = await openEngineOnce(connection, engine, execution, { deadline, signal }, {}, statementTimeoutMs);
       current = { opened: { form: "session", ...openedSession(answer) }, engine, lastUsed: Date.now(), running: 0 };
     } catch (error) {
       // A stop the disconnect or the deadline caused is Studio's answer, no failure of the package's.

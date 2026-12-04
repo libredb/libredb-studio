@@ -13,12 +13,13 @@
  * - `"session"`: a package's connected session, with the package's declared environment and the socket egress service
  *   its open was handed, which every later call is given.
  * A legacy open reads the caller's `options` and is bounded by nothing, since it connects nothing; a package's open
- * reads `within`, its deadline and the signal that stops it, and refuses an open without one as a host defect, before
- * the package's `open` is called. The statement timeout a caller states (`EngineOpen.statementTimeoutMs`, Test
- * Connection's) feeds both layouts from one field: a legacy provider is built with it as its query timeout, and a
- * package's open is handed it as its context's `statementTimeoutMs`, by which the package bounds its connect's waits;
- * Studio ends nothing at it. One that is no whole number of milliseconds in the SDK's range (`isStatementTimeout`), or
- * one stated beside a legacy option's own query timeout, is a host defect raised before either open is called.
+ * reads `within`, its deadline and the signal that stops it, and its statement timeout, and refuses an open without
+ * either as a host defect, before the package's `open` is called. The statement timeout a caller states
+ * (`EngineOpen.statementTimeoutMs`: Test Connection's own, and the connection's on every other open of a package) feeds
+ * both layouts from one field: a legacy provider is built with it as its query timeout, and a package's open is handed
+ * it as its context's `statementTimeoutMs`, by which the package bounds its connect's waits; Studio ends nothing at it.
+ * One that is no whole number of milliseconds in the SDK's range (`isStatementTimeout`), or one stated beside a legacy
+ * option's own query timeout, is a host defect raised before either open is called.
  *
  * Nothing here wraps an error: the provider factory (src/lib/db/factory.ts) runs it inside `buildPhase` for a build and
  * for Test Connection's one open (`openEngineOnce`), and inside `connectPhase` for the editor's cached open that
@@ -53,9 +54,11 @@ export interface EngineOpen {
    */
   readonly options: ProviderOptions;
   /**
-   * The statement timeout the open's caller runs under, in whole milliseconds, where it states one (Test Connection
-   * does): a legacy provider is built with it as its query timeout, and a package's open is handed it as its context's
-   * `statementTimeoutMs`. No deadline: the open still ends at `within`'s.
+   * The statement timeout the open's caller runs under, in whole milliseconds: a legacy provider is built with it as its
+   * query timeout where its caller states one (Test Connection does), and a package's open is handed it as its
+   * context's `statementTimeoutMs`, which every open of a package states: Test Connection's own, and the connection's
+   * query timeout or Studio's default on every other (`connectionStatementTimeout` in src/lib/db/statement-timeout.ts).
+   * No deadline: the open still ends at `within`'s.
    */
   readonly statementTimeoutMs?: number;
   /**
@@ -112,7 +115,7 @@ async function openPackageEngine(
   execution: ProviderExecutionContext,
   within: { readonly deadline: number; readonly signal: AbortSignal },
   pool: PackageOpenRequest["pool"],
-  statementTimeoutMs: number | undefined,
+  statementTimeoutMs: number,
 ): Promise<OpenedPackageSession> {
   const served = servedPackage(engine);
   const env = packageEnvironment(served.manifest);
@@ -123,7 +126,7 @@ async function openPackageEngine(
     deadline: within.deadline,
     signal: within.signal,
     ...(pool !== undefined && { pool }),
-    ...(statementTimeoutMs !== undefined && { statementTimeoutMs }),
+    statementTimeoutMs,
   });
   const late = (error: unknown): void => {
     logger.warn("[DB] A provider package's open Studio stopped waiting for failed afterwards.", {
@@ -150,8 +153,9 @@ async function openPackageEngine(
  * @throws {DatabaseConfigError} Not-sent, when the open check refuses the connection; or a refusal of the record's
  * open.
  * @throws {HostDefectError} When the host refused a package's open, carrying the refusals (`openPackageEngine`).
- * @throws {Error} A host defect, raised before either open is called: a package's open without `within`, or a
- * statement timeout that is no whole number of milliseconds in the SDK's range or is stated twice.
+ * @throws {Error} A host defect, raised before either open is called: a package's open without `within` or without a
+ * statement timeout, or a statement timeout that is no whole number of milliseconds in the SDK's range or is stated
+ * twice.
  * @throws A provider constructor's or the package's error, by reference.
  */
 export async function openEngine(engine: EngineRecord, open: EngineOpen): Promise<OpenedEngine> {
@@ -178,6 +182,11 @@ export async function openEngine(engine: EngineRecord, open: EngineOpen): Promis
   if (open.within === undefined) {
     throw new Error(
       "A provider package's engine was opened without a deadline and a signal: its open connects, so a caller that gives neither is a host defect.",
+    );
+  }
+  if (statementTimeoutMs === undefined) {
+    throw new Error(
+      "A provider package's engine was opened without a statement timeout: every Studio open of a package states the one its connection runs under, so a caller that states none is a host defect.",
     );
   }
   return {

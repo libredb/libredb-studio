@@ -30,6 +30,7 @@ import { randomUUID } from "node:crypto";
 import {
   type CallContext,
   callRefusalSentence,
+  DEFAULT_CONNECT_BUDGET_MS,
   type ExecuteRequest,
   type OpenContext,
   rowsSource,
@@ -725,6 +726,32 @@ describe("a provider package's engine on its own language's MCP statement tool",
       }
     } finally {
       error.mockRestore();
+    }
+  });
+
+  test("a package engine's open is handed the connection's statement timeout", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      // The package's connect waited the handed bound and got nothing, so it answers in its own words naming it.
+      const seen = hooksFor(WORDS, {
+        open: (ctx) => Promise.reject(new Error(`no answer within ${ctx.statementTimeoutMs} ms`)),
+      });
+      const start = Date.now();
+      const opened = await call(WORDS, listedOf(WORDS, { queryTimeout: 5_000 }), '{"read":"topics"}');
+      expect(seen.opens.map((ctx) => ctx.statementTimeoutMs)).toEqual([5_000]);
+      // Studio still waits the engine's connect budget.
+      expect(seen.opens[0]?.deadline ?? 0).toBeGreaterThanOrEqual(start + DEFAULT_CONNECT_BUDGET_MS - 1_000);
+      expect(opened.isError).toBe(true);
+      expect(opened.content.map(({ text }) => text)).toEqual([
+        databaseContentNotice(authorOf(WORDS)),
+        `${MCP_ENGINE_ERROR_PREFIX}no answer within 5000 ms`,
+      ]);
+      expect(opened.structuredContent).toEqual({
+        error: { kind: "connection", code: "CONNECTION_ERROR", outcome: "not-sent" },
+      });
+    } finally {
+      error.mockRestore();
+      hooksFor(WORDS);
     }
   });
 

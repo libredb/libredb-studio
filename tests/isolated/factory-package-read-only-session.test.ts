@@ -47,6 +47,9 @@ import { errorOutcome } from "@/lib/db/error-record";
 import { type EngineConnection, type EngineRecord, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
+import { packageConnectBudget } from "@/lib/provider-host/open-context";
+import { QUERY_TIMEOUT_REFUSAL } from "@/lib/db/statement-timeout";
+import { DEFAULT_QUERY_TIMEOUT } from "@/lib/db/types";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
 import { PROVIDER_TEXT_WITHHELD, scrubProviderText } from "@/lib/db/operations/provider-text";
@@ -1199,6 +1202,70 @@ describe("the local file of a provider package's read-only sessions", () => {
         if (answer !== `${sentence} | not-sent | undefined`) found.push(`${label}, ${kind}: ${answer}`);
         if (names(recorder).length > 0) found.push(`${label}, ${kind}: the package saw ${names(recorder).join(", ")}`);
         if (getExecutionProfileCacheStats().size > 0) found.push(`${label}, ${kind}: an entry was cached`);
+      }
+    }
+    expect(found).toEqual([]);
+    await clearProviderCache();
+  });
+});
+
+describe("the statement timeout of a provider package's cached sessions", () => {
+  /** Every place of the factory that caches a package's session. */
+  const PLACES = [
+    ["the editor's session", getOrCreateEditorSession],
+    ["the metadata session", getOrCreateMetadataSession],
+    ["the read-only statement session", getOrCreateReadOnlyStatementSession],
+    ["the read-only metadata session", getOrCreateReadOnlyMetadataSession],
+  ] as const;
+
+  test("every cached session of a package engine is handed the connection's statement timeout, or Studio's default where it states none, and still waits the engine's connect budget", async () => {
+    const budget = packageConnectBudget(engineOf(MAIN));
+    const found: string[] = [];
+    for (const [stated, handed] of [
+      [5_000, 5_000],
+      [undefined, DEFAULT_QUERY_TIMEOUT],
+    ] as const) {
+      for (const [place, open] of PLACES) {
+        await clearProviderCache();
+        const hooks = record(MAIN);
+        const start = Date.now();
+        await open(connectionOf(MAIN, { queryTimeout: stated }), engineOf(MAIN), ADMIN);
+        const [ctx] = openContexts(hooks);
+        if (ctx?.statementTimeoutMs !== handed) found.push(`${place}, ${stated}: handed ${ctx?.statementTimeoutMs}`);
+        if ((ctx?.deadline ?? 0) < start + budget - 1_000)
+          found.push(`${place}, ${stated}: a deadline short of the budget`);
+        if (ctx?.signal.aborted !== false) found.push(`${place}, ${stated}: a signal aborted at the open`);
+      }
+    }
+    expect(found).toEqual([]);
+    await clearProviderCache();
+  });
+
+  test("a package connection whose query timeout is no whole number of milliseconds is refused by name, not-sent, before the cache, the tunnel and the open", async () => {
+    const found: string[] = [];
+    for (const malformed of [0, "5000"]) {
+      for (const [place, open] of PLACES) {
+        await clearProviderCache();
+        tunnelDials.length = 0;
+        const hooks = record(ROOTS);
+        const connection = connectionOf(ROOTS, {
+          port: 7001,
+          queryTimeout: 5_000,
+          agentReadRoots: ["root"],
+          sshTunnel: { enabled: true, host: "bastion.local", port: 22, username: "u", authMethod: "password" },
+        });
+        // The well-formed twin is cached under the same key: the key leaves the query timeout out.
+        await open(connection, engineOf(ROOTS), ADMIN);
+        hooks.calls.length = 0;
+        tunnelDials.length = 0;
+        const error = await rejection(
+          open({ ...connection, queryTimeout: malformed } as EngineConnection, engineOf(ROOTS), ADMIN),
+        );
+        const answer =
+          error instanceof DatabaseConfigError ? `${error.message} | ${errorOutcome(error)}` : String(error);
+        if (answer !== `${QUERY_TIMEOUT_REFUSAL} | not-sent`) found.push(`${place}, ${malformed}: ${answer}`);
+        if (names(hooks).length > 0) found.push(`${place}, ${malformed}: the package saw ${names(hooks).join(", ")}`);
+        if (tunnelDials.length > 0) found.push(`${place}, ${malformed}: a tunnel was dialled`);
       }
     }
     expect(found).toEqual([]);

@@ -862,6 +862,7 @@ describe("the sessions of a provider package's engine", () => {
           signal: new AbortController().signal,
         },
         {},
+        60_000,
       ),
     );
     expect(typeof once.session.health).toBe("function");
@@ -886,6 +887,7 @@ describe("the sessions of a provider package's engine", () => {
         ADMIN,
         { deadline: Date.now() + 1_000, signal: new AbortController().signal },
         {},
+        60_000,
       );
       expect(open).toHaveBeenCalledTimes(2);
       expect(open.mock.calls[1]?.[0]).toBe(engineOf(MAIN));
