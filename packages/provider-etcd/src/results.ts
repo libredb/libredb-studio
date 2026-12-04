@@ -64,8 +64,8 @@ export interface WatchOutcome {
   /** The range as the warning names it: "/apisix/routes/ (prefix)". */
   readonly rangeLabel: string;
   readonly windowMs: number;
-  /** Set when the default window was capped by the query timeout less the margin (spec 5.3). */
-  readonly capped?: { readonly queryTimeoutMs: number };
+  /** Set when the default window was capped by the time Studio gives the command less the margin (spec 5.3). */
+  readonly capped?: { readonly callTimeMs: number };
 }
 
 /**
@@ -337,7 +337,7 @@ function watchWarning(outcome: WatchOutcome): string {
         ? `Watched ${outcome.rangeLabel}: stopped at ${plural(count, "event")}.`
         : `Watched ${outcome.rangeLabel}: stopped at its byte budget after ${plural(count, "event")}.`;
   if (outcome.capped === undefined) return ended;
-  return `${ended} The window was capped at ${window} by this connection's query timeout (${duration(outcome.capped.queryTimeoutMs)}); raise Query Timeout in the connection to watch longer.`;
+  return `${ended} The window was capped at ${window} by the time Studio gives this command (${duration(outcome.capped.callTimeMs)}); raise Query Timeout in the connection to watch longer.`;
 }
 
 function watchShape(outcome: WatchOutcome, shaping: Shaping): Shape {

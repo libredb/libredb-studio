@@ -363,7 +363,7 @@ describe("--command-timeout, the one global flag (spec 5.1.2)", () => {
       line: 1,
       column: 7,
       message:
-        "--command-timeout is above this connection's query timeout, 60 s: lower it, or raise Query Timeout in the connection's settings.",
+        "--command-timeout is above the time Studio gives this command, 60 s: lower it, or raise Query Timeout in the connection's settings.",
     });
   });
 
@@ -400,16 +400,16 @@ describe("--command-timeout, the one global flag (spec 5.1.2)", () => {
     }
   });
 
-  test("above the connection's query timeout it is refused, naming the cap", () => {
+  test("above the time Studio gives the command it is refused, naming the cap", () => {
     expect(refusal("get /a --command-timeout=61s")).toEqual({
       code: "limit-too-large",
       line: 1,
       column: 7,
       message:
-        "--command-timeout is above this connection's query timeout, 60 s: lower it, or raise Query Timeout in the connection's settings.",
+        "--command-timeout is above the time Studio gives this command, 60 s: lower it, or raise Query Timeout in the connection's settings.",
     });
     expect(refusal("get /a --command-timeout=1500ms", { ...LIMITS, maxCommandTimeoutMs: 1_200 }).message).toContain(
-      "query timeout, 1200 ms:",
+      "this command, 1200 ms:",
     );
   });
 
@@ -434,7 +434,7 @@ describe("--command-timeout, the one global flag (spec 5.1.2)", () => {
     expect(refusal("watch /a --command-timeout=56s")).toMatchObject({
       code: "limit-too-large",
       message:
-        "--command-timeout sets the watch window, which is at most 55 s on this connection, its query timeout less the time a watch needs to return its events: lower it, or raise Query Timeout in the connection's settings.",
+        "--command-timeout sets the watch window, which is at most 55 s for this command, the time Studio gives it less the time a watch needs to return its events: lower it, or raise Query Timeout in the connection's settings.",
     });
   });
 

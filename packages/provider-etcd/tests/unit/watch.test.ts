@@ -199,7 +199,7 @@ describe("the window (spec 5.3)", () => {
   test("a window that was capped says so, for results.ts's warning", async () => {
     const { context, timers } = harness();
     const live = liveWatch();
-    const capped = { ...BOUNDS, windowMs: 4_000, capped: { queryTimeoutMs: 5_000 } };
+    const capped = { ...BOUNDS, windowMs: 4_000, capped: { callTimeMs: 5_000 } };
     const pending = runBoundedWatch(createFakeEtcdClient({ watch: live.watch }), REQUEST, capped, context);
     expect(timers.map((timer) => timer.ms)).toEqual([4_000]);
     timers[0].fn();
@@ -208,7 +208,7 @@ describe("the window (spec 5.3)", () => {
       endedBy: "window",
       rangeLabel: LABEL,
       windowMs: 4_000,
-      capped: { queryTimeoutMs: 5_000 },
+      capped: { callTimeMs: 5_000 },
     });
   });
 

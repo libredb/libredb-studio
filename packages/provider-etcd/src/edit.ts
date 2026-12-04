@@ -140,10 +140,12 @@ function languageOf(view: ValueView): string {
 }
 
 /**
- * The build's answer where it needs no read (spec 4.5): read-only mode (E6), a part other than the value and
- * a protected key (E8) are refused, and a request that names another kind or no key is raised, each before
- * any request; undefined where the build goes on to read the key. The provider asks it before its walk reads
- * the grants, so none of these sends a request (spec 5.6).
+ * The build's answer where it needs no read (spec 4.5): read-only mode (E6) and a protected key (E8) are refused,
+ * and a request that names another kind, another part than the value, or no key is raised, each before any
+ * request; undefined where the build goes on to read the key. Another part is raised as the current read raises it
+ * (`currentKey`), since a current read has no refusal to answer, so one request reads as one fact on both: Studio's
+ * Source tab offers the edit of the value part alone, with this sentence as the other parts' reason. The record asks
+ * it before its walk reads the grants, so none of these sends a request (spec 5.6).
  */
 export function refuseValueEditBeforeRead(
   context: Pick<EtcdSurfaceContext, "readOnly">,
@@ -153,7 +155,7 @@ export function refuseValueEditBeforeRead(
   if (readOnly !== undefined) return refuse("privilege", readOnly.message);
   if (request.kind !== "key") throw new QueryError(KEY_KIND_ONLY);
   const key = keyOf(request.path);
-  if (request.partId !== VALUE_PART) return refuse("unsupported", METADATA_NOT_EDITED);
+  if (request.partId !== VALUE_PART) throw new QueryError(METADATA_NOT_EDITED);
   const protectedKey = refuseBeforeSend(assessCommand(valueEditCommand(key)), context);
   return protectedKey === undefined ? undefined : refuse("unsupported", protectedKey.message);
 }

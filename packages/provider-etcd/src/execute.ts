@@ -25,7 +25,7 @@
  * request read before a write is mapped as a read, since no write left the client. The sentences
  * worded here are the outcomes only this module sees: a guarded Txn whose compare failed, a
  * compaction that overtook a read between its pages (plan Review Focus 2), a page that cannot move
- * the read on, and a query timeout that leaves a watch no window (KE5); and two refusals of a command
+ * the read on, and a command time that leaves a watch no window (KE5); and two refusals of a command
  * a caller built past the parser's bounds: a watch window above its cap, and a lease id that is not
  * hexadecimal.
  */
@@ -118,10 +118,12 @@ export interface ExecutionBounds {
   /** The time a watch at its cap keeps, before the call's deadline ends its call, to return its events (spec 5.3, KE5). */
   readonly watchMarginMs: number;
   /**
-   * The connection's query timeout, which caps a watch's window and which the watch sentences name (spec 5.3, KE5);
-   * each call's deadline is the context's `deadline`.
+   * The time Studio gives this command, the call's time left in whole seconds (time.ts `callTimeMs`), which caps a
+   * watch's window so it closes before the call's deadline, and which the watch sentences name (spec 5.3, KE5); each
+   * call's deadline is the context's `deadline`, this time's end. Studio gives a console command its connection's
+   * Query Timeout and a margin of its own, so raising Query Timeout raises it.
    */
-  readonly queryTimeoutMs: number;
+  readonly callTimeMs: number;
 }
 
 /**
@@ -131,7 +133,7 @@ export interface ExecutionBounds {
  * stopped at B with 7 and 127 rows in 99 and 48 ms; KE5: watches under a 5 s and a 2 s query timeout
  * returned at most 11 ms past their cap, and one under a 1 s query timeout was refused at once).
  */
-export const ETCD_READ_BOUNDS: Omit<ExecutionBounds, "rowLimit" | "queryTimeoutMs"> = {
+export const ETCD_READ_BOUNDS: Omit<ExecutionBounds, "rowLimit" | "callTimeMs"> = {
   firstPageSize: 100,
   maxPageSize: 500,
   byteBudget: 8 * 1024 * 1024,
@@ -804,9 +806,9 @@ function formatMs(ms: number): string {
 
 /**
  * A watch (spec 5.3): its window is the typed --command-timeout, else etcdctl's 5 seconds, and at
- * most the query timeout less the watch margin, while the call's own deadline stays the context's
- * deadline. A default window the cap shortened says so in its warning. A query timeout at or below
- * the margin leaves no window, and a typed window above the cap is refused as the parser refuses
+ * most the time Studio gives the command less the watch margin, so the window always closes before the
+ * call's own deadline, which stays the context's deadline. A default window the cap shortened says so
+ * in its warning. A time at or below the margin leaves no window, and a typed window above the cap is refused as the parser refuses
  * it, each naming both, with no request (KE5).
  */
 async function watch(
@@ -815,16 +817,16 @@ async function watch(
   typedWindowMs: number | undefined,
   context: ExecutionContext,
 ): Promise<WatchOutcome> {
-  const { queryTimeoutMs, watchMarginMs, rowLimit, byteBudget } = context.bounds;
-  const cap = queryTimeoutMs - watchMarginMs;
+  const { callTimeMs, watchMarginMs, rowLimit, byteBudget } = context.bounds;
+  const cap = callTimeMs - watchMarginMs;
   if (cap <= 0) {
     throw new QueryError(
-      `This connection's query timeout of ${formatMs(queryTimeoutMs)} leaves a watch no window, because a watch keeps its last ${formatMs(watchMarginMs)} to return its events: raise Query Timeout in the connection's settings to watch.`,
+      `The time Studio gives this command, ${formatMs(callTimeMs)}, leaves a watch no window, because a watch keeps its last ${formatMs(watchMarginMs)} to return its events: raise Query Timeout in the connection's settings to watch.`,
     );
   }
   if (typedWindowMs !== undefined && typedWindowMs > cap) {
     throw new QueryError(
-      `The watch window of ${formatMs(typedWindowMs)} that --command-timeout sets is above ${formatMs(cap)}, this connection's query timeout less the ${formatMs(watchMarginMs)} a watch keeps to return its events: lower it, or raise Query Timeout in the connection's settings.`,
+      `The watch window of ${formatMs(typedWindowMs)} that --command-timeout sets is above ${formatMs(cap)}, the time Studio gives this command less the ${formatMs(watchMarginMs)} a watch keeps to return its events: lower it, or raise Query Timeout in the connection's settings.`,
     );
   }
   const range = commandRange({ key: command.key, rangeEnd: command.rangeEnd, prefix: command.prefix, fromKey: false });
@@ -839,7 +841,7 @@ async function watch(
     request,
     {
       windowMs: typedWindowMs ?? Math.min(DEFAULT_WATCH_WINDOW_MS, cap),
-      ...(capped ? { capped: { queryTimeoutMs } } : {}),
+      ...(capped ? { capped: { callTimeMs } } : {}),
       rowLimit,
       byteBudget,
       rangeLabel: describeRange(range),

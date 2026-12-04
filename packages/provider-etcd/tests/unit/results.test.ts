@@ -652,15 +652,15 @@ describe("watch (spec 5.2, 5.3)", () => {
     ]);
   });
 
-  test("a window the query timeout capped says so, and how to watch longer (R12 UX-13)", () => {
-    expect(result(watch({ windowMs: 4_000, capped: { queryTimeoutMs: 5_000 } })).warnings).toEqual([
+  test("a window the command's time capped says so, and how to watch longer (R12 UX-13)", () => {
+    expect(result(watch({ windowMs: 4_000, capped: { callTimeMs: 5_000 } })).warnings).toEqual([
       {
         message:
-          "Watched /apisix/routes/ (prefix) for 4 s: no event. The window was capped at 4 s by this connection's query timeout (5 s); raise Query Timeout in the connection to watch longer.",
+          "Watched /apisix/routes/ (prefix) for 4 s: no event. The window was capped at 4 s by the time Studio gives this command (5 s); raise Query Timeout in the connection to watch longer.",
       },
     ]);
-    expect(result(watch({ windowMs: 1_500, capped: { queryTimeoutMs: 2_250 } })).warnings?.[0].message).toContain(
-      "for 1500 ms: no event. The window was capped at 1500 ms by this connection's query timeout (2250 ms)",
+    expect(result(watch({ windowMs: 1_500, capped: { callTimeMs: 2_250 } })).warnings?.[0].message).toContain(
+      "for 1500 ms: no event. The window was capped at 1500 ms by the time Studio gives this command (2250 ms)",
     );
   });
 });

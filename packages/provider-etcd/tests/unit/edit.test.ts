@@ -130,6 +130,11 @@ function sealed(request: EditPlanRequest, answer: EditPlanAnswer): EditApplyRequ
   };
 }
 
+/** A current read of `key`'s value part, `over` changing one member. */
+function current(key: string, over: Partial<EditCurrentRequest> = {}): EditCurrentRequest {
+  return { action: "current", path: [key], kind: "key", partId: "value", ...over };
+}
+
 function refusalOf(answer: EditPlanAnswer) {
   if (answer.built) throw new Error("expected a refusal, got a plan");
   return answer.refusal;
@@ -287,14 +292,14 @@ describe("buildEtcdValueEdit: the refusals that send nothing (spec 4.5, E6, E8)"
     });
   }
 
-  test("a part other than the value is refused, not raised, since the conformance helper submits the first readable part", async () => {
+  test("a part other than the value is raised before any request, as the current read raises it, since a current read has no refusal to answer", async () => {
     const client = createFakeEtcdClient();
-    const answer = await buildEtcdValueEdit(client, surface(), edit("/app/cfg", "{}", { partId: "metadata" }));
-    expect(refusalOf(answer)).toEqual({
-      refusal: "unsupported",
-      sentence: "etcd keeps a key's metadata itself: only its value is edited.",
-      at: { within: "none" },
-    });
+    const planned = buildEtcdValueEdit(client, surface(), edit("/app/cfg", "{}", { partId: "metadata" }));
+    await expect(planned).rejects.toThrow(
+      new QueryError("etcd keeps a key's metadata itself: only its value is edited."),
+    );
+    const read = readEtcdValueEditCurrent(client, surface(), current("/app/cfg", { partId: "metadata" }));
+    expect(await read.catch((error: unknown) => error)).toEqual(await planned.catch((error: unknown) => error));
     expect(client.calls).toEqual([]);
   });
 
@@ -645,10 +650,11 @@ describe("one fact, one sentence: the Source tab's reason for not offering the e
       const document = await readEtcdObjectSource(holding(key, "v"), surface(), [key], "key");
       const part = document.parts.find((candidate) => candidate.id === "metadata");
       const request = edit(key, "{}", { partId: "metadata" });
-      const answer = await buildEtcdValueEdit(holding(key, "v"), surface(), request);
+      const raised = await buildEtcdValueEdit(holding(key, "v"), surface(), request).catch((error: unknown) => error);
+      expect(raised).toBeInstanceOf(QueryError);
       expect(part !== undefined && "edit" in part ? part.edit : "no readable metadata part").toEqual({
         offered: false,
-        reason: refusalOf(answer).sentence,
+        reason: (raised as QueryError).message,
       });
     });
   }
@@ -1345,10 +1351,6 @@ describe("applyEtcdValueEdit: the answer after the send (spec 4.5, 5.6)", () => 
 });
 
 describe("readEtcdValueEditCurrent: what the value holds now, read as Studio's compare before an apply reads it", () => {
-  function current(key: string, over: Partial<EditCurrentRequest> = {}): EditCurrentRequest {
-    return { action: "current", path: [key], kind: "key", partId: "value", ...over };
-  }
-
   test("an unchanged key answers the text and language the plan read, in one read under the surface's deadline", async () => {
     const stored = '{"feature":false}';
     const built = await buildEtcdValueEdit(holding("/app/cfg", stored), surface(), edit("/app/cfg", "{}"));

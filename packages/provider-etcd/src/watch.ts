@@ -2,7 +2,7 @@
  * The bounded watch of spec 5.3, through the one method of the seam it calls.
  *
  * One watch runs for its window, which execute.ts decides (the typed --command-timeout, else
- * etcdctl's 5 seconds, capped by the query timeout less the watch margin), and ends early at the
+ * etcdctl's 5 seconds, capped by the time Studio gives the command less the watch margin), and ends early at the
  * row limit or at the byte budget of spec 5.4. The window is closed by the injected clock, never by
  * the call's deadline, which stays the deadline the caller gives (spec 5.3): the window's timer aborts this
  * loop's own signal, and a batch that arrives once the window has run out is not held, so a timer
@@ -37,7 +37,7 @@ export async function runBoundedWatch(
   request: EtcdWatchRequest,
   bounds: {
     readonly windowMs: number;
-    readonly capped?: { readonly queryTimeoutMs: number };
+    readonly capped?: { readonly callTimeMs: number };
     readonly rowLimit: number;
     readonly byteBudget: number;
     readonly rangeLabel: string;
@@ -72,7 +72,7 @@ export async function runBoundedWatch(
   signal.addEventListener("abort", forward, { once: true });
   const opened = context.now();
   // The window ends the stream as a timeout, so a stream grpc-js never gave a transport is raised as the failure to
-  // connect a get's query timeout raises, and one whose create etcd never answered as the window's deadline, since it
+  // connect a get's deadline raises, and one whose create etcd never answered as the window's deadline, since it
   // watched nothing: neither is answered as a quiet window (spec 5.3, 5.6).
   const releaseWindow = context.setTimer(bounds.windowMs, () => {
     endedBy ??= "window";

@@ -4,8 +4,8 @@
  * describes). A principal the proof admits is refused every write, compaction, defragmentation, snapshot, member and
  * user change as an authorization refusal, and the server's keys, revision and leases read the same before and after;
  * root, the positive control, is admitted every one. That every read the table holds, run through the record for every
- * principal, answers no seeded key name or value is for the record's tests to hold, since only the record runs a read
- * end to end.
+ * principal, answers no seeded key name or value is held by agent-provider.test.ts's describe "every read of the table
+ * answers no key name or value", since only the record runs a read end to end.
  */
 import { describe, expect, test } from "bun:test";
 import { proveEtcdReadOnly } from "../../src/agent-read-only-proof";

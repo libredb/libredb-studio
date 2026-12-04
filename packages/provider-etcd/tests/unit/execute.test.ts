@@ -60,7 +60,7 @@ const CONNECTION: EtcdErrorConnection = {
   receiveCapBytes: 16 * 1024 * 1024,
   timeoutMs: 60_000,
 };
-const BOUNDS: ExecutionBounds = { ...ETCD_READ_BOUNDS, rowLimit: 500, queryTimeoutMs: 60_000 };
+const BOUNDS: ExecutionBounds = { ...ETCD_READ_BOUNDS, rowLimit: 500, callTimeMs: 60_000 };
 /** Small bounds, so a few keys cross every page boundary: P 2, a ceiling of 4, 5 rows, 1,000 bytes. */
 const SMALL: ExecutionBounds = {
   rowLimit: 5,
@@ -69,7 +69,7 @@ const SMALL: ExecutionBounds = {
   byteBudget: 1_000,
   cellLimit: 100,
   watchMarginMs: 1_000,
-  queryTimeoutMs: 60_000,
+  callTimeMs: 60_000,
 };
 
 /** The parse limits the provider builds from the same bounds (plan Task 19). */
@@ -77,8 +77,8 @@ function limitsOf(bounds: ExecutionBounds): EtcdParseLimits {
   return {
     maxLimit: bounds.rowLimit,
     txnRangeLimit: bounds.firstPageSize,
-    maxCommandTimeoutMs: bounds.queryTimeoutMs,
-    maxWatchWindowMs: bounds.queryTimeoutMs - bounds.watchMarginMs,
+    maxCommandTimeoutMs: bounds.callTimeMs,
+    maxWatchWindowMs: bounds.callTimeMs - bounds.watchMarginMs,
   };
 }
 
@@ -1878,18 +1878,18 @@ describe("watch, through execute (spec 5.3, KE5)", () => {
     await pending;
   });
 
-  test("a query timeout that leaves less than 5 seconds after the margin caps the window, and the outcome says by what", async () => {
-    const h = harness({ bounds: { ...BOUNDS, queryTimeoutMs: 5_000 } });
+  test("a command time that leaves less than 5 seconds after the margin caps the window, and the outcome says by what", async () => {
+    const h = harness({ bounds: { ...BOUNDS, callTimeMs: 5_000 } });
     const fake = createFakeEtcdClient({ watch: open });
     const pending = run(fake, "watch /app/ --prefix", h);
     await Promise.resolve();
     expect(h.timers.map((timer) => timer.ms)).toEqual([4_000]);
     h.timers[0].fn();
-    expect(await pending).toMatchObject({ outcome: { windowMs: 4_000, capped: { queryTimeoutMs: 5_000 } } });
+    expect(await pending).toMatchObject({ outcome: { windowMs: 4_000, capped: { callTimeMs: 5_000 } } });
   });
 
   test("--command-timeout is the window and sets no deadline; --rev and --prev-kv travel on the request", async () => {
-    const h = harness({ bounds: { ...BOUNDS, queryTimeoutMs: 5_000 } });
+    const h = harness({ bounds: { ...BOUNDS, callTimeMs: 5_000 } });
     const fake = createFakeEtcdClient({ watch: open });
     const pending = executeCommand(
       fake,
@@ -1948,31 +1948,31 @@ describe("watch, through execute (spec 5.3, KE5)", () => {
     expect(error.message).toContain("etcd user reader may read: /app/ (prefix).");
   });
 
-  test("KE5: a query timeout at or below the margin leaves no window, and the watch is refused with no request", async () => {
-    const h = harness({ bounds: { ...BOUNDS, queryTimeoutMs: 1_000 } });
+  test("KE5: a command time at or below the margin leaves no window, and the watch is refused with no request", async () => {
+    const h = harness({ bounds: { ...BOUNDS, callTimeMs: 1_000 } });
     const fake = createFakeEtcdClient({ watch: open });
     const error = await failure(executeCommand(fake, parse("watch /app/ --prefix"), h.context));
     expect(error).toBeInstanceOf(QueryError);
     expect(error.message).toBe(
-      "This connection's query timeout of 1 s leaves a watch no window, because a watch keeps its last 1 s to return its events: raise Query Timeout in the connection's settings to watch.",
+      "The time Studio gives this command, 1 s, leaves a watch no window, because a watch keeps its last 1 s to return its events: raise Query Timeout in the connection's settings to watch.",
     );
     expect(fake.calls).toEqual([]);
   });
 
   test("a typed window above the cap is refused as the parser refuses it, whatever limits the text was parsed with", async () => {
-    const h = harness({ bounds: { ...BOUNDS, queryTimeoutMs: 5_000 } });
+    const h = harness({ bounds: { ...BOUNDS, callTimeMs: 5_000 } });
     const fake = createFakeEtcdClient({ watch: open });
     const error = await failure(
       executeCommand(fake, parse("watch /app/ --prefix --command-timeout=4500ms"), h.context),
     );
     expect(error.message).toBe(
-      "The watch window of 4,500 ms that --command-timeout sets is above 4 s, this connection's query timeout less the 1 s a watch keeps to return its events: lower it, or raise Query Timeout in the connection's settings.",
+      "The watch window of 4,500 ms that --command-timeout sets is above 4 s, the time Studio gives this command less the 1 s a watch keeps to return its events: lower it, or raise Query Timeout in the connection's settings.",
     );
     expect(fake.calls).toEqual([]);
   });
 
   test("a typed window equal to the cap is the window", async () => {
-    const h = harness({ bounds: { ...BOUNDS, queryTimeoutMs: 5_000 } });
+    const h = harness({ bounds: { ...BOUNDS, callTimeMs: 5_000 } });
     const fake = createFakeEtcdClient({ watch: open });
     const pending = executeCommand(fake, parse("watch /app/ --prefix --command-timeout=4s"), h.context);
     await Promise.resolve();
@@ -1981,8 +1981,8 @@ describe("watch, through execute (spec 5.3, KE5)", () => {
     expect(await pending).toMatchObject({ outcome: { windowMs: 4_000 } });
   });
 
-  test("a query timeout that leaves exactly 5 seconds after the margin does not shorten the window, so it is not capped", async () => {
-    const h = harness({ bounds: { ...BOUNDS, queryTimeoutMs: 6_000 } });
+  test("a command time that leaves exactly 5 seconds after the margin does not shorten the window, so it is not capped", async () => {
+    const h = harness({ bounds: { ...BOUNDS, callTimeMs: 6_000 } });
     const fake = createFakeEtcdClient({ watch: open });
     const pending = run(fake, "watch /app/ --prefix", h);
     await Promise.resolve();
@@ -2146,9 +2146,8 @@ describe("every error this module words is a QueryError of the contract's query 
       () => run(createFakeEtcdClient({ range: async () => rangeAnswer([], true) }), "get /app/ --prefix"),
     ],
     [
-      "a query timeout that leaves a watch no window",
-      () =>
-        run(createFakeEtcdClient(), "watch /app/ --prefix", harness({ bounds: { ...BOUNDS, queryTimeoutMs: 1_000 } })),
+      "a command time that leaves a watch no window",
+      () => run(createFakeEtcdClient(), "watch /app/ --prefix", harness({ bounds: { ...BOUNDS, callTimeMs: 1_000 } })),
     ],
     [
       "a typed watch window above the cap",
@@ -2156,7 +2155,7 @@ describe("every error this module words is a QueryError of the contract's query 
         executeCommand(
           createFakeEtcdClient(),
           parse("watch /app/ --prefix --command-timeout=4500ms"),
-          harness({ bounds: { ...BOUNDS, queryTimeoutMs: 5_000 } }).context,
+          harness({ bounds: { ...BOUNDS, callTimeMs: 5_000 } }).context,
         ),
     ],
   ];

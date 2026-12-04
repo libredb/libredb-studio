@@ -1610,8 +1610,8 @@ export function parseEtcdCommand(text: string, limits: EtcdParseLimits): ParseRe
     const cap = isWatch ? limits.maxWatchWindowMs : limits.maxCommandTimeoutMs;
     if (timeout.ms > cap) {
       const message = isWatch
-        ? `--command-timeout sets the watch window, which is at most ${formatMs(cap)} on this connection, its query timeout less the time a watch needs to return its events: lower it, or raise Query Timeout in the connection's settings.`
-        : `--command-timeout is above this connection's query timeout, ${formatMs(cap)}: lower it, or raise Query Timeout in the connection's settings.`;
+        ? `--command-timeout sets the watch window, which is at most ${formatMs(cap)} for this command, the time Studio gives it less the time a watch needs to return its events: lower it, or raise Query Timeout in the connection's settings.`
+        : `--command-timeout is above the time Studio gives this command, ${formatMs(cap)}: lower it, or raise Query Timeout in the connection's settings.`;
       return fail(refusal("limit-too-large", message, at(timeout.word)));
     }
   }
