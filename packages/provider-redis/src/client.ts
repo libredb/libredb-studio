@@ -85,7 +85,7 @@ export function redisDriverOptions(
  * unwritable connection, a reply it could not read). `redis-errors` sets `name` on its prototype and ioredis re-exports
  * the class; the name is read, so the test's stand-in driver needs no copy of the class.
  */
-function isServerErrorReply(error: unknown): error is Error {
+export function isServerErrorReply(error: unknown): error is Error {
   return error instanceof Error && error.name === "ReplyError";
 }
 

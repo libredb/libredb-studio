@@ -1,0 +1,597 @@
+/**
+ * The Redis object surface: the numbered databases as the one container level, the key patterns a bounded `SCAN`
+ * groups and the function libraries `FUNCTION LIST` names as the two kinds, and a library's Lua source. Ported from
+ * Studio's legacy provider (src/lib/db/providers/keyvalue/redis.ts at ee6a8a52f: `listContainers`, `countObjects`,
+ * `listObjects`, `describeObject`, `describeObjects`, `readObjectSource`, `withDatabase`, `scanKeyGroups` and the
+ * readers beside them) with its readings and sentences. The edit of a library is round G's (the object edit call), so
+ * no part here offers one yet.
+ *
+ * THE MODEL IS THE MANIFEST'S. The levels and kinds every read checks a path or a kind against are the manifest's
+ * `objects` (`REDIS_OBJECT_MODEL`), handed to each read as a parameter, so a read never takes a database from a fixed
+ * position or answers for a kind the model does not declare: a container level is found by its id and a path's
+ * length follows the declared levels.
+ *
+ * A CONNECTION OF ITS OWN FOR A READ OF A DATABASE (`withDatabase`). The tree names the database it reads, and a
+ * `SELECT` on the session's client would move every other user of the stored connection, so each count, listing and
+ * description of a key pattern opens a client in that database, reads and closes it. That connection is opened within
+ * the read's own call, waiting what the call has left, and every wait ends when the call's signal aborts. The database
+ * list and a library's source are server-wide and are read on the session's client, as the legacy provider read them.
+ */
+import type Redis from "ioredis";
+import {
+  applySourceBound,
+  type ColumnSchema,
+  type Container,
+  type DatabaseObject,
+  type KindCount,
+  type ObjectDetail,
+  type ObjectDetailBatch,
+  type ObjectSourceDocument,
+  type SourceRequest,
+  type TreeAnswer,
+  type TreeRequest,
+} from "@libredb/provider-sdk/calls";
+import { comparePaths } from "@libredb/provider-sdk/objects";
+import manifest from "../libredb-provider.json" with { type: "json" };
+import { isServerErrorReply, openRedisClient, redisError } from "./client";
+import { ConnectionError, QueryError, RefusedBeforeSendError } from "./kinds";
+import { isStop, liveClient, type RedisSession, SESSION_CLOSED } from "./session";
+import { type CallTime, within } from "./time";
+
+/** One container level of the model. */
+export interface RedisContainerLevel {
+  readonly id: string;
+  readonly label: string;
+  readonly labelPlural: string;
+}
+
+/** One object kind of the model, with the members the surface reads. */
+export interface RedisObjectKind {
+  readonly id: string;
+  readonly role: string;
+  readonly label: string;
+  readonly labelPlural: string;
+  readonly hasSource?: boolean;
+  readonly sourceLanguage?: string | null;
+  readonly hasColumns?: boolean;
+  readonly acceptsSourceEdits?: boolean;
+}
+
+/** The levels and kinds the surface reads its paths and kinds against. */
+export interface RedisObjectModel {
+  readonly containerLevels: readonly RedisContainerLevel[];
+  readonly objectKinds: readonly RedisObjectKind[];
+}
+
+/** The manifest's object model: the one the record serves. */
+export const REDIS_OBJECT_MODEL: RedisObjectModel = manifest.engines[0].objects;
+
+/** How many keys one `SCAN` walk samples before it stops: the key pattern kind's whole bound. */
+const KEY_SCAN_LIMIT = 1000;
+
+/**
+ * What a key pattern count was counted from when the walk stopped on its key budget: a walk that stopped early counted
+ * the groupings it saw, so the count is a floor, while a walk whose cursor came back to 0 saw the whole keyspace and
+ * is exact. Phrased to follow "counted from".
+ */
+const KEY_SCAN_SAMPLE_SENTENCE = `the first ${KEY_SCAN_LIMIT.toLocaleString("en-US")} keys of one SCAN walk`;
+
+/**
+ * The second of the two bounds a bulk column read reports: not the caller's, but the walk's own, reported on an
+ * unbounded read too, in the words the count's sample sentence uses.
+ */
+const SCAN_BOUND_SENTENCE = `the key walk stopped at ${KEY_SCAN_SAMPLE_SENTENCE}`;
+
+/** The one part id a function library's source document has. */
+const REDIS_SOURCE_PART_ID = "definition";
+
+/**
+ * The sentence a bulk column read cut by its caller's limit says, as every provider says it: a copy of Studio core's
+ * sentence, which a package imports nothing of Studio to reach.
+ */
+function callerBoundTruncationReason(limit: number): string {
+  return `the bulk column read was bounded at ${limit} object${limit === 1 ? "" : "s"} by its caller`;
+}
+
+/** The declared container levels, at most two deep, as Studio reads a declaration's depth. */
+function declaredLevels(model: RedisObjectModel): readonly RedisContainerLevel[] {
+  return model.containerLevels.slice(0, Math.min(model.containerLevels.length, 2));
+}
+
+function findKind(model: RedisObjectModel, id: string): RedisObjectKind | undefined {
+  return model.objectKinds.find((kind) => kind.id === id);
+}
+
+/**
+ * Refuses a container path that is not the declared levels, one segment each: the manifest states the `exact` path
+ * shape, so a partial path, which would leave a level unbound and answer an empty folder, is refused as a longer one is.
+ */
+function assertContainerPathShape(model: RedisObjectModel, container: readonly string[]): void {
+  const levels = declaredLevels(model);
+  if (container.length === levels.length) return;
+  const shape = levels.length === 0 ? "empty" : `[${levels.map((level) => level.label.toLowerCase()).join(", ")}]`;
+  throw new QueryError(`A Redis container path is ${shape}, received ${JSON.stringify(container)}`);
+}
+
+/** Refuses an object path that is not the declared levels and the object's name: no kind is attached to another. */
+function assertObjectPathShape(model: RedisObjectModel, kind: string, path: readonly string[]): void {
+  const shape = [...declaredLevels(model).map((level) => level.label.toLowerCase()), "name"];
+  if (path.length === shape.length) return;
+  throw new QueryError(`A Redis "${kind}" path is [${shape.join(", ")}], received ${JSON.stringify(path)}`);
+}
+
+/** The segment of `path` belonging to the declared container level `id`, never a fixed position. */
+function containerSegment(model: RedisObjectModel, path: readonly string[], id: string): string {
+  const levels = declaredLevels(model);
+  const index = levels.findIndex((level) => level.id === id);
+  const segment = index < 0 ? undefined : path.slice(0, levels.length)[index];
+  if (segment === undefined) {
+    throw new QueryError(
+      `A Redis path needs a "${id}" container level and a segment for it; the declaration is ` +
+        `[${levels.map((level) => level.id).join(", ")}] and the path is ${JSON.stringify(path)}`,
+    );
+  }
+  return segment;
+}
+
+/**
+ * The numbered database one container path names. A path of the wrong length and a segment that is not a number are
+ * refused rather than read as database 0, which on this engine is a different set of keys entirely. A number no server
+ * has is not refused here: the server answers "ERR DB index is out of range" in its own words, which name the
+ * deployment's real limit.
+ */
+function containerDatabase(model: RedisObjectModel, container: readonly string[]): number {
+  assertContainerPathShape(model, container);
+  const segment = containerSegment(model, container, "schema");
+  if (!/^\d+$/.test(segment)) {
+    throw new QueryError(`A Redis database is a number, received ${JSON.stringify(segment)}`);
+  }
+  return Number(segment);
+}
+
+/** The grouping one key belongs to: `user:123` and `user:456` are both `user:*`, and a key with no colon is its own. */
+function keyGrouping(key: string): string {
+  const colonIdx = key.indexOf(":");
+  if (colonIdx > 0) {
+    return key.substring(0, colonIdx) + ":*";
+  }
+  return key;
+}
+
+/**
+ * The three columns every row of a key grouping has, derived rather than read from a catalog: Redis publishes no schema
+ * for a key, so `key` is the real key name and the primary one, and `value` and `type` carry the value types sampled
+ * from the first three keys of the grouping, which is why a grouping holding strings and hashes reads `string/hash`.
+ */
+function keyGroupColumns(sampledTypes: ReadonlySet<string>): ColumnSchema[] {
+  const types = Array.from(sampledTypes);
+  return [
+    { name: "key", type: "string", nullable: false, isPrimary: true },
+    { name: "value", type: types.join("/"), nullable: true, isPrimary: false },
+    { name: "type", type: types.join(", "), nullable: false, isPrimary: false },
+  ];
+}
+
+/**
+ * The `databases` value out of a `CONFIG GET databases` reply, found by its key: `CONFIG GET` accepts a glob and
+ * answers every matching parameter, so a position is a property of the request. A reply with no usable value raises,
+ * since 16 would be a number nobody measured and 1 would hide fifteen databases that may hold keys.
+ */
+function parseDatabaseCount(reply: unknown): number {
+  const entries = Array.isArray(reply) ? reply : [];
+  for (let index = 0; index + 1 < entries.length; index += 2) {
+    if (String(entries[index]) !== "databases") continue;
+    const count = Number(entries[index + 1]);
+    if (Number.isInteger(count) && count > 0) return count;
+    throw new QueryError(`Redis answered a CONFIG GET databases value of ${JSON.stringify(entries[index + 1])}`);
+  }
+  throw new QueryError("Redis answered no databases value to CONFIG GET databases");
+}
+
+/**
+ * The library names out of a `FUNCTION LIST` reply, in the server's order. Measured against redis 8.10.0 through
+ * ioredis (RESP2): one entry per library, each a flat key/value list, so the name is read by its key `library_name`,
+ * never at `entry[1]`; an entry with no `library_name` is skipped, since a row that cannot be addressed must not become
+ * a tree node that opens onto nothing.
+ */
+function parseFunctionLibraries(reply: unknown): string[] {
+  const names: string[] = [];
+  for (const entry of Array.isArray(reply) ? reply : []) {
+    if (!Array.isArray(entry)) continue;
+    for (let index = 0; index + 1 < entry.length; index += 2) {
+      if (String(entry[index]) !== "library_name") continue;
+      const name = entry[index + 1];
+      if (typeof name === "string") names.push(name);
+      break;
+    }
+  }
+  return names;
+}
+
+/**
+ * One library's `library_code` out of a `FUNCTION LIST ... WITHCODE` reply, selected byte-equal. Measured on redis
+ * 8.10.0: the library dictionary is case-sensitive, so `libredb_probe` and `LIBREDB_PROBE` coexist, while the
+ * `LIBRARYNAME` argument is a case-insensitive glob, so one lookup for either name answers both, in no order the
+ * protocol promises. Undefined is absence: `FUNCTION LIST LIBRARYNAME no_such_library` answers an empty array, not an
+ * error.
+ */
+function parseFunctionLibraryCode(reply: unknown, name: string): string | undefined {
+  for (const entry of Array.isArray(reply) ? reply : []) {
+    if (!Array.isArray(entry)) continue;
+    let matched = false;
+    let code: string | undefined;
+    for (let index = 0; index + 1 < entry.length; index += 2) {
+      const key = String(entry[index]);
+      const value = entry[index + 1];
+      if (key === "library_name" && value === name) matched = true;
+      if (key === "library_code" && typeof value === "string") code = value;
+    }
+    if (matched) return code;
+  }
+  return undefined;
+}
+
+/**
+ * Whether a driver rejection is the server refusing the command itself (#2163): an unknown or renamed command ("ERR
+ * unknown command ...") or an ACL denial ("NOPERM ..."), both measured on valkey 9.1.3 for `CONFIG GET`.
+ */
+function isRefusedCommandReply(error: unknown): boolean {
+  if (!isServerErrorReply(error)) return false;
+  return error.message.startsWith("ERR unknown command") || error.message.startsWith("NOPERM ");
+}
+
+/** The words of a failure, a server refusal or a driver's own. */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** One key grouping a walk saw: how many of its keys, and the value types sampled under it. */
+interface KeyGroup {
+  count: number;
+  readonly types: Set<string>;
+}
+
+/**
+ * One bounded `SCAN` walk of the client's database, collapsed to one entry per key grouping: the one enumerator of the
+ * key pattern kind, so a count and a listing are the same walk. Bounded at `KEY_SCAN_LIMIT` keys, since a full walk of
+ * a production keyspace is unbounded work on the server, and never `KEYS *`, which blocks the server for the walk.
+ * A cursor back at "0" means the server walked everything it holds; anything else means the budget stopped the walk.
+ *
+ * The first three keys of each grouping have their `TYPE` read; a `TYPE` the server refuses leaves no type for that
+ * key rather than a guessed one.
+ */
+async function scanKeyGroups(client: Redis): Promise<{ groups: Map<string, KeyGroup>; truncated: boolean }> {
+  const groups = new Map<string, KeyGroup>();
+  let cursor = "0";
+  let totalScanned = 0;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- each page starts at the cursor the one before it answered.
+    const [nextCursor, keys] = await client.scan(cursor, "COUNT", 100);
+    cursor = nextCursor;
+    for (const key of keys) {
+      totalScanned++;
+      const prefix = keyGrouping(key);
+      let group = groups.get(prefix);
+      if (group === undefined) {
+        group = { count: 0, types: new Set() };
+        groups.set(prefix, group);
+      }
+      group.count++;
+      if (group.types.size < 3) {
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- a grouping samples types until it holds three.
+          group.types.add(await client.type(key));
+        } catch {
+          // A refused TYPE leaves the key untyped: no type is guessed for it.
+        }
+      }
+    }
+  } while (cursor !== "0" && totalScanned < KEY_SCAN_LIMIT);
+  return { groups, truncated: cursor !== "0" };
+}
+
+/** One walk turned into its key groupings, sorted by path: `SCAN` promises no order, not even between two walks. */
+async function keyspaceEntries(
+  client: Redis,
+  container: readonly string[],
+): Promise<{ entries: { object: DatabaseObject; types: ReadonlySet<string> }[]; truncated: boolean }> {
+  const { groups, truncated } = await scanKeyGroups(client);
+  const entries = [...groups.entries()]
+    .map(([pattern, info]) => ({
+      // The keys this walk saw under the prefix: a sample wherever the keyspace is larger than the bound.
+      object: { path: [...container, pattern], name: pattern, kind: "keyspace", rowCount: info.count },
+      types: info.types as ReadonlySet<string>,
+    }))
+    .sort((left, right) => comparePaths(left.object.path, right.object.path));
+  return { entries, truncated };
+}
+
+/** One walked grouping as its detail, shared by the single and the bulk read so the two spell it alike. */
+function keyspaceDetail(path: readonly string[], types: ReadonlySet<string>): ObjectDetail {
+  return { path: [...path], columns: keyGroupColumns(types), indexes: [], foreignKeys: [] };
+}
+
+/**
+ * The objects of one kind in one database, and whether the read was bounded: the one reader of either catalog, so a
+ * count, its rows and its completeness come from one read. A function library is server-scoped and the folder is per
+ * database, so the same library is listed under every database: `FUNCTION LIST` takes no database and `SELECT` does
+ * not change its answer (measured on redis 8.10.1).
+ */
+async function listIn(
+  client: Redis,
+  container: readonly string[],
+  kind: string,
+): Promise<{ objects: DatabaseObject[]; sampledFrom?: string }> {
+  if (kind === "keyspace") {
+    const { entries, truncated } = await keyspaceEntries(client, container);
+    const objects = entries.map((entry) => entry.object);
+    return truncated ? { objects, sampledFrom: KEY_SCAN_SAMPLE_SENTENCE } : { objects };
+  }
+  if (kind === "function") {
+    const reply = await client.call("FUNCTION", "LIST");
+    return {
+      objects: parseFunctionLibraries(reply)
+        .map((name) => ({ path: [...container, name], name, kind }))
+        .sort((left, right) => comparePaths(left.path, right.path)),
+    };
+  }
+  throw new QueryError(`Redis declares the kind "${kind}" but has no command that lists it`);
+}
+
+/**
+ * `read` on a client of its own in database `db`, opened within `call` and closed after the read, whatever it answered.
+ * A closed session refuses before anything is opened. A failure the read raised itself and the call's stop leave as
+ * they are; anything the driver or the server failed is the editor's "Redis error: ...", or the refusal of a
+ * reconnect's `SELECT` of the database on this connection.
+ */
+async function withDatabase<T>(
+  session: RedisSession,
+  db: number,
+  call: CallTime,
+  read: (client: Redis) => Promise<T>,
+): Promise<T> {
+  if (session.closed) throw new RefusedBeforeSendError(SESSION_CLOSED);
+  const hold = await openRedisClient(
+    session.driver,
+    session.options,
+    { db, agentProfile: session.agentProfile, oneCommand: false },
+    call,
+  );
+  try {
+    return await within(call, "command", () => read(hold.client));
+  } catch (error) {
+    if (isStop(error) || error instanceof QueryError) throw error;
+    throw redisError(hold, error);
+  } finally {
+    hold.client.disconnect();
+  }
+}
+
+/**
+ * The numbered databases this deployment has, from `CONFIG GET databases`: a stock server answers 16 and the same image
+ * in cluster mode answers 1, so the reply carries the deployment's shape. Every database is listed, the empty ones
+ * included, since all exist at all times. A server that refuses the command itself (renamed away, or an ACL user
+ * without it) lists the session's database alone, the one database known to exist; any other failure raises.
+ */
+async function listContainers(
+  session: RedisSession,
+  parent: readonly string[] | undefined,
+  call: CallTime,
+): Promise<Container[]> {
+  if (parent !== undefined && parent.length > 0) return [];
+  const hold = await liveClient(session, call);
+  const own = session.options.database;
+  let reply: unknown;
+  try {
+    reply = await within(call, "command", () => hold.client.call("CONFIG", "GET", "databases"));
+  } catch (error) {
+    if (isStop(error)) throw error;
+    if (isRefusedCommandReply(error))
+      return [{ path: [String(own)], name: String(own), level: 0, isSessionDefault: true }];
+    throw redisError(hold, error);
+  }
+  const count = parseDatabaseCount(reply);
+  return Array.from({ length: count }, (_, index) => ({
+    path: [String(index)],
+    name: String(index),
+    level: 0,
+    // A connection is in one database at all times, so the session's default is never ambiguous.
+    isSessionDefault: index === own,
+  }));
+}
+
+/**
+ * How many objects of each declared kind one database holds: each the length of its kind's listing, so a badge and
+ * its folder cannot disagree, and per kind, so a relative with no `FUNCTION` command carries its refusal there while
+ * its keyspace count stands. A count from a walk the key budget cut is a floor, marked with what it was counted from.
+ */
+async function countObjects(
+  session: RedisSession,
+  container: readonly string[],
+  call: CallTime,
+  model: RedisObjectModel,
+): Promise<Record<string, KindCount>> {
+  const db = containerDatabase(model, container);
+  return withDatabase(session, db, call, async (client) => {
+    const counts: Record<string, KindCount> = {};
+    for (const kind of model.objectKinds) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- the kinds are read one after another on the one connection.
+        const { objects, sampledFrom } = await listIn(client, container, kind.id);
+        counts[kind.id] =
+          sampledFrom === undefined ? { count: objects.length } : { count: objects.length, sampledFrom };
+      } catch (error) {
+        // The server's own sentence, unprefixed: it is shown as the reason a folder has no number.
+        counts[kind.id] = { unavailable: messageOf(error) };
+      }
+    }
+    return counts;
+  });
+}
+
+/** One kind's objects in one database, the kind checked against the model before anything is opened. */
+async function listObjects(
+  session: RedisSession,
+  container: readonly string[],
+  kind: string,
+  call: CallTime,
+  model: RedisObjectModel,
+): Promise<DatabaseObject[]> {
+  if (findKind(model, kind) === undefined) throw new QueryError(`Redis declares no object kind "${kind}"`);
+  const db = containerDatabase(model, container);
+  return withDatabase(session, db, call, async (client) => (await listIn(client, container, kind)).objects);
+}
+
+/**
+ * What one object of one kind is made of. A function library answers three empty lists with no round trip: it has no
+ * columns, indexes or foreign keys, which is a fact of the kind. A key grouping the current walk no longer holds
+ * raises, since a grouping derived from a walk ceases to exist with its last key.
+ */
+async function describeObject(
+  session: RedisSession,
+  path: readonly string[],
+  kind: string,
+  call: CallTime,
+  model: RedisObjectModel,
+): Promise<ObjectDetail> {
+  if (findKind(model, kind) === undefined) throw new QueryError(`Redis declares no object kind "${kind}"`);
+  assertObjectPathShape(model, kind, path);
+  if (kind !== "keyspace") return { path: [...path], columns: [], indexes: [], foreignKeys: [] };
+  const db = containerDatabase(model, path.slice(0, declaredLevels(model).length));
+  // The last segment, never `path[1]`: at depth 2 the second segment is a container.
+  const name = path[path.length - 1];
+  return withDatabase(session, db, call, async (client) => {
+    const info = (await scanKeyGroups(client)).groups.get(name);
+    if (info === undefined) {
+      throw new QueryError(
+        `No key under ${JSON.stringify(name)} was found in the ${KEY_SCAN_LIMIT}-key SCAN of database ${db}`,
+      );
+    }
+    return keyspaceDetail(path, info.types);
+  });
+}
+
+/**
+ * Every key grouping's detail in one database from ONE walk, at most `limit` of them in path order. Two bounds are
+ * reported and named apart: the caller's limit, and the walk's own key budget, reported on an unbounded read too. The
+ * guards run in order: the kind, the container, the limit, which is refused rather than clamped. A function library
+ * folder answers an empty batch with no round trip.
+ */
+async function describeObjects(
+  session: RedisSession,
+  container: readonly string[],
+  kind: string,
+  limit: number | undefined,
+  call: CallTime,
+  model: RedisObjectModel,
+): Promise<ObjectDetailBatch> {
+  if (findKind(model, kind) === undefined) throw new QueryError(`Redis declares no object kind "${kind}"`);
+  const db = containerDatabase(model, container);
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+    throw new QueryError(`A Redis bulk column read limit must be a positive whole number, received ${limit}`);
+  }
+  if (kind === "function") return { details: [] };
+  if (kind !== "keyspace") throw new QueryError(`Redis declares the kind "${kind}" but has no command that lists it`);
+  return withDatabase(session, db, call, async (client) => {
+    const { entries, truncated: scanTruncated } = await keyspaceEntries(client, container);
+    const bounded = limit !== undefined && entries.length > limit;
+    const details = (bounded ? entries.slice(0, limit) : entries).map((entry) =>
+      keyspaceDetail(entry.object.path, entry.types),
+    );
+    if (!bounded && !scanTruncated) return { details };
+    const reasons = [
+      ...(bounded ? [callerBoundTruncationReason(limit)] : []),
+      ...(scanTruncated ? [SCAN_BOUND_SENTENCE] : []),
+    ];
+    // The caller's limit whenever it bit; otherwise the number this read produced, since the walk's bound is a key
+    // budget and not an object count, and `reason` carries what stopped it.
+    return { details, truncated: { limit: bounded ? limit : details.length, reason: reasons.join(", and ") } };
+  });
+}
+
+/** One tree request on the session, against `model`, the manifest's unless a test hands another. */
+export async function redisTree(
+  session: RedisSession,
+  request: TreeRequest,
+  call: CallTime,
+  model: RedisObjectModel = REDIS_OBJECT_MODEL,
+): Promise<TreeAnswer> {
+  switch (request.action) {
+    case "containers":
+      return { containers: await listContainers(session, request.parent, call) };
+    case "count":
+      return { counts: await countObjects(session, request.container, call, model) };
+    case "list":
+      return { objects: await listObjects(session, request.container, request.kind, call, model) };
+    case "describe":
+      return { detail: await describeObject(session, request.path, request.kind, call, model) };
+    case "describeMany":
+      return describeObjects(session, request.container, request.kind, request.limit, call, model);
+  }
+}
+
+/**
+ * A function library's Lua source, `FUNCTION LIST LIBRARYNAME <name> WITHCODE` on the session's client, the library
+ * selected byte-equal. The kind must declare source and its language, both read off the model before anything is
+ * sent; the path must be the declared levels and the name. A library the server does not hold, or holds with no code,
+ * raises, since an empty editor over a definition that was never read is no answer. The server refusing the command is
+ * the part's refusal in its own words; a transport failure raises instead, because nobody answering is not the
+ * server's "no" (KeyDB, DragonflyDB and Garnet have no `FUNCTION` command and each refuses in its own words, measured
+ * 2026-09-11). `limit`, where given, bounds the text as the SDK bounds it.
+ */
+export async function readRedisObjectSource(
+  session: RedisSession,
+  request: SourceRequest,
+  call: CallTime,
+  model: RedisObjectModel = REDIS_OBJECT_MODEL,
+  limit?: number,
+): Promise<ObjectSourceDocument> {
+  const { path, kind } = request;
+  const spec = findKind(model, kind);
+  if (spec?.hasSource !== true) throw new QueryError(`Redis declares no readable source for the kind "${kind}"`);
+  const language = spec.sourceLanguage;
+  if (language === undefined || language === null) {
+    throw new QueryError(
+      `Redis declares readable source for the kind "${kind}" and no sourceLanguage to render it with`,
+    );
+  }
+  assertObjectPathShape(model, kind, path);
+  const name = path[path.length - 1];
+  const hold = await liveClient(session, call);
+  let reply: unknown;
+  try {
+    reply = await within(call, "command", () => hold.client.call("FUNCTION", "LIST", "LIBRARYNAME", name, "WITHCODE"));
+  } catch (error) {
+    if (isStop(error)) throw error;
+    if (!isServerErrorReply(error)) {
+      throw new ConnectionError(
+        `Failed to read the Redis function library ${JSON.stringify(name)}: ${messageOf(error)}`,
+      );
+    }
+    return {
+      path: [...path],
+      kind,
+      parts: [{ id: REDIS_SOURCE_PART_ID, label: "Definition", unavailable: error.message }],
+    };
+  }
+  const code = parseFunctionLibraryCode(reply, name);
+  if (code === undefined || code.trim() === "") {
+    throw new QueryError(`Redis holds no function library called "${name}"`);
+  }
+  const bounded = applySourceBound(code, limit);
+  return {
+    path: [...path],
+    kind,
+    parts: [
+      {
+        id: REDIS_SOURCE_PART_ID,
+        label: "Definition",
+        text: bounded.text,
+        language,
+        form: "complete",
+        origin: "stored",
+        ...(bounded.truncated === undefined ? {} : { truncated: bounded.truncated }),
+      },
+    ],
+  };
+}

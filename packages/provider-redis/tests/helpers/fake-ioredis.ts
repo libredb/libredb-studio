@@ -12,7 +12,8 @@
  * once closed), the `error` event, `connect` (the `db` option's own `SELECT`, whose refusal is only an event, and
  * `READONLY` under the `readOnly` option, whose refusal it swallows), `select`, `call` (a reply decoded) and
  * `callBuffer` (bulk and status strings as Buffers, an integer as its digits under `stringNumbers`), the monitoring
- * reads' `info`, `dbsize` and `client`, each recorded with the commands, `quit` and `disconnect`.
+ * reads' `info`, `dbsize` and `client`, each recorded with the commands, the object reads' `scan` and `type`, `CONFIG`
+ * and `FUNCTION` through `call`, `quit` and `disconnect`.
  */
 import type Redis from "ioredis";
 import type { RedisOptions } from "ioredis";
@@ -63,6 +64,63 @@ const LEGACY_SLOWLOG: readonly unknown[] = Object.freeze([
   [2, 1700000001, 2500, "HGETALL user:2", "127.0.0.1:6380", "app2"],
 ]);
 
+/**
+ * One `FUNCTION LIST` entry in the flat RESP2 key/value shape ioredis hands back, measured on redis 8.10.0 against the
+ * legacy object fixture: the nested `functions` value is the library's registered functions, present so a parser that
+ * walks the top-level list two at a time without reading the keys takes it for a library name.
+ */
+function libraryEntry(name: string, functions: readonly string[], code?: string): unknown[] {
+  return [
+    "library_name",
+    name,
+    "engine",
+    "LUA",
+    "functions",
+    functions.map((registered) => ["name", registered, "description", null, "flags", []]),
+    ...(code === undefined ? [] : ["library_code", code]),
+  ];
+}
+
+/** The legacy fixture's library, byte for byte: what `FUNCTION LIST ... WITHCODE` answers for it. */
+export const LEGACY_LIBRARY_CODE = [
+  "#!lua name=libredb_probe",
+  "local function echo_key(keys, args)",
+  "  return redis.call('GET', keys[1])",
+  "end",
+  "local function ping(keys, args)",
+  "  return 'pong'",
+  "end",
+  "redis.register_function('libredb_echo_key', echo_key)",
+  "redis.register_function('libredb_ping', ping)",
+].join("\n");
+
+/** The fixture's second library, whose name differs from the first only in case. */
+const LEGACY_UPPER_LIBRARY_CODE = [
+  "#!lua name=LIBREDB_PROBE",
+  "local function upper_ping(keys, args)",
+  "  return 'PONG'",
+  "end",
+  "redis.register_function('LIBREDB_UPPER_PING', upper_ping)",
+].join("\n");
+
+/**
+ * What `FUNCTION LIST` answers: the two libraries, in the order redis 8.10.0 answered. The library dictionary is
+ * case-sensitive, so `libredb_probe` and `LIBREDB_PROBE` coexist.
+ */
+const LEGACY_FUNCTION_LIST: unknown[] = [
+  libraryEntry("libredb_probe", ["libredb_ping", "libredb_echo_key"]),
+  libraryEntry("LIBREDB_PROBE", ["LIBREDB_UPPER_PING"]),
+];
+
+/**
+ * What `FUNCTION LIST LIBRARYNAME libredb_probe WITHCODE` answers: both libraries, since `LIBRARYNAME` is a
+ * case-insensitive glob, and the wrong one first, since reply order is not part of the protocol.
+ */
+const LEGACY_FUNCTION_WITHCODE: unknown[] = [
+  libraryEntry("LIBREDB_PROBE", ["LIBREDB_UPPER_PING"], LEGACY_UPPER_LIBRARY_CODE),
+  libraryEntry("libredb_probe", ["libredb_ping", "libredb_echo_key"], LEGACY_LIBRARY_CODE),
+];
+
 /** The replies the legacy suite's double answered, by command. */
 const DEFAULT_REPLIES: Readonly<Record<string, unknown>> = Object.freeze({
   GET: "hello-world",
@@ -87,6 +145,33 @@ const DEFAULT_REPLIES: Readonly<Record<string, unknown>> = Object.freeze({
   SSCAN: ["0", ["one", "two"]],
   ZSCAN: ["0", ["alice", "2500", "bob", "1200"]],
 });
+
+/** The 1,000 keys under one grouping an overflowing `SCAN` adds: the walk's whole budget. */
+const OVERFLOW_KEYS: readonly string[] = Array.from({ length: 1000 }, (_, index) => `bulk:${index}`);
+
+/**
+ * One page of a cursor walk over `keys`: an offset into the list stands for the hash-table cursor, and `MATCH` is
+ * applied to the whole list before the page is cut. `*` is the one metacharacter honoured; every other is escaped.
+ */
+function scanPage(
+  keys: readonly string[],
+  cursor: string | number,
+  args: readonly (string | number)[],
+): [string, string[]] {
+  const countIndex = args.indexOf("COUNT");
+  const count = countIndex >= 0 ? Number(args[countIndex + 1]) : 10;
+  const matchIndex = args.indexOf("MATCH");
+  const pattern = matchIndex >= 0 ? String(args[matchIndex + 1]) : null;
+  const matching =
+    pattern === null
+      ? keys
+      : keys.filter((key) =>
+          new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`).test(key),
+        );
+  const start = Number(cursor);
+  const next = start + count >= matching.length ? "0" : String(start + count);
+  return [next, matching.slice(start, start + count)];
+}
 
 /** One client's state as the server sees it: the database it is in, and whether it was closed. */
 export interface FakeClientState {
@@ -143,6 +228,44 @@ export class FakeRedisServer {
   slowlog: readonly unknown[] = LEGACY_SLOWLOG;
   /** When set, `SLOWLOG` is refused with this sentence, as for an ACL user without `+slowlog`. */
   slowlogRefusal: string | null = null;
+
+  /**
+   * The keys `SCAN` walks in each numbered database, by the database the connection is in. Two databases and not one,
+   * so a read of the session's database where the container's was asked is told apart: `report:daily` exists in
+   * database 3 and nowhere else.
+   */
+  keysByDb: Record<number, string[]> = { 0: ["user:1", "user:2", "session:abc"], 3: ["report:daily"] };
+  /** The value type of each key, anything absent a string: `session:abc` is a hash, as the legacy fixture writes it. */
+  keyTypes: Record<string, string> = { "session:abc": "hash" };
+  /** Keys whose `TYPE` the server refuses, as an ACL user without `+type` is refused. */
+  readonly typeRefusals = new Set<string>();
+  /** When set, `SCAN` rejects with a plain error of this message, whatever database it is in. */
+  scanRefusal: string | null = null;
+  /**
+   * When true, `SCAN` answers a non-zero cursor and a page of the database's keys and 1,000 more under `bulk:`, a
+   * keyspace larger than a 1,000-key walk can reach.
+   */
+  scanOverflows = false;
+  /**
+   * When set, `SCAN` walks these keys page by page: `COUNT` bounds a page, `MATCH` filters with `*` as its one
+   * metacharacter, and a non-zero cursor (an offset into the list) comes back until the walk is spent.
+   */
+  scanPages: string[] | null = null;
+  /** How many `SCAN` calls reached the server. */
+  scanCalls = 0;
+  /** When set, called as `SCAN` reaches the server, before it answers. */
+  beforeScan: (() => void | Promise<void>) | null = null;
+  /** When set, `CONFIG GET` answers this list instead of `databases` and the server's count. */
+  configReply: unknown[] | null = null;
+  /** When set, `CONFIG` rejects with this value (a server error reply or a driver failure). */
+  configFailure: unknown = null;
+  /** What `FUNCTION LIST` answers, and what it answers with `WITHCODE`. */
+  functionList: unknown[] = LEGACY_FUNCTION_LIST;
+  functionWithCode: unknown[] = LEGACY_FUNCTION_WITHCODE;
+  /** When set, `FUNCTION` is refused with this sentence, as the relatives without the command refuse it. */
+  functionRefusal: string | null = null;
+  /** When set, `FUNCTION` rejects with this value as it is, as a driver rejects on a dropped connection. */
+  functionFailure: unknown = null;
 
   /** Makes a client over this server: the package's `RedisDriver`. */
   readonly driver: RedisDriver = (options) => new FakeRedis(this, options) as unknown as Redis;
@@ -232,6 +355,27 @@ class FakeRedis {
     return this.encodeReply(await this.answer(command, ...args), false);
   }
 
+  /** ioredis's `scan(cursor, ...args)`: one page of the walk of the database this connection is in. */
+  async scan(cursor: string | number, ...args: (string | number)[]): Promise<[string, string[]]> {
+    await this.server.beforeScan?.();
+    if (this.state.disconnected) throw new Error("Connection is closed.");
+    this.server.scanCalls += 1;
+    if (this.server.scanRefusal !== null) throw new Error(this.server.scanRefusal);
+    if (this.server.scanPages !== null) return scanPage(this.server.scanPages, cursor, args);
+    const keys = this.server.keysByDb[this.state.database] ?? [];
+    if (this.server.scanOverflows) return ["42", [...keys, ...OVERFLOW_KEYS]];
+    return ["0", keys];
+  }
+
+  /** ioredis's `type(key)`: the key's value type, or the server's refusal of the command. */
+  async type(key: string): Promise<string> {
+    if (this.state.disconnected) throw new Error("Connection is closed.");
+    if (this.server.typeRefusals.has(key)) {
+      throw replyError("NOPERM User probe has no permissions to run the 'type' command");
+    }
+    return this.server.keyTypes[key] ?? "string";
+  }
+
   /** ioredis's `info([section])`: the INFO text, decoded. */
   async info(section?: string): Promise<unknown> {
     if (this.state.disconnected) throw new Error("Connection is closed.");
@@ -289,7 +433,18 @@ class FakeRedis {
     if (cmd === "PING" && this.server.pingFailure !== null) throw this.server.pingFailure;
     // Inside a `MULTI` the server answers "QUEUED" instead of the command's own reply and runs nothing.
     if (this.inMulti) return "QUEUED";
-    if (cmd === "CONFIG") return ["databases", String(this.server.databases)];
+    if (cmd === "CONFIG") {
+      if (this.server.configFailure !== null) throw this.server.configFailure;
+      return this.server.configReply ?? ["databases", String(this.server.databases)];
+    }
+    if (cmd === "FUNCTION") {
+      if (this.server.functionFailure !== null) throw this.server.functionFailure;
+      if (this.server.functionRefusal !== null) throw replyError(this.server.functionRefusal);
+      // WITHCODE is the source read and LIST without it the listing; a real server answers them in different shapes.
+      return args.some((arg) => arg.toUpperCase() === "WITHCODE")
+        ? this.server.functionWithCode
+        : this.server.functionList;
+    }
     if (cmd === "SLOWLOG") {
       if (this.server.slowlogRefusal !== null) throw replyError(this.server.slowlogRefusal);
       return this.server.slowlog.slice(0, Number(args[1]));
