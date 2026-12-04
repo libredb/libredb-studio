@@ -1,9 +1,10 @@
 /**
  * promql as data: the manifest's `statementLanguageData`, its text request form and the package's reader at the
  * function table, held to the legacy language leg it replaces (Studio's src/lib/agent/languages/promql,
- * src/lib/db/operations/promql-admission.ts and src/lib/languages/promql/destructive.ts at the parent of the move,
- * 177f9e83a). The legacy agent test's titles (tests/unit/lib/agent/promql-language.test.ts) are kept where the package
- * holds what they assert; its data analysis title waits for a data analysis workflow stated as data.
+ * src/lib/db/operations/promql-admission.ts and src/lib/languages/promql/destructive.ts at 177f9e83a and at
+ * f9642db38, whose texts are equal). The legacy agent test's titles (tests/unit/lib/agent/promql-language.test.ts) are kept where the package
+ * holds what they assert, its data analysis title among them: the data states the data analysis group, which is what
+ * offers that workflow.
  *
  * tests/fixtures/legacy-admission.json is the legacy admission's verdict (`admitPromqlStatement` with the legacy
  * reader) over the corpus the SDK's generator builds from tests/helpers/reader-corpus.ts, plus the form's own steps
@@ -16,12 +17,16 @@
  * Studio composes a declared language's facets from this data: it fixes the read operation `promql.query.read`, the
  * statement argument, no advice keys, the repair fingerprint (the SHA-256 of `promql:` and the reader's identity, or of
  * `promql-raw:` and the text where the admission refuses it), and the workflow rules (the investigation rule stated
- * here and its own operations rule). What the package holds is held here.
+ * here, its own operations rule, and the data analysis rule stated here closed by its own presentation contract and
+ * report rules, one space apart). It also fixes the data analysis workflow's tools, its narrowed extra, its verifier and
+ * that nothing auto-executes, and offers that workflow because the data states its group. What the package holds is
+ * held here.
  */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { type RequestReading, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import {
+  AGENT_WORKFLOW_TOOLS,
   type AgentRequestForm,
   admitDeclaredRequest,
   type ProviderManifest,
@@ -337,6 +342,53 @@ describe("the prompt texts", () => {
     expect(PROMETHEUS_AGENT_PROJECTION.residual).toContain("a label matcher selects on the value the server stores");
     expect(filled(text.investigation.toolRule)).toContain(PROMETHEUS_AGENT_PROJECTION.residual);
     expect(filled(text.grounding.omissionAdvice)).toContain(PROMETHEUS_AGENT_PROJECTION.residual);
+  });
+});
+
+describe("the data analysis workflow", () => {
+  /** The data's data analysis group; a data that states none fails the case by name. */
+  function analysis(): NonNullable<typeof text.dataAnalysis> {
+    if (text.dataAnalysis === undefined) throw new Error("The language data states no data analysis group.");
+    return text.dataAnalysis;
+  }
+
+  test("the investigation, the data analysis and the operations workflow are offered, and nothing auto-executes", () => {
+    // The SDK's vocabulary is the workflows Studio offers a declared language: each, less `data-analysis` where the
+    // text states no data analysis group.
+    const offered = Object.keys(AGENT_WORKFLOW_TOOLS).filter(
+      (workflow) => workflow !== "data-analysis" || text.dataAnalysis !== undefined,
+    );
+    expect(offered.sort()).toEqual(legacy.variants);
+    expect(legacy.variants).toEqual(["data-analysis", "investigation", "operations"]);
+    expect(legacy.investigation.canAutoExecute).toBe(false);
+    expect(legacy.dataAnalysis.canAutoExecute).toBe(false);
+    // What Studio fixes for the workflow is what the legacy variant held.
+    expect(legacy.dataAnalysis.tools).toEqual([...AGENT_WORKFLOW_TOOLS["data-analysis"]]);
+    expect(legacy.dataAnalysis.narrowedExtras).toEqual(["present_answer"]);
+    expect(legacy.dataAnalysis.requires).toEqual([]);
+    expect(legacy.dataAnalysis.verifier).toBe("agent-data-analysis.1");
+    // One run_read_query for both workflows, described by the investigation's tool description.
+    expect(legacy.dataAnalysis.readToolIsInvestigations).toBe(true);
+  });
+
+  test("the classifier reads the legacy data analysis description", () => {
+    expect(filled(analysis().classifierDescription)).toBe(legacy.dataAnalysis.classifierDescription);
+  });
+
+  test("the run's objective is the legacy data analysis objective", () => {
+    expect(filled(analysis().objective)).toBe(legacy.dataAnalysis.objective);
+  });
+
+  test("the data analysis rule, closed as Studio closes it, is the legacy rule", () => {
+    // Studio appends its presentation contract and report rules after the declared rule, one space apart.
+    expect(`${filled(analysis().toolRule)} ${legacy.dataAnalysis.close}`).toBe(legacy.dataAnalysis.toolRule);
+    expect(filled(analysis().toolRule)).toContain(
+      "call present_answer with the artifact id of the read that IS the answer",
+    );
+  });
+
+  test("a plan of the workflow hands back the legacy plan's statement", () => {
+    expect({ kind: "statement", noun: analysis().planStatement }).toEqual(legacy.dataAnalysis.planDeliverable as never);
   });
 });
 
