@@ -45,6 +45,9 @@ import {
   type ProviderWords,
   type ProviderTextScrub,
   providerTextScrub,
+  readObjectEditOutcome,
+  readObjectEditPlan,
+  readObjectEditRefusal,
   recordedProviderCode,
   scrubKeyScanPage,
   scrubKindCounts,
@@ -998,6 +1001,100 @@ describe("the success sentences of a provider's answers", () => {
     expect(scrubObjectEditPlan(scrub, clean)).toEqual(clean);
     const guarded = editPlan();
     expect(scrubObjectEditPlan(scrub, guarded)).toBe(guarded);
+  });
+
+  test("a package's edit refusal, plan and outcome sentences are read under the record's words grant", () => {
+    const own = `the reader may not write this ${crypto.randomUUID()}`;
+    const code = `E${crypto.randomUUID().slice(0, 4)}`;
+    const refusal: ObjectEditRefusal = {
+      refusal: "privilege",
+      sentence: own,
+      code,
+      hint: `ask ${password}`,
+      at: { within: "user", line: 2, column: 1 },
+    };
+    const unavailable = editPlan({ revision: { check: "unavailable", reason: own } });
+    const outcomes: readonly ObjectEditOutcome[] = [
+      { outcome: "refused", refusal, duration: 1 },
+      { outcome: "conflict", conflict: "engine-refused-concurrent", sentence: own, code, duration: 2 },
+      {
+        outcome: "conflict",
+        conflict: "object-changed",
+        current: { text: "SELECT 2", language: "sql", truncated: { limit: 8, reason: own } },
+        duration: 3,
+      },
+      { outcome: "interrupted", committed: "unknown", sentence: own, duration: 4 },
+      { outcome: "applied", revision: { check: "unavailable", reason: own }, duration: 5 },
+      { outcome: "applied-elsewhere", undone: true, wrote: own, duration: 6 },
+    ];
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      // Granted: through core's scrub, as a legacy record's are answered, the code included.
+      expect(readObjectEditRefusal(scrubbed(scrub), refusal)).toEqual(scrubObjectEditRefusal(scrub, refusal));
+      expect(readObjectEditPlan(scrubbed(scrub), unavailable)).toEqual(scrubObjectEditPlan(scrub, unavailable));
+      expect(outcomes.map((outcome) => readObjectEditOutcome(scrubbed(scrub), outcome))).toEqual(
+        outcomes.map((outcome) => scrubObjectEditOutcome(scrub, outcome)),
+      );
+      expect(warn).not.toHaveBeenCalled();
+
+      // Code-only: each sentence is Studio's and each engine code is left out, every one logged once through core's
+      // scrub; the class, the position, the texts and what was written are data and kept.
+      const codeOnly: ProviderWords = { scrub, ownWords: "code-only", route: "api/db/objects/edit-plan" };
+      const withheld: ObjectEditRefusal = {
+        refusal: "privilege",
+        sentence: PACKAGE_SENTENCE_WITHHELD,
+        hint: PACKAGE_SENTENCE_WITHHELD,
+        at: { within: "user", line: 2, column: 1 },
+      };
+      expect(readObjectEditRefusal(codeOnly, refusal)).toEqual(withheld);
+      expect(readObjectEditPlan(codeOnly, unavailable)).toEqual({
+        ...unavailable,
+        revision: { check: "unavailable", reason: PACKAGE_SENTENCE_WITHHELD },
+      });
+      expect(outcomes.map((outcome) => readObjectEditOutcome(codeOnly, outcome))).toEqual([
+        { outcome: "refused", refusal: withheld, duration: 1 },
+        {
+          outcome: "conflict",
+          conflict: "engine-refused-concurrent",
+          sentence: PACKAGE_SENTENCE_WITHHELD,
+          duration: 2,
+        },
+        {
+          outcome: "conflict",
+          conflict: "object-changed",
+          current: { text: "SELECT 2", language: "sql", truncated: { limit: 8, reason: PACKAGE_SENTENCE_WITHHELD } },
+          duration: 3,
+        },
+        { outcome: "interrupted", committed: "unknown", sentence: PACKAGE_SENTENCE_WITHHELD, duration: 4 },
+        { outcome: "applied", revision: { check: "unavailable", reason: PACKAGE_SENTENCE_WITHHELD }, duration: 5 },
+        { outcome: "applied-elsewhere", undone: true, wrote: own, duration: 6 },
+      ]);
+      const logged = warn.mock.calls.map(([line, payload]) => [line, payload as Record<string, string>]);
+      const reason = (text: string) => [
+        "A provider package's answer gave a reason",
+        { route: codeOnly.route, reason: text },
+      ];
+      const gaveCode = ["A provider package's answer gave a code", { route: codeOnly.route, code }];
+      expect(logged).toEqual([
+        // The refusal: its sentence, its code and its hint.
+        reason(own),
+        gaveCode,
+        reason(PROVIDER_TEXT_WITHHELD),
+        // The plan's revision.
+        reason(own),
+        // The outcomes, in order.
+        reason(own),
+        gaveCode,
+        reason(PROVIDER_TEXT_WITHHELD),
+        reason(own),
+        gaveCode,
+        reason(own),
+        reason(own),
+        reason(own),
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("scrubObjectEditPreimage withholds a truncation reason and keeps the text", () => {

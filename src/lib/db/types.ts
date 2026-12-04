@@ -3915,7 +3915,8 @@ export type ObjectSourcePart =
        * ABSENT means this provider offers no edit for this part, and only a HOST, a provider
        * that declares no editable kind or a provider package's engine produces absence, because the route deletes the field
        * from any part whose kind fails `kindAcceptsSourceEdits` on the CONNECTED provider, and from
-       * every part where the engine's record offers no object edit, as a provider package's does not yet.
+       * every part where the engine's record offers no object edit, as the record of a provider package that does not
+       * offer `objects.edit` does not.
        */
       readonly edit?: ObjectPartEdit;
     }

@@ -2100,13 +2100,16 @@ describe("the legacy-or-package forks", () => {
         'if (opened.form !== "session") return;',
         'if (opened.form == "provider") return;',
         "isLegacyProviderType(record)",
+        // The record's type guard reads offers.legacyProvider, so a call of it is a fork; its definition is not.
+        "if (offersLegacyProvider(record, connection)) return open(connection);",
+        "export function offersLegacyProvider(",
         "",
       ].join("\n"),
       "vscode-extension/src/backend/route.ts": "const target = legacyConnection(record, input);\n",
     });
 
     expect(forkCounts(measured)).toEqual({
-      "legacyForks.offersLegacyProvider": 2,
+      "legacyForks.offersLegacyProvider": 3,
       "legacyForks.legacyProviderType": 2,
       "legacyForks.legacyConnection": 3,
       "legacyForks.providerForm": 4,

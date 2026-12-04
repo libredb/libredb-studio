@@ -1,13 +1,23 @@
 import { NextRequest } from "next/server";
 import {
+  type EditSessionRun,
   ObjectRouteError,
+  type TreeRequestContext,
   handleObjectRequest,
   readObjectRouteBody,
   requireObjectPath,
   requireString,
 } from "@/lib/api/object-route";
 import { isObjectEditPlanShape } from "@/lib/api/object-edit-wire";
-import { mintPlanToken } from "@/lib/api/object-edit-plan-token";
+import { digestPreimage, mintPlanToken } from "@/lib/api/object-edit-plan-token";
+import {
+  type EditAddress,
+  packageEdit,
+  packageFingerprint,
+  READ_ONLY_EDIT_REFUSAL,
+  stampPackagePlan,
+} from "@/lib/api/object-edit-session";
+import { sourceModel } from "@/lib/api/object-source";
 import {
   EDIT_BODY_BYTE_LIMIT,
   EDIT_CHARACTER_LIMIT,
@@ -19,6 +29,8 @@ import { providerConnection } from "@/lib/db/provider-connection";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { requireEditableKind } from "@/lib/db/object-kinds";
 import {
+  readObjectEditPlan,
+  readObjectEditRefusal,
   scrubObjectEditPlan,
   scrubObjectEditPreimage,
   scrubObjectEditRefusal,
@@ -62,6 +74,10 @@ export const dynamic = "force-dynamic";
  * `readObjectRouteBody` rather than the handler's default body read, because the default answers
  * `{ error: "Empty request body" }` at 400 for a body the framework TRUNCATED at 10,485,760 bytes.
  * A caller reading that sentence has no way to learn that the fix is to send less.
+ *
+ * TWO ARMS, by the engine's record (`handleObjectRequest`): a legacy provider builds the whole plan
+ * and this route checks it, below; a provider package's engine whose package offers `objects.edit`
+ * answers only what an apply would send, and Studio decides the rest (`packagePlan` below).
  */
 export async function POST(req: NextRequest) {
   return handleObjectRequest(
@@ -72,18 +88,7 @@ export async function POST(req: NextRequest) {
       const kind = requireString(body, "kind");
       const partId = requireString(body, "partId");
       const text = requireString(body, "text");
-
-      // The CHARACTER bound and not the byte bound: `readObjectRouteBody` above has already held the
-      // whole body to `EDIT_BODY_BYTE_LIMIT`, and this is the separate question of how long ONE
-      // part may be. The two are different numbers for a measured reason: one part of 1,000,000
-      // UTF-16 code units is up to 6 MB once JSON-escaped, so a body inside the byte bound can
-      // still carry a part above this one.
-      if (text.length > EDIT_CHARACTER_LIMIT) {
-        throw new ObjectRouteError(
-          `this edit is ${text.length} characters and this route carries at most ${EDIT_CHARACTER_LIMIT}`,
-          413,
-        );
-      }
+      assertSubmittableText(text);
 
       // EDITABILITY IS RE-RESOLVED ON THE CONNECTED PROVIDER, which is D57 closed on the write
       // path. The `edit` affordance the source read shipped is an AFFORDANCE and not a gate: a
@@ -180,9 +185,91 @@ export async function POST(req: NextRequest) {
         built: true,
         plan,
         preimage: scrubObjectEditPreimage(context.scrub, answer.preimage),
-        planToken: await mintPlanToken(plan),
+        planToken: await mintPlanToken(plan, { session: context.session }),
       };
     },
-    { request: "editPlan", readBody: (request) => readObjectRouteBody(request, EDIT_BODY_BYTE_LIMIT) },
+    {
+      request: "editPlan",
+      sessionRun: (open, body, context) => packagePlan(open, body, context, req.signal),
+      readBody: (request) => readObjectRouteBody(request, EDIT_BODY_BYTE_LIMIT),
+    },
   );
+}
+
+/**
+ * The CHARACTER bound on the submitted text, for both arms, and not the byte bound:
+ * `readObjectRouteBody` has already held the whole body to `EDIT_BODY_BYTE_LIMIT`, and this is the
+ * separate question of how long ONE part may be. The two are different numbers for a measured
+ * reason: one part of 1,000,000 UTF-16 code units is up to 6 MB once JSON-escaped, so a body inside
+ * the byte bound can still carry a part above this one.
+ */
+function assertSubmittableText(text: string): void {
+  if (text.length > EDIT_CHARACTER_LIMIT) {
+    throw new ObjectRouteError(
+      `this edit is ${text.length} characters and this route carries at most ${EDIT_CHARACTER_LIMIT}`,
+      413,
+    );
+  }
+}
+
+/**
+ * The plan of a provider package's engine, whose package offers `objects.edit`: the package answers what an apply would
+ * send, and Studio decides everything else, in this order.
+ *
+ * 1. THE BODY AND THE CHARACTER BOUND, before any open, as the legacy arm holds them.
+ * 2. READ-ONLY MODE, before any open: a connection whose read-only switch is on (`readOnly: true`) is answered
+ *    `built: false` with Studio's refusal (`READ_ONLY_EDIT_REFUSAL`), so the package is neither opened nor called and
+ *    no plan exists to apply. It answers before the open's own check of the mode (`assertReadOnlyHonoured` in
+ *    src/lib/db/open-check.ts), whatever the engine's write reach, and both refuse.
+ * 3. THE OPEN, then EDITABILITY on the opened session's object model (`requireEditableKind`), in the legacy arm's
+ *    sentence.
+ * 4. THE PLAN CALL, through the host core (`packageEdit` in src/lib/api/object-edit-session.ts), which refuses before
+ *    the call a kind or path the model does not admit, and refuses as the package's defect an answer off its form: a
+ *    plan whose steps do not render the reader's text, a unit past `EDIT_PLAN_EXECUTABLE_LIMIT`, a preimage past
+ *    `EDIT_CHARACTER_LIMIT` or cut, or a sentence or one-line datum holding a control, separator or format character,
+ *    a zero-width joiner included, which is refused as unreadable since a preview cannot show it. No token is minted
+ *    for any of them.
+ * 5. A REFUSAL reaches the client with its sentences as the record grants the package its words
+ *    (`readObjectEditRefusal`).
+ * 6. THE PLAN'S IDENTITY IS STUDIO'S (`stampPackagePlan`): its version, id and time, the engine's id, the address the
+ *    request named and the fingerprint of the connection this request resolved (`packageFingerprint`), so a package can
+ *    neither address a plan to another object nor name a server. Its revision's reason reaches the client as the record
+ *    grants (`readObjectEditPlan`), and the plan the client holds is the one sealed.
+ * 7. THE MINT, last: the seal names the server, the Studio session that built the plan and the digest of the text the
+ *    plan read (`digestPreimage`), which the apply compares the part's current text with before it sends anything.
+ */
+async function packagePlan(
+  open: Parameters<EditSessionRun>[0],
+  body: Record<string, unknown>,
+  context: TreeRequestContext,
+  caller: AbortSignal,
+): Promise<unknown> {
+  const address: EditAddress = {
+    path: requireObjectPath(body),
+    kind: requireString(body, "kind"),
+    partId: requireString(body, "partId"),
+  };
+  const text = requireString(body, "text");
+  assertSubmittableText(text);
+  if (context.connection.readOnly === true) return { built: false, refusal: READ_ONLY_EDIT_REFUSAL };
+
+  const target = await open();
+  const { engine } = context;
+  requireEditableKind(sourceModel(target.session), address.kind, {
+    displayName: engine.displayName,
+    // A package's engine has no bundled type for the refusal to name its provider by.
+    type: undefined,
+  });
+  const answer = await packageEdit(target, caller, context.route).plan(address, text);
+  if (!answer.built) return { built: false, refusal: readObjectEditRefusal(context.words, answer.refusal) };
+
+  const fingerprint = await packageFingerprint(context.connection, engine);
+  const plan = readObjectEditPlan(context.words, stampPackagePlan(answer, address, engine.id, fingerprint));
+  const preimage = await digestPreimage(answer.preimage.text);
+  return {
+    built: true,
+    plan,
+    preimage: answer.preimage,
+    planToken: await mintPlanToken(plan, { session: context.session, preimage }),
+  };
 }

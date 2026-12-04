@@ -888,6 +888,62 @@ describe("one engine record for every engine", () => {
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
   });
 
+  test("a package engine's record offers the object edit exactly where its package offers objects.edit", () => {
+    /** A package of the engine `id` with one editable kind and objects.source, offering objects.edit where `edits`. */
+    const packageOf = (name: string, id: string, edits: boolean) => {
+      const raw = rawManifest(id);
+      const calls = raw.calls as Record<string, Record<string, unknown>>;
+      (calls.objects as Record<string, unknown>).source = "offered";
+      if (edits) (calls.objects as Record<string, unknown>).edit = "offered";
+      const engine = (raw.engines as Record<string, unknown>[])[0] as Record<string, unknown>;
+      engine.objects = {
+        containerLevels: [],
+        containerPathShapes: "exact",
+        containerNameSpelling: null,
+        objectKinds: [
+          {
+            id: "routine",
+            role: "routine",
+            label: "Routine",
+            labelPlural: "Routines",
+            hasSource: true,
+            sourceLanguage: "plaintext",
+            hasColumns: false,
+            acceptsSourceEdits: true,
+            childKinds: [],
+            attachedTo: null,
+            acceptsRowWrites: false,
+            enumeratedBy: null,
+            countIsListing: false,
+            machineNames: null,
+            group: null,
+          },
+        ],
+        rowActions: [],
+        containersNameKinds: false,
+        tablesNeedContainer: false,
+        tablesAreDerivedGroupings: false,
+        agentWalkScope: null,
+        schemaDiffScope: null,
+        maskedNameKinds: [],
+      };
+      const verdict = VALIDATOR.validate(raw);
+      if (!verdict.admitted) throw new Error(`the manifest of ${name} is refused: ${JSON.stringify(verdict.refusals)}`);
+      return admittedFor(name, verdict.manifest);
+    };
+    installServerCatalog(
+      composeServerCatalog(
+        [packageOf("acme-edit", "acmeedit", true), packageOf("acme-noedit", "acmenoedit", false)],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    expect(["acmeedit", "acmenoedit"].map((id) => servedRecord(id).offers.objectEdit)).toEqual([true, false]);
+    // The member is the only offer the facet changes, and each record's offers are frozen.
+    expect({ ...servedRecord("acmeedit").offers, objectEdit: false }).toEqual(servedRecord("acmenoedit").offers);
+    expect(Object.isFrozen(servedRecord("acmeedit").offers)).toBe(true);
+  });
+
   test("a package engine offers Test Connection's cautions exactly where its declaration states one", () => {
     const cautions = [{ id: "quiet-plant", sentence: "The plant was quiet." }];
     const stating = (engine: EditableEngine) => {

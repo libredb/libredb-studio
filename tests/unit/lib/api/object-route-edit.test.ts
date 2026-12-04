@@ -188,8 +188,9 @@ describe("the affordance the route strips", () => {
   });
 
   test("offeredSourceEdits withdraws every edit offer where the record offers no object edit", () => {
-    // A provider package's record offers no object edit yet (`EngineOffers.objectEdit`), so an offer its package
-    // answered for a kind its model states editable would be an Edit button the edit routes then refuse.
+    // The record of a provider package that does not offer `objects.edit` offers no object edit
+    // (`EngineOffers.objectEdit`), so an offer its package answered for a kind its model states editable would be an
+    // Edit button the edit routes then refuse.
     const one = document({ ...READABLE, edit: { offered: true } });
     const offered = offeredSourceEdits(
       { ...one, parts: [one.parts[0], { ...one.parts[0], id: "second" }] },

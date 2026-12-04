@@ -139,7 +139,7 @@ import type {
 
 /**
  * What an engine an admitted package serves offers where its package takes no read-only execute, offers no key scan and
- * runs no editor statement, its composed grant takes no SSH tunnel, its register row grants it no host file, its
+ * no object edit and runs no editor statement, its composed grant takes no SSH tunnel, its register row grants it no host file, its
  * declaration states no caution and its package offers no Test Connection check, Studio writes none of its pages and
  * offers it no plan and no column profile: nothing beyond the provider contract's own calls.
  */
@@ -163,37 +163,41 @@ const PACKAGE_OFFERS: EngineOffers = Object.freeze({
 
 /**
  * Every package engine's offers, keyed by whether its package's console execute honours `readOnly`, whether its composed
- * grant takes an SSH tunnel, whether its package offers `objects.keyScan`, whether its console execute serves the
+ * grant takes an SSH tunnel, whether its package offers `objects.keyScan`, whether it offers `objects.edit`, whether its
+ * console execute serves the
  * editor's session, whether its declaration states cautions or its package offers a Test Connection check, whether
  * Studio writes its pages for the editor, whether Studio offers it a plan, whether Studio offers it the column profile
  * and whether its register row grants it host files: `PACKAGE_OFFERS` with a read-only statement session, an SSH
- * tunnel, the key scan, the editor statement, Test Connection's cautions, the unbounded page, the plan, the column
+ * tunnel, the key scan, the object edit, the editor statement, Test Connection's cautions, the unbounded page, the plan, the column
  * profile and host files where each holds, each frozen once.
  */
 const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
   [false, true].flatMap((readOnlyStatements) =>
     [false, true].flatMap((sshTunnel) =>
       [false, true].flatMap((keyScan) =>
-        [false, true].flatMap((editorStatements) =>
-          [false, true].flatMap((testCautions) =>
-            [false, true].flatMap((unboundedPage) =>
-              [false, true].flatMap((explain) =>
-                [false, true].flatMap((columnProfile) =>
-                  [false, true].map((hostFiles): [string, EngineOffers] => [
-                    `${readOnlyStatements}/${sshTunnel}/${keyScan}/${editorStatements}/${testCautions}/${unboundedPage}/${explain}/${columnProfile}/${hostFiles}`,
-                    Object.freeze({
-                      ...PACKAGE_OFFERS,
-                      readOnlyStatements,
-                      sshTunnel,
-                      keyScan,
-                      editorStatements,
-                      testCautions,
-                      unboundedPage,
-                      explain,
-                      columnProfile,
-                      hostFiles,
-                    }),
-                  ]),
+        [false, true].flatMap((objectEdit) =>
+          [false, true].flatMap((editorStatements) =>
+            [false, true].flatMap((testCautions) =>
+              [false, true].flatMap((unboundedPage) =>
+                [false, true].flatMap((explain) =>
+                  [false, true].flatMap((columnProfile) =>
+                    [false, true].map((hostFiles): [string, EngineOffers] => [
+                      `${readOnlyStatements}/${sshTunnel}/${keyScan}/${objectEdit}/${editorStatements}/${testCautions}/${unboundedPage}/${explain}/${columnProfile}/${hostFiles}`,
+                      Object.freeze({
+                        ...PACKAGE_OFFERS,
+                        readOnlyStatements,
+                        sshTunnel,
+                        keyScan,
+                        objectEdit,
+                        editorStatements,
+                        testCautions,
+                        unboundedPage,
+                        explain,
+                        columnProfile,
+                        hostFiles,
+                      }),
+                    ]),
+                  ),
                 ),
               ),
             ),
@@ -274,8 +278,9 @@ function packageProfileOffer(
  * honours `readOnly` (docs/providers/CONTRACT.md, clause C-78), an SSH tunnel where `tunnelGranted`, the engine's
  * composed grant taking one (`grants.sshTunnel` null, which holds only where its declaration offers one), so a record
  * offers a tunnel exactly where its grant takes it, whatever the grant's source (clause C-109), and the key scan where
- * its package offers `objects.keyScan` (clause C-117), a calls object that leaves the facet out offering none, and the
- * editor statement where its console execute serves the editor's session, an execute that states no statement sessions
+ * its package offers `objects.keyScan` (clause C-117), a calls object that leaves the facet out offering none, the
+ * object edit where it offers `objects.edit`, a calls object that leaves the facet out offering none, and the editor
+ * statement where its console execute serves the editor's session, an execute that states no statement sessions
  * serving it (clause C-118), Test Connection's cautions where `testCautions`, its engine's declaration stating
  * `cautions` (clause C-120) or its package offering `testConnection.check`, and the unbounded page where `hostPaged`,
  * its record stating that Studio writes its pages
@@ -283,7 +288,7 @@ function packageProfileOffer(
  * (`packagePlanOffer`), the column profile where `profileOffered` (`packageProfileOffer`), and host files where
  * `hostFiles`, its declaration naming a host path field and its register row every one its grant holds
  * (`hostFilesGranted` in ./claim-grants), so core admits each file a connection's host path field names as it admits a
- * legacy engine's. Each answer is one of five hundred and twelve frozen objects, so the engines with the same facets
+ * legacy engine's. Each answer is one of one thousand and twenty-four frozen objects, so the engines with the same facets
  * share one offers object.
  */
 function packageOffers(
@@ -298,10 +303,11 @@ function packageOffers(
   const { honours } = calls.console.execute;
   const readOnly = honours.includes("readOnly");
   const keyScan = calls.objects.keyScan === "offered";
+  const objectEdit = calls.objects.edit === "offered";
   const editorStatements = executeServesEditor(calls);
   const unboundedPage = hostPaged && editorStatements;
   const offers = PACKAGE_OFFERS_BY_FACET.get(
-    `${readOnly}/${tunnelGranted}/${keyScan}/${editorStatements}/${testCautions}/${unboundedPage}/${planOffered}/${profileOffered}/${hostFiles}`,
+    `${readOnly}/${tunnelGranted}/${keyScan}/${objectEdit}/${editorStatements}/${testCautions}/${unboundedPage}/${planOffered}/${profileOffered}/${hostFiles}`,
   );
   if (offers === undefined) throw new Error("every facet combination has a package offers object");
   return offers;

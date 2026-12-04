@@ -2,7 +2,7 @@ import { mock } from "bun:test";
 import type { NextRequest } from "next/server";
 import { getServerAuditBuffer, type AuditEvent } from "@/lib/audit";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { mintPlanToken } from "@/lib/api/object-edit-plan-token";
+import { mintPlanToken, type PlanSealSession } from "@/lib/api/object-edit-plan-token";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { QueryError } from "@/lib/db/errors";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
@@ -206,6 +206,11 @@ export const provider = Object.assign(createMockProvider({ capabilities: CAPABIL
 
 export const mockGetOrCreateProvider = mock(async () => provider);
 export const mockGetSession = mock(async () => ({ role: "user", username: "reader" }) as unknown);
+
+/** The session the route's guard answers now, which a plan the harness mints is sealed under. */
+export async function postingSession(): Promise<PlanSealSession> {
+  return (await mockGetSession()) as PlanSealSession;
+}
 export const mockResolveConnection = mock(async (): Promise<DatabaseConnection> => CONNECTION);
 
 mock.module("@/lib/auth", () => ({
@@ -293,7 +298,9 @@ export function request(body: Record<string, unknown>): NextRequest {
  * would pass. That is the case an id check cannot see: MEASURED, `resolveServedConnection` returns an
  * inline connection object verbatim, id included.
  *
- * `clock` is threaded to `mintPlanToken`, so the expiry arm is asserted rather than waited out.
+ * `clock` is threaded to `mintPlanToken`, so the expiry arm is asserted rather than waited out. The token is minted
+ * under the session the route's guard answers now (`mockGetSession`), since the seal names the Studio session that
+ * built the plan and the apply verifies it against its own.
  */
 export async function mintValidPlan(
   overrides: Partial<ObjectEditPlan> & { readonly database?: string } = {},
@@ -303,7 +310,7 @@ export async function mintValidPlan(
   const fingerprint =
     database === undefined ? FINGERPRINT : await connectionFingerprint({ ...CONNECTION, database }, []);
   const plan: ObjectEditPlan = { ...PLAN, connectionFingerprint: fingerprint, ...planFields };
-  return { plan, planToken: await mintPlanToken(plan, clock) };
+  return { plan, planToken: await mintPlanToken(plan, { session: await postingSession() }, clock) };
 }
 
 /**

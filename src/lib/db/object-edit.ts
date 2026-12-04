@@ -1,4 +1,7 @@
-import { SOURCE_CHARACTER_LIMIT } from "@libredb/provider-sdk/calls";
+import {
+  EDIT_CHARACTER_LIMIT as SDK_EDIT_CHARACTER_LIMIT,
+  EDIT_PLAN_EXECUTABLE_LIMIT as SDK_EDIT_PLAN_EXECUTABLE_LIMIT,
+} from "@libredb/provider-sdk/calls";
 import type { AuditReason } from "@/lib/audit";
 import type {
   ObjectEditCatalogFact,
@@ -21,7 +24,7 @@ import type {
  * must be a submittable one. Two numbers here would let the two drift and would refuse an edit of
  * something this product had just shown whole.
  */
-export const EDIT_CHARACTER_LIMIT = SOURCE_CHARACTER_LIMIT;
+export const EDIT_CHARACTER_LIMIT = SDK_EDIT_CHARACTER_LIMIT;
 
 /**
  * The bound on the PLAN'S TOTAL EXECUTABLE TEXT, a SEPARATE number from the one above, answered
@@ -56,7 +59,7 @@ export const EDIT_CHARACTER_LIMIT = SOURCE_CHARACTER_LIMIT;
  * framework truncates into a 500, which is the failure this number exists to convert into a
  * sentence at build time.
  */
-export const EDIT_PLAN_EXECUTABLE_LIMIT = 1_200_000;
+export const EDIT_PLAN_EXECUTABLE_LIMIT = SDK_EDIT_PLAN_EXECUTABLE_LIMIT;
 
 /**
  * The inbound bound on the whole request body, in BYTES, read before the JSON parse (#789).
