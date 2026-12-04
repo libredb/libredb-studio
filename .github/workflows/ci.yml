@@ -671,8 +671,12 @@ jobs:
         # record (packages/provider-redis/tests/live/nested-reply-live.ts). Under Bun and then under Node, bundled with
         # `bun build --target=node`, because the two runtimes' stacks differ and production runs Node. Without the
         # patch the case allocates without bound, so each run is bounded in time and the Node run in memory too.
-        # The script starts and removes its own container.
+        # The script starts and removes its own container, but a run `timeout` ends never reaches its cleanup, so the
+        # step names the containers by a per-run prefix and removes every one left under it when the step exits.
         run: |
+          prefix="libredb-live-nested-reply-redis-$(openssl rand -hex 4)"
+          export LIBREDB_LIVE_REDIS_CONTAINER_PREFIX="$prefix"
+          trap 'docker ps -aq --filter "name=$prefix" | xargs -r docker rm -f > /dev/null' EXIT
           timeout 300 bun packages/provider-redis/tests/live/nested-reply-live.ts
           OUT="$(mktemp -d)"
           bun build packages/provider-redis/tests/live/nested-reply-live.ts --target=node --outfile "$OUT/live.mjs"
