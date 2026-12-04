@@ -4,17 +4,27 @@
  * Each class is named as the Studio class the legacy provider raised for the same failure, so the ported modules keep
  * their sentences and their branches unchanged: a configuration refused before any request is `DatabaseConfigError`,
  * a server that could not be reached `ConnectionError`, a credential the server refused `AuthenticationError`, a
- * statement the server refused `QueryError`, a deadline `TimeoutError` and a cancel `QueryCancelledError`. None of them
- * is Studio's class: the package imports nothing of Studio's core, and Studio reads only the kind each one carries.
+ * statement the server refused `QueryError`, a deadline `TimeoutError` and a cancel `QueryCancelledError`; the agent's
+ * read raises the budget refusals and `ExecutionProfileError`, as the legacy agent read did. None of them is Studio's
+ * class: the package imports nothing of Studio's core, and Studio reads only the kind each one carries.
  * Unlike Studio's classes, none carries the type-id: both engines' failures are worded by the error table
  * (`errors.ts`) from the session's own facts, and the engine is the call's, never the error's.
  */
-import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
+import type { ProviderErrorKind, ProviderProfileDenyCode } from "@libredb/provider-sdk/errors";
 
 /** The contract kinds the package raises. */
 export type InfluxErrorKind = Extract<
   ProviderErrorKind,
-  "config" | "connection" | "authentication" | "query" | "timeout" | "cancelled"
+  | "config"
+  | "connection"
+  | "authentication"
+  | "query"
+  | "row-budget-refusal"
+  | "byte-budget-refusal"
+  | "time-budget-refusal"
+  | "timeout"
+  | "cancelled"
+  | "execution-profile"
 >;
 
 /** A failure of this package, carrying the contract kind Studio answers it as. */
@@ -52,11 +62,42 @@ export class AuthenticationError extends InfluxFailure {
   }
 }
 
-/** A statement the server refused, or an answer the package could not read as a result: the contract's `query` kind. */
+/**
+ * A statement the server refused, or an answer the package could not read as a result: the contract's `query` kind.
+ * The budget refusals below are each a kind of their own and extend it, as Studio's classes of those kinds extend
+ * Studio's query error, so a branch that asks whether a failure is a query error reads them as the legacy branch did.
+ */
 export class QueryError extends InfluxFailure {
-  constructor(message: string) {
-    super(message, "query");
+  constructor(
+    message: string,
+    kind: "query" | "row-budget-refusal" | "byte-budget-refusal" | "time-budget-refusal" = "query",
+  ) {
+    super(message, kind);
     this.name = "QueryError";
+  }
+}
+
+/** An agent read's answer past its row budget, refused rather than cut. */
+export class RowBudgetRefusal extends QueryError {
+  constructor(message: string) {
+    super(message, "row-budget-refusal");
+    this.name = "RowBudgetRefusal";
+  }
+}
+
+/** An agent read's answer past its byte budget, refused rather than cut. */
+export class ByteBudgetRefusal extends QueryError {
+  constructor(message: string) {
+    super(message, "byte-budget-refusal");
+    this.name = "ByteBudgetRefusal";
+  }
+}
+
+/** An agent read that did not finish within its time budget. */
+export class TimeBudgetRefusal extends QueryError {
+  constructor(message: string) {
+    super(message, "time-budget-refusal");
+    this.name = "TimeBudgetRefusal";
   }
 }
 
@@ -73,5 +114,22 @@ export class QueryCancelledError extends InfluxFailure {
   constructor(message: string) {
     super(message, "cancelled");
     this.name = "QueryCancelledError";
+  }
+}
+
+/**
+ * The agent's read-only profile refused: the contract's `execution-profile` kind, with its reason, one of the SDK's
+ * `PROVIDER_PROFILE_DENY_CODES`, each of which the proof raises: the server or the connection cannot be proved
+ * read-only (`PROFILE_UNSUPPORTED_TARGET`), the server checks no credential (`PROFILE_SERVER_UNENFORCED`), the
+ * principal holds more than reads (`PROFILE_PRIVILEGES_TOO_BROAD`), or it cannot read the connection's database
+ * (`PROFILE_PRIVILEGES_TOO_NARROW`).
+ */
+export class ExecutionProfileError extends InfluxFailure {
+  constructor(
+    message: string,
+    readonly reasonCode: ProviderProfileDenyCode,
+  ) {
+    super(message, "execution-profile");
+    this.name = "ExecutionProfileError";
   }
 }
