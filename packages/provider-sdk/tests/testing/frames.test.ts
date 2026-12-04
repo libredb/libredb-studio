@@ -352,6 +352,19 @@ function editFrames(): readonly (readonly ["objects.edit", "request" | "answer",
     ],
     [
       "objects.edit",
+      "request",
+      {
+        action: "apply",
+        ...address,
+        strategy: "replace-in-place-command",
+        unit,
+        session: [],
+        revision: { check: "unavailable" },
+        consequences: [],
+      },
+    ],
+    [
+      "objects.edit",
       "answer",
       {
         built: true,
@@ -1497,6 +1510,33 @@ describe("readFrame", () => {
     ]);
     expect(answer({ outcome: "conflict", conflict: "elsewhere" })).toEqual([unreadable("answer", "/conflict")]);
     expect(answer({ unit: {} })).toEqual([unreadable("answer", "")]);
+  });
+
+  test("an apply request's unavailable revision carrying a reason is refused by its frame shape", () => {
+    const applying = {
+      action: "apply",
+      path: [marker()],
+      kind: "routine",
+      partId: "body",
+      strategy: "replace-in-place-statement",
+      unit: {
+        medium: "statement",
+        steps: [{ text: "a", language: "sql", segments: [{ from: "provider", text: "a" }] }],
+      },
+      session: [],
+      consequences: [],
+    };
+    expect(readFrame("objects.edit", "request", { ...applying, revision: { check: "unavailable" } })).toEqual([]);
+    expect(
+      readFrame("objects.edit", "request", { ...applying, revision: { check: "unavailable", reason: marker() } }),
+    ).toEqual([refusal("frame-key-unknown", "objects.edit", "request", "/revision/reason", "reason")]);
+    // An answer's unavailable revision still states its reason, the package's own words.
+    expect(
+      readFrame("objects.edit", "answer", { outcome: "applied", revision: { check: "unavailable", reason: marker() } }),
+    ).toEqual([]);
+    expect(readFrame("objects.edit", "answer", { outcome: "applied", revision: { check: "unavailable" } })).toEqual([
+      refusal("frame-key-missing", "objects.edit", "answer", "/revision/reason", "reason"),
+    ]);
   });
 
   test("a containers answer may carry needsConfiguration as text, read as part of its closed shape", () => {

@@ -1639,7 +1639,8 @@ describe("serve", () => {
         strategy: answer.strategy,
         unit: answer.unit,
         session: [],
-        revision: answer.revision,
+        // An apply request hands an unavailable revision back with no reason.
+        revision: { check: "unavailable" },
         consequences: [],
       },
       callContext(),

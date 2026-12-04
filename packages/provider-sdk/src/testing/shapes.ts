@@ -63,6 +63,7 @@ import type {
   EditAnswer,
   EditApplyAnswer,
   EditApplyRequest,
+  EditApplyRevision,
   EditConsequence,
   EditConsequenceClass,
   EditCurrentAnswer,
@@ -861,6 +862,23 @@ const editRevision = byMember("check", {
   }),
 });
 
+/** The revision an apply request hands back: an `unavailable` one carries no reason, the others as answered. */
+const editApplyRevision = byMember("check", {
+  guarded: record<Extract<EditApplyRevision, { readonly check: "guarded" }>>({
+    check: required(text),
+    token: required(text),
+    basis: required(text),
+    scope: required(vocabulary(REVISION_SCOPES)),
+  }),
+  compared: record<Extract<EditApplyRevision, { readonly check: "compared" }>>({
+    check: required(text),
+    token: required(text),
+    basis: required(text),
+    scope: required(vocabulary(REVISION_SCOPES)),
+  }),
+  unavailable: record<Extract<EditApplyRevision, { readonly check: "unavailable" }>>({ check: required(text) }),
+});
+
 const editConsequence = record<EditConsequence>({
   loses: required(vocabulary(EDIT_CONSEQUENCE_CLASSES)),
   fact: required(record<EditConsequence["fact"]>({ source: required(text), observed: required(text) })),
@@ -903,7 +921,7 @@ const editRequest = byMember("action", {
     strategy: required(vocabulary(EDIT_STRATEGIES)),
     unit: required(editUnit),
     session: required(listOf(editPin)),
-    revision: required(editRevision),
+    revision: required(editApplyRevision),
     consequences: required(listOf(editConsequence)),
   }),
 });

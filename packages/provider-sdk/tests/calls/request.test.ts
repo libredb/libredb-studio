@@ -712,7 +712,7 @@ describe("checkEditRequest", () => {
         payload: { text: "", language: "plaintext", segments: [{ from: "user", start: 0, end: 0 }] },
       },
       session: [],
-      revision: { check: "unavailable", reason: "no token" },
+      revision: { check: "unavailable" },
       consequences: [],
     },
   ];
