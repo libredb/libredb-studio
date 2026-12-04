@@ -6,12 +6,12 @@
  * a package it refuses gets nothing written, and the others are packed in the same run.
  *
  * Every planted package lives in a planted root under the system's temporary directory, never under the repository's
- * packages/: the isolation ratchet counts any `packages/provider-<id>/` directory there as an engine. A build is a
- * fixed script the test writes, run by Node.js on PATH: `writingBuild` writes given files into `--outdir`, and
- * `bundlingBuild` bundles the package's source with esbuild, resolved from the planted root's node_modules, a link to
- * the repository's install. Paths are compared by real path, since macOS reaches the temporary directory through
- * `/var`, a link to `/private/var`; a child's lines are split on `\r?\n`, since a Windows child ends them with CRLF.
- * No file mode is asserted.
+ * packages/: the isolation ratchet reads any `packages/provider-<name>/` directory there as an engine package serving
+ * the engines its manifest declares. A build is a fixed script the test writes, run by Node.js on PATH: `writingBuild`
+ * writes given files into `--outdir`, and `bundlingBuild` bundles the package's source with esbuild, resolved from the
+ * planted root's node_modules, a link to the repository's install. Paths are compared by real path, since macOS reaches
+ * the temporary directory through `/var`, a link to `/private/var`; a child's lines are split on `\r?\n`, since a
+ * Windows child ends them with CRLF. No file mode is asserted.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";

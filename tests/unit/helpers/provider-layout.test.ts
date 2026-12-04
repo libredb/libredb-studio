@@ -47,6 +47,27 @@ function providerPackage(type: string, data: { readonly name: string } | null = 
   };
 }
 
+/**
+ * A complete provider package in `packages/provider-<directoryId>/`, with no legacy file, whose provider manifest
+ * declares each key of `engines` in order, stating its value as that engine's statement language data, and which holds
+ * each declared type-id's integration test.
+ */
+function providerPackageServing(
+  directoryId: string,
+  engines: Readonly<Record<string, { readonly name: string } | null>>,
+): Record<string, string> {
+  const directory = `packages/provider-${directoryId}`;
+  const declared = Object.entries(engines).map(([id, data]) => ({ id, statementLanguageData: data }));
+  return {
+    [`${directory}/package.json`]: manifest(`provider-${directoryId}`),
+    [`${directory}/libredb-provider.json`]: `${JSON.stringify({ engines: declared })}\n`,
+    [`${directory}/src/index.ts`]: CODE,
+    ...Object.fromEntries(
+      Object.keys(engines).map((id) => [`${directory}/tests/integration/${id}-provider.test.ts`, CODE]),
+    ),
+  };
+}
+
 /** A complete legacy triad for `type` whose code is the file `code`, without the agent leg. */
 function legacyTriad(type: string, code: string): Record<string, string> {
   return {
@@ -71,6 +92,11 @@ function declaration(type: string, data: { readonly name: string } | null): Reco
 
 function without(files: Record<string, string>, ...removed: string[]): Record<string, string> {
   return Object.fromEntries(Object.entries(files).filter(([file]) => !removed.includes(file)));
+}
+
+/** A neutral type-id the published union does not hold, read as a `DatabaseType` the way the helpers take one. */
+function typeId(name: string): DatabaseType {
+  return name as DatabaseType;
 }
 
 /** The message `providerTriad` throws, so each case can match its substrings. */
@@ -246,7 +272,107 @@ describe("missing legs", () => {
   });
 });
 
-describe("a package serves one type-id", () => {
+describe("a package serves each type-id its manifest declares", () => {
+  const ALPHA = "packages/provider-alpha";
+  const pair = providerPackageServing("alpha", { alpha: null, beta: null });
+
+  test("a package serves each type-id its manifest declares", () => {
+    const made = root(pair);
+    const directory = path.join(made, "packages", "provider-alpha");
+
+    expect([providerTriad(made, typeId("alpha")), providerTriad(made, typeId("beta"))]).toEqual([
+      {
+        type: typeId("alpha"),
+        layout: "package",
+        code: path.join(directory, "src"),
+        integrationTest: path.join(directory, "tests", "integration", "alpha-provider.test.ts"),
+        agent: null,
+      },
+      {
+        type: typeId("beta"),
+        layout: "package",
+        code: path.join(directory, "src"),
+        integrationTest: path.join(directory, "tests", "integration", "beta-provider.test.ts"),
+        agent: null,
+      },
+    ]);
+  });
+
+  test("a type-id with a legacy leg left beside the package that declares it is in both layouts", () => {
+    const made = root({ ...pair, ...legacyTriad("beta", "src/lib/db/providers/x/beta.ts") });
+    const message = refusal(made, typeId("beta"));
+
+    expect(message).toContain("beta is in both layouts");
+    for (const leg of [ALPHA, "src/lib/db/providers/x/beta.ts", "tests/integration/db/beta-provider.test.ts"]) {
+      expect(message).toContain(leg);
+    }
+  });
+
+  test("the second type-id's integration test is required", () => {
+    const made = root(without(pair, `${ALPHA}/tests/integration/beta-provider.test.ts`));
+
+    expect(refusal(made, typeId("beta"))).toBe(`beta: ${ALPHA}/tests/integration/beta-provider.test.ts is missing.`);
+  });
+
+  test("a type-id two packages declare is refused", () => {
+    const made = root({ ...pair, ...providerPackageServing("gamma", { gamma: null, beta: null }) });
+
+    expect(refusal(made, typeId("beta"))).toBe(
+      `beta is declared by more than one provider package: ${ALPHA}, packages/provider-gamma. Each type-id is declared by exactly one package.`,
+    );
+  });
+
+  test("an integration test for a type-id the package's manifest does not declare is refused", () => {
+    const made = root({
+      ...pair,
+      ...declaration("gamma", null),
+      [`${ALPHA}/tests/integration/gamma-provider.test.ts`]: CODE,
+    });
+    const line = `${ALPHA} holds tests/integration/gamma-provider.test.ts, but ${ALPHA}/libredb-provider.json declares no engine gamma: a package's integration tests are for the type-ids its provider manifest declares.`;
+
+    expect(refusal(made, typeId("alpha"))).toBe(line);
+    expect(refusal(made, typeId("beta"))).toBe(line);
+    // The legacy gamma's own resolution names the same line from the other side, the loop over every workspace package.
+    const stray = root({ ...pair, [`${ALPHA}/tests/integration/gamma-provider.test.ts`]: CODE });
+    expect(refusal(stray, typeId("gamma")).split("\n")).toContain(line);
+  });
+
+  test("a directory whose own type-id its manifest does not declare is refused", () => {
+    const made = root(providerPackageServing("delta", { beta: null }));
+
+    expect(refusal(made, typeId("beta"))).toBe(
+      "packages/provider-delta is named for delta, but packages/provider-delta/libredb-provider.json declares no engine delta: a provider package's directory names one of the type-ids its manifest declares.",
+    );
+  });
+
+  test("the second type-id's language stated as data keeps no agent leg", () => {
+    const planted = providerPackageServing("alpha", { alpha: null, beta: { name: "sql" } });
+    const leg = "src/lib/agent/languages/sql/engines/beta.ts";
+
+    expect(providerTriad(root(planted), typeId("beta")).agent).toBeNull();
+    expect(refusal(root({ ...planted, [leg]: CODE }), typeId("beta"))).toBe(
+      `beta declares sql as data in ${ALPHA}/libredb-provider.json, so ${leg} has no place: the change that writes a language as data deletes its agent leg.`,
+    );
+  });
+
+  test("a package test named for no engine id is not a type-id's integration test", () => {
+    const made = root({ ...pair, [`${ALPHA}/tests/integration/agent-provider.test.ts`]: CODE });
+
+    expect(providerTriadViolations(made, [typeId("alpha"), typeId("beta")])).toEqual([]);
+  });
+
+  test("a package's own fault is listed once by providerTriadViolations", () => {
+    const made = root({
+      ...pair,
+      ...declaration("gamma", null),
+      [`${ALPHA}/tests/integration/gamma-provider.test.ts`]: CODE,
+    });
+
+    expect(providerTriadViolations(made, [typeId("alpha"), typeId("beta")])).toEqual([
+      `${ALPHA} holds tests/integration/gamma-provider.test.ts, but ${ALPHA}/libredb-provider.json declares no engine gamma: a package's integration tests are for the type-ids its provider manifest declares.`,
+    ]);
+  });
+
   test("a stray doc file in a package claims no type-id", () => {
     const made = root({
       ...providerPackage("elasticsearch"),
@@ -267,9 +393,9 @@ describe("a package serves one type-id", () => {
     });
     const message = refusal(made, "elasticsearch");
 
-    for (const part of ["packages/provider-search", "tests/integration/elasticsearch-provider.test.ts"]) {
-      expect(message).toContain(part);
-    }
+    expect(message.split("\n")).toContain(
+      "packages/provider-search holds tests/integration/elasticsearch-provider.test.ts, but packages/provider-search holds no libredb-provider.json to declare an engine elasticsearch: a package's integration tests are for the type-ids its provider manifest declares.",
+    );
   });
 
   test("a package that holds no type-id's integration test claims nothing", () => {

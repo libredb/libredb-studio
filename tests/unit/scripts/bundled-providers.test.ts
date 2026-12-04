@@ -6,9 +6,10 @@
  * package's grants are its own manifest's (docs/providers/CONTRACT.md, clause M-84).
  *
  * Every planted package lives in a planted root under the system's temporary directory, never under the repository's
- * packages/: the isolation ratchet counts any `packages/provider-<id>/` directory there as an engine. A build is a
- * fixed script the test writes, run by Node.js on PATH. Paths are compared by real path, since macOS reaches the
- * temporary directory through `/var`, a link to `/private/var`. No file mode is asserted.
+ * packages/: the isolation ratchet reads any `packages/provider-<name>/` directory there as an engine package serving
+ * the engines its manifest declares. A build is a fixed script the test writes, run by Node.js on PATH. Paths are
+ * compared by real path, since macOS reaches the temporary directory through `/var`, a link to `/private/var`. No file
+ * mode is asserted.
  */
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";

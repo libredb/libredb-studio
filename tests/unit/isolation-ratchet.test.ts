@@ -189,6 +189,7 @@ function ledger(gaps: readonly unknown[], answerChanges: readonly unknown[] = []
 /** The base tree with alpha served by a provider package and the test file a closed row is held by. */
 const PACKAGED: Files = {
   ...BASE,
+  ...manifest("alpha", [{ id: "alpha" }]),
   "packages/provider-alpha/src/index.ts": "export {};\n",
   [HELD_FILE]: `test("${HELD_TITLE}", () => {});\n`,
 };
@@ -435,8 +436,10 @@ describe("naming an engine in hand-written core", () => {
         files: 2,
       });
     }
+    // The planted package file is measured with its package's manifest, the one source of a package's engines.
+    const served = manifest("alpha", [{ id: "alpha" }]);
     for (const file of ignored) {
-      expect({ file, files: gate({ [file]: line })["coreHandwritten.filesNamingAnEngine"] }).toEqual({
+      expect({ file, files: gate({ ...served, [file]: line })["coreHandwritten.filesNamingAnEngine"] }).toEqual({
         file,
         files: 1,
       });
@@ -552,7 +555,11 @@ describe("directory and list counters", () => {
 
 describe("engine ids and packages", () => {
   test("an engine id survives its move into packages", () => {
-    const moved: Files = { ...BASE, "packages/provider-alpha/src/index.ts": "export {};\n" };
+    const moved: Files = {
+      ...BASE,
+      ...manifest("alpha", [{ id: "alpha" }]),
+      "packages/provider-alpha/src/index.ts": "export {};\n",
+    };
     delete moved["src/lib/db/engine-declarations/alpha.json"];
     const measured = measure(tree({ ...moved, "src/lib/k.ts": 'x = "alpha";\n' }), {
       inward: [],
@@ -566,6 +573,61 @@ describe("engine ids and packages", () => {
     expect(measured.baseline.ids["enginesInPackages.ids"]).toEqual(["alpha"]);
     expect(measured.baseline.ids["coreHandwritten.engineIdsNamed"]).toEqual(["alpha", "postgres"]);
     expect(measured.report.engineIds).toBe(2);
+  });
+
+  /** The base tree with no declaration of beta and `packages/provider-alpha` declaring alpha and beta. */
+  const PAIR: Files = {
+    ...BASE,
+    ...manifest("alpha", [{ id: "alpha" }, { id: "beta" }]),
+    "packages/provider-alpha/src/index.ts": "export {};\n",
+  };
+
+  test("a package declaring two engines counts two in enginesInPackages", () => {
+    const measured = measureFiles({}, {}, PAIR).baseline;
+
+    expect(measured.counters.enginesInPackages).toBe(2);
+    expect(measured.ids["enginesInPackages.ids"]).toEqual(["alpha", "beta"]);
+  });
+
+  test("a packaged engine id without a declaration is still named", () => {
+    const measured = measureFiles({ "src/lib/k.ts": 'x = "beta";\n' }, {}, PAIR).baseline;
+
+    expect(measured.counters["coreHandwritten.linesNamingAnEngine"]).toBe(2);
+    expect(measured.ids["coreHandwritten.engineIdsNamed"]).toEqual(["beta", "postgres"]);
+  });
+
+  test("a published union member may except the second engine of a package", () => {
+    const member: Exception = { file: "src/lib/types.ts", ids: ["beta"], line: '| "beta"', reason: PUBLISHED_UNION };
+    const measured = measureFiles(
+      { "src/lib/types.ts": 'export type DatabaseType =\n  | "beta"\n  | "postgres";\n' },
+      { exceptions: [member] },
+      PAIR,
+    );
+
+    expect(measured.stale).toEqual([]);
+    expect(measured.baseline.ids["coreHandwritten.engineIdsNamed"]).toEqual(["postgres"]);
+  });
+
+  test("a ledger row may name the second engine of a package, and its switch row is admitted when the engine is new", () => {
+    const row = gapRow("labels", { id: "beta/labels", engine: "beta" });
+    const before = measureFiles(
+      ledger([]),
+      {},
+      { ...BASE, ...manifest("alpha", [{ id: "alpha" }]), "packages/provider-alpha/src/index.ts": "" },
+    );
+    const after = measureFiles(ledger([row]), {}, PAIR);
+
+    expect(after.parity.refusals).toEqual([]);
+    expect(compareWithBaseline(before.baseline, after.baseline, after.parity.openRows)).toContainEqual({
+      kind: "admitted",
+      message: `parity.openGapIds: beta/labels is a new switch gap the ledger admits; ${REGENERATE}`,
+    });
+  });
+
+  test("an engine package with no manifest is refused in a tree without the schema", () => {
+    expect(() => measureFiles({ "packages/provider-gamma/src/index.ts": "" })).toThrow(
+      "packages/provider-gamma/ holds no libredb-provider.json, so the engines it serves cannot be read",
+    );
   });
 
   test("the SDK package is not an engine", () => {
@@ -605,7 +667,9 @@ describe("engine ids and packages", () => {
       "packages/provider-alpha/src/x.ts",
       "src/lib/alpha.md",
     ];
-    const files = Object.fromEntries([...counted, ...ignored].map((file) => [file, ""]));
+    // The planted package file is measured with its package's manifest, the one source of a package's engines.
+    const served = manifest("alpha", [{ id: "alpha" }]);
+    const files = { ...served, ...Object.fromEntries([...counted, ...ignored].map((file) => [file, ""])) };
 
     expect(measureFiles({}).baseline.counters["coreSource.filesWithEngineInPath"]).toBe(0);
     expect(measureFiles(files).baseline.counters["coreSource.filesWithEngineInPath"]).toBe(counted.length);
@@ -613,7 +677,7 @@ describe("engine ids and packages", () => {
     for (const file of ignored) {
       expect({
         file,
-        files: measureFiles({ [file]: "" }).baseline.counters["coreSource.filesWithEngineInPath"],
+        files: measureFiles({ ...served, [file]: "" }).baseline.counters["coreSource.filesWithEngineInPath"],
       }).toEqual({
         file,
         files: 0,
@@ -770,6 +834,16 @@ describe("single-consumer contract members", () => {
 
     // A tree without the manifest schema reads no contract member.
     expect(measureFiles(engines).baseline.counters[SINGLE]).toBe(0);
+  });
+
+  test("an engine-level member both engines of one package state has two consumers", () => {
+    const measured = measureContract({
+      ...declaration("gamma", ["host"]),
+      ...manifest("alpha", [packagedEngine("alpha", ["host", "zone"]), packagedEngine("beta", ["host", "zone"])]),
+    });
+
+    expect(measured.singleConsumers).toEqual({});
+    expect(measured.baseline.counters[SINGLE]).toBe(0);
   });
 
   test("a package-level member counts packages, and a legacy engine's grants are its register row", () => {
@@ -1350,7 +1424,10 @@ describe("non-engine packages", () => {
   });
 
   test("a packages/provider-<id>/ directory of an engine counts toward engines in packages, not toward non-engine packages", () => {
-    const measured = measureFiles({ "packages/provider-alpha/src/x.ts": 'export const ID = "alpha";\n' }).baseline;
+    const measured = measureFiles({
+      ...manifest("alpha", [{ id: "alpha" }]),
+      "packages/provider-alpha/src/x.ts": 'export const ID = "alpha";\n',
+    }).baseline;
 
     expect(measured.counters[SDK_LINES]).toBe(0);
     expect(measured.ids[SDK_IDS]).toEqual([]);
@@ -1545,6 +1622,7 @@ describe("the grant register", () => {
       "packages/registry/package.json": "{}\n",
       "packages/kit/package.json": "{}\n",
       "packages/README.md": "# Packages\n",
+      ...manifest("alpha", [{ id: "alpha" }]),
       "packages/provider-alpha/src/index.ts": "",
       "packages/grant-register/package.json": "{}\n",
       ...EMPTY_REGISTER,
@@ -1843,6 +1921,7 @@ describe("direction and messages", () => {
     "grantRegister.legacyRows": register([legacyRow("alpha")]),
     // One open row of a packaged engine, compared with no measured rows, so nothing admits it.
     "parity.openGaps": {
+      ...manifest("alpha", [{ id: "alpha" }]),
       "packages/provider-alpha/src/index.ts": "export {};\n",
       ...ledger([gapRow("labels")]),
     },
@@ -1886,13 +1965,16 @@ describe("direction and messages", () => {
   });
 
   test("a fall of engines in packages is refused", () => {
-    const packaged = { ...BASE, "packages/provider-alpha/src/index.ts": "" };
+    const packaged = { ...BASE, ...manifest("alpha", [{ id: "alpha" }]), "packages/provider-alpha/src/index.ts": "" };
     const before = measureFiles({}, {}, packaged).baseline;
     const after = measureFiles({}, {}, BASE).baseline;
 
     expect(compareWithBaseline(before, after).filter((finding) => finding.kind === "worse")).toEqual([
       { kind: "worse", message: "enginesInPackages: baseline 1, now 0; it may only rise" },
-      { kind: "worse", message: "enginesInPackages.ids: alpha is in the baseline and is no longer a package" },
+      {
+        kind: "worse",
+        message: "enginesInPackages.ids: alpha is in the baseline and no provider package serves it now",
+      },
     ]);
   });
 
@@ -1924,11 +2006,14 @@ describe("direction and messages", () => {
   });
 
   test("a new package is an improvement the baseline must take in, and equal measurements yield nothing", () => {
-    const after = measureFiles({ "packages/provider-alpha/src/index.ts": "" }).baseline;
+    const after = measureFiles({
+      ...manifest("alpha", [{ id: "alpha" }]),
+      "packages/provider-alpha/src/index.ts": "",
+    }).baseline;
 
     expect(compareWithBaseline(measureFiles({}).baseline, after)).toEqual([
       { kind: "better", message: `enginesInPackages: baseline 0, now 1, an improvement; ${REGENERATE}` },
-      { kind: "better", message: `enginesInPackages.ids: alpha is a new package; ${REGENERATE}` },
+      { kind: "better", message: `enginesInPackages.ids: alpha is newly served by a provider package; ${REGENERATE}` },
     ]);
     expect(compareWithBaseline(after, after)).toEqual([]);
   });
@@ -2031,13 +2116,14 @@ describe("exceptions", () => {
     const files = { "src/lib/types.ts": union };
 
     // While a provider package serves beta and no declaration states it, the line is excepted.
-    const packaged = measureFiles({ ...files, "packages/provider-beta/src/index.ts": "" }, { exceptions: [member] });
+    const servedBeta: Files = { ...manifest("beta", [{ id: "beta" }]), "packages/provider-beta/src/index.ts": "" };
+    const packaged = measureFiles({ ...files, ...servedBeta }, { exceptions: [member] });
     expect(packaged.stale).toEqual([]);
     expect(packaged.baseline.ids["coreHandwritten.engineIdsNamed"]).toEqual(["postgres"]);
 
     // Once beta is declared again, or no package serves it, the entry is stale and excepts nothing.
     const unpackagedTrees: Files[] = [
-      { "packages/provider-beta/src/index.ts": "", "src/lib/db/engine-declarations/beta.json": "{}\n" },
+      { ...servedBeta, "src/lib/db/engine-declarations/beta.json": "{}\n" },
       { "src/lib/db/engine-declarations/beta.json": "{}\n" },
     ];
     for (const where of unpackagedTrees) {
@@ -2049,7 +2135,7 @@ describe("exceptions", () => {
     }
 
     // An entry whose line is gone is stale as any exception is.
-    const gone = measureFiles({ "packages/provider-beta/src/index.ts": "" }, { exceptions: [member] });
+    const gone = measureFiles(servedBeta, { exceptions: [member] });
     expect(gone.stale).toEqual(['EXCEPTIONS: src/lib/types.ts names beta on no line that reads exactly: | "beta"']);
   });
 });
@@ -2516,7 +2602,7 @@ describe("the parity ledger", () => {
     expect(compareWithBaseline(unpackaged, switched.baseline, switched.parity.openRows)).toEqual([
       { kind: "better", message: `enginesInPackages: baseline 0, now 1, an improvement; ${REGENERATE}` },
       { kind: "admitted", message: `parity.openGaps: baseline 0, now 1, admitted for alpha/labels; ${REGENERATE}` },
-      { kind: "better", message: `enginesInPackages.ids: alpha is a new package; ${REGENERATE}` },
+      { kind: "better", message: `enginesInPackages.ids: alpha is newly served by a provider package; ${REGENERATE}` },
       {
         kind: "admitted",
         message: `parity.openGapIds: alpha/labels is a new switch gap the ledger admits; ${REGENERATE}`,
@@ -2569,7 +2655,8 @@ describe("the command line", () => {
       files[entry.file] = `${files[entry.file] ?? ""}${entry.line}\n`;
       // A published union member is excepted only while a provider package serves its id.
       if (entry.reason === PUBLISHED_UNION) {
-        for (const id of entry.ids) files[`packages/provider-${id}/src/index.ts`] = "";
+        for (const id of entry.ids)
+          Object.assign(files, manifest(id, [{ id }]), { [`packages/provider-${id}/src/index.ts`]: "" });
       }
     }
     for (const entry of PATH_EXCEPTIONS) files[entry.file] = files[entry.file] ?? "";
@@ -2577,6 +2664,7 @@ describe("the command line", () => {
   }
   /** The engine alpha served by a provider package, and the test file a closed planted row is held by. */
   const PACKAGED_CLI: Files = {
+    ...manifest("alpha", [{ id: "alpha" }]),
     "packages/provider-alpha/src/index.ts": "export {};\n",
     [HELD_FILE]: `test("${HELD_TITLE}", () => {});\n`,
   };

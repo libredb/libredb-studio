@@ -124,6 +124,7 @@ import {
   scratchDirectory,
   writeArtifact,
 } from "../../helpers/provider-artifacts";
+import { shippedEngineIds } from "../../helpers/shipped-engines";
 import { regularFiles } from "../../../scripts/check-build-output";
 import { moduleSpecifiers } from "../lib/db/provider-imports/scan";
 
@@ -787,14 +788,10 @@ describe("the out-of-tree fixture", () => {
     >;
     const data = engine.statementLanguageData as { name: string };
     expect(data.name).toBe(fixture.language.name);
-    const declared = readdirSync(path.join(ROOT, "src", "lib", "db", "engine-declarations"))
-      .filter((file) => file.endsWith(".json"))
-      .map((file) => path.basename(file, ".json"));
-    const packaged = readdirSync(path.join(ROOT, "packages"))
-      .filter((directory) => directory.startsWith("provider-") && directory !== "provider-sdk")
-      .map((directory) => directory.slice("provider-".length));
-    const ids = [...declared, ...packaged, engineId].map((id) => id.toLowerCase());
-    expect(declared.length).toBeGreaterThan(10);
+    // Every legacy declaration's id and every engine a provider package's manifest declares.
+    const shipped = shippedEngineIds();
+    const ids = [...shipped, engineId].map((id) => id.toLowerCase());
+    expect(shipped.length).toBeGreaterThan(10);
     const words = new Set(wordsOf(JSON.stringify(data)));
     expect(ids.filter((id) => words.has(id))).toEqual([]);
     expect(ids).not.toContain(fixture.language.name.toLowerCase());
@@ -1071,14 +1068,10 @@ describe("the out-of-tree fixture", () => {
       unknown
     >;
     expect(engine.objects).toBeObject();
-    const declared = readdirSync(path.join(ROOT, "src", "lib", "db", "engine-declarations"))
-      .filter((file) => file.endsWith(".json"))
-      .map((file) => path.basename(file, ".json"));
-    const packaged = readdirSync(path.join(ROOT, "packages"))
-      .filter((directory) => directory.startsWith("provider-") && directory !== "provider-sdk")
-      .map((directory) => directory.slice("provider-".length));
-    const ids = [...declared, ...packaged, engineId].map((id) => id.toLowerCase());
-    expect(declared.length).toBeGreaterThan(10);
+    // Every legacy declaration's id and every engine a provider package's manifest declares.
+    const shipped = shippedEngineIds();
+    const ids = [...shipped, engineId].map((id) => id.toLowerCase());
+    expect(shipped.length).toBeGreaterThan(10);
     const words = new Set(wordsOf(JSON.stringify(engine.objects)));
     expect(words.has(fixture.objectKind.toLowerCase())).toBe(true);
     expect(ids.filter((id) => words.has(id))).toEqual([]);
