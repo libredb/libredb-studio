@@ -39,7 +39,7 @@ export function formatCacheHitRatio(ratio: number | undefined): string {
  * This is the guard that keeps the whole "absent is not zero" rule enforceable at
  * the provider boundary, and it lives here rather than in each provider because
  * four of them wrote it independently (mysql.ts and mongodb/index.ts word for word,
- * couchbase/index.ts as an inline `=== null` pair, and postgres/oracle/mssql not
+ * Couchbase's provider, now its package's src/provider.ts, as an inline `=== null` pair, and postgres/oracle/mssql not
  * at all - which is how they came to invent numbers).
  *
  * A SQL NULL is the ordinary answer, not an exotic one: every cache-hit query in

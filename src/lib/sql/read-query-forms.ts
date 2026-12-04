@@ -40,7 +40,8 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
  * `system_schema` only, and a `WHERE token(<partition key>) > token(<last key read>)` answers the next partitions.
  * Measured on 2026-11-02: Couchbase Server 8.0.2 Enterprise, through the agent read-only path, runs a `SELECT` (a
  * `WITH` before it too) and pages it with `LIMIT n OFFSET m`, while the path's statement check refuses `EXPLAIN` and
- * every other statement before it is sent, and SQL++ has no bare `VALUES` or `TABLE` statement.
+ * every other statement before it is sent, and SQL++ has no bare `VALUES` or `TABLE` statement; the manifest of
+ * packages/provider-couchbase states those forms as its `sqlText.readQueryForms`.
  * Measured on 2026-11-02: Db2 12.1.0.0, through the agent read-only path, which sends the statement inside a derived
  * table, runs a `SELECT`, a `WITH` and a bare `VALUES`, answers `TABLE` and `EXPLAIN` with SQL0104N, and pages with
  * `OFFSET m ROWS FETCH NEXT n ROWS ONLY` inside that table.
@@ -144,9 +145,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     pagesWithOffset: true,
   },
   mongodb: null,
-  // The agent path's statement check sends one SELECT (a WITH before it too) and refuses EXPLAIN before it is sent;
-  // SQL++ has no bare VALUES or TABLE statement.
-  couchbase: { statements: "a SELECT (a WITH is fine)", paging: LIMIT_OFFSET, pagesWithOffset: true },
   neo4j: null,
   databend: null,
   kubernetes: null,

@@ -13,7 +13,7 @@
  * WRONG here rather than merely fragile.
  *
  * Everything below was measured against Couchbase Server 8.0.2 Community running
- * `docker/couchbase-init/01-object-fixture.sh`, on 2026-09-11.
+ * `tests/fixtures/docker/couchbase-init/01-object-fixture.sh`, on 2026-09-11.
  *
  * SIX measurements shape the statements here, each of which a reader would otherwise get
  * wrong:

@@ -4,7 +4,6 @@ import type { EngineFacets } from "@/lib/db/engine-facets/types";
 import type { BundledEngineId } from "./catalog.generated";
 import { BIGQUERY_ENGINE_FACETS } from "@/lib/db/providers/sql/bigquery/engine-facets";
 import { CASSANDRA_ENGINE_FACETS } from "@/lib/db/providers/sql/cassandra/engine-facets";
-import { COUCHBASE_ENGINE_FACETS } from "@/lib/db/providers/document/couchbase/engine-facets";
 import { DATABEND_ENGINE_FACETS } from "@/lib/db/providers/sql/databend/engine-facets";
 import { DB2_ENGINE_FACETS } from "@/lib/db/providers/sql/db2/engine-facets";
 import { DRUID_ENGINE_FACETS } from "@/lib/db/providers/sql/druid/engine-facets";
@@ -28,7 +27,6 @@ import { TRINO_ENGINE_FACETS } from "@/lib/db/providers/sql/trino/engine-facets"
 export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Object.freeze({
   bigquery: BIGQUERY_ENGINE_FACETS,
   cassandra: CASSANDRA_ENGINE_FACETS,
-  couchbase: COUCHBASE_ENGINE_FACETS,
   databend: DATABEND_ENGINE_FACETS,
   db2: DB2_ENGINE_FACETS,
   druid: DRUID_ENGINE_FACETS,

@@ -6,7 +6,6 @@ import type { CatalogEntry } from "./projection";
 export const BUNDLED_CATALOG = Object.freeze({
   bigquery: Object.freeze({ location: "external", connectBudgetMs: 140000 }),
   cassandra: Object.freeze({ location: "external", connectBudgetMs: null }),
-  couchbase: Object.freeze({ location: "external", connectBudgetMs: null }),
   databend: Object.freeze({ location: "external", connectBudgetMs: null }),
   db2: Object.freeze({ location: "external", connectBudgetMs: null }),
   druid: Object.freeze({ location: "external", connectBudgetMs: null }),

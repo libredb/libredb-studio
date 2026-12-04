@@ -39,7 +39,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/connection-string/index.ts",
     modules: [
-      "document/couchbase/connection-string.ts",
       "document/mongodb/connection-string.ts",
       "sql/databend/connection-string.ts",
       "sql/db2/connection-string.ts",
@@ -79,7 +78,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
     modules: [
-      "document/couchbase/engine-facets.ts",
       "document/firestore/engine-facets.ts",
       "document/mongodb/engine-facets.ts",
       "embedded/libredb-engine-facets.ts",
@@ -121,7 +119,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
     modules: [
-      "document/couchbase/index.ts",
       "document/firestore/index.ts",
       "document/mongodb/index.ts",
       "embedded/libredb.ts",
@@ -170,7 +167,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/query-generators/index.ts",
     modules: [
-      "document/couchbase/generators.ts",
       "document/firestore/console/generators.ts",
       "document/mongodb/generators.ts",
       "embedded/libredb-generators.ts",

@@ -86,8 +86,8 @@ export const NO_DECLARED_FIELDS: readonly string[] = Object.freeze([]);
  *   `MongoDBProvider.buildConnectionString()` in `src/lib/db/providers/document/mongodb/index.ts`,
  *   `resolveConnection()` in libSQL's provider package,
  *   ClickHouse's provider's connection resolution, and
- *   `CouchbaseProvider.hostFromConnectionString()` in
- *   `src/lib/db/providers/document/couchbase/index.ts`. PostgreSQL is the LIVE population: it
+ *   `resolveConnection()` in Couchbase's provider package
+ *   (`packages/provider-couchbase/src/connection.ts`). PostgreSQL is the LIVE population: it
  *   declares two editable kinds.
  * - `schema` is Trino's session schema and is sent as the `X-Trino-Schema` submission header
  *   (`TrinoHttpTransport` constructor and `submitHeaders()` in

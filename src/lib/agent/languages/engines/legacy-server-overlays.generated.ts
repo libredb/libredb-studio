@@ -2,7 +2,6 @@
 // src/lib/agent/languages; never edit it by hand. Move a provider module or a declaration and run: bun run engines:generate
 import type { AgentEngineServerOverlays } from "@/lib/agent/languages/pack";
 import { CASSANDRA_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/cassandra";
-import { COUCHBASE_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/couchbase";
 import { DB2_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/db2";
 import { DRUID_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/druid";
 import { DUCKDB_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/duckdb";
@@ -22,7 +21,6 @@ import { TRINO_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/trino";
 /** Each legacy engine's agent server overlay, imported from its agent leg, read by `engines/server.ts`. */
 export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   cassandra: Object.freeze({ ...CASSANDRA_SERVER_OVERLAY }),
-  couchbase: Object.freeze({ ...COUCHBASE_SERVER_OVERLAY }),
   db2: Object.freeze({ ...DB2_SERVER_OVERLAY }),
   druid: Object.freeze({ ...DRUID_SERVER_OVERLAY }),
   duckdb: Object.freeze({ ...DUCKDB_SERVER_OVERLAY }),

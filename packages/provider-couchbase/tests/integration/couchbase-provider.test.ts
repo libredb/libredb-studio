@@ -1546,7 +1546,7 @@ describe("Couchbase maintenance", () => {
 // Object surface (#789)
 //
 // The rows below are EXACTLY what a live Couchbase Server 8.0.2 Community node
-// running docker/couchbase-init/01-object-fixture.sh answers, re-aliased onto
+// running tests/fixtures/docker/couchbase-init/01-object-fixture.sh answers, re-aliased onto
 // the projections `objects.ts` asks for. Every count in this block is that
 // fixture's, so a claim here is re-measurable rather than invented.
 //

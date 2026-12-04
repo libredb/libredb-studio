@@ -424,3 +424,25 @@ test("s3 lives in the package layout with its language as data", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "s3api"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "operations", "s3api-admission.ts"))).toBe(false);
 });
+
+test("couchbase lives in the package layout with no agent leg", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-couchbase", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name ?? null])).toEqual([
+    ["couchbase", null],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("couchbase");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["couchbase"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "couchbase")).toMatchObject({
+    type: "couchbase",
+    layout: "package",
+    agent: null,
+  });
+  expect(
+    existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "couchbase.ts")),
+  ).toBe(false);
+});

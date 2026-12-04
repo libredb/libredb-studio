@@ -7,7 +7,6 @@ import type { ExecutionUiEntry } from "./projection";
 export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiEntry>> = Object.freeze({
   bigquery: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   cassandra: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  couchbase: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   databend: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   db2: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   druid: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
@@ -30,7 +29,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
 
 /** Each fence alias, `editor.fenceAliases`, mapped to its engine, read by the legacy records and set rules (M-75). */
 export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = Object.freeze({
-  n1ql: "couchbase",
   fsquery: "firestore",
   kubectl: "kubernetes",
   libredbkv: "libredb",
