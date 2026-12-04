@@ -88,7 +88,7 @@ describe("the manifest", () => {
     expect(engine?.connection.credentialWarnings).toEqual([]);
   });
 
-  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data and its reason", () => {
+  test("the grants equal the legacy register row, and the reasons but the three that named Studio's files or a document, but the digest of the package's own language data and its reason", () => {
     const stated = engine?.grants;
     if (stated === undefined || engine?.statementLanguageData == null)
       throw new Error("The manifest states no grants or no language data.");
@@ -100,9 +100,22 @@ describe("the manifest", () => {
       .digest("hex");
     expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
     expect(legacyRow.grants.languageSha256).toBeNull();
-    // The reasons are the legacy row's; the digest's own reason names what its review covered.
+    // The reasons are the legacy row's but three, which named the legacy provider's modules or its parked document
+    // and now name the package's own modules; the digest's own reason names what its review covered.
     const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
-    expect(reasons).toEqual(legacyRow.reasons);
+    const named = ["writeReach", "statementRead", "decidesAlone"] as const;
+    const others = (all: Record<string, string>) =>
+      Object.fromEntries(Object.entries(all).filter(([claim]) => !(named as readonly string[]).includes(claim)));
+    expect(others(reasons)).toEqual(others(legacyRow.reasons as Record<string, string>));
+    for (const claim of named) {
+      const reason = reasons[claim] as string;
+      expect({ claim, legacy: reason === (legacyRow.reasons as Record<string, string>)[claim] }).toEqual({
+        claim,
+        legacy: false,
+      });
+      expect(reason).not.toMatch(/src\/lib|docs\/|`write-policy\.ts`|The provider's guard\.ts/);
+      expect(reason).toMatch(/\(src\/[a-z-]+\.ts/);
+    }
     expect(reviewed).toStartWith("etcd: the provider's gRPC client holds a closed allowlist of 20 RPCs, never Put");
     expect(stated.grants.writeReach).toBe("guarded");
     expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);

@@ -13,7 +13,6 @@ import {
   TrinoIcon,
   CassandraIcon,
   DuckDBIcon,
-  EtcdIcon,
   Db2Icon,
   Neo4jIcon,
   InfluxDBIcon,
@@ -111,10 +110,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // distinct-colour assertion in tests/unit/lib/db-ui-config.test.ts rules a
   // duplicate out, so sky-300 is the nearest free shade.
   cassandra: branded(CONNECTION_FORM.cassandra, CassandraIcon, "text-hue-sky-alt"),
-  // etcd's own mark is a mid blue (#419EDA). `hue-blue` is PostgreSQL's; its `-alt` step is a
-  // second identity only if it clears the separation test, which is why `blue` joined
-  // IDENTITY_ALTS in tests/unit/theme-accent-contrast.test.ts with this entry (KE9).
-  etcd: branded(CONNECTION_FORM.etcd, EtcdIcon, "text-hue-blue-alt"),
   // A generic graph glyph, never Neo4j's logo (spec E12).
   // No identity hue is free. `hue-fuchsia` is Prometheus's; its `-alt` step is a second identity only
   // because it clears the separation test, which is why `fuchsia` joined IDENTITY_ALTS in

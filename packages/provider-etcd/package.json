@@ -11,7 +11,11 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "descriptor": "node scripts/generate-etcd-descriptor.mjs"
+    "descriptor": "node scripts/generate-etcd-descriptor.mjs",
+    "live:etcd": "bun tests/live/etcd-live.ts",
+    "live:mcp-read": "bun tests/live/etcd-mcp-read.ts",
+    "evidence": "bun tests/live/etcd-evidence.ts",
+    "evidence:agent-boundary": "bash tests/fixtures/etcd/v3.7.2/agent-boundary/run.sh"
   },
   "devDependencies": {
     "@grpc/grpc-js": "1.14.7",

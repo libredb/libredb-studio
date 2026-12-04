@@ -116,11 +116,10 @@ export type DatabaseType =
   // being a field its package declares for itself; the client learns every other broker from the
   // cluster's metadata.
   | "kafka"
-  // etcd (#1089). A key-value store read and written over its gRPC API, the second member of the
-  // `keyvalue/` family beside Redis. Its editor text is a subset of etcdctl's command line, so it
-  // declares `queryLanguage: "json"` with a `queryDialect` of its own, as Redis does for its commands.
-  // The connection is one endpoint plus TLS and an optional password; a client certificate names the
-  // user where etcd's RBAC is on, and `readOnly` below is a mode its provider enforces.
+  // etcd (#1089). A key-value store read and written over its gRPC API, served from its provider package by the
+  // package's own client. Its editor text is a subset of etcdctl's command line, which the package states as data.
+  // The connection is one endpoint plus TLS and an optional password; a client certificate names the user where
+  // etcd's RBAC is on, and `readOnly` below is a mode the package enforces.
   | "etcd"
   // Neo4j (issue #424). A property graph queried in Cypher over Bolt, the first member of the
   // `graph/` family, served read-only on the shared graph layer in `src/lib/db/graph/`. The

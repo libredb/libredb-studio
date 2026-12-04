@@ -589,13 +589,9 @@ export function useTabManager({
       // type-aware, and the sampled key type lives on the schema node's `type` column (#427).
       const table = schema.find((t) => pathKey(t.path) === key);
       const columns = columnsOverride ?? table?.columns ?? [];
-      // A group's readable pieces ride on its schema entry, and only the etcd arm reads them (#1089 4.7).
       const generate = (marked: boolean) =>
         capabilities
-          ? generateTableQuery(path, activeEngine ?? undefined, capabilities, columns, {
-              readRanges: table?.readRanges,
-              ...(marked ? { namesKey: true } : {}),
-            })
+          ? generateTableQuery(path, activeEngine ?? undefined, capabilities, columns, marked ? { namesKey: true } : {})
           : `SELECT * FROM ${path.join(".")};`;
       /*
        * The mark counts only where it changes the statement, which is a key spelled like a prefix group
@@ -748,18 +744,15 @@ export function useTabManager({
         return;
       }
 
-      // The group's readable pieces and the connection's own mode, which only the etcd arm reads (#1089 6.4):
-      // on a read-only connection Generate Command writes the read alone.
-      const scope = { readRanges: table?.readRanges, readOnly: activeConnection?.readOnly === true };
       const newQuery = generatedOrRefused(() =>
         capabilities
-          ? generateSelectQuery(path, columns, activeEngine ?? undefined, capabilities, scope)
+          ? generateSelectQuery(path, columns, activeEngine ?? undefined, capabilities)
           : `SELECT\n${columns.map((c) => `  ${c.name}`).join(",\n") || "  *"}\nFROM ${path.join(".")}\nWHERE 1=1\nLIMIT 100;`,
       );
       if (newQuery === undefined) return;
       openTab(newQuery);
     },
-    [activeConnection, activeEngine, fetchServerRequest, metadata, schema],
+    [activeEngine, fetchServerRequest, metadata, schema],
   );
 
   const handleGenerateCount = useCallback(
@@ -809,7 +802,7 @@ export function useTabManager({
       if (action === undefined) {
         throw new Error(`no row action "${actionId}" is declared for the kind "${object.kind}"`);
       }
-      const scope = { kind: object.kind, readOnly: activeConnection?.readOnly === true };
+      const scope = { kind: object.kind };
       const query = generatedOrRefused(() =>
         generateRowAction(object.path, actionId, activeEngine ?? undefined, capabilities, scope),
       );

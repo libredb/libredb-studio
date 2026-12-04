@@ -361,3 +361,23 @@ test("prometheus lives in the package layout with its language as data", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "promql"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "promql"))).toBe(false);
 });
+
+test("etcd lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-etcd", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["etcd", "etcdctl"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("etcd");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["etcd"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "etcd")).toMatchObject({
+    type: "etcd",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "etcdctl"))).toBe(false);
+});

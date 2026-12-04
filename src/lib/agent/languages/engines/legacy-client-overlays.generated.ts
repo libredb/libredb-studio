@@ -40,7 +40,6 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
       dialect: Object.freeze({ catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" }),
     }),
   }),
-  etcd: Object.freeze({ family: "etcdctl", overlay: Object.freeze({}) }),
   firestore: Object.freeze({ family: "fsquery", overlay: Object.freeze({}) }),
   influxdb: Object.freeze({ family: "influxql", overlay: Object.freeze({}) }),
   influxdb3: Object.freeze({

@@ -515,7 +515,7 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
         "With no SSL mode this driver sends the password in cleartext, so the connection is refused unless this is ticked. Choose an SSL mode under SSL / TLS instead wherever the server offers one.",
     },
   },
-  // Mirrored from the real entry (#1089 6.1); tests/unit/db/etcd/declared-facts.test.ts pins the real one.
+  // Mirrored from the real entry (#1089 6.1), which packages/provider-etcd/libredb-provider.json states.
   etcd: {
     fieldHints: {
       host: "A name or address only. For etcdctl's --endpoints=https://10.0.0.5:2379, type 10.0.0.5 here, 2379 in Port, and choose an SSL mode under SSL / TLS.",

@@ -3,11 +3,13 @@
  * catalog, every capture says which server build and which member answered it and holds no secret, the reader
  * revives what grpc-js handed over, and the recorded transport answers, refuses and cancels by C11's rules.
  *
- * The captures are byte copies of Studio's, taken by Studio's live evidence harness, which stays in Studio until the
- * live scripts move into the package; that the harness exists and Studio's test run never runs it is Studio's to hold.
+ * The captures are byte copies of Studio's, taken by the live evidence harness that is now this package's
+ * tests/live/etcd-evidence.ts. Studio's test run never runs a file under a package's tests/live/
+ * (tests/unit/test-runner-discovery.test.ts holds that), so the harness's title here holds it exists there and is no
+ * test file.
  */
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   ETCD_FIXTURE_NAMES,
@@ -169,6 +171,14 @@ describe("the etcd fixture directory", () => {
     expect(JSON.parse(legacy?.value.toString() ?? "null")?.data).toEqual({
       marker: Buffer.from("libredb-fixture-secret").toString("base64"),
     });
+  });
+
+  test("the evidence harness exists and bun run test never runs it", () => {
+    const harness = path.resolve(import.meta.dir, "../live/etcd-evidence.ts");
+    expect(existsSync(harness)).toBe(true);
+    // Under tests/live/, which the test run excludes by name, and no test file by its own name either.
+    expect(path.basename(path.dirname(harness))).toBe("live");
+    expect(path.basename(harness)).not.toMatch(/\.(test|spec)\.[cm]?[jt]sx?$/);
   });
 });
 

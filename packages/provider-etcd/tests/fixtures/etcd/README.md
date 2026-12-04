@@ -1,13 +1,13 @@
 # etcd fixtures
 
 Verbatim answers of etcd v3.7.2 to `@grpc/grpc-js` 1.14.5, captured from the services of `database-compose.yml` before any provider code was written (spec 10, gate 4), but for the six KE14 rows that "How they were captured" names, which were added after it.
-A test that needs a real etcd answer loads one of these files through `tests/helpers/etcd-fixtures.ts` instead of writing its own, and the provider's integration test runs the real adapter over the recorded transport that helper builds.
-The capture harness is `tests/live/etcd-evidence.ts`, run by hand and never by `bun run test`.
+A test that needs a real etcd answer loads one of these files through `tests/helpers/fixtures.ts` instead of writing its own, and the package's integration tests run the real gRPC client over the recorded transport that helper builds.
+The capture harness is this package's `tests/live/etcd-evidence.ts`, run by hand and never by `bun run test`.
 It calls every surface separately, records a pass or the verbatim error, and renders the three generated blocks below from the files and its run report, so no value in them was typed by hand.
 
 ## Provenance
 
-The servers, their seeded keys, their users and roles, and their certificates are those of `docker/etcd/README.md`.
+The servers, their seeded keys, their users and roles, and their certificates are those of `tests/fixtures/docker/README.md`.
 Every server runs the image `database-compose.yml` pins by digest, read from the running container when the harness starts.
 Every capture names that image and digest, the cluster, and the member that answered it, from the answer's header or, for an answer without one, from the member's own `Status`.
 A capture that no member answered names `none`: a refused socket, a TLS failure, a deadline before any answer, a connection the harness dropped, an answer past this client's receive cap, and a cancel on the client.
@@ -36,7 +36,7 @@ Every key the harness writes is under `/libredb-evidence/`, and it deletes that 
 The history that `etcd/range-history-rev` and `etcd/watch-history` read is the harness's own, three versions of `/libredb-evidence/history`, and not the seeded `/history/counter`, so a run does not need a server that was never compacted.
 The rows that change a server for the rows after them run last on their server: `etcd/compact` and the two rows that read the compaction, `etcd-auth/compact-root`, the NOSPACE alarm the harness raises with `Alarm` ACTIVATE on `etcd-cluster` and disarms, and `etcd-auth-password/error-auth-revision-old`.
 The quorum-loss rows stop members 2 and 3 of `etcd-cluster` and start them again, and two deadline rows pause one container for about a second.
-A run compacts `etcd` and `etcd-auth` to their current revision, so `/history/counter` no longer answers at its first two revisions there: remove those two containers and seed them again, as `docker/etcd/README.md` says, before anything reads that history.
+A run compacts `etcd` and `etcd-auth` to their current revision, so `/history/counter` no longer answers at its first two revisions there: remove those two containers and seed them again, as `tests/fixtures/docker/README.md` says, before anything reads that history.
 `etcd/range-prefix-registry-slashless` was taken again after that run, alone, with `--only etcd/range-prefix-registry-slashless --out tests/fixtures/etcd`, once the seed had renamed the slash-less Secret's data entry and that one key had been deleted and seeded again on every server, so its revisions are past the run's.
 The six `etcd-cluster/*-no-leader-hasleader` rows, KE14's half that each call spec 6.1 exempts from `hasleader` fails with it, were taken on 2026-10-01, after the provider was written, with `--phase "cluster without a quorum" --only <their names> --out tests/fixtures/etcd`, which runs that phase's setup and teardown, so members 2 and 3 were stopped and started again, and holds E15 over `etcd-cluster` (identical).
 
@@ -113,7 +113,7 @@ Some rows answer the same request differently because the server's state differe
 
 ## The agent boundary
 
-`v3.7.2/agent-boundary/` holds what etcd v3.7.2 answered every principal the agent read-only profile may meet, which the agent tests replay through `tests/helpers/etcd-agent.ts`; the catalog below and `ETCD_FIXTURE_NAMES` cover the five service directories only.
+`v3.7.2/agent-boundary/` holds what etcd v3.7.2 answered every principal the agent read-only profile may meet, which the agent tests replay through `tests/helpers/agent.ts`; the catalog below and `ETCD_FIXTURE_NAMES` cover the five service directories only.
 Its `run.sh` writes every file there: it starts two digest-pinned single-member servers of its own, one it turns authentication on for and one left with it off, and runs `tests/live/etcd-agent-boundary.ts`, which seeds them, creates the users and roles with passwords generated for the run, and sends every request raw over gRPC, writes included, past every Studio check.
 It refuses to write a capture that holds any form of a password it sent or a token it received; no capture holds either.
 The containers are removed when the run ends; `ETCD_PREFIX` names them and `ETCD_AUTH_PORT` and `ETCD_OPEN_PORT` pick their loopback ports.
@@ -125,10 +125,10 @@ The containers are removed when the run ends; `ETCD_PREFIX` names them and `ETCD
 
 ## The MCP data scope
 
-`v3.7.2/mcp-scope/` holds what etcd v3.7.2 answered the raw requests behind MCP's `run_etcd_read` data-scope probes, which `tests/unit/db/etcd/mcp-scope.test.ts` replays.
-Its `run.sh` starts two digest-pinned single-member servers of its own, both serving TLS with a certificate it makes for `127.0.0.1` and removes, one it turns authentication on for and one left with it off, and runs `tests/live/etcd-mcp-boundary.ts`, which seeds them, creates the users and roles with passwords generated for the run, replays the agent boundary through the MCP tool's own handler, and writes the raw answers.
-It refuses to write a capture or print a line that holds any form of a password it sent or a token it received; no capture holds either.
-The containers are removed when the run ends; `ETCD_PREFIX` names them and `ETCD_AUTH_PORT` and `ETCD_OPEN_PORT` pick their loopback ports.
+`v3.7.2/mcp-scope/` holds what etcd v3.7.2 answered the raw requests behind MCP's `run_etcd_read` data-scope probes, which `tests/unit/mcp-scope.test.ts` replays.
+They were written at 19b49e9c9 by Studio's `tests/live/etcd-mcp-boundary.ts` through its `run.sh`, which started two digest-pinned single-member servers of their own, both serving TLS with a certificate made for `127.0.0.1` and removed, one with authentication turned on and one left with it off, seeded them, created the users and roles with passwords generated for the run, replayed the agent boundary through the MCP tool's own handler, and wrote the raw answers.
+That writer drove Studio's MCP tool in its own process, so it was deleted with Studio's legacy etcd provider, and these captures are frozen until a writer of this package records them again.
+It refused to write a capture or print a line that held any form of a password it sent or a token it received; no capture holds either.
 
 - `secret-present-reader-app.json`, `secret-absent-reader-app.json` and `outside-reader-app.json`: a user reading `/app/` sends a `Range` of a Kubernetes Secret's key that exists, of one that does not, and of a key of another prefix.
 - `lease-list-reader-app.json` and `lease-keys-registry-reader-app.json`: the same user lists the leases, and reads the keys of a lease that holds a `/registry/` key.

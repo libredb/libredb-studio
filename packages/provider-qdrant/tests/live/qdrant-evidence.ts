@@ -6,9 +6,10 @@
  * matrix, the timeout shapes, the strict-mode texts, the error rows, the filter answers and the TLS rows.
  *
  * Each capture calls one surface and records the image, its digest, the server version, the date and the runtime,
- * and a pass or the verbatim failure, the etcd and Kafka shape (Studio's tests/live/etcd-evidence.ts). An answer whose
- * status is not the one its capture declares stops the run before anything is written; nothing is retried, except a
- * capture that declares `attempts` because its shape depends on a timer race on the server.
+ * and a pass or the verbatim failure, the etcd and Kafka shape (the etcd provider package's
+ * tests/live/etcd-evidence.ts). An answer whose status is not the one its capture declares stops the run before
+ * anything is written; nothing is retried, except a capture that declares `attempts` because its shape depends on a
+ * timer race on the server.
  *
  * It reads the seeded collections and writes only what it owns: two collections under `qdrant_evidence_`, created
  * and removed by a setup client that `guardMutations` holds to that prefix. It sends no snapshot route and no PATCH.

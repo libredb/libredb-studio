@@ -28,7 +28,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
   druid: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   duckdb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   elasticsearch: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  etcd: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: "seedCheck" }),
   firestore: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   influxdb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   influxdb3: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),

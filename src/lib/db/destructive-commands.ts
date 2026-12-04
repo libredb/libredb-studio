@@ -2,7 +2,6 @@ import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { NEO4J_DESTRUCTIVE_VOCABULARY } from "@/lib/db/graph/cypher/destructive";
 import { FIRESTORE_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/document/firestore/destructive";
-import { ETCD_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/keyvalue/etcd/destructive";
 import { S3_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/objectstore/s3/destructive";
 import { KUBERNETES_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/kubectl/destructive";
 import { INFLUXDB_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/influxql/destructive";
@@ -59,7 +58,6 @@ import type { DatabaseType } from "@/lib/types";
  * about the same text.
  */
 export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseType, DestructiveVocabulary>>> = {
-  etcd: ETCD_DESTRUCTIVE_VOCABULARY,
   firestore: FIRESTORE_DESTRUCTIVE_VOCABULARY,
   influxdb: INFLUXDB_DESTRUCTIVE_VOCABULARY,
   kubernetes: KUBERNETES_DESTRUCTIVE_VOCABULARY,

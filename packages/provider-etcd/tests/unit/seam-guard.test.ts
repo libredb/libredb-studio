@@ -60,6 +60,10 @@ const NOTICES = "notices.mjs";
 /** Plants and removes the descriptor's input in the build checks' metafiles. */
 const BUILD_TEST = "tests/unit/build.test.ts";
 const THIS_FILE = "tests/unit/seam-guard.test.ts";
+/** The capture harness, run by hand: grpc-js and the loader over the definition the generator builds, never the descriptor. */
+const HARNESS = "tests/live/etcd-evidence.ts";
+/** The agent boundary's recording probe, run by hand through its kit: grpc-js and the loader over the descriptor. */
+const AGENT_HARNESS = "tests/live/etcd-agent-boundary.ts";
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
 
 const GRPC_JS = "@grpc/grpc-js";
@@ -296,7 +300,7 @@ const IMPORT_RULES: readonly ImportRule[] = [
     name: "@grpc/grpc-js importers",
     what: GRPC_JS,
     verb: "imports",
-    named: [ADAPTER_TEST, TLS_TEST, EGRESS_TEST, NODE_RUNTIME_TEST],
+    named: [ADAPTER_TEST, TLS_TEST, EGRESS_TEST, NODE_RUNTIME_TEST, HARNESS, AGENT_HARNESS],
     holds: importsPackage(GRPC_JS),
   },
   {
@@ -310,7 +314,7 @@ const IMPORT_RULES: readonly ImportRule[] = [
     name: "descriptor importers",
     what: DESCRIPTOR,
     verb: "imports",
-    named: [ADAPTER, ADAPTER_TEST, TLS_TEST],
+    named: [ADAPTER, ADAPTER_TEST, TLS_TEST, AGENT_HARNESS],
     holds: importsFile(DESCRIPTOR),
   },
   {
@@ -324,15 +328,16 @@ const IMPORT_RULES: readonly ImportRule[] = [
     name: "@grpc/proto-loader importers",
     what: PROTO_LOADER,
     verb: "imports",
-    // The adapter and the tests allowed @grpc/grpc-js, the descriptor's own type-only import, the generator and its test.
-    named: [ADAPTER, ADAPTER_TEST, TLS_TEST, DESCRIPTOR, GENERATOR, DESCRIPTOR_TEST],
+    // The adapter and the tests allowed @grpc/grpc-js, the descriptor's own type-only import, the generator and its
+    // test, and the two harnesses run by hand.
+    named: [ADAPTER, ADAPTER_TEST, TLS_TEST, DESCRIPTOR, GENERATOR, DESCRIPTOR_TEST, HARNESS, AGENT_HARNESS],
     holds: importsPackage(PROTO_LOADER),
   },
   {
     name: "generator importers",
     what: GENERATOR,
     verb: "imports",
-    named: [DESCRIPTOR_TEST],
+    named: [DESCRIPTOR_TEST, HARNESS],
     holds: importsFile(GENERATOR),
   },
 ];

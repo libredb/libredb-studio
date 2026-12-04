@@ -708,6 +708,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["redis"], line: '| "redis"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["redis"], line: '| "redis"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["prometheus"], line: '| "prometheus"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["etcd"], line: '| "etcd"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["etcd"], line: '| "etcd"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =

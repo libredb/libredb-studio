@@ -1527,7 +1527,7 @@ describe("the dialects that address one key or collection, not a qualified name"
  * CIC-10); a dialect row that reads it is held in its engine's own tests.
  */
 describe("the generator scope moves no text but a dialect row's (#1089)", () => {
-  const scope = { readRanges: [{ key: "k" }, { prefix: "p/" }], readOnly: true };
+  const scope = { namesKey: true, kind: "orders" };
   test.each(SHIPPED_DATABASE_TYPES)("%s", async (type) => {
     const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
     const path = [...declaredLevels(capabilities).map((level) => `${level.id}_0`), "orders"];
@@ -1616,12 +1616,12 @@ describe("Cypher tree click and Generate Query (Neo4j spec 6.5)", () => {
 
 describe("generateRowActionQuery", () => {
   /** A dialect's generators that write a row action, passed as the registry and found there by the entry's dialect name. */
-  const asked: { path: readonly string[]; actionId: string; kind?: string; readOnly?: boolean }[] = [];
+  const asked: { path: readonly string[]; actionId: string; kind?: string }[] = [];
   const writing: DialectGenerators = {
     table: () => "table",
     select: () => "select",
     rowAction: (path, actionId, scope) => {
-      asked.push({ path, actionId, kind: scope.kind, readOnly: scope.readOnly });
+      asked.push({ path, actionId, kind: scope.kind });
       return `${actionId} ${scope.kind}/${path[path.length - 1]}`;
     },
   };
@@ -1642,11 +1642,11 @@ describe("generateRowActionQuery", () => {
       "describe",
       engine,
       jsonCaps,
-      { kind: "pods", readOnly: true },
+      { kind: "pods" },
       { [dialect]: writing },
     );
     expect(text).toBe("describe pods/web-1");
-    expect(asked).toEqual([{ path: ["shop", "web-1"], actionId: "describe", kind: "pods", readOnly: true }]);
+    expect(asked).toEqual([{ path: ["shop", "web-1"], actionId: "describe", kind: "pods" }]);
   });
 
   test("raises for a dialect that writes no row action, which is every shipped one", () => {

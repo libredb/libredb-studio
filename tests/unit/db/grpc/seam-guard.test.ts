@@ -1,5 +1,5 @@
 /**
- * The shared gRPC transport's seam guard, on the etcd guard's shape (tests/unit/db/etcd/seam-guard.test.ts).
+ * The shared gRPC transport's seam guard, on the shape of the etcd guard Studio's legacy etcd provider had.
  *
  * The transport is the SDK's gRPC entry, packages/provider-sdk/src/grpc/, the one place a gRPC channel is opened, and
  * src/lib/db/grpc/ is its binding: three files that re-export the entry for the legacy gRPC engines, channel.ts with
@@ -22,13 +22,15 @@
  *   channel code and no TLS panel mapping, read from the same file list, so an untracked file counts;
  * - G11: the registry itself is sound;
  * - G12: the transport and the binding build no generated client and send no call shape that has no consumer;
- * - G13: no file the transport row holds reaches a provider's descriptor or its generator.
+ * - G13: no file the transport row holds reaches a provider's descriptor or its generator;
+ * - G14: the repository-wide default: no file that no row of the registry holds loads @grpc/grpc-js or
+ *   @grpc/proto-loader, type-only included, or imports a provider's descriptor or its generator.
  *
  * Each rule is a pure function of a repository root, proven both ways: the real tree passes, and a violation planted
  * in a temporary git repository fails by name. The planted files are never added, so every proof is of an untracked
  * file.
  *
- * The guard is syntactic, as the etcd guard is: a module name built at run time, a require reached under another
+ * The guard is syntactic: a module name built at run time, a require reached under another
  * name, or text run as code is stated, not chased.
  */
 import { beforeAll, describe, expect, test } from "bun:test";
@@ -38,7 +40,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import ts from "typescript";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { GRPC_SEAM_HOLDINGS, type GrpcSeamHolding } from "../../../helpers/grpc-seam-holdings";
+import { GRPC_SEAM_HOLDINGS, type GrpcSeamHolding, heldByARow } from "../../../helpers/grpc-seam-holdings";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
@@ -121,7 +123,7 @@ function repositoryOf(root: string, env?: NodeJS.ProcessEnv): Repository {
 }
 
 // Reading and parsing every file of the repository is this file's one costly step, and repositoryOf keeps the result:
-// pay it once here, under its own budget, as the etcd guard does, so no test spends bun's per-test budget on it.
+// pay it once here, under its own budget, so no test spends bun's per-test budget on it.
 // Under a 15% CPU quota with coverage it took 63.1s and 71.3s, past the 60s it had.
 beforeAll(() => {
   repositoryOf(ROOT);
@@ -539,6 +541,35 @@ const g13NoDescriptor: Rule = (root, env) =>
       return descriptors.concat(generators, readers);
     });
 
+/**
+ * G14, the repository-wide default: a gRPC client package, its loader and a provider's definition are loaded only by
+ * the files a row of the registry holds (`heldByARow`), so a file anywhere else that starts to load one, under src/,
+ * scripts/, tests/ or a package, is a new seam its row must name first. A descriptor and a generator are read by the
+ * module name as written and as it resolves, as G13 reads them.
+ */
+const g14HeldByARow: Rule = (root, env) =>
+  repositoryOf(root, env)
+    .files.filter(({ path }) => !heldByARow(path))
+    .flatMap((file) => {
+      const { path, sf } = file;
+      const rule = "nothing outside a holding row loads gRPC";
+      const packages = [GRPC_JS, PROTO_LOADER]
+        .filter((name) => importsPackage(name, root)(file))
+        .map((name) => `${rule}: ${path} imports ${name}`);
+      const names = moduleNames(sf);
+      const descriptors = names
+        .filter(
+          ({ specifier }) =>
+            DESCRIPTOR_MODULE.test(specifier) ||
+            DESCRIPTOR_MODULE.test(resolvedFile(specifier, join(root, path), root) ?? ""),
+        )
+        .map(({ specifier }) => `${rule}: ${path} imports a descriptor, ${specifier}`);
+      const generators = names
+        .filter(({ specifier }) => GENERATOR_MODULE.test(specifier))
+        .map(({ specifier }) => `${rule}: ${path} imports a descriptor generator, ${specifier}`);
+      return packages.concat(descriptors, generators);
+    });
+
 const RULES: readonly (readonly [string, Rule])[] = [
   ["G1 grpc-js importers under src", g1GrpcJsImporters],
   ["G2 no proto-loader in the transport", g2NoProtoLoader],
@@ -552,6 +583,7 @@ const RULES: readonly (readonly [string, Rule])[] = [
   ["G10 no third copy, check 3", g10NoTlsMapping],
   ["G12 refused names", g12RefusedNames],
   ["G13 no descriptor in the transport", g13NoDescriptor],
+  ["G14 nothing outside a holding row loads gRPC", g14HeldByARow],
 ];
 
 // -- the real tree --------------------------------------------------------------------------------------------------
@@ -776,10 +808,12 @@ describe("planted violations: each rule fails by name", () => {
       expect(planted({ [TLS]: `// as ${capitalised}'s server does\nexport {};\n` }, g4NoEngineName)).toEqual([
         `no engine name: ${TLS}:1 names ${example}`,
       ]);
-      expect(planted({ [TLS]: "export {};\n/** The ETCD and libredb rule. */\n" }, g4NoEngineName)).toEqual([
-        `no engine name: ${TLS}:2 names etcd`,
-        `no engine name: ${TLS}:2 names libredb`,
-      ]);
+      const other = EXTERNAL_DATABASE_TYPES.find((name) => /^[a-z]+$/.test(name) && name !== example);
+      if (other === undefined)
+        throw new Error("G4's planted comment needs a second external engine id of letters, and none is left");
+      expect(
+        planted({ [TLS]: `export {};\n/** The ${other.toUpperCase()} and libredb rule. */\n` }, g4NoEngineName),
+      ).toEqual([`no engine name: ${TLS}:2 names ${other}`, `no engine name: ${TLS}:2 names libredb`]);
       expect(
         planted({ [TLS]: "// the transport of every provider\nexport const kafkaesque = 1;\n" }, g4NoEngineName),
       ).toEqual([]);
@@ -1044,6 +1078,35 @@ describe("planted violations: each rule fails by name", () => {
       expect(
         planted({ [FIRST_IMPORTER]: `${HOLDING[FIRST_IMPORTER]}import "./proto/descriptor";\n` }, g13NoDescriptor),
       ).toEqual([]);
+    },
+    platformTimeoutMs(40_000),
+  );
+  test(
+    "G14: nothing outside a holding row imports @grpc/grpc-js or @grpc/proto-loader, a provider's descriptor or its generator",
+    () => {
+      const rule = "nothing outside a holding row loads gRPC";
+      const stray = "tests/helpers/stray.ts";
+      expect(planted({ [stray]: `import { fromJSON } from "${PROTO_LOADER}";\n` }, g14HeldByARow)).toEqual([
+        `${rule}: ${stray} imports ${PROTO_LOADER}`,
+      ]);
+      const script = "scripts/stray.mjs";
+      expect(planted({ [script]: `const grpc = require("${GRPC_JS}");\n` }, g14HeldByARow)).toEqual([
+        `${rule}: ${script} imports ${GRPC_JS}`,
+      ]);
+      const typed = "src/lib/stray.ts";
+      expect(planted({ [typed]: `import type { Client } from "${GRPC_JS}";\n` }, g14HeldByARow)).toEqual([
+        `${rule}: ${typed} imports ${GRPC_JS}`,
+      ]);
+      const descriptor = "./proto/descriptor";
+      expect(planted({ [typed]: `import { D } from "${descriptor}";\n` }, g14HeldByARow)).toEqual([
+        `${rule}: ${typed} imports a descriptor, ${descriptor}`,
+      ]);
+      const generator = "../scripts/generate-third-descriptor.mjs";
+      expect(planted({ [stray]: `import { load } from "${generator}";\n` }, g14HeldByARow)).toEqual([
+        `${rule}: ${stray} imports a descriptor generator, ${generator}`,
+      ]);
+      // A file a row holds is that row's guard's to read: the same import there passes G14.
+      expect(planted({ [FIRST_IMPORTER]: `import { Client } from "${GRPC_JS}";\n` }, g14HeldByARow)).toEqual([]);
     },
     platformTimeoutMs(40_000),
   );

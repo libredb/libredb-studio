@@ -1035,7 +1035,7 @@ export function offeredSourceEdits(
  * The day-one producers of `edit` in core are: `PostgresProvider.readObjectSource` in `providers/sql/postgres.ts`,
  * gated on `kindAcceptsSourceEdits(capabilities, kind)`, and
  * `TrinoProvider.readObjectSource` in `providers/sql/trino/index.ts`, gated on `spec.acceptsSourceEdits === true`,
- * which is the same fact read through the same declaration. Other engines produce it too, as etcd does for a key in `providers/keyvalue/etcd/objects.ts`, and
+ * which is the same fact read through the same declaration. Other engines produce it too, as etcd's provider package does for a key in `packages/provider-etcd/src/objects.ts`, and
  * an engine whose provider produces `edit` holds the same gates and bound in its own tests. Every producer sits on the
  * READABLE arm, verified rather than assumed: no producer attaches `edit` to a part carrying `unavailable`.
  *

@@ -3,7 +3,6 @@
 import type { AgentLanguageServerPack } from "@/lib/agent/languages/pack";
 import type { LegacyModuleLanguageId } from "./legacy-language-families.generated";
 import { CYPHER_SERVER_PACK } from "@/lib/agent/languages/cypher/server";
-import { ETCDCTL_SERVER_PACK } from "@/lib/agent/languages/etcdctl/server";
 import { FSQUERY_SERVER_PACK } from "@/lib/agent/languages/fsquery/server";
 import { INFLUXQL_SERVER_PACK } from "@/lib/agent/languages/influxql/server";
 import { KUBECTL_SERVER_PACK } from "@/lib/agent/languages/kubectl/server";
@@ -14,7 +13,6 @@ import { S3API_SERVER_PACK } from "@/lib/agent/languages/s3api/server";
 /** Each module language's server facet, imported from its own server module, read by `languages/server.ts`. */
 export const LEGACY_LANGUAGE_SERVER_PACKS = Object.freeze({
   cypher: CYPHER_SERVER_PACK,
-  etcdctl: ETCDCTL_SERVER_PACK,
   fsquery: FSQUERY_SERVER_PACK,
   influxql: INFLUXQL_SERVER_PACK,
   kubectl: KUBECTL_SERVER_PACK,

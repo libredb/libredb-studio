@@ -13,15 +13,15 @@ import type { EditorLanguage } from "@/lib/editor/tab-language";
 import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../../helpers/engine-catalog";
 
 /**
- * The tint of an S3 command on the agent's answer card: describe "AnswerCard \u2014 a plan run's statement" > "tints
- * an S3 command in the s3 language its tab renders in, in indigo's -alt step", moved out of the shared test
+ * The tint of an S3 command on the agent's answer card: describe "AnswerCard \u2014 a plan run's statement" > "tints an
+ * S3 command in the s3 language its tab renders in, in indigo's -alt step", moved out of the shared test
  * tests/components/agent/AnswerCard.test.tsx with its title, describe path, inputs and assertions kept, and the ledger
  * builders it reads (`planTimeline`, `draftEvent` and the entries they fold, with the recorded language) and
- * `engineFor` copied from etcd's own answer-card test. Its control rows name other languages, as written there.
- * Indigo's base step told from its -alt step stays in that file as its own title, "a package engine stating a step's base accent is drawn in the base, never in its -alt
- * step", on a planted package engine. The rules over every language stay in that file on the other tint titles. The
- * describe title is the shared file's, its dash written as an escape. S3's switch ports or removes tests/unit/db/s3/
- * and names each title here in its case table.
+ * `engineFor` copied from etcd's own answer-card test before etcd's switch. Its control rows name other languages, as
+ * written there. Indigo's base step told from its -alt step stays in that file as its own title, "a package engine
+ * stating a step's base accent is drawn in the base, never in its -alt step", on a planted package engine. The rules
+ * over every language stay in that file on the other tint titles. The describe title is the shared file's, its dash
+ * written as an escape. S3's switch ports or removes tests/unit/db/s3/ and names each title here in its case table.
  */
 
 afterEach(cleanup);

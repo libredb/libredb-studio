@@ -143,15 +143,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "Elasticsearch SQL reads only; change a field by reindexing into an index whose mapping declares it.",
     ] as const),
   }),
-  etcd: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- etcd: Cannot generate table DDL. A key-prefix group holds keys whose values are bytes, not rows with declared columns, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "A key-prefix group holds keys whose values are bytes, not rows with declared columns, so there is no column definition to change.",
-    ] as const),
-  }),
   firestore: Object.freeze({
     tableDdl: "refused",
     refusal:

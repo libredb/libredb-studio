@@ -7,7 +7,6 @@ import { DB2_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/db2";
 import { DRUID_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/druid";
 import { DUCKDB_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/duckdb";
 import { ELASTICSEARCH_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/elasticsearch";
-import { ETCD_SERVER_OVERLAY } from "@/lib/agent/languages/etcdctl/engines/etcd";
 import { FIRESTORE_SERVER_OVERLAY } from "@/lib/agent/languages/fsquery/engines/firestore";
 import { INFLUXDB_SERVER_OVERLAY } from "@/lib/agent/languages/influxql/engines/influxdb";
 import { INFLUXDB3_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/influxdb3";
@@ -31,7 +30,6 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   druid: Object.freeze({ ...DRUID_SERVER_OVERLAY }),
   duckdb: Object.freeze({ ...DUCKDB_SERVER_OVERLAY }),
   elasticsearch: Object.freeze({ ...ELASTICSEARCH_SERVER_OVERLAY }),
-  etcd: Object.freeze({ ...ETCD_SERVER_OVERLAY }),
   firestore: Object.freeze({ ...FIRESTORE_SERVER_OVERLAY }),
   influxdb: Object.freeze({ ...INFLUXDB_SERVER_OVERLAY }),
   influxdb3: Object.freeze({ ...INFLUXDB3_SERVER_OVERLAY }),

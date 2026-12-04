@@ -960,8 +960,8 @@ export function statementAsks(statement: string, reading: StatementReading): boo
   // test below read the tree's own selector for such a metric as a write, about text that
   // only ever reaches a query endpoint that cannot write (#1085, section 2); a Kafka read
   // request names a topic, which can carry those names too, and can only read it (#1088,
-  // section 2); an etcd command names keys, which can be spelled like any SQL keyword, and the
-  // etcd provider's guard.ts reads it with the parser the provider runs (#1089, section 5.5).
+  // section 2); an etcd command names keys, which can be spelled like any SQL keyword, and is
+  // read by its package's confirmation reader with the parser its console runs (#1089, section 5.5).
   // Which rows decide alone is a fact of the row, not a type test here, and the row decides
   // alone only where the engine's register row grants that claim.
   if (rowDecidesAlone(row, grants)) return rowNamesAsked(row, statement);
