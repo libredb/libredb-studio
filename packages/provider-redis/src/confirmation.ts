@@ -1,9 +1,9 @@
 /**
  * rediscli's confirmation reader, for the function table's slot `/statementLanguageData/confirmation/function`, which
- * the package's table exports once the statement language data names it there (functions.ts): Studio
- * calls it on its server with the statement alone, for a text of any size the confirmation gate hands a reader (the
- * language bounds no text, as the legacy row did not), and its answer does not decide alone: Studio's SQL keyword
- * reading stays in front of it, so `MGET update set` still asks.
+ * the package's table exports under the name the statement language data states there (functions.ts): Studio calls it
+ * on its server with the statement alone, for a text of up to the SDK's `CONFIRMATION_TEXT_MAX_BYTES` (the language
+ * bounds no text, as the legacy row did not), and its answer does not decide alone: Studio's SQL keyword reading stays
+ * in front of it, so `MGET update set` still asks.
  *
  * It serves Redis's legacy row of Studio's confirmation vocabulary (src/lib/languages/rediscli/destructive.ts at
  * ee6a8a52f, its operations, its reader and its refusal, ported verbatim) as a package's reader, by the rule Studio's

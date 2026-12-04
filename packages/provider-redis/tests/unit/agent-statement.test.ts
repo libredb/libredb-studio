@@ -9,6 +9,8 @@ import {
   REDIS_AGENT_MAX_SAMPLES,
   REDIS_AGENT_SENTENCES,
   type RedisAgentOperation,
+  type RedisAgentRefusalCode,
+  type RedisAgentRule,
   readRedisAgentStatement,
 } from "../../src/agent-statement";
 
@@ -197,6 +199,32 @@ describe("what is refused before anything is sent", () => {
     ];
     for (const [text, op] of cases) {
       expect(refusal(text), text).toEqual({ code: "arguments", message: REDIS_AGENT_SENTENCES.arguments(op) });
+    }
+  });
+
+  test("each refusal names its rule, the refusal code rediscli's data states for it, beside the legacy code", () => {
+    const cases: Array<[string, RedisAgentRefusalCode, RedisAgentRule]> = [
+      ["", "request", "empty"],
+      ["   ", "request", "empty"],
+      ["TYPE a\tb", "request", "control"],
+      ["TYPE a\r\nDEL a", "request", "control"],
+      ['TYPE "open', "request", "quoting"],
+      ["TYPE 'k'", "request", "quoting"],
+      ["GET session:42", "metadata-only", "metadata-only"],
+      ["DBSIZE 0", "arguments", "dbsize-arguments"],
+      ["TYPE", "arguments", "type-arguments"],
+      ["object encoding", "arguments", "object-encoding-arguments"],
+      ["MEMORY USAGE k SAMPLES 6", "arguments", "memory-usage-arguments"],
+      ["XLEN a b", "arguments", "xlen-arguments"],
+    ];
+    for (const [text, code, rule] of cases) {
+      const reading = readRedisAgentStatement(text);
+      expect([text, reading.ok ? null : { code: reading.code, rule: reading.rule }]).toEqual([text, { code, rule }]);
+    }
+    // Every row's arguments rule is its command words, lower-cased and joined by a hyphen, then -arguments.
+    for (const op of Object.keys(REDIS_AGENT_COMMANDS) as RedisAgentOperation[]) {
+      const reading = readRedisAgentStatement(REDIS_AGENT_COMMANDS[op].takesKey ? op : `${op} now`);
+      expect([op, reading.ok ? null : reading.rule]).toEqual([op, `${op.toLowerCase().replace(" ", "-")}-arguments`]);
     }
   });
 });

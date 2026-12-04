@@ -12,8 +12,10 @@
  * those copies.
  */
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyCompatibility from "../fixtures/legacy-compatibility.json" with { type: "json" };
@@ -50,7 +52,8 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a fact the legacy provider stated in code or in the register: the paste's URL form, which
     // Studio's own paste reader for Redis read, its editor tokenizer, which the legacy Monarch grammar drew, the
-    // schema refresh pattern of its capabilities, its grants, its object model and its presentation.
+    // schema refresh pattern of its capabilities, its grants, its object model, its presentation, and rediscli, which
+    // Studio's own language leg stated (language.test.ts holds it to that leg).
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/formats",
       "/connection/connectionString/paste/reader",
@@ -60,7 +63,9 @@ describe("the manifest", () => {
       "/grants (added)",
       "/objects (added)",
       "/presentation (added)",
+      "/statementLanguageData",
     ]);
+    expect(legacyDeclaration.statementLanguageData).toBeNull();
     // The legacy provider answers no caution at open and Redis declares no credential warning, so the manifest states
     // neither.
     expect(engine?.cautions).toBeUndefined();
@@ -74,17 +79,27 @@ describe("the manifest", () => {
     expect(engine?.safeguards.writePaths).toEqual(legacyDeclaration.safeguards.writePaths as never);
   });
 
-  test("the grants equal the legacy register row, reasons and all", () => {
+  test("the grants equal the legacy register row, reasons and all, but the digest of the package's own language data and its reason", () => {
     const stated = engine?.grants;
-    if (stated === undefined) throw new Error("The manifest states no grants.");
-    expect(stated).toEqual({ grants: legacyRow.grants, reasons: legacyRow.reasons } as never);
+    if (stated === undefined || engine?.statementLanguageData == null) {
+      throw new Error("The manifest states no grants or no language data.");
+    }
+    // The digest is the SHA-256 of the canonical text of the language data, as Studio's register census and its
+    // providers:key command hash an engine that states no console as data.
+    expect(engine.editor.language.consoleData).toBeUndefined();
+    const digest = createHash("sha256")
+      .update(canonicalJsonText(engine.statementLanguageData, "statement language"))
+      .digest("hex");
+    expect(stated.grants).toEqual({ ...legacyRow.grants, languageSha256: digest } as never);
+    expect(legacyRow.grants.languageSha256).toBeNull();
+    const { languageSha256: reviewed, ...reasons } = stated.reasons as Record<string, string>;
+    expect(reasons).toEqual(legacyRow.reasons);
+    expect(reviewed).toStartWith("Redis: the package's closed table of metadata reads");
     // The command redaction names the reader the package's function table exports, and the confirmation does not decide
     // alone, so Studio's SQL keyword reading stays in front of the reader.
     expect(stated.grants.redaction).toEqual({ kind: "command", reader: "redactionReader" });
     expect(stated.grants.decidesAlone).toBe(false);
-    expect(stated.grants.statementLanguage).toBe("rediscli");
-    // The digest of the language data is the register's to write once the package states rediscli as data.
-    expect(stated.grants.languageSha256).toBeNull();
+    expect(stated.grants.statementLanguage).toBe(engine.statementLanguageData.name);
   });
 
   test("the object model states the numbered database level, the key pattern and function library kinds, as the legacy capabilities did", () => {

@@ -47,9 +47,22 @@ export interface RedisAgentPlan {
   readonly argv: readonly string[];
 }
 
+/**
+ * The rule a refused command broke, the refusal code rediscli's language data states for it (the manifest's
+ * `statementLanguageData.agent.request.readerRefusals.answered`) beside the legacy code: a command with no words, a
+ * control character, broken quoting, a command outside the table, or a row's arguments, named by that row
+ * (`argumentsRule`).
+ */
+export type RedisAgentRule = "empty" | "control" | "quoting" | "metadata-only" | `${string}-arguments`;
+
 export type RedisAgentReading =
   | { readonly ok: true; readonly plan: RedisAgentPlan }
-  | { readonly ok: false; readonly code: RedisAgentRefusalCode; readonly message: string };
+  | {
+      readonly ok: false;
+      readonly code: RedisAgentRefusalCode;
+      readonly rule: RedisAgentRule;
+      readonly message: string;
+    };
 
 /** What one table entry takes after its command words: no argument, or the one key the request names. */
 interface RedisAgentCommand {
@@ -104,8 +117,18 @@ export const REDIS_AGENT_SENTENCES = {
       : `${op} takes no argument. ${NOTHING_SENT}`,
 } as const;
 
-function refuse(code: RedisAgentRefusalCode, message: string): RedisAgentReading {
-  return { ok: false, code, message };
+function refuse(code: RedisAgentRefusalCode, rule: RedisAgentRule, message: string): RedisAgentReading {
+  return { ok: false, code, rule, message };
+}
+
+/** The rule of a row's arguments: its command words, lower-cased and joined by a hyphen, then `-arguments`. */
+function argumentsRule(op: RedisAgentOperation): RedisAgentRule {
+  return `${op.toLowerCase().replace(" ", "-")}-arguments`;
+}
+
+/** The refusal of a row's arguments. */
+function refuseArguments(op: RedisAgentOperation): RedisAgentReading {
+  return refuse("arguments", argumentsRule(op), REDIS_AGENT_SENTENCES.arguments(op));
 }
 
 /** Whether `text` holds a control character (C0, DEL or C1) or a line or paragraph separator. */
@@ -179,22 +202,20 @@ function operationOf(argv: readonly string[]): RedisAgentOperation | undefined {
 /** One agent command read to the argv the package sends, or to why it sends nothing. Never sends anything. */
 export function readRedisAgentStatement(text: string): RedisAgentReading {
   // Before the trim, which would take a leading or trailing line break or tab away unread.
-  if (holdsControl(text)) return refuse("request", REDIS_AGENT_SENTENCES.control);
+  if (holdsControl(text)) return refuse("request", "control", REDIS_AGENT_SENTENCES.control);
   const line = text.trim();
-  if (line === "") return refuse("request", REDIS_AGENT_SENTENCES.empty);
+  if (line === "") return refuse("request", "empty", REDIS_AGENT_SENTENCES.empty);
   const argv = words(line);
-  if (argv === null) return refuse("request", REDIS_AGENT_SENTENCES.quoting);
+  if (argv === null) return refuse("request", "quoting", REDIS_AGENT_SENTENCES.quoting);
   const op = operationOf(argv);
-  if (op === undefined) return refuse("metadata-only", REDIS_AGENT_SENTENCES.metadataOnly);
+  if (op === undefined) return refuse("metadata-only", "metadata-only", REDIS_AGENT_SENTENCES.metadataOnly);
   const head = op.split(" ");
   const rest = argv.slice(head.length);
   if (!REDIS_AGENT_COMMANDS[op].takesKey) {
-    return rest.length === 0
-      ? { ok: true, plan: { op, argv: head } }
-      : refuse("arguments", REDIS_AGENT_SENTENCES.arguments(op));
+    return rest.length === 0 ? { ok: true, plan: { op, argv: head } } : refuseArguments(op);
   }
   const [key, ...options] = rest;
-  if (!isKey(key)) return refuse("arguments", REDIS_AGENT_SENTENCES.arguments(op));
+  if (!isKey(key)) return refuseArguments(op);
   if (options.length === 0) return { ok: true, plan: { op, argv: [...head, key] } };
   if (
     op === "MEMORY USAGE" &&
@@ -205,5 +226,5 @@ export function readRedisAgentStatement(text: string): RedisAgentReading {
   ) {
     return { ok: true, plan: { op, argv: [...head, key, "SAMPLES", options[1]] } };
   }
-  return refuse("arguments", REDIS_AGENT_SENTENCES.arguments(op));
+  return refuseArguments(op);
 }
