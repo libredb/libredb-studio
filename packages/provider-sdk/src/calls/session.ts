@@ -10,10 +10,13 @@
  * execute to the session's read-only policy with `checkReadOnlyRequest`, so a read-only execute goes only to a session
  * opened to be sent read-only statements and such a session takes no other, and every
  * console facet call to it with `checkConsoleFacet`, every object facet call with `checkObjectsFacet`, every
- * maintenance facet call with `checkMaintenanceFacet`, every monitoring facet call with `checkMonitoringFacet` and every
- * Test Connection facet call with `checkTestConnectionFacet`, so a package is never called on a facet the session does
- * not offer. The Test Connection segment is the manifest's alone: no refinement names it, so a session offers its check
- * exactly where the manifest does. It holds every maintenance run and preview request to
+ * maintenance facet call with `checkMaintenanceFacet`, every monitoring facet call with `checkMonitoringFacet`, every
+ * Test Connection facet call with `checkTestConnectionFacet` and every agent facet call with `checkAgentFacet`, so a
+ * package is never called on a facet the session does not offer. The Test Connection and the agent segments are the
+ * manifest's alone: no refinement names them, so a session offers their facets exactly where the manifest does. It
+ * holds every agent reading request to the readings the session's engine's statement language states with
+ * `checkAgentReadingRequest`, so a package is never asked for a reading its engine does not state or handed an input
+ * outside the reading's fields. It holds every maintenance run and preview request to
  * the session's maintenance with `checkMaintenanceRunRequest` and `checkMaintenancePreviewRequest`, so a package is
  * never sent an operation or a placement its session's maintenance does not offer, and every monitoring panel request
  * to the panels the session's engine offers with `checkMonitoringPanelRequest`, so a package is never asked for a panel
@@ -27,6 +30,9 @@
  * read or apply an edit of a kind its model does not state accepts source edits, or at a path its model does not admit.
  */
 import type {
+  AgentCalls,
+  AgentCuratedReading,
+  AgentReadingField,
   Calls,
   ExecuteRequestField,
   ExecuteSession,
@@ -43,6 +49,8 @@ import { ANSWER_LIST_MAX, isKeyScanCursor } from "./answers";
 import { isPlainRecord, pointerTo, readOwn, valueOf } from "./records";
 import { type CallRefusal, CallRefusalError } from "./refusals";
 import {
+  type AgentFacet,
+  type AgentReadingRequest,
   CONSOLE_FACETS,
   type ConsoleFacet,
   type EditRequest,
@@ -163,6 +171,117 @@ export function checkMonitoringFacet(calls: Calls, facet: MonitoringFacet): read
 export function checkTestConnectionFacet(calls: Calls, facet: TestConnectionFacet): readonly CallRefusal[] {
   if (calls.testConnection?.[facet] === "offered") return [];
   return [{ rule: "facet-not-offered", pointer: pointerTo("/testConnection", facet), name: `testConnection.${facet}` }];
+}
+
+/**
+ * The refusal of a call to the agent facet `facet` when `calls`, the session's calls, do not offer it: one
+ * `facet-not-offered` at the facet's pointer into the calls, named by its call name; none when the session offers it.
+ * A session whose manifest leaves the segment out offers no agent facet.
+ */
+export function checkAgentFacet(calls: Calls, facet: AgentFacet): readonly CallRefusal[] {
+  if (calls.agent?.[facet] === "offered") return [];
+  return [{ rule: "facet-not-offered", pointer: pointerTo("/agent", facet), name: `agent.${facet}` }];
+}
+
+/** A DNS label (RFC 1123), the form of an input field of kind `dnsLabel`: 1 to 63 characters. */
+const DNS_LABEL = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
+
+/**
+ * The UTF-16 code unit ranges, both ends included, a value of a `text` input field holds none of: the control
+ * characters (C0, U+0000 to U+001F; delete, U+007F; C1, U+0080 to U+009F), the line and paragraph separators (U+2028,
+ * U+2029) and the bidi format characters (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069). The value is
+ * stored in the reading's evidence event and filled into the timeline's texts, where such a character breaks a line or
+ * reorders the text around it. Every one is a single code unit, so reading code units finds each.
+ */
+const TEXT_FIELD_REFUSED_UNITS: readonly (readonly [number, number])[] = [
+  [0x0000, 0x001f],
+  [0x007f, 0x009f],
+  [0x061c, 0x061c],
+  [0x200e, 0x200f],
+  [0x2028, 0x2029],
+  [0x202a, 0x202e],
+  [0x2066, 0x2069],
+];
+
+/** Whether `value` holds a code unit of `TEXT_FIELD_REFUSED_UNITS`. */
+function holdsRefusedUnit(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const unit = value.charCodeAt(index);
+    if (TEXT_FIELD_REFUSED_UNITS.some(([from, to]) => unit >= from && unit <= to)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether `value` is a value of `field`, an input field of the curated reading `reading`: text, and for `dnsLabel` a
+ * DNS label (`DNS_LABEL`), for `text` 1 to its `maxLength` UTF-16 code units, its length read first, that is not blank.
+ *
+ * @throws {Error} Where a `text` field states no `maxLength`: a host defect, since the manifest validator refuses such
+ * a field (`agent-reading-field-length-unpaired`) before any reading reaches a request.
+ */
+function isFieldValue(reading: string, field: AgentReadingField, value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  if (field.kind === "dnsLabel") return DNS_LABEL.test(value);
+  if (field.maxLength === undefined) {
+    throw new Error(
+      `The text field ${JSON.stringify(field.name)} of the curated reading ${JSON.stringify(reading)} states no maxLength, which the manifest validator requires of every text field, so the reading was never validated: a host defect.`,
+    );
+  }
+  return value.length >= 1 && value.length <= field.maxLength && value.trim() !== "";
+}
+
+/**
+ * Every way `request`, an agent reading request, asks for what `readings`, the curated readings the session's
+ * engine's statement language states (none where it states none), do not take, each read by its own descriptor so no
+ * getter is called: a `reading` that is no text naming a stated reading's id is refused
+ * `request-reading-not-stated` at `/reading`, and nothing else is read; then its `input`, refused
+ * `request-input-value-refused` at `/input` where it is no plain record, otherwise each own key the reading states no
+ * field for refused `request-input-key-not-stated` at its pointer, named, and each field the reading states, in its
+ * order, refused `request-input-value-refused` at its pointer where it is missing and required, behind an accessor,
+ * or present and not a value of the field (`isFieldValue`), and a value of a `text` field refused
+ * `request-input-character-refused` at its pointer where it holds a character of `TEXT_FIELD_REFUSED_UNITS`, so the
+ * package is never called with one; then `maxRows`, a whole number from 1 to the reading's
+ * `rowCeiling`, and `maxBytes`, a positive safe integer, each refused `request-limit-out-of-range` at its pointer,
+ * named, otherwise. A refusal names a pointer into the request and, for a key, the key, never a value of the request.
+ */
+export function checkAgentReadingRequest(
+  readings: readonly AgentCuratedReading[] | undefined,
+  request: AgentReadingRequest,
+): readonly CallRefusal[] {
+  const id = valueOf(readOwn(request, "reading"));
+  const reading = (readings ?? []).find((stated) => stated.id === id);
+  if (reading === undefined) return [{ rule: "request-reading-not-stated", pointer: "/reading" }];
+  const refusals: CallRefusal[] = [];
+  const input = valueOf(readOwn(request, "input"));
+  if (!isPlainRecord(input)) {
+    refusals.push({ rule: "request-input-value-refused", pointer: "/input" });
+  } else {
+    for (const key of Object.getOwnPropertyNames(input)) {
+      if (!reading.input.some(({ name }) => name === key)) {
+        refusals.push({ rule: "request-input-key-not-stated", pointer: pointerTo("/input", key), name: key });
+      }
+    }
+    for (const field of reading.input) {
+      const read = readOwn(input, field.name);
+      const value = valueOf(read);
+      const refused =
+        read.kind === "accessor" || (read.kind === "absent" ? field.required : !isFieldValue(reading.id, field, value));
+      if (refused) {
+        refusals.push({ rule: "request-input-value-refused", pointer: pointerTo("/input", field.name) });
+      } else if (field.kind === "text" && typeof value === "string" && holdsRefusedUnit(value)) {
+        refusals.push({ rule: "request-input-character-refused", pointer: pointerTo("/input", field.name) });
+      }
+    }
+  }
+  const maxRows = valueOf(readOwn(request, "maxRows"));
+  if (typeof maxRows !== "number" || !Number.isSafeInteger(maxRows) || maxRows < 1 || maxRows > reading.rowCeiling) {
+    refusals.push({ rule: "request-limit-out-of-range", pointer: "/maxRows", name: "maxRows" });
+  }
+  const maxBytes = valueOf(readOwn(request, "maxBytes"));
+  if (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes) || maxBytes < 1) {
+    refusals.push({ rule: "request-limit-out-of-range", pointer: "/maxBytes", name: "maxBytes" });
+  }
+  return refusals;
 }
 
 /**
@@ -584,8 +703,11 @@ function readMonitoring(value: unknown, declared: Calls, pointer: string, refusa
   );
 }
 
-/** The segments of the manifest's calls no refinement names: the Test Connection check, which a session cannot withdraw. */
-type UnrefinedSegment = "testConnection";
+/**
+ * The segments of the manifest's calls no refinement names: the Test Connection check and the agent facets, which a
+ * session cannot withdraw.
+ */
+type UnrefinedSegment = "testConnection" | "agent";
 
 /**
  * The reader of each segment a refinement's `calls` may have, one per segment of the manifest's calls other than the
@@ -854,9 +976,18 @@ function testConnectionSegment(declared: TestConnectionCalls | undefined): {
 }
 
 /**
+ * The session's `agent` segment: a frozen copy of the one the manifest states, and no member where it states none,
+ * which reads as no agent facet offered. No refinement names it.
+ */
+function agentSegment(declared: AgentCalls | undefined): { readonly agent?: AgentCalls } {
+  return declared === undefined ? {} : { agent: Object.freeze({ reading: declared.reading }) };
+}
+
+/**
  * The session's calls: `declared`, the manifest's calls, narrowed by `refine`, frozen at every depth. `declared` is
  * left as it is. A key the refinement leaves out keeps the declared value, and the statement sessions execute serves
- * are the declared ones (`executeSessions`), and so is the Test Connection segment (`testConnectionSegment`).
+ * are the declared ones (`executeSessions`), and so are the Test Connection segment (`testConnectionSegment`) and the
+ * agent segment (`agentSegment`).
  *
  * @throws {CallRefusalError} With every refusal `checkRefinement` answers, for a refinement it does not admit.
  */
@@ -893,5 +1024,6 @@ export function sessionCalls(declared: Calls, refine: Refinement | undefined): C
       poolStats: narrowedMonitoring?.poolStats ?? declared.monitoring.poolStats,
     }),
     ...testConnectionSegment(declared.testConnection),
+    ...agentSegment(declared.agent),
   });
 }

@@ -9,13 +9,13 @@
  * is checked by the host's copy.
  *
  * The check reads only what the calls need: the two contracts, the manifest's `calls` segment, its console facets, its
- * object facets, its maintenance facets, its monitoring facets and its Test Connection facets, a segment a manifest may
- * leave out, which then offers none, each engine's facets, of each maintenance spec only whether it previews, the
- * implementation's functions, and each engine's id and the names its agent overlay, its statement language's request
- * form and confirmation, its dialect row, its connection string's seed check, its SQL text's command redaction and its
- * connection import state at the function table's slots (`FUNCTION_TABLE_SLOTS`), which the table holds both ways:
- * every name stated is an own function of the engine's table, and the table holds no other name and no engine the
- * manifest does not declare. An engine's maintenance operation is admitted only where the manifest offers
+ * object facets, its maintenance facets, its monitoring facets, and its Test Connection and agent facets, segments a
+ * manifest may leave out, each of which then offers none, each engine's facets, of each maintenance spec only whether
+ * it previews, the implementation's functions, and each engine's id and the names its agent overlay, its statement
+ * language's request form and confirmation, its dialect row, its connection string's seed check, its SQL text's command
+ * redaction and its connection import state at the function table's slots (`FUNCTION_TABLE_SLOTS`), which the table
+ * holds both ways: every name stated is an own function of the engine's table, and the table holds no other name and no
+ * engine the manifest does not declare. An engine's maintenance operation is admitted only where the manifest offers
  * `maintenance.run`, a spec that previews only where it offers `maintenance.preview`, and an offered monitoring panel
  * only where it offers `monitoring.panel`, and an agent reading only where the call that serves it is offered: a panel
  * reading where it offers `monitoring.panel`, and health always, since the health call is mandatory. Validating the
@@ -28,6 +28,7 @@
 import { type FunctionTableSlot, type ProviderFunctions, readFunctionSlots } from "./functions";
 import { type Fields, fieldsOf, isPlainRecord, type OwnRead, readOwn, token, valueOf } from "./records";
 import {
+  AGENT_FACETS,
   AGENT_READING_PANELS,
   CONSOLE_FACETS,
   EXECUTE_REQUEST_FIELDS,
@@ -101,6 +102,7 @@ const IMPL_KEYS: readonly string[] = Object.freeze([
   "maintenance",
   "monitoring",
   "testConnection",
+  "agent",
 ]);
 /** The mandatory calls at the top level of the implementation, in the order they are read. */
 const MANDATORY_CALLS: readonly string[] = Object.freeze(["open", "close", "health"]);
@@ -220,10 +222,29 @@ function readOffers(
 }
 
 /**
- * The manifest's console, object, maintenance, monitoring and Test Connection facet offers, by contract name, each
- * `true` when offered, `false` when not, and absent when it cannot be read, with a refusal for every key the check reads
- * that is missing, of the wrong type or an accessor. The Test Connection segment, added after M-8's amendment, may be
- * left out, which records its facets as not offered.
+ * The offers of `facets` in the optional segment `name` of `calls`, the manifest's calls, as `readOffers` records them,
+ * each recorded as not offered where the segment is left out.
+ */
+function readOptionalSegment(
+  calls: Fields,
+  name: string,
+  facets: readonly string[],
+  offers: Offers,
+  refusals: DefinitionRefusal[],
+): void {
+  if (readOwn(calls, name).kind === "absent") {
+    for (const facet of facets) offers[`${name}.${facet}`] = false;
+    return;
+  }
+  const segment = manifestRecord(calls, name, `/manifest/calls/${name}`, refusals);
+  if (segment !== undefined) readOffers(segment, name, facets, offers, refusals);
+}
+
+/**
+ * The manifest's console, object, maintenance, monitoring, Test Connection and agent facet offers, by contract name,
+ * each `true` when offered, `false` when not, and absent when it cannot be read, with a refusal for every key the check
+ * reads that is missing, of the wrong type or an accessor. The Test Connection and the agent segments, added after
+ * M-8's amendment, may be left out, which records their facets as not offered (`readOptionalSegment`).
  */
 function readCalls(manifest: Fields, refusals: DefinitionRefusal[]): Offers {
   const offers: Offers = {};
@@ -243,14 +264,8 @@ function readCalls(manifest: Fields, refusals: DefinitionRefusal[]): Offers {
   }
   const monitoringCalls = manifestRecord(calls, "monitoring", "/manifest/calls/monitoring", refusals);
   if (monitoringCalls !== undefined) readOffers(monitoringCalls, "monitoring", MONITORING_FACETS, offers, refusals);
-  if (readOwn(calls, "testConnection").kind === "absent") {
-    for (const facet of TEST_CONNECTION_FACETS) offers[`testConnection.${facet}`] = false;
-    return offers;
-  }
-  const testConnectionCalls = manifestRecord(calls, "testConnection", "/manifest/calls/testConnection", refusals);
-  if (testConnectionCalls !== undefined) {
-    readOffers(testConnectionCalls, "testConnection", TEST_CONNECTION_FACETS, offers, refusals);
-  }
+  readOptionalSegment(calls, "testConnection", TEST_CONNECTION_FACETS, offers, refusals);
+  readOptionalSegment(calls, "agent", AGENT_FACETS, offers, refusals);
   return offers;
 }
 
@@ -481,6 +496,8 @@ function readImpl(value: unknown, offers: Offers, refusals: DefinitionRefusal[])
   if (!testConnectionSegment.unread) {
     readFacetImpls(testConnectionSegment.fields, "testConnection", TEST_CONNECTION_FACETS, offers, refusals);
   }
+  const agentSegment = segmentOf(impl, "agent", AGENT_FACETS, refusals);
+  if (!agentSegment.unread) readFacetImpls(agentSegment.fields, "agent", AGENT_FACETS, offers, refusals);
 }
 
 /**
@@ -632,8 +649,8 @@ function deepFreeze<T>(value: T): T {
  * The record is frozen. Its manifest is a deep-frozen `structuredClone` of the one passed, so freezing never touches
  * the package's own object, which an import may share; a manifest holding a value JSON cannot hold, such as a function,
  * makes the clone throw its `DataCloneError`. The implementation, its `console`, and its `objects`, `maintenance`,
- * `monitoring` and `testConnection`, where it has them, are frozen in place, and so are the function table and each engine's table in it, so
- * the functions the check read are the ones the host calls.
+ * `monitoring`, `testConnection` and `agent`, where it has them, are frozen in place, and so are the function table and
+ * each engine's table in it, so the functions the check read are the ones the host calls.
  *
  * @throws {ProviderDefinitionError} With every refusal `checkProviderModule` answers, before anything is cloned or
  * frozen.
@@ -652,6 +669,7 @@ export function defineProvider<Handle>(
   if (impl.maintenance !== undefined) Object.freeze(impl.maintenance);
   if (impl.monitoring !== undefined) Object.freeze(impl.monitoring);
   if (impl.testConnection !== undefined) Object.freeze(impl.testConnection);
+  if (impl.agent !== undefined) Object.freeze(impl.agent);
   if (functions !== undefined) {
     for (const engineTable of Object.values(functions)) Object.freeze(engineTable);
     Object.freeze(functions);

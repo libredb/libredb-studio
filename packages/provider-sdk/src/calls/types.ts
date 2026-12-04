@@ -16,6 +16,7 @@
  * Studio's type.
  */
 import type {
+  AgentCalls,
   AgentReading,
   ConsoleCalls,
   EngineId,
@@ -139,6 +140,15 @@ export const TEST_CONNECTION_FACETS = Object.freeze([
 ] as const) satisfies readonly (keyof TestConnectionCalls)[];
 
 export type TestConnectionFacet = (typeof TEST_CONNECTION_FACETS)[number];
+
+/**
+ * The agent facets, the keys of `$defs/agentCalls`, in schema order. Each is the path to its function under the
+ * implementation's `agent`, and the manifest's `calls.agent` declares each as offered or not; the segment, added after
+ * M-8's amendment, may be left out, which reads as no facet offered.
+ */
+export const AGENT_FACETS = Object.freeze(["reading"] as const) satisfies readonly (keyof AgentCalls)[];
+
+export type AgentFacet = (typeof AGENT_FACETS)[number];
 
 /**
  * The call that serves each agent reading, `$defs/agentReading`, in schema order: the monitoring panel of
@@ -1538,6 +1548,55 @@ export interface TestConnectionImpl<Handle> {
   check?(handle: Handle, ctx: CallContext): Promise<TestConnectionCheckAnswer>;
 }
 
+/**
+ * What `agent.reading` is asked to read: the curated reading `reading` names by its id, one an engine's statement
+ * language states (`statementLanguageData.agent.readings`), with `input`, the values the model wrote for its fields by
+ * the field's name, each one of the kind and within the bound its field states and every required field present
+ * (`checkAgentReadingRequest` holds the host to it); `maxRows`, the most rows the answer may carry, from 1 to the
+ * reading's `rowCeiling`; and `maxBytes`, the most bytes of rows the run may carry, a positive whole number.
+ */
+export interface AgentReadingRequest {
+  readonly reading: string;
+  readonly input: Readonly<Record<string, string>>;
+  readonly maxRows: number;
+  readonly maxBytes: number;
+}
+
+/**
+ * What `agent.reading` answers, one of three closed forms, told apart by `kind`: `rows`, the reading's columns and its
+ * rows, each row an array of one cell for each column, in the value codec's domain, and at most the request's `maxRows`
+ * of them; `refused`, with `code`, one of the codes the reading's `refusals` state, where the engine's fact keeps it
+ * from answering; `over-ceiling`, where the reading holds more rows than the request's `maxRows`, which the package may
+ * answer instead of reading them all. `checkAgentReadingAnswer` reads it.
+ */
+export type AgentReadingAnswer =
+  | {
+      readonly kind: "rows";
+      readonly columns: readonly Column[];
+      readonly rows: readonly (readonly unknown[])[];
+    }
+  | { readonly kind: "refused"; readonly code: string }
+  | { readonly kind: "over-ceiling" };
+
+/**
+ * The agent facets. Each is implemented exactly when the manifest's `calls.agent` offers it. Written as methods so an
+ * implementation over its own handle type is a `ProviderImpl<unknown>` too.
+ */
+export interface AgentImpl<Handle> {
+  /**
+   * Answers one curated reading an engine's statement language states, on the handle of the engine's read-only
+   * statement session, the session opened with `readOnly` and `sendsStatements` in its policy: the input is the
+   * model's and reaches the engine, so the reading is a data read under the engine's read boundary.
+   *
+   * Studio checks the request before the call (`checkAgentReadingRequest`), so a package is never handed a reading its
+   * engine does not state or an input outside the reading's fields, and reads the answer after it
+   * (`checkAgentReadingAnswer`), so an answer outside its closed forms is refused as the package's defect and never
+   * read. A reading answers `over-ceiling` rather than cutting its rows, and `refused` with one of its declared codes
+   * for the engine's fact, never for a failure of the read, which it raises as an error.
+   */
+  reading?(handle: Handle, request: AgentReadingRequest, ctx: CallContext): Promise<AgentReadingAnswer>;
+}
+
 /** A package's implementation: the functions the host calls, keyed by the path of each call's name. */
 export interface ProviderImpl<Handle> {
   open(ctx: OpenContext): Promise<OpenAnswer<Handle>>;
@@ -1553,6 +1612,8 @@ export interface ProviderImpl<Handle> {
   readonly monitoring?: MonitoringImpl<Handle>;
   /** The Test Connection facets; may be absent, or an empty record, when the implementation offers none. */
   readonly testConnection?: TestConnectionImpl<Handle>;
+  /** The agent facets; may be absent, or an empty record, when the implementation offers none. */
+  readonly agent?: AgentImpl<Handle>;
 }
 
 /**

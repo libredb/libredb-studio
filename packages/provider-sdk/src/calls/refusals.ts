@@ -1,6 +1,7 @@
 /**
  * What the host refuses of a call or of its answer (docs/providers/CONTRACT.md, clauses C-9, C-10, C-15, C-17, C-27,
- * C-57, C-62, C-67, C-71, C-78, C-112, C-115, C-117, C-120, M-62 and M-89), and of a Test Connection check's answer.
+ * C-57, C-62, C-67, C-71, C-78, C-112, C-115, C-117, C-120, M-62 and M-89), of a Test Connection check's answer, and of
+ * an agent reading's request and answer.
  *
  * One vocabulary for every such refusal, each naming its rule and a JSON Pointer rooted at the thing it names, stated
  * beside each rule. No refusal and no sentence carries a value of a request, a refinement or a row: a sentence names
@@ -71,6 +72,28 @@ export const CALL_REFUSAL_RULES = Object.freeze([
    * whose key scan shape does not state `database`; the pointer is into the request.
    */
   "request-key-scan-database-not-stated",
+  /**
+   * An agent reading request that names a reading the session's engine's statement language does not state: not text,
+   * or no stated reading's id; the pointer is into the request.
+   */
+  "request-reading-not-stated",
+  /**
+   * An agent reading request whose input has a key the reading states no field for; the pointer is into the request,
+   * `name` the key.
+   */
+  "request-input-key-not-stated",
+  /**
+   * An agent reading request whose input is no plain record, or one of whose fields is missing where the reading
+   * requires it, behind an accessor, or not a value of the field's kind within its bound; the pointer is into the
+   * request.
+   */
+  "request-input-value-refused",
+  /**
+   * An agent reading request one of whose text fields holds a control character, a line or paragraph separator or a
+   * bidi format character, which the reading's evidence event would store and the timeline's texts would show; the
+   * pointer is into the request.
+   */
+  "request-input-character-refused",
   /** A facet the session's calls do not offer; the pointer is into the calls, `name` the facet's call name. */
   "facet-not-offered",
   /** A key a refinement cannot have; the pointer is into the refinement, `name` the key. */
@@ -224,6 +247,16 @@ export const CALL_REFUSAL_RULES = Object.freeze([
    * answer.
    */
   "test-connection-answer-unreadable",
+  /**
+   * An agent reading answer the host reads that is not one of the SDK's `AgentReadingAnswer` forms for the reading and
+   * its request: no plain record, a `kind` that is missing, behind an accessor or none of the three, a key its form
+   * cannot have (`name` the key), a `code` that is not one the reading's refusals state, columns that are no own data
+   * list, a list longer than `AGENT_READING_COLUMNS_MAX`, a column whose name is missing, empty or an earlier column's,
+   * rows that are no own data list, a row that is no list of one cell for each column, a cell outside the value
+   * codec's domain, a list's first hole, or a value whose reading throws; the pointer is into the answer. Rows past the
+   * request's `maxRows` are not refused: they read as `over-ceiling`.
+   */
+  "agent-reading-answer-unreadable",
 ] as const);
 
 export type CallRefusalRule = (typeof CALL_REFUSAL_RULES)[number];
@@ -237,9 +270,9 @@ export interface CallRefusal {
    * The request field, for a field not honoured, sent empty or out of range, the facet's call name, for a facet not
    * offered, or the key, for a key a refinement, a transaction answer, an execute answer's warning, a tree answer, a
    * source answer, a monitoring panel, pool statistics, health, maintenance run, maintenance preview, cancel or end of
-   * scope answer, a key scan page, an object edit answer, a Test Connection check answer, or a maintenance run's row cannot have, or the
-   * declared column, for a metadata-only
-   * answer's cell.
+   * scope answer, a key scan page, an object edit answer, a Test Connection check answer, an agent reading answer, or a
+   * maintenance run's row cannot have, or the input key, for an agent reading request's input key no field states, or
+   * the declared column, for a metadata-only answer's cell.
    */
   readonly name?: string;
   /** For a budget, what was asked for: a count of rows or of bytes. */
@@ -315,6 +348,14 @@ export function callRefusalSentence(refusal: CallRefusal): string {
       return `The request asks at ${at} for one level of the key space, which the engine's key scan shape does not state, so the call was not made.`;
     case "request-key-scan-database-not-stated":
       return `The request names at ${at} a numbered database, which the engine's key scan shape does not state or which is not a non-negative whole number, so the call was not made.`;
+    case "request-reading-not-stated":
+      return `The request names at ${at} a curated reading the session's engine's statement language does not state, so the call was not made.`;
+    case "request-input-key-not-stated":
+      return `The request's input carries the key ${name} at ${at}, for which the reading states no field, so the call was not made.`;
+    case "request-input-value-refused":
+      return `The request's input at ${at} is missing where the reading requires it, an accessor, or not a value of the kind and the bound the reading states for it, so the call was not made.`;
+    case "request-input-character-refused":
+      return `The request's input at ${at} holds a control character, a line or paragraph separator or a bidi format character, which a reading's text field takes none of, so the call was not made.`;
     case "facet-not-offered":
       return `The session does not offer the facet ${name} at ${at}, so the call was not made.`;
     case "refinement-key-unknown":
@@ -408,12 +449,19 @@ export function callRefusalSentence(refusal: CallRefusal): string {
         : `The open answer has the key ${name} at ${at}, which the engine's declaration does not state there, so Test Connection shows that its checks did not finish.`;
     case "test-connection-answer-unreadable":
       return answerSentence("Test Connection check answer", "", at, refusal.name === undefined ? undefined : name);
+    case "agent-reading-answer-unreadable":
+      return answerSentence(
+        "agent reading answer",
+        " for the reading and its request",
+        at,
+        refusal.name === undefined ? undefined : name,
+      );
   }
 }
 
 /**
- * The sentence of a refusal of `answer`, a monitoring, health, maintenance, cancel, end of scope or Test Connection check
- * answer, at `at`: the key `name`, quoted,
+ * The sentence of a refusal of `answer`, a monitoring, health, maintenance, cancel, end of scope, Test Connection check
+ * or agent reading answer, at `at`: the key `name`, quoted,
  * which the provider contract does not define there, where one is given, and otherwise a value that is missing, an
  * accessor, or not what the contract allows there, `forRequest` naming the request where the call has one.
  */

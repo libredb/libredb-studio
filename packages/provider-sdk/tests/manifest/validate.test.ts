@@ -12,9 +12,15 @@ import path from "node:path";
 import {
   AGENT_MCP_DESCRIPTION_BOUND,
   AGENT_MCP_TEXT_FILLS,
+  AGENT_READING_TEXT_FILLS,
+  AGENT_STUDIO_EVENT_KINDS,
+  AGENT_STUDIO_READING_REFUSAL_CODES,
+  AGENT_STUDIO_SHORTFALLS,
+  AGENT_STUDIO_TOOL_NAMES,
   AGENT_TEXT_FILLS,
   AGENT_TOOL_NAMES,
   AGENT_WORKFLOW_TOOLS,
+  type AgentCuratedReading,
   agentToolsNamedIn,
   compileManifestValidator,
   type ManifestRefusal,
@@ -10721,5 +10727,643 @@ describe("an editor language's completion table", () => {
     expect(cases.map(([name, build]) => [name, refusalsFor(build())])).toEqual(
       cases.map(([name, , expected]) => [name, [expected]]),
     );
+  });
+});
+
+/** The pointer of the first curated reading of the fixture's one engine's statement language data. */
+const READING = `${LANGUAGE_DATA}/agent/readings/0`;
+
+/**
+ * A curated reading of the planted language `acmeread` in every shape a reading takes: a required label field and an
+ * optional bounded text field, a refusal that writes an event, the completed reading's evidence with a held notice,
+ * the database assessment workflow, and the held bar with the shortfalls it reads. Each text Studio fills a value into
+ * is written as parts naming only the fills its text takes.
+ */
+function curatedReading(): Json {
+  return {
+    id: "sample",
+    cost: "heavy",
+    rowCeiling: 50,
+    input: [
+      { name: "space", kind: "dnsLabel", required: true },
+      { name: "filter", kind: "text", required: false, maxLength: 256 },
+    ],
+    tool: {
+      name: "sample_widgets",
+      description: "Sample the widgets of one space, narrowed by a filter. More than 50 widgets are refused.",
+    },
+    text: {
+      label: ["widget sample of ", { fill: "space" }],
+      overCeiling: ["That sample holds more than ", { fill: "ceiling" }, " rows, so none of it was kept."],
+      overBudget: ["That sample holds more than the ", { fill: "allowed" }, " bytes this run may carry."],
+    },
+    refusals: [
+      {
+        code: "SAMPLER_OFFLINE",
+        text: "This server runs no sampler, so nothing could be sampled. Report that, and what else you established.",
+        headline: "This server runs no sampler",
+        event: {
+          kind: "sampler-offline",
+          timeline: { headline: "No sampler", detail: ["No sampler answers in ", { fill: "space" }, "."] },
+          priorProgress: ["No sampler answers in space ", { fill: "space" }, ". Asking again will not change that."],
+        },
+      },
+    ],
+    evidence: {
+      event: "widgets-sampled",
+      timeline: {
+        headline: ["Sampled the widgets of ", { fill: "space" }],
+        detail: [{ fill: "rows" }, " widget(s)."],
+      },
+      priorProgress: ["The widgets of ", { fill: "space" }, " were already sampled, artifact ", { fill: "artifact" }],
+      heldNotice: "You have a widget sample in hand: cite it when you call compose_report.",
+    },
+    workflow: {
+      type: "database-assessment",
+      classifierDescription: "the health of a space's widgets",
+      objective: "Your objective is the health of this server's widgets in one space.",
+      planStatement: "the read that samples each widget",
+      toolRule: "Call sample_widgets on the space before you report, and explain it with run_read_query.",
+    },
+    goal: {
+      verifier: "agent-database-assessment-acmeread.1",
+      bar: "held",
+      shortfalls: {
+        none: {
+          id: "no-widget-sample",
+          sentence: "No widgets were sampled, so the space's health was never established.",
+          notice: "Your compose_report call was not run. Call sample_widgets, and then call compose_report again.",
+        },
+        unavailable: { id: "no-widget-sampler", sentence: "This server runs no sampler." },
+      },
+    },
+  };
+}
+
+/**
+ * The planted `acmeread` fixture offering the agent reading call, its language stating the readings `readings` builds
+ * from a fresh `curatedReading`, then changed by `change`, whose first argument is the language's agent part and whose
+ * second is the manifest.
+ */
+function readingManifest(
+  change: (agent: Json, m: Json) => void = () => {},
+  readings: (reading: Json) => Json[] = (reading) => [reading],
+): Json {
+  let draft: Json = {};
+  const built = agentManifest((agent) => {
+    agent.readings = readings(curatedReading());
+    draft = agent;
+  });
+  built.calls.agent = { reading: "offered" };
+  change(draft, built);
+  return built;
+}
+
+/** A second reading of the language, on the query optimization workflow, its names its own, under the cited bar. */
+function secondReading(): Json {
+  const reading = curatedReading();
+  reading.id = "gauge";
+  reading.tool.name = "gauge_widgets";
+  reading.tool.description = "Gauge the widgets of one space.";
+  reading.refusals = [];
+  reading.evidence.event = "widgets-gauged";
+  delete reading.evidence.heldNotice;
+  reading.workflow.type = "query-optimization";
+  reading.workflow.toolRule = "Call gauge_widgets on the space, and cite it when you call compose_report.";
+  reading.goal = {
+    verifier: "agent-query-optimization-acmeread.1",
+    bar: "cited",
+    shortfalls: {
+      none: { id: "no-widget-gauge", sentence: "No widgets were gauged.", notice: "Call gauge_widgets first." },
+      uncited: { id: "no-gauge-cited", sentence: "The report cites no gauge.", notice: "Cite the gauge." },
+    },
+  };
+  return reading;
+}
+
+describe("curated readings", () => {
+  test("a declared curated reading within its bounds validates", () => {
+    expect(refusalsFor(readingManifest())).toEqual([]);
+    expect(
+      refusalsFor(
+        readingManifest(
+          () => {},
+          (reading) => [reading, secondReading()],
+        ),
+      ),
+    ).toEqual([]);
+    // A text written as one string takes no fill, and every optional member may be left out.
+    const plain = readingManifest((agent) => {
+      const [reading] = agent.readings;
+      reading.text.label = "widget sample";
+      delete reading.evidence.heldNotice;
+      delete reading.workflow.planStatement;
+      delete reading.input[1].maxLength;
+      reading.input = [reading.input[0]];
+      reading.refusals = [];
+      delete reading.goal.shortfalls.unavailable;
+    });
+    expect(refusalsFor(plain)).toEqual([]);
+    // The bounds themselves: a ceiling of 1,000 rows and a text field of 1,024 code units.
+    const atBounds = readingManifest((agent) => {
+      agent.readings[0].rowCeiling = 1000;
+      agent.readings[0].input[1].maxLength = 1024;
+    });
+    expect(refusalsFor(atBounds)).toEqual([]);
+    // The generated type states the reading as the schema does.
+    const typed: AgentCuratedReading = curatedReading() as AgentCuratedReading;
+    expect(typed.workflow.type).toBe("database-assessment");
+  });
+
+  test("an absent readings list reads as none and an empty one is refused", () => {
+    expect(refusalsFor(agentManifest())).toEqual([]);
+    expect(refusalsFor(readingManifest((agent) => (agent.readings = [])))).toEqual([
+      refusal("too-few", `${LANGUAGE_DATA}/agent/readings`),
+    ]);
+    const five = readingManifest(
+      () => {},
+      () =>
+        ["a", "b", "c", "d", "e"].map((id) => {
+          const reading = curatedReading();
+          reading.id = id;
+          return reading;
+        }),
+    );
+    expect(refusalsFor(five)).toEqual([refusal("too-many", `${LANGUAGE_DATA}/agent/readings`)]);
+  });
+
+  test("a reading's id, tool name and workflow are unique in its language, and none is Studio's", () => {
+    const pair = (change: (second: Json) => void) =>
+      readingManifest(
+        () => {},
+        (reading) => {
+          const second = secondReading();
+          change(second);
+          return [reading, second];
+        },
+      );
+    expect(refusalsFor(pair((second) => (second.id = "sample")))).toEqual([
+      refusal("agent-reading-id-duplicate", `${LANGUAGE_DATA}/agent/readings/1/id`),
+    ]);
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].id = "query")))).toEqual([
+      refusal("agent-reading-id-reserved", `${READING}/id`),
+    ]);
+    expect(
+      refusalsFor(
+        pair((second) => {
+          second.tool.name = "sample_widgets";
+          second.workflow.toolRule = "Call sample_widgets, and cite it when you call compose_report.";
+        }),
+      ),
+    ).toEqual([refusal("agent-reading-tool-duplicate", `${LANGUAGE_DATA}/agent/readings/1/tool/name`)]);
+    expect(refusalsFor(pair((second) => (second.workflow.type = "database-assessment")))).toEqual([
+      refusal("agent-reading-verifier-misnamed", `${LANGUAGE_DATA}/agent/readings/1/goal/verifier`),
+      refusal("agent-reading-workflow-duplicate", `${LANGUAGE_DATA}/agent/readings/1/workflow/type`),
+    ]);
+    // Each of Studio's own tools is refused as a reading's tool, and only the reading's own name is read so.
+    for (const tool of AGENT_STUDIO_TOOL_NAMES) {
+      const studio = readingManifest((agent) => {
+        agent.readings[0].tool.name = tool;
+        agent.readings[0].workflow.toolRule = "Explain the sample with run_read_query.";
+        agent.readings[0].goal.shortfalls.none.notice = "Call compose_report again.";
+        agent.readings[0].evidence.heldNotice = "Cite the sample.";
+      });
+      expect(refusalsFor(studio), tool).toEqual([refusal("agent-reading-tool-studio", `${READING}/tool/name`)]);
+    }
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].tool.name = "sample")))).toEqual([
+      refusal("pattern-mismatch", `${READING}/tool/name`),
+    ]);
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].id = "Sample")))).toEqual([
+      refusal("pattern-mismatch", `${READING}/id`),
+    ]);
+  });
+
+  test("a reading's input is one to four fields of the closed kinds, each within its bound", () => {
+    const field = (index: number) => ({ name: `field${index}`, kind: "dnsLabel", required: false });
+    const cases: [string, (reading: Json) => void, SchemaRefusal][] = [
+      ["no field", (reading) => (reading.input = []), refusal("too-few", `${READING}/input`)],
+      [
+        "five fields",
+        (reading) => (reading.input = [0, 1, 2, 3, 4].map(field)),
+        refusal("too-many", `${READING}/input`),
+      ],
+      [
+        "a name twice",
+        (reading) => (reading.input[1].name = "space"),
+        refusal("agent-reading-field-duplicate", `${READING}/input/1/name`),
+      ],
+      [
+        "a name a stored event holds",
+        (reading) => (reading.input[1].name = "artifact"),
+        refusal("agent-reading-field-reserved", `${READING}/input/1/name`),
+      ],
+      [
+        "a name a text fills",
+        (reading) => (reading.input[1].name = "rows"),
+        refusal("agent-reading-field-reserved", `${READING}/input/1/name`),
+      ],
+      [
+        "a name an object inherits",
+        (reading) => (reading.input[1].name = "constructor"),
+        refusal("agent-reading-field-reserved", `${READING}/input/1/name`),
+      ],
+      [
+        "an upper-case name",
+        (reading) => (reading.input[1].name = "labelSelector"),
+        refusal("pattern-mismatch", `${READING}/input/1/name`),
+      ],
+      [
+        "a length on a label",
+        (reading) => (reading.input[0].maxLength = 63),
+        refusal("agent-reading-field-length-unpaired", `${READING}/input/0/maxLength`),
+      ],
+      [
+        "no length on a text",
+        (reading) => delete reading.input[1].maxLength,
+        refusal("agent-reading-field-length-unpaired", `${READING}/input/1`),
+      ],
+      [
+        "a text past 1,024",
+        (reading) => (reading.input[1].maxLength = 1025),
+        refusal("out-of-range", `${READING}/input/1/maxLength`),
+      ],
+      [
+        "a kind outside the vocabulary",
+        (reading) => (reading.input[1].kind = "pattern"),
+        refusal("value-not-allowed", `${READING}/input/1/kind`),
+      ],
+    ];
+    expect(
+      cases.map(([name, change]) => [name, refusalsFor(readingManifest((agent) => change(agent.readings[0])))]),
+    ).toEqual(cases.map(([name, , expected]) => [name, [expected]]));
+    // Four fields validate, and each text that fills a field the reading no longer states is refused at that fill.
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].input = [0, 1, 2, 3].map(field))))).toEqual(
+      [
+        `${READING}/evidence/priorProgress/1/fill`,
+        `${READING}/evidence/timeline/headline/1/fill`,
+        `${READING}/refusals/0/event/priorProgress/1/fill`,
+        `${READING}/refusals/0/event/timeline/detail/1/fill`,
+        `${READING}/text/label/1/fill`,
+      ].map((pointer) => refusal("agent-text-fill-unknown", pointer)),
+    );
+  });
+
+  test("a reading's ceiling and cost are within the stated bounds", () => {
+    const cases: [string, (reading: Json) => void, SchemaRefusal][] = [
+      ["a ceiling of 0", (reading) => (reading.rowCeiling = 0), refusal("out-of-range", `${READING}/rowCeiling`)],
+      [
+        "a ceiling of 1,001",
+        (reading) => (reading.rowCeiling = 1001),
+        refusal("out-of-range", `${READING}/rowCeiling`),
+      ],
+      ["a fractional ceiling", (reading) => (reading.rowCeiling = 1.5), refusal("wrong-type", `${READING}/rowCeiling`)],
+      ["a cost outside the two", (reading) => (reading.cost = "free"), refusal("value-not-allowed", `${READING}/cost`)],
+      [
+        "an access level",
+        (reading) => (reading.accessLevel = "metadata"),
+        { ...refusal("unknown-key", READING), key: "accessLevel" },
+      ],
+    ];
+    expect(
+      cases.map(([name, change]) => [name, refusalsFor(readingManifest((agent) => change(agent.readings[0])))]),
+    ).toEqual(cases.map(([name, , expected]) => [name, [expected]]));
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].cost = "light")))).toEqual([]);
+    expect(refusalsFor(readingManifest((agent) => (agent.readings[0].rowCeiling = 1)))).toEqual([]);
+  });
+
+  test("a refusal code and an event kind are of their forms and never Studio's", () => {
+    for (const code of AGENT_STUDIO_READING_REFUSAL_CODES) {
+      expect(refusalsFor(readingManifest((agent) => (agent.readings[0].refusals[0].code = code))), code).toEqual([
+        refusal("agent-reading-refusal-studio", `${READING}/refusals/0/code`),
+      ]);
+    }
+    for (const kind of AGENT_STUDIO_EVENT_KINDS) {
+      // A kind of one word fails the form first; every kind of two words or more is read as Studio's.
+      const expected = /^[a-z]+(-[a-z]+){1,3}$/.test(kind)
+        ? [refusal("agent-reading-event-studio", `${READING}/evidence/event`)]
+        : [refusal("pattern-mismatch", `${READING}/evidence/event`)];
+      expect(refusalsFor(readingManifest((agent) => (agent.readings[0].evidence.event = kind))), kind).toEqual(
+        expected,
+      );
+    }
+    expect(
+      refusalsFor(readingManifest((agent) => (agent.readings[0].refusals[0].event.kind = "table-profiled"))),
+    ).toEqual([refusal("agent-reading-event-studio", `${READING}/refusals/0/event/kind`)]);
+    expect(
+      refusalsFor(readingManifest((agent) => (agent.readings[0].refusals[0].event.kind = "widgets-sampled"))),
+    ).toEqual([refusal("agent-reading-event-duplicate", `${READING}/refusals/0/event/kind`)]);
+    const twice = readingManifest((agent) => {
+      const [reading] = agent.readings;
+      reading.refusals.push({ ...reading.refusals[0], event: { ...reading.refusals[0].event, kind: "sampler-down" } });
+    });
+    expect(refusalsFor(twice)).toEqual([refusal("agent-reading-refusal-duplicate", `${READING}/refusals/1/code`)]);
+    // Unique in the language, so a second reading's event and code are read against the first's.
+    const across = readingManifest(
+      () => {},
+      (reading) => {
+        const second = secondReading();
+        second.evidence.event = "widgets-sampled";
+        second.refusals = [{ code: "SAMPLER_OFFLINE", text: "No sampler.", headline: "No sampler" }];
+        return [reading, second];
+      },
+    );
+    expect(refusalsFor(across)).toEqual([
+      refusal("agent-reading-event-duplicate", `${LANGUAGE_DATA}/agent/readings/1/evidence/event`),
+      refusal("agent-reading-refusal-duplicate", `${LANGUAGE_DATA}/agent/readings/1/refusals/0/code`),
+    ]);
+    const forms: [string, (reading: Json) => void, string][] = [
+      ["a lower-case code", (reading) => (reading.refusals[0].code = "offline"), `${READING}/refusals/0/code`],
+      ["a two-letter code", (reading) => (reading.refusals[0].code = "NO"), `${READING}/refusals/0/code`],
+      ["a one-word kind", (reading) => (reading.evidence.event = "sampled"), `${READING}/evidence/event`],
+      ["a five-word kind", (reading) => (reading.evidence.event = "a-b-c-d-e"), `${READING}/evidence/event`],
+    ];
+    expect(
+      forms.map(([name, change]) => [name, refusalsFor(readingManifest((agent) => change(agent.readings[0])))]),
+    ).toEqual(forms.map(([name, , pointer]) => [name, [refusal("pattern-mismatch", pointer)]]));
+    const five = readingManifest((agent) => {
+      const [reading] = agent.readings;
+      reading.refusals = ["A", "B", "C", "D", "E"].map((letter) => ({
+        code: `SAMPLER_${letter}`,
+        text: "No sampler.",
+        headline: "No sampler",
+      }));
+      delete reading.goal.shortfalls.unavailable;
+    });
+    expect(refusalsFor(five)).toEqual([refusal("too-many", `${READING}/refusals`)]);
+  });
+
+  test("a goal names its verifier by its workflow and language and states exactly the shortfalls its bar reads", () => {
+    const cases: [string, (reading: Json) => void, SchemaRefusal[]][] = [
+      [
+        "another language's verifier",
+        (reading) => (reading.goal.verifier = "agent-database-assessment-acmeother.1"),
+        [refusal("agent-reading-verifier-misnamed", `${READING}/goal/verifier`)],
+      ],
+      [
+        "another workflow's verifier",
+        (reading) => (reading.goal.verifier = "agent-query-optimization-acmeread.1"),
+        [refusal("agent-reading-verifier-misnamed", `${READING}/goal/verifier`)],
+      ],
+      [
+        "a verifier with no version",
+        (reading) => (reading.goal.verifier = "agent-database-assessment-acmeread"),
+        [refusal("pattern-mismatch", `${READING}/goal/verifier`)],
+      ],
+      [
+        "a cited bar with no uncited shortfall",
+        (reading) => (reading.goal.bar = "cited"),
+        [refusal("agent-reading-shortfall-unpaired", `${READING}/goal/shortfalls`)],
+      ],
+      [
+        "a held bar with an uncited shortfall",
+        (reading) =>
+          (reading.goal.shortfalls.uncited = { id: "no-sample-cited", sentence: "Uncited.", notice: "Cite." }),
+        [refusal("agent-reading-shortfall-unpaired", `${READING}/goal/shortfalls/uncited`)],
+      ],
+      [
+        "an unavailable shortfall and no refusal event",
+        (reading) => delete reading.refusals[0].event,
+        [refusal("agent-reading-shortfall-unpaired", `${READING}/goal/shortfalls/unavailable`)],
+      ],
+      [
+        "a refusal event and no unavailable shortfall",
+        (reading) => delete reading.goal.shortfalls.unavailable,
+        [refusal("agent-reading-shortfall-unpaired", `${READING}/goal/shortfalls`)],
+      ],
+      [
+        "a shortfall of Studio's",
+        (reading) => (reading.goal.shortfalls.none.id = "no-table-profile"),
+        [refusal("agent-reading-shortfall-studio", `${READING}/goal/shortfalls/none/id`)],
+      ],
+      [
+        "a shortfall stated twice",
+        (reading) => (reading.goal.shortfalls.unavailable.id = "no-widget-sample"),
+        [refusal("agent-reading-shortfall-duplicate", `${READING}/goal/shortfalls/unavailable/id`)],
+      ],
+      [
+        "a one-word shortfall",
+        (reading) => (reading.goal.shortfalls.none.id = "unsampled"),
+        [refusal("pattern-mismatch", `${READING}/goal/shortfalls/none/id`)],
+      ],
+      [
+        "a bar outside the two",
+        (reading) => (reading.goal.bar = "any"),
+        [refusal("value-not-allowed", `${READING}/goal/bar`)],
+      ],
+    ];
+    expect(
+      cases.map(([name, change]) => [name, refusalsFor(readingManifest((agent) => change(agent.readings[0])))]),
+    ).toEqual(cases.map(([name, , expected]) => [name, expected]));
+    for (const shortfall of AGENT_STUDIO_SHORTFALLS) {
+      const expected = /^[a-z]+(-[a-z]+){1,4}$/.test(shortfall)
+        ? [refusal("agent-reading-shortfall-studio", `${READING}/goal/shortfalls/none/id`)]
+        : [refusal("pattern-mismatch", `${READING}/goal/shortfalls/none/id`)];
+      expect(
+        refusalsFor(readingManifest((agent) => (agent.readings[0].goal.shortfalls.none.id = shortfall))),
+        shortfall,
+      ).toEqual(expected);
+    }
+    // Unique in the language: a second reading's shortfall is read against the first's.
+    const across = readingManifest(
+      () => {},
+      (reading) => {
+        const second = secondReading();
+        second.goal.shortfalls.uncited.id = "no-widget-sampler";
+        return [reading, second];
+      },
+    );
+    expect(refusalsFor(across)).toEqual([
+      refusal("agent-reading-shortfall-duplicate", `${LANGUAGE_DATA}/agent/readings/1/goal/shortfalls/uncited/id`),
+    ]);
+  });
+
+  test("a reading text names only the values Studio fills it with", () => {
+    expect(AGENT_READING_TEXT_FILLS).toEqual({
+      label: { fields: true, values: [] },
+      overCeiling: { fields: false, values: ["ceiling"] },
+      overBudget: { fields: false, values: ["allowed"] },
+      evidenceTimeline: { fields: true, values: ["rows"] },
+      evidencePriorProgress: { fields: true, values: ["artifact"] },
+      refusalTimeline: { fields: true, values: [] },
+      refusalPriorProgress: { fields: true, values: [] },
+    });
+    expect(Object.isFrozen(AGENT_READING_TEXT_FILLS)).toBe(true);
+    expect(Object.isFrozen(AGENT_READING_TEXT_FILLS.label.values)).toBe(true);
+    const fill = (name: string) => [{ fill: name }];
+    const cases: [string, (reading: Json) => void, string][] = [
+      ["a label filled with rows", (reading) => (reading.text.label = fill("rows")), `${READING}/text/label/0/fill`],
+      [
+        "the row advice filled with a field",
+        (reading) => (reading.text.overCeiling = fill("space")),
+        `${READING}/text/overCeiling/0/fill`,
+      ],
+      [
+        "the byte advice filled with the ceiling",
+        (reading) => (reading.text.overBudget = fill("ceiling")),
+        `${READING}/text/overBudget/0/fill`,
+      ],
+      [
+        "the evidence headline filled with the artifact",
+        (reading) => (reading.evidence.timeline.headline = fill("artifact")),
+        `${READING}/evidence/timeline/headline/0/fill`,
+      ],
+      [
+        "the evidence progress filled with rows",
+        (reading) => (reading.evidence.priorProgress = fill("rows")),
+        `${READING}/evidence/priorProgress/0/fill`,
+      ],
+      [
+        "a refusal's timeline filled with rows",
+        (reading) => (reading.refusals[0].event.timeline.detail = fill("rows")),
+        `${READING}/refusals/0/event/timeline/detail/0/fill`,
+      ],
+      [
+        "a refusal's progress filled with the artifact",
+        (reading) => (reading.refusals[0].event.priorProgress = fill("artifact")),
+        `${READING}/refusals/0/event/priorProgress/0/fill`,
+      ],
+      [
+        "a tool description filled with the ceiling",
+        (reading) => (reading.tool.description = fill("ceiling")),
+        `${READING}/tool/description/0/fill`,
+      ],
+      [
+        "a refusal's text filled",
+        (reading) => (reading.refusals[0].text = fill("space")),
+        `${READING}/refusals/0/text/0/fill`,
+      ],
+      [
+        "a refusal's headline filled",
+        (reading) => (reading.refusals[0].headline = fill("space")),
+        `${READING}/refusals/0/headline/0/fill`,
+      ],
+      [
+        "the held notice filled",
+        (reading) => (reading.evidence.heldNotice = fill("space")),
+        `${READING}/evidence/heldNotice/0/fill`,
+      ],
+      [
+        "a workflow objective filled",
+        (reading) => (reading.workflow.objective = fill("space")),
+        `${READING}/workflow/objective/0/fill`,
+      ],
+      [
+        "a shortfall sentence filled",
+        (reading) => (reading.goal.shortfalls.none.sentence = fill("space")),
+        `${READING}/goal/shortfalls/none/sentence/0/fill`,
+      ],
+      [
+        "a shortfall notice filled",
+        (reading) => (reading.goal.shortfalls.none.notice = fill("space")),
+        `${READING}/goal/shortfalls/none/notice/0/fill`,
+      ],
+    ];
+    expect(
+      cases.map(([name, change]) => [name, refusalsFor(readingManifest((agent) => change(agent.readings[0])))]),
+    ).toEqual(cases.map(([name, , pointer]) => [name, [refusal("agent-text-fill-unknown", pointer)]]));
+    // A line is at most 256 UTF-16 code units and a paragraph at most 2,048, counted over its string parts.
+    const line = "x".repeat(256);
+    const paragraph = "y".repeat(2048);
+    expect(
+      refusalsFor(
+        readingManifest((agent) => {
+          const [reading] = agent.readings;
+          reading.refusals[0].headline = line;
+          reading.text.overCeiling = [paragraph.slice(1), { fill: "ceiling" }, "z"];
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      refusalsFor(
+        readingManifest((agent) => {
+          const [reading] = agent.readings;
+          reading.refusals[0].headline = [line, "x"];
+          reading.text.overCeiling = [paragraph, { fill: "ceiling" }, "z"];
+        }),
+      ),
+    ).toEqual([
+      // Parts each within the bound are summed, the fills not counted.
+      refusal("agent-reading-text-over-bound", `${READING}/refusals/0/headline`),
+      refusal("agent-reading-text-over-bound", `${READING}/text/overCeiling`),
+    ]);
+    // One string past the bound is no text of its kind at all.
+    expect(
+      refusalsFor(readingManifest((agent) => (agent.readings[0].workflow.classifierDescription = `${line}x`))),
+    ).toEqual([refusal("no-variant", `${READING}/workflow/classifierDescription`)]);
+  });
+
+  test("a reading's rule and description name only the tools its workflow is offered", () => {
+    const cases: [string, (reading: Json) => void, string][] = [
+      [
+        "a rule naming a profile",
+        (reading) => (reading.workflow.toolRule = "Call profile_table, then sample_widgets."),
+        `${READING}/workflow/toolRule`,
+      ],
+      [
+        "a description naming present_answer",
+        (reading) => (reading.tool.description = "Sample the widgets, then call present_answer."),
+        `${READING}/tool/description`,
+      ],
+      [
+        "a held notice naming recommend_change",
+        (reading) => (reading.evidence.heldNotice = "Call recommend_change, citing the sample."),
+        `${READING}/evidence/heldNotice`,
+      ],
+      [
+        "a shortfall notice naming inspect_plan",
+        (reading) => (reading.goal.shortfalls.none.notice = "Call inspect_plan."),
+        `${READING}/goal/shortfalls/none/notice`,
+      ],
+      [
+        "a refusal's text naming inspect_schema",
+        (reading) => (reading.refusals[0].text = "Call inspect_schema instead."),
+        `${READING}/refusals/0/text`,
+      ],
+    ];
+    expect(
+      cases.map(([name, change]) => [name, refusalsFor(readingManifest((agent) => change(agent.readings[0])))]),
+    ).toEqual(cases.map(([name, , pointer]) => [name, [refusal("agent-tool-not-offered", pointer)]]));
+    // Another reading's tool is a tool its workflow is not offered, and so is a reading's tool in the investigation.
+    const across = readingManifest(
+      (agent) => {
+        agent.readings[1].workflow.toolRule = "Call gauge_widgets and sample_widgets, and cite them.";
+        agent.text.investigation.toolRule = `${agent.text.investigation.toolRule} Then call gauge_widgets.`;
+      },
+      (reading) => [reading, secondReading()],
+    );
+    expect(refusalsFor(across)).toEqual([
+      refusal("agent-tool-not-offered", `${LANGUAGE_DATA}/agent/readings/1/workflow/toolRule`),
+      refusal("agent-tool-not-offered", `${TEXT}/investigation/toolRule`),
+    ]);
+    // A naming written as an absence does not count.
+    expect(
+      refusalsFor(
+        readingManifest((agent) => (agent.readings[0].workflow.toolRule = "There is no profile_table here.")),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a reading is stated only where the package offers the reading call, and the call only where a reading is stated", () => {
+    expect(refusalsFor(readingManifest((_agent, m) => (m.calls.agent.reading = "not-offered")))).toEqual([
+      refusal("agent-reading-call-not-offered", `${LANGUAGE_DATA}/agent/readings`),
+    ]);
+    expect(refusalsFor(readingManifest((_agent, m) => delete m.calls.agent))).toEqual([
+      refusal("agent-reading-call-not-offered", `${LANGUAGE_DATA}/agent/readings`),
+    ]);
+    const unused = agentManifest();
+    unused.calls.agent = { reading: "offered" };
+    expect(refusalsFor(unused)).toEqual([refusal("agent-reading-call-unused", "/calls/agent/reading")]);
+    const declined = agentManifest();
+    declined.calls.agent = { reading: "not-offered" };
+    expect(refusalsFor(declined)).toEqual([]);
+    // An engine read alone states its readings whatever a package offers: the call is the manifest's rule.
+    const engine = readingManifest().engines[0];
+    expect(validator.validateEngine(engine)).toEqual({ admitted: true, engine });
+  });
+
+  test("every reading rule is worded in one sentence", () => {
+    for (const rule of SCHEMA_REFUSAL_RULES.filter((name) => name.startsWith("agent-reading-"))) {
+      expect(refusalSentence(refusal(rule, READING)), rule).toContain(READING);
+    }
   });
 });

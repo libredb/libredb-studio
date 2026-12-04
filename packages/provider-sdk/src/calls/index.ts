@@ -61,7 +61,11 @@
  * `CHECK_CAUTIONS_MAX` and `CHECK_CAUTION_TEXT_MAX`, and `TEST_CONNECTION_CHECK_BUDGET_MS`, how long Studio waits for
  * a check at most; and an object edit's answer: `checkEditAnswer`, which reads a plan, a current text or an apply
  * outcome into Studio's own frozen copy, its steps held to the request's text, within the edit's bounds,
- * `EDIT_CHARACTER_LIMIT` and `EDIT_PLAN_EXECUTABLE_LIMIT`, the latter measured by `editUnitExecutableLength`.
+ * `EDIT_CHARACTER_LIMIT` and `EDIT_PLAN_EXECUTABLE_LIMIT`, the latter measured by `editUnitExecutableLength`; and a
+ * curated reading's call: `checkAgentFacet`, which refuses an agent facet the session does not offer,
+ * `checkAgentReadingRequest`, which refuses a request naming a reading the session's engine does not state or an input
+ * outside the reading's fields, and `checkAgentReadingAnswer`, which reads the answer by its closed forms, its columns
+ * bounded by `AGENT_READING_COLUMNS_MAX` and its rows past the request's maxRows read as over-ceiling.
  */
 export {
   checkProviderModule,
@@ -83,8 +87,10 @@ export {
   type LateOutcome,
 } from "./deadline";
 export {
+  AGENT_READING_COLUMNS_MAX,
   ANSWER_LIST_MAX,
   type AnswerCheck,
+  checkAgentReadingAnswer,
   checkCancelAnswer,
   checkEndScopeAnswer,
   checkExecuteAnswer,
@@ -190,6 +196,8 @@ export {
   sparseRowsSource,
 } from "./results";
 export {
+  checkAgentFacet,
+  checkAgentReadingRequest,
   checkConsoleFacet,
   checkExecuteRequest,
   checkEditRequest,

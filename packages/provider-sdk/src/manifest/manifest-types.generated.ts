@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "425abf0b93d084b458815b3c8e1991bbc8b50830e71cb05eea10cb4f6617949d";
+export const MANIFEST_SCHEMA_SHA256 = "19c510de6aa601a25449687c97ab3d269125fd71a1b1eded206078f942b2d571";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -85,13 +85,14 @@ export interface EnvDeclaration {
   readonly purpose: string;
 }
 
-/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan and objects.edit, whose absence reads as not-offered, console.execute.sessions, whose absence reads as its description says, and testConnection, whose absence reads as a check not offered. */
+/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan and objects.edit, whose absence reads as not-offered, console.execute.sessions, whose absence reads as its description says, testConnection, whose absence reads as a check not offered, and agent, whose absence reads as no agent call offered. */
 export interface Calls {
   readonly console: ConsoleCalls;
   readonly objects: ObjectsCalls;
   readonly maintenance: MaintenanceCalls;
   readonly monitoring: MonitoringCalls;
   readonly testConnection?: TestConnectionCalls;
+  readonly agent?: AgentCalls;
 }
 
 /** The console's calls: execute, which every package answers, and each optional console facet, keyed by the path to its function under the implementation's console. */
@@ -125,6 +126,11 @@ export interface MonitoringCalls {
 /** The Test Connection facets, keyed by the path to each function under the implementation's testConnection. check: answer the cautions a user's Test Connection shows beside a successful open, read on the session the test opened, once, after its open and before its health read; added after M-8's amendment, so a package that leaves the segment out offers no check. */
 export interface TestConnectionCalls {
   readonly check: FacetOffer;
+}
+
+/** The agent facets, keyed by the path to each function under the implementation's agent. reading: answer one curated reading an engine's statement language states (statementLanguageData.agent.readings), the request naming the reading by its id with the input the model wrote, read on the engine's read-only statement session; offered exactly where an engine of the package states a reading. Added after M-8's amendment, so a package that leaves the segment out offers no agent call. */
+export interface AgentCalls {
+  readonly reading: FacetOffer;
 }
 
 /** What the package's console execute does with the optional fields of its request, and which statement sessions it serves. sessions was added after M-8's amendment (docs/providers/CONTRACT.md): absent, execute serves the editor's session, and the read-only statement session where honours lists readOnly. */
@@ -967,12 +973,137 @@ export interface StatementConfirmation {
   readonly maxTextBytes: number | null;
 }
 
-/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
+/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. readings: the curated readings agent mode may take on the language's engines with input the model writes, one to four, absent read as none; added after M-8's amendment, and Studio validates them and composes nothing from them yet, so a manifest that states them is admitted and agent mode offers none of them. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
 export type StatementLanguageAgent = {
   readonly request: AgentRequestForm;
   readonly text: AgentLanguageText;
   readonly mcp: AgentMcpTool;
+  readonly readings?: readonly AgentCuratedReading[];
 } | null;
+
+/** One curated reading agent mode may take on the language's engines with input the model writes, answered by the package's agent.reading call on the engine's read-only statement session, as data only. Studio fixes the rest: risk class 1, the data-read access level, no approval and no dry run, the operation id <language>.<id>.read, the agent's read-only budget, machine redaction, and one audited call and one charge per reading. id: the reading's name in its language, a lower-case letter then up to 23 lower-case letters or digits, never query. cost: light or heavy, what one call is charged. rowCeiling: the most rows one reading may carry, from 1 to 1,000; a reading past it, or past the run's byte budget, is refused in the reading's own advice and none of it is kept. input: the fields the model writes, one to four. tool: the evidence tool the reading is offered as. text: the reading's own words. refusals: the refusals the reading may answer, up to four. evidence: what a reading that answered rows writes. workflow: the workflow whose evidence the reading is, with that workflow's words. goal: the rule a run of that workflow is judged by. A stored code, event kind, verifier or shortfall id is read back by its language for as long as a run's ledger holds it, so a package never renames or drops one, and a changed meaning takes a new one. */
+export interface AgentCuratedReading {
+  readonly id: string;
+  readonly cost: "light" | "heavy";
+  readonly rowCeiling: number;
+  readonly input: readonly AgentReadingField[];
+  readonly tool: AgentReadingTool;
+  readonly text: AgentReadingTexts;
+  readonly refusals: readonly AgentReadingRefusal[];
+  readonly evidence: AgentReadingEvidence;
+  readonly workflow: AgentReadingWorkflow;
+  readonly goal: AgentReadingGoal;
+}
+
+/** One field of a curated reading's input, which the model writes and Studio checks before the package is called. name: the field's key, a lower-case letter then up to 31 lower-case letters or digits, so a text fills it by name; never kind, artifact, atMs, rows, ceiling or allowed, nor a member every object inherits, since a stored event holds the values beside its own members and a text fills the values beside its own. kind: text, a string of 1 to maxLength UTF-16 code units that is not blank and holds no control character, line or paragraph separator or bidi format character, or dnsLabel, a DNS label (RFC 1123): 1 to 63 lower-case letters, digits or hyphens, starting and ending with a letter or a digit. required: whether the model must write it. maxLength: the longest text, from 1 to 1,024, stated exactly for a text field. */
+export interface AgentReadingField {
+  readonly name: string;
+  readonly kind: "text" | "dnsLabel";
+  readonly required: boolean;
+  readonly maxLength?: number;
+}
+
+/** The evidence tool a curated reading is offered as, in its workflow alone. name: lower-case words joined by underscores, two to four of them, never a tool of Studio's own and never another reading's of the language. description: the tool's description, a paragraph filled with no value, naming no tool the workflow is not offered. */
+export interface AgentReadingTool {
+  readonly name: string;
+  readonly description: AgentReadingParagraph;
+}
+
+/** A curated reading's own words: label, what the timeline calls one reading, a line filled with the input fields by name; overCeiling, the advice past the row ceiling, a paragraph filled with ceiling, the reading's ceiling; overBudget, the advice past the run's byte budget, a paragraph filled with allowed, the bytes the run may carry. */
+export interface AgentReadingTexts {
+  readonly label: AgentReadingLine;
+  readonly overCeiling: AgentReadingParagraph;
+  readonly overBudget: AgentReadingParagraph;
+}
+
+/** One refusal a curated reading may answer, the engine's fact rather than a failure of the read, stored in a run's ledger by its code. code: upper-case letters, digits and underscores, 3 to 48 of them, never one of Studio's and never another refusal's of the language. text: what the model is told, a paragraph filled with no value, naming no tool the workflow is not offered. headline: what the timeline calls the refusal, a line filled with no value. event: the event the refusal writes, absent where it writes none. */
+export interface AgentReadingRefusal {
+  readonly code: string;
+  readonly text: AgentReadingParagraph;
+  readonly headline: AgentReadingLine;
+  readonly event?: AgentReadingRefusalEvent;
+}
+
+/** The event a refusal of a curated reading writes, stored with the input values by field name. kind: its kind, as agentReadingEvidence's event. timeline: what the timeline says of it, each text filled with the input fields by name. priorProgress: what a resumed run is told of it, a paragraph filled with the input fields by name. */
+export interface AgentReadingRefusalEvent {
+  readonly kind: AgentReadingEventKind;
+  readonly timeline: AgentReadingTimeline;
+  readonly priorProgress: AgentReadingParagraph;
+}
+
+/** The kind of an event a curated reading writes: two to four lower-case words joined by hyphens, never a kind of Studio's own and never another event's of the language. */
+export type AgentReadingEventKind = string;
+
+/** What the timeline says of an event a curated reading writes: headline and detail, each a line. */
+export interface AgentReadingTimeline {
+  readonly headline: AgentReadingLine;
+  readonly detail: AgentReadingLine;
+}
+
+/** What a curated reading that answered rows writes, its artifact the evidence a report cites. event: the kind of the event it writes, stored with the artifact and the input values by field name. timeline: what the timeline says of it, each text filled with the input fields by name and rows, the rows it answered. priorProgress: what a resumed run is told of it, a paragraph filled with the input fields by name and artifact, its artifact id. heldNotice: what a run is told the moment it holds the reading, a paragraph filled with no value, naming no tool the workflow is not offered, absent where it is told nothing. */
+export interface AgentReadingEvidence {
+  readonly event: AgentReadingEventKind;
+  readonly timeline: AgentReadingTimeline;
+  readonly priorProgress: AgentReadingParagraph;
+  readonly heldNotice?: AgentReadingParagraph;
+}
+
+/** The workflow whose evidence a curated reading is, one reading to a workflow in a language, offered run_read_query, the reading's tool and compose_report. type: query-optimization or database-assessment. classifierDescription: the question the workflow answers, as the classifier reads it, a line. objective: the run's objective, a paragraph. planStatement: what a plan of the workflow hands back, as agentTextPlanStatement, absent where it is the shared plan's. toolRule: the workflow's rules for its tools, a paragraph naming no tool the workflow is not offered. Each text is filled with no value. */
+export interface AgentReadingWorkflow {
+  readonly type: "query-optimization" | "database-assessment";
+  readonly classifierDescription: AgentReadingLine;
+  readonly objective: AgentReadingParagraph;
+  readonly planStatement?: AgentTextPlanStatement;
+  readonly toolRule: AgentReadingParagraph;
+}
+
+/** The rule a run of a curated reading's workflow is judged by. verifier: the rule's id, agent-<workflow type>-<language name>.<version>, stored in a run's header. bar: held, the investigation baseline with the reading's artifacts counted though empty, then at least one reading held; or cited, the same, then a report claim citing one. shortfalls: what the rule reports when a run falls short. */
+export interface AgentReadingGoal {
+  readonly verifier: string;
+  readonly bar: "held" | "cited";
+  readonly shortfalls: AgentReadingShortfalls;
+}
+
+/** The shortfalls a curated reading's rule reports, each stored in a run's verdict by its id. none: no reading was held. uncited: readings were held and the report cites none, stated exactly where the bar is cited. unavailable: no reading was held and a refusal's event says the engine could not answer one, stated exactly where a refusal of the reading writes an event. */
+export interface AgentReadingShortfalls {
+  readonly none: AgentReadingShortfall;
+  readonly uncited?: AgentReadingShortfall;
+  readonly unavailable?: AgentReadingFactShortfall;
+}
+
+/** A shortfall the model can act on. id: two to five lower-case words joined by hyphens, never a shortfall of Studio's own and never another shortfall's of the language. sentence: what the verdict says of it, a line. notice: what the run is told when its report is held for it, a paragraph naming no tool the workflow is not offered. Each text is filled with no value. */
+export interface AgentReadingShortfall {
+  readonly id: AgentReadingShortfallId;
+  readonly sentence: AgentReadingLine;
+  readonly notice: AgentReadingParagraph;
+}
+
+/** A shortfall the engine's fact causes, which the model cannot act on, so the run is told nothing of it. id: as agentReadingShortfall's. sentence: what the verdict says of it, a line filled with no value. */
+export interface AgentReadingFactShortfall {
+  readonly id: AgentReadingShortfallId;
+  readonly sentence: AgentReadingLine;
+}
+
+/** A shortfall's id: two to five lower-case words joined by hyphens. */
+export type AgentReadingShortfallId = string;
+
+/** A short text of a curated reading, sent to the model or shown as written: a string, or a list of up to 16 parts joined with nothing between them, a part being a string or a fill, its string parts together at most 256 UTF-16 code units with no control or direction character (as agentTextString). A text holds a fill only where its description names the value. */
+export type AgentReadingLine = AgentReadingLineString | readonly AgentReadingLinePart[];
+
+/** One part of a line: a string, or a fill. */
+export type AgentReadingLinePart = AgentReadingLineString | AgentTextFill;
+
+/** The words of a line or of a part of one: 1 to 256 UTF-16 code units with no control or direction character (as agentTextString). */
+export type AgentReadingLineString = string;
+
+/** A long text of a curated reading, sent to the model or shown as written: a string, or a list of up to 16 parts joined with nothing between them, a part being a string or a fill, its string parts together at most 2,048 UTF-16 code units with no control or direction character (as agentTextString). A text holds a fill only where its description names the value. */
+export type AgentReadingParagraph = AgentReadingParagraphString | readonly AgentReadingParagraphPart[];
+
+/** One part of a paragraph: a string, or a fill. */
+export type AgentReadingParagraphPart = AgentReadingParagraphString | AgentTextFill;
+
+/** The words of a paragraph or of a part of one: 1 to 2,048 UTF-16 code units with no control or direction character (as agentTextString). */
+export type AgentReadingParagraphString = string;
 
 /** The MCP statement tool a language is served as, as data only, or null where the language has none. tool: the tool's name, run_, a lower-case word and _read, _query or _command. holdsNoTables: true where the language's engines hold no object inspect_schema lists, so inspect_schema refuses them by name and points to this tool. text: the tool's words. leastTimeout: the least timeout a call takes, with the reason a smaller one is refused, absent read as null, where the shared least holds. answersWarnings: true where the tool's answers carry the provider's warnings, absent read as false, where an answer carries none. withholdsDatabase: true where a connection's database setting is a stored value list_connections leaves out, absent read as false, where list_connections keeps it. Studio fixes the rest of the tool: it takes the request as a non-empty string under statement, takes no database key and no offset, refuses an input key it does not name, and fences the request with the language's request form. */
 export type AgentMcpTool = {

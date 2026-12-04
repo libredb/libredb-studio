@@ -10,12 +10,13 @@
  * the monitoring facets `$defs/monitoringCalls` declares (clause C-71), and `AGENT_READING_PANELS` names, for each
  * agent reading `$defs/agentReading` names, the monitoring panel of `$defs/monitoringPanels` that serves it, or none
  * for health, which the health call serves (clause C-4). `TEST_CONNECTION_FACETS` holds the Test Connection facets
- * `$defs/testConnectionCalls` declares.
+ * `$defs/testConnectionCalls` declares, and `AGENT_FACETS` the agent facets `$defs/agentCalls` declares.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  AGENT_FACETS,
   AGENT_READING_PANELS,
   CONSOLE_FACETS,
   EXECUTE_REQUEST_FIELDS,
@@ -98,6 +99,12 @@ describe("the call vocabularies", () => {
     );
     expect<readonly string[]>([...TEST_CONNECTION_FACETS]).toEqual(["check"]);
     expect(Object.isFrozen(TEST_CONNECTION_FACETS)).toBe(true);
+  });
+
+  test("the agent facets are the schema's", () => {
+    expect<readonly string[]>([...AGENT_FACETS]).toEqual(Object.keys(SCHEMA.$defs.agentCalls?.properties ?? {}));
+    expect<readonly string[]>([...AGENT_FACETS]).toEqual(["reading"]);
+    expect(Object.isFrozen(AGENT_FACETS)).toBe(true);
   });
 
   test("each agent reading names the monitoring panel that serves it, or none for health", () => {

@@ -13,12 +13,16 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  AGENT_READING_COLUMNS_MAX,
+  type AgentReadingAnswer,
+  type AgentReadingRequest,
   ANSWER_LIST_MAX,
   type AnswerCheck,
   type CallRefusal,
   CallRefusalError,
   type CallRefusalRule,
   callRefusalSentence,
+  checkAgentReadingAnswer,
   checkCancelAnswer,
   checkEditAnswer,
   checkEndScopeAnswer,
@@ -50,6 +54,7 @@ import {
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import type { KeyScanShape } from "@libredb/provider-sdk/manifest";
+import { plantedReading } from "../helpers/planted-reading";
 
 const marker = (): string => randomUUID();
 
@@ -2762,5 +2767,134 @@ describe("checkEditAnswer", () => {
       edited(built(), (a) => (a.unit.arguments = [`${secret}\u0000`])),
     );
     expect(JSON.stringify(refused) + new CallRefusalError(refused).message).not.toContain(secret);
+  });
+});
+
+describe("checkAgentReadingAnswer", () => {
+  const reading = plantedReading();
+  const request: AgentReadingRequest = { reading: "sample", input: { space: "a" }, maxRows: 50, maxBytes: 65_536 };
+  const unreadable = (pointer: string, name?: string): CallRefusal =>
+    name === undefined
+      ? { rule: "agent-reading-answer-unreadable", pointer }
+      : { rule: "agent-reading-answer-unreadable", pointer, name };
+  const refusalsOf = (answer: unknown) => {
+    const check = checkAgentReadingAnswer(reading, request, answer);
+    return check.kind === "read" ? [] : check.refusals;
+  };
+
+  test("an agent reading answer is read by its closed forms", () => {
+    const value = randomUUID();
+    const rows: AgentReadingAnswer = {
+      kind: "rows",
+      columns: [{ name: "widget" }, { name: "count", type: "integer" }],
+      rows: [
+        [value, 1],
+        ["b", null],
+      ],
+    };
+    const answers: AgentReadingAnswer[] = [
+      rows,
+      { kind: "rows", columns: [], rows: [] },
+      { kind: "refused", code: "SAMPLER_OFFLINE" },
+      { kind: "over-ceiling" },
+    ];
+    for (const answer of answers) {
+      expect(checkAgentReadingAnswer(reading, request, answer)).toEqual({ kind: "read", answer });
+      const check = checkAgentReadingAnswer(reading, request, answer);
+      expect(check.kind === "read" && check.answer).toBe(answer);
+    }
+    let called = false;
+    const accessor = Object.defineProperty({ code: "SAMPLER_OFFLINE" }, "kind", {
+      enumerable: true,
+      get: () => {
+        called = true;
+        return "refused";
+      },
+    });
+    // Three rows, the second a hole.
+    const holed: unknown[] = [];
+    holed[0] = [];
+    holed[2] = [];
+    const cases: [string, unknown, CallRefusal[]][] = [
+      ["no record", "rows", [unreadable("")]],
+      ["null", null, [unreadable("")]],
+      ["a kind outside the three", { kind: "partial" }, [unreadable("/kind")]],
+      ["no kind", { code: "SAMPLER_OFFLINE" }, [unreadable("/kind")]],
+      ["a kind behind an accessor", accessor, [unreadable("/kind")]],
+      ["an undeclared code", { kind: "refused", code: "SAMPLER_GONE" }, [unreadable("/code")]],
+      ["Studio's own code", { kind: "refused", code: "READING_OVER_BUDGET" }, [unreadable("/code")]],
+      ["an inherited code", { kind: "refused", code: "toString" }, [unreadable("/code")]],
+      ["no code", { kind: "refused" }, [unreadable("/code")]],
+      ["a key the form cannot have", { kind: "over-ceiling", rows: [] }, [unreadable("/rows", "rows")]],
+      ["no columns", { kind: "rows", rows: [] }, [unreadable("/columns")]],
+      ["no rows", { kind: "rows", columns: [] }, [unreadable("/rows")]],
+      [
+        "a columns list past its bound",
+        {
+          kind: "rows",
+          columns: Array.from({ length: AGENT_READING_COLUMNS_MAX + 1 }, () => ({ name: "c" })),
+          rows: [],
+        },
+        [unreadable("/columns")],
+      ],
+      [
+        "a column named twice",
+        { kind: "rows", columns: [{ name: "a" }, { name: "a" }], rows: [] },
+        [unreadable("/columns/1/name")],
+      ],
+      [
+        "a column with no name",
+        { kind: "rows", columns: [{ type: "text" }], rows: [] },
+        [unreadable("/columns/0/name")],
+      ],
+      [
+        "a column key the form cannot have",
+        { kind: "rows", columns: [{ name: "a", width: 3 }], rows: [] },
+        [unreadable("/columns/0/width", "width")],
+      ],
+      [
+        "a row that is not an array",
+        { kind: "rows", columns: [{ name: "a" }], rows: [{ a: 1 }] },
+        [unreadable("/rows/0")],
+      ],
+      ["a row that only looks like one", { kind: "rows", columns: [], rows: [{ length: 0 }] }, [unreadable("/rows/0")]],
+      ["a row of another length", { kind: "rows", columns: [{ name: "a" }], rows: [[1, 2]] }, [unreadable("/rows/0")]],
+      [
+        "a cell outside the value codec's domain",
+        { kind: "rows", columns: [{ name: "a" }, { name: "b" }], rows: [[1, () => value]] },
+        [unreadable("/rows/0/1")],
+      ],
+      ["a hole in the rows", { kind: "rows", columns: [], rows: holed }, [unreadable("/rows/1")]],
+    ];
+    expect(cases.map(([name, answer]) => [name, refusalsOf(answer)])).toEqual(
+      cases.map(([name, , refusals]) => [name, refusals]),
+    );
+    expect(called).toBe(false);
+    for (const [, answer] of cases) expect(JSON.stringify(refusalsOf(answer))).not.toContain(value);
+    expect(callRefusalSentence(unreadable("/code"))).toBe(
+      'The agent reading answer value at "/code" is missing, an accessor, or not what the provider contract allows there for the reading and its request, so Studio did not read it.',
+    );
+  });
+
+  test("an answer past the row ceiling reads as over-ceiling", () => {
+    // Its rows are never read: every one past the request's maxRows is a hole, which a reading would refuse.
+    const past: unknown[] = [];
+    past.length = request.maxRows + 1;
+    const check = checkAgentReadingAnswer(reading, request, { kind: "rows", columns: [], rows: past });
+    expect(check).toEqual({ kind: "read", answer: { kind: "over-ceiling" } });
+    expect(check.kind === "read" && Object.isFrozen(check.answer)).toBe(true);
+    // At the request's maxRows the rows are read, and a smaller request bounds the answer by its own maxRows.
+    const at = Array.from({ length: request.maxRows }, () => []);
+    expect(refusalsOf({ kind: "rows", columns: [], rows: at })).toEqual([]);
+    expect(
+      checkAgentReadingAnswer(reading, { ...request, maxRows: 2 }, { kind: "rows", columns: [], rows: at }),
+    ).toEqual({
+      kind: "read",
+      answer: { kind: "over-ceiling" },
+    });
+    // The members beside the rows are read first, and refused as any answer's.
+    expect(refusalsOf({ kind: "rows", columns: "c", rows: past })).toEqual([
+      { rule: "agent-reading-answer-unreadable", pointer: "/columns" },
+    ]);
   });
 });
