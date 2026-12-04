@@ -773,6 +773,20 @@
       "state": "open",
       "closedBy": null,
       "heldBy": null
+    },
+    {
+      "id": "neo4j/completionOffers",
+      "engine": "neo4j",
+      "surface": "completionOffers",
+      "kind": "switch",
+      "openedBy": "#3147",
+      "foundIn": null,
+      "legacy": "The Cypher completion provider in src/lib/db/providers/graph/neo4j/editor-completions.ts@99045ca7a offered, after the first word of a SHOW form, the rest of each allowed form the words typed begin, and read the innermost open bracket, so it offered the keywords at a colon inside a map's braces and the labels at a bar inside a parenthesis that a closed list or pattern bracket comes before.",
+      "now": "Cypher's completions are stated as data and offered by Studio: after a SHOW form's first word the keywords are offered, not the rest of the form (37 cursors of the ported corpus), a colon inside a map's braces offers the labels (7 cursors) and such a bar offers the keywords (8 cursors), since the tokenizer's main states follow the last bracket opened within its twelve states and stack of two: the editor.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
     }
   ],
   "answerChanges": [
@@ -5257,6 +5271,96 @@
       "legacy": "Governance mode admitted no S3 row by default: s3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming s3 in GOVERNANCE_ALLOWED_ENGINES skips a governed S3 row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so S3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "neo4j/editorGrammar",
+      "engine": "neo4j",
+      "surface": "editorGrammar",
+      "openedBy": "#3147",
+      "legacy": "The editor drew Cypher through the provider's Monarch grammar over the lexer (editor-language.ts and editor-syntax.ts in src/lib/db/providers/graph/neo4j/@99045ca7a).",
+      "now": "It is drawn by the tokenizer the package states as data: a bracket, a comma, a dot, a colon and a semicolon are drawn plain where legacy drew Monaco's delimiter token (259 runs), a backtick name and a parameter as identifiers where legacy drew identifier.quoted (29 runs) and variable (9 runs), an upper-case hex or octal prefix as one number (2 runs, a text Neo4j refuses), CALL or SHOW running on into a letter outside ASCII as the keyword (2 runs), and a mark outside ASCII as part of a name where legacy drew an operator (2 runs, a text the read policy refuses), measured over the Cypher corpus: the editor.",
+      "why": "The tokenizer is stated as data, whose closed token vocabulary has no delimiter, quoted identifier or variable class and whose patterns read case and characters outside ASCII per rule, not per Unicode class."
+    },
+    {
+      "id": "neo4j/completionOffers",
+      "engine": "neo4j",
+      "surface": "completionOffers",
+      "openedBy": "#3147",
+      "legacy": "The Cypher completion provider (src/lib/db/providers/graph/neo4j/editor-completions.ts@99045ca7a) drew a procedure as a function, wrote a label or relationship type name bare where it reads back as itself, sorted the property names, filtered a SHOW form on the words still to come, offered nothing after a comment, offered the properties only after a name, replaced the word before a line break and a typed backtick name or parameter as legacy read them, and joined only plain words into a procedure name.",
+      "now": "The completions are stated as data and offered by Studio: a procedure is drawn as a value (140 cursors), every label and relationship type is written in backticks (61 cursors), and a name holding a backslash-u escape is offered, which the read policy refuses at run time, a SHOW form has no filter text (105 cursors), properties are offered in the schema's order (49 cursors), a backtick name or parameter just typed is replaced as the word being typed (27 cursors), nothing is replaced across a line break (1 cursor), the keywords are offered in a line comment and after a closed block comment when asked for (66 cursors), the properties after a dot that follows a number or a bracket (5 cursors), and a procedure with a backticked part is replaced whole (3 cursors): the editor.",
+      "why": "The completion is stated as SDK data, whose closed kind list holds no function, whose name lists write one quote form, and whose positions are read from the tokenizer's states."
+    },
+    {
+      "id": "neo4j/treeClickNoRequest",
+      "engine": "neo4j",
+      "surface": "treeClickNoRequest",
+      "openedBy": "#3147",
+      "legacy": "A tree click or Generate Query on an index or a constraint wrote an empty text, and on a name the Cypher quoter refuses threw CypherNameError, which the tab manager answered (CYPHER_GENERATORS in src/lib/db/graph/cypher/generators.ts@99045ca7a).",
+      "now": "The package's request functions answer no request for an index, a constraint or a name the quoter refuses, and Studio says it writes no request for this object, with no defect logged: the editor.",
+      "why": "A name the server holds is the user's data, not a package defect, so the request function declines it; an object kind with no read has no request."
+    },
+    {
+      "id": "neo4j/agentRefusalSentences",
+      "engine": "neo4j",
+      "surface": "agentRefusalSentences",
+      "openedBy": "#3147",
+      "legacy": "Ten of the agent reader's refusals quoted the part of the request they refused in their sentence (src/lib/db/providers/graph/neo4j/agent-statement.ts@99045ca7a over src/lib/db/operations/cypher-admission.ts@99045ca7a).",
+      "now": "Each answers the legacy code with a fixed sentence quoting nothing of the request; the carriage return, comment and empty refusals and the run fingerprint are byte for byte the legacy ones: agent mode, run_cypher_read and the repair ledger.",
+      "why": "The package's reader answers by the codes and sentences its language data declares, read through the SDK's checks."
+    },
+    {
+      "id": "neo4j/accessModeDetail",
+      "engine": "neo4j",
+      "surface": "accessModeDetail",
+      "openedBy": "#3147",
+      "legacy": "A write the READ session refused carried the server's status code and sentence as the QueryError detail, code: message (mapNeo4jError in src/lib/db/providers/graph/neo4j/errors.ts@99045ca7a).",
+      "now": "It carries the server's status code as its engine code and not the server's sentence; the message is unchanged: the console and agent reads.",
+      "why": "The contract's error carries an engine code and no free-text detail."
+    },
+    {
+      "id": "neo4j/refusalPosition",
+      "engine": "neo4j",
+      "surface": "refusalPosition",
+      "openedBy": "#3147",
+      "legacy": "A read policy or statement gate refusal carried the position of the refused text (GraphBaseProvider.query in src/lib/db/graph/graph-base-provider.ts@99045ca7a).",
+      "now": "It carries no position; the message is unchanged: the console and agent reads.",
+      "why": "The contract's error has no position."
+    },
+    {
+      "id": "neo4j/logLines",
+      "engine": "neo4j",
+      "surface": "logLines",
+      "openedBy": "#3147",
+      "legacy": "A listing the catalog cut, the labels the tables panel left out, a failed version read and a close failing after a failed open were logged as error lines (logError in src/lib/db/graph/graph-base-provider.ts@99045ca7a and src/lib/db/providers/graph/neo4j/index.ts@99045ca7a).",
+      "now": "No such line is logged; each answer is otherwise the legacy one: operators reading Studio's log.",
+      "why": "A package writes no line to Studio's log."
+    },
+    {
+      "id": "neo4j/runTime",
+      "engine": "neo4j",
+      "surface": "runTime",
+      "openedBy": "#3147",
+      "legacy": "A console run's Bolt transaction timeout and the connect's connection timeout were the connection's query timeout (GraphBaseProvider in src/lib/db/graph/graph-base-provider.ts@99045ca7a).",
+      "now": "A console run's Bolt timeout is the call's time left, and the connect deadline is the shorter of the open's statement timeout and its time left: every surface.",
+      "why": "The package reads the call's deadline (the SDK's CallContext)."
+    },
+    {
+      "id": "neo4j/hostTypedOptions",
+      "engine": "neo4j",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3147",
+      "legacy": "The provider refused bound parameters and an unknown object kind in its own words (GraphBaseProvider in src/lib/db/graph/graph-base-provider.ts@99045ca7a), and checked the agent read's budget itself with assertReadOnlyBudget (Neo4jProvider.queryReadOnly in src/lib/db/providers/graph/neo4j/index.ts@99045ca7a).",
+      "now": "Bound parameters, a read-only execute on a session not opened for it, an undeclared kind, a container path of another length and a panel the manifest does not offer are refused by Studio's host in its call refusal sentences, and the budget by Studio's budget check, nothing sent either way: the console, the tree, monitoring and agent mode.",
+      "why": "Core holds a package engine's calls to its own rules before the package is called."
+    },
+    {
+      "id": "neo4j/governance",
+      "engine": "neo4j",
+      "surface": "governance",
+      "openedBy": "#3147",
+      "legacy": "Governance mode admitted no Neo4j row by default: neo4j was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming neo4j in GOVERNANCE_ALLOWED_ENGINES skips a governed Neo4j row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Neo4j leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
     }
   ]
 }
