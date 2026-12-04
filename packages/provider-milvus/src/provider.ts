@@ -24,9 +24,10 @@
  *
  * TIME IS THE CALL'S DEADLINE, in whole seconds, floored (`time.ts`): D for the open, a tree, Source or panel call, a
  * preview and a maintenance run is at most 10 s of it, shared by the call's reads; a console request's D and the
- * agent's read's are all of it, each RPC's own gRPC deadline its method class's capped by what is left of D. Every
- * budget's signal is the call's signal joined with the session's lifetime, so a close ends what the call waits on, and
- * the error facts every failure is worded with name D. A call with under a second left answers its timeout (the
+ * agent's read's are all of it, each RPC's own gRPC deadline its method class's capped by what is left of D; the
+ * open's D is never more than the statement timeout it is handed, in milliseconds as handed (`openCapMs`). Every
+ * budget's signal is the call's signal joined with the session's lifetime, so a close ends what the call waits on,
+ * and the error facts every failure is worded with name D. A call with under a second left answers its timeout (the
  * agent's read, the time budget's refusal) before anything is queued or sent.
  *
  * EVERY CHANNEL DIALS THROUGH THE OPEN'S EGRESS SERVICE (`egress.ts`): an open without the service is refused by name
@@ -180,6 +181,15 @@ function budgetOf(built: Built, ctx: CallContext, lifetime: AbortSignal, capMs: 
 }
 
 /**
+ * The open's cap on its reads: the surface deadline, never past the statement timeout the open is handed
+ * (`ctx.statementTimeoutMs`, in milliseconds as handed), as the legacy connect took min(10 s, queryTimeout). Not the
+ * agent read's `MilvusAgentBudget.statementTimeoutMs`, which is a later read's own budget.
+ */
+function openCapMs(ctx: OpenContext): number {
+  return Math.min(SURFACE_DEADLINE_MS, ctx.statementTimeoutMs ?? SURFACE_DEADLINE_MS);
+}
+
+/**
  * A collection's address, `[database, collection]`: the object model states one container level with exact paths, and
  * Studio's host reads no object path of a describe or a Source request (`checkTreeRequest`, `checkSourceRequest`),
  * so the record refuses another shape, in the legacy sentence, before anything is sent.
@@ -205,7 +215,8 @@ function noTimeLeft(errors: MilvusErrorConnection, secretForms: readonly string[
 /**
  * The open: after the connection's rules, which refuse before any channel exists, the one client, then exactly
  * GetVersion, which authenticates and tells which features the server has, and for the agent's session the read-only
- * proof. A client that was built holds a channel, so an open that fails after it closes it.
+ * proof, both under one D, the call's time capped at `openCapMs`. A client that was built holds a channel, so an open
+ * that fails after it closes it.
  */
 async function open(built: Built, ctx: OpenContext): Promise<OpenAnswer<MilvusSessionHandle>> {
   let client: MilvusClient | undefined;
@@ -225,7 +236,7 @@ async function open(built: Built, ctx: OpenContext): Promise<OpenAnswer<MilvusSe
     // The agent's session proves a user, so a connection that names none is refused before any client.
     const agentUser = proves ? milvusAgentUser(options.auth) : undefined;
     const errors = wire.milvusErrorConnection(options, 0);
-    const budget = budgetOf(built, ctx, lifetime.signal, SURFACE_DEADLINE_MS);
+    const budget = budgetOf(built, ctx, lifetime.signal, openCapMs(ctx));
     if (budget.ms === 0) throw noTimeLeft(errors, options.secretForms, "connection");
     const context: MilvusSurfaceContext = {
       database: options.database,

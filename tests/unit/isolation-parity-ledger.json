@@ -2429,7 +2429,7 @@
       "surface": "zeroDeadlineSentence",
       "openedBy": "#2935",
       "legacy": "A request's deadline was measured in milliseconds: each gRPC call took its class's deadline at its send, 30 s for Query, Search and HybridSearch and 10 s for every other, capped by the connection's query timeout (deadlineMs in src/lib/db/providers/vector/milvus/grpc-client.ts@242a431e9), so no call was refused for having less than a second left.",
-      "now": "Deadlines are whole seconds floored from the call's time left, and each RPC's gRPC deadline is its class's capped by what is left of the call; a call with under a second left names 0 and sends nothing: an agent read so left (run_milvus_read with a timeout_ms under about a second) is refused before sending, outcome not-sent, saying the read was not sent and why, and any other call answers its timeout.",
+      "now": "Deadlines are whole seconds floored from the call's time left, and each RPC's gRPC deadline is its class's capped by what is left of the call; a call with under a second left names 0 and sends nothing: an agent read so left (run_milvus_read with a timeout_ms under about a second) is refused before sending, outcome not-sent, saying the read was not sent and why, and any other call answers its timeout. The open's deadline is also never more than the statement timeout the open is handed, in milliseconds as handed, so an open handed 2,500 ms names 2,500 ms, as the legacy connect took min(10 s, queryTimeout).",
       "why": "The package reads its time from the call's deadline, which the host hands it, in Milvus's whole seconds."
     },
     {

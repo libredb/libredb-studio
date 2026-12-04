@@ -12,7 +12,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { CallRefusalError } from "@libredb/provider-sdk/calls";
-import { MilvusError } from "../../src/client";
+import { type MilvusClient, MilvusError } from "../../src/client";
 import {
   AuthenticationError,
   ConnectionError,
@@ -197,6 +197,44 @@ describe("the open", () => {
     });
     expect(wire.built()).toBe(0);
   });
+
+  // The legacy connect took min(10 s, queryTimeout) in exact milliseconds; the time left stays whole seconds.
+  test.each([
+    { handed: 4_000, left: 60_000, named: 4_000 },
+    { handed: 2_500, left: 60_000, named: 2_500 },
+    { handed: 400, left: 60_000, named: 400 },
+    { handed: 60_000, left: 60_000, named: 10_000 },
+    { handed: 5_000, left: 3_400, named: 3_000 },
+  ])(
+    "the open waits the statement timeout it is handed, under the surface's 10 s and the time left: $handed ms handed, $left ms left",
+    async ({ handed, left, named }) => {
+      const client = createFakeMilvusClient(CATALOG);
+      const deadlines: number[] = [];
+      const spied: MilvusClient = {
+        ...client,
+        getVersion: (options) => {
+          deadlines.push(options.deadline);
+          return client.getVersion(options);
+        },
+      };
+      const record = served({ loadWire: fakeWire(spied).loadWire });
+      const context = { ...openContext({ queryTimeout: left }), statementTimeoutMs: handed };
+      const at = CLOCK.now();
+      await record.open(context);
+      // Sent, never refused as no time left: a sub-second statement timeout bounds the read, as legacy's did.
+      expect(deadlines).toEqual([at + named]);
+
+      const refused = over();
+      refused.client.on("getVersion", () => new MilvusError("deadline-exceeded", "Deadline exceeded"));
+      const error = await rejection(
+        refused.record.open({ ...openContext({ queryTimeout: left }), statementTimeoutMs: handed }),
+      );
+      expect(refusalOf(error).kind).toBe("timeout");
+      expect(refusalOf(error).message).toStartWith(
+        `The connection reached its deadline of ${named.toLocaleString("en-US")} ms.`,
+      );
+    },
+  );
 });
 
 describe("the object surface is objects.ts's", () => {
