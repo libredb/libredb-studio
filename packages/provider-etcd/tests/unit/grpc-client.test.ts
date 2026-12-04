@@ -5,7 +5,8 @@
  * answered the evidence harness (Task 2b): the request each seam method builds, every captured answer decoded,
  * every captured failure classified by the error table, the `hasleader` table, the token and spec E4's bounded
  * renewal, with what the error table makes of a write it raises, the watch and the keep-alive, and close(). Only the
- * server is fake. What the value edit's apply makes of such a write is the package's edit test (round D's port).
+ * server is fake. What the value edit's apply makes of such a write is the package's edit test, and its one Txn under
+ * a refused renewal is here.
  *
  * Over local gRPC servers this file starts from the descriptor, through `grpcWireTransport` and the installed
  * @grpc/grpc-js: the wire encoding both ways, the decoded AlarmRequest of spec 7.2, deadlines before and after the
@@ -51,6 +52,7 @@ import {
   type EtcdWatchBatch,
 } from "../../src/client";
 import type { EtcdConnectionOptions } from "../../src/connection-options";
+import { applyEtcdValueEdit, buildEtcdValueEdit } from "../../src/edit";
 import { type EgressLookupSource, egressLookupSource } from "../../src/egress";
 import { type EtcdErrorContext, toProviderError } from "../../src/errors";
 import {
@@ -63,6 +65,7 @@ import {
   HASLEADER_RULES,
 } from "../../src/grpc-client";
 import { QueryError } from "../../src/kinds";
+import type { EtcdSurfaceContext } from "../../src/objects";
 import { ETCD_DESCRIPTOR } from "../../src/proto/descriptor";
 import {
   ETCD_FIXTURE_NAMES,
@@ -1463,6 +1466,54 @@ describe("spec E4: the token and its bounded renewal", () => {
         ["KV/Txn", issued.one],
         ["Auth/Authenticate", null],
         ["KV/Txn", issued.two],
+      ]);
+    },
+  );
+
+  test.each(NOT_APPLIED_ANSWERS)(
+    "a value edit whose Txn meets %s and whose renewal is refused is refused, its one Txn never sent again (spec 4.5)",
+    async (_label, code, details) => {
+      const { wire, client } = await recorded(
+        {
+          answers: {
+            "Auth/Authenticate": [
+              signedIn(issued.one),
+              refuse(3, "etcdserver: authentication failed, invalid user ID or password"),
+            ],
+            "KV/Range": [() => rangeAnswer(kv("/app/cfg", "old"))],
+            "KV/Txn": [refuse(code, details)],
+          },
+        },
+        PASSWORD,
+      );
+      await client.authenticate(options);
+      const surface: EtcdSurfaceContext = {
+        readable: { kind: "all" },
+        writable: { kind: "all" },
+        signal: options.signal,
+        deadline: options.deadline,
+        now: () => 1_000,
+        errors: context("value edit", true).connection,
+      };
+      const address = { path: ["/app/cfg"], kind: "key", partId: "value" } as const;
+      const build = await buildEtcdValueEdit(client, surface, { action: "plan", ...address, text: "new" });
+      if (!build.built) throw new Error(`expected a plan, got: ${build.refusal.sentence}`);
+      const { strategy, unit, session, revision, consequences } = build;
+      const apply = { action: "apply", ...address, strategy, unit, session, revision, consequences } as const;
+      // The value edit reads only 4.5's closed list, which holds the Txn's answer and never a refused sign-in.
+      expect(await applyEtcdValueEdit(client, surface, apply)).toEqual({
+        outcome: "refused",
+        refusal: {
+          refusal: "unsupported",
+          sentence: `etcd did not accept this connection's sign-in for the value edit: connect again. (etcd: ${details.slice("etcdserver: ".length)})`,
+          at: { within: "none" },
+        },
+      });
+      expect(tokensOf(wire.calls)).toEqual([
+        ["Auth/Authenticate", null],
+        ["KV/Range", issued.one],
+        ["KV/Txn", issued.one],
+        ["Auth/Authenticate", null],
       ]);
     },
   );
