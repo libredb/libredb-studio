@@ -216,7 +216,8 @@ export function s3Words(
 /**
  * Where the service and the operation stand among the words after the lead: the service is the first word that is
  * neither an option word nor the value of a value-taking global written without `=`; after `s3` or `s3api`, the
- * next such word is the operation. The parser and completion both read through it.
+ * next such word is the operation. The parser reads through it; the editor's completion table states the same
+ * reading as data, its global flags taking a value exactly where `S3_VALUE_GLOBAL_OPTIONS` does (completions.test.ts).
  */
 export function s3CommandShape(
   words: readonly ShellWord[],

@@ -1226,6 +1226,368 @@
                 "close": "'"
               }
             ]
+          },
+          "completionData": {
+            "triggerCharacters": [
+              "-",
+              "/"
+            ],
+            "wordLists": [
+              {
+                "name": "starts",
+                "kind": "keyword",
+                "words": [
+                  "aws s3 ls",
+                  "aws s3api",
+                  "preview"
+                ]
+              }
+            ],
+            "nameLists": [
+              {
+                "name": "paths",
+                "objectKinds": [
+                  "bucket"
+                ],
+                "segments": "first",
+                "prefix": "s3://",
+                "suffix": "/",
+                "quote": "shell-word",
+                "label": "plain",
+                "kind": "folder"
+              },
+              {
+                "name": "buckets",
+                "objectKinds": [
+                  "bucket"
+                ],
+                "segments": "first",
+                "quote": "shell-word",
+                "label": "plain",
+                "kind": "folder"
+              }
+            ],
+            "commandLine": {
+              "lead": {
+                "prompts": [
+                  "$",
+                  "%"
+                ],
+                "word": "aws"
+              },
+              "starts": "starts",
+              "commands": [
+                {
+                  "path": [
+                    "s3",
+                    "ls"
+                  ],
+                  "flags": [
+                    {
+                      "name": "--recursive",
+                      "takesValue": false
+                    },
+                    {
+                      "name": "--page-size",
+                      "takesValue": true
+                    },
+                    {
+                      "name": "--human-readable",
+                      "takesValue": false
+                    },
+                    {
+                      "name": "--summarize",
+                      "takesValue": false
+                    },
+                    {
+                      "name": "--bucket-name-prefix",
+                      "takesValue": true
+                    }
+                  ],
+                  "positional": "paths"
+                },
+                {
+                  "path": [
+                    "s3api",
+                    "list-buckets"
+                  ],
+                  "flags": [
+                    {
+                      "name": "--prefix",
+                      "takesValue": true
+                    },
+                    {
+                      "name": "--max-items",
+                      "takesValue": true
+                    }
+                  ]
+                },
+                {
+                  "path": [
+                    "s3api",
+                    "list-objects-v2"
+                  ],
+                  "flags": [
+                    {
+                      "name": "--bucket",
+                      "takesValue": true,
+                      "names": "buckets"
+                    },
+                    {
+                      "name": "--prefix",
+                      "takesValue": true
+                    },
+                    {
+                      "name": "--delimiter",
+                      "takesValue": true,
+                      "values": [
+                        "/"
+                      ]
+                    },
+                    {
+                      "name": "--encoding-type",
+                      "takesValue": true,
+                      "values": [
+                        "url"
+                      ]
+                    },
+                    {
+                      "name": "--max-items",
+                      "takesValue": true
+                    },
+                    {
+                      "name": "--starting-token",
+                      "takesValue": true
+                    },
+                    {
+                      "name": "--page-size",
+                      "takesValue": true
+                    }
+                  ]
+                },
+                {
+                  "path": [
+                    "s3api",
+                    "list-object-versions"
+                  ],
+                  "flags": [
+                    {
+                      "name": "--bucket",
+                      "takesValue": true,
+                      "names": "buckets"
+                    },
+                    {
+                      "name": "--prefix",
+                      "takesValue": true
+                    },
+                    {
+                      "name": "--delimiter",
+                      "takesValue": true,
+                      "values": [
+                        "/"
+                      ]
+                    },
+                    {
+                      "name": "--encoding-type",
+                      "takesValue": true,
+                      "values": [
+                        "url"
+                      ]
+                    },
+                    {
+                      "name": "--max-items",
+                      "takesValue": true
+                    }
+                  ]
+                },
+                {
+                  "path": [
+                    "s3api",
+                    "head-bucket"
+                  ],
+                  "flags": [
+                    {
+                      "name": "--bucket",
+                      "takesValue": true,
+                      "names": "buckets"
+                    }
+                  ]
+                },
+                {
+                  "path": [
+                    "s3api",
+                    "head-object"
+                  ],
+                  "flags": [
+                    {
+                      "name": "--bucket",
+                      "takesValue": true,
+                      "names": "buckets"
+                    },
+                    {
+                      "name": "--key",
+                      "takesValue": true
+                    }
+                  ]
+                },
+                {
+                  "path": [
+                    "s3api",
+                    "get-object-tagging"
+                  ],
+                  "flags": [
+                    {
+                      "name": "--bucket",
+                      "takesValue": true,
+                      "names": "buckets"
+                    },
+                    {
+                      "name": "--key",
+                      "takesValue": true
+                    }
+                  ]
+                },
+                {
+                  "path": [
+                    "s3api",
+                    "get-bucket-location"
+                  ],
+                  "flags": [
+                    {
+                      "name": "--bucket",
+                      "takesValue": true,
+                      "names": "buckets"
+                    }
+                  ]
+                },
+                {
+                  "path": [
+                    "s3api",
+                    "get-bucket-versioning"
+                  ],
+                  "flags": [
+                    {
+                      "name": "--bucket",
+                      "takesValue": true,
+                      "names": "buckets"
+                    }
+                  ]
+                },
+                {
+                  "path": [
+                    "preview"
+                  ],
+                  "flags": [
+                    {
+                      "name": "--format",
+                      "takesValue": true,
+                      "values": [
+                        "text",
+                        "json",
+                        "ndjson",
+                        "csv",
+                        "tsv",
+                        "parquet",
+                        "hex"
+                      ]
+                    },
+                    {
+                      "name": "--columns",
+                      "takesValue": true
+                    },
+                    {
+                      "name": "--max-rows",
+                      "takesValue": true
+                    },
+                    {
+                      "name": "--schema",
+                      "takesValue": false
+                    }
+                  ],
+                  "positional": "paths"
+                }
+              ],
+              "globalFlags": [
+                {
+                  "name": "--endpoint-url",
+                  "takesValue": true,
+                  "offered": true
+                },
+                {
+                  "name": "--region",
+                  "takesValue": true,
+                  "offered": true
+                },
+                {
+                  "name": "--output",
+                  "takesValue": true,
+                  "values": [
+                    "json",
+                    "text",
+                    "table",
+                    "yaml",
+                    "yaml-stream",
+                    "off"
+                  ],
+                  "offered": true
+                },
+                {
+                  "name": "--color",
+                  "takesValue": true,
+                  "values": [
+                    "on",
+                    "off",
+                    "auto"
+                  ],
+                  "offered": true
+                },
+                {
+                  "name": "--no-cli-pager",
+                  "takesValue": false,
+                  "offered": true
+                },
+                {
+                  "name": "--no-cli-auto-prompt",
+                  "takesValue": false,
+                  "offered": true
+                },
+                {
+                  "name": "--query",
+                  "takesValue": true,
+                  "offered": false
+                },
+                {
+                  "name": "--profile",
+                  "takesValue": true,
+                  "offered": false
+                },
+                {
+                  "name": "--ca-bundle",
+                  "takesValue": true,
+                  "offered": false
+                },
+                {
+                  "name": "--cli-read-timeout",
+                  "takesValue": true,
+                  "offered": false
+                },
+                {
+                  "name": "--cli-connect-timeout",
+                  "takesValue": true,
+                  "offered": false
+                },
+                {
+                  "name": "--cli-binary-format",
+                  "takesValue": true,
+                  "offered": false
+                },
+                {
+                  "name": "--cli-error-format",
+                  "takesValue": true,
+                  "offered": false
+                }
+              ]
+            }
           }
         }
       },
