@@ -12,18 +12,19 @@
  * object facets, its maintenance facets, its monitoring facets, and its Test Connection and agent facets, segments a
  * manifest may leave out, each of which then offers none, each engine's facets, of each maintenance spec only whether
  * it previews, the implementation's functions, and each engine's id and the names its agent overlay, its statement
- * language's request form and confirmation, its dialect row, its connection string's seed check, its SQL text's command
- * redaction and its connection import state at the function table's slots (`FUNCTION_TABLE_SLOTS`), which the table
- * holds both ways: every name stated is an own function of the engine's table, and the table holds no other name and no
- * engine the manifest does not declare. An engine's maintenance operation is admitted only where the manifest offers
- * `maintenance.run`, a spec that previews only where it offers `maintenance.preview`, and an offered monitoring panel
- * only where it offers `monitoring.panel`, and an agent reading only where the call that serves it is offered: a panel
- * reading where it offers `monitoring.panel`, and health always, since the health call is mandatory. Validating the
- * manifest against the schema is the loader's, which holds the schema bytes; a manifest is typed `unknown` here and
- * read defensively, because a JSON import's type is wider than the manifest's and a cast would hide a mismatch. Every
- * key the check reads is read as an own data property, by its descriptor: a method a class instance inherits is not
- * read, and a getter is never called but refused, so the functions checked are the functions the host calls. No refusal
- * carries a value of the manifest or the implementation; a contract is named only when it has the form `MAJOR.MINOR`.
+ * language's request form, confirmation and recommendation card, its dialect row, its connection string's seed check,
+ * its SQL text's command redaction and its connection import state at the function table's slots
+ * (`FUNCTION_TABLE_SLOTS`), which the table holds both ways: every name stated is an own function of the engine's
+ * table, and the table holds no other name and no engine the manifest does not declare. An engine's maintenance
+ * operation is admitted only where the manifest offers `maintenance.run`, a spec that previews only where it offers
+ * `maintenance.preview`, and an offered monitoring panel only where it offers `monitoring.panel`, and an agent reading
+ * only where the call that serves it is offered: a panel reading where it offers `monitoring.panel`, and health always,
+ * since the health call is mandatory. Validating the manifest against the schema is the loader's, which holds the
+ * schema bytes; a manifest is typed `unknown` here and read defensively, because a JSON import's type is wider than the
+ * manifest's and a cast would hide a mismatch. Every key the check reads is read as an own data property, by its
+ * descriptor: a method a class instance inherits is not read, and a getter is never called but refused, so the
+ * functions checked are the functions the host calls. No refusal carries a value of the manifest or the implementation;
+ * a contract is named only when it has the form `MAJOR.MINOR`.
  */
 import { type FunctionTableSlot, type ProviderFunctions, readFunctionSlots } from "./functions";
 import { type Fields, fieldsOf, isPlainRecord, type OwnRead, readOwn, token, valueOf } from "./records";

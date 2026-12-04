@@ -4,18 +4,19 @@
  * answers.
  *
  * A record's `functions` is a plain record keyed by engine id, each value a plain record keyed by function name, each
- * value a function. The table serves exactly the twenty-one function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
+ * value a function. The table serves exactly the twenty-two function slots of `FUNCTION_TABLE_SLOTS`: the thirteen of
  * an engine's agent overlay, the reader of its statement language's request form, the three request functions of its
  * editor's dialect row (the tree click's, Generate Query's and a row action's), its connection string's seed check, the
- * reader of its SQL text's command redaction, the confirmation reader of its statement language and the reader of its
- * connection import; every other function name a declaration states (its connection string readers, hints, field rule
- * checks, SQL writing and migration DDL, among them) is decided elsewhere and is never looked up in the table.
- * `checkProviderModule` holds the table to the names both ways.
+ * reader of its SQL text's command redaction, the confirmation reader of its statement language, the reader of its
+ * connection import and the check of its statement language's recommendation card; every other function name a
+ * declaration states (its connection string readers, hints, field rule checks, SQL writing and migration DDL, among
+ * them) is decided elsewhere and is never looked up in the table. `checkProviderModule` holds the table to the names
+ * both ways.
  *
  * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,
  * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
  * container (a statistics read's estimates, a catalog capture's tables, a seed check's refusals, a connection import's
- * entries). It reads every value
+ * entries, a card check's refusals). It reads every value
  * by its own property descriptors, so a getter is never called but refused, and no refusal carries a value of the
  * answer.
  */
@@ -34,7 +35,8 @@ import type { ColumnSchema, ForeignKeySchema, IndexSchema, ObjectReadRange } fro
  * overlay, the reader of a request the statement language's declared form admits, the two functions a dialect row
  * names for its requests, the tree click's and Generate Query's, the seed check its connection string offer names, the
  * reader its SQL text's command redaction names, the confirmation reader its statement language names, the reader its
- * connection import names, then the function a dialect row names for a row action's request. The list grows by
+ * connection import names, then the function a dialect row names for a row action's request, then the check its
+ * statement language's recommendation card names. The list grows by
  * capability, each new slot appended.
  */
 export const FUNCTION_TABLE_SLOTS = Object.freeze([
@@ -59,6 +61,7 @@ export const FUNCTION_TABLE_SLOTS = Object.freeze([
   "/statementLanguageData/confirmation/function",
   "/connection/import/importer",
   "/editor/dialect/requestFunctions/rowAction",
+  "/statementLanguageData/agent/card/check",
 ] as const);
 
 export type FunctionTableSlot = (typeof FUNCTION_TABLE_SLOTS)[number];
@@ -515,11 +518,53 @@ export interface ConnectionImportAnswer {
 export type ConnectionImportReader = (text: string) => ConnectionImportAnswer;
 
 /**
+ * What a recommendation card's check is handed: Studio's deep-frozen copy of the fields the card states, as the model
+ * wrote them and the SDK's reader of a card's values read them (`readAgentCardValues`), each leaf a text by its name
+ * and each group a record of its own stated fields, an optional leaf not written left out. Never the card's change, its
+ * rationale, its evidence, the run or the connection.
+ */
+export interface AgentCardValues {
+  readonly [name: string]: string | AgentCardValues;
+}
+
+/**
+ * One refusal a card check answers: `code`, one of the codes its card declares it answers
+ * (`checkRefusals.answered`), and `field`, where the refusal is of one value, the path of a leaf the card states, its
+ * names from the top joined by dots. Studio answers the declared sentence of the code; nothing the check writes reaches
+ * the model.
+ */
+export interface AgentCardCheckRefusal {
+  readonly code: string;
+  readonly field?: string;
+}
+
+/** What a card check answers: the card is accepted, or refused by 1 to `CARD_CHECK_REFUSALS_MAX` refusals. */
+export type AgentCardCheck =
+  | { readonly accepted: true }
+  | { readonly accepted: false; readonly refusals: readonly AgentCardCheckRefusal[] };
+
+/**
+ * The form of a function at a statement language's card check slot (`statementLanguageData.agent.card.check`): handed
+ * the card's values alone, it answers whether the card is one the engine reads. It is called synchronously in Studio's
+ * process with `this` undefined, so it reads nothing but its argument and answers one card one way.
+ */
+export type AgentCardChecker = (values: AgentCardValues) => AgentCardCheck;
+
+/** The most refusals a card check may answer for one card: one for each leaf a card may state. */
+export const CARD_CHECK_REFUSALS_MAX = 16;
+
+/**
+ * The form of a field a card check names: the path of a card's field, one to three names joined by dots, each a
+ * lower-case letter then up to 31 letters or digits, the manifest schema's `agentCardFill` path.
+ */
+const CARD_FIELD_PATH = /^[a-z][A-Za-z0-9]{0,31}(\.[a-z][A-Za-z0-9]{0,31}){0,2}$/;
+
+/**
  * The answer form of each slot whose answer the SDK states: a composed statement, a shape test's fragment, a schema
  * name, the estimates of a statistics read, the tables of a catalog capture, a request reading, a dialect's request
  * (a tree click's, Generate Query's or a row action's), a text or null where the function writes no request for the
  * object it was handed, a seed check's refusals, the text the query event log keeps of a statement, a confirmation
- * reading, or a connection import's entries.
+ * reading, a connection import's entries, or a card check.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -539,6 +584,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/statementLanguageData/confirmation/function": "confirmation-reading",
   "/connection/import/importer": "connection-import",
   "/editor/dialect/requestFunctions/rowAction": "request",
+  "/statementLanguageData/agent/card/check": "card-check",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -557,6 +603,7 @@ interface AnswerForms {
   readonly "kept-statement": string;
   readonly "confirmation-reading": ConfirmationReading;
   readonly "connection-import": ConnectionImportAnswer;
+  readonly "card-check": AgentCardCheck;
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -1219,6 +1266,56 @@ function connectionImportOf(answer: unknown): ConnectionImportAnswer | FunctionA
 }
 
 /**
+ * One refusal of a card check, held to its form and copied into Studio's own frozen record: a plain record whose own
+ * keys are exactly `code` and, where stated, `field`, each an own data property: `code` a text of the refusal code
+ * form of at most 32 characters, `field` a text of the card path form (`CARD_FIELD_PATH`). Whether the code is one the
+ * card declares and the path a leaf it states is its caller's to read, since the check is handed the values alone.
+ */
+function cardCheckRefusalOf(value: unknown): AgentCardCheckRefusal | FunctionAnswerRefusal {
+  if (!isPlainRecord(value)) return "wrong-form";
+  const stated = Reflect.ownKeys(value).includes("field");
+  if (!hasExactKeys(value, stated ? ["code", "field"] : ["code"])) return "wrong-form";
+  const code = readOwn(value, "code");
+  if (code.kind !== "data" || typeof code.value !== "string") return "wrong-form";
+  if (code.value.length > REFUSAL_CODE_MAX_CHARACTERS || !REFUSAL_CODE.test(code.value)) return "wrong-form";
+  if (!stated) return Object.freeze({ code: code.value });
+  const field = readOwn(value, "field");
+  if (field.kind !== "data" || typeof field.value !== "string" || !CARD_FIELD_PATH.test(field.value)) {
+    return "wrong-form";
+  }
+  return Object.freeze({ code: code.value, field: field.value });
+}
+
+/**
+ * A card check, held to its form and copied into Studio's own frozen record: a plain record whose own `accepted` is a
+ * boolean, with no other key where it is true, and exactly `refusals` beside it where it is false, a plain list of 1 to
+ * `CARD_CHECK_REFUSALS_MAX` refusals as `cardCheckRefusalOf` reads them, its length read before any item, each item an
+ * own data property and no hole. Every member is read by its own data descriptor, so a getter is refused and never
+ * called.
+ */
+function cardCheckOf(answer: unknown): AgentCardCheck | FunctionAnswerRefusal {
+  if (!isPlainRecord(answer)) return "wrong-form";
+  const accepted = readOwn(answer, "accepted");
+  if (accepted.kind !== "data" || typeof accepted.value !== "boolean") return "wrong-form";
+  if (accepted.value) return hasExactKeys(answer, ["accepted"]) ? Object.freeze({ accepted: true }) : "wrong-form";
+  if (!hasExactKeys(answer, ["accepted", "refusals"])) return "wrong-form";
+  const listed = readOwn(answer, "refusals");
+  if (listed.kind !== "data" || !isPlainList(listed.value)) return "wrong-form";
+  const list: unknown[] = listed.value;
+  if (list.length === 0) return "wrong-form";
+  if (list.length > CARD_CHECK_REFUSALS_MAX) return "over-bound";
+  const refusals: AgentCardCheckRefusal[] = [];
+  for (let index = 0; index < list.length; index += 1) {
+    const item = readOwn(list, String(index));
+    if (item.kind !== "data") return "wrong-form";
+    const refusal = cardCheckRefusalOf(item.value);
+    if (typeof refusal === "string") return refusal;
+    refusals.push(refusal);
+  }
+  return Object.freeze({ accepted: false, refusals: Object.freeze(refusals) });
+}
+
+/**
  * `answer`, what the function at `slot` answered when it was called with copies of `args`, held to the slot's form and
  * bound: a composed statement, a text of at least one and at most `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes; a shape
  * test, a text of at least one and at most `SHAPE_TEST_MAX_BYTES` bytes; a schema name, a text of at least one and at
@@ -1227,8 +1324,8 @@ function connectionImportOf(answer: unknown): ConnectionImportAnswer | FunctionA
  * rows of every kind the builder was called with, `args[0]`, a map of lists; a request reading as `readingOf` reads it;
  * a dialect's request as `requestRefusal` reads it, null read as the function's decline; a seed check's refusals
  * as `seedRefusalsOf` reads them; the text a command redaction reader keeps of a statement, a text of at least one
- * and at most `KEPT_STATEMENT_MAX_BYTES` UTF-8 bytes; a confirmation reading as `confirmationReadingOf` reads it; and a
- * connection import's entries as `connectionImportOf` reads them.
+ * and at most `KEPT_STATEMENT_MAX_BYTES` UTF-8 bytes; a confirmation reading as `confirmationReadingOf` reads it; a
+ * connection import's entries as `connectionImportOf` reads them; and a card check as `cardCheckOf` reads it.
  * `args` are the caller's own arguments,
  * never the copies the function held: a function can write into a map it was handed, so a bound read from that map
  * would be the function's to move. A promise is refused as `thenable`, whatever the slot. Calls no function of the
@@ -1266,6 +1363,11 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
     const read = connectionImportOf(answer);
     if (typeof read === "string") return { kind: "refused", refusal: read };
     return { kind: "read", answer: read as FunctionAnswer<Slot> };
+  }
+  if (form === "card-check") {
+    const check = cardCheckOf(answer);
+    if (typeof check === "string") return { kind: "refused", refusal: check };
+    return { kind: "read", answer: check as FunctionAnswer<Slot> };
   }
   if (form === "seed-refusals") {
     const refusals = seedRefusalsOf(answer);

@@ -28,6 +28,10 @@
  * pasted text alone and its entries are passed through as Studio's frozen copy, and every failure, an entry filling a
  * field or a TLS mode its engine does not take among them, answers failed, logged once by engine, slot and kind.
  *
+ * `readPackageCardCheck` runs a statement language's recommendation card check through the same entry: the check is
+ * handed the card's values alone, a refusal by a declared code at a leaf path answers that refusal, and every failure
+ * answers the card's generic refusal, logged once by engine, slot and kind.
+ *
  * Engines are planted (`acme<case>` ids), built from the SDK's minimal manifest with an SQL overlay naming eight of the
  * nine overlay functions, and the capture builder where a case states one, or with a text language read by its
  * package's reader (tests/helpers/declared-agent-language.ts, `acmetextData`) and granted under its digest, served
@@ -49,11 +53,12 @@ import {
   PackageFunctionError,
   readPackageConfirmation,
   readPackageConnectionImport,
+  readPackageCardCheck,
   readPackageKeptStatement,
   readPackageRequest,
 } from "@/lib/provider-host/package-functions";
 import { mcpPackageLanguageCatalog, offByOneByte } from "../../../helpers/agent-package-catalog";
-import { acmetextData } from "../../../helpers/declared-agent-language";
+import { acmereadCardData, acmetextData } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, type EditableEngine, withDialogFacts } from "../../../helpers/package-catalog";
 import {
   answering as answeringImport,
@@ -1198,6 +1203,170 @@ describe("readPackageConnectionImport", () => {
       declaration.connection.import = null;
     });
     expect(() => readPackageConnectionImport(silent, "text")).toThrow(TypeError);
+    expect(counted.calls).toEqual([]);
+  });
+});
+
+const CARD_CHECK = "/statementLanguageData/agent/card/check";
+
+/** The line a recommendation card check's failure is logged under. */
+const CARD_FAILURE_LINE =
+  "[agent] A provider package's recommendation card check failed, so Studio refused the card with its language's generic refusal.";
+
+/**
+ * A planted package engine whose granted language states the card of `acmereadCardData`, its check `check`, granted
+ * under the digest of its data, or under a digest one byte off where `granted` is false.
+ */
+function cardEngine(
+  check: ProviderFunction,
+  granted = true,
+): { engine: EngineRecord; data: ReturnType<typeof acmereadCardData> } {
+  counter += 1;
+  const id = `acmecard${counter}`;
+  const data = acmereadCardData(`acmecard${counter}`, `run_acmecard${counter}_read`);
+  const catalog = mcpPackageLanguageCatalog({
+    id,
+    data,
+    functions: { checkResize: check },
+    ...(granted ? {} : { row: { languageSha256: offByOneByte("0".repeat(64)) } }),
+  });
+  return { engine: catalog.engines.get(id) as EngineRecord, data };
+}
+
+/** The card `data` states. */
+function cardOf(data: ReturnType<typeof acmereadCardData>) {
+  const card = data.agent?.card;
+  if (card === undefined) throw new Error("the planted data states no card");
+  return card;
+}
+
+/** Values of the planted card, as the reader of a card's values reads them. */
+const CARD_VALUES = Object.freeze({
+  space: "team-a",
+  ownerKind: "Deployment",
+  current: Object.freeze({ limits: Object.freeze({ low: "1" }) }),
+});
+
+describe("readPackageCardCheck", () => {
+  test("readPackageCardCheck answers a declared refusal by its code and field, and the generic refusal for every failure", async () => {
+    const marker = `marker-${randomUUID()}`;
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      // Accepted, and refused by a declared code at a leaf path or with none, each answered with its declared row.
+      const accepting = counting((() => ({ accepted: true })) as ProviderFunction);
+      const accepted = cardEngine(accepting.reader as ProviderFunction);
+      expect(readPackageCardCheck(accepted.engine, CARD_VALUES)).toEqual({ accepted: true });
+      // The check is handed one argument, a frozen copy of the values, with this undefined.
+      expect(accepting.calls).toEqual([{ self: undefined, args: [CARD_VALUES] }]);
+      const handed = accepting.calls[0]?.args[0] as Record<string, Record<string, unknown>>;
+      expect(handed).not.toBe(CARD_VALUES);
+      expect([
+        Object.isFrozen(handed),
+        Object.isFrozen(handed.current),
+        Object.isFrozen(handed.current?.limits),
+      ]).toEqual([true, true, true]);
+      const refusing = cardEngine((() => ({
+        accepted: false,
+        refusals: [{ code: "not-a-size", field: "current.limits.low" }, { code: "not-a-size" }],
+      })) as ProviderFunction);
+      const declared = cardOf(refusing.data).checkRefusals.answered[0];
+      expect(readPackageCardCheck(refusing.engine, CARD_VALUES)).toEqual({
+        accepted: false,
+        refusals: [{ refusal: declared, field: "current.limits.low" }, { refusal: declared }],
+      });
+      expect(logged).not.toHaveBeenCalled();
+
+      let getterCalls = 0;
+      const getter = { accepted: false };
+      Object.defineProperty(getter, "refusals", {
+        enumerable: true,
+        get() {
+          getterCalls += 1;
+          return [{ code: "not-a-size" }];
+        },
+      });
+      const cases: [string, ProviderFunction, string][] = [
+        [
+          "an Error",
+          (() => {
+            throw new Error(marker);
+          }) as ProviderFunction,
+          "threw",
+        ],
+        ["a promise", (() => Promise.reject(new Error(marker))) as ProviderFunction, "thenable"],
+        ["a text", (() => marker) as ProviderFunction, "wrong-form"],
+        ["a proxy", (() => new Proxy({ accepted: true }, {})) as ProviderFunction, "wrong-form"],
+        ["a getter", (() => getter) as ProviderFunction, "wrong-form"],
+        [
+          "an undeclared code",
+          (() => ({ accepted: false, refusals: [{ code: "too-big" }] })) as ProviderFunction,
+          "undeclared-refusal",
+        ],
+        [
+          "the generic code",
+          (() => ({ accepted: false, refusals: [{ code: "resize-unchecked" }] })) as ProviderFunction,
+          "undeclared-refusal",
+        ],
+        [
+          "a group's path",
+          (() => ({
+            accepted: false,
+            refusals: [{ code: "not-a-size", field: "current.limits" }],
+          })) as ProviderFunction,
+          "undeclared-field",
+        ],
+        [
+          "no path of the card",
+          (() => ({
+            accepted: false,
+            refusals: [{ code: "not-a-size", field: "current.limits.high" }],
+          })) as ProviderFunction,
+          "undeclared-field",
+        ],
+      ];
+      for (const [name, check, kind] of cases) {
+        logged.mockClear();
+        const { engine, data } = cardEngine(check);
+        const answer = readPackageCardCheck(engine, CARD_VALUES);
+        expect({ name, answer }).toEqual({
+          name,
+          answer: { accepted: false, refusals: [{ refusal: cardOf(data).checkRefusals.failed }] },
+        });
+        expect({ name, line: logged.mock.calls[0]?.[0], named: logged.mock.calls[0]?.[1] }).toEqual({
+          name,
+          line: CARD_FAILURE_LINE,
+          named: { engine: engine.id, slot: CARD_CHECK, kind },
+        });
+        expect({ name, calls: logged.mock.calls.length }).toEqual({ name, calls: 1 });
+        expect(JSON.stringify([logged.mock.calls, answer])).not.toContain(marker);
+      }
+      expect(getterCalls).toBe(0);
+      // A settled rejection that went unhandled is reported once the microtasks that follow it have run.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      logged.mockRestore();
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+
+  test("a host defect is thrown by name before the check is called", () => {
+    const counted = counting((() => ({ accepted: true })) as ProviderFunction);
+    const { engine } = cardEngine(counted.reader as ProviderFunction);
+    // An engine no package serves, a language its grant did not review, and a granted language stating no card.
+    const legacy = { ...engine, source: { ...engine.source, package: null } } as EngineRecord;
+    expect(() => readPackageCardCheck(legacy, CARD_VALUES)).toThrow("is served by no provider package");
+    const unreviewed = cardEngine(counted.reader as ProviderFunction, false).engine;
+    expect(unreviewed.grants.statementLanguage).toBeNull();
+    expect(() => readPackageCardCheck(unreviewed, CARD_VALUES)).toThrow("is granted no statement language it declares");
+    const data = engine.statementLanguageData as NonNullable<EngineRecord["statementLanguageData"]>;
+    const { card: _card, ...agent } = data.agent as NonNullable<typeof data.agent>;
+    const cardless = { ...engine, statementLanguageData: { ...data, agent } } as EngineRecord;
+    expect(() => readPackageCardCheck(cardless, CARD_VALUES)).toThrow("states no recommendation card");
     expect(counted.calls).toEqual([]);
   });
 });

@@ -1590,6 +1590,32 @@ describe("the function table", () => {
     ]);
   });
 
+  test("a card's check is held to the function table both ways", () => {
+    const CHECK_AT = "/manifest/engines/0/statementLanguageData/agent/card/check";
+    const withCheck = (change: (draft: Json) => void = () => {}): Json =>
+      record((r) => {
+        r.manifest = manifest((m) => {
+          m.engines[0].statementLanguageData = {
+            confirmation: { reader: "names-no-operation" },
+            agent: { request: { kind: "text" }, card: { check: "checkResize" } },
+          };
+        });
+        r.functions = { exampledb: { checkResize: () => ({ accepted: true }) } };
+        change(r);
+      });
+
+    expect(checkProviderModule(withCheck())).toEqual([]);
+    expect(checkProviderModule(withCheck((r) => delete r.functions.exampledb.checkResize))).toEqual([
+      refusal("function-missing", CHECK_AT),
+    ]);
+    expect(checkProviderModule(withCheck((r) => (r.functions.exampledb.checkResize = "checkResize")))).toEqual([
+      refusal("function-not-a-function", "/functions/exampledb/checkResize"),
+    ]);
+    expect(
+      checkProviderModule(withCheck((r) => delete r.manifest.engines[0].statementLanguageData.agent.card)),
+    ).toEqual([refusal("function-undeclared", "/functions/exampledb/checkResize", { key: "checkResize" })]);
+  });
+
   test("a function inherited from an object's prototype is never the export of a name the manifest states", () => {
     const named = sqlRecord((r) => {
       r.manifest.engines[0].agent.overlay.dialect.catalogRead.declaredSchema = "toString";

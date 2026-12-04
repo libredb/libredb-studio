@@ -85,6 +85,17 @@
  * (src/app/api/connections/import/route.ts), which hands it a text of at most `CONNECTION_IMPORT_TEXT_MAX_BYTES` UTF-8
  * bytes; the browser never runs it.
  *
+ * A statement language's recommendation card check is called through `readPackageCardCheck`, never
+ * `callPackageFunction`: its failure ends no call but refuses the card with the card's generic refusal. It is handed
+ * the card's values alone, Studio's deep-frozen copy of the fields the card states (`agentCardArguments`), and answers
+ * accepted or refusals by codes its card declares (`checkRefusals.answered`), each at a leaf path the card states or at
+ * none, answered with each code's declared sentence; any failure, a throw of any value, an answer the check refuses, or
+ * a refusal by any other code or at any other path, is answered with the card's generic refusal
+ * (`checkRefusals.failed`) and logged once by engine, slot and kind, nothing the package wrote among them. Every word
+ * the model reads is the language's data, under the digest its engine's grant reviewed, so the check is read only for
+ * an engine whose grant names its language. No agent module calls it yet: the slot is bound so a package that states a
+ * card is admitted.
+ *
  * A slot the engine states no name at, an engine no package serves, or a function admission did not copy is a host
  * defect, thrown as a `TypeError` before anything is called. A synchronous function that never returns blocks the
  * process, as any in-process package code can (clause C-37): Studio runs no worker and sets no timeout around a call.
@@ -100,8 +111,12 @@ import {
   type ComposedKindResolver,
 } from "@libredb/provider-sdk/agent";
 import {
+  type AgentCardValues,
+  agentCardArguments,
   type AnsweredFunctionSlot,
   checkFunctionAnswer,
+  type DeclaredCardCheck,
+  declaredCardCheck,
   type ConfirmationReading,
   type ConnectionImportEntry,
   type DialectRequestColumn,
@@ -154,6 +169,7 @@ export interface PackageFunctionArguments {
     actionId: string,
     scope: DialectRowActionScope,
   ];
+  readonly "/statementLanguageData/agent/card/check": readonly [values: AgentCardValues];
 }
 
 /** The slot of a statement language's request reader, read through `readPackageRequest` alone. */
@@ -171,13 +187,21 @@ const CONFIRMATION_SLOT = "/statementLanguageData/confirmation/function";
 /** The slot of a connection import's reader, read through `readPackageConnectionImport` alone. */
 const IMPORT_SLOT = "/connection/import/importer";
 
+/** The slot of a recommendation card's check, read through `readPackageCardCheck` alone. */
+const CARD_CHECK_SLOT = "/statementLanguageData/agent/card/check";
+
 /**
  * A slot `callPackageFunction` binds: every bound slot but the request reader's, the seed check's, the command
- * redaction reader's, the confirmation reader's and the connection import reader's.
+ * redaction reader's, the confirmation reader's, the connection import reader's and the card check's.
  */
 export type ComposingFunctionSlot = Exclude<
   AnsweredFunctionSlot,
-  typeof READER_SLOT | typeof SEED_CHECK_SLOT | typeof REDACTION_SLOT | typeof CONFIRMATION_SLOT | typeof IMPORT_SLOT
+  | typeof READER_SLOT
+  | typeof SEED_CHECK_SLOT
+  | typeof REDACTION_SLOT
+  | typeof CONFIRMATION_SLOT
+  | typeof IMPORT_SLOT
+  | typeof CARD_CHECK_SLOT
 >;
 
 /** How a package's function failed: it threw, or its answer was refused. */
@@ -207,6 +231,12 @@ export type PackageConfirmationFailure = PackageFunctionFailure | "undeclared-op
  */
 export type PackageImportFailure = PackageFunctionFailure | "undeclared-field";
 
+/**
+ * How a recommendation card check failed: as a function fails, or, read by Studio past the answer's form, a refusal by
+ * a code its card does not declare or at a path that is no leaf its card states.
+ */
+export type PackageCardCheckFailure = PackageFunctionFailure | "undeclared-refusal" | "undeclared-field";
+
 /** The line an agent overlay function's failure is logged under. */
 const AGENT_FAILURE_LINE = "[agent] A provider package's function failed, so Studio composed nothing from it.";
 
@@ -233,6 +263,10 @@ const CONFIRMATION_FAILURE_LINE =
 const IMPORT_FAILURE_LINE =
   "[connection-import] A provider package's connection importer failed, so Studio answered that the text could not be read.";
 
+/** The line a recommendation card check's failure is logged under. */
+const CARD_CHECK_FAILURE_LINE =
+  "[agent] A provider package's recommendation card check failed, so Studio refused the card with its language's generic refusal.";
+
 /** What each bound slot is for, in Studio's words. */
 const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "its catalog read of columns",
@@ -252,6 +286,7 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/statementLanguageData/confirmation/function": "its confirmation reader",
   "/connection/import/importer": "its connection importer",
   "/editor/dialect/requestFunctions/rowAction": "its row action request",
+  "/statementLanguageData/agent/card/check": "its recommendation card check",
 });
 
 /** How a function failed, in Studio's words. */
@@ -269,8 +304,9 @@ const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.f
  * The line a failure is logged under, by slot: an editor's request functions are not the agent's, so they are logged
  * under their own prefix, every slot of the agent overlay under the agent's, the request reader under the agent's
  * with the refusal Studio answered in its place, the seed check under the seed load's, the command redaction reader
- * under the query event log's, the confirmation reader under the confirmation gate's, and the connection import's
- * reader under the connection import's.
+ * under the query event log's, the confirmation reader under the confirmation gate's, the connection import's reader
+ * under the connection import's, and the recommendation card check under the agent's with the refusal Studio answered
+ * in its place.
  */
 const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": AGENT_FAILURE_LINE,
@@ -290,6 +326,7 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/statementLanguageData/confirmation/function": CONFIRMATION_FAILURE_LINE,
   "/connection/import/importer": IMPORT_FAILURE_LINE,
   "/editor/dialect/requestFunctions/rowAction": EDITOR_FAILURE_LINE,
+  "/statementLanguageData/agent/card/check": CARD_CHECK_FAILURE_LINE,
 });
 
 /** A composed SQL refusal a package's function raised, in Studio's words. */
@@ -351,7 +388,12 @@ function thrownReasonCode(thrown: unknown): AgentComposedSqlDenyCode | undefined
 function logFailure(
   engine: string,
   slot: AnsweredFunctionSlot,
-  kind: PackageReadingFailure | PackageSeedFailure | PackageConfirmationFailure | PackageImportFailure,
+  kind:
+    | PackageReadingFailure
+    | PackageSeedFailure
+    | PackageConfirmationFailure
+    | PackageImportFailure
+    | PackageCardCheckFailure,
 ): void {
   const named = { engine, slot, kind };
   logger.error(FAILURE_LINES[slot], named);
@@ -499,6 +541,62 @@ export function readPackageRequest(engine: EngineRecord, text: string): PackageR
   }
   logFailure(engine.id, READER_SLOT, kind);
   return { admitted: false, refusal: readerRefusals.failed };
+}
+
+/**
+ * What Studio answers for one recommendation card a package's check read: accepted, or refused by declared refusals,
+ * each the declared code and sentence and, where the check named one, the leaf path it refused at.
+ */
+export type PackageCardCheck = DeclaredCardCheck;
+
+/**
+ * Checks `values`, the values the model wrote for the fields of `engine`'s statement language's recommendation card as
+ * the SDK's reader of a card's values read them (`readAgentCardValues`), with the check its package exports, the
+ * function its granted language's card names (`statementLanguageData.agent.card.check`), through the same entry as
+ * `callPackageFunction`: the check is called synchronously in Studio's process, with `this` undefined and one argument,
+ * Studio's deep-frozen copy of the values (`agentCardArguments`), and its answer is held to the slot's form. An
+ * accepted check is answered as it is; a refusal whose every code the card declares (`checkRefusals.answered`) and
+ * whose every field is a leaf path the card states answers each declared refusal with that path (`declaredCardCheck`);
+ * and every failure, a throw of any value, an answer the check refuses, or a refusal by any other code, the generic
+ * one's included, or at any other path, answers the generic refusal (`checkRefusals.failed`), logged once by engine,
+ * slot and kind and nothing the check wrote.
+ *
+ * No worker runs it and no timeout bounds it: a check that never returns blocks the process, as any in-process package
+ * code can; it is handed at most sixteen leaves of at most 1,024 code units, and the SDK's card check
+ * (`checkAgentCard` of `@libredb/provider-sdk/testing`) holds it at author time.
+ *
+ * @throws {TypeError} A host defect: `engine` is served by no package, its grant names no statement language its data
+ * states, that language states no recommendation card, or, as `callPackageFunction`'s, admission copied no function by
+ * that name.
+ */
+export function readPackageCardCheck(engine: EngineRecord, values: AgentCardValues): PackageCardCheck {
+  const data = engine.statementLanguageData;
+  if (engine.source.package === null) {
+    throw new TypeError(`readPackageCardCheck: the engine ${engine.id} is served by no provider package`);
+  }
+  if (data === null || data.agent === null || engine.grants.statementLanguage !== data.name) {
+    throw new TypeError(`readPackageCardCheck: the engine ${engine.id} is granted no statement language it declares`);
+  }
+  const { card } = data.agent;
+  if (card === undefined) {
+    throw new TypeError(
+      `readPackageCardCheck: the engine ${engine.id}'s statement language states no recommendation card`,
+    );
+  }
+  const invoked = invokePackageFunction(engine, CARD_CHECK_SLOT, agentCardArguments(values));
+  let kind: PackageCardCheckFailure;
+  if (invoked.kind === "read") {
+    const declared = declaredCardCheck(card, invoked.answer);
+    if (typeof declared !== "string") return declared;
+    kind = declared;
+  } else {
+    kind = invoked.kind === "threw" ? "threw" : invoked.refusal;
+  }
+  logFailure(engine.id, CARD_CHECK_SLOT, kind);
+  return Object.freeze({
+    accepted: false,
+    refusals: Object.freeze([Object.freeze({ refusal: card.checkRefusals.failed })]),
+  });
 }
 
 /** What a seed check came to: the refusals it answered, none where it admits the entry, or its failure. */

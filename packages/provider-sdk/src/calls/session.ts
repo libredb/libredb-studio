@@ -200,11 +200,12 @@ export function checkAgentReadingSession(readOnlyStatements: boolean): readonly 
 const DNS_LABEL = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
 
 /**
- * The UTF-16 code unit ranges, both ends included, a value of a `text` input field holds none of: the control
- * characters (C0, U+0000 to U+001F; delete, U+007F; C1, U+0080 to U+009F), the line and paragraph separators (U+2028,
- * U+2029) and the bidi format characters (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069). The value is
- * stored in the reading's evidence event and filled into the timeline's texts, where such a character breaks a line or
- * reorders the text around it. Every one is a single code unit, so reading code units finds each.
+ * The UTF-16 code unit ranges, both ends included, a value of a `text` field holds none of, a curated reading's input
+ * field or a recommendation card's leaf: the control characters (C0, U+0000 to U+001F; delete, U+007F; C1, U+0080 to
+ * U+009F), the line and paragraph separators (U+2028, U+2029) and the bidi format characters (U+061C, U+200E, U+200F,
+ * U+202A to U+202E, U+2066 to U+2069). The value is stored in a run's event and filled into the timeline's texts, where
+ * such a character breaks a line or reorders the text around it. Every one is a single code unit, so reading code units
+ * finds each.
  */
 const TEXT_FIELD_REFUSED_UNITS: readonly (readonly [number, number])[] = [
   [0x0000, 0x001f],
@@ -226,21 +227,36 @@ function holdsRefusedUnit(value: string): boolean {
 }
 
 /**
- * Whether `value` is a value of `field`, an input field of the curated reading `reading`: text, and for `dnsLabel` a
- * DNS label (`DNS_LABEL`), for `text` 1 to its `maxLength` UTF-16 code units, its length read first, that is not blank.
+ * Why a value written for a field is no value of it: `not-text`, it is no string; `not-value`, a `dnsLabel` value that
+ * is no DNS label, or a `text` value that is blank or longer than the field's `maxLength`; `character`, a `text` value
+ * holding a code unit of `TEXT_FIELD_REFUSED_UNITS`.
+ */
+export type FieldValueFault = "not-text" | "not-value" | "character";
+
+/**
+ * The one rule of a value the model writes for a field, a curated reading's input field or a recommendation card's
+ * leaf, `field`, of `owner` (a phrase naming the reading or the card, read only by the defect's message): undefined
+ * where `value` is a value of it, otherwise the first fault in this order: no text (`not-text`); for `dnsLabel` no DNS
+ * label (`DNS_LABEL`), and for `text` not 1 to its `maxLength` UTF-16 code units, its length read first, or blank
+ * (`not-value`); then, for `text`, a refused code unit (`character`).
  *
  * @throws {Error} Where a `text` field states no `maxLength`: a host defect, since the manifest validator refuses such
- * a field (`agent-reading-field-length-unpaired`) before any reading reaches a request.
+ * a field (`agent-reading-field-length-unpaired`, `agent-card-field-length-unpaired`) before any value reaches it.
  */
-function isFieldValue(reading: string, field: AgentReadingField, value: unknown): boolean {
-  if (typeof value !== "string") return false;
-  if (field.kind === "dnsLabel") return DNS_LABEL.test(value);
+export function fieldValueFault(
+  owner: string,
+  field: Pick<AgentReadingField, "name" | "kind" | "maxLength">,
+  value: unknown,
+): FieldValueFault | undefined {
+  if (typeof value !== "string") return "not-text";
+  if (field.kind === "dnsLabel") return DNS_LABEL.test(value) ? undefined : "not-value";
   if (field.maxLength === undefined) {
     throw new Error(
-      `The text field ${JSON.stringify(field.name)} of the curated reading ${JSON.stringify(reading)} states no maxLength, which the manifest validator requires of every text field, so the reading was never validated: a host defect.`,
+      `The text field ${JSON.stringify(field.name)} of ${owner} states no maxLength, which the manifest validator requires of every text field, so it was never validated: a host defect.`,
     );
   }
-  return value.length >= 1 && value.length <= field.maxLength && value.trim() !== "";
+  if (value.length < 1 || value.length > field.maxLength || value.trim() === "") return "not-value";
+  return holdsRefusedUnit(value) ? "character" : undefined;
 }
 
 /**
@@ -251,11 +267,12 @@ function isFieldValue(reading: string, field: AgentReadingField, value: unknown)
  * `request-input-value-refused` at `/input` where it is no plain record, otherwise each own key the reading states no
  * field for refused `request-input-key-not-stated` at its pointer, named, and each field the reading states, in its
  * order, refused `request-input-value-refused` at its pointer where it is missing and required, behind an accessor,
- * or present and not a value of the field (`isFieldValue`), and a value of a `text` field refused
- * `request-input-character-refused` at its pointer where it holds a character of `TEXT_FIELD_REFUSED_UNITS`, so the
- * package is never called with one; then `maxRows`, a whole number from 1 to the reading's
- * `rowCeiling`, and `maxBytes`, a positive safe integer, each refused `request-limit-out-of-range` at its pointer,
- * named, otherwise. A refusal names a pointer into the request and, for a key, the key, never a value of the request.
+ * or present and not a value of the field (`fieldValueFault` answers `not-text` or `not-value`), and a value of a
+ * `text` field refused `request-input-character-refused` at its pointer where it holds a character of
+ * `TEXT_FIELD_REFUSED_UNITS` (`character`), so the package is never called with one; then `maxRows`, a whole number
+ * from 1 to the reading's `rowCeiling`, and `maxBytes`, a positive safe integer, each refused
+ * `request-limit-out-of-range` at its pointer, named, otherwise. A refusal names a pointer into the request and, for a
+ * key, the key, never a value of the request.
  */
 export function checkAgentReadingRequest(
   readings: readonly AgentCuratedReading[] | undefined,
@@ -274,14 +291,14 @@ export function checkAgentReadingRequest(
         refusals.push({ rule: "request-input-key-not-stated", pointer: pointerTo("/input", key), name: key });
       }
     }
+    const owner = `the curated reading ${JSON.stringify(reading.id)}`;
     for (const field of reading.input) {
       const read = readOwn(input, field.name);
-      const value = valueOf(read);
-      const refused =
-        read.kind === "accessor" || (read.kind === "absent" ? field.required : !isFieldValue(reading.id, field, value));
-      if (refused) {
+      const fault = read.kind === "data" ? fieldValueFault(owner, field, read.value) : undefined;
+      const refused = read.kind === "accessor" || (read.kind === "absent" && field.required);
+      if (refused || fault === "not-text" || fault === "not-value") {
         refusals.push({ rule: "request-input-value-refused", pointer: pointerTo("/input", field.name) });
-      } else if (field.kind === "text" && typeof value === "string" && holdsRefusedUnit(value)) {
+      } else if (fault === "character") {
         refusals.push({ rule: "request-input-character-refused", pointer: pointerTo("/input", field.name) });
       }
     }
