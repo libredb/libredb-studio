@@ -37,7 +37,7 @@ export class FakeTransportFailure extends Error {
 }
 
 /** A refusal before any socket, as the fake factory builds it. */
-export class FakeRefusal extends Error {
+class FakeRefusal extends Error {
   constructor(message: string) {
     super(message);
     this.name = "FakeRefusal";

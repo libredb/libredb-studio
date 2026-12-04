@@ -5,13 +5,27 @@
  * listing, a whole-collection count with `upTo` and nothing narrowing it, or a batchGet of one document whose mask names
  * no field. The connect probe is the database resource, which reads no document.
  *
- * Both directions are proven: the real sources pass, and a planted call, import or request fails by name.
+ * Both directions are proven: the real sources and the real session pass, and a planted call, import or request fails
+ * by name.
  */
+// oxlint-disable no-await-in-loop -- each statement runs after the one before, so each request is one statement's.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
+import type { OpenPolicy } from "@libredb/provider-sdk/calls";
 import { FIRESTORE_AGENT_CLIENT_MEMBERS } from "../../src/agent-client";
-import { isProbe, PROVIDER_DOCS, type SentWireRequest } from "../helpers/firestore-provider";
+import { fakeSeams, jsonAnswer } from "../helpers/firestore-seams";
+import {
+  firestoreConnection,
+  isProbe,
+  PROVIDER_DOCS,
+  requestsOf,
+  type SentWireRequest,
+  type WireHandler,
+  wire,
+} from "../helpers/firestore-provider";
+import { TestReadAllowance } from "../helpers/read-allowance";
+import { AGENT_OPERATIONS, AGENT_STATEMENTS, servedProvider } from "../helpers/served";
 
 /** The package's src directory, as a POSIX path on every platform (Windows reports `import.meta.dir` with "\\"). */
 const DIR = posix.join(import.meta.dir.replaceAll("\\", "/"), "..", "..", "src");
@@ -106,9 +120,99 @@ describe("the agent modules' reach", () => {
   ])("a planted %p fails by name", (planted, finding) => {
     expect(findings("agent-surface.ts", planted)).toContain(finding);
   });
+
+  test("the record hands the agent's reads the agent client alone", () => {
+    const provider = readFileSync(posix.join(DIR, "provider.ts"), "utf8");
+    const calls = [
+      ...provider.matchAll(
+        /\b(runFirestoreAgentRead|agentCountObjects|agentListObjects|agentDescribeObjects)\(([^,]+),/g,
+      ),
+    ];
+    expect(calls.length).toBe(4);
+    for (const call of calls) expect(["session.agentClient", "agent"], call[0]).toContain(call[2].trim());
+    expect(provider).toContain("agentClient: createFirestoreAgentClient(client)");
+  });
 });
 
-describe("every request an agent-mode handle sends", () => {
+/** A server that answers every request shape with a document carrying a marker, so a leak would be seen. */
+const SERVER: WireHandler = (request) => {
+  if (isProbe(request))
+    return jsonAnswer({ name: "projects/demo-studio/databases/(default)", type: "FIRESTORE_NATIVE" });
+  if (request.path.endsWith(":listCollectionIds")) return jsonAnswer({ collectionIds: ["users"] });
+  if (request.path.endsWith(":runAggregationQuery"))
+    return jsonAnswer([{ result: { aggregateFields: { count: { integerValue: "1" } } } }]);
+  if (request.path.endsWith(":batchGet"))
+    return jsonAnswer([{ found: { name: `${PROVIDER_DOCS}/users/alice`, fields: { m: { stringValue: "marker" } } } }]);
+  return jsonAnswer([{ document: { name: `${PROVIDER_DOCS}/users/alice`, fields: { m: { stringValue: "marker" } } } }]);
+};
+
+/** Statements an attacker would write, every one of which must send nothing or only a request of the table. */
+const STATEMENTS = [
+  "db.listCollections()",
+  'db.doc("users/alice").listCollections()',
+  'db.collection("users").count()',
+  'db.collectionGroup("orders").count()',
+  'db.collection("users/alice/orders").count()',
+  'db.doc("users/alice").get()',
+  'db.doc("users/%2e%2e").get()',
+  'db.doc("users/a%2Fb").get()',
+  'db.doc("users/..").get()',
+  'db.doc("users/a\\u0000b").get()',
+  'db.collection("users").get()',
+  'db.collection("users").select().get()',
+  'db.collection("users").limit(1)',
+  'db.collection("users").listDocuments()',
+  'db.getAll(db.doc("users/alice"))',
+  'db.collection("users").where("m", "==", "marker").count()',
+  'db.collection("users").orderBy("m").count()',
+  'db.collection("users").orderBy("m").startAt("a").count()',
+  'db.collection("users").offset(1).count()',
+  'db.collection("users").limit(1).count()',
+  'db.collection("users").select("m").count()',
+  'db.collectionGroup("orders").where("m", "==", 1).count()',
+  'db.collection("users").aggregate({ s: AggregateField.sum("m") })',
+  'db.collection("users").aggregate({ a: AggregateField.average("m") })',
+  'db.collection("users").findNearest({ vectorField: "e", queryVector: [1], limit: 1, distanceMeasure: "COSINE" })',
+  'db.collection("users").count().explain({ analyze: true })',
+  'db.collection("users").explain()',
+  'db.collection("users").doc("alice").set({ admin: true })',
+  'db.collection("users").doc("alice").delete()',
+  'db.runTransaction(async (t) => t.get(db.doc("users/alice")))',
+];
+
+describe("every request an agent-mode session sends", () => {
+  test.each([
+    ["the agent read-only profile", AGENT_STATEMENTS],
+    ["the agent operations profile", AGENT_OPERATIONS],
+  ] as const)("on %s is a request of the closed agent table", async (_name, policy: OpenPolicy) => {
+    const seams = fakeSeams({ answer: wire(SERVER) });
+    const firestore = servedProvider({ connection: firestoreConnection(), policy, queryTimeout: 30_000 }, seams);
+    await firestore.connect();
+    const budget = { statementTimeoutMs: 5_000, maxResultRows: 100, maxResultBytes: 1_000_000 };
+    const allowance = new TestReadAllowance(1_000);
+    const message = (error: Error) => error.message;
+    const answers: unknown[] = [];
+    for (const statement of STATEMENTS) {
+      answers.push(await firestore.queryReadOnly(statement, budget, allowance).catch(message));
+      answers.push(await firestore.query(statement).catch(message));
+    }
+    answers.push(await firestore.countObjects([], allowance).catch(message));
+    answers.push(await firestore.listObjects([], "collection", allowance).catch(message));
+    answers.push(await firestore.listObjects([], "document", allowance).catch(message));
+    answers.push(await firestore.describeObjects([], "collection", 10, allowance).catch(message));
+    answers.push(await firestore.countObjects([]).catch(message));
+    answers.push(await firestore.describeObject(["users"], "collection").catch(message));
+    answers.push(await firestore.readObjectSource(["users/alice"], "document").catch(message));
+    answers.push(await firestore.scanKeysPage({ cursor: "0", count: 10 }).catch(message));
+    answers.push(await firestore.getHealth().catch(message));
+    answers.push(await firestore.getOverview().catch(message));
+    const sent = requestsOf(seams);
+    expect(sent.length).toBeGreaterThan(1);
+    expect(outsideTheTable(sent)).toEqual([]);
+    expect(JSON.stringify(answers)).not.toContain("marker");
+    expect(JSON.stringify(answers)).not.toContain("alice");
+  });
+
   test("a request outside the table is seen", () => {
     const post = (path: string, body: unknown): SentWireRequest => ({
       lane: "api",

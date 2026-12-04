@@ -12,7 +12,7 @@
 import { QueryCancelledError, QueryError } from "./kinds";
 
 /** The refusal of a run id already running or waiting on this session; nothing was sent. */
-export class DuplicateRunError extends QueryError {
+class DuplicateRunError extends QueryError {
   constructor(message: string) {
     super(message);
     this.name = "DuplicateRunError";

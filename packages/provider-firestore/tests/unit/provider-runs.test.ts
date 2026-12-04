@@ -1,17 +1,15 @@
 /**
- * The Firestore provider's runs (spec 3.4, 8.1, 8.2): a statement under the run registry, so `cancelQuery` stops it by
- * its id and the run answers the registry's cancel; the transport's deadline, the query timeout plus 5 seconds, over
- * the connect probe, every statement and every surface read, fired through the fake seams and answered with
- * the timeout sentence; and the emulator's Explain sentence on the console path.
+ * The Firestore record's runs (spec 3.4, 8.1, 8.2): a statement under the run registry, so `console.cancel` stops it by
+ * its run id and the run answers the registry's cancel; the transport's deadline, the open's statement timeout plus 5
+ * seconds, over the connect probe, every statement and every surface read, fired through the fake seams and answered
+ * with the timeout sentence; and the emulator's Explain sentence on the console path. Ported from Studio's
+ * tests/unit/db/firestore/provider-runs.test.ts over the served record (tests/helpers/served.ts).
  */
 import { describe, expect, test } from "bun:test";
-import { QueryCancelledError, QueryError, TimeoutError } from "@/lib/db/errors";
-import { FirestoreProvider } from "@/lib/db/providers/document/firestore";
-import { SENTENCES, ENV } from "@/lib/db/providers/document/firestore/constants";
-import { ERROR_SENTENCES } from "@/lib/db/providers/document/firestore/errors";
-import type { DatabaseConnection } from "@/lib/types";
-import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
-import { type FakeFirestoreSeams, fakeSeams, jsonAnswer } from "../../../helpers/firestore-seams";
+import { ENV, SENTENCES } from "../../src/constants";
+import { ERROR_SENTENCES } from "../../src/errors";
+import { QueryCancelledError, QueryError, TimeoutError } from "../../src/kinds";
+import { type FakeFirestoreSeams, fakeSeams, jsonAnswer } from "../helpers/firestore-seams";
 import {
   fireRequestDeadline,
   firestoreConnection,
@@ -21,12 +19,9 @@ import {
   requestsOf,
   type WireHandler,
   wire,
-} from "../../../helpers/firestore-provider";
-import {
-  jsonAnswer as replayedJsonAnswer,
-  scriptedTransport,
-  UNRECORDED_ANSWER,
-} from "../../../helpers/firestore-replay";
+} from "../helpers/firestore-provider";
+import { jsonAnswer as replayedJsonAnswer, scriptedTransport, UNRECORDED_ANSWER } from "../helpers/firestore-replay";
+import { type ServedProvider, servedProvider } from "../helpers/served";
 
 const TIME = "2026-10-12T00:00:00.000000Z";
 const STATEMENT = 'db.collection("users").limit(1)';
@@ -43,25 +38,21 @@ async function until(condition: () => boolean): Promise<void> {
   expect(condition()).toBe(true);
 }
 
-async function connected(
-  seams: FakeFirestoreSeams,
-  overrides: Partial<DatabaseConnection> = {},
-): Promise<FirestoreProvider> {
-  const firestore = new FirestoreProvider(
-    firestoreConnection(overrides),
-    { queryTimeout: 1000 },
-    { egress: ALLOWS_PRIVATE_HOSTS },
-    seams,
-  );
+function unconnected(seams: FakeFirestoreSeams, overrides: Record<string, string> = {}): ServedProvider {
+  return servedProvider({ connection: firestoreConnection(overrides), queryTimeout: 1000 }, seams);
+}
+
+async function connected(seams: FakeFirestoreSeams, overrides: Record<string, string> = {}): Promise<ServedProvider> {
+  const firestore = unconnected(seams, overrides);
   await firestore.connect();
   return firestore;
 }
 
 describe("cancel", () => {
-  test("cancelQuery stops a running statement by its id and the run answers the cancel", async () => {
+  test("console.cancel stops a running statement by its run id and the run answers the cancel", async () => {
     const seams = seamsOf(googleServer(undefined, HANG));
     const firestore = await connected(seams);
-    const running = firestore.query(STATEMENT, undefined, "q-1");
+    const running = firestore.query(STATEMENT, "q-1");
     await until(() => requestsOf(seams).length === 2);
     expect(await firestore.cancelQuery("q-1")).toBe(true);
     await expect(running).rejects.toBeInstanceOf(QueryCancelledError);
@@ -80,23 +71,23 @@ describe("cancel", () => {
       { readTime: TIME, done: true },
     ];
     const firestore = await connected(seamsOf(googleServer(undefined, () => jsonAnswer(answer))));
-    expect((await firestore.query(STATEMENT, undefined, "q-2")).rowCount).toBe(1);
-    expect((await firestore.query(STATEMENT, undefined, "q-2")).rowCount).toBe(1);
+    expect((await firestore.query(STATEMENT, "q-2")).rowCount).toBe(1);
+    expect((await firestore.query(STATEMENT, "q-2")).rowCount).toBe(1);
   });
 });
 
 describe("the transport's deadline", () => {
-  test("every request is bounded by the query timeout plus 5 seconds", async () => {
+  test("every request is bounded by the open's statement timeout plus 5 seconds", async () => {
     const seams = seamsOf(googleServer(undefined, () => jsonAnswer({ collectionIds: ["users"] })));
     const firestore = await connected(seams);
     await firestore.countObjects([]);
     expect(seams.deadlines.filter((deadline) => deadline.ms === DEADLINE_MS)).toHaveLength(requestsOf(seams).length);
   });
 
-  test("a statement past the deadline answers the provider's TimeoutError", async () => {
+  test("a statement past the deadline answers the package's TimeoutError", async () => {
     const seams = seamsOf(googleServer(undefined, HANG));
     const firestore = await connected(seams);
-    const running = firestore.query(STATEMENT, undefined, "q-3");
+    const running = firestore.query(STATEMENT, "q-3");
     await until(() => requestsOf(seams).length === 2);
     fireRequestDeadline(seams, DEADLINE_MS);
     await expect(running).rejects.toBeInstanceOf(TimeoutError);
@@ -120,12 +111,7 @@ describe("the transport's deadline", () => {
 
   test("a connect probe past the deadline fails, closes its transport and keeps no session", async () => {
     const seams = seamsOf(HANG);
-    const firestore = new FirestoreProvider(
-      firestoreConnection(),
-      { queryTimeout: 1000 },
-      { egress: ALLOWS_PRIVATE_HOSTS },
-      seams,
-    );
+    const firestore = unconnected(seams);
     const connecting = firestore.connect();
     await until(() => requestsOf(seams).length === 1);
     fireRequestDeadline(seams, DEADLINE_MS);
@@ -139,7 +125,7 @@ describe("the transport's deadline", () => {
     const denied: WireHandler = () =>
       jsonAnswer({ error: { code: 403, status: "PERMISSION_DENIED", message: "denied" } }, 403);
     const firestore = await connected(seamsOf(googleServer(undefined, denied)));
-    const failure = await firestore.query(STATEMENT, undefined, "q-4").then(
+    const failure = await firestore.query(STATEMENT, "q-4").then(
       () => undefined,
       (error: unknown) => error,
     );
@@ -166,25 +152,23 @@ describe("the emulator on the console path", () => {
 });
 
 const EMULATOR = "127.0.0.1:8080";
-async function emulatorProvider(): Promise<FirestoreProvider> {
+async function emulatorProvider(): Promise<ServedProvider> {
   const script = scriptedTransport((_lane, request) =>
     request.url.endsWith(":listCollectionIds") ? replayedJsonAnswer({}) : UNRECORDED_ANSWER,
   );
-  const provider = new FirestoreProvider(
-    { id: "doc", name: "doc", type: "firestore", database: "demo-libredb", createdAt: new Date(0) },
-    { queryTimeout: 30_000 },
-    { egress: ALLOWS_PRIVATE_HOSTS },
-    { createTransport: script.createTransport, env: { [ENV.emulatorHost]: EMULATOR } },
+  const firestore = servedProvider(
+    { connection: { database: "demo-libredb" }, queryTimeout: 30_000 },
+    { createTransport: script.createTransport, env: fakeSeams({ env: { [ENV.emulatorHost]: EMULATOR } }).env },
   );
-  await provider.connect();
-  return provider;
+  await firestore.connect();
+  return firestore;
 }
 
 describe("Explain on the emulator over a replayed transport", () => {
   test("Explain on the emulator is refused with the sentence that sends it to a Google project", async () => {
     const sentence = "The Firestore emulator does not run Query Explain; run Explain against a Google project";
-    const provider = await emulatorProvider();
-    await expect(provider.query('db.collection("users").explain()')).rejects.toThrow(sentence);
-    await provider.disconnect();
+    const firestore = await emulatorProvider();
+    await expect(firestore.query('db.collection("users").explain()')).rejects.toThrow(sentence);
+    await firestore.disconnect();
   });
 });

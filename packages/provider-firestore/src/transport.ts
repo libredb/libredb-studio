@@ -73,7 +73,7 @@ const S = FIRESTORE_TRANSPORT_SENTENCES;
 const API_MAX_SOCKETS = 8;
 const EMULATOR_BEARER = "owner";
 /** Studio's default query timeout, in milliseconds, for a connection that states none. */
-const DEFAULT_QUERY_TIMEOUT_MS = 60_000;
+export const DEFAULT_QUERY_TIMEOUT_MS = 60_000;
 
 interface Lane {
   readonly bearer: string;

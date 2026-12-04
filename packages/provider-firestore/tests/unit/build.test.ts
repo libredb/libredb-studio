@@ -5,16 +5,59 @@
  * hold.
  *
  * The build's two metafile checks and the notices are held here on planted metafiles, shaped as esbuild writes its
- * inputs, so a check that stops refusing what it refuses fails a test. The CLI's argument refusals run `node build.mjs`
- * itself in a child, since they end its process.
+ * inputs, so a check that stops refusing what it refuses fails a test, and on the real build: the bundle is built once,
+ * into a temporary directory, by the same function the CLI runs. The CLI's argument refusals run `node build.mjs`
+ * itself in a child, since they end its process. The real build takes a second or two, so each test that waits on it
+ * carries an explicit bound.
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { refuseDependencies, requireReadOnlyModules, USAGE } from "../../build-steps.mjs";
+import { buildPackage, refuseDependencies, requireReadOnlyModules, USAGE } from "../../build-steps.mjs";
 import { renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
+const BUILTINS = new Set(builtinModules);
+const BUILD_BOUND_MS = 120_000;
+
+let scratch = "";
+let bundle = "";
+let inputs: string[] = [];
+/** The bundle's static imports, as esbuild recorded them: a minified bundle puts no import on a line of its own. */
+let imported: string[] = [];
+let notices = "";
+
+beforeAll(async () => {
+  scratch = mkdtempSync(path.join(tmpdir(), "firestore-build-"));
+  const metafile = path.join(scratch, "meta.json");
+  await buildPackage({ outdir: path.join(scratch, "out"), metafile });
+  bundle = readFileSync(path.join(scratch, "out", "dist", "index.mjs"), "utf8");
+  const written = JSON.parse(readFileSync(metafile, "utf8")) as {
+    inputs: Record<string, unknown>;
+    outputs: Record<string, { imports: { path: string; kind: string; external?: boolean }[] }>;
+  };
+  inputs = Object.keys(written.inputs);
+  imported = Object.values(written.outputs).flatMap((output) =>
+    output.imports
+      .filter((edge) => edge.external === true && edge.kind === "import-statement")
+      .map((edge) => edge.path),
+  );
+  notices = readFileSync(path.join(scratch, "out", "THIRD_PARTY_NOTICES.txt"), "utf8");
+}, BUILD_BOUND_MS);
+
+afterAll(() => {
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+/** Every file under `directory`, as POSIX paths relative to it. */
+function filesUnder(directory: string): string[] {
+  return readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(directory, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
+    .sort();
+}
 
 /** A planted metafile's inputs, each with esbuild's empty input record. */
 function planted(...inputs: string[]): { inputs: Record<string, object> } {
@@ -90,5 +133,52 @@ describe("the build's checks", () => {
       expect(run.stdout.toString()).toBe("");
     },
     30_000,
+  );
+});
+
+describe("the real build", () => {
+  test(
+    "the build writes the entry and the notices and nothing else",
+    () => {
+      expect(filesUnder(path.join(scratch, "out"))).toEqual(["THIRD_PARTY_NOTICES.txt", "dist/index.mjs"]);
+      expect(bundle).not.toContain("createRequire");
+      expect(bundle).not.toContain("import.meta.url");
+      expect(bundle).not.toContain("typeof require");
+      // No module name computed at run time: every require() and import() the bundle calls names a string.
+      expect(bundle.match(/\brequire\(\s*[^"'`\s)]/g)).toBeNull();
+      expect(bundle.match(/\bimport\(\s*[^"'`\s)]/g)).toBeNull();
+      // Every import is one of Node's built-ins: the REST API through the SDK's text transport over node:http and
+      // node:https, and the service-account assertion signed with node:crypto.
+      expect(imported.length).toBeGreaterThan(0);
+      expect(imported.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")))).toEqual([]);
+      expect(imported).toContain("node:http");
+      expect(imported).toContain("node:https");
+      expect(imported).toContain("node:crypto");
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the notices of the real build name no third-party package",
+    () => {
+      expect(notices).toStartWith("Third-party notices for @libredb/provider-firestore\n");
+      expect(notices).toContain("@libredb/provider-sdk");
+      expect(notices).not.toContain("-".repeat(80));
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the real bundle carries no dependency, and carries the request table and the transport",
+    () => {
+      expect(
+        inputs.filter((input) => input.includes("node_modules/") && !input.includes("@libredb/provider-sdk")),
+      ).toEqual([]);
+      // The two checks the build ran before it wrote, over the real metafile.
+      expect(inputs).toContain("src/requests.ts");
+      expect(inputs).toContain("src/transport.ts");
+      expect(inputs).toContain("src/index.ts");
+    },
+    BUILD_BOUND_MS,
   );
 });

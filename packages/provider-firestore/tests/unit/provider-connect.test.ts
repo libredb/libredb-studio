@@ -1,29 +1,27 @@
 /**
- * The Firestore provider's declarations and lifecycle (spec 3.3, 3.4, 4.3, 4.4): capabilities with no Explain on an
- * emulator server, labels, prepareQuery leaving the text alone, validation, the database-resource probe and its
- * Datastore-mode, disabled-access and unreadable refusals, the emulator's one id page with Bearer owner and its
- * warnings, a pasted token's warning, the query timeout handed to the transport, the credential's forms on every
- * context, disconnect, and the members that answer with no request. The real transport runs over the fake seams.
+ * The Firestore record's open and the calls that answer with no request (spec 3.3, 3.4, 4.3, 4.4): validation, the
+ * database-resource probe and its Datastore-mode, disabled-access and unreadable refusals, the emulator's one id page
+ * with Bearer owner and its cautions, a pasted token's caution, the open's statement timeout handed to the transport,
+ * the credential's forms on every context, the close, and the calls that send nothing. Ported from Studio's
+ * tests/unit/db/firestore/provider-connect.test.ts: the record is reached as Studio's host reaches it, served through
+ * the SDK's `serve` (tests/helpers/served.ts), and the real transport runs over the fake seams.
+ *
+ * What left with the move, each held elsewhere: the capabilities and the labels are the manifest's
+ * (tests/unit/manifest.test.ts), Explain is not served (plan D4), `prepareQuery` and statement parameters are the
+ * host's (the manifest honours no page and no `params`, and Studio's host refuses either before the record is called,
+ * held below over `serve`), and maintenance, the performance, slow query, session, table, index and storage panels are
+ * not offered, so the host answers them.
  */
 import { describe, expect, test } from "bun:test";
-import { DatabaseConfigError, QueryError } from "@/lib/db/errors";
-import {
-  FIRESTORE_PROVIDER_SENTENCES as S,
-  FirestoreProvider,
-  sessionBase,
-} from "@/lib/db/providers/document/firestore";
-import { FIRESTORE_METADATA_ONLY } from "@/lib/db/providers/document/firestore/agent-metadata-read";
-import { validateFirestoreConnection } from "@/lib/db/providers/document/firestore/connection-options";
-import { ERROR_SENTENCES } from "@/lib/db/providers/document/firestore/errors";
-import { FIRESTORE_KEY_SCAN } from "@/lib/db/providers/document/firestore/key-scan";
-import { FIRESTORE_LABELS } from "@/lib/db/providers/document/firestore/labels";
-import { FIRESTORE_OBJECT_KINDS } from "@/lib/db/providers/document/firestore/objects";
-import { buildRequest } from "@/lib/db/providers/document/firestore/requests";
-import type { DatabaseProvider } from "@/lib/db/types";
-import { secretForms } from "@/lib/db/utils/server-text";
-import type { DatabaseConnection } from "@/lib/types";
-import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
-import { type FakeFirestoreSeams, fakeSeams, jsonAnswer } from "../../../helpers/firestore-seams";
+import { CallRefusalError } from "@libredb/provider-sdk/calls";
+import { validateFirestoreConnection } from "../../src/connection-options";
+import { ENV } from "../../src/constants";
+import { ERROR_SENTENCES } from "../../src/errors";
+import { DatabaseConfigError } from "../../src/kinds";
+import { buildRequest } from "../../src/requests";
+import { FIRESTORE_PROVIDER_SENTENCES as S, sessionBase } from "../../src/provider";
+import { secretForms } from "../../src/server-text";
+import { type FakeFirestoreSeams, fakeSeams, jsonAnswer } from "../helpers/firestore-seams";
 import {
   DATABASE,
   firestoreConnection,
@@ -35,13 +33,9 @@ import {
   requestsOf,
   type WireHandler,
   wire,
-} from "../../../helpers/firestore-provider";
-import {
-  jsonAnswer as replayedJsonAnswer,
-  scriptedTransport,
-  UNRECORDED_ANSWER,
-} from "../../../helpers/firestore-replay";
-import { ENV } from "@/lib/db/providers/document/firestore/constants";
+} from "../helpers/firestore-provider";
+import { jsonAnswer as replayedJsonAnswer, scriptedTransport, UNRECORDED_ANSWER } from "../helpers/firestore-replay";
+import { type ServedProvider, servedProvider } from "../helpers/served";
 
 const EMULATOR = { FIRESTORE_EMULATOR_HOST: "127.0.0.1:8080" };
 const TIME = "2026-10-12T00:00:00.000000Z";
@@ -50,95 +44,35 @@ function seamsOf(handler: WireHandler, env: Record<string, string> = {}): FakeFi
   return fakeSeams({ env, answer: wire(handler) });
 }
 
-function provider(seams: FakeFirestoreSeams, overrides: Partial<DatabaseConnection> = {}): FirestoreProvider {
-  return new FirestoreProvider(
-    firestoreConnection(overrides),
-    { queryTimeout: 1000 },
-    { egress: ALLOWS_PRIVATE_HOSTS },
-    seams,
+function provider(seams: FakeFirestoreSeams, overrides: Record<string, string> = {}): ServedProvider {
+  return servedProvider({ connection: firestoreConnection(overrides), queryTimeout: 1000 }, seams);
+}
+
+async function rejected(promise: Promise<unknown>): Promise<unknown> {
+  return promise.then(
+    () => undefined,
+    (error: unknown) => error,
   );
 }
 
-describe("declarations", () => {
-  test("capabilities against Google, every member written out", () => {
-    const seams = seamsOf(googleServer());
-    const capabilities = provider(seams).getCapabilities();
-    expect(capabilities).toEqual({
-      queryLanguage: "json",
-      queryDialect: "firestore",
-      supportsExplain: true,
-      explainFormat: "firestore-explain",
-      supportsExternalQueryLimiting: false,
-      supportsInlineRowEdit: false,
-      supportsTestDataGeneration: false,
-      supportsResultPagination: false,
-      supportsTransactions: false,
-      declaresForeignKeys: false,
-      writeReach: {
-        editor: {
-          reach: "absent",
-          proof: { module: "src/lib/db/providers/document/firestore/requests.ts", symbol: "buildRequest" },
-        },
-        objectEdit: { reach: "absent" },
-        maintenance: { reach: "absent" },
-        transaction: { reach: "absent" },
-      },
-      supportsMaintenance: false,
-      maintenanceOperations: [],
-      supportsConnectionString: false,
-      defaultPort: null,
-      containerLevels: [],
-      objectKinds: FIRESTORE_OBJECT_KINDS,
-      keyScan: FIRESTORE_KEY_SCAN,
-      schemaRefreshPattern: "(?!)",
-      metadataOnly: FIRESTORE_METADATA_ONLY,
-    });
-    expect(new RegExp(capabilities.schemaRefreshPattern).test('db.collection("users").limit(1)')).toBe(false);
-    expect(seams.lanes).toHaveLength(0);
-  });
-
-  test("an emulator server declares no Explain", () => {
-    const capabilities = provider(seamsOf(googleServer(), EMULATOR), { password: "" }).getCapabilities();
-    expect(capabilities.supportsExplain).toBe(false);
-    expect("explainFormat" in capabilities).toBe(false);
-  });
-
-  test("an emulator host of any other shape is refused at construction", () => {
+describe("the open's checks", () => {
+  test("an emulator host of any other shape is refused at the open, before any transport exists", async () => {
     const seams = seamsOf(googleServer(), { FIRESTORE_EMULATOR_HOST: "http://127.0.0.1:8080" });
-    expect(() => provider(seams)).toThrow(DatabaseConfigError);
-  });
-
-  test("labels are a copy of the provider's labels", () => {
-    const labels = provider(seamsOf(googleServer())).getLabels();
-    expect(labels).toEqual(FIRESTORE_LABELS);
-    expect(labels).not.toBe(FIRESTORE_LABELS);
-  });
-
-  test("prepareQuery leaves the statement untouched and never pages, whatever the options", () => {
-    const text = 'db.collection("users").where("age", ">", 3)';
-    // Called through the interface, as the query route does, so the options the override ignores still type-check.
-    const typed: DatabaseProvider = provider(seamsOf(googleServer()));
-    expect(typed.prepareQuery(text, { limit: 5, offset: 200 })).toEqual({
-      query: text,
-      wasLimited: false,
-      limit: 100,
-      offset: 0,
-    });
+    await expect(provider(seams).connect()).rejects.toBeInstanceOf(DatabaseConfigError);
+    expect(seams.lanes).toHaveLength(0);
   });
 
   test("validation refuses the connection's field rules before any transport exists", async () => {
     const seams = seamsOf(googleServer());
-    const bad = firestoreConnection({ database: "" });
     const refused = provider(seams, { database: "" });
     await expect(refused.connect()).rejects.toBeInstanceOf(DatabaseConfigError);
-    await expect(refused.connect()).rejects.toThrow(validateFirestoreConnection(bad).join(" "));
+    await expect(refused.connect()).rejects.toThrow(validateFirestoreConnection({ database: "" })[0]);
     expect(seams.lanes).toHaveLength(0);
-    expect(() => refused.validate()).toThrow(DatabaseConfigError);
   });
 });
 
 describe("connect against Google", () => {
-  test("one database-resource probe, no token lane for a pasted token, and the token's warning", async () => {
+  test("one database-resource probe, no token lane for a pasted token, and the token's caution", async () => {
     const seams = seamsOf(googleServer());
     const firestore = provider(seams);
     await firestore.connect();
@@ -148,11 +82,13 @@ describe("connect against Google", () => {
     expect(requests).toHaveLength(1);
     expect(isProbe(requests[0])).toBe(true);
     expect(requests[0].authorization).toBe(`Bearer ${PASTED_TOKEN}`);
-    expect(firestore.connectWarnings()).toEqual([{ message: S.pastedToken }]);
+    expect(await firestore.connectWarnings()).toEqual([{ message: S.pastedToken }]);
     expect(seams.fileReads).toEqual([]);
+    // The check sends nothing.
+    expect(requestsOf(seams)).toHaveLength(1);
   });
 
-  test("the connection's query timeout reaches the transport's deadline (spec 8.2)", async () => {
+  test("the open's statement timeout reaches the transport's deadline (spec 8.2)", async () => {
     const seams = seamsOf(googleServer());
     await provider(seams).connect();
     expect(seams.deadlines.map((deadline) => deadline.ms)).toContain(1000 + 5000);
@@ -192,7 +128,7 @@ describe("connect against Google", () => {
 describe("connect against the emulator", () => {
   const env = { ...EMULATOR, FIRESTORE_SERVER_CREDENTIALS: "true", GOOGLE_APPLICATION_CREDENTIALS: "/keys/sa.json" };
 
-  test("one id page with Bearer owner, no credential read, and the emulator's warnings", async () => {
+  test("one id page with Bearer owner, no credential read, and the emulator's cautions", async () => {
     const seams = seamsOf(() => jsonAnswer({}), env);
     const firestore = provider(seams, { password: "" });
     await firestore.connect();
@@ -207,7 +143,7 @@ describe("connect against the emulator", () => {
       ),
     ).toBe(true);
     for (const request of requests) expect(request.authorization).toBe("Bearer owner");
-    expect(firestore.connectWarnings()).toEqual([
+    expect(await firestore.connectWarnings()).toEqual([
       { message: S.emulator("127.0.0.1:8080") },
       { message: S.emptyEmulator },
     ]);
@@ -223,7 +159,18 @@ describe("connect against the emulator", () => {
       { password: "" },
     );
     await firestore.connect();
-    expect(firestore.connectWarnings()).toEqual([{ message: S.emulator("127.0.0.1:8080") }]);
+    expect(await firestore.connectWarnings()).toEqual([{ message: S.emulator("127.0.0.1:8080") }]);
+  });
+
+  test("the check names each caution by an id in a declared caution id's form", async () => {
+    const firestore = provider(
+      seamsOf(() => jsonAnswer({}), env),
+      { password: "" },
+    );
+    await firestore.connect();
+    const ids = (await firestore.cautions()).map((caution) => caution.id);
+    expect(ids).toEqual(["emulator", "empty-emulator"]);
+    for (const id of ids) expect(id).toMatch(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/);
   });
 
   test("a credential in the connection is refused before any transport exists", async () => {
@@ -242,8 +189,8 @@ describe("connect against the emulator", () => {
   });
 });
 
-describe("lifecycle and the members that send no request", () => {
-  test("disconnect closes the transport, clears the warnings, and a second connect replaces the session", async () => {
+describe("lifecycle and the calls that send no request", () => {
+  test("the close closes the transport and a second open replaces the session", async () => {
     const seams = seamsOf(googleServer());
     const firestore = provider(seams);
     await firestore.connect();
@@ -252,13 +199,12 @@ describe("lifecycle and the members that send no request", () => {
     await firestore.disconnect();
     expect(seams.lanesOf("api").map((lane) => lane.closed)).toEqual([1, 1]);
     expect(firestore.isConnected()).toBe(false);
-    expect(firestore.connectWarnings()).toEqual([]);
+    expect(await firestore.connectWarnings()).toEqual([]);
   });
 
-  test("health, monitoring and containers answer with no request; maintenance is refused", async () => {
+  test("health, the overview and containers answer with no request", async () => {
     const seams = seamsOf(googleServer());
     const firestore = provider(seams);
-    await expect(firestore.getHealth()).rejects.toThrow("Provider is not connected");
     await firestore.connect();
     expect(await firestore.getHealth()).toEqual({
       databaseSize: "N/A",
@@ -266,24 +212,33 @@ describe("lifecycle and the members that send no request", () => {
       slowQueries: [],
       activeSessions: [],
     });
-    expect(await firestore.getPerformanceMetrics()).toEqual({});
-    expect(await firestore.getSlowQueries()).toEqual([]);
-    expect(await firestore.getActiveSessions()).toEqual([]);
-    expect(await firestore.getTableStats()).toEqual([]);
-    expect(await firestore.getIndexStats()).toEqual([]);
-    expect(await firestore.getStorageStats()).toEqual([]);
+    expect((await firestore.getOverview()).tableCount).toBe(0);
     expect(await firestore.listContainers()).toEqual([]);
-    expect((await firestore.getMonitoringData()).overview?.tableCount).toBe(0);
-    await expect(firestore.runMaintenance()).rejects.toBeInstanceOf(QueryError);
-    await expect(firestore.runMaintenance()).rejects.toThrow(S.maintenance);
     expect(requestsOf(seams)).toHaveLength(1);
   });
 
-  test("statements take no parameters, and every surface needs a connection", async () => {
+  test("a panel the manifest does not offer is refused by the host and by the record alike", async () => {
     const firestore = provider(seamsOf(googleServer()));
-    await expect(firestore.query('db.collection("users")')).rejects.toThrow("Provider is not connected");
     await firestore.connect();
-    await expect(firestore.query('db.collection("users")', [1])).rejects.toThrow(S.parameters);
+    const served = await rejected(firestore.panel({ panel: "storage" }));
+    expect(served).toBeInstanceOf(CallRefusalError);
+    expect((served as CallRefusalError).refusals.map((refusal) => refusal.rule)).toEqual(["request-panel-not-offered"]);
+  });
+
+  test("statements take no parameters: the host refuses them before the record is called", async () => {
+    const seams = seamsOf(googleServer());
+    const firestore = provider(seams);
+    await firestore.connect();
+    const refused = await rejected(
+      firestore.record.console.execute(
+        firestore.handle(),
+        { statement: 'db.collection("users")', params: [1], page: { unlimited: true } },
+        firestore.context(),
+      ),
+    );
+    expect(refused).toBeInstanceOf(CallRefusalError);
+    // The probe alone: the statement was never sent.
+    expect(requestsOf(seams)).toHaveLength(1);
   });
 });
 
@@ -334,22 +289,22 @@ describe("the credential's forms reach every context (S7)", () => {
       credential: "access_token",
       secretForms: secretForms([PASTED_TOKEN]),
     });
-    const key = {
-      type: "service_account",
-      clientEmail: "a@p.iam.gserviceaccount.com",
-      privateKey: "-----BEGIN KEY-----x",
-    } as const;
+    const keyText = `-----BEGIN KEY-----${crypto.randomUUID()}`;
+    const key = { type: "service_account", clientEmail: "a@p.iam.gserviceaccount.com", privateKey: keyText } as const;
     expect(sessionBase({ mode: "google", credentials: key })).toEqual({
       credential: "service_account",
       secretForms: secretForms([key.privateKey]),
     });
-    expect(sessionBase({ mode: "google", credentials: { ...key, privateKeyId: "kid-1" } }).secretForms).toEqual(
-      secretForms([key.privateKey, "kid-1"]),
+    const keyId = crypto.randomUUID();
+    expect(sessionBase({ mode: "google", credentials: { ...key, privateKeyId: keyId } }).secretForms).toEqual(
+      secretForms([key.privateKey, keyId]),
     );
-    const user = { type: "authorized_user", clientId: "c", clientSecret: "s3cret", refreshToken: "1//r" } as const;
+    const clientSecret = crypto.randomUUID();
+    const refreshToken = crypto.randomUUID();
+    const user = { type: "authorized_user", clientId: "c", clientSecret, refreshToken } as const;
     expect(sessionBase({ mode: "google", credentials: user })).toEqual({
       credential: "authorized_user",
-      secretForms: secretForms(["s3cret", "1//r"]),
+      secretForms: secretForms([clientSecret, refreshToken]),
     });
     expect(
       sessionBase({ mode: "google", credentials: { type: "metadata", host: "metadata.google.internal" } }),
@@ -367,35 +322,31 @@ describe("the credential's forms reach every context (S7)", () => {
       );
     const firestore = provider(seamsOf(googleServer(DATABASE, denied)));
     await firestore.connect();
-    const failure = (await firestore.scanKeysPage({ cursor: "0", count: 10, level: true }).then(
-      () => undefined,
-      (error: unknown) => error,
-    )) as Error;
+    const failure = (await rejected(firestore.scanKeysPage({ cursor: "0", count: 10, level: true }))) as Error;
     expect(failure.message).not.toContain(PASTED_TOKEN);
     expect(failure.message).toContain(ERROR_SENTENCES.withheld);
   });
 });
 
 const EMULATOR_ADDRESS = "127.0.0.1:8080";
-async function emulatorProvider(): Promise<FirestoreProvider> {
+async function emulatorProvider(): Promise<ServedProvider> {
   const script = scriptedTransport((_lane, request) =>
     request.url.endsWith(":listCollectionIds") ? replayedJsonAnswer({}) : UNRECORDED_ANSWER,
   );
-  const provider = new FirestoreProvider(
-    { id: "doc", name: "doc", type: "firestore", database: "demo-libredb", createdAt: new Date(0) },
-    { queryTimeout: 30_000 },
-    { egress: ALLOWS_PRIVATE_HOSTS },
-    { createTransport: script.createTransport, env: { [ENV.emulatorHost]: EMULATOR_ADDRESS } },
+  const env = fakeSeams({ env: { [ENV.emulatorHost]: EMULATOR_ADDRESS } }).env;
+  const firestore = servedProvider(
+    { connection: { database: "demo-libredb" }, queryTimeout: 30_000 },
+    { createTransport: script.createTransport, env },
   );
-  await provider.connect();
-  return provider;
+  await firestore.connect();
+  return firestore;
 }
 
-describe("the emulator warnings over a replayed transport", () => {
-  test("an emulator connect warns that it is the emulator and that the project is empty", async () => {
-    const provider = await emulatorProvider();
-    const messages = provider.connectWarnings().map((warning) => warning.message);
+describe("the emulator cautions over a replayed transport", () => {
+  test("an emulator connect cautions that it is the emulator and that the project is empty", async () => {
+    const firestore = await emulatorProvider();
+    const messages = (await firestore.connectWarnings()).map((warning) => warning.message);
     expect(messages).toEqual([S.emulator(EMULATOR_ADDRESS), S.emptyEmulator]);
-    await provider.disconnect();
+    await firestore.disconnect();
   });
 });

@@ -52,6 +52,9 @@
     "monitoring": {
       "panel": "offered",
       "poolStats": "not-offered"
+    },
+    "testConnection": {
+      "check": "offered"
     }
   },
   "engines": [

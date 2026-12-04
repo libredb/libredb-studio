@@ -217,7 +217,7 @@ describe("the manifest", () => {
     ]);
   });
 
-  test("the calls offer the console with readOnly and cancel, the tree, Source, the Keys panel and the monitoring panel, and nothing else", () => {
+  test("the calls offer the console with readOnly and cancel, the tree, Source, the Keys panel, the monitoring panel and the Test Connection check, and nothing else", () => {
     expect(manifest.calls).toEqual({
       console: {
         execute: { honours: ["readOnly"] },
@@ -228,6 +228,7 @@ describe("the manifest", () => {
       objects: { tree: "offered", source: "offered", keyScan: "offered" },
       maintenance: { run: "not-offered", preview: "not-offered" },
       monitoring: { panel: "offered", poolStats: "not-offered" },
+      testConnection: { check: "offered" },
     });
     const offered = Object.entries(engine?.facets.monitoring ?? {})
       .filter(([, offer]) => offer !== "not-offered")

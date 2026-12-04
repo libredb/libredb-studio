@@ -10,8 +10,12 @@
  * the three budget refusals, as the legacy agent read did. None of them is Studio's class: the package imports nothing of Studio's core, and Studio reads only the
  * kind each one carries. Unlike Studio's classes, none carries the type-id: the package serves one engine, and the
  * engine is the call's, never the error's.
+ *
+ * The record turns each failure of these classes into the SDK's `providerError` of its kind at the contract's edge
+ * (`toThrown`). Anything that is not one of them is not the package's declared refusal and leaves as itself: a refusal
+ * of the call's egress service or of the run's read allowance, each Studio's own answer, and a defect of the package.
  */
-import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
+import { type ProviderErrorKind, providerError } from "@libredb/provider-sdk/errors";
 
 /** The contract kinds the package raises. */
 export type FirestoreErrorKind = Extract<
@@ -135,4 +139,20 @@ export class QueryCancelledError extends FirestoreFailure {
     super(message, "cancelled");
     this.name = "QueryCancelledError";
   }
+}
+
+/**
+ * `error` as it leaves the record: a failure of this package as the SDK's provider error of its kind and its message,
+ * with outcome not-sent on a refusal before anything was sent, carrying the failure as its `cause` (installed as the
+ * `Error` constructor's `cause` option installs it: writable, configurable and not enumerable, since `providerError`'s
+ * details hold no cause); anything else as itself.
+ */
+export function toThrown(error: unknown): unknown {
+  if (!(error instanceof FirestoreFailure)) return error;
+  const thrown = providerError(error.kind, {
+    message: error.message,
+    ...(error.kind === "refused-before-send" ? { outcome: "not-sent" as const } : {}),
+  });
+  Object.defineProperty(thrown, "cause", { value: error, writable: true, enumerable: false, configurable: true });
+  return thrown;
 }

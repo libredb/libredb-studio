@@ -240,7 +240,7 @@ export class Reader {
 }
 
 /** Expressions up to `close`, separated by commas, a trailing comma allowed; the close is consumed. */
-export function parseList(reader: Reader, close: string): Expr[] {
+function parseList(reader: Reader, close: string): Expr[] {
   const items: Expr[] = [];
   while (!reader.isPunct(close)) {
     items.push(parseExpr(reader));
@@ -346,13 +346,13 @@ export function parseExpressionText(text: string): Expr {
 
 const callKey = (expr: CallExpr): string => (expr.isNew ? `new ${expr.name}` : expr.name);
 
-export function arity(expr: CallExpr, count: number, text: string): void {
+function arity(expr: CallExpr, count: number, text: string): void {
   if (expr.args.length === count) return;
   const words = count === 0 ? "no arguments" : count === 1 ? "exactly one argument" : `exactly ${count} arguments`;
   throw firestoreQueryError(text, expr.at, PARSER_SENTENCES.arguments(`${callKey(expr)}()`, words));
 }
 
-export function stringOf(expr: Expr, text: string, sentence: string): string {
+function stringOf(expr: Expr, text: string, sentence: string): string {
   if (expr.t !== "string") throw firestoreQueryError(text, expr.at, sentence);
   return expr.value;
 }
@@ -363,19 +363,19 @@ function finiteNumber(expr: NumberExpr, text: string): number {
   return value;
 }
 
-export function numberOf(expr: Expr, text: string, what: string): number {
+function numberOf(expr: Expr, text: string, what: string): number {
   if (expr.t !== "number") throw firestoreQueryError(text, expr.at, PARSER_SENTENCES.numberExpected(what));
   return finiteNumber(expr, text);
 }
 
-export function integerOf(expr: Expr, text: string, what: string): bigint {
+function integerOf(expr: Expr, text: string, what: string): bigint {
   if (expr.t !== "number" || !INTEGER_TEXT.test(expr.text)) {
     throw firestoreQueryError(text, expr.at, PARSER_SENTENCES.integerExpected(what));
   }
   return BigInt(expr.text);
 }
 
-export function vectorNumbers(expr: Expr, text: string): number[] {
+function vectorNumbers(expr: Expr, text: string): number[] {
   if (expr.t !== "array") throw firestoreQueryError(text, expr.at, PARSER_SENTENCES.vectorElements);
   if (expr.items.length > LIMITS.maxVectorDimensions)
     throw firestoreQueryError(text, expr.at, PARSER_SENTENCES.vectorSize);
@@ -580,7 +580,7 @@ function operatorOf(expr: Expr, text: string): Operator {
 }
 
 /** A comparison node: the shared reading of `where(f, op, v)` and `Filter.where(f, op, v)`. */
-export function compareNode(field: Expr, op: Expr, value: Expr, at: number, text: string): FilterNode {
+function compareNode(field: Expr, op: Expr, value: Expr, at: number, text: string): FilterNode {
   return {
     kind: "compare",
     field: fieldRefOf(field, text),
