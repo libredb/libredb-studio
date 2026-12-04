@@ -6,12 +6,12 @@ import type { ExecutionUiEntry } from "./projection";
 /** Each engine's execution UI, `editor.commitKeyword` and `editor.consentDeadline`, read by `EXECUTION_UI` (M-75). */
 export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiEntry>> = Object.freeze({
   cassandra: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
+  couchbase: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   databend: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   db2: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   druid: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   duckdb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   elasticsearch: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  firestore: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   kubernetes: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   libredb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   mongodb: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
@@ -20,6 +20,7 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
   opensearch: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   oracle: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   postgres: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
+  s3: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   snowflake: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   spark: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   trino: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
@@ -27,7 +28,7 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
 
 /** Each fence alias, `editor.fenceAliases`, mapped to its engine, read by the legacy records and set rules (M-75). */
 export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = Object.freeze({
-  fsquery: "firestore",
+  n1ql: "couchbase",
   kubectl: "kubernetes",
   libredbkv: "libredb",
   mongo: "mongodb",
@@ -39,4 +40,5 @@ export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = 
   pgsql: "postgres",
   psql: "postgres",
   plpgsql: "postgres",
+  s3api: "s3",
 });

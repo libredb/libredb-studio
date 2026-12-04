@@ -52,6 +52,7 @@ COPY packages/provider-bigquery/package.json ./packages/provider-bigquery/
 COPY packages/provider-clickhouse/package.json ./packages/provider-clickhouse/
 COPY packages/provider-couchbase/package.json ./packages/provider-couchbase/
 COPY packages/provider-etcd/package.json ./packages/provider-etcd/
+COPY packages/provider-firestore/package.json ./packages/provider-firestore/
 COPY packages/provider-influxdb/package.json ./packages/provider-influxdb/
 COPY packages/provider-kafka/package.json ./packages/provider-kafka/
 COPY packages/provider-libsql/package.json ./packages/provider-libsql/

@@ -6,8 +6,9 @@
  *
  * `readEngineCapabilities` in scripts/generate-engine-declarations.ts runs this script as a child process in a stated
  * environment, with no variable of the environment it runs in and no `.env` file loaded, because a provider reads
- * variables when it is built and some change what it declares (the Firestore provider declares no explain format when
- * `FIRESTORE_EMULATOR_HOST` is set). So a committed declaration never depends on where the generator ran.
+ * variables when it is built and some change what it declares (the legacy Firestore provider, before it moved into its
+ * provider package, declared no explain format when `FIRESTORE_EMULATOR_HOST` was set). So a committed declaration
+ * never depends on where the generator ran.
  *
  * The capabilities cross the process boundary as JSON, so each engine's is held to its own JSON round trip first, and
  * a capability JSON cannot carry exactly (a function, an undefined member, a class instance) is a thrown error naming

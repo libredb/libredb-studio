@@ -37,7 +37,7 @@ import { RequestRuleError } from "./request-rules";
  * Percent encodes one segment or key value.
  *
  * Ill formed text is refused rather than encoded. MEASURED 2026-10-13: a lone surrogate makes
- * `encodeURIComponent` throw, so the check that the existing Firestore provider performs with
+ * `encodeURIComponent` throw, so the check that the Firestore provider package performs with
  * `isWellFormed()` is load bearing and not decoration.
  */
 export function encodeSegment(text: string): string {
@@ -74,7 +74,7 @@ export function assertYangIdentifier(name: string, segment: string = name): stri
 /**
  * UTF-8 byte order, by code point.
  *
- * The same comparison the Firestore provider performs. It is required rather than preferred: the
+ * The same comparison the Firestore provider package performs. It is required rather than preferred: the
  * level contract asks for UTF-8 byte order and the default sort does not give it (see above).
  */
 export function compareUtf8(a: string, b: string): number {

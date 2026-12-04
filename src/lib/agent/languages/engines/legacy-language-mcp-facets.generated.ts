@@ -2,13 +2,14 @@
 // src/lib/agent/languages; never edit it by hand. Move a provider module or a declaration and run: bun run engines:generate
 import type { AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";
 import type { LegacyModuleLanguageId } from "./legacy-language-families.generated";
+import { CYPHER_MCP_FACET } from "@/lib/agent/languages/cypher/mcp";
 import { KUBECTL_MCP_FACET } from "@/lib/agent/languages/kubectl/mcp";
 import { LIBREDBKV_MCP_FACET } from "@/lib/agent/languages/libredbkv/mcp";
 import { MONGO_MCP_FACET } from "@/lib/agent/languages/mongo/mcp";
 
 /** Each module language's MCP facet, or null where it has no MCP statement tool, read by `languages/mcp.ts`. */
 export const LEGACY_LANGUAGE_MCP_FACETS = Object.freeze({
-  fsquery: null,
+  cypher: CYPHER_MCP_FACET,
   kubectl: KUBECTL_MCP_FACET,
   libredbkv: LIBREDBKV_MCP_FACET,
   mongo: MONGO_MCP_FACET,

@@ -17,10 +17,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["document/mongodb/generators.ts"],
   },
   {
-    file: "src/lib/agent/languages/fsquery/adapter.ts",
-    modules: ["document/firestore/agent-statement.ts"],
-  },
-  {
     file: "src/lib/agent/languages/libredbkv/adapter.ts",
     modules: ["embedded/libredb-command.ts"],
   },
@@ -47,10 +43,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     ],
   },
   {
-    file: "src/lib/db/destructive-commands.ts",
-    modules: ["document/firestore/destructive.ts"],
-  },
-  {
     file: "src/lib/db/driver-errors/index.ts",
     modules: [
       "document/mongodb/driver-errors.ts",
@@ -64,7 +56,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/editor-language/index.ts",
     modules: [
-      "document/firestore/editor-language.ts",
       "document/mongodb/editor-language.ts",
       "embedded/libredb-editor-language.ts",
       "platform/kubernetes/editor-language.ts",
@@ -73,7 +64,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
     modules: [
-      "document/firestore/engine-facets.ts",
       "document/mongodb/engine-facets.ts",
       "embedded/libredb-engine-facets.ts",
       "platform/kubernetes/engine-facets.ts",
@@ -111,7 +101,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
     modules: [
-      "document/firestore/index.ts",
       "document/mongodb/index.ts",
       "embedded/libredb.ts",
       "platform/kubernetes/index.ts",
@@ -135,10 +124,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["document/mongodb/envelope.ts"],
   },
   {
-    file: "src/lib/db/operations/fsquery-admission.ts",
-    modules: ["document/firestore/agent-statement.ts"],
-  },
-  {
     file: "src/lib/db/operations/libredbkv-admission.ts",
     modules: ["embedded/libredb-command.ts"],
   },
@@ -149,7 +134,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/query-generators/index.ts",
     modules: [
-      "document/firestore/console/generators.ts",
       "document/mongodb/generators.ts",
       "embedded/libredb-generators.ts",
       "platform/kubernetes/generators.ts",
@@ -179,10 +163,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/spark/typed-literals.ts",
       "sql/trino/typed-literals.ts",
     ],
-  },
-  {
-    file: "src/lib/explain/firestore-explain.ts",
-    modules: ["document/firestore/console/parser.ts"],
   },
   {
     file: "src/lib/kubernetes/kubeconfig-import.ts",

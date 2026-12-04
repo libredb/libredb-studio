@@ -592,12 +592,6 @@ export const EXCEPTIONS: readonly Exception[] = [
     reason: MARKER,
   },
   {
-    file: "src/lib/explain/firestore-explain.ts",
-    ids: ["libredb"],
-    line: 'export const FIRESTORE_EXPLAIN_MARKER = "-- libredb:firestore-explain\\n";',
-    reason: MARKER,
-  },
-  {
     file: "src/lib/languages/kubectl/paging.ts",
     ids: ["libredb"],
     line: "* one last line `# libredb:page offset=<n> limit=<n>`, which a shell reads as a comment, so the prepared text still",
@@ -717,6 +711,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/db/types.ts", ids: ["s3"], line: '| "s3"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["neo4j"], line: '| "neo4j"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["bigquery"], line: '| "bigquery"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["firestore"], line: '| "firestore"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["firestore"], line: '| "firestore"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =

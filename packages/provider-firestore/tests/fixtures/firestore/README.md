@@ -1,13 +1,13 @@
 # Firestore captures
 
 What the Firestore emulator answered the Firestore provider, one file per scenario.
-The integration test (`tests/integration/db/firestore-provider.test.ts`) and the end-to-end stub (`e2e/helpers/firestore-stub.ts`) replay them; no test here reaches a live emulator.
+The package's integration test (`tests/integration/firestore-provider.test.ts`) and Studio's end-to-end stub (`e2e/helpers/firestore-stub.ts`) replay them; no test here reaches a live emulator.
 
 ## Where they come from
 
-`bun tests/live/firestore-evidence.ts --jar <path>` starts the pinned `cloud-firestore-emulator` 1.22.0 jar (SHA-256 `9b6498b7f62714d67f48f59b3818883cd682dbcd46b9f59511de81c97bb5166c`, Java 21 or later) on `127.0.0.1` under the project `demo-libredb`, and for each scenario of `tests/live/firestore-evidence-plan.ts` flushes it, writes `docker/firestore/seed.json` unless the scenario is unseeded, and runs the scenario's steps through the real provider in emulator mode.
-It records every transport the provider creates at its `createTransport` seam, so a replay answers exactly the requests the provider sends.
-A step whose answer does not show what the plan expects stops the run, and nothing is written; nothing is written either when the files would total 1 MB.
+They were recorded by Studio's harness `tests/live/firestore-evidence.ts`, deleted with the legacy provider when Firestore moved into this package; it started the pinned `cloud-firestore-emulator` 1.22.0 jar (SHA-256 `9b6498b7f62714d67f48f59b3818883cd682dbcd46b9f59511de81c97bb5166c`, Java 21 or later) on `127.0.0.1` under the project `demo-libredb`, and for each scenario of `tests/live/firestore-evidence-plan.ts` flushed it, wrote `tests/fixtures/docker/firestore/seed.json` unless the scenario was unseeded, and ran the scenario's steps through the real provider in emulator mode.
+It recorded every transport the provider created at its `createTransport` seam, so a replay answers exactly the requests the provider sends.
+A step whose answer did not show what the plan expects stopped the run, and nothing was written; nothing was written either when the files would total 1 MB.
 `manifest.json` names the emulator version, the jar's SHA-256, the Java version, the Studio commit, the harness files that differ from it (`uncommitted`), the date and each scenario's step and exchange counts.
 
 | Scenario | Seeded | What it shows |

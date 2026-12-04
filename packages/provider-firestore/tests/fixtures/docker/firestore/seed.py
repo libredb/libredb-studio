@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the Firestore sample data of docker/firestore/seed.json into an emulator.
+"""Write the Firestore sample data of seed.json, beside this script, into an emulator.
 
 One :commit request carries every document as an update with its full resource name in
 the body, so no id reaches a URL path: the emulator reads a `:` in the last path segment
@@ -14,7 +14,7 @@ import urllib.request
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Seed the Firestore emulator with docker/firestore/seed.json.")
+    parser = argparse.ArgumentParser(description="Seed the Firestore emulator with seed.json.")
     parser.add_argument("--host", required=True, help="host:port of the emulator, such as firestore:8080")
     parser.add_argument("--seed", default="/seed/seed.json", help="the seed file")
     args = parser.parse_args()

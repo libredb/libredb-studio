@@ -15,7 +15,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   druid: Object.freeze(["host", "port", "user", "password"] as const),
   duckdb: Object.freeze(["database"] as const),
   elasticsearch: Object.freeze(["host", "port", "user", "password", "apiKeyId", "apiKeySecret"] as const),
-  firestore: Object.freeze(["database", "schema", "password"] as const),
   kubernetes: Object.freeze([
     "host",
     "port",
@@ -56,7 +55,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   druid: Object.freeze([] as const),
   duckdb: Object.freeze([] as const),
   elasticsearch: Object.freeze([] as const),
-  firestore: Object.freeze([] as const),
   kubernetes: Object.freeze([] as const),
   libredb: Object.freeze([] as const),
   mongodb: Object.freeze([] as const),
@@ -85,7 +83,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
     projectionRefusal:
       'Seed connection "{id}" of type "{type}" carries an Elasticsearch API key pair. The pair is Elasticsearch-only; OpenSearch\'s security plugin has not been measured to accept Authorization: ApiKey, so the seed is refused rather than projected as a connection that silently falls back to user/password.',
   }),
-  firestore: null,
   kubernetes: null,
   libredb: null,
   mongodb: null,
@@ -107,7 +104,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   druid: Object.freeze({}),
   duckdb: Object.freeze({}),
   elasticsearch: Object.freeze({}),
-  firestore: Object.freeze({}),
   kubernetes: Object.freeze({
     user: "Kubernetes connections take no user name: basic authentication is refused. Clear User, and put a bearer token under Token or a client certificate under SSL / TLS. Nothing was sent.",
   }),

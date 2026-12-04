@@ -8,7 +8,7 @@
  * composes both entries from their declarations (docs/providers/CONTRACT.md, clauses S-23, M-50 and C-116).
  *
  * No reader of the entry's explain format is here: a provider may answer a connection's explain format per connection
- * (a Firestore emulator answers none; MySQL and PostgreSQL measure theirs at connect), so the editor keeps reading the
+ * (MySQL and PostgreSQL measure theirs at connect), so the editor keeps reading the
  * connection's own answer from provider-meta (clause M-49), which for a package engine is its entry's value. The
  * dialect row's four offers and the editor language registry's stated facts are read from the generated records still,
  * and move onto the entry in a later change.

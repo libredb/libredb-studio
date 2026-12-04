@@ -2,14 +2,14 @@
 // src/lib/agent/languages; never edit it by hand. Move a provider module or a declaration and run: bun run engines:generate
 import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import type { LegacyModuleLanguageId } from "./legacy-language-families.generated";
-import { FSQUERY_CLIENT_PACK } from "@/lib/agent/languages/fsquery/client";
+import { CYPHER_CLIENT_PACK } from "@/lib/agent/languages/cypher/client";
 import { KUBECTL_CLIENT_PACK } from "@/lib/agent/languages/kubectl/client";
 import { LIBREDBKV_CLIENT_PACK } from "@/lib/agent/languages/libredbkv/client";
 import { MONGO_CLIENT_PACK } from "@/lib/agent/languages/mongo/client";
 
 /** Each module language's client facet, imported from its own client module, read by `languages/client.ts`. */
 export const LEGACY_LANGUAGE_CLIENT_PACKS = Object.freeze({
-  fsquery: FSQUERY_CLIENT_PACK,
+  cypher: CYPHER_CLIENT_PACK,
   kubectl: KUBECTL_CLIENT_PACK,
   libredbkv: LIBREDBKV_CLIENT_PACK,
   mongo: MONGO_CLIENT_PACK,

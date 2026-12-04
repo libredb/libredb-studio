@@ -9,7 +9,7 @@ import type { ModuleLanguageFamily } from "@/lib/agent/languages/pack";
  * else. Read by `languages/pack.ts`, whose family maps are keyed by it, and by `agent-manifest.ts`.
  */
 export interface LegacyLanguageFamilies {
-  readonly fsquery: ModuleLanguageFamily<"fsquery">;
+  readonly cypher: ModuleLanguageFamily<"cypher">;
   readonly kubectl: KubectlFamily;
   readonly libredbkv: ModuleLanguageFamily<"libredbkv">;
   readonly mongo: MongoFamily;

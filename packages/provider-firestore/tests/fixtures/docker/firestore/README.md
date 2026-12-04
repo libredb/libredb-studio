@@ -20,4 +20,4 @@ Start Studio with `FIRESTORE_EMULATOR_HOST=127.0.0.1:8380` on the host, or `FIRE
 | `ids` | `z`, `Ａ` (U+FF21), `𐐀` (U+10400) | ids whose UTF-16 and UTF-8 orders differ |
 | `Ａ-col`, `𐐀-col` | `d1` each | top-level collection ids whose UTF-16 and UTF-8 orders differ |
 
-`seed.json` is also the seed `tests/live/firestore-evidence.ts` writes into the pinned emulator jar before each capture scenario, so the fixture and the captures hold the same data.
+`seed.json` is also the seed the captures under the package's `tests/fixtures/firestore/` were recorded over, and the one `tests/live/firestore-evidence-plan.ts` reads its facts from, so the fixture and the captures hold the same data.
