@@ -476,7 +476,7 @@ describe("MongoDBProvider", () => {
 
     // The driver checks each replica set member against the name it dials, so a direct connection is handed no name of
     // its own: one name bound for every connection would refuse every other member. Only a tunnelled one is
-    // (tests/security/tunnel-tls-identity-mongodb.test.ts).
+    // (tests/unit/db/mongodb/tunnel-tls-identity.test.ts).
     test("a direct connection hands the driver no server name and no name check of its own", async () => {
       const options = await connectWithSSL({ mode: "verify-full" });
       expect("servername" in options).toBe(false);

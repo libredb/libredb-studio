@@ -20,7 +20,7 @@ import oracledb from "oracledb";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { clearProviderCache, getOrCreateProvider } from "@/lib/db/factory";
 import type { DatabaseConnection, SSLConfig } from "@/lib/types";
-import { FAR_END_HOST, fakeTunnel, tunnelOn } from "../helpers/tunnel-tls";
+import { FAR_END_HOST, fakeTunnel, tunnelOn } from "../../../helpers/tunnel-tls";
 
 const tunnel = fakeTunnel();
 mock.module("@/lib/ssh/tunnel", () => tunnel.exports);

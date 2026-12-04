@@ -21,7 +21,7 @@ import {
   tlsListener,
   tunnelOn,
   tunnelTlsCertificates,
-} from "../helpers/tunnel-tls";
+} from "../../helpers/tunnel-tls";
 
 const CHILD_TIMEOUT_MS = 30_000;
 const TEST_TIMEOUT_MS = 90_000;
