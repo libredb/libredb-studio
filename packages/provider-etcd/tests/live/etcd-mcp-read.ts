@@ -15,8 +15,8 @@
  * WHAT IT CHECKS, in order: the served engine against the manifest; `tools/list` offers the manifest's read tool as
  * read-only; `list_connections` names the reader's seed with it as its `read_tool`; each read of the closed table as
  * the seeded `reader` answers rows that never name a key or carry a value; each write, key listing, value read,
- * watch, txn and second command is refused; root, a user holding the root role, a user with a write permission, a
- * user granted READ on every key and a user granted READ on a Kubernetes storage prefix are each refused at the open;
+ * watch, txn and second command is refused; a user holding the root role, a user with a write permission, a user
+ * granted READ on every key and a user granted READ on a Kubernetes storage prefix are each refused at the open;
  * a key outside the reader's ranges is refused in the same words whether it exists or not, words that never name it;
  * the server's key space, leases, users and roles read the same after the run as before.
  *
@@ -29,14 +29,15 @@
  *
  * SETUP: the `etcd-auth-password` service of tests/fixtures/docker/README.md brought up and seeded as it says, its
  * certificate volume copied out to a directory only you can read, outside the repository; then a built Studio with
- * local auth, MCP enabled, an MCP token the operator minted in the browser, and a seed file holding six etcd
+ * local auth, MCP enabled, an MCP token the operator minted in the browser, and a seed file holding five etcd
  * connections with `mcp: true`, each on that host and port with `ssl.mode` verify-full and the volume's `ca.pem`:
- * `<prefix>reader` as `reader` with `reader.password`, `<prefix>root` as `root` with `root.password`, and
- * `<prefix>rootrole`, `<prefix>writer`, `<prefix>everykey` and `<prefix>registry` as `libredb-live-rootrole`,
- * `libredb-live-writer`, `libredb-live-everykey` and `libredb-live-registry`, each with the password
- * LIBREDB_LIVE_ETCD_USER_PASSWORD names. The script creates those four users and their roles when it starts, and
- * removes them when it ends; Studio opens a connection only when a call reaches it, so the seeds may name the users
- * before they exist.
+ * `<prefix>reader` as `reader` with `reader.password`, and `<prefix>rootrole`, `<prefix>writer`, `<prefix>everykey`
+ * and `<prefix>registry` as `libredb-live-rootrole`, `libredb-live-writer`, `libredb-live-everykey` and
+ * `libredb-live-registry`, each with the password LIBREDB_LIVE_ETCD_USER_PASSWORD names. No seed may name `root`: the
+ * package's seed check (src/seed-check.ts) refuses an etcd seed with `mcp: true` signing in as root, and Studio then
+ * refuses the whole seed file at load, so root is refused before any open and this check cannot reach it. The
+ * script creates those four users and their roles when it starts, and removes them when it ends; Studio opens a
+ * connection only when a call reaches it, so the seeds may name the users before they exist.
  *
  * ENVIRONMENT, every variable required, none printed:
  *   LIBREDB_LIVE_BASE_URL               Studio's base URL, such as http://127.0.0.1:3000
@@ -241,7 +242,6 @@ async function main(): Promise<void> {
       );
     }
     for (const [seed, what] of [
-      ["root", "root"],
       ["rootrole", "a user holding the root role"],
       ["writer", "a user with a write permission"],
       ["everykey", "a user granted READ on every key"],
