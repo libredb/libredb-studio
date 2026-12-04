@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { canonicalJsonText } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import record from "../../src/index";
 import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
 import legacyCompatibility from "../fixtures/legacy-compatibility.json" with { type: "json" };
 import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
@@ -132,7 +133,26 @@ describe("the manifest", () => {
     expect(objects.objectKinds.every((kind) => !kind.acceptsRowWrites)).toBe(true);
   });
 
-  test("the calls offer console execute with readOnly, endScope, the tree, Source, maintenance run and the monitoring panel, and nothing else", () => {
+  test("declares the key-space walk, and the declaration and the method agree", () => {
+    const keyScan = engine?.objects?.keyScan;
+    // The legacy page sizes, and the legacy walk's spellings: a SCAN cursor, a MATCH glob, DBSIZE as the database's
+    // total, a numbered database the request may name, and COUNT, which Redis takes as a hint.
+    expect(keyScan).toEqual({
+      ...legacyCapabilities.capabilities.keyScan,
+      separator: ":",
+      cursor: "decimal",
+      pattern: "glob",
+      totalScope: "database",
+      database: "numbered",
+      count: "hint",
+    });
+    // A shape with no walk behind it would draw a control whose every gesture fails, and a walk with no shape is one
+    // nothing can find.
+    expect(manifest.calls.objects?.keyScan).toBe("offered");
+    expect(typeof record.impl.objects?.keyScan).toBe("function");
+  });
+
+  test("the calls offer console execute with readOnly, endScope, the tree, Source, the key walk, maintenance run and the monitoring panel, and nothing else", () => {
     expect(manifest.calls).toEqual({
       console: {
         execute: { honours: ["readOnly"] },
@@ -140,7 +160,7 @@ describe("the manifest", () => {
         endScope: "offered",
         transaction: "not-offered",
       },
-      objects: { tree: "offered", source: "offered", keyScan: "not-offered" },
+      objects: { tree: "offered", source: "offered", keyScan: "offered" },
       maintenance: { run: "offered", preview: "not-offered" },
       monitoring: { panel: "offered", poolStats: "not-offered" },
     });

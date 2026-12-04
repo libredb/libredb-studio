@@ -11,8 +11,8 @@
  * which the console's JSON reading turns back into the same key, and a comment names the object with the same escapes.
  * The legacy row wrote such a key in the plain form with the character as it is.
  *
- * The click on a `prefix:*` grouping always scans it: the key browser's `namesKey` scope, under which a key whose name
- * ends in `:*` is read as that key, is not handed to a package's request functions.
+ * The click on a `prefix:*` grouping scans it, since a grouping is not addressable; a key the key browser names
+ * (`scope.namesKey`) is a key whatever its name ends in, so `cache:*` reads that key and scans nothing.
  */
 import type { DialectRequestColumn, DialectRequestFunction } from "@libredb/provider-sdk/calls";
 
@@ -226,13 +226,14 @@ function redisCheatsheet(tableName: string, columns: readonly DialectRequestColu
 }
 
 /**
- * A tree click (run): a `prefix:*` grouping SCANs its prefix, since a grouping is not addressable; a bare key gets the
- * reader its sampled type calls for, or `TYPE` where the type is unknown.
+ * A tree click (run): a `prefix:*` grouping SCANs its prefix, since a grouping is not addressable; a bare key, or a key
+ * the key browser names whatever its name ends in, gets the reader its sampled type calls for, or `TYPE` where the
+ * type is unknown.
  */
-export const redisTableQuery: DialectRequestFunction = (path, columns) => {
+export const redisTableQuery: DialectRequestFunction = (path, columns, scope) => {
   const name = objectSegment(path);
   const { isPrefixGroup, base } = prefixGroup(name);
-  if (isPrefixGroup) return redisScan(base);
+  if (isPrefixGroup && !scope.namesKey) return redisScan(base);
   const keyType = redisKeyType(columns);
   return renderRedisCommand(keyType === null ? ["TYPE", name] : REDIS_COMMANDS[keyType].read(name));
 };

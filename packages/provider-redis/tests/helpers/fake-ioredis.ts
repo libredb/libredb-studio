@@ -13,11 +13,32 @@
  * `READONLY` under the `readOnly` option, whose refusal it swallows), `select`, `call` (a reply decoded) and
  * `callBuffer` (bulk and status strings as Buffers, an integer as its digits under `stringNumbers`), the monitoring
  * reads' `info`, `dbsize` and `client`, each recorded with the commands, the object reads' `scan` and `type`, `CONFIG`
- * and `FUNCTION` through `call`, `quit` and `disconnect`.
+ * and `FUNCTION` through `call`, the key walk's `pipeline` (its `DBSIZE` and `INFO cluster` batch and its `TYPE`
+ * batch, each recorded in `pipelineBatches`), `quit` and `disconnect`.
  */
 import type Redis from "ioredis";
 import type { RedisOptions } from "ioredis";
 import type { RedisDriver } from "../../src/client";
+
+/**
+ * `INFO cluster` on a cluster node: `cluster_enabled:1`, with the section's other pairs carried along so the read is
+ * held on a real section rather than on one line (the legacy suite's `MOCK_CLUSTER_INFO`).
+ */
+export const CLUSTER_INFO = [
+  "# Cluster",
+  "cluster_enabled:1",
+  "cluster_state:ok",
+  "cluster_slots_assigned:16384",
+  "cluster_known_nodes:3",
+  "cluster_size:3",
+  "",
+].join("\n");
+
+/** The same section on an ordinary server, which says `cluster_enabled:0`. */
+export const PLAIN_CLUSTER_INFO = ["# Cluster", "cluster_enabled:0", "cluster_state:ok", ""].join("\n");
+
+/** How a pipelined batch answers: each command's reply, each command failed, or no answer at all (a null `exec`). */
+export type PipelineMode = "ok" | "error" | "null";
 
 /** A server error reply, shaped as ioredis 5.11.1 delivers one: `redis-errors` names it on its prototype. */
 export function replyError(message: string): Error {
@@ -255,6 +276,8 @@ export class FakeRedisServer {
   scanPages: string[] | null = null;
   /** How many `SCAN` calls reached the server. */
   scanCalls = 0;
+  /** The cursor and the arguments after it of every `SCAN` that reached the server, in order. */
+  readonly scans: Array<{ cursor: string; args: (string | number)[] }> = [];
   /** When set, called as `SCAN` reaches the server, before it answers. */
   beforeScan: (() => void | Promise<void>) | null = null;
   /** When set, `CONFIG GET` answers this list instead of `databases` and the server's count. */
@@ -268,6 +291,15 @@ export class FakeRedisServer {
   functionRefusal: string | null = null;
   /** When set, `FUNCTION` rejects with this value as it is, as a driver rejects on a dropped connection. */
   functionFailure: unknown = null;
+
+  /** How the key walk's `TYPE` batch answers. */
+  typePipeline: PipelineMode = "ok";
+  /** How the key walk's `DBSIZE` and `INFO cluster` batch answers. */
+  pagePipeline: PipelineMode = "ok";
+  /** What that batch's `INFO cluster` answers: a refused section reaches a pipeline as a reply that is not text. */
+  clusterInfo: unknown = PLAIN_CLUSTER_INFO;
+  /** Every pipelined batch a client sent, by command name, in the order it sent them. */
+  readonly pipelineBatches: string[][] = [];
 
   /** Makes a client over this server: the package's `RedisDriver`. */
   readonly driver: RedisDriver = (options) => new FakeRedis(this, options) as unknown as Redis;
@@ -362,6 +394,7 @@ class FakeRedis {
     await this.server.beforeScan?.();
     if (this.state.disconnected) throw new Error("Connection is closed.");
     this.server.scanCalls += 1;
+    this.server.scans.push({ cursor: String(cursor), args });
     if (this.server.scanRefusal !== null) throw new Error(this.server.scanRefusal);
     if (this.server.scanReplyRefusal !== null) throw replyError(this.server.scanReplyRefusal);
     if (this.server.scanPages !== null) return scanPage(this.server.scanPages, cursor, args);
@@ -395,6 +428,51 @@ class FakeRedis {
     this.server.calls.push({ command: "DBSIZE", args: [] });
     await this.server.beforeCommand?.("DBSIZE");
     return this.server.dbsizeReply === undefined ? this.integerReply(42) : this.server.dbsizeReply;
+  }
+
+  /**
+   * ioredis's `pipeline()`, for the two batches the key walk sends: `DBSIZE` with `INFO cluster`, and one `TYPE` per
+   * key. Any other command throws, so a batch the package started sending is a red test rather than a page whose
+   * replies are quietly absent. A batch holding `DBSIZE` answers by `pagePipeline`, the `TYPE` batch by `typePipeline`.
+   */
+  pipeline(): unknown {
+    const commands: Array<{ name: string; args: string[] }> = [];
+    const chain = {
+      call: (command: string, ...args: string[]) => {
+        if (command.toUpperCase() !== "TYPE") throw new Error(`unexpected pipelined command: ${command}`);
+        commands.push({ name: "TYPE", args });
+        return chain;
+      },
+      dbsize: () => {
+        commands.push({ name: "DBSIZE", args: [] });
+        return chain;
+      },
+      info: (section?: string) => {
+        if (section !== "cluster") throw new Error(`unexpected pipelined INFO section: ${section}`);
+        commands.push({ name: "INFO", args: ["cluster"] });
+        return chain;
+      },
+      exec: async (): Promise<Array<[Error | null, unknown]> | null> => {
+        if (this.state.disconnected) throw new Error("Connection is closed.");
+        this.server.pipelineBatches.push(commands.map(({ name }) => name));
+        const page = commands.some(({ name }) => name === "DBSIZE");
+        const mode = page ? this.server.pagePipeline : this.server.typePipeline;
+        if (mode === "null") return null;
+        // A refused `TYPE` is that command's error in the batch, as a pipeline reports one.
+        return Promise.all(
+          commands.map(async ({ name, args }): Promise<[Error | null, unknown]> => {
+            if (mode === "error") return [replyError("ERR pipeline command failed"), null];
+            if (name === "DBSIZE") return [null, this.integerReply(42)];
+            if (name === "INFO") return [null, this.server.clusterInfo];
+            return this.type(args[0] as string).then(
+              (type): [null, string] => [null, type],
+              (error: Error): [Error, null] => [error, null],
+            );
+          }),
+        );
+      },
+    };
+    return chain;
   }
 
   /** ioredis's `client(subcommand)`: `CLIENT LIST` answers the server's list, or its refusal. */

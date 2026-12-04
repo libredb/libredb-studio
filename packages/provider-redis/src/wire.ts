@@ -16,7 +16,7 @@ export { proveRedisSession, runRedisAgentRead } from "./agent-read";
 export { redisDriverOptions } from "./client";
 export { buildRedisConnectionOptions } from "./connection-options";
 export { readRedisHealth, readRedisPanel, runRedisMaintenance } from "./monitoring";
-export { readRedisObjectSource, redisTree } from "./objects";
+export { readRedisObjectSource, redisKeyScanPage, redisTree } from "./objects";
 export { closeRedisSession, endRedisScope, executeRedis, openRedisSession } from "./session";
 
 /** ioredis's own constructor, the driver every connection of the package is made by. */

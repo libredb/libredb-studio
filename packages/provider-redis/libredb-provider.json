@@ -17,7 +17,7 @@
     "objects": {
       "tree": "offered",
       "source": "offered",
-      "keyScan": "not-offered"
+      "keyScan": "offered"
     },
     "maintenance": {
       "run": "offered",
@@ -1045,6 +1045,16 @@
         "agentWalkScope": null,
         "schemaDiffScope": null,
         "maskedNameKinds": [],
+        "keyScan": {
+          "defaultCount": 500,
+          "maxCount": 1000,
+          "separator": ":",
+          "cursor": "decimal",
+          "pattern": "glob",
+          "totalScope": "database",
+          "database": "numbered",
+          "count": "hint"
+        },
         "declaresForeignKeys": false
       },
       "grants": {

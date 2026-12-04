@@ -3,8 +3,8 @@
  * groups and the function libraries `FUNCTION LIST` names as the two kinds, and a library's Lua source. Ported from
  * Studio's legacy provider (src/lib/db/providers/keyvalue/redis.ts at ee6a8a52f: `listContainers`, `countObjects`,
  * `listObjects`, `describeObject`, `describeObjects`, `readObjectSource`, `withDatabase`, `scanKeyGroups` and the
- * readers beside them) with its readings and sentences. The edit of a library is round G's (the object edit call), so
- * no part here offers one yet.
+ * readers beside them) with its readings and sentences, and the key browser's walk (`redisKeyScanPage`, the legacy
+ * `scanKeysPage`). The edit of a library is round G's (the object edit call), so no part here offers one yet.
  *
  * THE MODEL IS THE MANIFEST'S. The levels and kinds every read checks a path or a kind against are the manifest's
  * `objects` (`REDIS_OBJECT_MODEL`), handed to each read as a parameter, so a read never takes a database from a fixed
@@ -30,6 +30,8 @@ import {
   type ColumnSchema,
   type Container,
   type DatabaseObject,
+  type KeyScanAnswer,
+  type KeyScanRequest,
   type KindCount,
   type ObjectDetail,
   type ObjectDetailBatch,
@@ -43,6 +45,7 @@ import manifest from "../libredb-provider.json" with { type: "json" };
 import { KEY_NAMES_WITHHELD, PROFILE_SURFACE_REFUSED } from "./agent-surface";
 import { agentRefusalReason, isServerErrorReply, openRedisClient, redisError } from "./client";
 import { ConnectionError, QueryError, RefusedBeforeSendError } from "./kinds";
+import { integerReply } from "./monitoring";
 import { isStop, liveClient, type RedisSession, SESSION_CLOSED } from "./session";
 import { type CallTime, within } from "./time";
 
@@ -673,4 +676,99 @@ export async function readRedisObjectSource(
       },
     ],
   };
+}
+
+/**
+ * Whether an `INFO cluster` reply says the deployment is clustered: a cluster node answers `cluster_enabled:1` and a
+ * plain server `cluster_enabled:0`. Only the literal `1` is true and `0` false; a missing line, any other value, or a
+ * reply that is not text (how a refused `INFO cluster` arrives in a pipeline) is undefined, the deployment not having
+ * said, since a refusal is no evidence either way. The field is found by its name, never by its position.
+ */
+function parseClusterEnabled(reply: unknown): boolean | undefined {
+  if (typeof reply !== "string") return undefined;
+  for (const line of reply.split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("cluster_enabled:")) continue;
+    const value = trimmed.substring("cluster_enabled:".length).trim();
+    if (value === "1") return true;
+    if (value === "0") return false;
+    return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Every key's value type in one round trip: `TYPE` takes one key and Redis has no batch form, so the page pipelines one
+ * per key. A key whose `TYPE` the connection could not complete has no entry, and a pipeline that answered nothing
+ * (a null `exec`) leaves every key without one: nothing truthful is recorded for them, and nothing is guessed.
+ */
+async function readKeyTypes(client: Redis, keys: readonly string[]): Promise<Record<string, string>> {
+  if (keys.length === 0) return {};
+  const pipeline = client.pipeline();
+  for (const key of keys) pipeline.call("TYPE", key);
+  const replies = await pipeline.exec();
+  if (replies === null) return {};
+  const types: Record<string, string> = {};
+  replies.forEach(([error, reply], index) => {
+    if (error === null && typeof reply === "string") types[keys[index] as string] = reply;
+  });
+  return types;
+}
+
+/** Why a page left out a key whose name is empty, completing "N keys left out of this walk: ". */
+const EMPTY_KEY_NAME_SKIPPED =
+  'its name is empty, and the key browser shows no key without a name; the console reads it as "".';
+
+/**
+ * One page of the key browser's walk of one numbered database: `SCAN <cursor> [MATCH <pattern>] COUNT <count>`, the
+ * database's own `DBSIZE` as the page's total, whether the deployment is clustered, and each key's type.
+ *
+ * A CONNECTION OF ITS OWN (`withDatabase`), in the database the request names, else the session's: `SELECT` on the
+ * session's client would move everyone else using the stored connection. A database the server does not have is its
+ * `SELECT` refusal in the server's words, never a walk of database 0. A session of the agent read-only profile walks
+ * nothing: key names count as stored values.
+ *
+ * THE CURSOR AND THE PATTERN ARE THE REQUEST'S, sent to the server as they came: the server reads the cursor and
+ * refuses one it did not write, and matches the glob. A request with no pattern sends no `MATCH`, and Studio refuses an
+ * empty one before the call, since `MATCH ""` would match no key. `COUNT` is the server's hint, so a page may hold more keys than asked (the shape's `count: "hint"`).
+ *
+ * `DBSIZE` and `INFO cluster` ride one pipeline, the round trip the count already pays; a count the pipeline did not
+ * bring back fails the page, since a total nobody measured is no total. The `TYPE` batch is separate, sent only for a
+ * page holding keys (`readKeyTypes`).
+ *
+ * `SCAN` may return a key twice, even within one page, and promises no order; the page answers each key once, in the
+ * server's order, and a later page may name a key again. A key whose name is empty is left out and counted under
+ * `skipped`, since the key browser shows no key without a name.
+ */
+export async function redisKeyScanPage(
+  session: RedisSession,
+  request: KeyScanRequest,
+  call: CallTime,
+): Promise<KeyScanAnswer> {
+  refuseClosed(session);
+  if (session.options.readOnlyProfile) throw new QueryError(PROFILE_SURFACE_REFUSED);
+  const db = request.database ?? session.options.database;
+  return withDatabase(session, db, call, async (client) => {
+    const [cursor, scanned] =
+      request.pattern === undefined
+        ? await client.scan(request.cursor, "COUNT", request.count)
+        : await client.scan(request.cursor, "MATCH", request.pattern, "COUNT", request.count);
+    const replies = await client.pipeline().dbsize().info("cluster").exec();
+    const total = integerReply(replies?.[0]?.[1]);
+    if (total === undefined) {
+      throw replies?.[0]?.[0] ?? new QueryError("Redis answered no key count for this page of the walk");
+    }
+    const clustered = parseClusterEnabled(replies?.[1]?.[1]);
+    const keys = [...new Set(scanned.filter((key) => key !== ""))];
+    const emptyNames = scanned.filter((key) => key === "").length;
+    const types = await readKeyTypes(client, keys);
+    return {
+      keys,
+      cursor,
+      types,
+      total,
+      ...(clustered === undefined ? {} : { clustered }),
+      ...(emptyNames === 0 ? {} : { skipped: { count: emptyNames, reason: EMPTY_KEY_NAME_SKIPPED } }),
+    };
+  });
 }

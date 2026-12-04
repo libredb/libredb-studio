@@ -375,11 +375,13 @@ describe("the object surface under the profile", () => {
     expect(server.opened).toEqual([]);
   });
 
-  // The key walk is round G's (`objects.keyScan`, not offered yet); its refusal under the profile comes with it.
   test("the editor's surfaces refuse: the key walk, a grouping's detail and a raw command", async () => {
     const handle = await profiled();
     const surface =
       "A Redis handle opened under the agent read-only profile answers only the agent's metadata reads, through queryReadOnly.";
+    const walk = await rejection(record().objects?.keyScan?.(handle, { cursor: "0", count: 10 }, fakeCall()));
+    expect(walk.message).toBe(surface);
+    expect(refusalOf(walk).kind).toBe("query");
     const detail = await rejection(
       record().objects?.tree?.(handle, { action: "describe", path: ["2", "user:*"], kind: "keyspace" }, fakeCall()),
     );

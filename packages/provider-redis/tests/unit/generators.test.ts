@@ -6,14 +6,18 @@
  * The first three describes are Studio's legacy tests/unit/db/redis/query-generators.test.ts at ee6a8a52f, its titles,
  * inputs and assertions kept, the calls of Studio's `generateTableQuery` and `generateSelectQuery` made to the package's
  * functions, which take no engine and no capabilities. The text Redis's generator writes holds an em dash, written as
- * the escape \u2014 in each string literal so the pinned product text stays exact. Its title "a key the key browser
- * names reads that key, even where its name ends in :*" waits for the key browser's scope to reach a package's request
- * functions. The describe "generator output through the console's reader" holds the legacy provider suite's titles that
+ * the escape \u2014 in each string literal so the pinned product text stays exact; the key browser's scope is handed
+ * as Studio hands it (`namesKey`). The describe "generator output through the console's reader" holds the legacy provider suite's titles that
  * ran the generated text through the provider (tests/integration/db/redis-provider.test.ts at ee6a8a52f), run here
  * through the session's command on the suite's fake client.
  */
 import { beforeEach, describe, expect, test } from "bun:test";
-import { checkFunctionAnswer, type DialectRequestColumn, dialectRequestArguments } from "@libredb/provider-sdk/calls";
+import {
+  checkFunctionAnswer,
+  type DialectRequestColumn,
+  type DialectRequestScope,
+  dialectRequestArguments,
+} from "@libredb/provider-sdk/calls";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import { buildRedisConnectionOptions } from "../../src/connection-options";
@@ -35,9 +39,9 @@ function written(slot: string, path: readonly string[], text: string | null): st
   return text;
 }
 
-/** The click Studio runs for `path`, handed what Studio hands a request function. */
-function table(path: readonly string[], columns: readonly Column[] = []): string {
-  return written("redisTableQuery", path, redisTableQuery(...dialectRequestArguments(path, columns)));
+/** The click Studio runs for `path`, handed what Studio hands a request function, a tree click's scope unless named. */
+function table(path: readonly string[], columns: readonly Column[] = [], scope?: DialectRequestScope): string {
+  return written("redisTableQuery", path, redisTableQuery(...dialectRequestArguments(path, columns, scope)));
 }
 
 /** Generate Command for `path`, handed what Studio hands a request function. */
@@ -87,6 +91,14 @@ describe("redisTableQuery: the click", () => {
 
   test("bare key, zset sample -> ZRANGE k 0 -1 WITHSCORES", () => {
     expect(table(["counter"], typeCols("zset"))).toBe("ZRANGE counter 0 -1 WITHSCORES");
+  });
+
+  test("a key the key browser names reads that key, even where its name ends in :*", () => {
+    // `cache:*` is a legal key name, and the tree draws a group of the same name: only the caller knows which one it
+    // activated, so the key browser says so on the scope.
+    expect(table(["cache:*"], typeCols("string"), { namesKey: true, readOnly: false })).toBe("GET cache:*");
+    expect(table(["cache:*"], [], { namesKey: true, readOnly: false })).toBe("TYPE cache:*");
+    expect(table(["cache:*"], typeCols("string"))).toBe("SCAN 0 MATCH cache:* COUNT 50");
   });
 
   test('bare key, mixed sample ("string, hash") -> TYPE', () => {

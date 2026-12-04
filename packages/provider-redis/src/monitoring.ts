@@ -86,7 +86,7 @@ function formatDuration(ms: number): string {
  * `typeof reply === "number"` alone would refuse every one of them. A number is accepted as well, so a client built
  * without the option reads the same.
  */
-function integerReply(reply: unknown): number | undefined {
+export function integerReply(reply: unknown): number | undefined {
   if (typeof reply === "number") return Number.isInteger(reply) ? reply : undefined;
   return typeof reply === "string" && /^-?\d+$/.test(reply) ? Number(reply) : undefined;
 }

@@ -23,6 +23,7 @@ import {
 import { buildRedisConnectionOptions } from "../../src/connection-options";
 import { CancelledError, QueryError, RefusedBeforeSendError } from "../../src/kinds";
 import { readRedisHealth, readRedisPanel, runRedisMaintenance } from "../../src/monitoring";
+import { redisKeyScanPage } from "../../src/objects";
 import { closeRedisSession, openRedisSession, type RedisSession } from "../../src/session";
 import { testCall } from "../helpers/call";
 import { redisInput } from "../helpers/connection";
@@ -391,9 +392,11 @@ test("the tables and indexes panels, which the manifest does not offer, are refu
 });
 
 describe("integer replies past 2^53", () => {
-  // The legacy title also read the key-space page's total, which round G's key walk holds (implement.md, round D).
   test("still reads a small integer reply as an ordinary count", async () => {
+    // The counts the package reads for itself arrive as digit strings under `stringNumbers`, and still reach the
+    // overview and the key walk's page as numbers.
     expect((await overview()).tableCount).toBe(42);
+    expect((await redisKeyScanPage(session, { cursor: "0", count: 100 }, testCall())).total).toBe(42);
   });
 
   test("reads a count a client hands over as a JS number the same way", async () => {
