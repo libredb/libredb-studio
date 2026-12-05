@@ -31,13 +31,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine(engine, BUNDLED_FENCE_TAGS)).toBe(engine);
   });
 
-  test("db2 has no alias: `sqlpl` and `ibmdb2` name no engine (#786)", () => {
-    // Only the type-id itself is read as naming Db2; `sqlpl` is a language, not the product.
-    expect(fenceTagEngine("db2", BUNDLED_FENCE_TAGS)).toBe("db2");
-    expect(fenceTagEngine("sqlpl", BUNDLED_FENCE_TAGS)).toBeNull();
-    expect(fenceTagEngine("ibmdb2", BUNDLED_FENCE_TAGS)).toBeNull();
-  });
-
   test("an alias names the engine it is an alias for", () => {
     expect(fenceTagEngine("postgresql", BUNDLED_FENCE_TAGS)).toBe("postgres");
     expect(fenceTagEngine("pgsql", BUNDLED_FENCE_TAGS)).toBe("postgres");
@@ -70,8 +63,8 @@ describe("fenceTagEngine", () => {
     expect(isQueryFenceTag("sql", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("sql", BUNDLED_FENCE_TAGS)).toBeNull();
     // And the inverse ordering: a tag that names an engine always holds a query.
-    expect(isQueryFenceTag("db2", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("db2", BUNDLED_FENCE_TAGS)).toBe("db2");
+    expect(isQueryFenceTag("duckdb", BUNDLED_FENCE_TAGS)).toBe(true);
+    expect(fenceTagEngine("duckdb", BUNDLED_FENCE_TAGS)).toBe("duckdb");
   });
 
   test("cql names a language, so it holds a query without naming an engine", () => {

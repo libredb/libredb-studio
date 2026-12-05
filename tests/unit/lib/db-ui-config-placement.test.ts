@@ -90,9 +90,9 @@ describe("no comparison with an engine's id", () => {
   };
 
   test("the planted sample is found, so an empty answer below means something", () => {
-    expect(typeIdComparisons("s.tsx", 'const a = <p>{type === "postgres" && "x"}</p>; const b = "db2" !== t;')).toEqual(
-      ['type === "postgres"', '"db2" !== t'],
-    );
+    expect(
+      typeIdComparisons("s.tsx", 'const a = <p>{type === "postgres" && "x"}</p>; const b = "duckdb" !== t;'),
+    ).toEqual(['type === "postgres"', '"duckdb" !== t']);
     expect(typeIdComparisons("s.ts", 'const a = mode === "connectionString";')).toEqual([]);
   });
 

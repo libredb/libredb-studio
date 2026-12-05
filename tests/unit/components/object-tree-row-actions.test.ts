@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { describe, test, expect } from "bun:test";
 import { rowActions, type TreeRowActionHandlers } from "@/components/object-tree/row-actions";
 import type { TreeRowModel } from "@/components/object-tree/flatten";
-import { db2Capabilities } from "@/lib/db/providers/sql/db2/capabilities";
 import type { DatabaseObject, DialectOffers, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import { Wrench } from "lucide-react";
@@ -515,12 +514,6 @@ describe("rowActions on a folder row", () => {
     // offered a modal that wrote PostgreSQL DDL.
     const noCreate = capabilitiesOf({ objectKinds: [table], supportsInlineRowEdit: true });
     expect(idsFor(folderRow("table"), noCreate)).toEqual([]);
-  });
-
-  test("the real Db2 declarations offer no create on the Tables folder", () => {
-    const db2 = db2Capabilities({} as ProviderCapabilities);
-    expect(db2.objectKinds?.find((kind) => kind.id === "table")?.acceptsRowWrites).toBe(true);
-    expect(idsFor(folderRow("table"), db2)).toEqual([]);
   });
 });
 

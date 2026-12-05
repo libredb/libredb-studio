@@ -25,6 +25,24 @@ const HASH_COMMENT_ROW = (() => {
   return row;
 })();
 
+/**
+ * The grammar row of a planted package engine whose `#` is code (a name may open with it) and whose `[...]` quotes a
+ * name, the readings Db2's package states; no legacy engine reads both since Db2's move.
+ */
+const HASH_CODE_ROW = (() => {
+  const row = sqlTextOf(
+    plantedSqlEngine({
+      edit: (engine) => {
+        const grammar = (engine.sqlText as { grammar: Record<string, unknown> }).grammar;
+        grammar.hash = "code";
+        grammar.bracket = "quoted-identifier";
+      },
+    }).engine,
+  );
+  if (row === null) throw new Error("the planted engine serves no SQL text");
+  return row;
+})();
+
 // Each case reads the statement under a type's row of Studio's grammar table, the no-connection row where it names
 // none, or a planted row, as a browser caller hands the reader the row its engine's catalog entry composes
 // (`sqlTextOf`).
@@ -83,14 +101,14 @@ describe("resolveUpdateTarget", () => {
       expect(table(`SELECT * FROM "Orders"`)).toBe(`"Orders"`);
       expect(table(`SELECT * FROM "public"."Orders" WHERE id = 1`)).toBe(`"public"."Orders"`);
       expect(table("SELECT * FROM `orders` LIMIT 50", HASH_COMMENT_ROW)).toBe("`orders`");
-      expect(table("SELECT TOP 50 * FROM [dbo].[users]", "db2")).toBe("[dbo].[users]");
+      expect(table("SELECT TOP 50 * FROM [dbo].[users]", HASH_CODE_ROW)).toBe("[dbo].[users]");
       expect(table(`SELECT * FROM public."Orders"`)).toBe(`public."Orders"`);
     });
 
     test("reads the shapes the app's own table-click generates", () => {
       expect(table("SELECT * FROM users LIMIT 50;")).toBe("users");
-      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", "db2")).toBe("users");
-      expect(table("SELECT TOP 50 * FROM users;", "db2")).toBe("users");
+      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", "postgres")).toBe("users");
+      expect(table("SELECT TOP 50 * FROM users;", HASH_CODE_ROW)).toBe("users");
     });
 
     test("is not fooled by a table named after a clause keyword", () => {
@@ -476,7 +494,7 @@ describe("resolveUpdateTarget", () => {
       // And the paginated shapes the app itself generates still read, since none of them
       // carries a comma at all.
       expect(table("SELECT * FROM users LIMIT 10 OFFSET 20")).toBe("users");
-      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", "db2")).toBe("users");
+      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", "duckdb")).toBe("users");
       expect(table("SELECT * FROM users FOR UPDATE")).toBe("users");
     });
   });
@@ -599,7 +617,7 @@ describe("resolveUpdateTarget", () => {
       // SQL Server. Neither is one this editor will write unquoted, which is a fact about
       // the editor - saying the query names no table would be a claim about the query.
       expect(reason("SELECT * FROM 9lives", HASH_COMMENT_ROW)).toContain("not a name this editor can write");
-      expect(reason("SELECT * FROM #tmp", "db2")).toContain("not a name this editor can write");
+      expect(reason("SELECT * FROM #tmp", HASH_CODE_ROW)).toContain("not a name this editor can write");
     });
 
     test("does not tell an empty tab it is not a SELECT", () => {

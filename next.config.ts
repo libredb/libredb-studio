@@ -222,19 +222,12 @@ const nextConfig: NextConfig = {
   // `@duckdb/node-bindings` is listed next to `@duckdb/node-api` on purpose: it is
   // the loader that does a bare top-level `require('@duckdb/node-bindings-<platform>-
   // <arch>/duckdb.node')`, so it is the module that must never be bundled.
-  // `db2-node` is a napi-rs package: its index.js requires
-  // `./db2-node.<triple>.node` and falls back to `require('db2-node-<triple>')`,
-  // a package that does not exist. Bundled, the first is a non-ecmascript asset
-  // and the second an unresolvable module, the two failures above. External,
-  // file tracing still follows those static literals to all eight addons, and
-  // the Dockerfiles and payload scripts prune them to the platform.
   serverExternalPackages: [
     "pg",
     "better-sqlite3",
     "ssh2",
     "@duckdb/node-api",
     "@duckdb/node-bindings",
-    "db2-node",
     // The provider loader stays external so that instrumentation and every route share one module and one registry,
     // and its import() of a package entry runs as Node's own: bundled, Turbopack stubs that import with a throw
     // (docs/providers/CONTRACT.md, clause C-90; docs/TOOLCHAIN.md, "The provider loader").

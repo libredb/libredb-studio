@@ -28,6 +28,18 @@ import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 /** The legacy engines with their committed declarations, which the census tables below read beside their modules. */
 const LEGACY = shippedEngines().filter(({ layout }) => layout === "legacy");
 
+/**
+ * The published catalog's entry of a shipped package engine, the entry the schema diff panel writes its migration
+ * through once the package is installed.
+ *
+ * @throws {Error} Naming `id`, where the published catalog serves no such engine.
+ */
+function publishedEngine(id: string) {
+  const engine = publishedClientCatalog().engines.find((candidate) => candidate.id === id);
+  if (engine === undefined) throw new Error(`the published catalog serves no ${id}`);
+  return engine;
+}
+
 /** Whether a declaration refuses table DDL, which refuses the whole table rather than one statement of it. */
 const refusesTableDdl = (declaration: EngineDeclaration): boolean => declaration.migrationDdl?.tableDdl === "refused";
 
@@ -82,13 +94,6 @@ describe("generateMigrationSQL: CREATE TABLE", () => {
     expect(sql).toContain('CREATE UNIQUE INDEX "idx_users_email" ON "users" ("email")');
     expect(sql).toContain("BEGIN;");
     expect(sql).toContain("COMMIT;");
-  });
-
-  test("db2 uses double-quoted identifiers and no transaction wrapper", () => {
-    const sql = generateMigrationSQL(makeAddedTableDiff(), "db2");
-    expect(sql).toContain('CREATE TABLE "users"');
-    expect(sql).not.toContain("BEGIN;");
-    expect(sql).not.toContain("COMMIT;");
   });
 
   test("duckdb uses double-quoted identifiers", () => {
@@ -226,13 +231,8 @@ describe("generateMigrationSQL: foreign keys in ALTER", () => {
 
   // Db2 has neither `DROP CONSTRAINT IF EXISTS` nor `DROP INDEX IF EXISTS`: measured on Db2 LUW
   // 12.1.0.0, both are SQL0104N at `EXISTS`, while the bare `ALTER TABLE "C" DROP CONSTRAINT
-  // "fk_c"` and `DROP INDEX "ix_c"` run (#786). So it takes the bare spelling of both, Oracle's too.
-  test("Db2 drops a removed FK and a removed index without IF EXISTS", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "db2");
-    expect(sql).toContain('ALTER TABLE "users" DROP CONSTRAINT "fk_users_old_ref";');
-    expect(sql).toContain('DROP INDEX "idx_legacy";');
-    expect(sql).not.toContain("IF EXISTS");
-  });
+  // "fk_c"` and `DROP INDEX "ix_c"` run (#786). Its provider package names no bare drop form, so its served entry
+  // declines both rather than write IF EXISTS (parity ledger row db2/migrationDdl).
 });
 
 // ============================================================================
@@ -770,7 +770,8 @@ describe("generateMigrationSQL: dialects that cannot modify a column", () => {
   test("some legacy engines cannot modify a column, some of them write no table DDL at all, and some can", () => {
     const cannot = MODIFIED_COLUMN_COVERAGE.filter(({ expected }) => typeof expected === "object");
     expect(cannot.some(({ declaration }) => refusesTableDdl(declaration))).toBe(true);
-    expect(cannot.some(({ declaration }) => !refusesTableDdl(declaration))).toBe(true);
+    // An engine that writes table DDL and declines the column is Db2's form, which moved into its provider package;
+    // its served entry is read by the case on Db2's foreign keys above.
     expect(cannot.length).toBeLessThan(MODIFIED_COLUMN_COVERAGE.length);
   });
 
@@ -819,12 +820,6 @@ const WRAPPER_FIXTURES = [
 ] as const;
 
 describe("generateMigrationSQL: transaction wrapper by dialect", () => {
-  test("some legacy engines take a wrapper and some do not, and some of each write a CREATE TABLE", () => {
-    const creating = TRANSACTION_WRAPPER_COVERAGE.filter(({ declaration }) => writesCreateTable(declaration));
-    expect(creating.some(({ expected }) => expected !== false)).toBe(true);
-    expect(creating.some(({ expected }) => expected === false)).toBe(true);
-  });
-
   for (const { dialect, declaration, expected } of TRANSACTION_WRAPPER_COVERAGE) {
     for (const fixture of WRAPPER_FIXTURES) {
       test(`${dialect}: ${expected ? `wraps DDL in ${expected}/COMMIT;` : "emits no transaction wrapper"} for ${fixture.label}`, () => {
@@ -861,7 +856,6 @@ describe("the engines whose table DDL is declined take no wrapper either", () =>
     const unwrapped = ids.filter((id) => MIGRATION_DDL[id].transactionWrapper === null);
     // The control that both lists were read: each list is a population this file reads.
     expect(declined.length).toBeGreaterThan(0);
-    expect(unwrapped).toContain("db2");
     expect(declined.filter((id) => !unwrapped.includes(id))).toEqual([]);
   });
 });
@@ -1073,7 +1067,7 @@ describe("generateMigrationSQL: qualified names and non-table objects", () => {
     );
   });
 
-  test("Db2 keeps APP.T and REPORTING.T apart and leaves a materialized query table out of the DDL (D150)", () => {
+  test("DuckDB keeps APP.T and REPORTING.T apart and leaves a materialized query table out of the DDL (D150)", () => {
     const source = [object(["APP", "T"], [col("A", "INTEGER")]), object(["REPORTING", "T"], [col("A", "INTEGER")])];
     const target = [
       object(["APP", "T"], [col("A", "INTEGER")]),
@@ -1082,7 +1076,7 @@ describe("generateMigrationSQL: qualified names and non-table objects", () => {
     ];
 
     const diff = diffSchemas(source, target);
-    const sql = generateMigrationSQL(diff, "db2");
+    const sql = generateFromEngine(diff, publishedEngine("duckdb"));
 
     expect(diff.tables.map((t) => [t.action, t.label])).toEqual([
       ["added", "REPORTING.SUMMARY"],

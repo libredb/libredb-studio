@@ -735,26 +735,28 @@ describe("what the monitoring route answers today, which the host core keeps", (
     }
     expect((defaults.getStorageStats as Mocked).mock.calls).toEqual([[]]);
 
-    // Db2's row declares the performance, the slow queries, the sessions, the indexes and the storage not offered.
-    const db2 = panelProvider("db2");
-    const narrow = await send(db2, "db2");
+    // LibreDB's row declares the performance, the slow queries, the sessions and the indexes not offered.
+    const db2 = panelProvider("libredb");
+    const narrow = await send(db2, "libredb");
     const body = await parseResponseJSON<Record<string, unknown>>(narrow);
     expect(narrow.status).toBe(200);
-    for (const member of [
-      "getPerformanceMetrics",
-      "getSlowQueries",
-      "getActiveSessions",
-      "getIndexStats",
-      "getStorageStats",
-    ] as const) {
+    for (const member of ["getPerformanceMetrics", "getSlowQueries", "getActiveSessions", "getIndexStats"] as const) {
       expect(db2[member]).not.toHaveBeenCalled();
     }
+    expect((db2.getStorageStats as Mocked).mock.calls).toEqual([[]]);
     expect((db2.getOverview as Mocked).mock.calls).toEqual([[]]);
     const [[tablesArgument]] = (db2.getTableStats as Mocked).mock.calls as [[Record<string, unknown>]];
     expect(Object.keys(tablesArgument)).toEqual(["schema"]);
     expect(tablesArgument.schema).toBeUndefined();
-    expect(body.notOffered).toEqual(["performance", "slowQueries", "activeSessions", "indexes", "storage"]);
-    expect(Object.keys(body).sort()).toEqual(["maintenance", "notOffered", "overview", "tables", "timestamp"]);
+    expect(body.notOffered).toEqual(["performance", "slowQueries", "activeSessions", "indexes"]);
+    expect(Object.keys(body).sort()).toEqual([
+      "maintenance",
+      "notOffered",
+      "overview",
+      "storage",
+      "tables",
+      "timestamp",
+    ]);
   });
 
   test("the payload is the panels' answers, the engine's sentence for a failed panel, the panels not offered and the connected provider's maintenance", async () => {

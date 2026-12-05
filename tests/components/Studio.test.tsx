@@ -958,7 +958,7 @@ describe("Studio", () => {
   });
 
   test("confirming the delete dialog removes connection and updates list", () => {
-    const remaining = [{ id: "c2", type: "db2", name: "Oracle" }];
+    const remaining = [{ id: "c2", type: "duckdb", name: "Oracle" }];
     mockStorageGetConnections.mockReturnValue(remaining);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, remaining[0]] };
     render(<Studio />);
@@ -996,7 +996,7 @@ describe("Studio", () => {
   // through the fallback, which does not count as using it; the person's setter would read a connection whose requests
   // resume billed compute with no click.
   test("deleting the open connection makes the first one left active as a fallback, never as a pick", () => {
-    const remaining = [{ id: "c2", type: "db2", name: "Cloud" }];
+    const remaining = [{ id: "c2", type: "duckdb", name: "Cloud" }];
     mockStorageGetConnections.mockReturnValue(remaining);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, remaining[0]] };
     render(<Studio />);
@@ -1011,7 +1011,7 @@ describe("Studio", () => {
   // FND-1: a connection whose type names no provider is never made active by the page, so the fallback skips it.
   test("deleting the active connection falls back past a connection whose type names no provider", () => {
     const unknown = { id: "u1", type: "acmefoo", name: "Acme" };
-    const next = { id: "c2", type: "db2", name: "Oracle" };
+    const next = { id: "c2", type: "duckdb", name: "Oracle" };
     mockStorageGetConnections.mockReturnValue([unknown, next]);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, unknown, next] };
     render(<Studio />);
@@ -1028,7 +1028,7 @@ describe("Studio", () => {
   test("deleting the active connection falls back to a connection of a served package engine listed first", () => {
     const gone = { id: "g1", type: "acmegone", name: "Acme Gone" };
     const served = { id: "s1", type: "acmebrowse", name: "Acme Browse" };
-    const next = { id: "c2", type: "db2", name: "Oracle" };
+    const next = { id: "c2", type: "duckdb", name: "Oracle" };
     mockStorageGetConnections.mockReturnValue([gone, served, next]);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, gone, served, next] };
     render(<Studio />, { catalog: plantedClientCatalog(["acmebrowse"], ["acmegone"]).client });
@@ -3419,11 +3419,11 @@ describe("Studio", () => {
   });
 
   test("QueryEditor, the Test Data dialog and the import dialog are handed the active connection's type, which picks an SQL engine's quoting", () => {
-    connMgrOverride = { activeConnection: { ...pgConn, type: "db2" } };
+    connMgrOverride = { activeConnection: { ...pgConn, type: "duckdb" } };
     render(<Studio />);
-    expect(capturedQueryEditorProps.databaseType).toBe("db2");
-    expect(capturedTestDataProps.databaseType).toBe("db2");
-    expect(capturedDataImportProps.databaseType).toBe("db2");
+    expect(capturedQueryEditorProps.databaseType).toBe("duckdb");
+    expect(capturedTestDataProps.databaseType).toBe("duckdb");
+    expect(capturedDataImportProps.databaseType).toBe("duckdb");
   });
 
   test("QueryEditor onExplain executes explain query", () => {

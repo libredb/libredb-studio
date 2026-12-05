@@ -313,7 +313,10 @@ describe("the connection form layout", () => {
     expect(connectionFormLayout(engineConnectionForm(noPort, "acmenoportform"), {})).toMatchObject({
       takesPort: false,
     });
-    expect(connectionFormLayout(CONNECTION_FORM.db2, {})).toMatchObject({ takesInsecureAuthConsent: true });
+    // No legacy engine takes the consent since Db2 moved into its provider package: a planted form that lists it does.
+    expect(
+      connectionFormLayout(spec(["host", "port", "user", "password", "database", "allowInsecureAuth"]), {}),
+    ).toMatchObject({ takesInsecureAuthConsent: true });
   });
 
   test("draws one address row for an entry that lists the port before the host", () => {

@@ -235,6 +235,8 @@ export async function bootAdmission(
         heldNames: STUDIO_HELD_NAMES,
         deadlineMs,
         onLateSettle: (settle) => logLateSettle(ROUTE, pkg, settle),
+        // Native addons are admitted only in a package Studio itself ships (admission's step 8).
+        nativeAddons: directory === "bundled" ? "declared" : "refused",
       });
       if (answer.admitted) {
         // A bundled package's grants are its manifest's, read once its manifest is validated, before the set rules.

@@ -4,7 +4,7 @@ import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { channelEnabledEngines, HELD_BACK } from "../../src/backend/channel";
 import { backendForkOptions } from "../../src/host/fork-options";
-import { PACKAGE_ENGINE, plantedPackageCatalog } from "../fakes/package-catalog";
+import { committedPackageCatalog, PACKAGE_ENGINE, plantedPackageCatalog } from "../fakes/package-catalog";
 
 describe("the VS Code channel's enabled engines", () => {
   it("the backend enables every served external engine HELD_BACK does not hold, in the catalog's order", () => {
@@ -20,9 +20,11 @@ describe("the VS Code channel's enabled engines", () => {
   });
 
   it("names only served external engines, enabled or held back", () => {
+    // Db2 is held back as a bundled provider package's engine, so the served set is the legacy records and its package.
+    const { engines } = committedPackageCatalog("provider-db2");
     assert.deepEqual(
-      [...channelEnabledEngines(LEGACY_ENGINES), ...Object.keys(HELD_BACK)].filter(
-        (id) => LEGACY_ENGINES.get(id)?.client.location !== "external",
+      [...channelEnabledEngines(engines), ...Object.keys(HELD_BACK)].filter(
+        (id) => engines.get(id)?.client.location !== "external",
       ),
       [],
     );

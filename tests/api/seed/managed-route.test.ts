@@ -7,7 +7,7 @@ import path from "path";
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
 process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "multi-role-config.yaml");
 process.env.ADMIN_PG_PASS = "admin-secret";
-process.env.USER_DB2_PASS = "user-secret";
+process.env.USER_ANALYTICS_PASS = "user-secret";
 process.env.SHARED_PG_PASS = "shared-secret";
 process.env.BOTH_PG_PASS = "both-secret";
 
@@ -393,7 +393,7 @@ describe("GET /api/connections/managed", () => {
       "valid-config.yaml",
     );
     process.env.TEST_PG_PASSWORD = "pg-pass";
-    process.env.TEST_DB2_PASSWORD = "mysql-pass";
+    process.env.TEST_ANALYTICS_PASSWORD = "mysql-pass";
     process.env.TEST_PG_URI = "postgresql://host/db";
     process.env.TEST_REPLICA_PASSWORD = randomUUID();
     resetCache();
@@ -406,7 +406,7 @@ describe("GET /api/connections/managed", () => {
 
     process.env.SEED_CONFIG_PATH = origPath;
     delete process.env.TEST_PG_PASSWORD;
-    delete process.env.TEST_DB2_PASSWORD;
+    delete process.env.TEST_ANALYTICS_PASSWORD;
     delete process.env.TEST_PG_URI;
     delete process.env.TEST_REPLICA_PASSWORD;
     resetCache();
@@ -431,10 +431,10 @@ describe("GET /api/connections/managed", () => {
     const res = await GET();
     expect(res.status).toBe(200);
     const data = await res.json();
-    const editable = data.connections.find((c: { seedId: string }) => c.seedId === "vault-db2");
+    const editable = data.connections.find((c: { seedId: string }) => c.seedId === "vault-analytics");
     const locked = data.connections.find((c: { seedId: string }) => c.seedId === "vault-postgres");
 
-    expect(editable.password).toBe("${vault:secret/data/prod/db2#password}");
+    expect(editable.password).toBe("${vault:secret/data/prod/analytics#password}");
     expect(locked.password).toBeUndefined();
     expect(JSON.stringify(data)).not.toContain("vault-secret");
 

@@ -40,8 +40,16 @@
  *    runtime; a package of this contract is a JavaScript bundle (`isTypeScriptFile`);
  * 7. its import closure (`./provider-closure`), over the import record its lock entry gives (`PROVIDER_LOAD_FAILED`,
  *    `closure-outside`);
- * 8. native addons: a `.node` file in any letter case (`isNativeAddonFile`), or a manifest declaring `runtime.native`
- *    (`declaresNativePackages`) (`PROVIDER_NATIVE_UNSUPPORTED`), until a later milestone decides native admission;
+ * 8. native addons (`PROVIDER_NATIVE_UNSUPPORTED`), as `options.nativeAddons` says. Under `"refused"`, which boot
+ *    passes for the operator's providers directory, a `.node` file in any letter case (`isNativeAddonFile`,
+ *    `native-file`) and a manifest declaring `runtime.native` (`declaresNativePackages`, `native-declared`) are refused,
+ *    since a third-party package's native code is not admitted (DESIGN Q15, open). Under `"declared"`, which boot passes
+ *    for Studio's bundled providers directory alone (owner, 2026-12-05: a native addon is admitted only in a package
+ *    Studio itself ships, the same code that ran from Studio's own node_modules before its engine moved into a
+ *    package), a package whose manifest declares `runtime.native` may hold the `.node` files its targets name as their
+ *    `file` (`declaredNativeFiles`), compared as written, and no other (`native-undeclared`); a declared file may be
+ *    absent, since each channel's bundled step keeps only its own targets' addons; a `.node` file in a package that
+ *    declares no `runtime.native` is `native-file` as in the operator's directory;
  * 9. the import, by the loader under the caller's deadline; a loader refusal is `PROVIDER_LOAD_FAILED` with the
  *    loader's reason, and the thrown value of `import-threw` is answered as `cause`, for the host's log only;
  * 10. the record's manifest equal to the file's: compared by own data properties of plain objects and arrays, key order
@@ -127,10 +135,40 @@ export function isNativeAddonFile(file: string): boolean {
   return file.toLowerCase().endsWith(".node");
 }
 
-/** Whether a manifest's `runtime` declares native packages, `runtime.native`, which admission refuses (step 8). */
-export function declaresNativePackages(runtime: object): boolean {
+/**
+ * Whether a manifest's `runtime` declares native packages, `runtime.native`, which admission refuses in the operator's
+ * providers directory (step 8).
+ */
+function declaresNativePackages(runtime: object): boolean {
   return Object.hasOwn(runtime, "native");
 }
+
+/**
+ * The package-relative paths of the native addons a manifest's `runtime` declares, each `runtime.native[].targets[].file`
+ * that is a string, as written. It reads a manifest's value before or without the schema (the pack step reads the
+ * built manifest before admission does), so any other shape declares no file; admission reads it of a manifest the
+ * validator admitted.
+ */
+export function declaredNativeFiles(runtime: object): ReadonlySet<string> {
+  const files = new Set<string>();
+  const native = ownData(runtime, "native")?.value;
+  if (!Array.isArray(native)) return files;
+  for (const nativePackage of native) {
+    const targets = isObject(nativePackage) ? ownData(nativePackage, "targets")?.value : undefined;
+    if (!Array.isArray(targets)) continue;
+    for (const target of targets) {
+      const file = isObject(target) ? ownData(target, "file")?.value : undefined;
+      if (typeof file === "string") files.add(file);
+    }
+  }
+  return files;
+}
+
+/**
+ * Which native addons admission admits (step 8): `"declared"`, the `.node` files a package's manifest declares under
+ * `runtime.native`, for a package of Studio's bundled providers directory; `"refused"`, none, for the operator's.
+ */
+type NativeAddonAdmission = "declared" | "refused";
 
 /** What admission needs besides the package. */
 export interface AdmissionOptions {
@@ -142,6 +180,8 @@ export interface AdmissionOptions {
   readonly deadlineMs: number;
   /** The loader's port for an import that settles after its refusal. */
   readonly onLateSettle: (settle: LateSettle) => void;
+  /** Which native addons step 8 admits: `"declared"` for Studio's bundled providers directory alone. */
+  readonly nativeAddons: NativeAddonAdmission;
 }
 
 /** A package admitted, or refused with its first refusal. */
@@ -278,6 +318,25 @@ function checkTypeScript(pkg: VerifiedPackage): void {
   }
 }
 
+/** Refuses the native addons step 8 does not admit under `nativeAddons`; see the module's docblock. */
+function checkNativeAddons(pkg: VerifiedPackage, manifest: ProviderManifest, nativeAddons: NativeAddonAdmission): void {
+  const addons = pkg.files.filter((file) => isNativeAddonFile(file.path));
+  const declares = declaresNativePackages(manifest.runtime);
+  if (nativeAddons === "declared" && declares) {
+    const declared = declaredNativeFiles(manifest.runtime);
+    if (addons.some((file) => !declared.has(file.path))) {
+      throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_NATIVE_UNSUPPORTED", rule: "native-undeclared" }));
+    }
+    return;
+  }
+  if (addons.length > 0) {
+    throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_NATIVE_UNSUPPORTED", rule: "native-file" }));
+  }
+  if (declares) {
+    throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_NATIVE_UNSUPPORTED", rule: "native-declared" }));
+  }
+}
+
 /** The admission of `pkg`, before its answer is built; every refusal is thrown as `Refused`. */
 async function admit(pkg: VerifiedPackage, options: AdmissionOptions): Promise<AdmittedProviderRecord> {
   const manifest = admitManifest(pkg, options.validator, options.heldNames);
@@ -287,12 +346,7 @@ async function admit(pkg: VerifiedPackage, options: AdmissionOptions): Promise<A
   if (closureOutside(pkg.imports)) {
     throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_LOAD_FAILED", rule: "closure-outside" }));
   }
-  if (pkg.files.some((file) => isNativeAddonFile(file.path))) {
-    throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_NATIVE_UNSUPPORTED", rule: "native-file" }));
-  }
-  if (declaresNativePackages(manifest.runtime)) {
-    throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_NATIVE_UNSUPPORTED", rule: "native-declared" }));
-  }
+  checkNativeAddons(pkg, manifest, options.nativeAddons);
   const loaded = await loadPackage(pkg.entryFile, {
     deadlineMs: options.deadlineMs,
     onLateSettle: options.onLateSettle,

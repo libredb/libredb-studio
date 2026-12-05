@@ -122,8 +122,6 @@ export default defineConfig({
     // addon into the published ESM/CJS bundles.
     "@duckdb/node-api",
     "@duckdb/node-bindings",
-    // The Db2 driver's loader ends in a native `require('./db2-node.<triple>.node')`.
-    "db2-node",
     // gRPC, which core's binding of the SDK's gRPC entry (src/lib/db/grpc/) loads.
     "@grpc/grpc-js",
     "@libredb/libredb",

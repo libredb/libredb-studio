@@ -79,7 +79,7 @@ const IDENTIFIERS: ReadonlyArray<readonly [DatabaseType, (name: string) => strin
 // provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
 const PLACEHOLDERS: ReadonlyArray<readonly [DatabaseType, (position: number) => string]> = [
   ["postgres", placeholderDollar],
-  ["db2", placeholderQuestion],
+  ["duckdb", placeholderQuestion],
 ];
 
 describe("SQL writing shared building blocks", () => {
@@ -201,7 +201,7 @@ const BINARY_FORMS: ReadonlyArray<
 > = [
   [bundled("postgres"), binaryPgBytea, "'\\x0102deadbeef'::bytea", "'\\x'::bytea"],
   [stating("binaryZeroX"), binaryZeroX, "0x0102deadbeef", "0x"],
-  [bundled("db2"), binaryBinaryHex, "BX'0102deadbeef'", "BX''"],
+  [stating("binaryBinaryHex"), binaryBinaryHex, "BX'0102deadbeef'", "BX''"],
   [stating("binaryHexToRaw"), binaryHexToRaw, "HEXTORAW('0102deadbeef')", "HEXTORAW('')"],
   [stating("binaryUnhex"), binaryUnhex, "unhex('0102deadbeef')", "unhex('')"],
   [stating("binaryStandardHex"), binaryStandardHex, "X'0102deadbeef'", "X''"],

@@ -217,10 +217,12 @@ SQLITE_BODY=$(curl -s -b "$WORK/cookies.txt" -X POST "$BASE/api/db/query" -H "Co
 # and the node26 tier is precisely where an ABI-bound addon would fail.
 DUCKDB_BODY=$(curl -s -b "$WORK/cookies.txt" -X POST "$BASE/api/db/query" -H "Content-Type: application/json" \
   -d "{\"connection\":{\"id\":\"engine-smoke-duckdb\",\"type\":\"duckdb\",\"name\":\"engine-smoke-duckdb\",\"database\":\"$WORK/smoke.duckdb\"},\"sql\":\"SELECT 41+1 AS a\"}")
-# The third native module, db2-node (#786), against a closed port: there is no
-# Db2 server here, so the assertion is the failure class. A loaded driver gets
-# as far as the socket and reports the refusal; a missing or unloadable addon
-# never reaches it and surfaces as a module or binding error instead. The
+# The third native module, db2-node (#786), inside the Db2 provider package
+# under providers/, against a closed port: there is no Db2 server here, so the
+# assertion is the failure class. A loaded driver gets as far as the socket and
+# reports the refusal; a missing or unloadable addon never reaches it and
+# surfaces as a module or binding error, or as the package's sentence for an
+# addon its build does not hold, instead. The
 # connection opts in to sending its password without TLS: without that the
 # provider refuses it before any socket opens, and the refusal says nothing
 # about whether the addon loaded.
@@ -232,8 +234,9 @@ check_absent "launcher prints no runtime warning" "$LAUNCHER_LOG" "STORAGE_PROVI
 check "sqlite connection works via node:sqlite" "$SQLITE_BODY" '"a":42'
 check "duckdb connection works via @duckdb/node-api" "$DUCKDB_BODY" '"a":42'
 check "db2 connection reaches the network via db2-node" "$DB2_BODY" "Connection refused"
-check_absent "db2-node resolves from the server chunk" "$DB2_BODY" "Cannot find module"
+check_absent "db2-node resolves inside its provider package" "$DB2_BODY" "Cannot find module"
 check_absent "db2-node loads its native addon" "$DB2_BODY" "Failed to load native binding"
+check_absent "the Db2 provider package holds this platform's addon" "$DB2_BODY" "is not in this build"
 
 kill "$SERVER_PID" 2>/dev/null || true
 wait "$SERVER_PID" 2>/dev/null || true

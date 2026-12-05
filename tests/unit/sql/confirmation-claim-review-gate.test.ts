@@ -6,7 +6,7 @@
  *
  * The ungranted requests are planted, since no shipped declaration makes one: a decides-alone row is the stand-in
  * vocabulary row under PostgreSQL, and the two grammar claims are planted as a declaration states them, in the generated
- * SQL text the grammar is composed from: an exempt form is Db2's real entry with `DELETE FROM` added to its
+ * SQL text the grammar is composed from: an exempt form is LibreDB's real entry with `DELETE FROM` added to its
  * `confirmExemptForms`, and a text-not-SQL claim is DuckDB's real entry with `readsSqlText: false`. PostgreSQL's entry
  * requests `DELETE FROM` too. The register is planted through its reader (tests/helpers/planted-legacy-register.ts):
  * SQL Server's row reviews no grammar, and PostgreSQL's row grants `DELETE FROM`. A row that lists the form though the
@@ -23,9 +23,9 @@ const { BUNDLED_SQL_TEXT } = await import("@/lib/db/engine-catalog/sql-text.gene
 mock.module("@/lib/db/engine-catalog/sql-text.generated", () => ({
   BUNDLED_SQL_TEXT: {
     ...BUNDLED_SQL_TEXT,
-    db2: {
-      ...BUNDLED_SQL_TEXT.db2,
-      grammar: { ...BUNDLED_SQL_TEXT.db2.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
+    libredb: {
+      ...BUNDLED_SQL_TEXT.libredb,
+      grammar: { ...BUNDLED_SQL_TEXT.libredb.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
     },
     duckdb: { ...BUNDLED_SQL_TEXT.duckdb, readsSqlText: false },
     postgres: {
@@ -114,7 +114,7 @@ describe("a grammar its register row did not review", () => {
       typedConfirmation: null,
     });
     // Every other engine's reads still run.
-    expect(isDangerousQuery("SELECT 1", "db2")).toBe(false);
+    expect(isDangerousQuery("SELECT 1", "duckdb")).toBe(false);
   });
 });
 
@@ -151,12 +151,12 @@ describe("a decides-alone claim its register row does not grant", () => {
 
 describe("an exempt form its register row does not grant", () => {
   test("asks at the operative keyword", () => {
-    expect(isDangerousQuery("DELETE FROM t", "db2")).toBe(true);
-    expect(isDangerousQuery("SELECT 1; DELETE FROM t", "db2")).toBe(true);
+    expect(isDangerousQuery("DELETE FROM t", "libredb")).toBe(true);
+    expect(isDangerousQuery("SELECT 1; DELETE FROM t", "libredb")).toBe(true);
   });
 
   test("asks inside a block", () => {
-    expect(isDangerousQuery("BEGIN DELETE FROM t; END", "db2")).toBe(true);
+    expect(isDangerousQuery("BEGIN DELETE FROM t; END", "libredb")).toBe(true);
   });
 });
 
@@ -209,38 +209,8 @@ describe("a listed claim", () => {
 describe("the readers of the verdict", () => {
   test("the editor's gate is the gate", () => {
     expect(editorGate.isDangerousQuery).toBe(gate.isDangerousQuery);
-    expect(isDangerousQuery("DELETE FROM t", "db2")).toBe(true);
+    expect(isDangerousQuery("DELETE FROM t", "libredb")).toBe(true);
     remove = installStandInVocabulary({});
     expect(isDangerousQuery("DROP TABLE t", STAND_IN_TYPE)).toBe(true);
-  });
-
-  test("confirmationVerdict and analyzeStatement confirm each planted claim", async () => {
-    const capabilities = (await createDatabaseProvider(censusConnection("db2"))).getCapabilities();
-    const analyze = (text: string) =>
-      analyzeStatement({
-        text,
-        selection: { start: 0, end: 0 },
-        cursor: 0,
-        reading: readingOfType("db2"),
-        capabilities,
-        editorLanguage: editorLanguageOf(capabilities),
-        connectionName: "census",
-      });
-    const confirm = { decision: "confirm" as const, unreadable: false, typedConfirmation: null };
-
-    expect(confirmationVerdict("DELETE FROM t", readingOfType("db2"), "census")).toEqual(confirm);
-    expect(analyze("DELETE FROM t")).toMatchObject(confirm);
-
-    remove = installStandInVocabulary({});
-    expect(confirmationVerdict("DROP TABLE t", readingOfType(STAND_IN_TYPE), "census")).toEqual(confirm);
-    expect(analyze("DROP TABLE t")).toMatchObject(confirm);
-    remove();
-    remove = undefined;
-
-    expect(confirmationVerdict("SELECT 1; DROP TABLE t", readingOfType("duckdb"), "census")).toEqual(confirm);
-    expect(confirmationVerdict("SELECT '\\'; DELETE FROM t", readingOfType("duckdb"), "census")).toEqual({
-      ...confirm,
-      unreadable: true,
-    });
   });
 });

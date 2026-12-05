@@ -708,6 +708,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["cassandra"], line: '| "cassandra"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["mysql"], line: '| "mysql"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["oracle"], line: '| "oracle"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["db2"], line: '| "db2"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -724,6 +725,18 @@ export const PATH_EXCEPTIONS: readonly PathException[] = [
 
 /** The reviewed claims that a single-consumer contract member gains its second consumer with a legacy engine's move. */
 export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
+  {
+    member: "runtime.native",
+    engines: ["duckdb"],
+    reason:
+      "the legacy DuckDB provider loads its driver's native addon from Studio's node_modules (@duckdb/node-bindings and its per-platform packages), the fact this member states as data for a package that carries its addon",
+  },
+  {
+    member: "runtime.native[].targets[].libc",
+    engines: ["duckdb"],
+    reason:
+      "DuckDB's driver ships a glibc and a musl addon for Linux (@duckdb/node-bindings-linux-x64 and @duckdb/node-bindings-linux-x64-musl among its optional dependencies), the libc this member names for each target",
+  },
   {
     member: "engines[].sample",
     engines: ["libredb"],

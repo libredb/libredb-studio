@@ -83,8 +83,10 @@ describe("parseConnectionString", () => {
     });
 
     test("query parameters override the authority the way libpq does", () => {
-      const result = parseConnectionString("postgres://bob@db1.example.com:5432/app?host=db2.example.com&user=alice");
-      expect(result!.host).toBe("db2.example.com");
+      const result = parseConnectionString(
+        "postgres://bob@db1.example.com:5432/app?host=duckdb.example.com&user=alice",
+      );
+      expect(result!.host).toBe("duckdb.example.com");
       expect(result!.user).toBe("alice");
       expect(result!.port).toBe("5432");
     });
@@ -111,8 +113,8 @@ describe("parseConnectionString", () => {
     });
 
     test("repeated query keys use the last value", () => {
-      const result = parseConnectionString("postgres:///app?host=db1.example.com&host=db2.example.com");
-      expect(result!.host).toBe("db2.example.com");
+      const result = parseConnectionString("postgres:///app?host=db1.example.com&host=duckdb.example.com");
+      expect(result!.host).toBe("duckdb.example.com");
     });
 
     test("an empty last value still replaces an earlier one", () => {
@@ -140,56 +142,8 @@ describe("parseConnectionString", () => {
     });
   });
 
-  // ── Db2 LUW (#786) ──────────────────────────────────────────────────────
-
-  describe("db2:// URLs", () => {
-    test("parses a db2 URL into its fields", () => {
-      const result = parseConnectionString("db2://db2inst1:secret@db2host:50001/TESTDB");
-      expect(result).not.toBeNull();
-      expect(result!.type).toBe("db2");
-      expect(result!.host).toBe("db2host");
-      expect(result!.port).toBe("50001");
-      expect(result!.user).toBe("db2inst1");
-      expect(result!.password).toBe("secret");
-      expect(result!.database).toBe("TESTDB");
-      // A plain URL says nothing about TLS, so it leaves the form's mode alone.
-      expect(result!.sslMode).toBeUndefined();
-      expect(result!.unmappedTLSParam).toBeUndefined();
-    });
-
-    test("uses default port 50000 when omitted", () => {
-      expect(parseConnectionString("db2://user:pass@host/SAMPLE")!.port).toBe("50000");
-    });
-
-    // `verify-system`, not `require`, by D26's rule and the Db2 provider's own: without verified
-    // TLS the password can reach a server that impersonates the host, so TLS is verified unless a reader
-    // chooses otherwise in the panel. A self-hosted Db2 with a private CA then fails closed on the
-    // chain, and its CA certificate is what the panel asks for.
-    test.each(["ssl=true", "ssl=1", "ssl=TRUE", "security=SSL", "security=ssl", "Security=SSL"])(
-      "?%s asks for verified TLS",
-      (query) => {
-        const result = parseConnectionString(`db2://u:p@host:50001/TESTDB?${query}`);
-        expect(result!.sslMode).toBe("verify-system");
-        expect(result!.unmappedTLSParam).toBeUndefined();
-      },
-    );
-
-    test.each(["ssl=false", "ssl=0"])("?%s asks for plaintext", (query) => {
-      const result = parseConnectionString(`db2://u:p@host/TESTDB?${query}`);
-      expect(result!.sslMode).toBe("disable");
-    });
-
-    test("an unknown value is reported rather than guessed", () => {
-      expect(parseConnectionString("db2://u:p@host/TESTDB?ssl=maybe")!.unmappedTLSParam).toBe("ssl=maybe");
-      expect(parseConnectionString("db2://u:p@host/TESTDB?security=CLEARTEXT")!.unmappedTLSParam).toBe(
-        "security=CLEARTEXT",
-      );
-    });
-
-    test("db2 publishes its scheme", () => {
-      expect(ENGINE_URI_SCHEMES.db2).toBe("db2");
-    });
-  });
+  // Db2's db2:// form left with its provider package (#786): its manifest states it, and the dialog's paste reads a
+  // package's form from the served catalog (tests/hooks/use-connection-form.test.ts plants one).
 
   // ── Apache Druid: deliberately no scheme (issue #265) ───────────────────
 
@@ -279,10 +233,6 @@ describe("parseConnectionString", () => {
 // ─── detectConnectionStringType ─────────────────────────────────────────────
 
 describe("detectConnectionStringType", () => {
-  test("detects db2://", () => {
-    expect(detectConnectionStringType("db2://host")).toBe("db2");
-  });
-
   test("detects postgres://", () => {
     expect(detectConnectionStringType("postgres://host")).toBe("postgres");
   });
@@ -301,7 +251,6 @@ describe("detectConnectionStringType", () => {
 
   test("is case insensitive", () => {
     expect(detectConnectionStringType("POSTGRES://host")).toBe("postgres");
-    expect(detectConnectionStringType("DB2://host")).toBe("db2");
   });
 
   test("trims whitespace before detecting", () => {
@@ -435,7 +384,6 @@ describe("parseConnectionString: case-insensitive schemes (#1916)", () => {
     ["POSTGRES", "postgres", "5432"],
     ["Postgres", "postgres", "5432"],
     ["POSTGRESQL", "postgres", "5432"],
-    ["DB2", "db2", "50000"],
   ] as const)("parses %s:// URLs without regard to scheme case", (scheme, type, port) => {
     const uri = `${scheme}://User:PaSS@Host/MyDB`;
     expect(parseConnectionString(uri)).toMatchObject({

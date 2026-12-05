@@ -51,7 +51,10 @@
  *    naming a storage file in a temporary directory of the run's own, removed after it, so an open that writes beneath
  *    Studio's data directory (a state directory an engine states) writes there and never into the caller's.
  * 7. A bundling host: for each format, esbuild bundles the packed `dist/providers.mjs` or `dist/providers.js` the way
- *    a host's bundler does (`bundle`, `platform: "node"`, `target: "node24"`, `packages: "external"`) into
+ *    a host's bundler does (`bundle`, `platform: "node"`, `target: "node24"`, `packages: "external"`, and every native
+ *    addon external, since machine code is no module a bundler can inline: a package's loader requires its addon only
+ *    when its driver is first used, and in a bundled host, which carries no addon beside it, that require fails and the
+ *    package answers its own refusal) into
  *    `<temp>/bundled-host/<esm|cjs>/host.mjs` or `host.cjs`, a directory holding nothing else, whose bare specifiers
  *    resolve through the declared names linked in step 4. The step fails on any esbuild error or warning, when a lock
  *    entry's entry file is not among the bundle's inputs, when the child of step 6 fails over the one file, and when
@@ -607,6 +610,7 @@ export function bundledHostFailures(packageDir, temp, { env, timeoutMs = 120_000
         target: "node24",
         format,
         packages: "external",
+        external: ["*.node"],
         metafile: true,
         absWorkingDir: packageDir,
         logLevel: "silent",

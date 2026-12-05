@@ -748,8 +748,8 @@ describe("StorageTab draws only the panels the engine offers (FND-4)", () => {
   });
 
   test("keeps every table-derived figure where the engine offers table statistics but not indexes", () => {
-    expect(ENGINE_FACETS.db2.monitoring.tables).toBe("offered");
-    expect(ENGINE_FACETS.db2.monitoring.indexes).toBe("not-offered");
+    expect(ENGINE_FACETS.libredb.monitoring.tables).toBe("offered");
+    expect(ENGINE_FACETS.libredb.monitoring.indexes).toBe("not-offered");
     const data = { ...makeMonitoringData(), indexes: undefined } as MonitoringData;
     const view = render(<StorageTab offer={withheld("indexes")} data={data} loading={false} />);
 

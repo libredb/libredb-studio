@@ -695,25 +695,6 @@ describe("POST /api/db/maintenance", () => {
     expect(mockRecordQueryEvent).not.toHaveBeenCalled();
   });
 
-  test("an operation outside the engine's set is refused the same way, naming the operations it offers", async () => {
-    const res = await POST(
-      createMockRequest("/api/db/maintenance", {
-        method: "POST",
-        body: { type: "vacuum", target: "users", connection: { ...validConnection, type: "db2", port: 50000 } },
-      }) as never,
-    );
-    const data = await parseResponseJSON<{ error: string; code: string }>(res);
-
-    expect(res.status).toBe(400);
-    expect(data.code).toBe("FACET_NOT_OFFERED");
-    expect(data.error).toBe(
-      '"vacuum" is not a maintenance operation LibreDB Studio offers on Db2 LUW, which offers analyze, optimize; no connection was opened and nothing was run.',
-    );
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-    expect(mockProvider.runMaintenance).not.toHaveBeenCalled();
-    expect(mockAuditPush).not.toHaveBeenCalled();
-  });
-
   test("an operation the connected server does not accept is refused FACET_NOT_OFFERED after connect, naming what it accepts", async () => {
     // YugabyteDB's shape: a PostgreSQL wire server that accepts no REINDEX, narrowed at connect.
     (mockProvider.getCapabilities as ReturnType<typeof mock>).mockImplementation(() => ({

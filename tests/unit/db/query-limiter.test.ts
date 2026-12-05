@@ -34,6 +34,13 @@ const limitMysql = (sql: string, limit: number, offset = 0, options: Partial<Que
   applyLimitUnderGrammar(sql, limit, offset, MYSQL_GRAMMAR, options);
 const analyzeMysql = (sql: string) => analyzeUnderGrammar(sql, MYSQL_GRAMMAR);
 
+/** The grammar of Db2's served record, composed from its provider package's committed manifest, as MySQL's above. */
+const DB2_GRAMMAR = (() => {
+  const grammar = publishedServerCatalog().engines.get("db2")?.statementGrammar;
+  if (grammar === null || grammar === undefined) throw new Error("the published catalog serves no Db2 grammar");
+  return grammar;
+})();
+
 // ─── analyzeQuery ───────────────────────────────────────────────────────────
 
 describe("analyzeQuery", () => {
@@ -182,8 +189,11 @@ describe("analyzeQuery", () => {
         10,
       ],
     ])("detects %s across dialects (#1930)", (_label, sql, expectedLimit, expectedOffset) => {
-      for (const dialect of [undefined, "postgres", "duckdb", "db2"] as const) {
-        const info = analyzeQuery(sql, dialect);
+      const dialects = [undefined, "postgres", "duckdb"] as const;
+      for (const info of [
+        ...dialects.map((dialect) => analyzeQuery(sql, dialect)),
+        analyzeUnderGrammar(sql, DB2_GRAMMAR),
+      ]) {
         expect(info.hasLimit).toBe(true);
         expect(info.existingLimit).toBe(expectedLimit);
         expect(info.hasOffset).toBe(expectedOffset !== undefined);
@@ -225,8 +235,11 @@ describe("analyzeQuery", () => {
         "SELECT * FROM users /* OFFSET 10 ROWS FETCH NEXT 20 ROWS ONLY */",
       ],
     ])("does not count %s as the outer statement's bound (#1930)", (_label, sql) => {
-      for (const dialect of [undefined, "postgres", "duckdb", "db2"] as const) {
-        const info = analyzeQuery(sql, dialect);
+      const dialects = [undefined, "postgres", "duckdb"] as const;
+      for (const info of [
+        ...dialects.map((dialect) => analyzeQuery(sql, dialect)),
+        analyzeUnderGrammar(sql, DB2_GRAMMAR),
+      ]) {
         expect(info.hasLimit).toBe(false);
         expect(info.existingLimit).toBeUndefined();
         expect(info.hasOffset).toBe(false);
@@ -1353,13 +1366,13 @@ describe("applyQueryLimit: the bracket grammar", () => {
     expect(applyQueryLimit(sql, 500).sql).not.toBe(expected);
   });
 
-  test.each<[string, string, "db2", string]>([
-    ["an apostrophe inside the name", "SELECT [it's] FROM t", "db2", "SELECT [it's] FROM t LIMIT 500"],
-    ["a doubled close bracket", "SELECT [a]]b] FROM t", "db2", "SELECT [a]]b] FROM t LIMIT 500"],
-    ["a comment marker inside the name", "SELECT [a--b] FROM t", "db2", "SELECT [a--b] FROM t LIMIT 500"],
-    ["a name carrying a semicolon", "SELECT [a;b] FROM t -- daily", "db2", "SELECT [a;b] FROM t LIMIT 500 -- daily"],
-  ])("a bracket-quoted name with %s stays one name under the name grammar", (_label, sql, type, expected) => {
-    const result = applyQueryLimit(sql, 500, 0, {}, type);
+  test.each<[string, string, string]>([
+    ["an apostrophe inside the name", "SELECT [it's] FROM t", "SELECT [it's] FROM t LIMIT 500"],
+    ["a doubled close bracket", "SELECT [a]]b] FROM t", "SELECT [a]]b] FROM t LIMIT 500"],
+    ["a comment marker inside the name", "SELECT [a--b] FROM t", "SELECT [a--b] FROM t LIMIT 500"],
+    ["a name carrying a semicolon", "SELECT [a;b] FROM t -- daily", "SELECT [a;b] FROM t LIMIT 500 -- daily"],
+  ])("a bracket-quoted name with %s stays one name under the served Db2 grammar", (_label, sql, expected) => {
+    const result = applyLimitUnderGrammar(sql, 500, 0, DB2_GRAMMAR);
 
     expect(result.sql).toBe(expected);
     expect(result.wasLimited).toBe(true);
@@ -1429,14 +1442,15 @@ describe("a named dialect changes the reading; naming none does not", () => {
 
   // The other side: under a code grammar the run is part of the statement, so the
   // cut is no longer refused and an ordinary temp-table read is bounded.
-  test.each<[string, string, "db2" | "postgres", string]>([
-    ["a table name opening with a hash", "SELECT * FROM #tmp", "db2", "SELECT * FROM #tmp LIMIT 500"],
-    [
-      "an identifier carrying a hash",
-      "SELECT * FROM EMP WHERE ID# = 1",
-      "db2",
-      "SELECT * FROM EMP WHERE ID# = 1 LIMIT 500",
-    ],
+  test("a table name opening with a hash is bounded under the served Db2 grammar and left alone without one", () => {
+    expect(applyQueryLimit("SELECT * FROM #tmp", 500).wasLimited).toBe(false);
+    expect(applyLimitUnderGrammar("SELECT * FROM #tmp", 500, 0, DB2_GRAMMAR)).toMatchObject({
+      sql: "SELECT * FROM #tmp LIMIT 500",
+      wasLimited: true,
+    });
+  });
+
+  test.each<[string, string, "postgres", string]>([
     ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", "postgres", "SELECT flags # 5 AS x FROM t LIMIT 500"],
   ])("%s is bounded under a code grammar and left alone without one", (_label, sql, type, expected) => {
     expect(applyQueryLimit(sql, 500).wasLimited).toBe(false);
@@ -1454,13 +1468,14 @@ describe("a named dialect changes the reading; naming none does not", () => {
     expect(limitMysql("SELECT `a#b` FROM t", 500).sql).toBe("SELECT `a#b` FROM t LIMIT 500");
   });
 
-  test.each<[string, string, "postgres" | "db2", string]>([
-    [
-      "a bracket name carrying a hash, from a temp table",
-      "SELECT [a#b] FROM #tmp",
-      "db2",
-      "SELECT [a#b] FROM #tmp LIMIT 500",
-    ],
+  test("a bracket name carrying a hash, from a temp table, under the served Db2 grammar", () => {
+    expect(applyLimitUnderGrammar("SELECT [a#b] FROM #tmp", 500, 0, DB2_GRAMMAR)).toMatchObject({
+      sql: "SELECT [a#b] FROM #tmp LIMIT 500",
+      wasLimited: true,
+    });
+  });
+
+  test.each<[string, string, "postgres", string]>([
     [
       "a dollar-quoted body carrying a hash and a paren",
       "SELECT $fn$ # ) DELETE $fn$ AS body FROM t",

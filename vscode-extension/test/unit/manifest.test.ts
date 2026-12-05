@@ -161,8 +161,16 @@ describe("the manifest", () => {
       manifest.description,
       "Browse and query PostgreSQL, MySQL, SQL Server, MongoDB, Redis, ClickHouse, Elasticsearch, Kafka and many more databases with LibreDB Studio.",
     );
+    // A held-back engine of a provider package is named by its manifest's displayName, a legacy one by its form's label.
+    const packaged = new Map(
+      (read("../distribution/bundled-providers.json").packages as string[]).flatMap((directory) =>
+        (read(`../${directory}/libredb-provider.json`).engines as { id: string; displayName: string }[]).map(
+          (engine) => [engine.id, engine.displayName] as const,
+        ),
+      ),
+    );
     for (const type of Object.keys(HELD_BACK)) {
-      const label = typeIdRow(CONNECTION_FORM, type).label;
+      const label = packaged.get(type) ?? typeIdRow(CONNECTION_FORM, type).label;
       assert.ok(!manifest.description.includes(label), label);
     }
     assert.deepEqual(manifest.categories, ["Other"]);

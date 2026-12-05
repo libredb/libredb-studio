@@ -172,7 +172,7 @@ export abstract class BaseDatabaseProvider implements DatabaseProvider {
       // False, unlike supportsInlineRowEdit above: this class implements no
       // transaction methods, so a subclass that does not add them has none, and
       // POST /api/db/transaction refuses the call. The providers that hold a session
-      // for one (postgres, db2) override this.
+      // for one (postgres) override this.
       supportsTransactions: false,
       // False for the same reason: a subclass that inherits this default has not said its
       // engine takes the generator's rows, so the row menus do not offer it (#1468). The

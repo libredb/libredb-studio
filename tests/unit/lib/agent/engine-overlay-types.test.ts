@@ -200,7 +200,6 @@ describe("the engine overlay types", () => {
     const missing: AgentEngineServerOverlays = {
       postgres: sql,
       duckdb: sql,
-      db2: sql,
     };
     expect(Object.keys(missing)).not.toContain("mysql");
   });

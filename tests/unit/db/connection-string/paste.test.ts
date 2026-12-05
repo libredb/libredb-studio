@@ -180,7 +180,7 @@ describe("the paste order", () => {
 
 describe("each fixture text is claimed by exactly one row", () => {
   test("the fixtures were read", () => {
-    expect(PARSE_FIXTURES.length).toBeGreaterThan(50);
+    expect(PARSE_FIXTURES.length).toBeGreaterThan(45);
     expect(DETECT_FIXTURES.length).toBeGreaterThan(10);
   });
 
@@ -229,21 +229,6 @@ describe("the Paste URL box's formats", () => {
     );
   });
 
-  test("the box's list is the rows' formats in the order the engine picker lists them, and nothing else", () => {
-    const listed = inPickerOrder(LEGACY_ENGINES.values()).flatMap(
-      ({ id }) => connectionStringFor(id).paste?.formats ?? [],
-    );
-    const text = pasteFormatsText(LEGACY_ENGINES.values());
-    expect(text).toBe(listed.join(", "));
-    expect(listed.toSorted()).toEqual(CONNECTION_STRING_PASTES.flatMap(({ paste }) => paste.formats).toSorted());
-    // The list starts with the formats of the first engine in the picker's order that names any.
-    const first = inPickerOrder(LEGACY_ENGINES.values())
-      .map(({ id }) => connectionStringFor(id).paste?.formats ?? [])
-      .find((formats) => formats.length > 0);
-    if (first === undefined) throw new Error("no engine of the picker names a paste format");
-    expect(text.startsWith(`${first.join(", ")}, `)).toBe(true);
-  });
-
   test("a served engine the paste parser holds no row for names no format", () => {
     // The planted engine declares a paste reader and a format of its own, which no reader in this Studio parses
     // (M-32), so the box never names it.
@@ -282,7 +267,8 @@ describe("the Paste URL box's declared formats", () => {
     const after = pasteFormatsText(ordered.slice(at + 1));
 
     expect(at).toBeGreaterThan(-1);
-    expect(before).not.toBe("");
+    // A bundled engine's formats stand beside the planted one's, on whichever side the picker's order puts them.
+    expect(`${before}${after}`).not.toBe("");
     expect(pasteFormatsText(client.engines)).toBe(
       [before, "acmeurlform://, acmeurlform+tls://", after].filter((part) => part !== "").join(", "),
     );
@@ -393,8 +379,14 @@ describe("the parser names no engine", () => {
       "const b = `jdbc:sc://${host}`;",
       'const c = "keypair";',
       "if (CONNECTION_STRING.postgres.paste.claims(text)) return null;",
-      "const { db2 } = CONNECTION_STRING;",
+      "const { duckdb } = CONNECTION_STRING;",
     ].join("\n");
-    expect(engineLiterals("planted.ts", planted)).toEqual(["postgres", "rediss://", "jdbc:sc://", "postgres", "db2"]);
+    expect(engineLiterals("planted.ts", planted)).toEqual([
+      "postgres",
+      "rediss://",
+      "jdbc:sc://",
+      "postgres",
+      "duckdb",
+    ]);
   });
 });

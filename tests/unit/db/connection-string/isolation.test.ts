@@ -122,7 +122,8 @@ describe("one engine's connection string module cannot reach another engine's ou
     expect(Object.keys(CONNECTION_STRING).sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
     // Every engine the index imports a module for is a shipped one, so every module is replaced in some child.
     expect(IDS.filter((id) => !Object.hasOwn(CONNECTION_STRING, id))).toEqual([]);
-    expect(IDS.length).toBeGreaterThan(1);
+    // One engine module is left since Db2's move into its provider package, so no child here replaces another's.
+    expect(IDS.length).toBeGreaterThan(0);
   });
 
   test("the groups replace every engine while holding every other engine real", () => {

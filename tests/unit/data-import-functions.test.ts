@@ -331,7 +331,8 @@ describe("generateImportSQL", () => {
   });
 
   test("refuses every target on an engine that declares nothing an import could write into (#786)", () => {
-    const db2Shaped = {
+    // Shaped as Db2's declarations were when #786 found it, on DuckDB's dialect since Db2's move into its package.
+    const noWritableKind = {
       queryLanguage: "sql",
       objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
     } as unknown as ProviderCapabilities;
@@ -340,14 +341,14 @@ describe("generateImportSQL", () => {
         sampleData,
         { kind: "existing", path: ["APP", "ORDERS"] },
         {},
-        generatorEngine("db2"),
-        db2Shaped,
+        generatorEngine("duckdb"),
+        noWritableKind,
       ),
     ).toThrow(IMPORT_NO_TARGET);
     expect(() =>
-      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("db2"), db2Shaped),
+      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("duckdb"), noWritableKind),
     ).toThrow(IMPORT_NO_TARGET);
-    expect(importRefusal(db2Shaped)).toBe(IMPORT_NO_TARGET);
+    expect(importRefusal(noWritableKind)).toBe(IMPORT_NO_TARGET);
     expect(importRefusal(undefined)).toBeNull();
   });
 
@@ -366,14 +367,14 @@ describe("generateImportSQL", () => {
       objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true }],
     } as unknown as ProviderCapabilities;
     expect(() =>
-      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("db2"), writableNoCreate),
+      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("duckdb"), writableNoCreate),
     ).toThrow("declares no create-table");
     expect(
       generateImportSQL(
         sampleData,
         { kind: "existing", path: ["T"] },
         { name: "name" },
-        generatorEngine("db2"),
+        generatorEngine("duckdb"),
         writableNoCreate,
       ),
     ).toContain("INSERT INTO");

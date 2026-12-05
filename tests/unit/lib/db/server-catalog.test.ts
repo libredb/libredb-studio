@@ -1633,10 +1633,10 @@ describe("what the catalog composes", () => {
         sharedAt("createTableKeyClause", w.export.createTableKey?.clause ?? null)
       );
     });
-    // Vacuity: the walk below plants at least one engine that names shared blocks only, and one of them states a
-    // placeholder. No share of the fleet is held: it falls each time such an engine moves into a package.
+    // Vacuity: the walk below plants at least one engine that names shared blocks only. No share of the fleet is held:
+    // it falls each time such an engine moves into a package, and none of those left states a placeholder since Db2's
+    // moved.
     expect(sharedOnly.length).toBeGreaterThan(0);
-    expect(sharedOnly.some((id) => BUNDLED_SQL_WRITING[id].placeholder !== null)).toBe(true);
     const planted = sharedOnly.map((id, index) => {
       const engineId = `acmewriting${index}`;
       const manifest = admittedManifest(engineId, (engine) => {

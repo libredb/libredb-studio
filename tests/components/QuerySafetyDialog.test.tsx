@@ -1035,7 +1035,7 @@ describe("QuerySafetyDialog", () => {
       createStreamResponse({ chunks: [JSON.stringify(SAFE_PAYLOAD)] }),
     ) as unknown as typeof fetch;
 
-    for (const databaseType of ["postgres", "db2"] as const) {
+    for (const databaseType of ["postgres", "duckdb"] as const) {
       const split = render(
         <QuerySafetyDialog
           isOpen
@@ -1728,7 +1728,7 @@ describe("isDangerousQuery", () => {
   });
 
   test("does not prompt for EXPLAIN ANALYZE on a dialect whose EXPLAIN does not execute", () => {
-    expect(isDangerousQuery("EXPLAIN ANALYZE DELETE FROM users", "db2")).toBe(false);
+    expect(isDangerousQuery("EXPLAIN ANALYZE DELETE FROM users", "duckdb")).toBe(false);
     expect(isDangerousQuery("EXPLAIN ANALYZE DELETE FROM users")).toBe(false);
   });
 
@@ -1862,7 +1862,7 @@ describe("isDangerousQuery", () => {
   test("prompts for a literal escaping its apostrophe with a backslash, under either dialect", () => {
     const everyday = "SELECT * FROM t WHERE name = 'it\\'s'";
 
-    expect(isDangerousQuery(everyday, "db2")).toBe(true);
+    expect(isDangerousQuery(everyday, "duckdb")).toBe(true);
     expect(isDangerousQuery(everyday, "postgres")).toBe(true);
   });
 
@@ -2022,7 +2022,7 @@ describe("isDangerousQuery", () => {
     expect(onSlashComments("SELECT 1 // note; DROP TABLE users")).toBe(false);
   });
 
-  test.each<[string]>([["postgres"], ["db2"]])(
+  test.each<[string]>([["postgres"], ["duckdb"]])(
     "prompts on %s, where `//` is not a comment and the DROP is a statement",
     (type) => {
       expect(isDangerousQuery("SELECT 1 // note; DROP TABLE users", type as "postgres")).toBe(true);
@@ -2081,7 +2081,7 @@ describe("isDangerousQuery", () => {
 
     expect(isDangerousQuery(query, "postgres")).toBe(true);
     // Flat, the comment closed and the DROP is the statement's own leading keyword.
-    expect(isDangerousQuery(query, "db2")).toBe(true);
+    expect(isDangerousQuery(query, "duckdb")).toBe(true);
   });
 
   /**
@@ -2100,7 +2100,7 @@ describe("isDangerousQuery", () => {
     ["a no-break space", " DROP TABLE users"],
     ["a line separator", "\u2028DROP TABLE users"],
   ])("still prompts for a destructive statement behind %s", (_label, query) => {
-    expect(isDangerousQuery(query, "db2")).toBe(true);
+    expect(isDangerousQuery(query, "duckdb")).toBe(true);
     expect(isDangerousQuery(query)).toBe(true);
   });
 
@@ -2668,7 +2668,7 @@ describe("the bundled dialects' verdicts on another engine's forms", () => {
 
   // A bundled engine's session can outlive the statement (a pooled session keeps it), so no bundled row exempts
   // ALTER SESSION (SF-030).
-  test.each(["postgres", "db2"] as const)("%s still asks for ALTER SESSION", (type) => {
+  test.each(["postgres", "duckdb"] as const)("%s still asks for ALTER SESSION", (type) => {
     expect(isDangerousQuery("ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY'", type)).toBe(true);
   });
 
@@ -2961,9 +2961,8 @@ describe("MERGE asks on every SQL engine", () => {
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "postgres"],
     ["merge into t using s on t.id = s.id when not matched then insert values (s.id)", "postgres"],
     ["WITH s AS (SELECT 1 AS id) MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "postgres"],
-    ["-- sync\nMERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN DELETE WHERE 1 = 1", "db2"],
-    ["BEGIN MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN DELETE WHERE 1 = 1; END;", "db2"],
-    ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "db2"],
+    ["-- sync\nMERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN DELETE WHERE 1 = 1", "duckdb"],
+    ["BEGIN MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN DELETE WHERE 1 = 1; END;", "duckdb"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "duckdb"],
     ["SELECT 1; MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "postgres"],
   ] as const)("%j on %s", (sql, type) => {
@@ -2972,7 +2971,7 @@ describe("MERGE asks on every SQL engine", () => {
 
   test("a name or a literal that only spells the word does not ask", () => {
     expect(isDangerousQuery("SELECT * FROM merge_log", "postgres")).toBe(false);
-    expect(isDangerousQuery("SELECT 'MERGE INTO t' AS note", "db2")).toBe(false);
+    expect(isDangerousQuery("SELECT 'MERGE INTO t' AS note", "duckdb")).toBe(false);
   });
 });
 

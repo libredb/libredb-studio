@@ -71,7 +71,7 @@ const KEYRING: Keyring = new Map([[KEY.kid, x25519PrivateKey(KEY.raw)]]);
 const opened: SecretBinding[] = [];
 
 const OPTIONS: AdmissionOptions = {
-  allowedEngines: ["postgres", "db2"],
+  allowedEngines: ["postgres"],
   openSecret: (envelope, binding) => {
     opened.push(binding);
     return openSealedSecret(KEYRING, envelope, binding);
@@ -271,43 +271,45 @@ describe("admitConnectionRows", () => {
     }
     expect(opened).toEqual([]);
 
-    // An engine whose provider opens no server-level sessions takes a definition without a database.
-    const oracle = admit([
-      connectionRow({ engine: "db2", definition: { host: "orders.example.internal", port: 1521 } }),
-    ]);
-    expect(itemsOf(oracle)).toEqual([]);
-    expect(oracle.admitted.map((connection) => connection.read.type)).toEqual(["db2"]);
+    // An engine whose provider opens no server-level sessions takes a definition without a database: PostgreSQL under a
+    // crafted grant, since Oracle's and Db2's moves took the legacy engines that open none.
+    const noServerLevel = underCatalog({ postgres: { serverLevelAtAdmission: false } }, () =>
+      admit([connectionRow({ definition: { host: "orders.example.internal", port: 5432 } })]),
+    );
+    expect(itemsOf(noServerLevel)).toEqual([]);
+    expect(noServerLevel.admitted.map((connection) => connection.read.type)).toEqual(["postgres"]);
   });
 
-  test("a legacy engine whose record opens a local file is ENGINE_UNSUPPORTED and db2 outside the allowlist is ENGINE_NOT_ALLOWED", () => {
-    const db2Definition = { host: "db2.example.internal", port: 50000, database: "ORDERS" };
-    // postgres, which OPTIONS allows, under a crafted record that opens a local file.
+  test("a legacy engine whose record opens a local file is ENGINE_UNSUPPORTED and postgres outside the allowlist is ENGINE_NOT_ALLOWED", () => {
+    // Governance admits no package engine, and Oracle's and Db2's moves took the networked legacy engines the allowlist
+    // left out, so this case narrows the allowlist to duckdb alone.
+    const allowedEngines = ["duckdb"];
+    const postgresDefinition = { host: "pg.example.internal", port: 5432, database: "orders" };
+    // duckdb, which the list allows, opens a local file.
     const rows = [
-      connectionRow({ id: "file", engine: "postgres", definition: { database: "/srv/orders.db" } }),
-      connectionRow({ id: "db2", engine: "db2", definition: db2Definition }),
+      connectionRow({ id: "file", engine: "duckdb", definition: { database: "/srv/orders.db" } }),
+      connectionRow({ id: "pg", engine: "postgres", definition: postgresDefinition }),
     ];
-    underCatalog({ postgres: { opensLocalFile: true } }, () => {
-      expect(itemsOf(admit(rows, { allowedEngines: ["postgres"] }))).toEqual([
+    underCatalog({}, () => {
+      expect(itemsOf(admit(rows, { allowedEngines }))).toEqual([
         skipItem("file", "ENGINE_UNSUPPORTED"),
-        skipItem("db2", "ENGINE_NOT_ALLOWED"),
+        skipItem("pg", "ENGINE_NOT_ALLOWED"),
       ]);
       expect(opened).toEqual([]);
 
-      // A file engine stays unsupported when GOVERNANCE_ALLOWED_ENGINES names it; db2 is admitted once it is named.
+      // A file engine stays unsupported when GOVERNANCE_ALLOWED_ENGINES names it; postgres is admitted once it is named.
       const named = admit(
         [
           ...rows,
-          connectionRow({ id: "duck", engine: "duckdb", definition: { database: "/srv/orders.duckdb" } }),
           connectionRow({ id: "embedded", engine: "libredb", definition: { database: "/srv/orders.libredb" } }),
         ],
-        { allowedEngines: ["postgres", "duckdb", "libredb", "db2"] },
+        { allowedEngines: [...allowedEngines, "libredb", "postgres"] },
       );
       expect(itemsOf(named)).toEqual([
         skipItem("file", "ENGINE_UNSUPPORTED"),
-        skipItem("duck", "ENGINE_UNSUPPORTED"),
         skipItem("embedded", "ENGINE_UNSUPPORTED"),
       ]);
-      expect(named.admitted.map((connection) => connection.id)).toEqual(["db2"]);
+      expect(named.admitted.map((connection) => connection.id)).toEqual(["pg"]);
     });
   });
 
@@ -452,90 +454,6 @@ describe("admitConnectionRows", () => {
     expect(read.group).toBeUndefined();
     expect(read.color).toBeUndefined();
     expect(Object.values(read)).not.toContain(null);
-  });
-
-  test("admission accepts exactly the keys and value domains of the manifest's definition allowlist and skips anything else as DEFINITION_INVALID", () => {
-    // Oracle, whose provider opens no server-level session, so every probe of `database` is judged by its domain alone.
-    const base = { host: "db.example.internal", database: "orders" };
-    const probes: readonly unknown[] = [
-      null,
-      true,
-      false,
-      0,
-      1,
-      65535,
-      65536,
-      -1,
-      1.5,
-      "",
-      "x",
-      "5432",
-      "prefer",
-      {},
-      [],
-    ];
-    for (const { path: field, domain } of MANIFEST.definitionAllowlist) {
-      const inDomain = z.fromJSONSchema(domain);
-      for (const probe of [...probes, ...(Array.isArray(domain.enum) ? domain.enum : [])]) {
-        opened.length = 0;
-        const definition = withField(base, field, probe);
-        if (inDomain.safeParse(probe).success) {
-          const result = admit([connectionRow({ engine: "db2", definition })]);
-          expect([field, probe, itemsOf(result)]).toEqual([field, probe, []]);
-          expect([field, probe, valueAt(result.admitted[0].read, field)]).toEqual([field, probe, probe]);
-        } else {
-          const result = admit([connectionRow({ engine: "db2", definition, columns: { read_secret: UNOPENED } })]);
-          expect([field, probe, itemsOf(result)]).toEqual([
-            field,
-            probe,
-            [skipItem(ID, "DEFINITION_INVALID", { path: field })],
-          ]);
-          expect(opened).toEqual([]);
-        }
-      }
-    }
-
-    // Every key of the allowlist at once.
-    const full = {
-      host: "db.example.internal",
-      port: 3306,
-      database: "orders",
-      schema: "sales",
-      serviceName: "ORCL",
-      instanceName: "SQLEXPRESS",
-      authSource: "admin",
-      skipObjectScan: true,
-      ssl: { mode: "verify-full", rejectUnauthorized: true, caCert: "ca-certificate-text" },
-    };
-    expect(MANIFEST.definitionAllowlist.map((entry) => valueAt(full, entry.path) !== undefined)).not.toContain(false);
-    const all = admit([connectionRow({ engine: "db2", definition: full })]);
-    expect(itemsOf(all)).toEqual([]);
-    expect(all.admitted[0].read).toMatchObject(full);
-    // An empty ssl object holds no key outside the allowlist.
-    expect(itemsOf(admit([connectionRow({ definition: { ...DEFINITION, ssl: {} } })]))).toEqual([]);
-
-    // Any other key, at the top or inside ssl, is DEFINITION_INVALID at its path.
-    opened.length = 0;
-    const others: readonly (readonly [string, unknown])[] = [
-      ["ssl.clientCert", "client-certificate-text"],
-      ["queryTimeout", 60000],
-      ["readOnly", true],
-      ["localDataCenter", "datacenter1"],
-      ["sslmode", "require"],
-      ["ssl.verify", true],
-      ["ssl", "require"],
-      ["options", { statement_timeout: 0 }],
-      // Read roots are declared only by an operator's seed file, so a governed record never carries any.
-      ["agentReadRoots", [`root-${crypto.randomUUID()}`]],
-    ];
-    for (const [field, value] of others) {
-      const result = admit([connectionRow({ definition: withField(DEFINITION, field, value) })]);
-      expect([field, itemsOf(result)]).toEqual([field, [skipItem(ID, "DEFINITION_INVALID", { path: field })]]);
-    }
-    // A top-level key that holds a dot is one key outside the allowlist, never the mode of the ssl object.
-    const dotted = admit([connectionRow({ definition: { ...DEFINITION, "ssl.mode": "verify-full" } })]);
-    expect(itemsOf(dotted)).toEqual([skipItem(ID, "DEFINITION_INVALID", { path: "ssl.mode" })]);
-    expect(opened).toEqual([]);
   });
 
   test("of two keys outside the allowlist the one first in code unit order is the fault, whatever order or locale says", () => {
@@ -692,13 +610,9 @@ describe("admitConnectionRows", () => {
   });
 
   test("a row is skipped as its engine record's grants say: a local file, and a server-level definition", () => {
-    const serverLevel = { host: "db.example.internal", port: 1521 };
-    const oracle = connectionRow({ engine: "db2", definition: serverLevel });
-    const oracleWithDatabase = connectionRow({ engine: "db2", definition: { ...serverLevel, database: "orders" } });
     const postgresServerLevel = connectionRow({ definition: { host: "db.example.internal", port: 5432 } });
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
     expect(itemsOf(admit([connectionRow()]))).toEqual([]);
-    expect(itemsOf(admit([oracle]))).toEqual([]);
     expect(itemsOf(admit([postgresServerLevel]))).toEqual([
       skipItem(ID, "SERVER_LEVEL_NOT_ALLOWED", { path: "database" }),
     ]);
@@ -706,12 +620,8 @@ describe("admitConnectionRows", () => {
     expect(itemsOf(underCatalog({ postgres: { opensLocalFile: true } }, () => admit([connectionRow()])))).toEqual([
       skipItem(ID, "ENGINE_UNSUPPORTED"),
     ]);
-    const oracleServerLevel = { db2: { serverLevelAtAdmission: true } };
-    expect(itemsOf(underCatalog(oracleServerLevel, () => admit([oracle])))).toEqual([
-      skipItem(ID, "SERVER_LEVEL_NOT_ALLOWED", { path: "database" }),
-    ]);
-    const admitted = underCatalog(oracleServerLevel, () => admit([oracleWithDatabase]));
-    expect([itemsOf(admitted), admitted.admitted.map((connection) => connection.read.type)]).toEqual([[], ["db2"]]);
+    // The engines whose records open no server-level sessions left with Oracle's and Db2's moves; PostgreSQL's record,
+    // crafted either way, holds both answers.
     const postgres = underCatalog({ postgres: { serverLevelAtAdmission: false } }, () => admit([postgresServerLevel]));
     expect([itemsOf(postgres), postgres.admitted.map((connection) => connection.read.type)]).toEqual([
       [],
@@ -791,7 +701,9 @@ describe("admitConnectionRows", () => {
       connectionRow({ id: "twice", definition }),
       // duckdb, which the admission below allows, opens a local file.
       connectionRow({ id: "file", engine: "duckdb", definition: { database: "/srv/file-value.db" } }),
-      connectionRow({ id: "db2", engine: "db2", definition }),
+      // libredb, which the admission below leaves out, under a crafted record that opens no local file: Oracle's and
+      // Db2's moves took the networked legacy engines it left out.
+      connectionRow({ id: "unallowed", engine: "libredb", definition }),
       connectionRow({ id: "no-provider", engine: "acmefoo", definition }),
       connectionRow({ id: "server", definition: { host: "host-value.example.internal", port: 5432 } }),
       connectionRow({ id: "leak", definition: { ...definition, password: leaked } }),
@@ -813,7 +725,9 @@ describe("admitConnectionRows", () => {
       connectionRow({ id: "api-key", definition, read: { ...READ, apiKeyId: leaked } }),
       connectionRow({ id: "kept", definition, write: WRITE }),
     ];
-    const result = underCatalog({}, () => admit(rows, { allowedEngines: ["postgres", "duckdb"] }));
+    const result = underCatalog({ libredb: { opensLocalFile: false } }, () =>
+      admit(rows, { allowedEngines: ["postgres", "duckdb"] }),
+    );
     const items = itemsOf(result);
 
     expect(result.admitted.map((connection) => connection.id)).toEqual(["moved", "kept"]);

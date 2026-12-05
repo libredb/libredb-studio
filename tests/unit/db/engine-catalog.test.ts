@@ -476,7 +476,7 @@ function editDb2Declaration(
     readonly dialog: unknown;
   },
 ): FieldName[] {
-  const file = path.join(root, ENGINE_DECLARATIONS_DIRECTORY, "db2.json");
+  const file = path.join(root, ENGINE_DECLARATIONS_DIRECTORY, "duckdb.json");
   const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
   const { fields, dialog } = edit(committed.connection);
   // Written as JSON and read back by the generator's admission, which is what checks the names.
@@ -502,7 +502,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("two declarations of one engine id are refused by name", () => {
-    const twice = [admitted("postgres"), admitted("db2"), admitted("postgres")];
+    const twice = [admitted("postgres"), admitted("duckdb"), admitted("postgres")];
 
     expect(() => projectCatalog(twice)).toThrow('The engine id "postgres" is declared twice.');
     expect(() => projectConnectionTables(twice)).toThrow('The engine id "postgres" is declared twice.');
@@ -654,9 +654,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection forms hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const forms = projectConnectionForms([admitted("db2"), admitted("libredb"), admitted("postgres")]);
+    const forms = projectConnectionForms([admitted("duckdb"), admitted("libredb"), admitted("postgres")]);
 
-    expect(Object.keys(forms)).toEqual(["db2", "libredb", "postgres"]);
+    expect(Object.keys(forms)).toEqual(["duckdb", "libredb", "postgres"]);
     // Each entry holds the nine form members in one order, each as the declaration states it.
     const entryOf = ({ displayName, connection }: BundledDeclaration): ConnectionFormEntry => ({
       displayName,
@@ -692,8 +692,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(forms)).toBe(true);
-    expect(forms.db2?.dialog).not.toBe(admitted("db2").connection.dialog);
-    expect(forms.db2?.fieldRules).not.toBe(admitted("db2").connection.fieldRules);
+    expect(forms.duckdb?.dialog).not.toBe(admitted("duckdb").connection.dialog);
+    expect(forms.duckdb?.fieldRules).not.toBe(admitted("duckdb").connection.fieldRules);
   });
 
   test("the connection forms read only the members a declaration authors", () => {
@@ -730,9 +730,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection strings hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const strings = projectConnectionStrings([admitted("libredb"), admitted("db2"), admitted("duckdb")]);
+    const strings = projectConnectionStrings([admitted("libredb"), admitted("postgres"), admitted("duckdb")]);
 
-    expect(Object.keys(strings)).toEqual(["db2", "duckdb", "libredb"]);
+    expect(Object.keys(strings)).toEqual(["duckdb", "libredb", "postgres"]);
     // Each entry holds the four connection string members a declaration authors, in one order, as it states them.
     const entryOf = ({ connection: { connectionString } }: BundledDeclaration): ConnectionStringEntry => ({
       scheme: connectionString.scheme,
@@ -746,13 +746,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     }
     expect(strings.duckdb).toEqual({ scheme: null, urlTls: null, paste: null, seedCheck: null });
     // Functions stay names, and a paste keeps its reader's name, its catch-all flag and its formats in order.
-    expect(strings.db2).toEqual({
-      scheme: "db2",
+    expect(strings.postgres).toEqual({
+      scheme: "postgres",
       urlTls: "urlTls",
-      paste: { reader: "pasteReader", catchAll: false, formats: ["db2://"] },
+      paste: { reader: "pasteReader", catchAll: false, formats: ["postgres://"] },
       seedCheck: null,
     });
-    expect(Object.keys(strings.db2?.paste ?? {})).toEqual(["reader", "catchAll", "formats"]);
+    expect(Object.keys(strings.postgres?.paste ?? {})).toEqual(["reader", "catchAll", "formats"]);
     // An id sorts after the id it begins with, given in either order.
     expect(Object.keys(projectConnectionStrings(prefixPair()))).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
 
@@ -760,40 +760,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(strings)).toBe(true);
-    expect(strings.db2?.paste).not.toBe(admitted("db2").connection.connectionString.paste);
-    expect(strings.db2?.paste?.formats).not.toBe(admitted("db2").connection.connectionString.paste?.formats);
-  });
-
-  test("the connection strings read only the members a declaration authors", () => {
-    // Every member but the authored ones replaced with postgres's: the connection strings the generator writes first,
-    // before the declaration generator rewrites those members, are therefore already the final ones.
-    const postgres = admitted("postgres");
-    const replaced = ADMITTED.map(
-      (d): BundledDeclaration => ({
-        ...postgres,
-        id: d.id,
-        connection: {
-          ...postgres.connection,
-          connectionString: {
-            ...postgres.connection.connectionString,
-            scheme: d.connection.connectionString.scheme,
-            urlTls: d.connection.connectionString.urlTls,
-            paste: d.connection.connectionString.paste,
-            seedCheck: d.connection.connectionString.seedCheck,
-          },
-        },
-      }),
-    );
-
-    expect(projectConnectionStrings(replaced)).toEqual(projectConnectionStrings(ADMITTED));
-    // Vacuity: the replacement changed members the connection strings would read if they read them.
-    const differs = (read: (d: BundledDeclaration) => unknown) =>
-      replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
-    expect(differs((d) => d.connection.connectionString.accepted)).toBeGreaterThan(0);
-    // dialogOffersUri differs on no legacy declaration since MongoDB's move took the last one that offers a URI.
-    expect(differs((d) => d.connection.sshTunnel)).toBeGreaterThan(0);
-    expect(differs((d) => d.connection.dialog)).toBeGreaterThan(0);
-    expect(differs((d) => d.location)).toBeGreaterThan(0);
+    expect(strings.postgres?.paste).not.toBe(admitted("postgres").connection.connectionString.paste);
+    expect(strings.postgres?.paste?.formats).not.toBe(admitted("postgres").connection.connectionString.paste?.formats);
   });
 
   test("the execution UI holds one entry per declaration and the fence aliases one per alias, keyed in ascending id order whatever order they come in", () => {
@@ -887,38 +855,38 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       return { ...declaration, editor: { ...declaration.editor, fenceAliases } };
     };
     // Db2 stating the alias Oracle stated before its move into its provider package.
-    const standIn = withAliases("db2", ["plsql"]);
+    const standIn = withAliases("duckdb", ["plsql"]);
 
     // Two declarations state one alias: both engines are named, in id order, whatever order they come in.
     for (const set of [
       [standIn, withAliases("postgres", [...admitted("postgres").editor.fenceAliases, "plsql"])],
       [withAliases("postgres", ["plsql"]), standIn],
     ]) {
-      expect(() => projectEditorFacts(set)).toThrow('The fence alias "plsql" is declared by both db2 and postgres.');
+      expect(() => projectEditorFacts(set)).toThrow('The fence alias "plsql" is declared by both duckdb and postgres.');
     }
     // One declaration states one alias twice: the engine and the alias are named, and the repetition is said as such.
     expect(() => projectEditorFacts([standIn, withAliases("postgres", ["postgresql", "pgsql", "postgresql"])])).toThrow(
       'The fence alias "postgresql" of postgres is stated twice by its declaration.',
     );
     // An alias that is another admitted declaration's engine id.
-    expect(() => projectEditorFacts([standIn, withAliases("postgres", ["db2"])])).toThrow(
-      'The fence alias "db2" of postgres is the engine id of another admitted declaration.',
+    expect(() => projectEditorFacts([standIn, withAliases("postgres", ["duckdb"])])).toThrow(
+      'The fence alias "duckdb" of postgres is the engine id of another admitted declaration.',
     );
-    expect(() => projectEditorFacts([withAliases("db2", ["postgres"]), admitted("postgres")])).toThrow(
-      'The fence alias "postgres" of db2 is the engine id of another admitted declaration.',
+    expect(() => projectEditorFacts([withAliases("duckdb", ["postgres"]), admitted("postgres")])).toThrow(
+      'The fence alias "postgres" of duckdb is the engine id of another admitted declaration.',
     );
     // An alias equal to the declaration's own id, and a generic fence tag, are the validator's, per declaration.
     expect(() => projectEditorFacts([withAliases("postgres", ["postgres"])])).not.toThrow();
     expect(() => projectEditorFacts([withAliases("postgres", ["sql"])])).not.toThrow();
     // An alias of an id outside the set names no admitted engine, and none of the committed declarations is refused.
-    expect(() => projectEditorFacts([withAliases("postgres", ["db2"])])).not.toThrow();
+    expect(() => projectEditorFacts([withAliases("postgres", ["duckdb"])])).not.toThrow();
     expect(() => projectEditorFacts(ADMITTED)).not.toThrow();
   });
 
   test("the query dialects, the tab type editors and the editor languages hold one entry per stated key, keyed in ascending order whatever order the declarations come in", () => {
     const set = [admitted("postgres"), plantedDialectless(), plantedJsonDocument(), plantedMaskedDialect()];
     set.splice(2, 0, plantedConsoleDialect());
-    set.push(plantedDialect(), admitted("db2"));
+    set.push(plantedDialect(), admitted("duckdb"));
     const facts = projectQueryEditorFacts(set);
 
     expect(Object.keys(facts)).toEqual(["queryDialects", "dialectEditors", "editorLanguages"]);
@@ -1127,10 +1095,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlText answers each declaration's SQL text but its redaction, frozen, in ascending id order", () => {
-    const set = ["postgres", "duckdb", "db2"].map(admitted);
+    const set = ["postgres", "duckdb", "libredb"].map(admitted);
     const texts = projectSqlText(set);
 
-    expect(Object.keys(texts)).toEqual(["db2", "duckdb", "postgres"]);
+    expect(Object.keys(texts)).toEqual(["duckdb", "libredb", "postgres"]);
     for (const declaration of set) {
       const { readsSqlText, grammar, updateTarget, completion } = declaration.sqlText;
       expect(texts[declaration.id]).toEqual({ readsSqlText, grammar, updateTarget, completion });
@@ -1190,10 +1158,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlWriting answers each declaration's SQL writing, frozen, in ascending id order", () => {
-    const set = ["postgres", "duckdb", "db2"].map(admitted);
+    const set = ["postgres", "duckdb", "libredb"].map(admitted);
     const writings = projectSqlWriting(set);
 
-    expect(Object.keys(writings)).toEqual(["db2", "duckdb", "postgres"]);
+    expect(Object.keys(writings)).toEqual(["duckdb", "libredb", "postgres"]);
     for (const declaration of set) {
       expect(writings[declaration.id]).toEqual(declaration.sqlWriting);
       // Each member in the declaration's order, at every level.
@@ -1237,10 +1205,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectMigrationDdl answers each declaration's migration DDL, frozen, in ascending id order", () => {
-    const set = [admitted("postgres"), plantedRefusedDdl(), admitted("duckdb"), admitted("db2")];
+    const set = [admitted("postgres"), plantedRefusedDdl(), admitted("duckdb")];
     const ddls = projectMigrationDdl(set);
 
-    expect(Object.keys(ddls)).toEqual(["acmeddl", "db2", "duckdb", "postgres"]);
+    expect(Object.keys(ddls)).toEqual(["acmeddl", "duckdb", "postgres"]);
     for (const declaration of set) {
       expect(ddls[declaration.id]).toEqual(declaration.migrationDdl);
       // Each member in the declaration's order, at every level.
@@ -1262,10 +1230,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(ddls)).toBe(true);
-    const db2 = structuredClone(admitted("db2"));
-    const copied = projectMigrationDdl([db2]);
-    (db2.migrationDdl.reasons as string[]).push("A planted reason.");
-    expect(copied.db2?.reasons).not.toContain("A planted reason.");
+    const duckdb = structuredClone(admitted("duckdb"));
+    const copied = projectMigrationDdl([duckdb]);
+    (duckdb.migrationDdl.reasons as string[]).push("A planted reason.");
+    expect(copied.duckdb?.reasons).not.toContain("A planted reason.");
   });
 
   test("the migration DDL reads only the members a declaration authors", () => {
@@ -1283,58 +1251,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(differs((d) => d.policy)).toBeGreaterThan(0);
   });
 
-  test("projectSqlGenerators answers each declaration's SQL generator forms, null where it states none, frozen, in ascending id order", () => {
-    // Db2's declaration with forms of its own stated, a quote and a select list among them, as Oracle's stated before its
-    // move into its provider package.
-    const db2 = {
-      ...admitted("db2"),
-      sqlGenerators: {
-        quote: "generatorQuote",
-        table: null,
-        select: null,
-        selectList: "generatorSelectList",
-        countExpression: "COUNT(*)",
-      },
-    };
-    const set = [admitted("postgres"), db2, admitted("duckdb"), admitted("libredb")];
-    const forms = projectSqlGenerators(set);
-
-    expect(Object.keys(forms)).toEqual(["db2", "duckdb", "libredb", "postgres"]);
-    for (const declaration of set) {
-      expect(forms[declaration.id]).toEqual(declaration.sqlGenerators);
-      // Each member in the declaration's order.
-      expect(JSON.stringify(forms[declaration.id])).toBe(JSON.stringify(declaration.sqlGenerators));
-    }
-    // null kept as the entry of an engine that writes the shared forms, and each form as its name or null.
-    expect(Object.hasOwn(forms, "postgres")).toBe(true);
-    expect(forms.postgres).toBeNull();
-    expect(forms.db2).toEqual({
-      quote: "generatorQuote",
-      table: null,
-      select: null,
-      selectList: "generatorSelectList",
-      countExpression: "COUNT(*)",
-    });
-    // The same answer for the set reversed, and for every committed declaration in any order.
-    expect(JSON.stringify(projectSqlGenerators([...set].reverse()))).toBe(JSON.stringify(forms));
-    expect(JSON.stringify(projectSqlGenerators([...ADMITTED].reverse()))).toBe(
-      JSON.stringify(projectSqlGenerators(ADMITTED)),
-    );
-    // Frozen at every level, and a copy: mutating the input after the call changes nothing.
-    const frozen = (value: unknown): boolean =>
-      typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
-    expect(frozen(forms)).toBe(true);
-    const copy = structuredClone(db2);
-    const copied = projectSqlGenerators([copy]);
-    (copy.sqlGenerators as { countExpression: string }).countExpression = "COUNT_BIG(*)";
-    expect(copied.db2?.countExpression).toBe("COUNT(*)");
-  });
-
   test("the SQL generator forms read only the members a declaration authors", () => {
-    // Every member but the authored SQL generator forms replaced with db2's: the forms the generator writes first,
+    // Every member but the authored SQL generator forms replaced with duckdb's: the forms the generator writes first,
     // before the declaration generator rewrites those members, are therefore already the final ones.
-    const db2 = admitted("db2");
-    const replaced = ADMITTED.map((d): BundledDeclaration => ({ ...db2, id: d.id, sqlGenerators: d.sqlGenerators }));
+    const duckdb = admitted("duckdb");
+    const replaced = ADMITTED.map((d): BundledDeclaration => ({ ...duckdb, id: d.id, sqlGenerators: d.sqlGenerators }));
 
     expect(projectSqlGenerators(replaced)).toEqual(projectSqlGenerators(ADMITTED));
     // Vacuity: the replacement changed members the SQL generator forms would read if they read them.
@@ -1486,7 +1407,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // Vacuity: the replacement changed members the claim requests would read if they read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
       replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
-    expect(differs((d) => d.safeguards)).toBeGreaterThan(0);
+    // No legacy declaration's safeguards differ from PostgreSQL's since Db2's, which refused its LOB columns inline,
+    // moved into its provider package, so the safeguards are compared above without one that differs.
     expect(differs((d) => d.facets.monitoring)).toBeGreaterThan(0);
     expect(differs((d) => d.facets.maintenance)).toBeGreaterThan(0);
     expect(differs((d) => d.connection)).toBeGreaterThan(0);
@@ -1656,23 +1578,23 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const scratch = scratchDirectory();
     try {
       const { directory } = scratch;
-      const standIn = admitted("db2");
+      const standIn = admitted("duckdb");
       const fields: string[] = [...standIn.connection.fields.filter((field) => field !== "serviceName"), "authSource"];
       writeFileSync(
-        path.join(directory, "db2.json"),
+        path.join(directory, "duckdb.json"),
         JSON.stringify({ ...standIn, connection: { ...standIn.connection, fields } }),
       );
 
       // The declaration's dialog, authored for the previous fields, still places serviceName and leaves authSource
       // unplaced, so the validator refuses the file while --write still projects its authored members.
       expect(() => admittedDeclarations(directory)).toThrow(
-        /^db2\.json is refused by the provider manifest schema: .*has no placement in the engine's connection dialog\.$/,
+        /^duckdb\.json is refused by the provider manifest schema: .*has no placement in the engine's connection dialog\.$/,
       );
       const authored = authoredDeclarations(directory);
       expect(authored.map((d) => d.id)).toEqual(ADMITTED.map((d) => d.id));
-      expect(projectConnectionTables(authored).fields.db2).toEqual(fields);
+      expect(projectConnectionTables(authored).fields.duckdb).toEqual(fields);
       // The authored members of an unedited file are the admitted declaration's, so both modes project one set alike.
-      writeFileSync(path.join(directory, "db2.json"), JSON.stringify(standIn));
+      writeFileSync(path.join(directory, "duckdb.json"), JSON.stringify(standIn));
       expect(projectConnectionTables(authoredDeclarations(directory))).toEqual(projectConnectionTables(ADMITTED));
       expect(projectCatalog(authoredDeclarations(directory))).toEqual(projectCatalog(ADMITTED));
       expect(projectConnectionForms(authoredDeclarations(directory))).toEqual(projectConnectionForms(ADMITTED));
@@ -2353,7 +2275,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       );
 
       writeFileSync(connection, text);
-      writeFileSync(flags, readFileSync(flags, "utf8").replace("db2: true", "db2: false"));
+      writeFileSync(flags, readFileSync(flags, "utf8").replace("postgres: true", "postgres: false"));
       const staleFlags = run("--check", "--out", dir);
       expect(staleFlags.exitCode).toBe(1);
       expect(staleFlags.stderr.toString()).toBe(
@@ -2373,1203 +2295,6 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     }
     // The generator's runs: see the 120 s note beside USAGE.
   }, 120_000);
-
-  test("--check names a stale connection form module, and --write writes every projected module", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "engine-connection-form-module-"));
-    const run = (...args: string[]) =>
-      Bun.spawnSync([process.execPath, SCRIPT, ...args], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
-    try {
-      expect(run("--write", "--out", dir).exitCode).toBe(0);
-      const form = path.join(dir, "connection-form.generated.ts");
-      const text = readFileSync(form, "utf8");
-      expect(text).toBe(readFileSync(path.join(ROOT, ENGINE_CONNECTION_FORM_MODULE), "utf8"));
-
-      // A hint edited by hand in the generated module is named, and only that module: the first hint it holds.
-      const hint = /hints: Object\.freeze\(\[\s*Object\.freeze\(\{\s*field: "[^"]+",\s*text: "([^"]+)"/.exec(text);
-      if (hint === null) throw new Error("the generated connection form module holds no hint");
-      writeFileSync(form, text.replace(hint[1] as string, `${hint[1]} Edited.`));
-      const stale = run("--check", "--out", dir);
-      expect(stale.exitCode).toBe(1);
-      expect(stale.stderr.toString()).toBe(
-        `${form} is not what the engine declarations project\nrun: bun run engines:generate\n`,
-      );
-
-      rmSync(form);
-      const missing = run("--check", "--out", dir);
-      expect(missing.exitCode).toBe(1);
-      expect(missing.stderr.toString()).toBe(
-        `${form} is not what the engine declarations project\nrun: bun run engines:generate\n`,
-      );
-
-      expect(run("--write", "--out", dir).exitCode).toBe(0);
-      expect(readFileSync(form, "utf8")).toBe(text);
-      expect(run("--check", "--out", dir).exitCode).toBe(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-    // The generator's runs: see the 120 s note beside USAGE.
-  }, 120_000);
-
-  test("--check names a stale connection string module, and --write writes every projected module", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "engine-connection-string-module-"));
-    const run = (...args: string[]) =>
-      Bun.spawnSync([process.execPath, SCRIPT, ...args], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
-    try {
-      expect(run("--write", "--out", dir).exitCode).toBe(0);
-      const strings = path.join(dir, "connection-string.generated.ts");
-      const text = readFileSync(strings, "utf8");
-      expect(text).toBe(readFileSync(path.join(ROOT, ENGINE_CONNECTION_STRING_MODULE), "utf8"));
-
-      // A format edited by hand in the generated module is named, and only that module: the first format it holds.
-      const format = /formats: Object\.freeze\(\["([^"]+)"/.exec(text);
-      if (format === null) throw new Error("the generated connection string module holds no format");
-      const edited = text.replace(format[0], `formats: Object.freeze(["${format[1]}, https://"`);
-      expect(edited).not.toBe(text);
-      writeFileSync(strings, edited);
-      const stale = run("--check", "--out", dir);
-      expect(stale.exitCode).toBe(1);
-      expect(stale.stderr.toString()).toBe(
-        `${strings} is not what the engine declarations project\nrun: bun run engines:generate\n`,
-      );
-
-      rmSync(strings);
-      const missing = run("--check", "--out", dir);
-      expect(missing.exitCode).toBe(1);
-      expect(missing.stderr.toString()).toBe(
-        `${strings} is not what the engine declarations project\nrun: bun run engines:generate\n`,
-      );
-
-      expect(run("--write", "--out", dir).exitCode).toBe(0);
-      expect(readFileSync(strings, "utf8")).toBe(text);
-      expect(run("--check", "--out", dir).exitCode).toBe(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-    // The generator's runs: see the 120 s note beside USAGE.
-  }, 120_000);
-
-  test("--check names a stale editor module, and --write writes every projected module", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "engine-editor-module-"));
-    const run = (...args: string[]) =>
-      Bun.spawnSync([process.execPath, SCRIPT, ...args], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
-    try {
-      expect(run("--write", "--out", dir).exitCode).toBe(0);
-      const editor = path.join(dir, "editor.generated.ts");
-      const text = readFileSync(editor, "utf8");
-      expect(text).toBe(readFileSync(path.join(ROOT, ENGINE_EDITOR_MODULE), "utf8"));
-      for (const generated of [
-        ENGINE_CATALOG_MODULE,
-        ENGINE_CONNECTION_MODULE,
-        ENGINE_CONNECTION_FLAGS_MODULE,
-        ENGINE_CONNECTION_FORM_MODULE,
-        ENGINE_CONNECTION_STRING_MODULE,
-        ENGINE_QUERY_EDITOR_MODULE,
-        ENGINE_SQL_TEXT_MODULE,
-        ENGINE_SQL_WRITING_MODULE,
-        ENGINE_MIGRATION_DDL_MODULE,
-        ENGINE_SQL_GENERATORS_MODULE,
-        ENGINE_CLAIMS_MODULE,
-        ENGINE_STATEMENT_LANGUAGE_MODULE,
-      ]) {
-        expect(readFileSync(path.join(dir, path.basename(generated)), "utf8")).toBe(
-          readFileSync(path.join(ROOT, generated), "utf8"),
-        );
-      }
-
-      // An engine's commit keyword edited by hand in the generated module is named, and only that module.
-      const edited = text.replace('commitKeyword: "COMMIT"', `commitKeyword: "${keywordMarker()}"`);
-      expect(edited).not.toBe(text);
-      writeFileSync(editor, edited);
-      const stale = run("--check", "--out", dir);
-      expect(stale.exitCode).toBe(1);
-      expect(stale.stderr.toString()).toBe(
-        `${editor} is not what the engine declarations project\nrun: bun run engines:generate\n`,
-      );
-
-      rmSync(editor);
-      const missing = run("--check", "--out", dir);
-      expect(missing.exitCode).toBe(1);
-      expect(missing.stderr.toString()).toBe(
-        `${editor} is not what the engine declarations project\nrun: bun run engines:generate\n`,
-      );
-
-      expect(run("--write", "--out", dir).exitCode).toBe(0);
-      expect(readFileSync(editor, "utf8")).toBe(text);
-      expect(run("--check", "--out", dir).exitCode).toBe(0);
-
-      // A dialect's count query offer edited by hand in the generated query editor module is named, and only that
-      // module.
-      const queryEditor = path.join(dir, "query-editor.generated.ts");
-      const queryEditorText = readFileSync(queryEditor, "utf8");
-      const stated = dialectDeclaration().editor.dialect;
-      const offer = `offersCountQuery: ${String(stated?.offersCountQuery)},`;
-      const flipped = `offersCountQuery: ${String(!stated?.offersCountQuery)},`;
-      const dialectRow =
-        new RegExp(`^ {2}${stated?.name}: Object\\.freeze\\(\\{$[\\s\\S]*?^ {2}\\}\\),$`, "m").exec(
-          queryEditorText,
-        )?.[0] ?? "";
-      expect(dialectRow).toContain(offer);
-      writeFileSync(queryEditor, queryEditorText.replace(dialectRow, dialectRow.replace(offer, flipped)));
-      const staleQueryEditor = run("--check", "--out", dir);
-      expect(staleQueryEditor.exitCode).toBe(1);
-      expect(staleQueryEditor.stderr.toString()).toBe(
-        `${queryEditor} is not what the engine declarations project\nrun: bun run engines:generate\n`,
-      );
-      expect(run("--write", "--out", dir).exitCode).toBe(0);
-      expect(readFileSync(queryEditor, "utf8")).toBe(queryEditorText);
-      expect(run("--check", "--out", dir).exitCode).toBe(0);
-
-      // PostgreSQL's readsSqlText edited by hand in the generated SQL text module is named, and only that module.
-      const sqlText = path.join(dir, "sql-text.generated.ts");
-      const sqlTextText = readFileSync(sqlText, "utf8");
-      const postgresEntry = /^ {2}postgres: Object\.freeze\(\{$[\s\S]*?^ {2}\}\),$/m.exec(sqlTextText)?.[0] ?? "";
-      expect(postgresEntry).toContain("readsSqlText: true,");
-      writeFileSync(
-        sqlText,
-        sqlTextText.replace(postgresEntry, postgresEntry.replace("readsSqlText: true,", "readsSqlText: false,")),
-      );
-      const staleSqlText = run("--check", "--out", dir);
-      expect(staleSqlText.exitCode).toBe(1);
-      expect(staleSqlText.stderr.toString()).toBe(
-        `${sqlText} is not what the engine declarations project\nrun: bun run engines:generate\n`,
-      );
-      expect(run("--write", "--out", dir).exitCode).toBe(0);
-      expect(readFileSync(sqlText, "utf8")).toBe(sqlTextText);
-      expect(run("--check", "--out", dir).exitCode).toBe(0);
-
-      // DuckDB's DDL text type edited by hand in the generated SQL writing module is named, and only that module.
-      const sqlWriting = path.join(dir, "sql-writing.generated.ts");
-      const sqlWritingText = readFileSync(sqlWriting, "utf8");
-      const duckdbEntry = /^ {2}duckdb: Object\.freeze\(\{$[\s\S]*?^ {2}\}\),$/m.exec(sqlWritingText)?.[0] ?? "";
-      expect(duckdbEntry).toContain('text: "TEXT"');
-      writeFileSync(
-        sqlWriting,
-        sqlWritingText.replace(duckdbEntry, duckdbEntry.replace('text: "TEXT"', 'text: "LONGTEXT"')),
-      );
-      const staleSqlWriting = run("--check", "--out", dir);
-      expect(staleSqlWriting.exitCode).toBe(1);
-      expect(staleSqlWriting.stderr.toString()).toBe(
-        `${sqlWriting} is not what the engine declarations project\nrun: bun run engines:generate\n`,
-      );
-      expect(run("--write", "--out", dir).exitCode).toBe(0);
-      expect(readFileSync(sqlWriting, "utf8")).toBe(sqlWritingText);
-      expect(run("--check", "--out", dir).exitCode).toBe(0);
-
-      // DuckDB's transaction wrapper edited by hand in the generated migration DDL module is named, and only that
-      // module.
-      const migrationDdl = path.join(dir, "migration-ddl.generated.ts");
-      const migrationDdlText = readFileSync(migrationDdl, "utf8");
-      const duckdbDdl = /^ {2}duckdb: Object\.freeze\(\{$[\s\S]*?^ {2}\}\),$/m.exec(migrationDdlText)?.[0] ?? "";
-      expect(duckdbDdl).toContain('begin: "BEGIN;"');
-      writeFileSync(
-        migrationDdl,
-        migrationDdlText.replace(duckdbDdl, duckdbDdl.replace('begin: "BEGIN;"', 'begin: "START TRANSACTION;"')),
-      );
-      const staleMigrationDdl = run("--check", "--out", dir);
-      expect(staleMigrationDdl.exitCode).toBe(1);
-      expect(staleMigrationDdl.stderr.toString()).toBe(
-        `${migrationDdl} is not what the engine declarations project\nrun: bun run engines:generate\n`,
-      );
-      expect(run("--write", "--out", dir).exitCode).toBe(0);
-      expect(readFileSync(migrationDdl, "utf8")).toBe(migrationDdlText);
-      expect(run("--check", "--out", dir).exitCode).toBe(0);
-
-      // An engine's entry edited by hand in the generated SQL generator module is named, and only that module.
-      const sqlGenerators = path.join(dir, "sql-generators.generated.ts");
-      const sqlGeneratorsText = readFileSync(sqlGenerators, "utf8");
-      expect(sqlGeneratorsText).toContain("  postgres: null,");
-      writeFileSync(sqlGenerators, sqlGeneratorsText.replace("  postgres: null,", "  postgres: undefined,"));
-      const staleSqlGenerators = run("--check", "--out", dir);
-      expect(staleSqlGenerators.exitCode).toBe(1);
-      expect(staleSqlGenerators.stderr.toString()).toBe(
-        `${sqlGenerators} is not what the engine declarations project\nrun: bun run engines:generate\n`,
-      );
-      expect(run("--write", "--out", dir).exitCode).toBe(0);
-      expect(readFileSync(sqlGenerators, "utf8")).toBe(sqlGeneratorsText);
-      expect(run("--check", "--out", dir).exitCode).toBe(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-    // The generator's runs: see the 120 s note beside USAGE.
-  }, 120_000);
-
-  test("--check names a stale claim requests module, and --write writes every projected module", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "engine-claims-module-"));
-    const run = (...args: string[]) =>
-      Bun.spawnSync([process.execPath, SCRIPT, ...args], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
-    try {
-      expect(run("--write", "--out", dir).exitCode).toBe(0);
-      const claims = path.join(dir, "claims.generated.ts");
-      const text = readFileSync(claims, "utf8");
-      expect(text).toBe(readFileSync(path.join(ROOT, ENGINE_CLAIMS_MODULE), "utf8"));
-
-      // One engine's write reach request edited by hand in the generated module is named, and only that module: the
-      // first entry of the rendered module, its write reach replaced by another of the three values.
-      const entry = /^ {2}([a-z0-9]+): Object\.freeze\(\{$[\s\S]*?^ {2}\}\),$/m.exec(text)?.[0] ?? "";
-      const reach = /writeReach: "(none|guarded|open)",/.exec(entry)?.[1];
-      if (reach === undefined) throw new Error("the first entry of the claim requests module states no write reach");
-      const other = reach === "none" ? "open" : "none";
-      writeFileSync(claims, text.replace(entry, entry.replace(`writeReach: "${reach}",`, `writeReach: "${other}",`)));
-      const stale = run("--check", "--out", dir);
-      expect(stale.exitCode).toBe(1);
-      expect(stale.stderr.toString()).toBe(
-        `${claims} is not what the engine declarations project\nrun: bun run engines:generate\n`,
-      );
-
-      rmSync(claims);
-      const missing = run("--check", "--out", dir);
-      expect(missing.exitCode).toBe(1);
-      expect(missing.stderr.toString()).toBe(
-        `${claims} is not what the engine declarations project\nrun: bun run engines:generate\n`,
-      );
-
-      expect(run("--write", "--out", dir).exitCode).toBe(0);
-      expect(readFileSync(claims, "utf8")).toBe(text);
-      expect(run("--check", "--out", dir).exitCode).toBe(0);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-    // The generator's runs: see the 120 s note beside USAGE.
-  }, 120_000);
-
-  test("bun run engines:generate regenerates an authored connection.fields and connection.dialog change in one run: a placeable field added and a placed one removed", () => {
-    const copy = generatingCopy();
-    try {
-      // A first run places serviceName behind Advanced with a hint, as Oracle's declaration did.
-      editDb2Declaration(copy.root, (connection) => ({
-        fields: [...connection.fields, "serviceName"],
-        dialog: {
-          ...connection.dialog,
-          hints: [...connection.dialog.hints, { field: "serviceName", text: "The service the listener names." }],
-          placement: [{ field: "serviceName", where: "advanced" }],
-        },
-      }));
-      const placed = copy.generate();
-      expect(placed.stderr).not.toContain("refused");
-      expect(placed.exitCode).toBe(0);
-      // The declaration's own dialog then places authSource and no longer places or hints serviceName.
-      const fields = editDb2Declaration(copy.root, (connection) => ({
-        fields: [...connection.fields.filter((field) => field !== "serviceName"), "authSource"],
-        dialog: {
-          ...connection.dialog,
-          hints: connection.dialog.hints.filter(({ field }) => field !== "serviceName"),
-          placement: [{ field: "authSource", where: "open" }],
-        },
-      }));
-
-      const run = copy.generate();
-      expect(run.stderr).not.toContain("refused");
-      expect(run.exitCode).toBe(0);
-
-      const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const regenerated = admittedDeclarations(directory);
-      const db2 = regenerated.find((d) => d.id === "db2");
-      expect(db2?.connection.fields).toEqual(fields);
-      expect(db2?.connection.dialog.placement).toEqual([{ field: "authSource", where: "open" }]);
-      expect(db2?.connection.dialog.hints.map(({ field }) => field)).not.toContain("serviceName");
-      expect(readFileSync(path.join(copy.root, ENGINE_CONNECTION_MODULE), "utf8")).toBe(
-        renderConnectionTables(projectConnectionTables(regenerated)),
-      );
-      expect(readFileSync(path.join(copy.root, ENGINE_CONNECTION_FORM_MODULE), "utf8")).toBe(
-        renderConnectionForms(projectConnectionForms(regenerated)),
-      );
-      expect(readFileSync(path.join(copy.root, ENGINE_CONNECTION_FORM_MODULE), "utf8")).not.toBe(
-        readFileSync(path.join(ROOT, ENGINE_CONNECTION_FORM_MODULE), "utf8"),
-      );
-      expect(readFileSync(path.join(copy.root, ENGINE_CONNECTION_FLAGS_MODULE), "utf8")).toBe(
-        readFileSync(path.join(ROOT, ENGINE_CONNECTION_FLAGS_MODULE), "utf8"),
-      );
-      expect(readFileSync(path.join(copy.root, ENGINE_CATALOG_MODULE), "utf8")).toBe(
-        readFileSync(path.join(ROOT, ENGINE_CATALOG_MODULE), "utf8"),
-      );
-      // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => d.id !== "db2")) {
-        const file = `${declaration.id}.json`;
-        expect(readFileSync(path.join(directory, file), "utf8")).toBe(readFileSync(path.join(DIRECTORY, file), "utf8"));
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the generator runs of two regenerations take a few seconds; well inside ten times that.
-  }, 120_000);
-
-  test("bun run engines:generate exits 1 with the validator's refusal when Studio's tables do not follow an authored change", () => {
-    const copy = generatingCopy();
-    try {
-      // The authored side declares a field with no dialog on an engine that states no seed-only fields: the run's
-      // admission refuses the declaration, naming the field nothing could set.
-      const name = `${LEGACY_STAND_IN.type}.json`;
-      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, name);
-      const authored = JSON.parse(readFileSync(file, "utf8"));
-      expect([authored.connection.declaredFields, authored.connection.seedOnly]).toEqual([[], null]);
-      const declaredFields = [
-        {
-          name: PLANTED_HOST_PATH_FIELDS[0],
-          class: "identity",
-          cacheKey: true,
-          resolvable: false,
-          fingerprint: false,
-          agentIdentity: false,
-          dialog: null,
-        },
-      ];
-      writeFileSync(
-        file,
-        `${JSON.stringify({ ...authored, connection: { ...authored.connection, declaredFields } }, null, 2)}\n`,
-      );
-      const untracked = copy.generate();
-      expect(untracked.exitCode).toBe(1);
-      expect(untracked.stderr).toContain(
-        `${name} is refused by the provider manifest schema: The declared field at /connection/declaredFields/0/name states no dialog, so only the operator's seed file sets it, and it is not one of the engine's seed-only fields, so nothing could set it.`,
-      );
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the four generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate exits 1 with the validator's refusal when an authored change leaves a placeable field unplaced", () => {
-    const copy = generatingCopy();
-    try {
-      // The authored fields add authSource and the authored dialog does not place it.
-      const fields = editDb2Declaration(copy.root, (connection) => ({
-        fields: [...connection.fields, "authSource"],
-        dialog: { ...connection.dialog, placement: [] },
-      }));
-      const refused = copy.generate();
-      expect(refused.exitCode).toBe(1);
-      expect(refused.stderr).toContain(
-        `db2.json is refused by the provider manifest schema: The placeable field at /connection/fields/${fields.indexOf("authSource")} has no placement in the engine's connection dialog.`,
-      );
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the four generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate regenerates an authored connection string change in one run", () => {
-    const copy = generatingCopy();
-    try {
-      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "postgres.json");
-      const committed = JSON.parse(readFileSync(file, "utf8"));
-      const formats = ["postgres://", "postgresql://"];
-      const connectionString = {
-        ...committed.connection.connectionString,
-        paste: { ...committed.connection.connectionString.paste, formats },
-      };
-      writeFileSync(
-        file,
-        `${JSON.stringify({ ...committed, connection: { ...committed.connection, connectionString } }, null, 2)}\n`,
-      );
-
-      const run = copy.generate();
-      expect(run.stderr).not.toContain("refused");
-      expect(run.exitCode).toBe(0);
-
-      const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const regenerated = admittedDeclarations(directory);
-      const postgres = regenerated.find((d) => d.id === "postgres");
-      expect(postgres?.connection.connectionString.paste?.formats).toEqual(formats);
-      // The declaration's other members are the committed ones: only the authored format list changed.
-      expect({
-        ...postgres,
-        connection: {
-          ...postgres?.connection,
-          connectionString: {
-            ...postgres?.connection.connectionString,
-            paste: committed.connection.connectionString.paste,
-          },
-        },
-      }).toEqual(admitted("postgres"));
-      expect(readFileSync(path.join(copy.root, ENGINE_CONNECTION_STRING_MODULE), "utf8")).toBe(
-        renderConnectionStrings(projectConnectionStrings(regenerated)),
-      );
-      expect(readFileSync(path.join(copy.root, ENGINE_CONNECTION_STRING_MODULE), "utf8")).not.toBe(
-        readFileSync(path.join(ROOT, ENGINE_CONNECTION_STRING_MODULE), "utf8"),
-      );
-      for (const generated of [
-        ENGINE_CATALOG_MODULE,
-        ENGINE_CONNECTION_MODULE,
-        ENGINE_CONNECTION_FLAGS_MODULE,
-        ENGINE_CONNECTION_FORM_MODULE,
-        ENGINE_QUERY_EDITOR_MODULE,
-      ]) {
-        expect(readFileSync(path.join(copy.root, generated), "utf8")).toBe(
-          readFileSync(path.join(ROOT, generated), "utf8"),
-        );
-      }
-      // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => d.id !== "postgres")) {
-        const name = `${declaration.id}.json`;
-        expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the four generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate regenerates a registry overlay's command flag change into the claim requests in one run", () => {
-    // The subject is chosen by shape, the first declaration whose overlay reads its catalog by a SELECT, so the case
-    // names no engine; its overlay is the module Studio's agent overlay registry holds for it, and the case states its
-    // catalog read a command there. No committed overlay reads its catalog by command since Elasticsearch's and
-    // OpenSearch's moved into their provider package.
-    const subject = ADMITTED.find((d) => d.agent.overlay?.dialect?.catalogRead?.commandShaped === false);
-    if (subject === undefined) throw new Error("no committed declaration states a catalog read by SELECT");
-    expect(typeIdRow(BUNDLED_CLAIM_REQUESTS, subject.id).agent.catalogReadCommandShaped).toBe(false);
-    const copy = generatingCopy();
-    try {
-      const overlay = path.join(
-        copy.root,
-        "src/lib/agent/languages",
-        subject.agent.statementLanguage as string,
-        "engines",
-        `${subject.id}.ts`,
-      );
-      const source = readFileSync(overlay, "utf8");
-      const opening = /(_CATALOG_READ: AgentCatalogRead = Object\.freeze\(\{\n)/;
-      expect(source.split(opening).length).toBe(3);
-      writeFileSync(overlay, source.replace(opening, "$1  commandShaped: true,\n"));
-
-      const run = copy.generate();
-      expect(run.stderr).not.toContain("is not what the engine declarations project");
-      expect(run.exitCode).toBe(0);
-
-      const regenerated = admittedDeclarations(path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY));
-      const declaration = regenerated.find((d) => d.id === subject.id);
-      expect(declaration?.agent.overlay?.dialect?.catalogRead?.commandShaped).toBe(true);
-      const claims = readFileSync(path.join(copy.root, ENGINE_CLAIMS_MODULE), "utf8");
-      expect(claims).toBe(renderClaimRequests(projectClaimRequests(regenerated)));
-      expect(projectClaimRequests(regenerated)[subject.id as DatabaseType].agent.catalogReadCommandShaped).toBe(true);
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate exits 1 naming the function when a declaration names a connection string function Studio holds none for", () => {
-    const copy = generatingCopy();
-    try {
-      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "postgres.json");
-      const committed = JSON.parse(readFileSync(file, "utf8"));
-      const connectionString = { ...committed.connection.connectionString, urlTls: "urlTlsV2" };
-      writeFileSync(
-        file,
-        `${JSON.stringify({ ...committed, connection: { ...committed.connection, connectionString } }, null, 2)}\n`,
-      );
-
-      const refused = copy.generate();
-      expect(refused.exitCode).toBe(1);
-      expect(refused.stderr).toContain('postgres names the function "urlTlsV2", which Studio holds no function for.');
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate regenerates an authored execution UI and fence alias change in one run", () => {
-    const copy = generatingCopy();
-    try {
-      const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const edit = (id: string, editor: (committed: BundledDeclaration["editor"]) => BundledDeclaration["editor"]) => {
-        const file = path.join(directory, `${id}.json`);
-        const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-        writeFileSync(file, `${JSON.stringify({ ...committed, editor: editor(committed.editor) }, null, 2)}\n`);
-      };
-      const consentDeadline = {
-        chip: "Edited: killed at its timeout",
-        sentence: "Edited in the declaration: a read past its timeout is killed.",
-      };
-      // The commit keyword of the first admitted engine other than the two edited below, set to a generated keyword.
-      const keyed = ADMITTED.find((d) => !["postgres", "db2"].includes(d.id))?.id;
-      if (keyed === undefined) throw new Error("no admitted engine other than postgres and db2");
-      const commitKeyword = keywordMarker();
-      edit(keyed, (editor) => ({ ...editor, commitKeyword }));
-      edit("db2", (editor) => ({ ...editor, consentDeadline }));
-      edit("postgres", (editor) => ({ ...editor, fenceAliases: [...editor.fenceAliases, "pgsql2"] }));
-
-      const run = copy.generate();
-      expect(run.stderr).not.toContain("refused");
-      expect(run.exitCode).toBe(0);
-
-      const regenerated = admittedDeclarations(directory);
-      const of = (id: string) => regenerated.find((d) => d.id === id);
-      expect(of(keyed)?.editor.commitKeyword).toBe(commitKeyword);
-      expect(of("db2")?.editor.consentDeadline).toEqual(consentDeadline);
-      expect(of("postgres")?.editor.fenceAliases).toEqual([...admitted("postgres").editor.fenceAliases, "pgsql2"]);
-      const editorModule = readFileSync(path.join(copy.root, ENGINE_EDITOR_MODULE), "utf8");
-      expect(editorModule).toBe(renderEditorFacts(projectEditorFacts(regenerated)));
-      expect(editorModule).toContain('pgsql2: "postgres"');
-      expect(editorModule).toContain(`commitKeyword: "${commitKeyword}"`);
-      for (const generated of [
-        ENGINE_CATALOG_MODULE,
-        ENGINE_CONNECTION_MODULE,
-        ENGINE_CONNECTION_FLAGS_MODULE,
-        ENGINE_CONNECTION_FORM_MODULE,
-        ENGINE_CONNECTION_STRING_MODULE,
-        ENGINE_QUERY_EDITOR_MODULE,
-      ]) {
-        expect(readFileSync(path.join(copy.root, generated), "utf8")).toBe(
-          readFileSync(path.join(ROOT, generated), "utf8"),
-        );
-      }
-      // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => ![keyed, "postgres", "db2"].includes(d.id))) {
-        const name = `${declaration.id}.json`;
-        expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the four generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate exits 1 naming the alias when two declarations state one fence alias", () => {
-    const copy = generatingCopy();
-    try {
-      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "postgres.json");
-      const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      const editor = { ...committed.editor, fenceAliases: [...committed.editor.fenceAliases, "plsql"] };
-      writeFileSync(file, `${JSON.stringify({ ...committed, editor }, null, 2)}\n`);
-      // Db2 states the alias Oracle stated before its move into its provider package.
-      const db2File = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "db2.json");
-      const db2 = JSON.parse(readFileSync(db2File, "utf8")) as BundledDeclaration;
-      writeFileSync(
-        db2File,
-        `${JSON.stringify({ ...db2, editor: { ...db2.editor, fenceAliases: ["plsql"] } }, null, 2)}\n`,
-      );
-      const editorModule = path.join(copy.root, ENGINE_EDITOR_MODULE);
-      const before = readFileSync(editorModule, "utf8");
-
-      const refused = copy.generate();
-      expect(refused.exitCode).toBe(1);
-      expect(refused.stderr).toContain('The fence alias "plsql" is declared by both db2 and postgres.');
-      // Refused before any module or declaration is written.
-      expect(readFileSync(editorModule, "utf8")).toBe(before);
-      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ...committed, editor });
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the generator run take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate regenerates an authored dialect row and editor language change in one run", () => {
-    const copy = generatingCopy();
-    try {
-      const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const edit = (id: string, editor: (committed: BundledDeclaration["editor"]) => BundledDeclaration["editor"]) => {
-        const file = path.join(directory, `${id}.json`);
-        const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-        const edited = { ...committed, editor: editor(committed.editor) };
-        writeFileSync(file, `${JSON.stringify(edited, null, 2)}\n`);
-        return edited;
-      };
-      // Both subjects are chosen by shape, and the dialect's is never the one whose editor language this run edits.
-      const languaged = ownLanguageDeclaration();
-      // When the declaration whose language this run edits is the only one stating a dialect, both edits land on it.
-      const subject =
-        ADMITTED.find((d) => d.id !== languaged.id && d.editor.dialect !== null && d.editor.dialect !== undefined) ??
-        dialectDeclaration();
-      const dialect = subject.editor.dialect as NonNullable<BundledDeclaration["editor"]["dialect"]>;
-      const counted = edit(subject.id, (editor) => ({
-        ...editor,
-        dialect: {
-          ...(editor.dialect as NonNullable<typeof editor.dialect>),
-          offersCountQuery: !dialect.offersCountQuery,
-        },
-      }));
-      const recoloured = edit(languaged.id, (editor) => ({
-        ...editor,
-        language: { ...editor.language, accent: "border-hue-orange/40" },
-      }));
-
-      const run = copy.generate();
-      expect(run.stderr).not.toContain("refused");
-      expect(run.exitCode).toBe(0);
-
-      const regenerated = admittedDeclarations(directory);
-      const of = (id: string) => regenerated.find((d) => d.id === id);
-      // The declaration generator writes both members back unchanged.
-      expect(of(subject.id)).toEqual(subject.id === languaged.id ? recoloured : counted);
-      expect(of(languaged.id)).toEqual(recoloured);
-      const queryEditorModule = readFileSync(path.join(copy.root, ENGINE_QUERY_EDITOR_MODULE), "utf8");
-      expect(queryEditorModule).toBe(renderQueryEditorFacts(projectQueryEditorFacts(regenerated)));
-      const { monacoId, console: isConsole } = languaged.editor.language;
-      const key = /^[a-z][a-z0-9]*$/.test(monacoId) ? monacoId : JSON.stringify(monacoId);
-      expect(queryEditorModule).toContain(
-        `${key}: Object.freeze({ accent: "border-hue-orange/40", console: ${String(isConsole)} }),`,
-      );
-      expect(projectQueryEditorFacts(regenerated).queryDialects[dialect.name]?.offersCountQuery).toBe(
-        !dialect.offersCountQuery,
-      );
-      for (const generated of [
-        ENGINE_CATALOG_MODULE,
-        ENGINE_CONNECTION_MODULE,
-        ENGINE_CONNECTION_FLAGS_MODULE,
-        ENGINE_CONNECTION_FORM_MODULE,
-        ENGINE_CONNECTION_STRING_MODULE,
-        ENGINE_EDITOR_MODULE,
-      ]) {
-        expect(readFileSync(path.join(copy.root, generated), "utf8")).toBe(
-          readFileSync(path.join(ROOT, generated), "utf8"),
-        );
-      }
-      // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => ![subject.id, languaged.id].includes(d.id))) {
-        const name = `${declaration.id}.json`;
-        expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the four generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate exits 1 naming the editor language when two declarations state it with different accents", () => {
-    const copy = generatingCopy();
-    try {
-      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "db2.json");
-      const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      const editor = {
-        ...committed.editor,
-        language: { ...committed.editor.language, accent: "border-hue-orange/40" },
-      };
-      writeFileSync(file, `${JSON.stringify({ ...committed, editor }, null, 2)}\n`);
-      const queryEditorModule = path.join(copy.root, ENGINE_QUERY_EDITOR_MODULE);
-      const before = readFileSync(queryEditorModule, "utf8");
-
-      const refused = copy.generate();
-      expect(refused.exitCode).toBe(1);
-      // Db2 is named first, the first declaration in id order stating the language, beside the next one that states it.
-      expect(refused.stderr).toMatch(
-        /The editor language "sql" is stated with a different accent, console, tokenizer or completion table by db2 and [a-z0-9]+\./,
-      );
-      // Refused before any module or declaration is written.
-      expect(readFileSync(queryEditorModule, "utf8")).toBe(before);
-      expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ ...committed, editor });
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the generator run take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate regenerates an authored SQL text change in one run", () => {
-    const copy = generatingCopy();
-    try {
-      const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const edit = (
-        id: string,
-        sqlText: (committed: BundledDeclaration["sqlText"]) => BundledDeclaration["sqlText"],
-      ) => {
-        const file = path.join(directory, `${id}.json`);
-        const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-        const edited = { ...committed, sqlText: sqlText(committed.sqlText) };
-        writeFileSync(file, `${JSON.stringify(edited, null, 2)}\n`);
-        return edited;
-      };
-      const postgres = edit("postgres", (sqlText) => ({
-        ...sqlText,
-        grammar: { ...sqlText.grammar, nonNumericRowBounds: [...sqlText.grammar.nonNumericRowBounds, "NONE"] },
-      }));
-      const standIn = edit("db2", (sqlText) => ({
-        ...sqlText,
-        updateTarget: {
-          ...sqlText.updateTarget,
-          extraQueryOpeners: [...sqlText.updateTarget.extraQueryOpeners, "RETURNING"],
-        },
-      }));
-
-      const run = copy.generate();
-      expect(run.stderr).not.toContain("refused");
-      expect(run.exitCode).toBe(0);
-
-      const regenerated = admittedDeclarations(directory);
-      const of = (id: string) => regenerated.find((d) => d.id === id);
-      // The declaration generator writes the authored members back unchanged.
-      expect(of("postgres")).toEqual(postgres);
-      expect(of("db2")).toEqual(standIn);
-      const sqlTextModule = readFileSync(path.join(copy.root, ENGINE_SQL_TEXT_MODULE), "utf8");
-      expect(sqlTextModule).toBe(renderSqlText(projectSqlText(regenerated)));
-      expect(projectSqlText(regenerated).postgres?.grammar.nonNumericRowBounds).toEqual(["ALL", "NONE"]);
-      expect(projectSqlText(regenerated).db2?.updateTarget.extraQueryOpeners).toContain("RETURNING");
-      for (const generated of [
-        ENGINE_CATALOG_MODULE,
-        ENGINE_CONNECTION_MODULE,
-        ENGINE_CONNECTION_FLAGS_MODULE,
-        ENGINE_CONNECTION_FORM_MODULE,
-        ENGINE_CONNECTION_STRING_MODULE,
-        ENGINE_EDITOR_MODULE,
-        ENGINE_QUERY_EDITOR_MODULE,
-      ]) {
-        expect(readFileSync(path.join(copy.root, generated), "utf8")).toBe(
-          readFileSync(path.join(ROOT, generated), "utf8"),
-        );
-      }
-      // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => !["db2", "postgres"].includes(d.id))) {
-        const name = `${declaration.id}.json`;
-        expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the four generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate exits 1 naming the function when a declaration names a SQL grammar function Studio holds none for", () => {
-    const copy = generatingCopy();
-    try {
-      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "db2.json");
-      const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      const sqlText = {
-        ...committed.sqlText,
-        completion: { ...committed.sqlText.completion, formatSegment: "formatSegment" },
-      };
-      writeFileSync(file, `${JSON.stringify({ ...committed, sqlText }, null, 2)}\n`);
-
-      const refused = copy.generate();
-      expect(refused.exitCode).toBe(1);
-      expect(refused.stderr).toContain('db2 names the function "formatSegment", which Studio holds no function for.');
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate regenerates an authored SQL writing change in one run", () => {
-    const copy = generatingCopy();
-    try {
-      const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const edit = (
-        id: string,
-        sqlWriting: (committed: BundledDeclaration["sqlWriting"]) => BundledDeclaration["sqlWriting"],
-      ) => {
-        const file = path.join(directory, `${id}.json`);
-        const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-        const edited = { ...committed, sqlWriting: sqlWriting(committed.sqlWriting) };
-        writeFileSync(file, `${JSON.stringify(edited, null, 2)}\n`);
-        return edited;
-      };
-      const standIn = edit("db2", (sqlWriting) => ({
-        ...sqlWriting,
-        export: { ...sqlWriting.export, ddlTypes: { ...sqlWriting.export.ddlTypes, text: "LONGTEXT" } },
-      }));
-      const postgres = edit("postgres", (sqlWriting) => ({
-        ...sqlWriting,
-        export: { ...sqlWriting.export, standsAlone: [...sqlWriting.export.standsAlone, "smallmoney"] },
-      }));
-
-      const run = copy.generate();
-      expect(run.stderr).not.toContain("refused");
-      expect(run.exitCode).toBe(0);
-
-      const regenerated = admittedDeclarations(directory);
-      const of = (id: string) => regenerated.find((d) => d.id === id);
-      // The declaration generator writes the authored members back unchanged.
-      expect(of("db2")).toEqual(standIn);
-      expect(of("postgres")).toEqual(postgres);
-      const sqlWritingModule = readFileSync(path.join(copy.root, ENGINE_SQL_WRITING_MODULE), "utf8");
-      expect(sqlWritingModule).toBe(renderSqlWriting(projectSqlWriting(regenerated)));
-      expect(projectSqlWriting(regenerated).db2?.export.ddlTypes.text).toBe("LONGTEXT");
-      expect(projectSqlWriting(regenerated).postgres?.export.standsAlone).toContain("smallmoney");
-      for (const generated of [
-        ENGINE_CATALOG_MODULE,
-        ENGINE_CONNECTION_MODULE,
-        ENGINE_CONNECTION_FLAGS_MODULE,
-        ENGINE_CONNECTION_FORM_MODULE,
-        ENGINE_CONNECTION_STRING_MODULE,
-        ENGINE_EDITOR_MODULE,
-        ENGINE_QUERY_EDITOR_MODULE,
-        ENGINE_SQL_TEXT_MODULE,
-      ]) {
-        expect(readFileSync(path.join(copy.root, generated), "utf8")).toBe(
-          readFileSync(path.join(ROOT, generated), "utf8"),
-        );
-      }
-      // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => !["db2", "postgres"].includes(d.id))) {
-        const name = `${declaration.id}.json`;
-        expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the four generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate exits 1 naming the function when a declaration names a SQL writing function Studio holds none for", () => {
-    const copy = generatingCopy();
-    try {
-      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "postgres.json");
-      const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      // A slot's own name binds only an engine's own function there, which postgres holds none of at escapeLiteral.
-      const sqlWriting = { ...committed.sqlWriting, escapeLiteral: "escapeLiteral" };
-      writeFileSync(file, `${JSON.stringify({ ...committed, sqlWriting }, null, 2)}\n`);
-
-      const refused = copy.generate();
-      expect(refused.exitCode).toBe(1);
-      expect(refused.stderr).toContain(
-        'postgres names the function "escapeLiteral", which Studio holds no function for.',
-      );
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate regenerates an authored migration DDL change in one run", () => {
-    const copy = generatingCopy();
-    try {
-      const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const file = path.join(directory, "duckdb.json");
-      const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      if (committed.migrationDdl.tableDdl !== "written") throw new Error("duckdb's migration DDL writes no table DDL");
-      // No committed declaration states SQL generator forms since MySQL's and Oracle's moves into their provider
-      // packages, and a form names a function Studio binds, so the SQL generator half has no subject (backlog PP395).
-      const duckdb = {
-        ...committed,
-        migrationDdl: {
-          ...committed.migrationDdl,
-          transactionWrapper: { begin: "BEGIN TRANSACTION;", commit: "COMMIT;" },
-        },
-      };
-      writeFileSync(file, `${JSON.stringify(duckdb, null, 2)}\n`);
-
-      const run = copy.generate();
-      expect(run.stderr).not.toContain("refused");
-      expect(run.exitCode).toBe(0);
-
-      const regenerated = admittedDeclarations(directory);
-      // The declaration generator writes the authored members back unchanged.
-      expect(regenerated.find((d) => d.id === "duckdb")).toEqual(duckdb);
-      const sqlGeneratorsModule = readFileSync(path.join(copy.root, ENGINE_SQL_GENERATORS_MODULE), "utf8");
-      expect(sqlGeneratorsModule).toBe(renderSqlGenerators(projectSqlGenerators(regenerated)));
-      const migrationDdlModule = readFileSync(path.join(copy.root, ENGINE_MIGRATION_DDL_MODULE), "utf8");
-      expect(migrationDdlModule).toBe(renderMigrationDdl(projectMigrationDdl(regenerated)));
-      const ddl = projectMigrationDdl(regenerated).duckdb;
-      expect(ddl?.tableDdl === "written" && ddl.transactionWrapper?.begin).toBe("BEGIN TRANSACTION;");
-      for (const generated of [
-        ENGINE_CATALOG_MODULE,
-        ENGINE_CONNECTION_MODULE,
-        ENGINE_CONNECTION_FLAGS_MODULE,
-        ENGINE_CONNECTION_FORM_MODULE,
-        ENGINE_CONNECTION_STRING_MODULE,
-        ENGINE_EDITOR_MODULE,
-        ENGINE_QUERY_EDITOR_MODULE,
-        ENGINE_SQL_TEXT_MODULE,
-        ENGINE_SQL_WRITING_MODULE,
-        ENGINE_CLAIMS_MODULE,
-        ENGINE_STATEMENT_LANGUAGE_MODULE,
-      ]) {
-        expect(readFileSync(path.join(copy.root, generated), "utf8")).toBe(
-          readFileSync(path.join(ROOT, generated), "utf8"),
-        );
-      }
-      // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => d.id !== "duckdb")) {
-        const name = `${declaration.id}.json`;
-        expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the four generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate regenerates an authored policy, MCP and safeguards change in one run", () => {
-    const copy = generatingCopy();
-    try {
-      const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const file = path.join(directory, "db2.json");
-      const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      expect(committed.policy.writeReach).toBe("open");
-      // A guarded write reach with gated write paths, each gated by a planted gate and the transaction path absent, the
-      // summary the validator holds the request to, and MCP closed: the requests an engine's own declaration states,
-      // whatever Studio's records hold.
-      const gated = {
-        reach: "gated",
-        gate: { module: "src/lib/db/read-only-gate.ts", symbol: "refuseWrites" },
-      } as const;
-      const standIn: BundledDeclaration = {
-        ...committed,
-        policy: { ...committed.policy, writeReach: "guarded" },
-        mcp: { ...committed.mcp, exposable: false, statementRead: false },
-        safeguards: {
-          ...committed.safeguards,
-          writePaths: {
-            editor: gated,
-            objectEdit: gated,
-            maintenance: gated,
-            transaction: { reach: "absent", proof: null },
-          },
-        },
-      };
-      writeFileSync(file, `${JSON.stringify(standIn, null, 2)}\n`);
-
-      const run = copy.generate();
-      expect(run.stderr).not.toContain("refused");
-      expect(run.exitCode).toBe(0);
-
-      const regenerated = admittedDeclarations(directory);
-      // The declaration generator writes the authored members back unchanged.
-      expect(regenerated.find((d) => d.id === "db2")).toEqual(standIn);
-      expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(standIn, null, 2)}\n`);
-      const claimsModule = readFileSync(path.join(copy.root, ENGINE_CLAIMS_MODULE), "utf8");
-      expect(claimsModule).toBe(renderClaimRequests(projectClaimRequests(regenerated)));
-      expect(projectClaimRequests(regenerated).db2).toMatchObject({ policy: standIn.policy, mcp: standIn.mcp });
-      for (const generated of [
-        ENGINE_CATALOG_MODULE,
-        ENGINE_CONNECTION_MODULE,
-        ENGINE_CONNECTION_FLAGS_MODULE,
-        ENGINE_CONNECTION_FORM_MODULE,
-        ENGINE_CONNECTION_STRING_MODULE,
-        ENGINE_EDITOR_MODULE,
-        ENGINE_QUERY_EDITOR_MODULE,
-        ENGINE_SQL_TEXT_MODULE,
-        ENGINE_SQL_WRITING_MODULE,
-        ENGINE_MIGRATION_DDL_MODULE,
-        ENGINE_SQL_GENERATORS_MODULE,
-      ]) {
-        expect(readFileSync(path.join(copy.root, generated), "utf8")).toBe(
-          readFileSync(path.join(ROOT, generated), "utf8"),
-        );
-      }
-      // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => d.id !== "db2")) {
-        const name = `${declaration.id}.json`;
-        expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the four generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate regenerates an authored connection claim change in one run", () => {
-    const copy = generatingCopy();
-    try {
-      const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const file = path.join(directory, "db2.json");
-      const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      expect(committed.connection.sshTunnel).toEqual({ offered: true });
-      // oracle's tunnel refused with a sentence of its own: the request its own declaration states, whatever Studio's
-      // record of the claim holds.
-      const refusal = "Oracle does not run through an SSH tunnel in this fixture. Turn the tunnel off.";
-      const standIn: BundledDeclaration = {
-        ...committed,
-        connection: { ...committed.connection, sshTunnel: { offered: false, refusal } },
-      };
-      writeFileSync(file, `${JSON.stringify(standIn, null, 2)}\n`);
-
-      const run = copy.generate();
-      expect(run.stderr).not.toContain("refused");
-      expect(run.exitCode).toBe(0);
-
-      const regenerated = admittedDeclarations(directory);
-      // The declaration generator writes the authored members back unchanged.
-      expect(regenerated.find((d) => d.id === "db2")).toEqual(standIn);
-      expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(standIn, null, 2)}\n`);
-      const claimsModule = readFileSync(path.join(copy.root, ENGINE_CLAIMS_MODULE), "utf8");
-      expect(claimsModule).toBe(renderClaimRequests(projectClaimRequests(regenerated)));
-      expect(projectClaimRequests(regenerated).db2?.connection.sshTunnel).toEqual({ offered: false, refusal });
-      expect(claimsModule).toContain(refusal);
-      for (const generated of [
-        ENGINE_CATALOG_MODULE,
-        ENGINE_CONNECTION_MODULE,
-        ENGINE_CONNECTION_FLAGS_MODULE,
-        ENGINE_CONNECTION_FORM_MODULE,
-        ENGINE_CONNECTION_STRING_MODULE,
-        ENGINE_EDITOR_MODULE,
-        ENGINE_QUERY_EDITOR_MODULE,
-        ENGINE_SQL_TEXT_MODULE,
-        ENGINE_SQL_WRITING_MODULE,
-        ENGINE_MIGRATION_DDL_MODULE,
-        ENGINE_SQL_GENERATORS_MODULE,
-      ]) {
-        expect(readFileSync(path.join(copy.root, generated), "utf8")).toBe(
-          readFileSync(path.join(ROOT, generated), "utf8"),
-        );
-      }
-      // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => d.id !== "db2")) {
-        const name = `${declaration.id}.json`;
-        expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the four generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate keeps an authored SQL text redaction change in one run, and no generated module moves", () => {
-    const copy = generatingCopy();
-    try {
-      const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const file = path.join(directory, "db2.json");
-      const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      expect(committed.sqlText.redaction).toEqual({ kind: "sql", nameQuote: null });
-      // db2's redaction with a name quote: the request its own declaration states, whatever its register row grants.
-      const standIn: BundledDeclaration = {
-        ...committed,
-        sqlText: { ...committed.sqlText, redaction: { kind: "sql", nameQuote: '"' } },
-      };
-      writeFileSync(file, `${JSON.stringify(standIn, null, 2)}\n`);
-
-      const run = copy.generate();
-      expect(run.stderr).not.toContain("refused");
-      expect(run.exitCode).toBe(0);
-
-      // The declaration generator writes the authored redaction back unchanged.
-      expect(admittedDeclarations(directory).find((d) => d.id === "db2")).toEqual(standIn);
-      expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(standIn, null, 2)}\n`);
-      // No projection reads the redaction: every generated module is the committed one.
-      for (const generated of [
-        ENGINE_CATALOG_MODULE,
-        ENGINE_CONNECTION_MODULE,
-        ENGINE_CONNECTION_FLAGS_MODULE,
-        ENGINE_CONNECTION_FORM_MODULE,
-        ENGINE_CONNECTION_STRING_MODULE,
-        ENGINE_EDITOR_MODULE,
-        ENGINE_QUERY_EDITOR_MODULE,
-        ENGINE_SQL_TEXT_MODULE,
-        ENGINE_SQL_WRITING_MODULE,
-        ENGINE_MIGRATION_DDL_MODULE,
-        ENGINE_SQL_GENERATORS_MODULE,
-        ENGINE_CLAIMS_MODULE,
-        ENGINE_STATEMENT_LANGUAGE_MODULE,
-      ]) {
-        expect(readFileSync(path.join(copy.root, generated), "utf8")).toBe(
-          readFileSync(path.join(ROOT, generated), "utf8"),
-        );
-      }
-      // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => d.id !== "db2")) {
-        const name = `${declaration.id}.json`;
-        expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the four generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate regenerates an authored agent readings change in one run", () => {
-    const copy = generatingCopy();
-    try {
-      const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
-      const file = path.join(directory, "postgres.json");
-      const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      expect(committed.facets.agentReadings).toContain("health");
-      // postgres's readings without health: the request its own declaration states, whatever Studio's review row holds.
-      const agentReadings = committed.facets.agentReadings.filter((reading) => reading !== "health");
-      const postgres: BundledDeclaration = { ...committed, facets: { ...committed.facets, agentReadings } };
-      writeFileSync(file, `${JSON.stringify(postgres, null, 2)}\n`);
-
-      const run = copy.generate();
-      expect(run.stderr).not.toContain("refused");
-      expect(run.exitCode).toBe(0);
-
-      const regenerated = admittedDeclarations(directory);
-      // The declaration generator writes the authored members back unchanged.
-      expect(regenerated.find((d) => d.id === "postgres")).toEqual(postgres);
-      expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify(postgres, null, 2)}\n`);
-      const claimsModule = readFileSync(path.join(copy.root, ENGINE_CLAIMS_MODULE), "utf8");
-      expect(claimsModule).toBe(renderClaimRequests(projectClaimRequests(regenerated)));
-      expect(projectClaimRequests(regenerated).postgres?.facets).toEqual({ agentReadings });
-      for (const generated of [
-        ENGINE_CATALOG_MODULE,
-        ENGINE_CONNECTION_MODULE,
-        ENGINE_CONNECTION_FLAGS_MODULE,
-        ENGINE_CONNECTION_FORM_MODULE,
-        ENGINE_CONNECTION_STRING_MODULE,
-        ENGINE_EDITOR_MODULE,
-        ENGINE_QUERY_EDITOR_MODULE,
-        ENGINE_SQL_TEXT_MODULE,
-        ENGINE_SQL_WRITING_MODULE,
-        ENGINE_MIGRATION_DDL_MODULE,
-        ENGINE_SQL_GENERATORS_MODULE,
-      ]) {
-        expect(readFileSync(path.join(copy.root, generated), "utf8")).toBe(
-          readFileSync(path.join(ROOT, generated), "utf8"),
-        );
-      }
-      // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => d.id !== "postgres")) {
-        const name = `${declaration.id}.json`;
-        expect(readFileSync(path.join(directory, name), "utf8")).toBe(readFileSync(path.join(DIRECTORY, name), "utf8"));
-      }
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the four generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate exits 1 naming the engine when an authored statement language leaves its agent overlay no place", () => {
-    const copy = generatingCopy();
-    try {
-      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "postgres.json");
-      const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      const agent = { ...committed.agent, statementLanguage: null };
-      writeFileSync(file, `${JSON.stringify({ ...committed, agent }, null, 2)}\n`);
-
-      const refused = copy.generate();
-      expect(refused.exitCode).toBe(1);
-      expect(refused.stderr).toContain(
-        "postgres: the engine speaks no statement language, so its agent overlay has no place in the engine declaration",
-      );
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate exits 1 naming the function when a declaration names a migration DDL function Studio holds none for", () => {
-    const copy = generatingCopy();
-    try {
-      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "postgres.json");
-      const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      const migrationDdl = { ...committed.migrationDdl, dropTable: "dropTables" };
-      writeFileSync(file, `${JSON.stringify({ ...committed, migrationDdl }, null, 2)}\n`);
-
-      const refused = copy.generate();
-      expect(refused.exitCode).toBe(1);
-      expect(refused.stderr).toContain('postgres names the function "dropTables", which Studio holds no function for.');
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("bun run engines:generate exits 1 naming the function when a declaration names a SQL generator function Studio holds none for", () => {
-    const copy = generatingCopy();
-    try {
-      const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "postgres.json");
-      const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      const sqlGenerators = {
-        quote: "generatorQuote",
-        table: null,
-        select: null,
-        selectList: null,
-        countExpression: "COUNT(*)",
-      };
-      writeFileSync(file, `${JSON.stringify({ ...committed, sqlGenerators }, null, 2)}\n`);
-
-      const refused = copy.generate();
-      expect(refused.exitCode).toBe(1);
-      expect(refused.stderr).toContain(
-        'postgres names the function "generatorQuote", which Studio holds no function for.',
-      );
-    } finally {
-      copy.remove();
-    }
-    // Copying the sources and the generator runs take a few seconds; well inside ten times that.
-  }, 60000);
-
-  test("SHIPPED_DATABASE_TYPES is the catalog's engines in its order", () => {
-    expect<string[]>([...SHIPPED_DATABASE_TYPES]).toEqual(Object.keys(BUNDLED_CATALOG));
-    expect([...SHIPPED_DATABASE_TYPES]).toEqual([...SHIPPED_DATABASE_TYPES].sort());
-    expect(Object.isFrozen(SHIPPED_DATABASE_TYPES)).toBe(true);
-  });
 
   test("EXTERNAL_DATABASE_TYPES and isExternalDatabaseType answer the location each declaration authors", () => {
     const external = ADMITTED.filter((d) => d.location === "external").map((d) => d.id);

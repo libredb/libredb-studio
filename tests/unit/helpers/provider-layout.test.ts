@@ -110,8 +110,8 @@ function refusal(made: string, type: Parameters<typeof providerTriad>[1]): strin
 }
 
 const SNOWFLAKE_LEGACY_CODE = "src/lib/db/providers/sql/snowflake/index.ts";
-const DB2_LEGACY_CODE = "src/lib/db/providers/sql/db2/index.ts";
 const DUCKDB_LEGACY_CODE = "src/lib/db/providers/sql/duckdb/index.ts";
+const POSTGRES_LEGACY_CODE = "src/lib/db/providers/sql/postgres.ts";
 
 describe("the legacy layout", () => {
   test("a flat provider file", () => {
@@ -121,7 +121,9 @@ describe("the legacy layout", () => {
   });
 
   test("a provider directory with index.ts", () => {
-    expect(providerTriad(REPOSITORY_ROOT, "db2").code).toBe(path.join(REPOSITORY_ROOT, ...PROVIDERS, "sql", "db2"));
+    expect(providerTriad(REPOSITORY_ROOT, "duckdb").code).toBe(
+      path.join(REPOSITORY_ROOT, ...PROVIDERS, "sql", "duckdb"),
+    );
   });
 
   test("the integration test and the agent leg", () => {
@@ -139,35 +141,35 @@ describe("the legacy layout", () => {
 
   test("a legacy provider with no doc resolves, its document leg paused until M18b", () => {
     const made = root({
-      ...legacyTriad("db2", DB2_LEGACY_CODE),
-      ...declaration("db2", null),
-      ...agentLeg("db2", "sql"),
+      ...legacyTriad("duckdb", DUCKDB_LEGACY_CODE),
+      ...declaration("duckdb", null),
+      ...agentLeg("duckdb", "sql"),
     });
 
-    expect(providerTriad(made, "db2")).toEqual({
-      type: "db2",
+    expect(providerTriad(made, "duckdb")).toEqual({
+      type: "duckdb",
       layout: "legacy",
-      code: path.join(made, ...PROVIDERS, "sql", "db2"),
-      integrationTest: path.join(made, "tests", "integration", "db", "db2-provider.test.ts"),
-      agent: { overlay: path.join(made, "src", "lib", "agent", "languages", "sql", "engines", "db2.ts") },
+      code: path.join(made, ...PROVIDERS, "sql", "duckdb"),
+      integrationTest: path.join(made, "tests", "integration", "db", "duckdb-provider.test.ts"),
+      agent: { overlay: path.join(made, "src", "lib", "agent", "languages", "sql", "engines", "duckdb.ts") },
     });
   });
 
   test.each([
     {
       label: "the same family",
-      files: legacyTriad("db2", "src/lib/db/providers/sql/db2.ts"),
-      extra: DB2_LEGACY_CODE,
-      named: ["src/lib/db/providers/sql/db2.ts", "src/lib/db/providers/sql/db2"],
+      files: legacyTriad("duckdb", "src/lib/db/providers/sql/duckdb.ts"),
+      extra: DUCKDB_LEGACY_CODE,
+      named: ["src/lib/db/providers/sql/duckdb.ts", "src/lib/db/providers/sql/duckdb"],
     },
     {
       label: "two families",
-      files: legacyTriad("db2", DB2_LEGACY_CODE),
-      extra: "src/lib/db/providers/document/db2/index.ts",
-      named: ["src/lib/db/providers/sql/db2", "src/lib/db/providers/document/db2"],
+      files: legacyTriad("duckdb", DUCKDB_LEGACY_CODE),
+      extra: "src/lib/db/providers/document/duckdb/index.ts",
+      named: ["src/lib/db/providers/sql/duckdb", "src/lib/db/providers/document/duckdb"],
     },
   ])("refuses code in two places: $label", ({ files, extra, named }) => {
-    const message = refusal(root({ ...files, [extra]: CODE }), "db2");
+    const message = refusal(root({ ...files, [extra]: CODE }), "duckdb");
 
     expect(message).toContain("more than one place");
     for (const location of named) expect(message).toContain(location);
@@ -388,12 +390,12 @@ describe("a package serves each type-id its manifest declares", () => {
       "packages/provider-sdk/package.json": manifest("provider-sdk"),
       "packages/provider-sdk/src/index.ts": CODE,
       "packages/provider-sdk/docs/README.md": DOC,
-      ...legacyTriad("db2", DB2_LEGACY_CODE),
-      ...declaration("db2", null),
-      ...agentLeg("db2", "sql"),
+      ...legacyTriad("duckdb", DUCKDB_LEGACY_CODE),
+      ...declaration("duckdb", null),
+      ...agentLeg("duckdb", "sql"),
     });
 
-    expect(providerTriad(made, "db2").layout).toBe("legacy");
+    expect(providerTriad(made, "duckdb").layout).toBe("legacy");
   });
 });
 
@@ -490,15 +492,15 @@ describe("providerTriadViolations", () => {
       ...without(legacyTriad("duckdb", DUCKDB_LEGACY_CODE), DUCKDB_LEGACY_CODE),
       ...declaration("duckdb", null),
       ...agentLeg("duckdb", "sql"),
-      ...without(legacyTriad("db2", DB2_LEGACY_CODE), "tests/integration/db/db2-provider.test.ts"),
-      ...declaration("db2", null),
-      ...agentLeg("db2", "sql"),
+      ...without(legacyTriad("postgres", POSTGRES_LEGACY_CODE), "tests/integration/db/postgres-provider.test.ts"),
+      ...declaration("postgres", null),
+      ...agentLeg("postgres", "sql"),
     });
-    const violations = providerTriadViolations(made, ["duckdb", "db2"]);
+    const violations = providerTriadViolations(made, ["duckdb", "postgres"]);
 
     expect(violations).toEqual([
       expect.stringContaining("duckdb has no code"),
-      expect.stringContaining("tests/integration/db/db2-provider.test.ts"),
+      expect.stringContaining("tests/integration/db/postgres-provider.test.ts"),
     ]);
   });
 
@@ -507,11 +509,11 @@ describe("providerTriadViolations", () => {
       ...legacyTriad("duckdb", DUCKDB_LEGACY_CODE),
       ...declaration("duckdb", null),
       ...agentLeg("duckdb", "sql"),
-      ...legacyTriad("db2", DB2_LEGACY_CODE),
-      ...declaration("db2", null),
-      ...agentLeg("db2", "sql"),
+      ...legacyTriad("postgres", POSTGRES_LEGACY_CODE),
+      ...declaration("postgres", null),
+      ...agentLeg("postgres", "sql"),
     });
 
-    expect(providerTriadViolations(made, ["duckdb", "db2"])).toEqual([]);
+    expect(providerTriadViolations(made, ["duckdb", "postgres"])).toEqual([]);
   });
 });

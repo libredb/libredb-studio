@@ -166,18 +166,7 @@ describe("wire-compatibility registry", () => {
     expect(compatibleEnginesFor("not-a-database" as DatabaseType)).toEqual([]);
   });
 
-  test("db2 ships as an external driver, with the posture Oracle has (#786)", () => {
-    // IBM Db2 LUW over DRDA. No relative is recorded: z/OS and IBM i speak the same protocol and
-    // are out of scope until a live probe has measured one.
-    expect(SHIPPED_DATABASE_TYPES).toContain("db2");
-    expect(EXTERNAL_DATABASE_TYPES).toContain("db2");
-    expect(compatibleEnginesFor("db2")).toEqual([]);
-    // The provider enforces no read-only mode, so `readOnly: true` is refused, and MCP is offered,
-    // both as on Oracle.
-    expect(legacyEngineGrants("db2").readOnlyEnforced).toBe(false);
-    expect(exposable.db2).toBe(true);
-  });
-
+  // Db2 ships from its provider package, whose manifest's compatibility names no relative (packages/provider-db2).
   test("duckdb ships as a driver and is a relative of nothing", () => {
     // The negative half is the load-bearing one. DuckDB speaks no wire protocol at all -
     // it is an in-process library reading a file - so no engine can be compatible with

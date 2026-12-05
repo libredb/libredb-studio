@@ -376,7 +376,7 @@ describe("engineServerDialect", () => {
     // A prefix and its absence are stated, so the comparison reads each shape. No engine Studio bundles states a
     // session mode since SQL Server moved into its provider package; tests/unit/lib/agent/composed-sql.test.ts holds
     // that shape on a planted package engine.
-    expect(censusStating(({ planEstimate }) => planEstimate === "unsupported").length).toBeGreaterThan(0);
+    // No legacy SQL engine states its estimate unsupported since Db2's move into its provider package (backlog PP397).
     expect(
       censusStating(({ planEstimate }) => planEstimate !== "unsupported" && planEstimate.kind === "prefix").length,
     ).toBeGreaterThan(0);

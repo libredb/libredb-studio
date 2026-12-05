@@ -749,7 +749,8 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
  * the one the installed driver raises: `pg` puts the SQLSTATE in `code`, `db2-node` the SQLSTATE and SQLCODE in
  * `sqlstate` and `sqlcode`. The codes and texts are each engine's reference: PostgreSQL's Appendix A and Db2's
  * SQLSTATE and SQLCODE messages. SQL Server's, MongoDB's, MySQL's and Oracle's left with their rules into their
- * provider packages, whose classification tests hold them.
+ * provider packages, whose classification tests hold them, and so did Db2's two refusals read from its SQLCODE alone
+ * (SQL1060N and SQL30082N); its SQLSTATE refusals stay, the shared mapping's.
  */
 describe("mapDatabaseError: a refused privilege is not a refused credential", () => {
   const shaped = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
@@ -770,13 +771,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
         'SQL Error [SQLSTATE=42502, SQLCODE=-552]: "READER" does not have the privilege to perform operation "CREATE TABLE".',
         { sqlstate: "42502", sqlcode: -552 },
       ),
-    ],
-    [
-      "Db2 SQL1060N (no CONNECT privilege)",
-      shaped('SQL Error [SQLSTATE=08004, SQLCODE=-1060]: User "READER" does not have the CONNECT privilege.', {
-        sqlstate: "08004",
-        sqlcode: -1060,
-      }),
     ],
   ];
 
@@ -802,13 +796,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
       shaped('no pg_hba.conf entry for host "10.0.0.7", user "app", database "shop", no encryption', { code: "28000" }),
     ],
     ["PostgreSQL unknown role (28000)", shaped('role "ghost" does not exist', { code: "28000" })],
-    [
-      "Db2 SQL30082N (security processing failed)",
-      shaped(
-        'SQL Error [SQLSTATE=08001, SQLCODE=-30082]: Security processing failed with reason "24" ("USERNAME AND/OR PASSWORD INVALID").',
-        { sqlstate: "08001", sqlcode: -30082 },
-      ),
-    ],
   ];
 
   for (const [name, error] of credentialRefusals) {

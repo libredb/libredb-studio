@@ -119,6 +119,8 @@ interface Spec {
   readonly grants?: Partial<RegisterGrants>;
   /** A grant its manifest states for its engine, in the same form as `grants`. */
   readonly manifestGrants?: Partial<RegisterGrants>;
+  /** Files the package holds besides its manifest and entry, by package-relative path. */
+  readonly files?: Readonly<Record<string, string>>;
 }
 
 /** A package of the case's own name and engine id, and the digest its lock entry pins. */
@@ -168,6 +170,7 @@ function writePackages(providers: string, specs: readonly Spec[]): Written[] {
       files: {
         [MANIFEST_FILE_NAME]: `${JSON.stringify(manifest, null, 2)}\n`,
         "dist/index.mjs": spec.source ?? entrySource(manifest, spec.edit),
+        ...spec.files,
       },
     };
     writeArtifact(providers, pkg);
@@ -263,6 +266,40 @@ describe("boot admission of the bundled and the operator's providers directories
     };
     expect(bundledOf(shipped.id)).toBe(true);
     expect(bundledOf(own.id)).toBe(false);
+  });
+
+  test("a bundled package's declared native addon is admitted, and the same package in the operator's directory is refused", async () => {
+    // An empty file named `.node`: no step before the import reads it, and the entry does not load it.
+    const native: Spec = {
+      manifest: (manifest) => {
+        (manifest.runtime as Record<string, unknown>).native = [
+          {
+            package: "acme-native",
+            version: "1.0.0",
+            targets: [{ os: "linux", cpu: "x64", libc: "glibc", file: "dist/acme.node" }],
+            nodeApi: 8,
+          },
+        ];
+      },
+      files: { "dist/acme.node": "" },
+    };
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [shipped] = writePackages(bundled, [native]) as [Written];
+    const [own] = writePackages(operator, [native]) as [Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      expect(logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("acme-boot-"))).toEqual([
+        `${named("PROVIDER_NATIVE_UNSUPPORTED", own)}its directory holds a native addon, a .node file, which this Studio does not admit yet`,
+      ]);
+    } finally {
+      logs.restore();
+    }
+    expect(servedBy(shipped.id)).toBe(shipped.name);
+    expect(servedBy(own.id)).not.toBe(own.name);
   });
 
   test("the VS Code backend's boot admits Studio's bundled providers directory alone, and reads no operator directory", async () => {

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "a6251ca3e5126694dec39fe680070f20ad5710cd7c6408c62e307d6d7bbf8c6e";
+export const MANIFEST_SCHEMA_SHA256 = "fb91c076fe39dc7da5dfa7e35752a6de7dfe639c4124977450688a565e89f640";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -56,11 +56,13 @@ export interface NativePackage {
   readonly nodeApi: number;
 }
 
-/** One platform, in npm's os, cpu and libc vocabulary. */
+/** One platform, in npm's os, cpu and libc vocabulary, and the native addon the package loads on it. */
 export interface NativeTarget {
   readonly os: TargetOs;
   readonly cpu: TargetCpu;
   readonly libc?: TargetLibc;
+  /** The package-relative POSIX path of the target's native addon, a .node file, with no dot segment. Studio admits a .node file only in a package of its own bundled providers directory, and only one a target of its manifest names here; a build may leave out the addons of targets it does not ship. */
+  readonly file: string;
 }
 
 export type TargetOs = "aix" | "darwin" | "freebsd" | "linux" | "openbsd" | "sunos" | "win32";

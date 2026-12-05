@@ -91,7 +91,7 @@ describe("parseSeedConfigText", () => {
     expect(config.version).toBe("1");
     expect(config.connections.map((conn) => conn.id)).toEqual([
       "test-postgres",
-      "test-db2",
+      "test-analytics",
       "test-uri",
       "test-replica",
     ]);

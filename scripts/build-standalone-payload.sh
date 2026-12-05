@@ -23,10 +23,10 @@
 #                                      duckdb.node + libduckdb.so
 #   - node_modules/detect-libc      -> what the DuckDB binding loader uses to
 #                                      pick between a glibc and a musl package
-#   - node_modules/db2-node         -> the Db2 driver: traced (no copy),
-#                                      pruned to the addons this target loads
 #   - THIRD_PARTY_NOTICES.txt       -> notices for the crates compiled into
-#                                      db2-node's addons
+#                                      db2-node's addons, which the Db2
+#                                      provider package under providers/
+#                                      carries
 #   - seed-assets/                  -> the built-in samples' assets (read at
 #                                      runtime from SEED_ASSETS_DIR, which
 #                                      every launcher sets; not seen by file
@@ -37,7 +37,8 @@
 #                                      lists, packed and locked by
 #                                      scripts/bundled-providers.ts (read at
 #                                      runtime from
-#                                      LIBREDB_BUNDLED_PROVIDERS_DIR)
+#                                      LIBREDB_BUNDLED_PROVIDERS_DIR), with
+#                                      the native addons this target loads
 #   - data/                         -> default SQLite storage directory
 #
 # Usage: scripts/build-standalone-payload.sh <output-dir> [--smoke]
@@ -245,22 +246,10 @@ cp -R node_modules/@duckdb "$PAYLOAD_DIR/node_modules/@duckdb"
 rm -rf "${PAYLOAD_DIR:?}/node_modules/detect-libc"
 cp -R node_modules/detect-libc "$PAYLOAD_DIR/node_modules/detect-libc"
 
-# The Db2 driver (#786). No copy here, unlike the drivers above: db2-node's
-# index.js reaches its eight prebuilt addons through static require literals,
-# so file tracing already put the whole package into the payload at the
-# `cp -R .next/standalone/.` step. The work is the reverse, keeping only what
-# this target can load (both libcs on Linux, because npx serves Alpine from the
-# same tarball); the script fails when the package, a kept addon or the addon
-# count is wrong. Then prove the survivor loads under this host's node.
-"$ROOT_DIR/scripts/lib/prune-db2-node.sh" "$PAYLOAD_DIR" "$OS" "$ARCH"
-if ! (cd "$PAYLOAD_DIR" && node -e "require('db2-node')") 2>/dev/null; then
-  echo "db2-node does not load for ${OS}-${ARCH} under $(node --version)." >&2
-  exit 1
-fi
-
-# The npm tarball of db2-node ships no LICENSE and no notices for the Rust
-# crates linked into its addons, so the generated notices travel at the payload
-# root, next to LICENSE (prune-standalone-payload.sh keeps both).
+# The npm tarball of db2-node, whose files the Db2 provider package carries under
+# providers/, ships no LICENSE and no notices for the Rust crates linked into
+# its addons, so the generated notices travel at the payload root, next to
+# LICENSE (prune-standalone-payload.sh keeps both).
 cp THIRD_PARTY_NOTICES.txt "$PAYLOAD_DIR/THIRD_PARTY_NOTICES.txt"
 
 # The built-in sample assets (seed-assets/): read at runtime from
@@ -299,8 +288,30 @@ BUN_BUNDLED_PROVIDERS_DIR="$BUNDLED_PROVIDERS_DIR"
 if [ "$OS" = "win32" ]; then
   BUN_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$BUNDLED_PROVIDERS_DIR")"
 fi
+# A package's native addons are kept for this target alone (the Db2 driver's):
+# both libcs on Linux, because npx serves Alpine from the same tarball.
+case "$OS" in
+  linux) NATIVE_TARGETS=(--native-target "linux-${ARCH}-glibc" --native-target "linux-${ARCH}-musl") ;;
+  *) NATIVE_TARGETS=(--native-target "${OS}-${ARCH}") ;;
+esac
 echo "==> Packing and locking the bundled providers directory"
-bun scripts/bundled-providers.ts --out "$BUN_BUNDLED_PROVIDERS_DIR"
+bun scripts/bundled-providers.ts --out "$BUN_BUNDLED_PROVIDERS_DIR" "${NATIVE_TARGETS[@]}"
+DB2_DRIVER_DIR="$BUNDLED_PROVIDERS_DIR/@libredb/provider-db2/0.1.0/dist/db2-node"
+case "$OS" in
+  linux) DB2_ADDONS=("db2-node.linux-${ARCH}-gnu.node" "db2-node.linux-${ARCH}-musl.node") ;;
+  darwin) DB2_ADDONS=("db2-node.darwin-${ARCH}.node") ;;
+  win32) DB2_ADDONS=("db2-node.win32-${ARCH}-msvc.node") ;;
+esac
+for addon in "${DB2_ADDONS[@]}"; do
+  if [ ! -f "$DB2_DRIVER_DIR/$addon" ]; then
+    echo "The Db2 provider package holds no $addon for ${OS}-${ARCH} in $DB2_DRIVER_DIR." >&2
+    exit 1
+  fi
+done
+if [ "$(find "$BUNDLED_PROVIDERS_DIR" -name '*.node' | wc -l | tr -d ' ')" -ne "${#DB2_ADDONS[@]}" ]; then
+  echo "The bundled providers directory holds another set of native addons than ${DB2_ADDONS[*]}." >&2
+  exit 1
+fi
 
 # The commit this payload was built from, one line beside .next/BUILD_ID: the
 # out-of-tree acceptance (scripts/out-of-tree-acceptance.ts --standalone)
@@ -358,10 +369,11 @@ if [ "$RUN_SMOKE" = "true" ]; then
   echo "==> Smoke: @duckdb/node-api native binding loads"
   (cd "$SMOKE_DIR" && node -e "const { DuckDBInstance } = require('@duckdb/node-api'); DuckDBInstance.create(':memory:').then((i) => i.connect()).then((c) => c.runAndReadAll('SELECT 42 AS a')).then((r) => { if (r.getRowObjectsJson()[0].a !== 42) { throw new Error('unexpected DuckDB result'); } });")
 
-  # The third native module. A bare require is a complete probe: index.js
-  # throws at load when the addon for this platform is not on disk.
-  echo "==> Smoke: db2-node native binding loads"
-  (cd "$SMOKE_DIR" && node -e "const m = require('db2-node'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); }")
+  # The third native module, inside the Db2 provider package. A require of its
+  # driver is a complete probe: the loader throws when the addon for this
+  # platform is not on disk.
+  echo "==> Smoke: the Db2 provider package's native binding loads"
+  (cd "$SMOKE_DIR/providers/@libredb/provider-db2/0.1.0/dist/db2-node" && node -e "const m = require('./index.cjs'); if (typeof m.Client !== 'function') { throw new Error('db2-node loaded without Client'); }")
   test -f "$SMOKE_DIR/THIRD_PARTY_NOTICES.txt"
 
   PORT=$(( (RANDOM % 20000) + 20001 ))

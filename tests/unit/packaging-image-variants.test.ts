@@ -515,47 +515,8 @@ describe("published image variants", () => {
     }
   });
 
-  // db2-node (#786) is one package with eight addons at its root, and file
-  // tracing copies all eight into the standalone tree, so every variant prunes
-  // that tree to the one addon its libc and arch can load, then proves it.
-  const db2Libc = (variant: string) => (variant === "Dockerfile" ? "gnu" : "musl");
-
-  test.each(VARIANTS)("%s prunes db2-node to the addon it loads", (variant) => {
-    const cmds = commands(readRepoFile(variant));
-    const keep = `! -name "db2-node.linux-\${ARCH}-${db2Libc(variant)}.node" -delete`;
-
-    expect(cmds.some((line) => line.includes(".next/standalone/node_modules/db2-node") && line.includes(keep))).toBe(
-      true,
-    );
-  });
-
-  test.each(VARIANTS)("%s asserts the one db2-node addon in the standalone tree", (variant) => {
-    const cmds = commands(readRepoFile(variant));
-
-    // The standalone path, not the builder's own node_modules: that is the tree
-    // the runner copies, and asserting the other one proves nothing about it.
-    expect(cmds).toContain(
-      `test -f ".next/standalone/node_modules/db2-node/db2-node.linux-\${ARCH}-${db2Libc(variant)}.node"`,
-    );
-    expect(cmds).toContain(`test "$(find .next/standalone/node_modules/db2-node -name '*.node' | wc -l)" -eq 1`);
-  });
-
-  test.each(VARIANTS)("%s load-probes db2-node with the runtime that serves it", (variant) => {
-    const lines = instructions(readRepoFile(variant));
-    if (variant === "Dockerfile.alpine-slim") {
-      // The runner is alpine with Alpine's own nodejs, not the builder's node
-      // image, so only a probe in the runner proves the addon's libgcc_s.
-      const copy = lines.findIndex((line) => line.includes("/usr/src/app/.next/standalone ./"));
-      const probe = lines.indexOf(`RUN node -e "require('/app/node_modules/db2-node')"`);
-      expect(copy).toBeGreaterThan(-1);
-      expect(probe).toBeGreaterThan(copy);
-    } else {
-      expect(commands(readRepoFile(variant))).toContain(
-        `node -e "require('/usr/src/app/.next/standalone/node_modules/db2-node')"`,
-      );
-    }
-  });
-
+  // db2-node (#786) is the Db2 provider package's driver: each variant's bundled step keeps the one addon its libc and
+  // arch load, and its runner load-probes it (tests/unit/packaging-db2-native.test.ts holds both).
   test.each(VARIANTS)("%s names no per-arch db2-node addon", (variant) => {
     for (const line of instructions(readRepoFile(variant))) {
       expect(line).not.toMatch(/db2-node\.linux-(x64|arm64)/);
@@ -614,7 +575,7 @@ describe("published image variants", () => {
       expect(posix.isAbsolute(out)).toBe(true);
       const workdir = workdirOf(deps!.lines.concat(stage.lines));
       expect(out === workdir || out.startsWith(`${workdir}/`)).toBe(false);
-      expect(step.split(/&&/).map((command) => command.replace(/^RUN\s+/, "").trim())).toContain(`mkdir ${out}`);
+      expect(step.split(/;|&&/).map((command) => command.replace(/^RUN\s+/, "").trim())).toContain(`mkdir ${out}`);
     },
   );
 

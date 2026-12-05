@@ -22,7 +22,6 @@ const providerModule = (name: string, exportName: string) => () => {
   };
 };
 mock.module("@/lib/db/providers/sql/duckdb", providerModule("duckdb", "DuckDBProvider"));
-mock.module("@/lib/db/providers/sql/db2/index", providerModule("db2", "Db2Provider"));
 mock.module("@/lib/db/providers/sql/postgres", providerModule("postgres", "PostgresProvider"));
 
 const createSSHTunnel = mock(async () => {
@@ -140,7 +139,7 @@ describe("enabledProvidersListed, the variable's ids before any catalog reads th
 const conn = (type: string, extra: Partial<DatabaseConnection> = {}): DatabaseConnection =>
   ({ id: "c1", name: "probe", type, host: "db.internal", port: 5000, database: "d", ...extra }) as DatabaseConnection;
 
-const EXCLUDED = ["duckdb", "db2"] as const;
+const EXCLUDED = ["duckdb"] as const;
 
 describe("createDatabaseProvider under a set list", () => {
   for (const type of EXCLUDED) {
@@ -162,8 +161,8 @@ describe("createDatabaseProvider under a set list", () => {
 
   test("the refusal comes before the readOnly check", async () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = VSCODE_LIST;
-    await expect(createDatabaseProvider(conn("db2", { readOnly: "yes" as never }))).rejects.toThrow(
-      "The db2 provider is not available in this distribution of LibreDB Studio.",
+    await expect(createDatabaseProvider(conn("duckdb", { readOnly: "yes" as never }))).rejects.toThrow(
+      "The duckdb provider is not available in this distribution of LibreDB Studio.",
     );
   });
 
@@ -214,27 +213,27 @@ const tunnelled = (type: string) =>
       password: "p",
     },
   });
-const REFUSAL = "The db2 provider is not available in this distribution of LibreDB Studio.";
+const REFUSAL = "The duckdb provider is not available in this distribution of LibreDB Studio.";
 
 describe("the cached and tunnelled entry points refuse before the cache and the tunnel", () => {
   test("getOrCreateProvider", async () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = VSCODE_LIST;
-    await expect(getOrCreateProvider(tunnelled("db2"))).rejects.toThrow(REFUSAL);
+    await expect(getOrCreateProvider(tunnelled("duckdb"))).rejects.toThrow(REFUSAL);
     expect(createSSHTunnel).not.toHaveBeenCalled();
-    expect(evaluated).not.toContain("db2");
+    expect(evaluated).not.toContain("duckdb");
   });
 
   test("acquireExecutionProfileProvider", async () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = VSCODE_LIST;
-    await expect(acquireExecutionProfileProvider(tunnelled("db2"), "agent-read-only")).rejects.toThrow(REFUSAL);
+    await expect(acquireExecutionProfileProvider(tunnelled("duckdb"), "agent-read-only")).rejects.toThrow(REFUSAL);
     expect(createSSHTunnel).not.toHaveBeenCalled();
-    expect(evaluated).not.toContain("db2");
+    expect(evaluated).not.toContain("duckdb");
   });
 
   test("withOneShotTunnel", async () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = VSCODE_LIST;
     const run = mock(async () => "ran");
-    await expect(withOneShotTunnel(tunnelled("db2"), run)).rejects.toThrow(REFUSAL);
+    await expect(withOneShotTunnel(tunnelled("duckdb"), run)).rejects.toThrow(REFUSAL);
     expect(run).not.toHaveBeenCalled();
     expect(createSSHTunnel).not.toHaveBeenCalled();
   });
@@ -254,16 +253,16 @@ describe("the in-process enabled set", () => {
 
   test("a second set is refused by name and the first list stays", () => {
     setEnabledProviders(["postgres"]);
-    expect(() => setEnabledProviders(["db2"])).toThrow(
+    expect(() => setEnabledProviders(["duckdb"])).toThrow(
       "The enabled providers are already set in this process: the VS Code backend's start sets them once.",
     );
     expect(enabledProviderTypes()).toEqual(["postgres"]);
   });
 
   test("a set while LIBREDB_ENABLED_PROVIDERS is set is refused naming the variable", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = "db2";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "duckdb";
     expect(() => setEnabledProviders(["postgres"])).toThrow(/LIBREDB_ENABLED_PROVIDERS is set/);
-    expect(enabledProviderTypes()).toEqual(["db2"]);
+    expect(enabledProviderTypes()).toEqual(["duckdb"]);
   });
 
   test("an empty list is refused", () => {
@@ -288,8 +287,8 @@ describe("the in-process enabled set", () => {
     setEnabledProviders(["postgres"]);
     forgetEnabledProviders();
     expect(readEnabledProviders()).toEqual({ kind: "every" });
-    process.env.LIBREDB_ENABLED_PROVIDERS = "db2";
-    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["db2"] });
+    process.env.LIBREDB_ENABLED_PROVIDERS = "duckdb";
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["duckdb"] });
   });
 });
 
@@ -382,11 +381,11 @@ describe("an entry naming an engine the installed catalog serves", () => {
   });
 });
 
-// Last in the file: it loads the db2 module, which no later case could then prove unloaded.
+// Last in the file: it loads the duckdb module, which no later case could then prove unloaded.
 describe("unset changes nothing", () => {
   test("an excluded type of the VS Code list is built when the variable is unset", async () => {
-    const provider = await createDatabaseProvider(conn("db2"));
+    const provider = await createDatabaseProvider(conn("duckdb"));
     expect(provider).toBeDefined();
-    expect(evaluated).toContain("db2");
+    expect(evaluated).toContain("duckdb");
   });
 });

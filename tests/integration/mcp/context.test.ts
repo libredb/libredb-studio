@@ -220,11 +220,11 @@ describe("reachableTypes", () => {
   test("answers the engines of the connections the caller can read, and no other", async () => {
     writeSeedFile(dir, [
       { id: "shop", type: planted.sql.id, host: "db.example.test" },
-      { id: "ring", type: "db2", host: "127.0.0.1", port: 1521, database: "FREEPDB1" },
+      { id: "ring", type: "duckdb", host: "127.0.0.1", port: 1521, database: "FREEPDB1" },
       { id: "hidden", type: "postgres", host: "127.0.0.1", port: 5432, mcp: false },
       { id: "users", type: "duckdb", database: join(dir, "users.duckdb"), roles: ["user"] },
     ]);
-    expect(await new McpConnectionContext(alice).reachableTypes()).toEqual(new Set([planted.sql.id, "db2"]));
+    expect(await new McpConnectionContext(alice).reachableTypes()).toEqual(new Set([planted.sql.id, "duckdb"]));
   });
 
   test("leaves out a connection no MCP open can serve for the caller", async () => {
@@ -708,7 +708,7 @@ describe("an engine MCP reads only under an agent credential", () => {
   });
 
   test("admits every connection of an engine the registry does not name", () => {
-    expect(() => assertAgentCredentialWhereRequired(listed("db2"), required)).not.toThrow();
+    expect(() => assertAgentCredentialWhereRequired(listed("duckdb"), required)).not.toThrow();
     expect(() => assertAgentCredentialWhereRequired(listed("postgres"))).not.toThrow();
   });
 });

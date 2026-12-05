@@ -240,12 +240,12 @@ describe("POST /api/db/profile", () => {
   // (`'<col>' as column_name`), which needed the dialect's literal quoting (#290); the
   // statement no longer carries the name as a value at all, only as a quoted identifier.
   test("never writes the column name into the statement as a string literal", async () => {
-    const oracleProvider = createMockProvider({ type: "db2", capabilities: { queryLanguage: "sql" } });
+    const oracleProvider = createMockProvider({ type: "duckdb", capabilities: { queryLanguage: "sql" } });
     mockGetOrCreateProvider.mockResolvedValueOnce(oracleProvider);
     const req = createMockRequest("/api/db/profile", {
       method: "POST",
       body: {
-        connection: { ...validConnection, type: "db2" },
+        connection: { ...validConnection, type: "duckdb" },
         tablePath: ["public", "users"],
         columns: ["a\\' UNION SELECT 1 -- "],
       },

@@ -28,7 +28,7 @@ const rowOf = (engine: string) => STUDIO_GRANT_REGISTER.rowFor({ legacy: LEGACY_
 const planted = (id: string, edit: Partial<EngineGrants>): EngineGrants =>
   Object.freeze({ ...legacyEngineGrants(id), ...edit });
 const PLANTED: Readonly<Record<string, EngineGrants>> = Object.freeze({
-  db2: planted("db2", { reviewedGrammar: false }),
+  libredb: planted("libredb", { reviewedGrammar: false }),
   postgres: planted("postgres", { redaction: Object.freeze({ kind: "none" }) }),
 });
 mock.module("@/lib/db/claim-grants", () => ({
@@ -43,14 +43,14 @@ const { hasUnreadableRun, isDangerousQuery } = await import("../helpers/browser-
 describe("the SQL text gates", () => {
   test("each SQL text gate answers Studio's grant of its claim from the register, not the record or the declaration", () => {
     // The declarations and the register rows hold the values the planted grants differ from.
-    expect(rowOf("db2")?.grants.grammarSha256).not.toBeNull();
+    expect(rowOf("libredb")?.grants.grammarSha256).not.toBeNull();
     expect(rowOf("postgres")?.grants.redaction).toEqual({ kind: "sql", nameQuote: '"' });
 
     // The planted text-not-SQL row is gone: MongoDB's move took the last legacy row granted text-not-SQL, as
     // Firestore's took the control that read the same text elsewhere (backlog PP380 plants both).
-    // A Db2 statement asks when its row is granted as reviewing no grammar; duckdb's row reviewed its grammar, so
+    // A LibreDB statement asks when its row is granted as reviewing no grammar; duckdb's row reviewed its grammar, so
     // the same statement does not ask there.
-    expect(isDangerousQuery("SELECT 1", "db2")).toBe(true);
+    expect(isDangerousQuery("SELECT 1", "libredb")).toBe(true);
     expect(isDangerousQuery("SELECT 1", "duckdb")).toBe(false);
     // The query event log keeps nothing of a postgres statement granted none; duckdb's grant is its row's.
     expect(redactStatement("SELECT 'x' FROM t", "postgres").statement).toBe("?");

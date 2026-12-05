@@ -187,7 +187,7 @@ describe("operator-loader with the file source", () => {
         error: null,
         connected: [
           { id: "env-var-creds", name: "Env Var Creds", type: "postgres" },
-          { id: "plaintext-creds", name: "Plaintext Creds", type: "db2" },
+          { id: "plaintext-creds", name: "Plaintext Creds", type: "postgres" },
         ],
         skipped: [skip],
         notes: [],

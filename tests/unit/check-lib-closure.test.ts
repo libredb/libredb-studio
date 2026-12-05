@@ -117,6 +117,18 @@ describe("moduleClosure", () => {
   test("throws on a required file that does not exist", () => {
     expect(() => moduleClosure(dist({ "e.js": "require('./missing.js');" }), "e.js")).toThrow(/ENOENT/);
   });
+
+  // A package's native loader names an addon per platform, only some of which a build ships, and an addon is machine
+  // code rather than a module's text, so the closure is modules alone.
+  test("follows no native addon a module requires, shipped or not", () => {
+    const root = dist({
+      "e.js": "require('./binding.cjs');\n",
+      "binding.cjs":
+        "try { require('./addon.linux-x64-gnu.node'); } catch {}\nrequire('./addon.linux-s390x-gnu.node');\n",
+      "addon.linux-x64-gnu.node": "\u0000ELF",
+    });
+    expect(moduleClosure(root, "e.js")).toEqual(["binding.cjs", "e.js"]);
+  });
 });
 
 describe("checkLibClosure", () => {

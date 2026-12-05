@@ -62,7 +62,7 @@ const SENTINEL_ENTRY = `(entry) => ({
   },
 })`;
 
-function scriptFor(group: readonly string[]): string {
+function scriptFor(group: readonly string[], outFile: string): string {
   return `
 import { mock } from "bun:test";
 const real = await import(${JSON.stringify(GENERATED)});
@@ -74,8 +74,9 @@ const { GOLDEN_KEYS, renderGolden } = await import(${JSON.stringify(FIXTURES)});
 const keyOf = ${keyOf.toString()};
 const out = {};
 for (const key of GOLDEN_KEYS) out[key] = await renderGolden(keyOf(key));
-// Awaited: console.log of this much output into the pipe is cut at 64 KiB when the process exits.
-await Bun.write(Bun.stdout, JSON.stringify(out));
+// Written to a file rather than the pipe: on the gate of #3176, half a megabyte through the child's stdout came back
+// with a second copy of its start spliced into the middle, and a file holds what was written.
+await Bun.write(${JSON.stringify(outFile)}, JSON.stringify(out));
 `;
 }
 
@@ -96,14 +97,19 @@ let dir = "";
  */
 async function render(group: readonly string[], index: number): Promise<Run> {
   const script = join(dir, `group-${index}.ts`);
-  writeFileSync(script, scriptFor(group));
+  const outFile = join(dir, `group-${index}.json`);
+  writeFileSync(script, scriptFor(group, outFile));
   const child = Bun.spawn(["bun", script], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, exitCode] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
     child.exited,
   ]);
-  return { exitCode, stderr, rendered: exitCode === 0 ? (JSON.parse(stdout) as Record<string, string>) : {} };
+  return {
+    exitCode,
+    stderr: `${stderr}${stdout}`,
+    rendered: exitCode === 0 ? (JSON.parse(readFileSync(outFile, "utf8")) as Record<string, string>) : {},
+  };
 }
 
 const runs = new Map<number, Run>();

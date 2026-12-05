@@ -50,7 +50,6 @@
         "cytoscape": "3.34.4",
         "cytoscape-fcose": "2.2.0",
         "date-fns": "^4.4.0",
-        "db2-node": "1.0.25",
         "elkjs": "^0.12.0",
         "embla-carousel-react": "^8.6.0",
         "framer-motion": "^14.0.0",
@@ -170,6 +169,17 @@
     "packages/provider-databend": {
       "name": "@libredb/provider-databend",
       "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-db2": {
+      "name": "@libredb/provider-db2",
+      "version": "0.1.0",
+      "dependencies": {
+        "db2-node": "1.0.25",
+      },
       "devDependencies": {
         "esbuild": "0.28.2",
         "typescript": "^6.0.3",
@@ -885,6 +895,8 @@
     "@libredb/provider-couchbase": ["@libredb/provider-couchbase@workspace:packages/provider-couchbase"],
 
     "@libredb/provider-databend": ["@libredb/provider-databend@workspace:packages/provider-databend"],
+
+    "@libredb/provider-db2": ["@libredb/provider-db2@workspace:packages/provider-db2"],
 
     "@libredb/provider-druid": ["@libredb/provider-druid@workspace:packages/provider-druid"],
 

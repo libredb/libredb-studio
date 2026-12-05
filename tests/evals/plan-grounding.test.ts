@@ -167,7 +167,7 @@ describe("a plan run on an engine this server cannot ground says so", () => {
     // dialect falls through to its PROVIDER instead, and this preset's provider
     // carries no `getSchema` (nor `queryReadOnly`), so it stands in for an engine
     // whose provider cannot describe itself.
-    const run = await openPlan("db2");
+    const run = await openPlan("duckdb");
 
     const drive = await run.drive(PLAN);
 
@@ -282,7 +282,7 @@ describe("a refused capture records why it was refused", () => {
     // The other refusal family, and the reason `rowBudget` is optional rather than a
     // pair of zeros: this run met no budget, so a number here would be a measurement
     // nobody took.
-    const run = await openPlan("db2");
+    const run = await openPlan("duckdb");
 
     const drive = await run.drive(PLAN);
 

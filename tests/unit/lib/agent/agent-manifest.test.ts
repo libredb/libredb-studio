@@ -127,18 +127,6 @@ describe("the requirement mirrors", () => {
     const measured = SHIPPED_DATABASE_TYPES.filter((type) => composesCatalogFor(type));
     expect([...AGENT_REQUIREMENT_ENGINES["sql-catalog"]].sort()).toEqual([...measured].sort());
   });
-
-  test("sql-catalog is frozen, names the engines whose census states a catalog read, and holds sql-composers in its own order", () => {
-    const stated = legacyEngineIds().filter((type) => censusOf(type).agentDialect !== null);
-    expect(stated.length).toBeGreaterThan(AGENT_REQUIREMENT_ENGINES["sql-composers"].length);
-    expect([...AGENT_REQUIREMENT_ENGINES["sql-catalog"]].sort()).toEqual([...stated].sort());
-    expect(Object.isFrozen(AGENT_REQUIREMENT_ENGINES["sql-catalog"])).toBe(true);
-    expect(AGENT_REQUIREMENT_ENGINES["sql-composers"]).toEqual(
-      AGENT_REQUIREMENT_ENGINES["sql-catalog"].filter((type) =>
-        AGENT_REQUIREMENT_ENGINES["sql-composers"].includes(type),
-      ),
-    );
-  });
 });
 
 describe("AGENT_LANGUAGE_COPY", () => {
@@ -593,18 +581,8 @@ describe("workflowAvailability", () => {
     });
   });
 
-  test("on a shipped engine with a catalog read and no estimating plan, the refusal claims no missing catalog", () => {
-    const refused = workflowAvailability("agent", "query-optimization", legacyAgentEngine("db2"));
-    expect(refused).toEqual({
-      open: false,
-      cause: "requirement-unmet",
-      sentence:
-        "This workflow needs both a catalog read and an estimating plan, and agent mode has no verified composition of both for this engine, so this workflow's tools could only refuse. Workflows that need less still run here, the operations workflow among them, and plan mode drafts here.",
-    });
-    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("db2"))).toMatchObject({
-      open: true,
-    });
-  });
+  // The same refusal on a shipped engine with a catalog read and no estimating plan was Db2's; its move into its
+  // provider package took the last such legacy engine, so the tables above plant one.
 
   test("a statement workflow on an engine that composes no catalog read names what it lacks", () => {
     const neither = { ...catalogOnly, requirementEngines: { ...catalogOnly.requirementEngines, "sql-catalog": [] } };

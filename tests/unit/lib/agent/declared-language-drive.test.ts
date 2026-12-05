@@ -17,17 +17,17 @@ import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
  *
  * The server composes a declared language, and the browser reads what the server composed: the words its rail draws
  * reach it in the engine's catalog entry (`agentRail`). This file substitutes the statement language projection
- * (`@/lib/db/engine-catalog/statement-language.generated`) with the shipped one plus `acmeread`, stated under Db2,
- * and `acmeplain`, a language with no agent part, stated under Snowflake, and the legacy grants of Db2
+ * (`@/lib/db/engine-catalog/statement-language.generated`) with the shipped one plus `acmeread`, stated under DuckDB,
+ * and `acmeplain`, a language with no agent part, stated under Snowflake, and the legacy grants of DuckDB
  * (`legacyEngineGrants`) with the crafted grants the cases read (`STAND_IN_GRANTS`): `acmeread`, agent execution, a
  * statement read, and no agent reading. The server's registries compose the language data of each served record whose
- * grant names it (`servedLanguageData`), so the file installs a crafted catalog whose Db2 record is granted the
+ * grant names it (`servedLanguageData`), so the file installs a crafted catalog whose DuckDB record is granted the
  * same crafted grants and states the projection's very `acmeread` data object, so the server composes the language
- * once, from Db2's record, and the client catalog it serves carries Db2's rail words composed from it.
- * Db2 because the file already crafts its record, a legacy engine whose every fact a case reads is crafted here
- * or read from its record; and rather than an engine whose declaration states its language as data, so no such
+ * once, from DuckDB's record, and the client catalog it serves carries DuckDB's rail words composed from it.
+ * DuckDB, since Db2's move into its provider package, because the file crafts its record, a legacy engine whose every
+ * fact a case reads is crafted here or read from its record; and rather than an engine whose declaration states its language as data, so no such
  * engine's test reads a substituted language. A run and an MCP read on it are answered by a stand-in provider
- * carrying its capabilities and labels, acquired as a legacy provider is, so no Db2 server is dialled. Db2 and Snowflake state no statement language of their own and Studio holds no code row for either, so the
+ * carrying its capabilities and labels, acquired as a legacy provider is, so no DuckDB file is opened. DuckDB and Snowflake state no statement language of their own and Studio holds no code row for either, so the
  * confirmation gate's resolver, which compiles a row from each engine's stated data and refuses an engine holding
  * both, loads in this process. The real grant reader and projection are captured as plain objects before the
  * substitution, because a namespace follows its replacement.
@@ -45,8 +45,8 @@ import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
  * execute. A declared statement is admitted by its declared form and sent through the package's read-only statement
  * session, never judged by the SQL guard, and agent mode sends a package granted `sql` no statement, since the SQL
  * workflows' requirements hold on legacy engines alone: its text meets only plan mode's draft fence, which reads
- * Studio's default grammar. While the package catalog is installed, Db2's substituted grant names a language no
- * served record states, so neither case reads Db2; each reinstalls the crafted catalog when it ends. The fence
+ * Studio's default grammar. While the package catalog is installed, DuckDB's substituted grant names a language no
+ * served record states, so neither case reads DuckDB; each reinstalls the crafted catalog when it ends. The fence
  * and the query events are recorded by substitutions spreading the real modules captured before them, each recorder
  * calling the captured function, so every other case reads them unchanged.
  */
@@ -66,7 +66,7 @@ const REAL_PROJECTION = { ...(await import("@/lib/db/engine-catalog/statement-la
 const SUBSTITUTED_PROJECTION = Object.freeze({
   ...REAL_PROJECTION.BUNDLED_STATEMENT_LANGUAGE_DATA,
   snowflake: ACMEPLAIN,
-  db2: ACMEREAD,
+  duckdb: ACMEREAD,
 });
 mock.module("@/lib/db/engine-catalog/statement-language.generated", () => ({
   BUNDLED_STATEMENT_LANGUAGE_DATA: SUBSTITUTED_PROJECTION,
@@ -74,7 +74,7 @@ mock.module("@/lib/db/engine-catalog/statement-language.generated", () => ({
 mock.module("@/lib/db/claim-grants", () => ({
   ...REAL_CLAIM_GRANTS,
   legacyEngineGrants: (id: string) =>
-    id === "db2"
+    id === "duckdb"
       ? Object.freeze({ ...REAL_CLAIM_GRANTS.legacyEngineGrants(id), ...STAND_IN_GRANTS })
       : REAL_CLAIM_GRANTS.legacyEngineGrants(id),
 }));
@@ -97,7 +97,7 @@ const { forgetServerCatalog, installServerCatalog, servedEngines, servedEngineRe
 const { craftedCatalog, withEngineRecord, withLoosestClaims, withStatementLanguageData } = await import(
   "../../../helpers/package-catalog"
 );
-const CRAFTED = withEngineRecord(craftedCatalog({ db2: STAND_IN_GRANTS }), "db2", (engine) => ({
+const CRAFTED = withEngineRecord(craftedCatalog({ duckdb: STAND_IN_GRANTS }), "duckdb", (engine) => ({
   ...engine,
   statementLanguageData: ACMEREAD,
 }));
@@ -185,9 +185,9 @@ describe("a data-declared language in the language registries", () => {
   test("the language registries hold a data-declared language beside the module languages, and refuse one whose name a module or another declared language holds", () => {
     expect(Object.hasOwn(servedClientPacks(), "acmeread")).toBe(true);
     expect(Object.hasOwn(servedClientPacks(), "acmeplain")).toBe(false);
-    expect<string | null>(agentLanguageOfGrant("db2", "acmeread", servedClientPacks())).toBe("acmeread");
-    expect(() => agentLanguageOfGrant("db2", "acmeplain", servedClientPacks())).toThrow(
-      'db2 is granted the statement language "acmeplain", for which agent mode holds no pack',
+    expect<string | null>(agentLanguageOfGrant("duckdb", "acmeread", servedClientPacks())).toBe("acmeread");
+    expect(() => agentLanguageOfGrant("duckdb", "acmeplain", servedClientPacks())).toThrow(
+      'duckdb is granted the statement language "acmeplain", for which agent mode holds no pack',
     );
 
     const client = serverLanguageClientPack(ACME);
@@ -244,18 +244,18 @@ describe("a data-declared language in the language registries", () => {
     const client = serverLanguageClientPack(ACME);
     const variant = client.variants.investigation ?? null;
     const tables = servedAvailabilityTables();
-    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("db2"), tables)).toEqual({
+    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("duckdb"), tables)).toEqual({
       open: true,
       statementLanguage: ACME,
       variant,
     });
-    // The operations variant is Studio's, which needs an agent reading Db2's crafted grants do not offer.
+    // The operations variant is Studio's, which needs an agent reading DuckDB's crafted grants do not offer.
     expect(client.variants.operations?.requires).toEqual(["agent-readings"]);
-    expect(workflowAvailability("agent", "operations", legacyAgentEngine("db2"), tables)).toMatchObject({
+    expect(workflowAvailability("agent", "operations", legacyAgentEngine("duckdb"), tables)).toMatchObject({
       open: false,
       cause: "requirement-unmet",
     });
-    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("db2"), tables)).toMatchObject({
+    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("duckdb"), tables)).toMatchObject({
       open: false,
       cause: "no-variant",
     });
@@ -269,13 +269,13 @@ describe("a data-declared language in the language registries", () => {
     expect(workflowToolRules()[ACME]?.investigation).toBe(AGENT.text.investigation.toolRule as string);
 
     const bounds = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
-    // The strip draws the words the server composed into Db2's entry of the client catalog it serves.
+    // The strip draws the words the server composed into DuckDB's entry of the client catalog it serves.
     expect(
       agentPosture({
         catalog: JSON.parse(servedClientCatalog().text),
         mode: "agent",
-        engine: "db2",
-        engineLabel: getDBConfig("db2").label,
+        engine: "duckdb",
+        engineLabel: getDBConfig("duckdb").label,
         handover: true,
       }),
     ).toEqual({
@@ -285,8 +285,8 @@ describe("a data-declared language in the language registries", () => {
     });
     expect(client.posture.reads(BOUNDS).body).toContain(" 7 rows and 2.5 seconds each.");
 
-    expect(agentEnginePack("db2")).toBe(agentLanguagePack(ACME));
-    expect<string | null>(mcpStatementToolFor("db2")).toBe("run_acme_read");
+    expect(agentEnginePack("duckdb")).toBe(agentLanguagePack(ACME));
+    expect<string | null>(mcpStatementToolFor("duckdb")).toBe("run_acme_read");
 
     // The read operation is registered and resolved like any language's.
     expect(isStatementReadOperation("acmeread.query.read")).toBe(true);
@@ -324,8 +324,8 @@ describe("a data-declared language in the language registries", () => {
     // The arm: the declared tool on the engine granted the language, with the input Studio fixes.
     expect<string>(arm.tool).toBe("run_acme_read");
     expect(arm.title).toBe(mcp.text.title as string);
-    expect<readonly string[]>(arm.types).toEqual(["db2"]);
-    expect(arm.engines).toBe(getDBConfig("db2").label);
+    expect<readonly string[]>(arm.types).toEqual(["duckdb"]);
+    expect(arm.engines).toBe(getDBConfig("duckdb").label);
     expect(arm.argument).toBe("statement");
     expect(arm.paging).toBe("none");
     expect(arm.holdsNoTables).toBe(true);
@@ -349,10 +349,10 @@ describe("a data-declared language in the language registries", () => {
     expect(listedConnectionSchema(mcpStatementSurface().tools).shape.read_tool.safeParse("run_acme_read").success).toBe(
       true,
     );
-    expect<string | null>(mcpStatementToolFor("db2")).toBe("run_acme_read");
-    expect<string | null>(mcpTablelessReadTool("db2")).toBe("run_acme_read");
+    expect<string | null>(mcpStatementToolFor("duckdb")).toBe("run_acme_read");
+    expect<string | null>(mcpTablelessReadTool("duckdb")).toBe("run_acme_read");
     expect(
-      servingStatementArms().filter((other) => other !== arm && other.types.some((type) => type === "db2")),
+      servingStatementArms().filter((other) => other !== arm && other.types.some((type) => type === "duckdb")),
     ).toEqual([]);
 
     // Through the route: tools/list offers it, a refused request answers the declared sentence before anything is
@@ -367,12 +367,12 @@ describe("a data-declared language in the language registries", () => {
         executionTime: 1,
       }),
     );
-    // The acquisition answers a stand-in carrying Db2's capabilities and labels, so no Db2 server is dialled.
-    const db2 = await createDatabaseProvider(censusConnection("db2") as DatabaseConnection);
+    // The acquisition answers a stand-in carrying DuckDB's capabilities and labels, so no DuckDB file is opened.
+    const duckdb = await createDatabaseProvider(censusConnection("duckdb") as DatabaseConnection);
     const provider = {
       queryReadOnly,
-      getCapabilities: () => db2.getCapabilities(),
-      getLabels: () => db2.getLabels(),
+      getCapabilities: () => duckdb.getCapabilities(),
+      getLabels: () => duckdb.getLabels(),
     } as unknown as DatabaseProvider;
     const acquire = spyOn(McpConnectionContext.prototype, "acquire").mockImplementation(async () => provider);
     const serve = handlerServe(testAuthInfo());
@@ -388,7 +388,7 @@ describe("a data-declared language in the language registries", () => {
       }
     };
     try {
-      writeSeedFile(dir, [{ id: "plant", type: "db2", host: "agent.example", port: 8000, user: "agent" }]);
+      writeSeedFile(dir, [{ id: "plant", type: "duckdb", database: join(dir, "plant.duckdb") }]);
       const session = await connectClient(serve, { negotiation: "legacy" });
       try {
         const listed = (await session.client.listTools()).tools.find((tool) => tool.name === "run_acme_read");
@@ -441,7 +441,7 @@ describe("a data-declared language in the language registries", () => {
       expect(queryReadOnly).toHaveBeenCalledTimes(1);
       expect(queryReadOnly.mock.calls[0]?.[0]).toBe('{"read":"topics"}');
       expect(admitted.isError ?? false).toBe(false);
-      expect(admitted.content[0]).toEqual({ type: "text", text: databaseContentNotice(providerAuthor("db2")) });
+      expect(admitted.content[0]).toEqual({ type: "text", text: databaseContentNotice(providerAuthor("duckdb")) });
       expect(JSON.parse(admitted.content[1]?.text as string)).toMatchObject({
         connection_id: "seed:plant",
         rows: [{ name: "t" }],
@@ -466,9 +466,9 @@ describe("a data-declared language in the language registries", () => {
   });
 });
 
-/** A run on a Db2 connection granted `acmeread`, whose provider answers one row. */
+/** A run on a DuckDB connection granted `acmeread`, whose provider answers one row. */
 async function harness() {
-  const connection = censusConnection("db2") as DatabaseConnection;
+  const connection = censusConnection("duckdb") as DatabaseConnection;
   const real = await createDatabaseProvider(connection);
   const queryReadOnly = mock(
     async (): Promise<QueryResult> => ({ rows: [{ name: "t" }], fields: ["name"], rowCount: 1, executionTime: 1 }),

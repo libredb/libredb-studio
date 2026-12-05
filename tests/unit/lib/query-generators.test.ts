@@ -17,7 +17,6 @@ import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredLevels } from "@/lib/db/object-kinds";
-import { db2Capabilities } from "@/lib/db/providers/sql/db2/capabilities";
 import {
   GeneratorRefusedError,
   LANGUAGE_GENERATORS,
@@ -56,7 +55,8 @@ const sampleColumns: ColumnSchema[] = [
 // ============================================================================
 
 describe("generateTableQuery with a declared preview projection (#786)", () => {
-  // A projection shaped like Db2's, written here so the generator's rule is pinned on its own.
+  // A projection shaped like Db2's, written here so the generator's rule is pinned on its own, on DuckDB's dialect
+  // since Db2's move into its provider package.
   const projected = makeCaps({
     defaultPort: 50000,
     identifierQuoting: "double",
@@ -78,23 +78,23 @@ describe("generateTableQuery with a declared preview projection (#786)", () => {
   ];
 
   test("names every column, reads each through its rule, and says which were left out", () => {
-    expect(generateTableQuery(["APP", "ALLTYPES"], generatorEngine("db2"), projected, columns)).toBe(
+    expect(generateTableQuery(["APP", "ALLTYPES"], generatorEngine("duckdb"), projected, columns)).toBe(
       '-- Not read by this preview: "C_CLOB" CLOB(1048576), "odd\\"name" XML. The driver cannot read these types.\n' +
         'SELECT "ID", VARCHAR("C_BIG") AS "C_BIG" FROM "APP"."ALLTYPES";',
     );
   });
 
   test("a table whose every column reads as it is carries no comment", () => {
-    expect(generateTableQuery(["APP", "T"], generatorEngine("db2"), projected, [columns[0]])).toBe(
+    expect(generateTableQuery(["APP", "T"], generatorEngine("duckdb"), projected, [columns[0]])).toBe(
       'SELECT "ID" FROM "APP"."T";',
     );
   });
 
   test("with no column list it reads every column, under the unprojected note", () => {
-    expect(generateTableQuery(["APP", "T"], generatorEngine("db2"), projected)).toBe(
+    expect(generateTableQuery(["APP", "T"], generatorEngine("duckdb"), projected)).toBe(
       '-- The column list is not loaded, so every column is read as it is.\nSELECT * FROM "APP"."T";',
     );
-    expect(generateTableQuery(["APP", "T"], generatorEngine("db2"), projected, [])).toBe(
+    expect(generateTableQuery(["APP", "T"], generatorEngine("duckdb"), projected, [])).toBe(
       '-- The column list is not loaded, so every column is read as it is.\nSELECT * FROM "APP"."T";',
     );
   });
@@ -102,7 +102,7 @@ describe("generateTableQuery with a declared preview projection (#786)", () => {
   // The list IS loaded here, so the unprojected note would be false, and `SELECT *` would read
   // exactly the columns the declaration says the driver cannot. The comment is the whole preview.
   test("a table whose every column is left out names them and reads nothing", () => {
-    expect(generateTableQuery(["APP", "T"], generatorEngine("db2"), projected, [columns[2], columns[3]])).toBe(
+    expect(generateTableQuery(["APP", "T"], generatorEngine("duckdb"), projected, [columns[2], columns[3]])).toBe(
       '-- Not read by this preview: "C_CLOB" CLOB(1048576), "odd\\"name" XML. The driver cannot read these types.',
     );
   });
@@ -995,38 +995,6 @@ describe("the generated statement addresses an object by its path", () => {
     const out = generateSelectQuery(["app", "app_customers"], sampleColumns, shared, terminatorlessCaps);
     expect(out.endsWith(";")).toBe(false);
     expect(out).toBe("SELECT\n  id,\n  name\nFROM app.app_customers\nWHERE 1=1\nLIMIT 100");
-  });
-
-  // --- D. Db2 (#786): no generator arm, the declaration is the whole story ----
-
-  // Read off the provider's own declaration rather than a fixture, so a change to it moves these.
-  // Both statements were run through db2-node on Db2 LUW 12.1.0.0 against `APP.CUSTOMERS` (with its
-  // own upper-case `ID` and `NAME`): a trailing `;` and `LIMIT n` are both accepted, so no
-  // terminator or limit arm is needed.
-  const db2Caps = db2Capabilities(makeCaps());
-
-  test("Db2 quotes an upper-case name, and previews through its declared projection", () => {
-    const columns: ColumnSchema[] = [
-      { name: "ID", type: "INTEGER", nullable: false, isPrimary: true },
-      { name: "NAME", type: "VARCHAR(40)", nullable: true, isPrimary: false },
-      { name: "NOTES", type: "CLOB(1048576)", nullable: true, isPrimary: false },
-    ];
-    expect(generateTableQuery(["APP", "CUSTOMERS"], generatorEngine("db2"), db2Caps, columns)).toBe(
-      `-- Not read by this preview: "NOTES" CLOB(1048576). ${db2Caps.previewProjection?.omittedNote}\n` +
-        'SELECT "ID", "NAME" FROM "APP"."CUSTOMERS";',
-    );
-  });
-
-  test("Db2 with no column list loaded reads every column under its unprojected note", () => {
-    expect(generateTableQuery(["APP", "CUSTOMERS"], generatorEngine("db2"), db2Caps)).toBe(
-      `-- ${db2Caps.previewProjection?.unprojectedNote}\nSELECT * FROM "APP"."CUSTOMERS";`,
-    );
-  });
-
-  test("Generate Query on Db2 bounds with LIMIT", () => {
-    expect(generateSelectQuery(["APP", "CUSTOMERS"], sampleColumns, generatorEngine("db2"), db2Caps)).toBe(
-      'SELECT\n  id,\n  name\nFROM "APP"."CUSTOMERS"\nWHERE 1=1\nLIMIT 100;',
-    );
   });
 
   // --- an address with no segments is refused rather than spelled ----------

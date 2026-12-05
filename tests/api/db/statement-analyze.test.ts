@@ -81,7 +81,7 @@ const ALICE: auth.UserPayload = {
 const governed = (id: string, type: DatabaseType) =>
   admittedConnection(id, { name: id, extra: { type, environment: "development" } });
 const ORDERS_PG = governed("orders-pg", "postgres");
-const ORDERS_DB2 = governed("orders-db2", "db2");
+const ORDERS_DB2 = governed("orders-db2", "duckdb");
 const ORDERS_STAND_IN = governed("orders-stand-in", STAND_IN_TYPE);
 /** Admitted, and granted to nobody. */
 const BILLING_PG = governed("billing-pg", "postgres");
@@ -158,7 +158,7 @@ const TOUCHED_ENV = [
   "KUBERNETES_ACCESS_REVIEW",
   "SEED_CONFIG_PATH",
   "ADMIN_PG_PASS",
-  "USER_DB2_PASS",
+  "USER_ANALYTICS_PASS",
   "SHARED_PG_PASS",
   "BOTH_PG_PASS",
   "LIBREDB_ENABLED_PROVIDERS",
@@ -412,7 +412,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
 
   // H8.
   test("a type LIBREDB_ENABLED_PROVIDERS leaves out answers 400 CONFIG_ERROR", async () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = "db2";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "duckdb";
 
     expect(await analyze({ connectionId: "seed:orders-pg", text: TWO, ...at(19) })).toEqual({
       status: 400,
@@ -647,7 +647,7 @@ describe("POST /api/db/statement/analyze without governance", () => {
       KUBERNETES_ACCESS_REVIEW: "on",
       SEED_CONFIG_PATH: path.resolve(import.meta.dir, "../../fixtures/seed-connections/multi-role-config.yaml"),
       ADMIN_PG_PASS: "admin-secret",
-      USER_DB2_PASS: "user-secret",
+      USER_ANALYTICS_PASS: "user-secret",
       SHARED_PG_PASS: "shared-secret",
       BOTH_PG_PASS: "both-secret",
     });

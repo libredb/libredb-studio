@@ -88,7 +88,6 @@ describe("db-ui-config", () => {
     test("exposes the expected labels and default ports", () => {
       expect(getDBConfig("postgres").label).toBe("PostgreSQL");
       expect(getDBConfig("postgres").defaultPort).toBe("5432");
-      expect(getDBConfig("db2").defaultPort).toBe("50000");
     });
 
     test("exposes the connection string toggle exactly where the engine's census states it", () => {
@@ -224,7 +223,6 @@ describe("db-ui-config", () => {
 
     test("network databases are not file-based", () => {
       expect(isFileBased(getDBConfig("postgres"))).toBe(false);
-      expect(isFileBased(getDBConfig("db2"))).toBe(false);
     });
   });
 
@@ -340,29 +338,7 @@ describe("db-ui-config", () => {
     });
   });
 
-  test("db2 declares its label, DRDA port and fields, the consent box's hint and no password hint (#786)", () => {
-    const db2 = getDBConfig("db2");
-    expect(db2).toMatchObject({
-      label: "Db2 LUW",
-      color: "text-hue-purple",
-      defaultPort: "50000",
-      // A `db2://` paste fills the fields, the Oracle precedent, so no toggle is drawn.
-      showConnectionStringToggle: false,
-      // The last is the consent to a cleartext password the provider refuses a connection with no
-      // TLS without (#786), drawn as a checkbox while SSL Mode is disable.
-      connectionFields: ["host", "port", "user", "password", "database", "allowInsecureAuth"],
-    });
-    expect(takesConnectionField("db2", "allowInsecureAuth")).toBe(true);
-    expect(takesConnectionField("postgres", "allowInsecureAuth")).toBe(false);
-    // No password hint: a declared hint is drawn whatever SSL Mode says, so a cleartext warning there
-    // stood under a verify-ca connection on the TLS port too (#1303). The warning is the consent box's,
-    // drawn only while SSL Mode is disable, with the sentence each type declares (InfluxDB spec R4).
-    expect(db2.fieldHints).toEqual({
-      allowInsecureAuth:
-        "With no SSL mode this driver sends the password in cleartext, so the connection is refused unless this is ticked. Choose an SSL mode under SSL / TLS instead wherever the server offers one.",
-    });
-    expect(db2.fieldLabels).toBeUndefined();
-  });
+  // Db2's label, port, fields and consent hint are its provider package's manifest's (packages/provider-db2).
 });
 
 // ============================================================================
@@ -435,9 +411,13 @@ describe("declared connection-field copy (#1085)", () => {
   test("every type that takes allowInsecureAuth declares its hint", () => {
     // The consent box draws the type's own sentence, with no fallback, so a type that takes the field and declares no
     // hint would draw an empty paragraph under the box (InfluxDB spec R4).
+    // No legacy engine takes the field since Db2's move into its provider package, whose manifest declares the hint;
+    // a legacy declaration that lists it again is held to a hint here.
     const taking = ALL_TYPES.filter((type) => takesConnectionField(type, "allowInsecureAuth"));
     expect<readonly string[]>([...taking].sort()).toEqual(
-      legacyStating(({ fields }) => fields.includes("allowInsecureAuth")),
+      LEGACY_DECLARATIONS.filter(({ declaration }) => declaration.connection.fields.includes("allowInsecureAuth"))
+        .map(({ id }) => id)
+        .sort(),
     );
     for (const type of taking) {
       const hint = connectionFieldHint(getDBConfig(type), "allowInsecureAuth");
@@ -445,22 +425,8 @@ describe("declared connection-field copy (#1085)", () => {
     }
   });
 
-  test("only the engines whose declaration states dialog labels or hints declare field copy, so every other engine draws every label and hint it drew before", () => {
-    const declared = Object.entries(DB_UI_CONFIG)
-      .filter(([, config]) => config.fieldLabels !== undefined || config.fieldHints !== undefined)
-      .map(([type]) => type);
-    expect([...declared].sort()).toEqual(
-      legacyStating(({ dialog }) => dialog.labels.length > 0 || dialog.hints.length > 0),
-    );
-    // The control that the walk saw the whole table rather than nothing.
-    expect(Object.keys(DB_UI_CONFIG).sort()).toEqual([...ALL_TYPES].sort());
-    for (const type of ALL_TYPES.filter((candidate) => !declared.includes(candidate))) {
-      for (const field of EVERY_FIELD) {
-        expect(connectionFieldLabel(getDBConfig(type), field, "the dialog's own word")).toBe("the dialog's own word");
-        expect(connectionFieldHint(getDBConfig(type), field)).toBeUndefined();
-      }
-    }
-  });
+  // No legacy declaration states dialog labels or hints since Db2's move into its provider package, so no census of
+  // field copy is held here (backlog PP397).
 });
 
 describe("declared field rules", () => {

@@ -60,7 +60,7 @@ const connectionWithEnv: DatabaseConnection = {
   ...baseConnection,
   id: "2",
   name: "prod-db",
-  type: "db2",
+  type: "duckdb",
   environment: "production" as DatabaseConnection["environment"],
   color: "#ef4444",
 };
@@ -69,7 +69,7 @@ const connectionWithOtherEnv: DatabaseConnection = {
   ...baseConnection,
   id: "3",
   name: "test-db",
-  type: "db2",
+  type: "duckdb",
   environment: "other" as DatabaseConnection["environment"],
 };
 
@@ -430,7 +430,7 @@ describe("StudioDesktopHeader", () => {
         />,
       );
       expect(getByText("prod-db")).toBeTruthy();
-      expect(container.textContent).toContain("db2");
+      expect(container.textContent).toContain("duckdb");
       expect(container.textContent).toContain("production");
       expect(container.querySelector('[title="Connection: healthy"]')).toBeTruthy();
       expect(getByText("Admin Dashboard")).toBeTruthy();

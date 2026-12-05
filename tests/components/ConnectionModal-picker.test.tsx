@@ -143,13 +143,6 @@ describe("the connection dialog's engine picker", () => {
     expect(screen.getByText(PROMPT)).toBeTruthy();
   });
 
-  test("an edit target opens on its own engine", () => {
-    open(undefined, { id: "c1", name: "Sales", type: "db2", host: "db.example.test", createdAt: new Date(0) });
-    expect(pressed()).toEqual(["Db2 LUW"]);
-    expect(screen.queryByText(PROMPT)).toBeNull();
-    expect((document.getElementById("host") as HTMLInputElement).value).toBe("db.example.test");
-  });
-
   test("a package engine is listed in its place", () => {
     const planted = plantedClientCatalog(["acmeexample", "acmestore"], [], {
       acmestore: (engine) => {

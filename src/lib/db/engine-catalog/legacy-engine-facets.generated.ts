@@ -2,14 +2,12 @@
 // src/lib/db/providers; never edit it by hand. Move a provider module or a declaration and run: bun run engines:generate
 import type { EngineFacets } from "@/lib/db/engine-facets/types";
 import type { BundledEngineId } from "./catalog.generated";
-import { DB2_ENGINE_FACETS } from "@/lib/db/providers/sql/db2/engine-facets";
 import { DUCKDB_ENGINE_FACETS } from "@/lib/db/providers/sql/duckdb/engine-facets";
 import { LIBREDB_ENGINE_FACETS } from "@/lib/db/providers/embedded/libredb-engine-facets";
 import { POSTGRES_ENGINE_FACETS } from "@/lib/db/providers/sql/postgres-engine-facets";
 
 /** Each legacy engine's facets row, imported from the module beside its provider, read by `ENGINE_FACETS`. */
 export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Object.freeze({
-  db2: DB2_ENGINE_FACETS,
   duckdb: DUCKDB_ENGINE_FACETS,
   libredb: LIBREDB_ENGINE_FACETS,
   postgres: POSTGRES_ENGINE_FACETS,

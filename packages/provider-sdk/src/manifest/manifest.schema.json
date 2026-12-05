@@ -141,7 +141,7 @@
       "additionalProperties": false
     },
     "nativeTarget": {
-      "description": "One platform, in npm's os, cpu and libc vocabulary.",
+      "description": "One platform, in npm's os, cpu and libc vocabulary, and the native addon the package loads on it.",
       "type": "object",
       "properties": {
         "os": {
@@ -152,9 +152,15 @@
         },
         "libc": {
           "$ref": "#/$defs/targetLibc"
+        },
+        "file": {
+          "description": "The package-relative POSIX path of the target's native addon, a .node file, with no dot segment. Studio admits a .node file only in a package of its own bundled providers directory, and only one a target of its manifest names here; a build may leave out the addons of targets it does not ship.",
+          "type": "string",
+          "pattern": "^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\\.node$",
+          "maxLength": 256
         }
       },
-      "required": ["os", "cpu"],
+      "required": ["os", "cpu", "file"],
       "additionalProperties": false
     },
     "targetOs": {

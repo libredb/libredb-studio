@@ -59,7 +59,8 @@
     "mariadbObjectKinds": "The object tree folders Studio draws for a MySQL connection whose server is MariaDB; legacy: objectKindsFor in src/lib/db/providers/sql/mysql.ts, answered by the provider's getCapabilities objectKinds for the flavour it measured at connect.",
     "thickMode": "Which Oracle servers, verifiers, wallets and network options a connection can reach through node-oracledb's Thick mode, loaded from an Oracle Instant Client the operator installs; legacy: the provider's constructor reading ORACLE_CLIENT_LIB_DIR.",
     "inlineEditTypedBind": "The bound statement an inline cell edit sends for a column whose engine reads a bare bound text only through its session's format; legacy: the engine's bound edit writer, a row of the bound edits in src/lib/db/sql-writing/index.ts.",
-    "testDataTemporalLiterals": "The literal Generate Test Data writes for a date or timestamp column; legacy: the engine's temporal literal writer, a row of the temporal literals in src/lib/db/sql-writing/index.ts, read by TestDataGenerator."
+    "testDataTemporalLiterals": "The literal Generate Test Data writes for a date or timestamp column; legacy: the engine's temporal literal writer, a row of the temporal literals in src/lib/db/sql-writing/index.ts, read by TestDataGenerator.",
+    "previewProjection": "The statement a click on a table writes into its preview where the engine names column types its driver cannot read, and the note above it; legacy: the provider's previewProjection capability, read by generateTableQuery in src/lib/query-generators.ts."
   },
   "gaps": [
     {
@@ -1540,6 +1541,62 @@
       "foundIn": null,
       "legacy": "CASSANDRA_ADD_COLUMN, CASSANDRA_DROP_COLUMN and CASSANDRA_CREATE_TABLE_REFUSAL in src/lib/db/providers/sql/cassandra/migration-ddl.ts@a3e79b594 wrote ALTER TABLE \"t\" ADD \"c\" <type>; and ALTER TABLE \"t\" DROP \"c\";, CQL's forms with no COLUMN keyword, and refused a new table in one comment line naming it, -- Apache Cassandra: Cannot generate CREATE TABLE for \"t\". ...",
       "now": "Adding and dropping a column are each declined in one comment line, -- Apache Cassandra: Cannot add this column. and -- Apache Cassandra: Cannot drop column \"c\"., with the reason the manifest states, and the CREATE TABLE refusal line no longer names the table; modify column, the foreign key lines and the index statements are unchanged: the schema diff's migration view. A package names only the shared migration DDL functions, whose add and drop column forms write the COLUMN keyword CQL refuses.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "db2/pasteReader",
+      "engine": "db2",
+      "surface": "pasteReader",
+      "kind": "switch",
+      "openedBy": "#3176",
+      "foundIn": null,
+      "legacy": "DB2_PASTE_READER and DB2_URL_TLS in src/lib/db/providers/sql/db2/connection-string.ts@704cd08d5 read a pasted db2:// URL and mapped its security=SSL and ssl= parameters onto the form's TLS mode (security=SSL and ssl=true as verify-system, ssl=false as disable), with the \"TLS setting not applied\" notice for a value it could not map.",
+      "now": "The Paste URL box reads db2:// through the package's URL form, which states no TLS parameter: a pasted security= or ssl= sets no TLS mode and raises no notice, so the form keeps the mode it had, and with no TLS the session refuses the connect unless the cleartext consent is ticked: the connection dialog's Paste URL box. A connection string kept in the connection field is unaffected, since the session still reads its TLS parameters.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "db2/previewProjection",
+      "engine": "db2",
+      "surface": "previewProjection",
+      "kind": "switch",
+      "openedBy": "#3176",
+      "foundIn": null,
+      "legacy": "DB2_PREVIEW_PROJECTION in src/lib/db/providers/sql/db2/values.ts@704cd08d5 made a table's preview name every column but the CLOB, DBCLOB and BLOB ones, under a comment naming each column left out and saying why, and read every column under a note where the column list was not loaded.",
+      "now": "The preview is SELECT * with no note, so it reads the LOB columns too: the statement a click on a Db2 table writes. A package states no preview projection; the grid still refuses an inline edit of those columns (inlineEditRefusedColumns).",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "db2/mcpReadQuery",
+      "engine": "db2",
+      "surface": "mcpReadQuery",
+      "kind": "switch",
+      "openedBy": "#3176",
+      "foundIn": null,
+      "legacy": "run_read_query served Db2: mcpStatementEngines(\"sql\") listed db2, from its record's read query forms (a SELECT, a WITH or a bare VALUES, OFFSET ... FETCH paging) in src/lib/sql/read-query-forms.ts@704cd08d5 and the legacy provider's execution profiles.",
+      "now": "run_read_query does not serve Db2, and its tool description no longer names it: MCP clients. Studio writes only LIMIT n OFFSET m pages for a package engine, and Db2's read path pages with OFFSET ... FETCH inside a derived table.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "db2/migrationDdl",
+      "engine": "db2",
+      "surface": "migrationDdl",
+      "kind": "switch",
+      "openedBy": "#3176",
+      "foundIn": null,
+      "legacy": "DB2_DROP_INDEX and DB2_DROP_FOREIGN_KEY in src/lib/db/providers/sql/db2/migration-ddl.ts@704cd08d5 wrote DROP INDEX <index>; and ALTER TABLE <table> DROP CONSTRAINT <name>;, the bare forms Db2 runs, since it has no IF EXISTS on either.",
+      "now": "Dropping an index and dropping a foreign key are each declined in one comment line, -- Db2 LUW: Cannot drop this index. ... and -- Db2 LUW: Cannot drop this foreign key. ..., with the reason the manifest states; the column decline, the other DDL lines and DROP TABLE are unchanged: the schema diff's migration view. A package names only the shared migration DDL functions, whose drop forms write IF EXISTS, which Db2 refuses.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
@@ -8107,6 +8164,15 @@
       "legacy": "The driver, loaded by CommonJS from Studio's node_modules as an external of both builds (next.config.ts and tsup.config.ts@a3e79b594), read require.main's package.json in lib/insights-client.js, so the insights report a DataStax Enterprise server is sent named Studio's main module as the application.",
       "now": "The package bundles the driver as an ES module, where that read is rewritten to undefined (the package's build-steps.mjs), so the report names 'Default Node.js Application'; Apache Cassandra and ScyllaDB are sent no insights report: DataStax Enterprise servers only.",
       "why": "An ES module has no require, and a bundled read of it through esbuild's shim is a load Studio's lock on package code refuses."
+    },
+    {
+      "id": "db2/logLines",
+      "engine": "db2",
+      "surface": "logLines",
+      "openedBy": "#3176",
+      "legacy": "The provider logged a warning when closing an agent call's connection or a transaction's connection failed (Db2Provider in src/lib/db/providers/sql/db2/index.ts@704cd08d5).",
+      "now": "Neither line is written to Studio's log; the close's failure is not read, as the Cassandra package's is not.",
+      "why": "A provider package has no logger of Studio's; what an operator needs from a failure travels in the error the host logs."
     }
   ]
 }

@@ -387,15 +387,9 @@ describe("record capabilities", () => {
     expect(answers.some((caps) => caps.supportsTransactions !== true)).toBe(true);
     expect(answers.some((caps) => caps.supportsMaintenance === true)).toBe(true);
     expect(answers.some((caps) => caps.supportsMaintenance !== true)).toBe(true);
-    // A specification stating more than its label and placement, so the card fields are compared too.
-    const cardFields = ["title", "description", "confirmation", "preview", "kinds"];
-    expect(
-      answers.some((caps) =>
-        Object.values(caps.maintenanceOperationSpecs ?? {}).some((spec) =>
-          cardFields.some((field) => Object.hasOwn(spec, field)),
-        ),
-      ),
-    ).toBe(true);
+    // No legacy provider states a maintenance specification with more than its label and placement since Db2, whose
+    // specifications named their kinds, moved into its provider package, so the card fields are compared above without
+    // a legacy engine that holds one.
   });
 
   test("a package engine's capabilities leave the column profile to the language rule exactly where its record offers it, and withhold it otherwise, so no menu offers what the route refuses", () => {

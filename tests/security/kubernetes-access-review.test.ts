@@ -57,7 +57,7 @@ const REVIEWED: Readonly<Record<string, ManagedConnection>> = {
 const ENV: Readonly<Record<string, string>> = {
   SEED_CONFIG_PATH: path.join(FIXTURES, "multi-role-config.yaml"),
   ADMIN_PG_PASS: "admin-secret",
-  USER_DB2_PASS: "user-secret",
+  USER_ANALYTICS_PASS: "user-secret",
   SHARED_PG_PASS: "shared-secret",
   BOTH_PG_PASS: "both-secret",
   KUBERNETES_ACCESS_REVIEW: "on",

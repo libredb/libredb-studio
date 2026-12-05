@@ -222,20 +222,31 @@ if [ -d "$BETTER_SQLITE3_PREBUILDS" ]; then
   fi
 fi
 
-# db2-node is one package with eight addons at its root, and the Linux tarball
-# keeps both libcs for its arch. db2-node.linux-<arch>-musl.node needs the musl
-# libc, which linuxdeploy cannot resolve here, so keep only the glibc addon and
-# fail if it is missing: without it the bundle would have no Db2 support.
-DB2_NODE_DIR="$STAGE_PAYLOAD/node_modules/db2-node"
-if [ ! -f "$DB2_NODE_DIR/db2-node.linux-${ARCH}-gnu.node" ]; then
-  echo "db2-node ships no linux-${ARCH}-gnu addon in the payload - the bundle would have no Db2 support" >&2
+# The bundled providers directory hits it from a fourth direction. The Linux
+# tarball's providers/ keeps the native addons of both libcs for its arch (the
+# Db2 driver's db2-node.linux-<arch>-musl.node needs libc.musl-<arch>.so.1),
+# and its lock pins every file's digest, so removing an addon there would make
+# boot refuse the whole directory. Instead this bundle writes its own bundled
+# providers directory with the bundled step (scripts/bundled-providers.ts, the
+# same command the payload and the images run), keeping only the glibc
+# target's addons and locking what it keeps, and stages it in place of the
+# payload's. The step needs the repository's dependencies installed.
+GLIBC_PROVIDERS_DIR="$WORK_DIR/providers"
+mkdir "$GLIBC_PROVIDERS_DIR"
+bun scripts/bundled-providers.ts --out "$GLIBC_PROVIDERS_DIR" --native-target "linux-${ARCH}-glibc"
+rm -rf "$STAGE_PAYLOAD/providers"
+mv "$GLIBC_PROVIDERS_DIR" "$STAGE_PAYLOAD/providers"
+
+# ...and the positive half: fail if the Db2 provider package holds no glibc
+# addon, since without it the bundle would have no Db2 support.
+DB2_DRIVER_DIR="$STAGE_PAYLOAD/providers/@libredb/provider-db2/0.1.0/dist/db2-node"
+if [ ! -f "$DB2_DRIVER_DIR/db2-node.linux-${ARCH}-gnu.node" ]; then
+  echo "the Db2 provider package holds no linux-${ARCH}-gnu addon in the payload - the bundle would have no Db2 support" >&2
   exit 1
 fi
-find "$DB2_NODE_DIR" -maxdepth 1 -type f -name 'db2-node.*.node' \
-  ! -name "db2-node.linux-${ARCH}-gnu.node" -delete
 
 # Turbopack resolves the externalized database drivers (pg, ssh2,
-# better-sqlite3, @duckdb/node-api, db2-node) through hashed SYMLINKS under
+# better-sqlite3, @duckdb/node-api) through hashed SYMLINKS under
 # .next/node_modules, and
 # Tauri's resource copy silently drops symlinks: the directory is simply absent
 # from the bundle and every request dies with

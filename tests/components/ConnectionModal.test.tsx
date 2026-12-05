@@ -1344,10 +1344,9 @@ describe("ConnectionModal", () => {
     const props = createDefaultProps();
     const { queryByText } = render(React.createElement(ConnectionModal, props));
     expect(queryByText(/postgres:\/\//)).not.toBeNull();
-    // A `db2://` paste fills the fields (#786), so the list names it too.
-    expect(queryByText(/db2:\/\//)).not.toBeNull();
     // The box's placeholder names a Databend DSN (Databend design 6.2); the list names only the engines the catalog
-    // serves, and this one serves no package engine.
+    // serves, and this one serves no package engine: no `db2://` since Db2's move into its provider package.
+    expect(queryByText(/db2:\/\//)).toBeNull();
     expect(document.querySelector('input[placeholder*="databend://"]')).not.toBeNull();
   });
 
@@ -2029,8 +2028,10 @@ describe("ConnectionModal", () => {
       ["mysql", "mysql", {}, NETWORKED, {}],
       ["redis", "redis", {}, NETWORKED, {}],
       ["oracle", "oracle", {}, NETWORKED, {}],
-      // No password hint (#1303): the one declared hint is the consent box's, drawn while SSL Mode is disable.
-      ["db2", "db2", {}, NETWORKED, MOCK_FIELD_COPY.db2.fieldHints ?? {}],
+      // No password hint (#1303). The one declared hint is the consent box's, drawn while SSL Mode is disable, and the
+      // consent is no field of the real table since Db2's move into its provider package, so the walk asks for none;
+      // the consent box's cases above hold its hint.
+      ["db2", "db2", {}, NETWORKED, {}],
       ["mssql", "mssql", {}, NETWORKED, {}],
       ["clickhouse", "clickhouse", {}, NETWORKED, {}],
       ["couchbase", "couchbase", {}, { ...NETWORKED, database: "Bucket Name" }, {}],
@@ -2068,15 +2069,17 @@ describe("ConnectionModal", () => {
         { host: "Host & Instance", password: "API key or JWT" },
         MOCK_FIELD_COPY.qdrant.fieldHints ?? {},
       ],
-      // The Warehouse box under its declared label; every declared hint, the consent box's among them, because the
-      // default form's SSL Mode is disable (Databend design 6.1).
+      // The Warehouse box under its declared label, and every declared hint of a field the walk asks for: neither
+      // Warehouse nor the consent is a field of the real table, the consent since Db2's move (Databend design 6.1).
       [
         "databend",
         "databend",
         {},
         NETWORKED,
         Object.fromEntries(
-          Object.entries(MOCK_FIELD_COPY.databend.fieldHints ?? {}).filter(([f]) => f !== "warehouse"),
+          Object.entries(MOCK_FIELD_COPY.databend.fieldHints ?? {}).filter(
+            ([f]) => f !== "warehouse" && f !== "allowInsecureAuth",
+          ),
         ),
       ],
       // No User box: every request uses one fixed Spark Connect user id. Host, Port, Token, Catalog and Namespace under

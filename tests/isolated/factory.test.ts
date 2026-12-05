@@ -392,47 +392,9 @@ describe("createDatabaseProvider", () => {
     expect(provider.type).toBe("duckdb");
   });
 
-  test('creates provider for type "db2"', async () => {
-    const conn = makeConnection("db2");
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("db2");
-  });
-
-  test("the execution context rides along to db2: queryReadOnly answers only under the agent profile", async () => {
-    const conn = makeConnection("db2", { port: 50000, database: "TESTDB", allowInsecureAuth: true });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const editor = await createDatabaseProvider(conn);
-    if (profiled.queryReadOnly === undefined || editor.queryReadOnly === undefined) throw new Error("no queryReadOnly");
-    // A driver whose connect fails in place of db2-node, so only the context tells the two apart: the editor handle
-    // is refused before it opens anything, and the profiled one goes on to open the agent call's own connection.
-    const opened: string[] = [];
-    const driver = {
-      Client: class {
-        constructor(options: { user: string }) {
-          opened.push(options.user);
-        }
-        async connect() {
-          throw new Error("no server here");
-        }
-      },
-    };
-    for (const provider of [profiled, editor]) {
-      Object.assign(provider, { loadDriver: async () => driver, ensureConnected: () => undefined });
-    }
-    await expect(editor.queryReadOnly("SELECT 1 FROM SYSIBM.SYSDUMMY1", AGENT_BUDGET)).rejects.toThrow(
-      "Read-only execution requires a provider opened under the agent read-only profile",
-    );
-    expect(opened).toEqual([]);
-    await expect(profiled.queryReadOnly("SELECT 1 FROM SYSIBM.SYSDUMMY1", AGENT_BUDGET)).rejects.toThrow(
-      "Failed to connect to Db2: no server here",
-    );
-    expect(opened).toEqual(["test"]);
-  });
-
   test("a connection with readOnly: true on an engine that cannot honour it is refused before anything is built", async () => {
-    const conn = { ...makeConnection("db2", { port: 50000 }), readOnly: true };
-    expect(() => assertReadOnlyHonoured(conn)).toThrow("readOnly: true is refused for db2");
+    const conn = { ...makeConnection("postgres"), readOnly: true };
+    expect(() => assertReadOnlyHonoured(conn)).toThrow("readOnly: true is refused for postgres");
     await expect(createDatabaseProvider(conn)).rejects.toThrow(DatabaseConfigError);
   });
 
@@ -490,14 +452,13 @@ describe("createDatabaseProvider", () => {
       }
     }
 
-    // PostgreSQL declares its own COMMIT synonyms; Db2 a compound block and CALL, which can
-    // run COMMIT. MySQL's and Oracle's provider packages state their own
+    // PostgreSQL declares its own COMMIT synonyms. The MySQL, Oracle and Db2 provider packages state their own
     // (`editor.implicitCommit`).
-    expect(implicitCommitTypes.sort()).toEqual(["db2", "postgres"]);
+    expect(implicitCommitTypes.sort()).toEqual(["postgres"]);
 
-    // The positive half, pinned by name: exactly two legacy providers hold a transaction
-    // session, so a third (or a lost one) fails here and not only in the loop above.
-    expect(declaringTypes.sort()).toEqual(["db2", "postgres"]);
+    // The positive half, pinned by name: exactly one legacy provider holds a transaction
+    // session, so a second (or a lost one) fails here and not only in the loop above.
+    expect(declaringTypes.sort()).toEqual(["postgres"]);
   });
 
   // ─── supportsQueryCancel, by name (#1364) ───
@@ -3500,11 +3461,11 @@ describe("acquireExecutionProfileProvider", () => {
     /** The token form on PostgreSQL and the service-account-key form on Db2, each granted by the crafted record. */
     const AGENT_FORMS = craftedCatalog({
       postgres: { agentCredentialForm: "token" },
-      db2: { agentCredentialForm: "service-account-key" },
+      duckdb: { agentCredentialForm: "service-account-key" },
     });
 
     const keyConn = (overrides: Partial<DatabaseConnection> = {}) =>
-      makeConnection("db2", {
+      makeConnection("duckdb", {
         id: "key-agent",
         user: "reader",
         database: "project",
@@ -3531,23 +3492,6 @@ describe("acquireExecutionProfileProvider", () => {
       } finally {
         connect.mockRestore();
       }
-    });
-
-    test("a service-account-key engine takes the agent's key alone as its password, and keeps the connection's", async () => {
-      await withCatalog(AGENT_FORMS, async () => {
-        const agentKey = SERVICE_ACCOUNT_KEY.replace("agent@", "reader@");
-        const conn = keyConn({ agentPassword: agentKey });
-        const connect = await connectStubbed(conn);
-        try {
-          const agent = await acquireExecutionProfileProvider(conn, "agent-operations");
-
-          expect(agent.config.password).toBe(agentKey);
-          expect(agent.config.user).toBe("reader");
-          expect(connect).toHaveBeenCalledTimes(1);
-        } finally {
-          connect.mockRestore();
-        }
-      });
     });
 
     test("a service-account-key engine refuses a sealed agent key without opening it", async () => {
@@ -5480,8 +5424,10 @@ describe("a connection whose type names no provider (FND-1)", () => {
  * dialled tunnel, so the SSH client and its loopback listener stayed open, pooled under a connection id no cache entry
  * held. The idle sweep never reached them; only a disconnect of the connection (`removeProvider`) or the eviction of
  * another entry of the same id closed them, and a `seed:` connection's disconnect removes nothing without governance.
- * Db2 without a database is such a refusal (MySQL's and Apache Cassandra's were too, before MySQL moved into its
- * provider package and core refused Cassandra's tunnel before any dial); each entry point is tested with it.
+ * Db2 without a database was such a refusal (MySQL's and Apache Cassandra's were too, before MySQL moved into its
+ * provider package and core refused Cassandra's tunnel before any dial). Db2's move took the last legacy constructor
+ * refusal a tunnelled connection reaches, since the tunnel rewrites the host PostgreSQL's would read, so PostgreSQL's
+ * `validate()` is planted to refuse with a sentence of this file's own; each entry point is tested with it.
  */
 describe("a tunnelled connection its provider refuses to build", () => {
   const bastion: SSHTunnelConfig = {
@@ -5493,14 +5439,25 @@ describe("a tunnelled connection its provider refuses to build", () => {
     password: "pw",
   };
 
-  // Db2 alone: one constructor refusal drives every release path below.
+  // One planted constructor refusal drives every release path below.
+  const PLANTED_REFUSAL = `PostgreSQL refuses this connection (planted ${randomUUID()})`;
   const refusedRecords = [
     {
-      label: "Db2 without a database",
-      connection: makeConnection("db2", { id: "refused-db2", port: 50000, database: undefined, sshTunnel: bastion }),
-      sentence: "Database name is required for Db2",
+      label: "a planted PostgreSQL constructor refusal",
+      connection: makeConnection("postgres", { id: "refused-postgres", sshTunnel: bastion }),
+      sentence: PLANTED_REFUSAL,
     },
   ];
+  let plantedValidate: ReturnType<typeof spyOn> | undefined;
+  beforeEach(async () => {
+    const { PostgresProvider: Planted } = await import("@/lib/db/providers/sql/postgres");
+    plantedValidate = spyOn(Planted.prototype, "validate").mockImplementation(() => {
+      throw new DatabaseConfigError(PLANTED_REFUSAL, "postgres");
+    });
+  });
+  afterEach(() => {
+    plantedValidate?.mockRestore();
+  });
 
   const rejection = async (run: () => Promise<unknown>): Promise<unknown> => {
     try {
@@ -5578,11 +5535,11 @@ describe("a tunnelled connection its provider refuses to build", () => {
       expect(warn.mock.calls).toEqual([
         [
           "[DB] Error closing the SSH tunnel of a provider that did not open",
-          { connectionId: "refused-db2", error: "Error: tunnel close failed" },
+          { connectionId: "refused-postgres", error: "Error: tunnel close failed" },
         ],
         [
           "[DB] Error closing the SSH tunnel of a provider that did not open",
-          { connectionId: "refused-db2", error: "Error: tunnel close failed" },
+          { connectionId: "refused-postgres", error: "Error: tunnel close failed" },
         ],
       ]);
     } finally {
@@ -5613,7 +5570,7 @@ describe("a tunnelled connection its provider refuses to build", () => {
       expect((profiled as Error).message).toBe(sentence);
       const line: [string, { connectionId: string; error: string }] = [
         "[DB] Error closing the SSH tunnel of a provider that did not open",
-        { connectionId: "refused-db2", error: withheldLine("Error") },
+        { connectionId: "refused-postgres", error: withheldLine("Error") },
       ];
       expect(warn.mock.calls).toEqual([line, line]);
       expect(JSON.stringify(warn.mock.calls)).not.toContain(password);
@@ -6548,9 +6505,9 @@ describe("every refusal raised while a provider is built answers outcome not-sen
       says: "The duckdb provider is not available",
     },
     "a readOnly the engine cannot honour": {
-      connection: () => makeConnection("db2", { readOnly: true }),
+      connection: () => makeConnection("postgres", { readOnly: true }),
       declarations: true,
-      says: "readOnly: true is refused for db2",
+      says: "readOnly: true is refused for postgres",
     },
     "an execution context that is not plain data": {
       connection: () => makeConnection("postgres"),
@@ -6578,9 +6535,9 @@ describe("every refusal raised while a provider is built answers outcome not-sen
       says: "A connection must be a plain object",
     },
     "a provider constructor's refusal": {
-      connection: () => makeConnection("db2", { host: undefined }),
+      connection: () => makeConnection("postgres", { host: undefined }),
       declarations: true,
-      says: "Host is required for Db2",
+      says: "Host is required for PostgreSQL",
     },
   };
   const enabledBefore = process.env.LIBREDB_ENABLED_PROVIDERS;

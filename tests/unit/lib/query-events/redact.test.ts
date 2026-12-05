@@ -359,7 +359,6 @@ describe("redactStatement", () => {
       [`SELECT ${"[".repeat(100_000)}`, "postgres"],
       [`SELECT ${"/*".repeat(50_000)}`, "postgres"],
       [`SELECT ${"'".repeat(100_001)}`, "postgres"],
-      [`SELECT ${"[a".repeat(50_000)}`, "db2"],
       [`SET ${"PASSWORD FOR ".repeat(8_000)}`, "postgres"],
       [`ALTER USER x ${"IDENTIFIED WITH p BY ".repeat(5_000)}`, "postgres"],
     ];

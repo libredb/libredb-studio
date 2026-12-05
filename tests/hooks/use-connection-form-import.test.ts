@@ -190,14 +190,6 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     expect([result.current.name, result.current.environment]).toEqual(["mine", "production"]);
   });
 
-  test("an entry with no port takes the type's default port, not the one left in the form", () => {
-    const { result } = renderForm();
-    act(() => result.current.setType("db2"));
-    act(() => result.current.setPort("9999"));
-    act(() => result.current.applyImported(entry({ fields: { host: "db.example" } })));
-    expect([result.current.type, result.current.port]).toEqual(["db2", "50000"]);
-  });
-
   test("nothing typed for another server survives: password, certificates and the SSH tunnel are cleared", () => {
     const { result } = renderForm();
     act(() => result.current.setPassword("left-over"));
@@ -501,10 +493,17 @@ describe("useConnectionForm: applyImported refuses an entry and fills nothing", 
     expect(result.current.fieldValues.authMethod).toBe(SASL_MECHANISMS[0]);
   });
 
-  // Every case above runs on PostgreSQL, which does not take the consent field, so this one runs on a type that does.
+  // Every case above runs on PostgreSQL, which does not take the consent field, so this one runs on a planted package
+  // engine that does: no legacy engine takes it.
   test("the consent to send a password without TLS, on a type that takes it", () => {
-    const { result } = renderForm();
-    act(() => result.current.setType("db2"));
+    const consenting = "acmeformconsent";
+    const catalog = plantedClientCatalog([consenting], [], {
+      [consenting]: (engine) => {
+        (engine.connection.fields as string[]).push("allowInsecureAuth");
+      },
+    }).client;
+    const { result } = renderForm(null, catalog);
+    act(() => result.current.setType(consenting as DatabaseType));
     act(() => result.current.setHost("kept.example"));
     act(() =>
       result.current.applyImported({

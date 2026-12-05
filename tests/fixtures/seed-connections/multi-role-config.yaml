@@ -10,9 +10,9 @@ connections:
 
   - id: "user-only"
     name: "User Only DB"
-    type: db2
-    host: user-db2.internal
-    password: "${USER_DB2_PASS}"
+    type: postgres
+    host: user-analytics.internal
+    password: "${USER_ANALYTICS_PASS}"
     roles: ["user"]
 
   - id: "everyone"

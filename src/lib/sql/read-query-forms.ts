@@ -47,7 +47,8 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
  * packages/provider-couchbase states those forms as its `sqlText.readQueryForms`.
  * Measured on 2026-11-02: Db2 12.1.0.0, through the agent read-only path, which sends the statement inside a derived
  * table, runs a `SELECT`, a `WITH` and a bare `VALUES`, answers `TABLE` and `EXPLAIN` with SQL0104N, and pages with
- * `OFFSET m ROWS FETCH NEXT n ROWS ONLY` inside that table.
+ * `OFFSET m ROWS FETCH NEXT n ROWS ONLY` inside that table; packages/provider-db2 writes its own pages and states no
+ * paging, so `run_read_query` does not run its statements.
  */
 export interface ReadQueryForms {
   /** The statements, as the refusal names them after "runs one read-only statement:". */
@@ -90,14 +91,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     statements: "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE",
     paging: LIMIT_OFFSET,
     pagesWithOffset: true,
-  },
-  // Only a fullselect fits the derived table the agent path sends: TABLE and EXPLAIN are SQL0104N there. FETCH FIRST,
-  // OFFSET ... FETCH and LIMIT each make a query its own limit, as the query analyzer reads it.
-  db2: {
-    statements: "a SELECT (a WITH is fine), or VALUES",
-    paging: "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY",
-    pagesWithOffset: true,
-    rowLimit: { own: "FETCH FIRST, OFFSET ... FETCH or LIMIT", add: "FETCH FIRST n ROWS ONLY" },
   },
   libredb: null,
 } satisfies Record<BundledEngineId, ReadQueryForms | null>);

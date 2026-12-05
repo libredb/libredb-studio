@@ -18,11 +18,12 @@ const RAW_STRINGS: SqlGrammar = {
   backslashAlwaysEscapes: true,
   rawStrings: true,
 };
-const DB2 = resolveSqlGrammar("db2");
+/** A crafted grammar whose `#` is code and whose `[` quotes a name, the readings Db2's package states. */
+const BRACKET_NAMES: SqlGrammar = { ...DEFAULT_SQL_GRAMMAR, hash: "code", bracket: "quoted-identifier" };
 
 describe("hasCodeCharacter", () => {
   test("a character of the class between two code words, at the start and at the end is found", () => {
-    for (const grammar of [DUCKDB, RAW_STRINGS, DB2]) {
+    for (const grammar of [DUCKDB, RAW_STRINGS, BRACKET_NAMES]) {
       expect(hasCodeCharacter("SELECT\u00A01", grammar, NBSP)).toBe(true);
       expect(hasCodeCharacter("\u00A0SELECT 1", grammar, NBSP)).toBe(true);
       expect(hasCodeCharacter("SELECT 1\u00A0", grammar, NBSP)).toBe(true);
@@ -32,7 +33,7 @@ describe("hasCodeCharacter", () => {
   });
 
   test("a character of the class inside a string, a quoted name or a comment is not found", () => {
-    for (const grammar of [DUCKDB, RAW_STRINGS, DB2]) {
+    for (const grammar of [DUCKDB, RAW_STRINGS, BRACKET_NAMES]) {
       for (const sql of ["SELECT '\u00A0'", 'SELECT 1 AS "a\u00A0b"', "SELECT 1 -- \u00A0", "/* \u00A0 */ SELECT 1"]) {
         expect(hasCodeCharacter(sql, grammar, NBSP)).toBe(false);
       }
@@ -65,9 +66,9 @@ describe("hasCodeCharacter", () => {
   });
 
   test("under a row whose [ opens a name, the bracketed name is stepped over like any other quoted name", () => {
-    expect(hasCodeCharacter("SELECT 1 AS [a\u00A0b]", DB2, NBSP)).toBe(false);
-    expect(hasCodeCharacter("SELECT 1 AS [a b]\u00A0", DB2, NBSP)).toBe(true);
-    expect(hasCodeCharacter("SELECT 1 AS [a]", DB2, /\[/)).toBe(false);
+    expect(hasCodeCharacter("SELECT 1 AS [a\u00A0b]", BRACKET_NAMES, NBSP)).toBe(false);
+    expect(hasCodeCharacter("SELECT 1 AS [a b]\u00A0", BRACKET_NAMES, NBSP)).toBe(true);
+    expect(hasCodeCharacter("SELECT 1 AS [a]", BRACKET_NAMES, /\[/)).toBe(false);
   });
 
   test("a global or sticky class is refused, since its test would carry its position from one character to the next", () => {
