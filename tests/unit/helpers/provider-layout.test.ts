@@ -361,13 +361,13 @@ describe("a package serves each type-id its manifest declares", () => {
   test("a stray doc file in a package claims no type-id", () => {
     const made = root({
       ...providerPackage("elasticsearch"),
-      "packages/provider-elasticsearch/docs/cassandra.md": DOC,
-      ...legacyTriad("cassandra", "src/lib/db/providers/sql/cassandra/index.ts"),
-      ...declaration("cassandra", null),
-      ...agentLeg("cassandra", "sql"),
+      "packages/provider-elasticsearch/docs/duckdb.md": DOC,
+      ...legacyTriad("duckdb", "src/lib/db/providers/sql/duckdb/index.ts"),
+      ...declaration("duckdb", null),
+      ...agentLeg("duckdb", "sql"),
     });
 
-    expect(providerTriad(made, "cassandra").layout).toBe("legacy");
+    expect(providerTriad(made, "duckdb").layout).toBe("legacy");
   });
 
   test("refuses a package named for no type-id that holds a type-id's integration test", () => {

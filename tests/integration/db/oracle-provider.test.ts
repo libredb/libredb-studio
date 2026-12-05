@@ -819,8 +819,8 @@ describe("OracleProvider", () => {
         clientCert: "-----BEGIN CERTIFICATE-----client-----END CERTIFICATE-----",
         // Deliberately not a PEM header: `-----BEGIN PRIVATE KEY-----` alone, with no material
         // after it, is enough for gitleaks' `private-key` rule, so the realistic string fails the
-        // Secret Scan gate for a secret that does not exist (the same reason
-        // tests/unit/db/cassandra/wire.test.ts uses this literal). These assertions are about which
+        // Secret Scan gate for a secret that does not exist (the same reason the Cassandra
+        // package's tests/unit/wire.test.ts writes no PEM header for its key). These assertions are about which
         // option name carries the value, not what the value looks like.
         clientKey: "client-key-pem",
       });

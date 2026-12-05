@@ -382,6 +382,8 @@ describe("a package SQL engine's written-in words", () => {
           previewTimeWindow: null,
           writtenIn,
           selectRowBound: "limit",
+          constantPredicate: true,
+          multiRowInsert: true,
         })(engine);
       }),
     );

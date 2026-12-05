@@ -156,6 +156,10 @@ describe("the manifest", () => {
       writtenIn: null,
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
+      // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
+      // carried several rows.
+      constantPredicate: true,
+      multiRowInsert: true,
     });
     // The legacy `prepareQuery` left a statement that ends in an OFFSET with no LIMIT as written, since Druid refuses
     // `OFFSET n LIMIT m`, its OFFSET with or without ROWS; a statement with its own LIMIT is one the limiter leaves

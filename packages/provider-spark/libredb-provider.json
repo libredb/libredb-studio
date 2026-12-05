@@ -560,7 +560,9 @@
         "terminator": "semicolon",
         "previewTimeWindow": null,
         "writtenIn": "Spark SQL",
-        "selectRowBound": "limit"
+        "selectRowBound": "limit",
+        "constantPredicate": true,
+        "multiRowInsert": true
       },
       "policy": {
         "writeReach": "open",

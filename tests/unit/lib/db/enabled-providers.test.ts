@@ -79,8 +79,8 @@ describe("enabledProviderTypes", () => {
     expect(enabledProviderTypes()).toEqual(["postgres", "libredb", "mysql"]);
   });
   test("entries are trimmed, empty ones dropped, duplicates kept once", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = " postgres , ,cassandra,postgres,, libredb ";
-    expect(enabledProviderTypes()).toEqual(["postgres", "cassandra", "libredb"]);
+    process.env.LIBREDB_ENABLED_PROVIDERS = " postgres , ,duckdb,postgres,, libredb ";
+    expect(enabledProviderTypes()).toEqual(["postgres", "duckdb", "libredb"]);
   });
   test("an entry that is not a type id throws naming it", () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = "postgres,postgresql";
@@ -103,11 +103,11 @@ describe("readEnabledProviders, the one reading enabledProviderTypes and the SQL
     expect(readEnabledProviders()).toEqual({ kind: "every" });
   });
   test("a list is the types it names, as enabledProviderTypes answers them", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = " postgres , ,cassandra,postgres";
-    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres", "cassandra"] });
+    process.env.LIBREDB_ENABLED_PROVIDERS = " postgres , ,duckdb,postgres";
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres", "duckdb"] });
   });
   test("a value that cannot be read is refused with the error enabledProviderTypes throws, not thrown", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = "cassandra,postgresql";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "duckdb,postgresql";
     const read = readEnabledProviders();
     expect(read.kind).toBe("refused");
     expect(read.kind === "refused" ? read.error : undefined).toBeInstanceOf(DatabaseConfigError);

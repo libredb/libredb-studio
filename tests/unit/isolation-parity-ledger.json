@@ -54,7 +54,8 @@
     "dialogFunctions": "The connection dialog's own reading of a field before anything is sent: its check of the host field, the hint it draws under that field and the host identity it derives from it; legacy: the engine's rows of CONNECTION_FORM_FUNCTIONS in src/lib/db/connection-form.ts, named by the declaration's connection.form.",
     "pasteFormats": "The connection strings the dialog's Paste URL box reads into the engine's fields, and the forms it names; legacy: the engine's paste reader row of the connection string function table in src/lib/db/connection-string/index.ts, named by the declaration's connectionString.paste.",
     "billedComputeHold": "The hold that reads nothing of a connection past its declaration until the person uses it and sends it no background health check, so Studio resumes no billed compute by itself, and the monitoring auto-refresh's billing note; legacy: the provider's getCapabilities resumesBilledCompute, answered by POST /api/db/provider-meta and read by src/hooks/use-connection-manager.ts, src/hooks/use-connection-pulse.ts, src/components/Studio.tsx, src/components/monitoring/MonitoringDashboard.tsx and the fleet health route.",
-    "fixStatement": "The statement Test Connection shows to copy beside a refusal that one statement fixes, such as an administrator's statement registering a key; legacy: the fixStatement of the provider's AuthenticationError, answered by the AuthenticationError arm of src/lib/api/error-body.ts and drawn by src/components/ConnectionModal.tsx."
+    "fixStatement": "The statement Test Connection shows to copy beside a refusal that one statement fixes, such as an administrator's statement registering a key; legacy: the fixStatement of the provider's AuthenticationError, answered by the AuthenticationError arm of src/lib/api/error-body.ts and drawn by src/components/ConnectionModal.tsx.",
+    "exportCreateTableKey": "The key clause and its note a SQL INSERT export's CREATE TABLE writes where the engine's CREATE TABLE needs a key a result cannot supply; legacy: the engine's createTableKey clause, a row of SQL_WRITING_FUNCTIONS.createTableKeyClauses in src/lib/db/sql-writing/index.ts."
   },
   "gaps": [
     {
@@ -1325,6 +1326,76 @@
       "foundIn": null,
       "legacy": "The Cypher completion provider in src/lib/db/providers/graph/neo4j/editor-completions.ts@99045ca7a offered, after the first word of a SHOW form, the rest of each allowed form the words typed begin, and read the innermost open bracket, so it offered the keywords at a colon inside a map's braces and the labels at a bar inside a parenthesis that a closed list or pattern bracket comes before.",
       "now": "Cypher's completions are stated as data and offered by Studio: after a SHOW form's first word the keywords are offered, not the rest of the form (37 cursors of the ported corpus), a colon inside a map's braces offers the labels (7 cursors) and such a bar offers the keywords (8 cursors), since the tokenizer's main states follow the last bracket opened within its twelve states and stack of two: the editor.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "cassandra/mcpReadQuery",
+      "engine": "cassandra",
+      "surface": "mcpReadQuery",
+      "kind": "switch",
+      "openedBy": "#3167",
+      "foundIn": null,
+      "legacy": "run_read_query served Apache Cassandra: mcpStatementEngines(\"sql\") listed cassandra, from its record's read query forms (a SELECT of one table of the connection's keyspace or of system_schema, paged with LIMIT n and WHERE token(the partition key) > token(the last one read), pagesWithOffset false) in src/lib/sql/read-query-forms.ts@a3e79b594 and the legacy provider's execution profiles.",
+      "now": "run_read_query does not serve Apache Cassandra, and its tool description no longer names it: MCP clients. The package states no host paging, since Studio writes only LIMIT n OFFSET m pages for a package engine and CQL has no OFFSET, and read query forms stand only beside paging.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "cassandra/agentPlanningRules",
+      "engine": "cassandra",
+      "surface": "agentPlanningRules",
+      "kind": "switch",
+      "openedBy": "#3167",
+      "foundIn": null,
+      "legacy": "cassandraGrounding in src/lib/agent/languages/sql/engines/cassandra.ts@a3e79b594 told a plan run on Apache Cassandra three CQL planning rules (one table per statement with no JOIN, subquery, UNION or OFFSET; restrict the partition key, then clustering columns in key order, with ALLOW FILTERING last, after LIMIT; name each table as keyspace.table) and handed it no relations block (relations false), since CQL has no foreign key.",
+      "now": "Cassandra's manifest states agent.overlay.grounding null, so a plan run on Apache Cassandra is told the SQL contract's grounding alone: none of the three CQL rules is said, and the relations block is asked for, which the package's relations composer refuses as it always did: plan mode and agent mode.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "cassandra/exportTypedLiterals",
+      "engine": "cassandra",
+      "surface": "exportTypedLiterals",
+      "kind": "switch",
+      "openedBy": "#3167",
+      "foundIn": null,
+      "legacy": "cassandraLiteral and cqlFrozenNested in src/lib/db/providers/sql/cassandra/typed-literals.ts@a3e79b594 wrote each cell in CQL's own literal for its declared type (a uuid and a bigint bare, a list<int> as [1, 2], a set<text> as {'a', 'b'}, a map<text, int> as {'k': 1}, a tuple as (1, 'x'), a duration as 1h30m, a double NaN as NaN) and froze a nested collection in the CREATE TABLE's declared types.",
+      "now": "The INSERT export writes these cells through the generic writer, as quoted text or JSON ('123e4567-...', '9007199254740993', '[1,2]', '[\"a\",\"b\"]', '{\"k\":1}', '[1,\"x\"]', '1h30m') and NaN as NULL, and freezes no nested collection, so CQL refuses the INSERT for such a column (measured by the switch's probe on uuid, bigint, list, set, map, tuple, duration and double columns): the SQL INSERT export. A package cannot name a typed literal writer or a declared-type rewrite of its own (export.typedLiteral and export.rewriteDeclared null), and CQL's collection literals fit no compositeLiterals form.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "cassandra/exportCreateTableKey",
+      "engine": "cassandra",
+      "surface": "exportCreateTableKey",
+      "kind": "switch",
+      "openedBy": "#3167",
+      "foundIn": null,
+      "legacy": "CASSANDRA_CREATE_TABLE_KEY_CLAUSE in src/lib/db/providers/sql/cassandra/sql-writing.ts@a3e79b594 with the note of the createTableKey row of src/lib/db/engine-declarations/cassandra.json@a3e79b594 made the export's CREATE TABLE end with PRIMARY KEY (<first column>) under a three-line comment saying the first column was chosen as a placeholder key, since CQL requires exactly one PRIMARY KEY per table.",
+      "now": "The export's CREATE TABLE carries no PRIMARY KEY clause and no note, which CQL refuses: the SQL INSERT export with its CREATE TABLE. A package cannot name a create-table key clause (export.createTableKey null).",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "cassandra/migrationDdl",
+      "engine": "cassandra",
+      "surface": "migrationDdl",
+      "kind": "switch",
+      "openedBy": "#3167",
+      "foundIn": null,
+      "legacy": "CASSANDRA_ADD_COLUMN, CASSANDRA_DROP_COLUMN and CASSANDRA_CREATE_TABLE_REFUSAL in src/lib/db/providers/sql/cassandra/migration-ddl.ts@a3e79b594 wrote ALTER TABLE \"t\" ADD \"c\" <type>; and ALTER TABLE \"t\" DROP \"c\";, CQL's forms with no COLUMN keyword, and refused a new table in one comment line naming it, -- Apache Cassandra: Cannot generate CREATE TABLE for \"t\". ...",
+      "now": "Adding and dropping a column are each declined in one comment line, -- Apache Cassandra: Cannot add this column. and -- Apache Cassandra: Cannot drop column \"c\"., with the reason the manifest states, and the CREATE TABLE refusal line no longer names the table; modify column, the foreign key lines and the index statements are unchanged: the schema diff's migration view. A package names only the shared migration DDL functions, whose add and drop column forms write the COLUMN keyword CQL refuses.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
@@ -7532,6 +7603,150 @@
       "legacy": "Governance mode admitted no Neo4j row by default: neo4j was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming neo4j in GOVERNANCE_ALLOWED_ENGINES skips a governed Neo4j row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Neo4j leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "cassandra/pageBound",
+      "engine": "cassandra",
+      "surface": "pageBound",
+      "openedBy": "#3167",
+      "legacy": "CassandraProvider.prepareQuery in src/lib/db/providers/sql/cassandra/index.ts@a3e79b594 wrote the editor's page into a SELECT as LIMIT n (SELECT * FROM ks.t LIMIT 50, wasLimited true), left a SELECT with its own LIMIT or ending inside a line comment as written (wasLimited false), and sent the result to the driver at its default page size.",
+      "now": "Every statement is sent as written, and the page bound is the driver's fetch size, the page's limit plus the probe row (51 for a page of 50), the answer being the driver's first page with pageApplied true; an every-row call reads the driver's first page with no fetch size (measured by the switch's probe and held by the package's served test): the editor.",
+      "why": "The package states no host paging, since Studio writes only LIMIT n OFFSET m pages and CQL has no OFFSET, so it bounds the page through the protocol rather than by rewriting the text."
+    },
+    {
+      "id": "cassandra/pageOffset",
+      "engine": "cassandra",
+      "surface": "pageOffset",
+      "openedBy": "#3167",
+      "legacy": "CassandraProvider.prepareQuery in src/lib/db/providers/sql/cassandra/index.ts@a3e79b594 refused a SELECT at a positive offset with OffsetUnsupportedError: CQL has no OFFSET clause, so results after the first page cannot be requested here. Narrow the statement with a WHERE clause on the partition key, or raise the row limit, instead of paging.",
+      "now": "A console execute at a positive offset is refused by the host under request-field-not-honoured before the package is called, nothing sent; the editor never asks it, since the record answers supportsResultPagination false: API callers.",
+      "why": "A package states the request fields it honours, and Cassandra's manifest honours readOnly alone; the SDK holds every other field."
+    },
+    {
+      "id": "cassandra/compatibilityRelatives",
+      "engine": "cassandra",
+      "surface": "compatibilityRelatives",
+      "openedBy": "#3167",
+      "legacy": "ScyllaDB was a row of src/lib/db/compatibility.ts@a3e79b594 with tier partial, the probed version \"ScyllaDB 2026.2.4-0.20260810.e54224b8cebb (advertises Cassandra 3.0.8)\" and ten caveats.",
+      "now": "It comes from the manifest: versions and tested 2026.2.4 and 2025.1.14, the ten caveats said in eight notes within 300 characters each with the same facts, the advertised Cassandra 3.0.8 a note, no tier; Apache Cassandra 5.0.9 itself is a compatibility entry with one note: the connection dialog's hint and /api/engines.",
+      "why": "A package states its compatible engines as data."
+    },
+    {
+      "id": "cassandra/enginesCatalog",
+      "engine": "cassandra",
+      "surface": "enginesCatalog",
+      "openedBy": "#3167",
+      "legacy": "Apache Cassandra's row of GET /api/engines from src/lib/db/engine-declarations/cassandra.json@a3e79b594, which declares no object model and no presentation, so the row's objectModel and presentation were null, its migration DDL and SQL writing rows named the legacy functions, and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model the package declares (the Keyspace container level and its kinds, exact path shapes, no foreign keys), the presentation (hue-sky-alt and the package's icon, the two maintenance labels), sqlWriting.forms (createTable null, inlineRowEdit and testData not-offered), the migration DDL as data and explainReading either, a package record's; the record's offers are a package record's; the SQL writing and migration DDL losses are the gaps cassandra/exportTypedLiterals, cassandra/exportCreateTableKey and cassandra/migrationDdl.",
+      "why": "The package states each as manifest data; its consumers are the browser's served catalog (the tree reads the object model, the engine list the presentation)."
+    },
+    {
+      "id": "cassandra/engineListOrder",
+      "engine": "cassandra",
+      "surface": "engineListOrder",
+      "openedBy": "#3167",
+      "legacy": "Apache Cassandra was listed first in the bundled catalog's order, before Databend, from src/lib/db/engine-declarations/cassandra.json@a3e79b594 among the bundled declarations: GET /api/engines, run_read_query's description and refusals (Runs on Apache Cassandra, Db2 LUW, ...) and the posture's executing engines (agentExecutionEngineNames in src/lib/agent/posture.ts@a3e79b594).",
+      "now": "Apache Cassandra is listed among the provider package engines, after every bundled engine, in admission order after BigQuery and before ClickHouse: GET /api/engines and the posture's executing engines; run_read_query no longer names it (cassandra/mcpReadQuery): the connection dialog's engine list and agent mode's posture.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order (distribution/bundled-providers.json)."
+    },
+    {
+      "id": "cassandra/providerMetaCapabilities",
+      "engine": "cassandra",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3167",
+      "legacy": "CassandraProvider.getCapabilities in src/lib/db/providers/sql/cassandra/index.ts@a3e79b594: supportsExternalQueryLimiting true, supportsResultPagination false and containerPathShapes exact, with no supportsQueryCancel member, answered by POST /api/db/provider-meta.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: supportsExternalQueryLimiting false, supportsResultPagination and containerPathShapes left out (the path shapes are the declared object model's), supportsQueryCancel false added from the package's calls (measured by the switch's probe): provider-meta.",
+      "why": "Every reader of supportsResultPagination asks === true, no Studio code reads supportsExternalQueryLimiting, and the object model is the record's, which the browser reads from GET /api/engines."
+    },
+    {
+      "id": "cassandra/providerMetaDefaultPort",
+      "engine": "cassandra",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#3167",
+      "legacy": "CassandraProvider.getCapabilities defaultPort 9042 in src/lib/db/providers/sql/cassandra/index.ts@a3e79b594, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 9042, not from provider-meta."
+    },
+    {
+      "id": "cassandra/mcpProvenance",
+      "engine": "cassandra",
+      "surface": "mcpProvenance",
+      "openedBy": "#3167",
+      "legacy": "MCP's untrusted-data notice named the Apache Cassandra provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@a3e79b594 for the legacy provider.",
+      "now": "The notice names the Apache Cassandra provider, from the provider package @libredb/provider-cassandra and its version: the MCP tools that still read Cassandra, such as inspect_schema.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "cassandra/grantReasonDocPath",
+      "engine": "cassandra",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#3167",
+      "legacy": "The statementRead reason of Apache Cassandra's register row (packages/grant-register/src/register.json@a3e79b594) ended (docs/providers/cassandra.md section 14).",
+      "now": "The reason ends (packages/provider-cassandra/src/agent-boundary.ts); every other reason and every grant is unchanged: the grant register reader.",
+      "why": "A package's grants and reasons are its manifest's, and name only the package; the Studio document is parked until M18b."
+    },
+    {
+      "id": "cassandra/governance",
+      "engine": "cassandra",
+      "surface": "governance",
+      "openedBy": "#3167",
+      "legacy": "Governance mode admitted no Apache Cassandra row by default: cassandra was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@a3e79b594), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming cassandra in GOVERNANCE_ALLOWED_ENGINES skips a governed Apache Cassandra row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Apache Cassandra leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "cassandra/executeParams",
+      "engine": "cassandra",
+      "surface": "executeParams",
+      "openedBy": "#3167",
+      "legacy": "CassandraProvider.query in src/lib/db/providers/sql/cassandra/index.ts@a3e79b594 refused bound positional parameters in its own words: Apache Cassandra binds parameters through a prepared statement, which this client does not send, so positional parameters cannot be used here.",
+      "now": "The SDK refuses an execute request carrying params before the package is called, under request-field-not-honoured, since the manifest honours no params; Studio's editor sends none: API callers.",
+      "why": "A package states the request fields it honours; the SDK holds every other field."
+    },
+    {
+      "id": "cassandra/timeBudgetWording",
+      "engine": "cassandra",
+      "surface": "timeBudgetWording",
+      "openedBy": "#3167",
+      "legacy": "CassandraProvider's read-only path in src/lib/db/providers/sql/cassandra/index.ts@a3e79b594 bounded an agent or MCP read by the budget's statement time as the driver's read timeout and refused one that did not answer in time with it: Read-only execution exceeded the time budget: no answer within <statementTimeoutMs>ms.",
+      "now": "The read is bounded by the time the call has left at the statement's start, the refusal names that figure, and a call whose deadline has passed before sending is refused with Read-only execution exceeded the time budget: the call's deadline passed before the statement was sent; its kind, a time budget refusal, is unchanged: agent mode.",
+      "why": "A package's call is handed its deadline, not the budget, so the time it can name is its own (the package's provider.ts)."
+    },
+    {
+      "id": "cassandra/connectionErrorFields",
+      "engine": "cassandra",
+      "surface": "connectionErrorFields",
+      "openedBy": "#3167",
+      "legacy": "ConnectionError raised by CassandraProvider's error mapping and its connect failure in src/lib/db/providers/sql/cassandra/index.ts@a3e79b594 carried the connection's host and port as fields, and QueryError and TimeoutError carried the statement text.",
+      "now": "The package's error kinds carry their sentence alone, the words unchanged.",
+      "why": "A provider error record states a kind and a sentence, not engine fields."
+    },
+    {
+      "id": "cassandra/refusalLogLevel",
+      "engine": "cassandra",
+      "surface": "refusalLogLevel",
+      "openedBy": "#3167",
+      "legacy": "A Cassandra statement the server refused was a QueryError, logged at WARN as Query error by the QueryError arm in src/lib/api/error-body.ts@a3e79b594.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "cassandra/explainAnalyzeConfirmation",
+      "engine": "cassandra",
+      "surface": "explainAnalyzeConfirmation",
+      "openedBy": "#3167",
+      "legacy": "The confirmation gate read Apache Cassandra's grammar's explain claim as declared (explainReading in src/lib/provider-host/legacy-adapter/records.ts@a3e79b594).",
+      "now": "The gate reads a provider package's statements under both explain readings and asks where either asks (explainReading either, measured by the switch's probe), so a write written after EXPLAIN asks first, though CQL has no EXPLAIN: the confirmation dialog and 428 CONFIRMATION_REQUIRED.",
+      "why": "The rule the libSQL, SQLite, ClickHouse and SQL Server rows state."
+    },
+    {
+      "id": "cassandra/insightsAppName",
+      "engine": "cassandra",
+      "surface": "insightsAppName",
+      "openedBy": "#3167",
+      "legacy": "The driver, loaded by CommonJS from Studio's node_modules as an external of both builds (next.config.ts and tsup.config.ts@a3e79b594), read require.main's package.json in lib/insights-client.js, so the insights report a DataStax Enterprise server is sent named Studio's main module as the application.",
+      "now": "The package bundles the driver as an ES module, where that read is rewritten to undefined (the package's build-steps.mjs), so the report names 'Default Node.js Application'; Apache Cassandra and ScyllaDB are sent no insights report: DataStax Enterprise servers only.",
+      "why": "An ES module has no require, and a bundled read of it through esbuild's shim is a load Studio's lock on package code refuses."
     }
   ]
 }

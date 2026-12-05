@@ -42,7 +42,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     file: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
     modules: [
       "embedded/libredb-engine-facets.ts",
-      "sql/cassandra/engine-facets.ts",
       "sql/db2/engine-facets.ts",
       "sql/duckdb/engine-facets.ts",
       "sql/mysql-engine-facets.ts",
@@ -53,7 +52,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts",
     modules: [
-      "sql/cassandra/migration-ddl.ts",
       "sql/db2/migration-ddl.ts",
       "sql/duckdb/migration-ddl.ts",
       "sql/mysql-migration-ddl.ts",
@@ -64,7 +62,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     file: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
     modules: [
       "embedded/libredb.ts",
-      "sql/cassandra/index.ts",
       "sql/db2/index.ts",
       "sql/duckdb/index.ts",
       "sql/mysql.ts",
@@ -86,12 +83,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/sql-writing/index.ts",
-    modules: [
-      "sql/cassandra/sql-writing.ts",
-      "sql/cassandra/typed-literals.ts",
-      "sql/duckdb/typed-literals.ts",
-      "sql/oracle-sql-writing.ts",
-      "sql/postgres-typed-literals.ts",
-    ],
+    modules: ["sql/duckdb/typed-literals.ts", "sql/oracle-sql-writing.ts", "sql/postgres-typed-literals.ts"],
   },
 ];

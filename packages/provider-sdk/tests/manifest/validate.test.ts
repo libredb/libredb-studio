@@ -2320,6 +2320,8 @@ describe("schema refusals", () => {
       },
       writtenIn: "Acme SQL, never its native requests",
       selectRowBound: "top",
+      constantPredicate: false,
+      multiRowInsert: false,
     });
     /** Every fact at its none value, which the member left out reads as. */
     const none = (): Json => ({
@@ -2328,6 +2330,8 @@ describe("schema refusals", () => {
       previewTimeWindow: null,
       writtenIn: null,
       selectRowBound: "limit",
+      constantPredicate: true,
+      multiRowInsert: true,
     });
     const stating = (facts: unknown, change: (draft: Json) => void = () => {}) =>
       manifest((m) => {
@@ -2366,6 +2370,21 @@ describe("schema refusals", () => {
       expect(refusalsFor(stating(unstated))).toEqual([refusal("missing-key", STATEMENTS, "selectRowBound")]);
     });
 
+    test("sqlStatements states whether the grammar takes a constant predicate and a multi-row INSERT", () => {
+      // A grammar taking neither is a fact stated alone; a grammar taking both is the none value.
+      expect(refusalsFor(stating({ ...none(), constantPredicate: false }))).toEqual([]);
+      expect(refusalsFor(stating({ ...none(), multiRowInsert: false }))).toEqual([]);
+      expect(refusalsFor(stating({ ...every(), constantPredicate: true, multiRowInsert: true }))).toEqual([]);
+      for (const member of ["constantPredicate", "multiRowInsert"]) {
+        expect(refusalsFor(stating({ ...every(), [member]: "false" }))).toEqual([
+          refusal("wrong-type", `${STATEMENTS}/${member}`),
+        ]);
+        const unstated = every();
+        delete unstated[member];
+        expect(refusalsFor(stating(unstated))).toEqual([refusal("missing-key", STATEMENTS, member)]);
+      }
+    });
+
     test("an engine's SQL statement facts outside their forms are refused by the schema's rules, at their pointer", () => {
       const window = (change: Json): Json => ({
         ...every(),
@@ -2392,7 +2411,15 @@ describe("schema refusals", () => {
       for (const [facts, expected] of cases) {
         expect([facts, refusalsFor(stating(facts))]).toEqual([facts, [expected]]);
       }
-      for (const member of ["identifierQuoting", "terminator", "previewTimeWindow", "writtenIn", "selectRowBound"]) {
+      for (const member of [
+        "identifierQuoting",
+        "terminator",
+        "previewTimeWindow",
+        "writtenIn",
+        "selectRowBound",
+        "constantPredicate",
+        "multiRowInsert",
+      ]) {
         const facts = every();
         delete facts[member];
         expect(refusalsFor(stating(facts))).toEqual([refusal("missing-key", STATEMENTS, member)]);

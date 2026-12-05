@@ -21,6 +21,9 @@
     "packages/provider-bigquery": {
       "entry": ["tests/live/*.ts"]
     },
+    "packages/provider-cassandra": {
+      "entry": ["tests/fixtures/cassandra/5.0.9/agent-boundary/*.mjs"]
+    },
     "packages/provider-couchbase": {
       "entry": ["tests/fixtures/couchbase/8.0.2/agent-boundary/*.mjs"]
     },

@@ -23,8 +23,6 @@ import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated"
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/function-table";
-import { CASSANDRA_CREATE_TABLE_KEY_CLAUSE } from "@/lib/db/providers/sql/cassandra/sql-writing";
-import { cassandraLiteral, cqlFrozenNested } from "@/lib/db/providers/sql/cassandra/typed-literals";
 import { duckdbLiteral } from "@/lib/db/providers/sql/duckdb/typed-literals";
 import {
   ORACLE_BOUND_EDIT,
@@ -190,21 +188,16 @@ export const SQL_WRITING_FUNCTIONS: SqlWritingFunctions = Object.freeze({
     oracle: ORACLE_BOUND_EDIT,
   }),
   binaryLiterals: slotFunctionTable<ExportSpec["binaryLiteral"]>("binaryLiteral", {}),
-  rewriteDeclareds: slotFunctionTable("rewriteDeclared", {
-    cassandra: cqlFrozenNested,
-  }),
+  rewriteDeclareds: slotFunctionTable<NonNullable<ExportSpec["rewriteDeclared"]>>("rewriteDeclared", {}),
   declareFromSamples: slotFunctionTable<NonNullable<ExportSpec["declareFromSample"]>>("declareFromSample", {}),
   typedLiterals: slotFunctionTable("typedLiteral", {
-    cassandra: cassandraLiteral,
     duckdb: duckdbLiteral,
     postgres: postgresLiteral,
   }),
   columnWriters: slotFunctionTable("columnWriters", {
     oracle: ORACLE_COLUMN_WRITERS,
   }),
-  createTableKeyClauses: slotFunctionTable("createTableKeyClause", {
-    cassandra: CASSANDRA_CREATE_TABLE_KEY_CLAUSE,
-  }),
+  createTableKeyClauses: slotFunctionTable<CreateTableKeyClause>("createTableKeyClause", {}),
 });
 
 /**

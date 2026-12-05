@@ -9,7 +9,6 @@ type DeclaredFields = EngineDeclaration["connection"]["declaredFields"];
 
 /** Each engine's connection fields, `connection.fields`, read by `CONNECTION_FIELDS` (CONTRACT.md, M-71). */
 export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
-  cassandra: Object.freeze(["host", "port", "user", "password", "database", "localDataCenter"] as const),
   db2: Object.freeze(["host", "port", "user", "password", "database", "allowInsecureAuth"] as const),
   duckdb: Object.freeze(["database"] as const),
   libredb: Object.freeze(["database"] as const),
@@ -20,7 +19,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
 
 /** Each engine's own fields, `connection.declaredFields`, read by the legacy records and the grant reader. */
 export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredFields>> = Object.freeze({
-  cassandra: Object.freeze([] as const),
   db2: Object.freeze([] as const),
   duckdb: Object.freeze([] as const),
   libredb: Object.freeze([] as const),
@@ -31,7 +29,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
 
 /** Each engine's seed-only fields, `connection.seedOnly`, read by `SEED_ONLY_FIELDS` (CONTRACT.md, M-71). */
 export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields | null>> = Object.freeze({
-  cassandra: null,
   db2: null,
   duckdb: null,
   libredb: null,
@@ -42,7 +39,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
 
 /** Each engine's refused fields, `connection.refused`, read by `REFUSED_CONNECTION_FIELDS` (CONTRACT.md, M-71). */
 export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFieldRow>> = Object.freeze({
-  cassandra: Object.freeze({}),
   db2: Object.freeze({}),
   duckdb: Object.freeze({}),
   libredb: Object.freeze({}),

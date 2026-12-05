@@ -37,14 +37,6 @@ describe("resolveSqlGrammar", () => {
     ["mysql", "comment"],
     ["postgres", "code"],
     ["oracle", "code"],
-    // Cassandra, probed 2026-08-20 on 5.0.9 through the native protocol, in three
-    // positions: `… WHERE id = 1 # trailing` is "line 1:44 no viable alternative at
-    // character '#'", `SELECT # x\n id …` is the same at 1:7, and even `SELECT id#a`
-    // is refused - so `#` is not a comment marker, not an operator and not an
-    // identifier character. It hides nothing, which is the only thing these readers
-    // ask, and leaving it at the compatibility default would make every `#` run
-    // ambiguous and prompt on a statement CQL refuses outright.
-    ["cassandra", "code"],
     // DuckDB, probed 2026-08-27 on v1.5.5: `SELECT 1 # x` is `Parser Error: syntax
     // error at or near "#"`, so the rest of the line is not hidden. NOT read off
     // SQLite's row - each of DuckDB's five facts was taken against the engine.
@@ -102,7 +94,6 @@ describe("resolveSqlGrammar", () => {
   test.each<DatabaseType>([
     "mysql",
     "postgres",
-    "cassandra",
     // `SELECT q'[x]' AS a` on v1.5.5 is `Catalog Error: Type with name q does not
     // exist!` - the `q` was read as a type name, so the form is not in the grammar.
     "duckdb",
@@ -126,17 +117,6 @@ describe("resolveSqlGrammar", () => {
   //   one the dialect has.
   test.each<[DatabaseType, BracketGrammar]>([
     ["postgres", "subscript"],
-    // Cassandra, probed on 5.0.9, and both halves measured. `[…]` is a TERM the
-    // parser reads through, not a name quote: `SELECT [id] FROM probe.customers`
-    // answers a column literally named `[id]` whose type is `list` and whose value is
-    // `[1]` - a one-element list built from the column - while `SELECT [1, 2] …` is
-    // refused with "Cannot infer type for term [1, 2] in selection clause", which is
-    // a TYPING complaint about a term the parser had already read. It nests:
-    // `SELECT [[id]]` answers `[[1]]`. And a `]` inside a string inside the brackets
-    // does not end the run - `SELECT ['a]b']` reaches the same type-inference
-    // complaint - which the identifier reading, stopping at the first `]`, could not
-    // do. CQL also subscripts a collection for real (`m['k']`).
-    ["cassandra", "subscript"],
     // DuckDB, probed on v1.5.5: `SELECT [1,2][1]` answers 1 - a LIST literal followed
     // by a 1-based index. This is the one fact where copying the SQLite row would have
     // been actively wrong, and the temptation to copy it is real: both engines open a
@@ -183,10 +163,6 @@ describe("resolveSqlGrammar", () => {
     ["postgres", "nesting"],
     ["mysql", "flat"],
     ["oracle", "flat"],
-    // Cassandra, probed on 5.0.9: `SELECT /* a /* b */ id FROM probe.customers WHERE
-    // id = 1` returns the row, so the FIRST `*/` closed the run. A nesting reader
-    // would have seen an unterminated comment and refused to bound the statement.
-    ["cassandra", "flat"],
     // DuckDB, probed on v1.5.5: `/* a /* b */ still */ SELECT 1` runs, so the inner
     // `*/` did NOT close the run - the opposite reading from SQLite's.
     ["duckdb", "nesting"],
@@ -212,16 +188,7 @@ describe("resolveSqlGrammar", () => {
   // through the surface the provider itself uses, because "it is documented" is not
   // the same claim as "it is what the server does".
   //
-  // A comment, both halves measured rather than one inferred.
-  //  - `cassandra` (Apache Cassandra 5.0.9 and ScyllaDB 2026.2.4, which shares this
-  //    type-id, both over the native protocol):
-  //    `SELECT release_version FROM system.local // note; DROP KEYSPACE nope\n`
-  //    returns the ROW - one read - and the DROP does not run (a bare
-  //    `DROP KEYSPACE nope` answers "Keyspace 'nope' doesn't exist", so the OK is
-  //    proof it was hidden). Without the trailing newline the same text is "line
-  //    1:68 mismatched character '<EOF>' expecting set null", which is the SECOND
-  //    CQL fact - a line comment needs a newline to close it - and that one still
-  //    has no field here (see `CASSANDRA_GRAMMAR`).
+  // A comment: `druid`, below; Apache Cassandra's measurement moved with its declaration into its provider package.
   //
   // Code: four engines, each refusing the characters outright, so
   // nothing on that line is hidden - which is the only thing these readers ask.
@@ -232,7 +199,6 @@ describe("resolveSqlGrammar", () => {
   //  - `oracle` (Oracle Free 23, via sqlplus): ORA-00923 "FROM keyword not found
   //    where expected".
   test.each<[DatabaseType, boolean]>([
-    ["cassandra", true],
     ["postgres", false],
     ["mysql", false],
     ["oracle", false],
@@ -338,7 +304,7 @@ describe("script", () => {
     expect(resolveSqlGrammar("oracle").script).toEqual({ blocks: "pl-sql", separatorLine: "/", unit: "statement" });
   });
 
-  test.each<DatabaseType>(["postgres", "mysql", "db2", "duckdb", "cassandra"])(
+  test.each<DatabaseType>(["postgres", "mysql", "db2", "duckdb"])(
     "%s keeps the default: every code `;` ends a statement",
     (type) => {
       expect(resolveSqlGrammar(type).script).toEqual(DEFAULT_SQL_GRAMMAR.script);
@@ -391,20 +357,11 @@ describe("the reader facts of raw strings, hints and line comments", () => {
     expect(DEFAULT_SQL_GRAMMAR.lineCommentEndsAtCarriageReturn).toBeUndefined();
   });
 
-  test.each(LEGACY_TYPES.filter((type) => type !== "cassandra"))("%s declares none of the four", (type) => {
+  test.each(LEGACY_TYPES)("%s declares none of the four", (type) => {
     expect(resolveSqlGrammar(type).rawStrings).toBeUndefined();
     expect(resolveSqlGrammar(type).hintsAreCode).toBeUndefined();
     expect(resolveSqlGrammar(type).lineCommentBackslashContinues).toBeUndefined();
     expect(resolveSqlGrammar(type).lineCommentEndsAtCarriageReturn).toBeUndefined();
-  });
-
-  test("cassandra declares only that a carriage return ends a `--` or `//` comment", () => {
-    // Measured on 5.0.9 (tests/fixtures/cassandra/5.0.9/agent-boundary/14-line-comment-carriage-return.txt): a clause
-    // after `-- x<CR>` or `// x<CR>` filters the row out, and a statement after one runs.
-    expect(resolveSqlGrammar("cassandra").rawStrings).toBeUndefined();
-    expect(resolveSqlGrammar("cassandra").hintsAreCode).toBeUndefined();
-    expect(resolveSqlGrammar("cassandra").lineCommentBackslashContinues).toBeUndefined();
-    expect(resolveSqlGrammar("cassandra").lineCommentEndsAtCarriageReturn).toBe(true);
   });
 });
 

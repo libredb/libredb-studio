@@ -11,8 +11,6 @@
 import { describe, expect, test } from "bun:test";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
-import { CASSANDRA_CREATE_TABLE_KEY_CLAUSE } from "@/lib/db/providers/sql/cassandra/sql-writing";
-import { cassandraLiteral, cqlFrozenNested } from "@/lib/db/providers/sql/cassandra/typed-literals";
 import {
   ORACLE_BOUND_EDIT,
   ORACLE_COLUMN_WRITERS,
@@ -212,8 +210,28 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       expect({ id, placeholder: SQL_WRITING[id].placeholder }).toEqual({ id, placeholder: null });
     }
     expect(SQL_WRITING.mysql.temporalLiteral).toBeNull();
-    // Every hook stated by name is there, bound.
-    expect(Object.keys(SQL_WRITING.cassandra.export)).toEqual([
+    // Every hook stated by name is there, bound. No committed declaration states the declared type rewrite or the
+    // CREATE TABLE key, so duckdb's entry states both, each bound from a function table holding duckdb's own.
+    const rewriteDeclared = (declared: string) => `frozen<${declared}>`;
+    const createTableKeyClause = (quotedColumns: readonly string[]) => `PRIMARY KEY (${quotedColumns[0]})`;
+    const duckdb = BUNDLED_SQL_WRITING.duckdb;
+    const hooked = composeSqlWriting(
+      "duckdb",
+      {
+        ...duckdb,
+        export: {
+          ...duckdb.export,
+          rewriteDeclared: "rewriteDeclared",
+          createTableKey: { note: "-- keyed on the first column", clause: "createTableKeyClause" },
+        },
+      },
+      {
+        ...SQL_WRITING_FUNCTIONS,
+        rewriteDeclareds: { duckdb: { rewriteDeclared } },
+        createTableKeyClauses: { duckdb: { createTableKeyClause } },
+      },
+    );
+    expect(Object.keys(hooked.export)).toEqual([
       "ddlTypes",
       "standsAlone",
       "bareSpelling",
@@ -225,9 +243,10 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       "typedLiteral",
       "createTableKey",
     ]);
-    expect(SQL_WRITING.cassandra.export.createTableKey).toEqual({
-      note: BUNDLED_SQL_WRITING.cassandra.export.createTableKey?.note ?? "",
-      clause: CASSANDRA_CREATE_TABLE_KEY_CLAUSE,
+    expect(hooked.export.rewriteDeclared).toBe(rewriteDeclared);
+    expect(hooked.export.createTableKey).toEqual({
+      note: "-- keyed on the first column",
+      clause: createTableKeyClause,
     });
     expect(Object.keys(SQL_WRITING.oracle.inlineEdit)).toContain("boundEdit");
     // A composition of an entry stating every hook null leaves every hook out.
@@ -325,14 +344,13 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     expect(() =>
       composeSqlWriting("postgres", { ...postgres, quoteIdentifier: "toString" }, SQL_WRITING_FUNCTIONS),
     ).toThrow('postgres names the function "toString", which Studio holds no function for.');
-    const cassandra = BUNDLED_SQL_WRITING.cassandra;
     expect(() =>
       composeSqlWriting(
-        "cassandra",
-        { ...cassandra, export: { ...cassandra.export, createTableKey: { note: "", clause: "typedLiteral" } } },
+        "postgres",
+        { ...postgres, export: { ...postgres.export, createTableKey: { note: "", clause: "typedLiteral" } } },
         SQL_WRITING_FUNCTIONS,
       ),
-    ).toThrow('cassandra names the function "typedLiteral", which Studio holds no function for.');
+    ).toThrow('postgres names the function "typedLiteral", which Studio holds no function for.');
   });
 
   test("a shared function is bound by its vocabulary name, never by an engine", () => {
@@ -460,11 +478,6 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     // are bound by name in `shared` alone.
     const bindings = (Object.keys(SLOT_NAMES) as OwnKind[]).flatMap((kind) => Object.keys(SQL_WRITING_FUNCTIONS[kind]));
     expect(bindings.length).toBeGreaterThan(0);
-    expect(SQL_WRITING_FUNCTIONS.createTableKeyClauses.cassandra?.createTableKeyClause).toBe(
-      CASSANDRA_CREATE_TABLE_KEY_CLAUSE,
-    );
-    expect(SQL_WRITING_FUNCTIONS.rewriteDeclareds.cassandra?.rewriteDeclared).toBe(cqlFrozenNested);
-    expect(SQL_WRITING_FUNCTIONS.typedLiterals.cassandra?.typedLiteral).toBe(cassandraLiteral);
     expect(SQL_WRITING_FUNCTIONS.temporalLiterals.oracle?.temporalLiteral).toBe(ORACLE_TEMPORAL_LITERAL);
     expect(SQL_WRITING_FUNCTIONS.boundEdits.oracle?.boundEdit).toBe(ORACLE_BOUND_EDIT);
     expect(SQL_WRITING_FUNCTIONS.columnWriters.oracle?.columnWriters).toBe(ORACLE_COLUMN_WRITERS);

@@ -433,7 +433,9 @@
         "terminator": "semicolon",
         "previewTimeWindow": null,
         "writtenIn": null,
-        "selectRowBound": "limit"
+        "selectRowBound": "limit",
+        "constantPredicate": true,
+        "multiRowInsert": true
       },
       "policy": {
         "writeReach": "open",

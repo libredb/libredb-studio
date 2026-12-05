@@ -44,13 +44,20 @@ function plantedDraftEngine(grammar: (engine: EditableEngine) => void): {
 describe("the unfenced cut reads the connection's own dialect", () => {
   // The dialect-blind reading here does not merely keep too much - it throws the FROM
   // clause away and records `SELECT id` as what the run delivered.
-  test("a wrapped statement whose comment hides a semicolon survives on Cassandra", () => {
+  // The connection is a planted package engine whose grammar reads `//` as a line comment, as CQL's does: no engine
+  // Studio bundles reads it so since Apache Cassandra's move into its provider package.
+  test("a wrapped statement whose comment hides a semicolon survives where `//` is a line comment", async () => {
     const text = "SELECT id\nFROM probe.customers // note; DROP TABLE probe.customers";
+    const slashes = plantedDraftEngine((engine) => {
+      (engine.sqlText.grammar as Record<string, unknown>).doubleSlashComment = true;
+    });
 
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("cassandra"))).toEqual({
-      kind: "statement",
-      sql: "SELECT id\nFROM probe.customers // note; DROP TABLE probe.customers",
-      tag: undefined,
+    await withCatalog(slashes.catalog, () => {
+      expect(readServedPlanStatement(text, slashes.engine)).toEqual({
+        kind: "statement",
+        sql: "SELECT id\nFROM probe.customers // note; DROP TABLE probe.customers",
+        tag: undefined,
+      });
     });
     // What the same text answered before the dialect reached the cut, kept as the
     // contrast rather than described: a deliverable missing its FROM clause.

@@ -5,36 +5,6 @@ import type { ClaimRequestEntry } from "./projection";
 
 /** Each engine's policy, MCP, connection and agent mode claim requests, read only by claim-grants.ts (M-83). */
 export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
-  cassandra: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "open",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({
-        offered: false,
-        refusal:
-          "Apache Cassandra does not run through an SSH tunnel: the tunnel forwards one address, and the driver reaches every other node of the ring at the address that node advertises. Connect to the cluster directly, or turn the tunnel off.",
-      }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze([] as const) }),
-    }),
-    facets: Object.freeze({ agentReadings: Object.freeze(["sessions", "health"] as const) }),
-    agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: false }),
-  }),
   db2: Object.freeze({
     policy: Object.freeze({
       writeReach: "open",

@@ -248,10 +248,11 @@ describe("generateSelectQuery — no statement terminator", () => {
 describe("generateSelectQuery: no constant predicate (#1410)", () => {
   // CQL has no constant predicate: measured on Cassandra 5.0.9 and ScyllaDB 2026.3.2,
   // `SELECT ... FROM shop.customers WHERE 1=1 LIMIT 100;` answered "line 24:6 no viable
-  // alternative at input '1'".
+  // alternative at input '1'". The declaration is the capability alone, so the case restates it on PostgreSQL's
+  // generator since Cassandra moved into its provider package.
   test("writes no WHERE clause and keeps the bound and the terminator", () => {
-    const caps = makeCaps({ defaultPort: 9042, supportsConstantPredicate: false });
-    expect(generateSelectQuery(["shop", "customers"], sampleColumns, generatorEngine("cassandra"), caps)).toBe(
+    const caps = makeCaps({ supportsConstantPredicate: false });
+    expect(generateSelectQuery(["shop", "customers"], sampleColumns, generatorEngine("postgres"), caps)).toBe(
       "SELECT\n  id,\n  name\nFROM shop.customers\nLIMIT 100;",
     );
   });
@@ -761,46 +762,6 @@ describe("previewTimeWindow", () => {
     expect(generateSelectQuery(["users"], sampleColumns, generatorEngine("postgres"), makeCaps())).toBe(
       "SELECT\n  id,\n  name\nFROM users\nWHERE 1=1\nLIMIT 100;",
     );
-  });
-});
-
-// ============================================================================
-// Apache Cassandra (issue #424 Phase 4) - the engine that needed NO branch, and the
-// tests that establish that rather than assuming it. Cassandra's declaration states no SQL
-// generator forms of its own, so the shared default answers, and every string
-// below was run against a live 5.0.9 over the native protocol.
-// ============================================================================
-
-describe("Apache Cassandra (port 9042) generation", () => {
-  const cassandraCaps = makeCaps({ defaultPort: 9042 });
-
-  test("the fallthrough statement is valid CQL, terminator included", () => {
-    // Measured: `SELECT * FROM probe.customers;` returns rows - CQL accepts a trailing
-    // semicolon on a single statement - so no `statementTerminator` is declared and no
-    // branch is added. The preview cap is no longer in the text at all: it travels as the
-    // `limit` execution option and the limiter appends the `LIMIT 50` this dialect takes
-    // (#816), which is what keeps Cassandra's preview at 50 rows without a control it
-    // cannot serve.
-    expect(generateTableQuery(["customers"], generatorEngine("cassandra"), cassandraCaps)).toBe(
-      "SELECT * FROM customers;",
-    );
-  });
-
-  test("a keyspace-qualified name keeps its separator", () => {
-    expect(quoteObjectPath(["probe", "customers"], generatorEngine("cassandra"), cassandraCaps)).toBe(
-      "probe.customers",
-    );
-  });
-
-  test("names are double-quoted only when they would not round-trip bare", () => {
-    // The default branch, and it is measured-correct here rather than inherited by
-    // luck: `SELECT "id" FROM probe.customers` returns the column, the bare form
-    // works too, and a backtick is "no viable alternative at character '`'". A
-    // quoted name in CQL is case-SENSITIVE, which is why a mixed-case one must be
-    // quoted and a lowercase one must not.
-    expect(quoteIdentifier("id", generatorEngine("cassandra"), cassandraCaps)).toBe("id");
-    expect(quoteIdentifier("CustomerId", generatorEngine("cassandra"), cassandraCaps)).toBe('"CustomerId"');
-    expect(quoteIdentifier("Weird", generatorEngine("cassandra"), cassandraCaps)).not.toContain("`");
   });
 });
 

@@ -5,26 +5,6 @@ import type { MigrationDdlEntry } from "./projection";
 
 /** Each engine's migration DDL, its data and its function names, read by `MIGRATION_DDL` (CONTRACT.md, M-80). */
 export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDdlEntry>> = Object.freeze({
-  cassandra: Object.freeze({
-    tableDdl: "written",
-    transactionWrapper: null,
-    createTable: Object.freeze({ kind: "refused", createTableRefusal: "createTableRefusal" }),
-    columnDef: "columnDef",
-    createIndex: "createIndexStandard",
-    dropIndex: "dropIndexStandard",
-    addForeignKey: "addForeignKey",
-    dropForeignKey: "dropForeignKey",
-    addColumn: "addColumn",
-    dropColumn: "dropColumn",
-    modifyColumn: "modifyColumn",
-    dropTable: "dropTableStandard",
-    reasons: Object.freeze([
-      "A CQL primary key splits into a partition key and clustering columns, and a schema diff records neither role, so the partitioning cannot be derived; write the CREATE TABLE by hand.",
-      "Cassandra no longer supports altering a column's type; add a new column and migrate the values, or recreate the table.",
-      "The clause is not in CQL's grammar; enforce the relationship in the application.",
-      "CQL never declared one.",
-    ] as const),
-  }),
   db2: Object.freeze({
     tableDdl: "written",
     transactionWrapper: null,

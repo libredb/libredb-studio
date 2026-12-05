@@ -1,5 +1,4 @@
 import { describe, test, expect } from "bun:test";
-import { cqlFrozenNested } from "@/lib/db/providers/sql/cassandra/typed-literals";
 import { sqlWritingFor, sqlWritingOf } from "@/lib/db/sql-writing";
 import type { ScalarLiteral } from "@/lib/db/sql-writing/types";
 import { typedLiteral as typedLiteralOf, UnwritableValue } from "@/lib/export/typed-literals";
@@ -100,47 +99,5 @@ describe("typedLiteral: duckdb", () => {
     expect(() => typedLiteral({ a: 1 }, "INTEGER[]", "duckdb", scalar)).toThrow(UnwritableValue);
     expect(() => typedLiteral({ k: 1 }, "MAP(VARCHAR, INTEGER)", "duckdb", scalar)).toThrow(UnwritableValue);
     expect(() => typedLiteral([1], "MAP(VARCHAR, INTEGER)", "duckdb", scalar)).toThrow(UnwritableValue);
-  });
-});
-
-describe("typedLiteral: cassandra", () => {
-  test("types nothing without a declaration, and writes an absent element as null", () => {
-    expect(typedLiteral([1], undefined, "cassandra", scalar)).toBeUndefined();
-    expect(typedLiteral([1, null], "list<int>", "cassandra", scalar)).toBe("[1, null]");
-    expect(typedLiteral([1.5, 2], "frozen<vector<float, 2>>", "cassandra", scalar)).toBe("[1.5, 2]");
-  });
-
-  test("hands a value its type has no bare form for to the generic writer", () => {
-    expect(typedLiteral("x", "bigint", "cassandra", scalar)).toBe("<x>");
-    expect(typedLiteral("x", "uuid", "cassandra", scalar)).toBe("<x>");
-    expect(typedLiteral("1 day", "duration", "cassandra", scalar)).toBe("<1 day>");
-    expect(typedLiteral("x", "text", "cassandra", scalar)).toBe("<x>");
-  });
-
-  test("writes a float or double NaN and infinity as CQL's bare words, nested ones included", () => {
-    expect(typedLiteral("NaN", "double", "cassandra", scalar)).toBe("NaN");
-    expect(typedLiteral(Infinity, "float", "cassandra", scalar)).toBe("Infinity");
-    expect(typedLiteral(["-Infinity", 1.5], "list<double>", "cassandra", scalar)).toBe("[-Infinity, 1.5]");
-    expect(typedLiteral("NaN", "text", "cassandra", scalar)).toBe("<NaN>");
-  });
-
-  test("writes the zero duration the provider spells", () => {
-    expect(typedLiteral("0s", "duration", "cassandra", scalar)).toBe("0s");
-  });
-
-  test("refuses a collection or tuple of the wrong shape", () => {
-    expect(() => typedLiteral("x", "list<int>", "cassandra", scalar)).toThrow(UnwritableValue);
-    expect(() => typedLiteral([1], "map<int, int>", "cassandra", scalar)).toThrow(UnwritableValue);
-    expect(() => typedLiteral({}, "tuple<int>", "cassandra", scalar)).toThrow(UnwritableValue);
-  });
-
-  test("freezes only what is nested in a collection", () => {
-    expect(cqlFrozenNested("list<int>")).toBe("list<int>");
-    expect(cqlFrozenNested("address")).toBe("address");
-    expect(cqlFrozenNested("frozen<list<list<int>>>")).toBe("frozen<list<list<int>>>");
-    expect(cqlFrozenNested("map<text, tuple<int, list<int>>>")).toBe(
-      "map<text, frozen<tuple<int, frozen<list<int>>>>>",
-    );
-    expect(cqlFrozenNested("vector<float, 3>")).toBe("vector<float, 3>");
   });
 });

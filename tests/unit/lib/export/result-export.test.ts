@@ -561,12 +561,17 @@ describe("buildResultExport — a binary value in a statement", () => {
     }
   });
 
+  // No engine Studio bundles writes the 0x… form since Apache Cassandra's move into its provider package, so a planted
+  // package engine states it.
   test("writes the 0x… form for the dialects that reject X'…'", () => {
-    for (const dialect of ["cassandra"] as const) {
-      const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect }));
+    const { engine } = plantedSqlEngine({
+      edit: (planted) => {
+        (planted.sqlWriting as { export: Record<string, unknown> }).export.binaryLiteral = "binaryZeroX";
+      },
+    });
+    const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), engine }));
 
-      expect(file.content).toContain("VALUES (0x0102deadbeef);");
-    }
+    expect(file.content).toContain("VALUES (0x0102deadbeef);");
   });
 
   test("writes Oracle's HEXTORAW, the only binary form it parses", () => {
@@ -668,7 +673,6 @@ describe("buildResultExport — a binary column in the DDL", () => {
       ["postgres", '"payload" BYTEA'],
       ["mysql", "`payload` BLOB"],
       ["oracle", '"payload" BLOB'],
-      ["cassandra", '"payload" BLOB'],
       [undefined, '"payload" BLOB'],
     ];
 
@@ -875,37 +879,7 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
     expect(ddl({ c: "decimal" }, "duckdb")).toContain('"c" DOUBLE PRECISION');
   });
 
-  // Measured on Cassandra 5.0.9, read back out of `system_schema.columns`: exactly
-  // five of the candidate names are in CQL's grammar, and all five are unbounded —
-  // `varchar` is an alias stored as `text`, and `decimal` is arbitrary-precision.
-  test("keeps the five bare names Cassandra has", () => {
-    for (const bare of ["text", "varchar", "blob", "decimal", "timestamp"]) {
-      expect(ddl({ c: bare }, "cassandra")).toContain(`"c" ${bare}`);
-    }
-  });
-
-  // `DOUBLE PRECISION` is a SyntaxException in CQL (`no viable alternative at input
-  // 'PRECISION'`), so the standard spelling is the one thing a numeric column must NOT
-  // get here; `double` is the whole name.
-  test("spells a foreign name as CQL, whose numeric type is DOUBLE with no PRECISION", () => {
-    expect(ddl({ c: "VARCHAR2" }, "cassandra")).toContain('"c" TEXT');
-    expect(ddl({ c: "BINARY_DOUBLE" }, "cassandra")).toContain('"c" DOUBLE');
-    expect(ddl({ c: "BINARY_DOUBLE" }, "cassandra")).not.toContain("PRECISION");
-    expect(ddl({ c: "numeric" }, "cassandra")).toContain('"c" DOUBLE');
-    expect(ddl({ c: "datetime" }, "cassandra")).toContain('"c" TIMESTAMP');
-    expect(ddl({ c: "bytea" }, "cassandra")).toContain('"c" BLOB');
-  });
-
-  // A value-shaped guess reaches the same table, so the row above fixes it in the same
-  // place: a Cassandra target used to get `DOUBLE PRECISION` for a decimal value, which
-  // does not parse.
-  test("spells an inferred column the same way", () => {
-    const row = (value: unknown) => ({ rows: [{ c: value }], fields: ["c"] });
-
-    expect(buildResultExport("sql-ddl", source({ ...row(4.99), dialect: "cassandra" })).content).toContain(
-      '"c" DOUBLE',
-    );
-  });
+  // Apache Cassandra and Trino, whose type tables the value-shaped guess reached too, moved into their provider packages.
 
   // No target dialect means the file is not addressed to any engine, so an Oracle-only
   // spelling is definitionally wrong in it: the portable standard names are written
@@ -933,62 +907,14 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
   });
 });
 
-describe("buildResultExport — Cassandra DDL needs a PRIMARY KEY to run at all", () => {
-  // Measured on Cassandra 5.0.9: `CREATE TABLE probe.nopk (a text, b bigint)` is
-  // `InvalidRequest ... No PRIMARY KEY specifed for table 'probe.nopk' (exactly one
-  // required)`. A column list alone is not valid CQL, so the export must pick a key -
-  // the first column, since a result set does not know the real one - and say so
-  // loudly rather than hand back a statement that fails to parse.
-
-  test("appends a PRIMARY KEY on the first column and a warning comment above the statement", () => {
-    const file = buildResultExport(
-      "sql-ddl",
-      source({ rows: [{ id: 1, name: "Ada" }], fields: ["id", "name"], dialect: "cassandra" }),
-    );
-
-    expect(file.content).toBe(
-      "-- CQL requires exactly one PRIMARY KEY per table, and a result set carries no key of\n" +
-        "-- its own. This export chose the first column as a placeholder: confirm it is unique\n" +
-        "-- per row before running this statement.\n" +
-        'CREATE TABLE users (\n  "id" BIGINT,\n  "name" TEXT,\n  PRIMARY KEY ("id")\n);',
-    );
-  });
-
-  test("quotes the key column the same way the column list itself is quoted", () => {
-    const file = buildResultExport(
-      "sql-ddl",
-      source({ rows: [{ 'weird"col': 1, other: 2 }], fields: ['weird"col', "other"], dialect: "cassandra" }),
-    );
-
-    expect(file.content).toContain('PRIMARY KEY ("weird""col")');
-    expect(file.content).toContain('"weird""col" BIGINT');
-  });
-
-  test("does not add a PRIMARY KEY line for any other dialect", () => {
+describe("buildResultExport - a CREATE TABLE key only where the engine states one", () => {
+  // No engine Studio bundles states a key the result cannot supply since Apache Cassandra's move into its provider
+  // package, so the export writes none.
+  test("does not add a PRIMARY KEY line for an engine that states no key", () => {
     const file = buildResultExport("sql-ddl", source({ dialect: "postgres" }));
 
     expect(file.content).not.toContain("PRIMARY KEY");
     expect(file.content).not.toContain("-- CQL requires");
-  });
-
-  test("a zero-column Cassandra result still gets the plain no-columns comment, not the key note", () => {
-    const file = buildResultExport("sql-ddl", source({ rows: [], fields: [], dialect: "cassandra" }));
-
-    expect(file.content).toBe("-- No columns to export.");
-  });
-
-  test("the warning comment is closed by a trailing newline, never left open at EOF", () => {
-    const file = buildResultExport("sql-ddl", source({ dialect: "cassandra" }));
-    const lines = file.content.split("\n");
-    const lastCommentLineIndex = lines.findIndex((line) => line.startsWith("CREATE TABLE")) - 1;
-
-    // A CQL line comment runs to the next newline; one left open at EOF with no
-    // newline after it would swallow whatever followed. Every `--` line here is
-    // followed by a real newline, including the one right before the statement.
-    for (let i = 0; i <= lastCommentLineIndex; i++) {
-      expect(lines[i].startsWith("--")).toBe(true);
-    }
-    expect(file.content.endsWith(";")).toBe(true);
   });
 });
 
@@ -1340,7 +1266,7 @@ describe("buildResultExport: a cell whose literal depends on its declared type (
   });
 });
 
-describe("buildResultExport: DuckDB and Cassandra literals (#1386)", () => {
+describe("buildResultExport: DuckDB literals (#1386)", () => {
   // Each value is the shape the provider hands over after the trip through JSON, and each
   // literal replayed into the engine's own copy of the table on 2026-10-04.
   const insert = (dialect: Dialect, row: Record<string, unknown>, columnTypes: Record<string, string>) =>
@@ -1376,72 +1302,6 @@ describe("buildResultExport: DuckDB and Cassandra literals (#1386)", () => {
     );
   });
 
-  test("writes CQL collections, tuples, UDTs, wide numbers, uuids and durations unquoted", () => {
-    const content = insert(
-      "cassandra",
-      {
-        li: [1, 2],
-        st: ["a", "it's"],
-        mp: { "1": ["x"] },
-        tup: [7, "x"],
-        addr: { street: "Main", zip: 1 },
-        b: "9007199254740993",
-        vi: "-1",
-        u: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
-        du: "1mo2d3h",
-        nl: [[1], []],
-      },
-      {
-        li: "list<int>",
-        st: "set<varchar>",
-        mp: "map<int, frozen<set<varchar>>>",
-        tup: "tuple<int, varchar>",
-        addr: "address",
-        b: "bigint",
-        vi: "varint",
-        u: "uuid",
-        du: "duration",
-        nl: "list<list<int>>",
-      },
-    );
-
-    expect(content).toContain(
-      `VALUES ([1, 2], {'a', 'it''s'}, {1: {'x'}}, (7, 'x'), {"street": 'Main', "zip": 1}, 9007199254740993, -1, ` +
-        "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11, 1mo2d3h, [[1], []]);",
-    );
-  });
-
-  test("freezes a collection nested in a CQL collection in the DDL", () => {
-    const ddl = buildResultExport(
-      "sql-ddl",
-      source({
-        rows: [{ a: null, b: null, c: null, d: null }],
-        fields: ["a", "b", "c", "d"],
-        dialect: "cassandra",
-        columnTypes: {
-          a: "list<list<int>>",
-          b: "map<int, set<varchar>>",
-          c: "list<address>",
-          d: "list<frozen<list<int>>>",
-        },
-      }),
-    ).content;
-
-    expect(ddl).toContain('"a" list<frozen<list<int>>>');
-    expect(ddl).toContain('"b" map<int, frozen<set<varchar>>>');
-    expect(ddl).toContain('"c" list<frozen<address>>');
-    expect(ddl).toContain('"d" list<frozen<list<int>>>');
-  });
-
-  test("still completes a bare CQL name the frozen rewrite leaves alone", () => {
-    const ddl = buildResultExport(
-      "sql-ddl",
-      source({ rows: [{ a: null }], fields: ["a"], dialect: "cassandra", columnTypes: { a: "character varying" } }),
-    ).content;
-
-    expect(ddl).toContain('"a" TEXT');
-  });
-
   test("keeps a DuckDB STRUCT, fixed array and nested list type in the DDL", () => {
     const ddl = buildResultExport(
       "sql-ddl",
@@ -1460,22 +1320,34 @@ describe("buildResultExport: DuckDB and Cassandra literals (#1386)", () => {
 });
 
 describe("buildResultExport: a row with a cell the dialect has no literal for (#1386)", () => {
+  // No legacy writer refuses a cell of its own since Apache Cassandra's move into its provider package, so a cell that
+  // raises the refusal itself, read here by the DuckDB writer, stands for one (backlog PP393).
+  const refusing = (what: string): number[] => {
+    const cell = [7];
+    Object.defineProperty(cell, 0, {
+      get() {
+        throw new UnwritableValue(what);
+      },
+    });
+    return cell;
+  };
+
   test("skips that row with a comment naming the column, and writes the others", () => {
     const content = buildResultExport(
       "sql-insert",
       source({
-        rows: [{ t: [7, "x"] }, { t: [7] }, { t: [8, "y"] }],
+        rows: [{ t: [7] }, { t: refusing("a list that is not a list") }, { t: [8] }],
         fields: ["t"],
-        dialect: "cassandra",
-        columnTypes: { t: "tuple<int, varchar>" },
+        dialect: "duckdb",
+        columnTypes: { t: "INTEGER[]" },
       }),
     ).content;
 
     expect(content).toBe(
       [
-        `INSERT INTO users ("t") VALUES ((7, 'x'));`,
-        `-- Row 2 skipped: column "t" holds a tuple that does not have its declared length, which cassandra has no literal for.`,
-        `INSERT INTO users ("t") VALUES ((8, 'y'));`,
+        `INSERT INTO users ("t") VALUES ([7]);`,
+        `-- Row 2 skipped: column "t" holds a list that is not a list, which duckdb has no literal for.`,
+        `INSERT INTO users ("t") VALUES ([8]);`,
       ].join("\n"),
     );
   });
@@ -1484,16 +1356,16 @@ describe("buildResultExport: a row with a cell the dialect has no literal for (#
     const content = buildResultExport(
       "sql-insert",
       source({
-        rows: [{ "a\nDROP TABLE x; --\u2028": [7] }],
+        rows: [{ "a\nDROP TABLE x; --\u2028": refusing("a value") }],
         fields: ["a\nDROP TABLE x; --\u2028"],
-        dialect: "cassandra",
-        columnTypes: { "a\nDROP TABLE x; --\u2028": "tuple<int, varchar>" },
+        dialect: "duckdb",
+        columnTypes: { "a\nDROP TABLE x; --\u2028": "INTEGER[]" },
       }),
     ).content;
 
     expect(content.split("\n")).toHaveLength(1);
     expect(content).toBe(
-      '-- Row 1 skipped: column "a\\nDROP TABLE x; --?" holds a tuple that does not have its declared length, which cassandra has no literal for.',
+      '-- Row 1 skipped: column "a\\nDROP TABLE x; --?" holds a value, which duckdb has no literal for.',
     );
   });
 

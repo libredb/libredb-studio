@@ -91,6 +91,22 @@ function keyPairCatalog(): ClientCatalog {
   }).client;
 }
 
+/** A planted package engine that takes core's local data centre field, placed in the open. */
+const DATA_CENTRE_ENGINE = "acmeimportdatacentre";
+
+/** The bundled catalog beside {@link DATA_CENTRE_ENGINE}, as the browser reads it. */
+function dataCentreCatalog(): ClientCatalog {
+  return plantedClientCatalog([DATA_CENTRE_ENGINE], [], {
+    [DATA_CENTRE_ENGINE]: (engine) => {
+      engine.connection.fields = ["host", "port", "user", "password", "database", "localDataCenter"];
+      engine.connection.dialog = {
+        ...(engine.connection.dialog as Record<string, unknown>),
+        placement: [{ field: "localDataCenter", where: "open" }],
+      };
+    },
+  }).client;
+}
+
 /** A planted package engine that opens a local file: its one field is the database, and it states no TLS mode. */
 const FILE_ENGINE = "acmeimportfile";
 
@@ -248,7 +264,6 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
   test.each([
     ["oracle", { serviceName: "ORCLPDB1" }, "serviceName", "ORCLPDB1"],
     // Warehouse and Schema are no legacy engine's fields since Snowflake's move into its provider package (PP392).
-    ["cassandra", { localDataCenter: "dc1" }, "localDataCenter", "dc1"],
   ] as const)("%s takes %p", (type, fields, read, value) => {
     const { result } = renderForm();
     act(() => result.current.setType(type as DatabaseType));
@@ -271,6 +286,14 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     act(() => result.current.setType(KEY_PAIR_ENGINE as DatabaseType));
     act(() => result.current.applyImported(entry({ fields: { apiKeyId: "id", apiKeySecret } })));
     expect(result.current.apiKeySecret).toBe(apiKeySecret);
+    expect(result.current.testResult?.tone).toBe("success");
+  });
+
+  test("an engine that takes core's local data centre field takes {localDataCenter}", () => {
+    const { result } = renderForm(null, dataCentreCatalog());
+    act(() => result.current.setType(DATA_CENTRE_ENGINE as DatabaseType));
+    act(() => result.current.applyImported(entry({ fields: { localDataCenter: "dc1" } })));
+    expect(result.current.localDataCenter).toBe("dc1");
     expect(result.current.testResult?.tone).toBe("success");
   });
 

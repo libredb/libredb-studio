@@ -2038,13 +2038,6 @@ describe("ConnectionModal", () => {
       // entry that names them without declaring them draws neither (backlog PP392).
       ["trino", "trino", {}, { ...NETWORKED, database: "Catalog Name" }, MOCK_FIELD_COPY.trino.fieldHints ?? {}],
       [
-        "cassandra",
-        "cassandra",
-        {},
-        { ...NETWORKED, database: "Keyspace Name", localDataCenter: "Local Data Center" },
-        MOCK_FIELD_COPY.cassandra.fieldHints ?? {},
-      ],
-      [
         "libsql",
         "libsql",
         {},
@@ -2139,13 +2132,6 @@ describe("ConnectionModal", () => {
         labelsFor("host", "port", "user", "password", "database"),
         ["host", "port", "user", "password", "database"],
       ],
-      [
-        "cassandra",
-        "cassandra",
-        {},
-        labelsFor("host", "port", "user", "password", "database", "localDataCenter"),
-        ["host", "port", "user", "password", "database", "localDataCenter"],
-      ],
       ["libsql", "libsql", {}, labelsFor("host", "port", "user", "password"), ["host", "port", "user", "password"]],
       ["etcd", "etcd", {}, labelsFor("host", "port", "user", "password"), ["host", "port", "user", "password"]],
       ["sqlite", "sqlite", {}, labelsFor("database"), ["database"]],
@@ -2158,8 +2144,7 @@ describe("ConnectionModal", () => {
         mockDeclaredCopy = EVERY_FIELD_COPY;
         const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
 
-        // The declaration wins over the per-type chains too: Cassandra's "Keyspace" and libSQL's
-        // "Auth Token" are replaced like every other word.
+        // The declaration wins over the per-type chains too: libSQL's "Auth Token" is replaced like every other word.
         expect(fieldLabelsOf(container)).toEqual(labels);
         expect(fieldHintsOf(container)).toEqual(
           Object.fromEntries(hinted.map((field) => [field, declaredHint(field)])),

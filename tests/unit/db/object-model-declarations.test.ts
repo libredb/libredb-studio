@@ -313,11 +313,18 @@ describe("the object model of every shipped engine", () => {
   });
 
   test("a planted projection fails each object model rule by name at its pointer", () => {
+    // An engine whose maintenance names no object kind: a manifest left without the model refuses each kind its
+    // maintenance names as well, beside the missing model.
     const planted = projections.find(
-      ({ variant, model }) =>
-        variant === "census" && model.containerLevels.length === 1 && model.objectKinds.length > 0,
+      ({ type, variant, model }) =>
+        variant === "census" &&
+        model.containerLevels.length === 1 &&
+        model.objectKinds.length > 0 &&
+        (declarationOf(type).facets.maintenanceSpecs ?? []).every((spec) => (spec.kinds ?? null) === null),
     );
-    if (planted === undefined) throw new Error("no shipped engine states one container level and an object kind");
+    if (planted === undefined) {
+      throw new Error("no shipped engine states one container level and an object kind, and no maintenance kind");
+    }
     const { type, model } = planted;
     const kinds = model.objectKinds.length;
     const stated = new Set(model.objectKinds.map((kind) => kind.id));

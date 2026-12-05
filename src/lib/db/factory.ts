@@ -393,7 +393,7 @@ function tunnelledConnection<T extends EngineConnection>(
 
 /**
  * Release the tunnel that `getOrCreateProvider` or `acquireExecutionProfileProvider` was handed for a provider that did
- * not open: one its constructor refused (MySQL without a database, Apache Cassandra without a local data centre), one
+ * not open: one its constructor refused (MySQL without a database), one
  * its connect failed, or one the acquisition refused before connecting.
  *
  * The tunnel pool decides whether the forward closes (`releaseUnopenedTunnel`): it closes once no other caller is

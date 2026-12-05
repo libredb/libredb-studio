@@ -366,6 +366,10 @@ describe("the manifest", () => {
       writtenIn: legacy.labels.statementLanguage,
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
+      // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
+      // carried several rows.
+      constantPredicate: true,
+      multiRowInsert: true,
     } as never);
     // Each also as written, so a stale capture cannot pass on both sides of the comparison above.
     expect(facts?.identifierQuoting).toBe("double-always");

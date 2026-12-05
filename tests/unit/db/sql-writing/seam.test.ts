@@ -343,15 +343,8 @@ describe("SQL writing seam", () => {
         ownTypedLiterals(oracle),
       ),
     ).toEqual(["@/lib/export/result-export"]);
-    const cassandra = ENGINE_MODULES.find(({ id }) => id === "cassandra");
-    if (cassandra === undefined) throw new Error("cassandra module not found");
-    expect(
-      forbiddenImports(
-        cassandra.absPath,
-        `import { cassandraLiteral } from "@/lib/db/providers/sql/cassandra/typed-literals";\n`,
-        ownTypedLiterals(cassandra),
-      ),
-    ).toEqual([]);
+    // No legacy engine keeps its SQL writing module in a directory beside its own typed writer since Apache Cassandra's
+    // move into its provider package, so the allowed sibling import has no legacy subject (backlog PP393).
   });
 
   test("an importer is found by either spelling of the sibling", () => {

@@ -85,31 +85,6 @@ describe("wire-compatibility registry", () => {
     expect(SHIPPED_DATABASE_TYPES.length).toBe(new Set(SHIPPED_DATABASE_TYPES).size);
   });
 
-  test("ScyllaDB is recorded as a partial Cassandra relative, on what the probe measured", () => {
-    // The entry exists because the gate-4 probe ran (2026-08-21/22, #424 Phase 4) and
-    // not because `cassandra-driver` connects - that would be the "connects, therefore
-    // supported" claim this registry refuses. What it measured: ten of the fifteen
-    // surfaces answer, and the five that do not - overview, health, performance
-    // metrics, active sessions, monitoring - all fail with the one verbatim error
-    // `Keyspace system_views does not exist`, which also takes Test Connection down
-    // because it calls getHealth(). That is `partial` and not `query-only`, because the
-    // object browser, column metadata and index metadata all work. The version pinned
-    // here is two strings on purpose: `system.local.release_version` publishes the
-    // Cassandra compatibility number 3.0.8, and the real build lives in
-    // `system.versions`, which the provider does not read. Of the three doubts the
-    // provider doc raised, `system_views` and the version shape held; `gossip_generation`
-    // does exist on ScyllaDB and answers.
-    expect(SHIPPED_DATABASE_TYPES).toContain("cassandra");
-    const relatives = compatibleEnginesFor("cassandra");
-    expect(relatives.map((engine) => engine.name)).toEqual(["ScyllaDB"]);
-    const scylla = relatives[0];
-    expect(scylla?.via).toBe("cassandra");
-    expect(scylla?.tier).toBe("partial");
-    expect(scylla?.probedVersion).toBe("ScyllaDB 2026.2.4-0.20260810.e54224b8cebb (advertises Cassandra 3.0.8)");
-    expect(scylla?.caveats.some((caveat) => caveat.includes("system_views"))).toBe(true);
-    expect(WIRE_COMPATIBLE_ENGINES.map((engine) => engine.name.toLowerCase())).toContain("scylladb");
-  });
-
   test("Apache Doris is recorded as a full MySQL relative, on what the 2026-09-06 re-measurement found", () => {
     // Probed 2026-08-26 against `apache/doris:all-in-one-4.1.3` (#424 Phase 0). The entry
     // exists because StarRocks - already registered here - is a FORK of Doris, and this

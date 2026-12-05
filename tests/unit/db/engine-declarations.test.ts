@@ -1270,7 +1270,7 @@ describe("the committed declarations", () => {
     expect(SHIPPED_DATABASE_TYPES.some((type) => authored(type).agent.statementLanguage !== null)).toBe(true);
     expect(plantedHostAuthored().facets.agentReadings).toEqual([]);
     // The SQL writing segment holds no claim, so the whole segment is authored.
-    expect(authored("cassandra").sqlWriting).toEqual(declared("cassandra").sqlWriting);
+    expect(authored("postgres").sqlWriting).toEqual(declared("postgres").sqlWriting);
     // The redaction is a claim, authored as the engine's request: only Studio's grant of it reaches the query event log.
     expect(Object.keys(authored("postgres").sqlText)).toEqual([
       "readsSqlText",
@@ -1727,7 +1727,11 @@ describe("the committed declarations", () => {
     );
     // A language engine with no overlay: the overlay is the parameter, so a planted engine reads no registry row.
     expect(buildAgentOverlay(PLANTED, "acmeread", {})).toEqual({ dialect: null, grounding: null });
-    expect(buildAgentOverlay("cassandra", "sql")?.grounding).toBe("groundingOverride");
+    // A grounding override, which no engine Studio bundles states since Apache Cassandra's move into its provider
+    // package, is named by its slot.
+    expect(
+      buildAgentOverlay("postgres", "sql", { ...postgres, grounding: (base) => base } as typeof postgres)?.grounding,
+    ).toBe("groundingOverride");
     for (const member of ["workflowToolRules", "answerNotADataRead"]) {
       expect(() =>
         buildAgentOverlay("postgres", "sql", { ...postgres, [member]: (base: unknown) => base } as typeof postgres),
@@ -1768,12 +1772,12 @@ describe("the committed declarations", () => {
       'postgres: the agent overlay member "dialect.planEstimate.kind" is "partial", neither prefix nor session-mode',
     );
     expect(() =>
-      buildAgentOverlay("cassandra", "sql", {
-        ...engineServerOverlay("cassandra"),
+      buildAgentOverlay("postgres", "sql", {
+        ...postgres,
         grounding: languageServerPack("sql").grounding,
       } as ReturnType<typeof engineServerOverlay>),
     ).toThrow(
-      "cassandra: the agent overlay gives grounding as a value, which the declaration names only as a derivation",
+      "postgres: the agent overlay gives grounding as a value, which the declaration names only as a derivation",
     );
     for (const member of ["incomparableType", "uncountableType"] as const) {
       expect(() => buildAgentOverlay("postgres", "sql", flagged(member) as typeof postgres)).toThrow(
@@ -2473,14 +2477,19 @@ describe("the census", () => {
       ),
     ).toEqual([]);
     // Vacuity: the schema states every agent overlay slot of the table as a function member, and some shipped engine's
-    // declaration, a bundled package engine's included, names each of them.
+    // declaration, a bundled package engine's included, names each of them but the slots no shipped declaration names.
     expect(sorted(AGENT_OVERLAY_FUNCTION_PATHS)).toEqual(sorted(tablePaths("AGENT_SERVER_OVERLAY")));
     const named = new Set(
       shippedEngines().flatMap(({ declaration }) =>
         agentOverlayNames(declaration as BundledDeclaration).map(([p]) => p),
       ),
     );
-    expect(sorted([...named])).toEqual(sorted(tablePaths("AGENT_SERVER_OVERLAY")));
+    const unnamed = new Set<string>(
+      UNNAMED_SLOTS.filter((name) => DECLARED_SLOTS[name].table === "AGENT_SERVER_OVERLAY").map(
+        (name) => DECLARED_SLOTS[name].path,
+      ),
+    );
+    expect(sorted([...named])).toEqual(sorted(tablePaths("AGENT_SERVER_OVERLAY").filter((p) => !unnamed.has(p))));
   });
 
   test("every function an engine's server overlay holds is named at its slot by its engine's declaration, and no slot the overlay leaves empty is named", () => {
@@ -2568,7 +2577,9 @@ describe("the census", () => {
     });
 
     expect(wrong).toEqual([]);
-    expect(LANGUAGE_ENGINES.some(([type]) => declared(type).agent.overlay?.grounding !== null)).toBe(true);
+    // No engine Studio bundles names a grounding override since Apache Cassandra's move into its provider package
+    // (UNNAMED_SLOTS), so every grounding read here is the family's.
+    expect(LANGUAGE_ENGINES.some(([type]) => declared(type).agent.overlay?.grounding !== null)).toBe(false);
   });
 
   test("each engine's family and client dialect, through the client registry, are its declared language and the client view of its declared dialect", () => {
@@ -3786,8 +3797,9 @@ describe("the census", () => {
         return row === undefined ? key === null : key !== null && key.note === row.note;
       }),
     ).toEqual([]);
-    // Vacuity: some engine has a key the result cannot supply.
-    expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).sqlWriting.export.createTableKey !== null)).toBe(true);
+    // No engine Studio bundles has a key the result cannot supply since Apache Cassandra's move into its provider
+    // package (UNNAMED_SLOTS), so every row read here states none.
+    expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).sqlWriting.export.createTableKey !== null)).toBe(false);
   });
 
   test("every name an SQL writing declaration states is a shared function's vocabulary name or its member's slot, and Studio's SQL writing function table binds it there to the function the engine's row runs", () => {
@@ -3842,10 +3854,22 @@ describe("the census", () => {
    * The slots no shipped engine's declaration names and no row fills: the SQL generator table and select forms and the
    * export's declaration from a sample, which Studio binds only to its own engines' functions, and which no shipped
    * declaration states since the last engine stating each moved into a package that states none (the parity ledger's
-   * open treeClickRequest and exportTypedLiterals gaps). The census holds the list to exactly those slots, so it fails
-   * once a declaration names one again.
+   * open treeClickRequest and exportTypedLiterals gaps); and the export's declared type rewrite and CREATE TABLE key,
+   * the migration DDL's CREATE TABLE refusal and the agent overlay's grounding override, which only Apache Cassandra's
+   * declaration named before its move into a package that states none of them (the parity ledger's
+   * cassandra/exportTypedLiterals, cassandra/exportCreateTableKey, cassandra/migrationDdl and
+   * cassandra/agentPlanningRules gaps). The census holds the list to exactly those slots, so it fails once a
+   * declaration names one again.
    */
-  const UNNAMED_SLOTS: readonly DeclaredSlotName[] = ["declareFromSample", "generatorTable", "generatorSelect"];
+  const UNNAMED_SLOTS: readonly DeclaredSlotName[] = [
+    "declareFromSample",
+    "generatorTable",
+    "generatorSelect",
+    "rewriteDeclared",
+    "createTableKeyClause",
+    "createTableRefusal",
+    "groundingOverride",
+  ];
 
   test("every slot of the census's slot table is filled by some shipped row of its table, or named only by package engines' declarations, but the slots no shipped declaration names", () => {
     const names = Object.keys(DECLARED_SLOTS) as DeclaredSlotName[];
@@ -4011,12 +4035,13 @@ describe("the census", () => {
         return ddl.tableDdl === "written" && ddl.createTable.kind === row.createTable.kind;
       }),
     ).toEqual([]);
-    // Vacuity: some engine refuses its CREATE TABLE and some writes it.
+    // Vacuity: some engine writes its CREATE TABLE. None Studio bundles refuses it since Apache Cassandra's move into its
+    // provider package (UNNAMED_SLOTS).
     const kinds = SHIPPED_DATABASE_TYPES.flatMap((type) => {
       const ddl = declared(type).migrationDdl;
       return ddl.tableDdl === "written" ? [ddl.createTable.kind] : [];
     });
-    expect(sorted([...new Set(kinds)])).toEqual(["refused", "written"]);
+    expect(sorted([...new Set(kinds)])).toEqual(["written"]);
   });
 
   test("every name a migration DDL declaration states is a shared function's vocabulary name or its member's slot, and Studio's migration DDL function table binds it there to the function the engine's row runs", () => {

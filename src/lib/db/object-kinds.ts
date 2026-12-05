@@ -429,8 +429,8 @@ export function assertContainerPathShape(
  * cannot mistake the scope. The engine-wide `supportsInlineRowEdit` gates the results grid's
  * inline row editor (`canEditRows` in `src/components/Studio.tsx`), and folding it in here
  * would answer false for three engines that do take row writes: MongoDB, Couchbase and
- * Cassandra all answer `supportsInlineRowEdit` false, Cassandra in `getCapabilities()`
- * (`src/lib/db/providers/sql/cassandra/index.ts`), and MongoDB and Couchbase from their provider packages, whose manifests state no SQL writing forms,
+ * Cassandra all answer `supportsInlineRowEdit` false from their provider packages: MongoDB's and Couchbase's manifests
+ * state no SQL writing forms, and Cassandra's states its inline row edit not offered,
  * and #789 declares a kind that accepts a row write on
  * each of the three, so a conjunction would silently drop all three out of the import
  * target list.

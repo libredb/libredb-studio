@@ -161,6 +161,10 @@ describe("the manifest", () => {
       writtenIn: statementLanguage,
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
+      // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
+      // carried several rows.
+      constantPredicate: true,
+      multiRowInsert: true,
     });
     expect(engine?.sqlStatements?.writtenIn).toBe("Spark SQL");
     expect(engine?.connection.defaults.port).toBe(legacy.defaultPort);

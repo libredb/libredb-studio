@@ -101,26 +101,6 @@ describe("db-ui-config", () => {
       }
     });
 
-    test("cassandra asks for the data centre its driver refuses to start without", () => {
-      expect(getDBConfig("cassandra").label).toBe("Apache Cassandra");
-      expect(getDBConfig("cassandra").defaultPort).toBe("9042");
-      expect(getDBConfig("cassandra").connectionFields).toEqual([
-        "host",
-        "port",
-        "user",
-        "password",
-        "database",
-        "localDataCenter",
-      ]);
-    });
-
-    test("cassandra offers no connection-string paste, because there is no URI to paste", () => {
-      // `cassandra-driver` takes contact points plus a REQUIRED localDataCenter, and no
-      // URI convention carries the second. Offering the toggle would promise a paste
-      // the parser refuses (Cassandra's connection string row has no `paste`).
-      expect(getDBConfig("cassandra").showConnectionStringToggle).toBe(false);
-    });
-
     test("duckdb is file-based, so the modal renders a path input and no host section", () => {
       // The exact triple `isFileBased` tests for. One extra connection field here and
       // the "Database File Path" input silently becomes a host/user/password form for
@@ -173,7 +153,7 @@ describe("db-ui-config", () => {
       expect(offersSshTunnel(withGrants(CATALOG, "postgres", { sshTunnel: "No tunnel here." }), "postgres")).toBe(
         false,
       );
-      expect(offersSshTunnel(withGrants(CATALOG, "cassandra", { sshTunnel: null }), "cassandra")).toBe(true);
+      expect(offersSshTunnel(withGrants(CATALOG, "duckdb", { sshTunnel: null }), "duckdb")).toBe(true);
       // A value the catalog does not serve is refused by name.
       expect(() => offersSshTunnel(CATALOG, "acmestoreone")).toThrow(UnknownProviderError);
     });
@@ -190,7 +170,7 @@ describe("db-ui-config", () => {
       const stated = ALL_TYPES.filter((type) => censusOf(type).sshTunnelRefusal !== null);
       expect(stated.length).toBeGreaterThan(0);
       expect(refusing.sort()).toEqual([...stated].sort());
-      expect(offersSshTunnel(CATALOG, "cassandra")).toBe(false);
+      expect(offersSshTunnel(CATALOG, "duckdb")).toBe(false);
     });
 
     test("exactly the engines whose census says so withhold the SSL panel, and only because their entries declare it", () => {

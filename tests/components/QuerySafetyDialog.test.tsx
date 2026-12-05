@@ -38,6 +38,19 @@ function onBatches(sql: string): boolean {
   });
   return entryIsDangerousQuery(sql, engine);
 }
+
+/**
+ * The browser gate's verdict on `sql` under a planted package SQL engine whose declared grammar reads `//` to the end of
+ * the line: no engine Studio bundles states it since Apache Cassandra moved into its provider package.
+ */
+function onSlashComments(sql: string): boolean {
+  const { engine } = plantedSqlEngine({
+    edit: (planted) => {
+      (planted.sqlText.grammar as Record<string, unknown>).doubleSlashComment = true;
+    },
+  });
+  return entryIsDangerousQuery(sql, engine);
+}
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 
 function createStreamResponse({
@@ -1974,12 +1987,9 @@ describe("isDangerousQuery", () => {
   // whether there IS a second fragment to ask about - which is what makes the answer
   // differ by dialect for one identical string.
 
-  test.each<["cassandra"]>([["cassandra"]])(
-    "stays silent on %s, where the destructive half is commented out",
-    (type) => {
-      expect(isDangerousQuery("SELECT 1 // note; DROP TABLE users", type)).toBe(false);
-    },
-  );
+  test("stays silent on an engine reading `//` as a comment, where the destructive half is commented out", () => {
+    expect(onSlashComments("SELECT 1 // note; DROP TABLE users")).toBe(false);
+  });
 
   test.each<[string]>([["postgres"], ["mysql"]])(
     "prompts on %s, where `//` is not a comment and the DROP is a statement",
@@ -2000,8 +2010,8 @@ describe("isDangerousQuery", () => {
   // sits on the second line, so it really is a boundary and the DROP really is a
   // statement: Cassandra 5.0.9 answers "line 2:0 mismatched input 'DROP'" for the same
   // text, which is the engine agreeing there are two things here.
-  test("prompts on cassandra where the separator is on the line after the comment", () => {
-    expect(isDangerousQuery("SELECT 1 // note\n; DROP TABLE users", "cassandra")).toBe(true);
+  test("prompts on an engine reading `//` as a comment where the separator is on the line after the comment", () => {
+    expect(onSlashComments("SELECT 1 // note\n; DROP TABLE users")).toBe(true);
   });
 
   // ── Where a block comment ends decides what this predicate reads (#300) ──

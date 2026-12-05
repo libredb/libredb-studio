@@ -520,7 +520,9 @@
         "terminator": "semicolon",
         "previewTimeWindow": null,
         "writtenIn": null,
-        "selectRowBound": "top"
+        "selectRowBound": "top",
+        "constantPredicate": true,
+        "multiRowInsert": true
       },
       "policy": {
         "writeReach": "open",

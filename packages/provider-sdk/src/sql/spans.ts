@@ -90,8 +90,9 @@ export interface SqlSpan {
    * not, measured (`… LIMIT 3 -- note` with nothing after it is "line 1:45 mismatched
    * character '<EOF>' expecting set null", and the same text plus a newline returns
    * the rows). That is a fact about where a statement may END rather than about what
-   * the run is, so the one caller it costs - the Cassandra provider's row-limit
-   * rewrite - holds it itself; see `src/lib/db/providers/sql/cassandra/index.ts`.
+   * the run is, so a caller that appends to a statement holds it itself. The one
+   * caller it cost, the legacy Cassandra provider's row-limit rewrite, is gone: the
+   * Cassandra package sends each statement as written (`CassandraSession.query`).
    */
   terminated: boolean;
 }

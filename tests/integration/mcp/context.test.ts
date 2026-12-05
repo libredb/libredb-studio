@@ -220,11 +220,11 @@ describe("reachableTypes", () => {
   test("answers the engines of the connections the caller can read, and no other", async () => {
     writeSeedFile(dir, [
       { id: "shop", type: planted.sql.id, host: "db.example.test" },
-      { id: "ring", type: "cassandra", host: "127.0.0.1", port: 9042, database: "shop" },
+      { id: "ring", type: "mysql", host: "127.0.0.1", port: 3306, database: "shop" },
       { id: "hidden", type: "postgres", host: "127.0.0.1", port: 5432, mcp: false },
       { id: "users", type: "duckdb", database: join(dir, "users.duckdb"), roles: ["user"] },
     ]);
-    expect(await new McpConnectionContext(alice).reachableTypes()).toEqual(new Set([planted.sql.id, "cassandra"]));
+    expect(await new McpConnectionContext(alice).reachableTypes()).toEqual(new Set([planted.sql.id, "mysql"]));
   });
 
   test("leaves out a connection no MCP open can serve for the caller", async () => {

@@ -15,6 +15,7 @@ import {
 } from "@/lib/seed/connection-filter";
 import { KUBERNETES_REVIEWED_ROLE } from "@/lib/seed/roles";
 import type { SeedConnection, SeedDefaults, UnavailableSeedEntry } from "@/lib/seed/types";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 import {
   admittedFor,
@@ -49,6 +50,19 @@ function withSaslEngine<T>(read: () => T): T {
       STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, SASL_ENGINE, SASL_MECHANISM_GRANTS)]),
     ),
   );
+  try {
+    return read();
+  } finally {
+    forgetServerCatalog();
+  }
+}
+
+/**
+ * `read` answered while a catalog serving the Apache Cassandra provider package's committed manifest is installed,
+ * which is forgotten after: the engine whose connections carry core's local data centre field.
+ */
+function withCassandraPackage<T>(read: () => T): T {
+  installServerCatalog(servingCommittedPackages("provider-cassandra"));
   try {
     return read();
   } finally {
@@ -154,10 +168,12 @@ describe("filterByRoles: engine-specific fields", () => {
   it("carries a Cassandra connection's data centre through to the managed connection", () => {
     // The one field `cassandra-driver` refuses to start without. Dropped here, a
     // seeded ring would be a connection the product lists and cannot open - which is
-    // exactly what a hand-written mapping loses silently.
-    const [managed] = filterByRoles(
-      [{ ...baseConn, type: "cassandra", port: 9042, database: "probe", localDataCenter: "datacenter1" }],
-      ["user"],
+    // exactly what a hand-written mapping loses silently. The engine is its provider package's.
+    const [managed] = withCassandraPackage(() =>
+      filterByRoles(
+        [{ ...baseConn, type: "cassandra", port: 9042, database: "probe", localDataCenter: "datacenter1" }],
+        ["user"],
+      ),
     );
 
     expect(managed.localDataCenter).toBe("datacenter1");
@@ -567,7 +583,6 @@ describe("projectSeedConnection", () => {
     [{ ...baseConn, roles: ["team-billing", "team-dev", "admin"] }, ["user", "team-billing"]],
     [{ ...baseConn, roles: ["*", "team-secret"] }, ["user"]],
     [{ ...baseConn, skipObjectScan: true, mcp: true, readOnly: true, ssl: { mode: "require" } }, ["admin"]],
-    [{ ...baseConn, type: "cassandra", localDataCenter: "dc1" }, ["admin"]],
   ];
 
   it("is filterByRoles' projection, field for field, for every row the filter selects", () => {

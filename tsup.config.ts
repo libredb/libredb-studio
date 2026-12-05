@@ -126,9 +126,6 @@ export default defineConfig({
     "@duckdb/node-bindings",
     // The Db2 driver's loader ends in a native `require('./db2-node.<triple>.node')`.
     "db2-node",
-    // Pure JS, but external for the same reason it is in `serverExternalPackages`:
-    // its optional `require('kerberos')` is unresolvable at build time.
-    "cassandra-driver",
     // gRPC, which core's binding of the SDK's gRPC entry (src/lib/db/grpc/) loads.
     "@grpc/grpc-js",
     "@libredb/libredb",

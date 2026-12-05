@@ -186,29 +186,14 @@ describe("the engine registry", () => {
     }
   });
 
-  const GROUNDING_OVERLAYS = ["sql/engines/cassandra#CASSANDRA_SERVER_OVERLAY"];
-
-  test("Cassandra's overlay alone overrides a Shared member, its grounding, which keeps the SQL grounding and adds the dialect's rules", () => {
+  test("no bundled engine's overlay overrides a Shared member, since the last that did, Apache Cassandra's grounding, moved into its provider package", () => {
     for (const [name, overlay] of exportedOverlays()) {
-      const shared = Object.keys(overlay).filter((key) => key !== "dialect");
-      expect(shared).toEqual(GROUNDING_OVERLAYS.includes(name) ? ["grounding"] : []);
+      expect({ name, shared: Object.keys(overlay).filter((key) => key !== "dialect") }).toEqual({ name, shared: [] });
     }
     for (const type of ENGINES) {
       const shared = Object.keys(engineServerOverlay(type)).filter((key) => key !== "dialect");
-      expect(shared).toEqual(type === "cassandra" ? ["grounding"] : []);
+      expect({ type, shared }).toEqual({ type, shared: [] });
     }
-    const base = languageServerPack("sql").grounding;
-    const grounding = agentEnginePack("cassandra").server.grounding;
-    expect(grounding).toEqual({
-      ...base,
-      relations: false,
-      planningRules: [
-        "CQL reads one table per statement: there is no JOIN, no subquery, no UNION and no OFFSET, and GROUP BY and ORDER BY take only primary key columns in key order.",
-        "Restrict the partition key with = or IN, then clustering columns in key order; a predicate on any other column needs ALLOW FILTERING, which scans the table, and ALLOW FILTERING goes last, after LIMIT.",
-        "Name each table with its keyspace, as keyspace.table.",
-      ],
-    });
-    expect(Object.isFrozen(grounding)).toBe(true);
   });
 });
 

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "9e705ffdfe8561228434aeadb8dcab01d7c3669fbd7545297081051050a7ba5a";
+export const MANIFEST_SCHEMA_SHA256 = "cbbfc95eb3cee3e9e52262254db0d10d8d8de635cc70fbcfec713210c6f534ab";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -2401,7 +2401,7 @@ export type SqlGenerators = {
 /** The count Generate Count Query writes for the engine, COUNT(*) where the engine's is the shared one: one aggregate call over every row, a letter, then letters, digits or underscores, then (*), up to 64 characters, so it fills one expression of the statement Studio writes and never adds a clause or a statement. */
 export type CountExpression = string;
 
-/** The facts of the SQL statements Studio writes for an SQL engine and of the statements its agent is told to write, each read as a legacy provider's own capability or label is read. Stated only by an engine whose query language is sql, and left out where the engine states none, which reads as Studio's default quoting, a statement ending with ;, an unwindowed preview, no written-in words and a LIMIT row bound; a member stating every fact at its none value is refused, since the member left out says the same. Every fact is required inside it, written at its none value where the engine has none. */
+/** The facts of the SQL statements Studio writes for an SQL engine and of the statements its agent is told to write, each read as a legacy provider's own capability or label is read. Stated only by an engine whose query language is sql, and left out where the engine states none, which reads as Studio's default quoting, a statement ending with ;, an unwindowed preview, no written-in words, a LIMIT row bound, a constant predicate and a multi-row INSERT; a member stating every fact at its none value is refused, since the member left out says the same. Every fact is required inside it, written at its none value where the engine has none. */
 export interface SqlStatements {
   readonly identifierQuoting: StatementIdentifierQuoting;
   readonly terminator: StatementTerminator;
@@ -2409,6 +2409,10 @@ export interface SqlStatements {
   /** The words the engine's SQL statements are written in, said as agent mode's and a statement plan's written-in sentence exactly as a statement language data's agent text writtenIn is said, and only for a run whose engine's register row grants its statement language; null where a model asked for a statement writes the engine's SQL unprompted. An engine stating statement language data states its words there, so it states null here. */
   readonly writtenIn: AgentTextWrittenIn | null;
   readonly selectRowBound: SelectRowBound;
+  /** Whether the engine's grammar takes a constant predicate, so Generate Query's SELECT writes WHERE 1=1 as a place to type a filter. false: a predicate of the grammar names a column, so Generate Query writes no WHERE clause. true is the none value. */
+  readonly constantPredicate: boolean;
+  /** Whether one INSERT of the engine's grammar carries several rows in its VALUES list, so the import writes up to 100 rows per INSERT and the test data generator one INSERT for all its rows. false: an INSERT takes exactly one row, so both write one statement per row. true is the none value. */
+  readonly multiRowInsert: boolean;
 }
 
 /** How the statements Studio writes for the engine quote a name, ahead of the quote function its SQL generator forms name, or null for Studio's default, which leaves bare a name that round-trips bare in lower case and double-quotes any other. double and backtick quote only a name that would not round-trip bare, with that character doubled inside; double-always and backtick-always quote every name. */

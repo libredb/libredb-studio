@@ -812,12 +812,12 @@ interface ZeroActionRow {
 
 /**
  * The rows the standalone browser round recorded as carrying no trigger on an engine core still serves, with the
- * engine and the screenshot each was recorded on: postgres `sequence` (round 1) and cassandra `trigger` (18). Not a
- * derived list: it is transcribed from what a person saw, and the point of the test is that the build agrees with it.
+ * engine and the screenshot each was recorded on: postgres `sequence` (round 1); cassandra `trigger` (18) and druid
+ * `lookup` (19) left with their engines' moves into their provider packages. Not a derived list: it is transcribed
+ * from what a person saw, and the point of the test is that the build agrees with it.
  */
 const ZERO_ACTION_ROWS: readonly ZeroActionRow[] = Object.freeze([
   { type: "postgres", kind: "sequence", control: "function" },
-  { type: "cassandra", kind: "trigger", control: "function" },
 ]);
 
 /** Everything the standalone shell passes, so a missing action is the DECLARATION, not the shell. */

@@ -372,6 +372,8 @@ describe("a package SQL engine's stated statement facts", () => {
     previewTimeWindow: null,
     writtenIn: null,
     selectRowBound: "limit",
+    constantPredicate: true,
+    multiRowInsert: true,
   };
   /** The paths a preview is written for: a bare lower-case name, an upper-case one and one holding a `$`. */
   const PREVIEW_PATHS: readonly (readonly string[])[] = [["cpu"], ["CPU"], ["a$b"]];
@@ -483,6 +485,24 @@ describe("a package SQL engine's stated statement facts", () => {
     );
   });
 
+  test("an engine whose SQL statement facts state no constant predicate writes Generate Query with no WHERE clause", () => {
+    const columns: ColumnSchema[] = [ID];
+    const bare = plantedSqlEngine({ edit: withSqlStatements({ ...NONE, constantPredicate: false }) });
+    expect(bare.capabilities.supportsConstantPredicate).toBe(false);
+    expect(generateSelectQuery(["c0", "orders"], columns, bare.engine, bare.capabilities)).toBe(
+      'SELECT\n  "Id"\nFROM c0.orders\nLIMIT 100;',
+    );
+    expect(generateSelectQuery(["c0", "orders"], columns, bare.engine, bare.capabilities)).toBe(
+      generateSelectQuery(["c0", "orders"], columns, undefined, legacy({ supportsConstantPredicate: false })),
+    );
+    // A grammar taking a constant predicate is the none value: it composes no member and writes WHERE 1=1.
+    const predicate = plantedSqlEngine({ edit: withSqlStatements({ ...NONE, terminator: "none" }) });
+    expect(Object.hasOwn(predicate.capabilities, "supportsConstantPredicate")).toBe(false);
+    expect(generateSelectQuery(["c0", "orders"], columns, predicate.engine, predicate.capabilities)).toBe(
+      'SELECT\n  "Id"\nFROM c0.orders\nWHERE 1=1\nLIMIT 100',
+    );
+  });
+
   test("every served package SQL engine that states its statement facts has its preview written in them", () => {
     // The packages this build serves, read from their published manifests: each that states SQL statement facts is
     // written as a declaration stating the same facts is, through the record and the capabilities the route composes.
@@ -499,6 +519,8 @@ describe("a package SQL engine's stated statement facts", () => {
         ...(facts.terminator === "none" ? { statementTerminator: "none" as const } : {}),
         ...(facts.previewTimeWindow === null ? {} : { previewTimeWindow: facts.previewTimeWindow }),
         ...(facts.selectRowBound === "top" ? { selectRowBound: "top" as const } : {}),
+        ...(facts.constantPredicate ? {} : { supportsConstantPredicate: false }),
+        ...(facts.multiRowInsert ? {} : { supportsMultiRowInsert: false }),
       });
       for (const at of PREVIEW_PATHS) {
         const preview = generateTableQuery(at, record, capabilities);

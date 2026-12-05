@@ -279,7 +279,16 @@ describe("the connection form layout", () => {
   });
 
   test("draws a placeable field where the engine places it", () => {
-    expect(bodyOf("cassandra")).toEqual(["address", "login(user,password)", "database", "localDataCenter"]);
+    // No engine Studio bundles places a field in the open, so a form entry placing one there.
+    const placedOpen = spec(["host", "port", "user", "password", "database", "localDataCenter"], {
+      fieldPlacement: { localDataCenter: "open" },
+    });
+    expect(connectionFormLayout(placedOpen, {}).body.map(word)).toEqual([
+      "address",
+      "login(user,password)",
+      "database",
+      "localDataCenter",
+    ]);
     expect(connectionFormLayout(CONNECTION_FORM.oracle, {}).advanced).toEqual(["serviceName"]);
     expect(connectionFormLayout(CONNECTION_FORM.postgres, {}).advanced).toEqual([]);
   });

@@ -204,8 +204,12 @@ const CLASSIFICATION = {
   identifierQuoting: declared("the declared SQL statement facts' quoting; absence reads as Studio's default quoting"),
   maxIdentifierBytes: absent("a fact of the SQL Studio writes, which a package states none of"),
   statementTerminator: declared("the declared SQL statement facts' terminator of none; absence reads as a ;"),
-  supportsConstantPredicate: absent("a fact of the SQL Studio writes, which a package states none of"),
-  supportsMultiRowInsert: absent("a fact of the SQL Studio writes, which a package states none of"),
+  supportsConstantPredicate: declared(
+    "the declared SQL statement facts' constant predicate of false; absence reads as a grammar taking WHERE 1=1",
+  ),
+  supportsMultiRowInsert: declared(
+    "the declared SQL statement facts' multi-row INSERT of false; absence reads as an INSERT taking several rows",
+  ),
   previewProjection: absent("a fact of the SQL Studio writes, which a package states none of"),
   previewTimeWindow: declared(
     "the declared SQL statement facts' preview window; absence reads as an unwindowed preview",
@@ -300,6 +304,8 @@ const PLANTED_SQL_STATEMENTS: SqlStatements = {
   previewTimeWindow: { column: "acme_at", since: "acme_now() - 7", note: "Reads the newest window.", examples: [] },
   writtenIn: "Acme SQL",
   selectRowBound: "top",
+  constantPredicate: false,
+  multiRowInsert: false,
 };
 
 /** The schema refresh pattern the planted engines declare, matched in any case. */
@@ -787,6 +793,8 @@ describe("record capabilities", () => {
     expect(capabilities.identifierQuoting).toBe("backtick-always");
     expect(capabilities.statementTerminator).toBe("none");
     expect(capabilities.selectRowBound).toBe("top");
+    expect(capabilities.supportsConstantPredicate).toBe(false);
+    expect(capabilities.supportsMultiRowInsert).toBe(false);
     // The window by reference, frozen with the admitted manifest.
     expect(capabilities.previewTimeWindow).toBe(facts.previewTimeWindow);
     expect(Object.isFrozen(capabilities.previewTimeWindow)).toBe(true);
@@ -799,25 +807,56 @@ describe("record capabilities", () => {
         terminator: "semicolon",
         previewTimeWindow: null,
         selectRowBound: "limit",
+        constantPredicate: true,
+        multiRowInsert: true,
       }),
     }).capabilities;
     expect(Object.hasOwn(terminated, "statementTerminator")).toBe(false);
     expect(Object.hasOwn(terminated, "selectRowBound")).toBe(false);
+    expect(Object.hasOwn(terminated, "supportsConstantPredicate")).toBe(false);
+    expect(Object.hasOwn(terminated, "supportsMultiRowInsert")).toBe(false);
     expect(Object.hasOwn(terminated, "previewTimeWindow")).toBe(false);
     expect(terminated.identifierQuoting).toBe("backtick-always");
     expect(Object.values(terminated)).not.toContain(PLANTED_SQL_STATEMENTS.writtenIn);
     // Every other member is the answer of the same engine stating none.
     const none = plantedSqlEngine({ edit: statingNoGeneratorForms }).capabilities;
-    const composed = new Set(["identifierQuoting", "statementTerminator", "previewTimeWindow", "selectRowBound"]);
+    const composed = new Set([
+      "identifierQuoting",
+      "statementTerminator",
+      "previewTimeWindow",
+      "selectRowBound",
+      "supportsConstantPredicate",
+      "supportsMultiRowInsert",
+    ]);
     const rest = (answer: ProviderCapabilities) =>
       Object.fromEntries(Object.entries(answer).filter(([member]) => !composed.has(member)));
     expect(rest(capabilities)).toEqual(rest(none));
   });
 
-  test("a record stating no SQL statement facts composes none of the four", () => {
+  test("statement facts stating no multi-row INSERT answer supportsMultiRowInsert false", () => {
+    const single = plantedSqlEngine({
+      edit: withSqlStatements({ ...PLANTED_SQL_STATEMENTS, constantPredicate: true, multiRowInsert: false }),
+    }).capabilities;
+    expect(single.supportsMultiRowInsert).toBe(false);
+    expect(Object.hasOwn(single, "supportsConstantPredicate")).toBe(false);
+    const bare = plantedSqlEngine({
+      edit: withSqlStatements({ ...PLANTED_SQL_STATEMENTS, constantPredicate: false, multiRowInsert: true }),
+    }).capabilities;
+    expect(bare.supportsConstantPredicate).toBe(false);
+    expect(Object.hasOwn(bare, "supportsMultiRowInsert")).toBe(false);
+  });
+
+  test("a record stating no SQL statement facts composes none of their members", () => {
     const none = plantedSqlEngine({ edit: statingNoGeneratorForms });
     expect(none.record.sqlStatements).toBeNull();
-    for (const member of ["identifierQuoting", "statementTerminator", "previewTimeWindow", "selectRowBound"]) {
+    for (const member of [
+      "identifierQuoting",
+      "statementTerminator",
+      "previewTimeWindow",
+      "selectRowBound",
+      "supportsConstantPredicate",
+      "supportsMultiRowInsert",
+    ]) {
       expect([member, Object.hasOwn(none.capabilities, member)]).toEqual([member, false]);
     }
     // Every legacy record states none: provider-meta answers a legacy engine its provider's own.

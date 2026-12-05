@@ -65,19 +65,15 @@ describe("an engine's SQL writing from its catalog entry", () => {
     }
     // Vacuity: the census reads every kind of function member a bundled row binds, and a changed name composes a
     // different row. No bundled row binds a document insert or a declaration from a sample since the last engines that
-    // did moved into their packages.
+    // did moved into their packages, and none a declared type rewrite or a CREATE TABLE key since Apache Cassandra's.
     const paths = new Set(engines.flatMap((engine) => functionsOf(sqlWritingOf(engine)).map(([at]) => at)));
     expect(paths.has("row.export.declareFromSample")).toBe(false);
-    for (const at of [
-      "row.inlineEdit.boundEdit",
-      "row.export.rewriteDeclared",
-      "row.export.typedLiteral",
-      "row.export.columnWriters",
-      "row.export.createTableKey.clause",
-    ]) {
+    for (const at of ["row.inlineEdit.boundEdit", "row.export.typedLiteral", "row.export.columnWriters"]) {
       expect([at, paths.has(at)]).toEqual([at, true]);
     }
     expect(paths.has("row.insertDocuments")).toBe(false);
+    expect(paths.has("row.export.rewriteDeclared")).toBe(false);
+    expect(paths.has("row.export.createTableKey.clause")).toBe(false);
     const postgres = generatorEngine("postgres");
     const backticked = withSqlWriting(postgres, {
       ...structuredClone(statedWriting(postgres)),

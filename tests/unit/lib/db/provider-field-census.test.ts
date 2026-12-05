@@ -544,7 +544,7 @@ describe("a provider module reads only the connection fields its engine declares
   );
 
   test(
-    "the detector reads real code: Cassandra's own modules read no connection string and read host",
+    "the detector reads real code: DuckDB's own modules read no connection string and read its database file",
     () => {
       const { closures, scans, servedBy } = theCensus();
       // The reads of the modules that serve this type-id alone: base-provider.ts and the shared helpers are held to the
@@ -555,8 +555,8 @@ describe("a provider module reads only the connection fields its engine declares
             .filter((modulePath) => servedBy.get(modulePath)?.length === 1)
             .flatMap((modulePath) => (scans.get(modulePath)?.reads ?? []).map((read) => read.what)),
         );
-      expect(ownReads("cassandra").has("connectionString")).toBe(false);
-      expect(ownReads("cassandra").has("host")).toBe(true);
+      expect(ownReads("duckdb").has("connectionString")).toBe(false);
+      expect(ownReads("duckdb").has("database")).toBe(true);
     },
     PROGRAM_TIMEOUT_MS,
   );

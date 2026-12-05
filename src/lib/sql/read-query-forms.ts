@@ -39,7 +39,8 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
  * Measured on 2026-11-02: Apache Cassandra 5.0.9, as a role holding only SELECT
  * on its keyspace, runs a `SELECT` (`JSON` and `DISTINCT` too) and answers `WITH`, `VALUES`, `TABLE`, `EXPLAIN` and
  * `OFFSET` with a syntax error; the agent path sends a `SELECT` of one table of the connection's keyspace or of
- * `system_schema` only, and a `WHERE token(<partition key>) > token(<last key read>)` answers the next partitions.
+ * `system_schema` only, and a `WHERE token(<partition key>) > token(<last key read>)` answers the next partitions;
+ * packages/provider-cassandra states no paging, so `run_read_query` does not run its statements.
  * Measured on 2026-11-02: Couchbase Server 8.0.2 Enterprise, through the agent read-only path, runs a `SELECT` (a
  * `WITH` before it too) and pages it with `LIMIT n OFFSET m`, while the path's statement check refuses `EXPLAIN` and
  * every other statement before it is sent, and SQL++ has no bare `VALUES` or `TABLE` statement; the manifest of
@@ -111,15 +112,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     paging: "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY",
     pagesWithOffset: true,
     rowLimit: { own: "FETCH FIRST, OFFSET ... FETCH or LIMIT", add: "FETCH FIRST n ROWS ONLY" },
-  },
-  // CQL: no WITH, VALUES, TABLE or EXPLAIN, and no OFFSET (each a syntax error), so the next page is asked for by token
-  // across partitions and by clustering key within one; the agent path reads the connection's keyspace and
-  // system_schema only.
-  cassandra: {
-    statements: "a SELECT of one table of the connection's keyspace or of system_schema",
-    paging:
-      "LIMIT n, and for the next page add WHERE token(the partition key) > token(the last one read), or, within one partition, WHERE the clustering column > the last value read",
-    pagesWithOffset: false,
   },
   libredb: null,
 } satisfies Record<BundledEngineId, ReadQueryForms | null>);
