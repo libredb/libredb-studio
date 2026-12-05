@@ -4,9 +4,8 @@
  * never reported as a statement that may have reached the server.
  *
  * Nothing reads the fact at run time, so the provider code is its one source: the scan below reads each type-id's
- * triad code (the one file, the directory whole, or the files tests/helpers/provider-directory-map.ts gives a shared
- * directory's type-id) and finds a call of `checkoutPhase` in the TypeScript syntax tree, so a comment or a string
- * naming it is never a call. The callers found are pinned by name, so the scan cannot pass by finding nothing, and a
+ * triad code (the one file or the directory whole) and finds a call of `checkoutPhase` in the TypeScript syntax tree,
+ * so a comment or a string naming it is never a call. The callers found are pinned by name, so the scan cannot pass by finding nothing, and a
  * provider that starts or stops running its checkout through `checkoutPhase` changes this list on purpose.
  */
 import { describe, expect, test } from "bun:test";
@@ -15,7 +14,6 @@ import path from "node:path";
 import ts from "typescript";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
-import { providerDirectoryFiles } from "../../helpers/provider-directory-map";
 import { providerTriad } from "../../helpers/provider-layout";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -52,8 +50,6 @@ function callsCheckoutPhase(source: SourceText): boolean {
 function providerFiles(type: DatabaseType): string[] {
   const code = providerTriad(ROOT, type).code;
   if (statSync(code).isFile()) return [code];
-  const shared = providerDirectoryFiles(code, type);
-  if (shared !== null) return [...shared];
   return readdirSync(code, { recursive: true, encoding: "utf8" })
     .filter((entry) => entry.endsWith(".ts"))
     .map((entry) => path.join(code, entry));

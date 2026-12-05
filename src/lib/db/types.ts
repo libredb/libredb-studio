@@ -1615,8 +1615,8 @@ export interface ProviderCapabilities {
    * The generators answer in this order: a query language that spells names its own way, this declaration, the
    * engine's own quoting from the SQL generator forms its catalog entry states, and the default, under which an
    * unquoted name folds to lower case.
-   * Elasticsearch and OpenSearch share one provider and disagree about the quote character, which is why the search
-   * provider declares it per product: on OpenSearch 3.8.0 a double-quoted identifier is a STRING LITERAL, so
+   * Elasticsearch and OpenSearch share one provider package and disagree about the quote character, which is why its
+   * manifest states it per engine (`sqlStatements.identifierQuoting`): on OpenSearch 3.8.0 a double-quoted identifier is a STRING LITERAL, so
    * `SELECT customer FROM probe_orders WHERE "customer" = 'acme'` answers HTTP 200 with `total: 0`, a generated query
    * silently returning no rows instead of failing; backticks return the row.
    *

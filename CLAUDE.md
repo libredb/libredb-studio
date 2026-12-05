@@ -90,9 +90,6 @@ A clean local pass is still not a guarantee: the same job also runs `build:lib`,
 >   A type-id lives in exactly one layout, so the change that moves a provider deletes its legacy code and integration test.
 >   A package serves the type-ids its provider manifest declares (`engines[].id`), one of which names its directory; each type-id is declared by exactly one package.
 >   `tests/unit/db/provider-triad.test.ts` holds this for every shipped type-id, and a test finds a provider's files through `tests/helpers/provider-layout.ts`.
-> - **One directory may serve two type-ids**: `PROVIDER_DIRECTORY_MAP` (`tests/helpers/provider-directory-map.ts`) declares each such directory with the files each of its type-ids reads.
->   Tests stay 1:1 anyway: the invariant is per type-id.
->   A type-id moved out of such a directory leaves `PROVIDER_DIRECTORY_MAP` in the same change.
 > - **Agent leg.** A type-id whose granted statement language is non-null also keeps, in the same PR: Code: `src/lib/agent/languages/<statement-language>/engines/<type-id>.ts`, which the agent registries import through the modules `bun run engines:generate` writes · Tests: the engine's cases in `engine-overlays.test.ts` and `engine-pack-contract.test.ts`.
 >   The agent leg has a place only in the legacy layout so far, so a type-id whose granted statement language is non-null and not stated as data stays there until the change that moves it gives its package one, and the triad test refuses it in a package until then.
 >   A type-id whose declaration, or whose package's provider manifest, states its statement language as data (`statementLanguageData`) keeps no agent leg: its overlay is that declaration's `agent.overlay`, and the triad test refuses a leg file left for that language.

@@ -436,8 +436,12 @@ describe("engineServerDialect", () => {
     }
     // A declared schema is bounded on the package arm instead, by "a package dialect supplies declaredSchema exactly
     // where its manifest names the function, and folds MAIN as that function answers", below; a legacy one is held by
-    // the per-engine equalities here, for each engine whose census states it.
-    for (const member of ["retry", "mapRows", "commandShaped"] as const) {
+    // the per-engine equalities here, for each engine whose census states it. No legacy census states a row mapper or
+    // a command-shaped read since Elasticsearch and OpenSearch, the engines that did, moved into their provider
+    // package: a package's row mapper is held by "a package engine's stated row mapper maps its catalog read's rows
+    // through the package's function" in tests/unit/lib/agent/package-sql-overlay.test.ts, and a command-shaped read
+    // by the crafted overlay of tests/unit/lib/agent/composed-catalog-admission-drive.test.ts.
+    for (const member of ["retry"] as const) {
       expect([
         member,
         censusStating(({ catalogReadMembers }) => catalogReadMembers.includes(member)).length > 0,

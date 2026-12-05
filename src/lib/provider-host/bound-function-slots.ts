@@ -3,9 +3,10 @@
  * of the twenty-two slots the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the thirteen of an engine's agent
  * overlay, its statement language's request reader, the three request functions of its editor's dialect row, its
  * connection string's seed check, its SQL text's command redaction reader, its statement language's confirmation
- * reader, its connection import's reader and its statement language's recommendation card check, the eighteen
- * ./package-functions binds: the nine `callPackageFunction` calls for the agent overlay, the four catalog composers,
- * the schema fold, the two profile shape tests, the statistics builder and the capture builder; the request reader
+ * reader, its connection import's reader and its statement language's recommendation card check, the nineteen
+ * ./package-functions binds: the ten `callPackageFunction` calls for the agent overlay, the four catalog composers,
+ * the schema fold, the row mapper, the two profile shape tests, the statistics builder and the capture builder; the
+ * request reader
  * `readPackageRequest` calls; the three request functions of the editor's dialect row, the tree click's, Generate
  * Query's and a row action's, `callPackageFunction` calls for
  * ./dialect-requests; the seed check `checkPackageSeed` calls for the seed load (src/lib/seed/types.ts); the command
@@ -17,7 +18,7 @@
  * package that states a card is admitted, which no agent module reads yet; each a slot whose answer form the SDK states
  * (`FUNCTION_ANSWER_FORMS`).
  *
- * A package engine that states a name at any other slot of the table, a retry, a row mapper or a grounding derivation,
+ * A package engine that states a name at any other slot of the table, a retry or a grounding derivation,
  * is refused at admission's step 3, before any of its code runs, as `PROVIDER_SCHEMA_INVALID`,
  * `value-not-allowed` at the slot: Studio would never call that function, so the surface the manifest declares would be
  * lost without a word. The engine that first states one binds its slot here.
@@ -34,6 +35,7 @@ export const BOUND_FUNCTION_SLOTS: readonly AnsweredFunctionSlot[] = Object.free
   "/agent/overlay/dialect/catalogRead/compose/indexes",
   "/agent/overlay/dialect/catalogRead/compose/statistics",
   "/agent/overlay/dialect/catalogRead/declaredSchema",
+  "/agent/overlay/dialect/catalogRead/mapRows",
   "/agent/overlay/dialect/profileComposition/shapeTests/email",
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun",
   "/agent/overlay/dialect/statistics/build",

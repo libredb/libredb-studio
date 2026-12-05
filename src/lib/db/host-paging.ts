@@ -13,7 +13,9 @@
  * unchanged. A SELECT is bounded by the limiter under the record's grammar (`applyLimitUnderGrammar`), a trailing
  * `LIMIT n OFFSET m`, or `LIMIT n` alone at offset 0, before the statement's trailing limit clauses; under the
  * `offset-limit` clause the bound the limiter wrote is then transposed into `OFFSET m LIMIT n` in place
- * (`transposedBound`), for a grammar that reads `OFFSET` only before `LIMIT`; a statement that
+ * (`transposedBound`), for a grammar that reads `OFFSET` only before `LIMIT`; under the `limit` clause, an engine's
+ * whose SQL has no `OFFSET`, only the page at offset 0 is written, so a page past it meets the statement as written and
+ * the host refuses its offset; a statement that
  * is no SELECT, one the limiter leaves alone (its own bound, an end it may not cut), one whose code up to its end
  * matches an unpaged ending and a text of more than one statement are answered as written, `wasLimited` false. tests/unit/db/host-paging.test.ts holds the
  * writer equal to every bundled provider whose prepare is the SQL base's own.
@@ -78,7 +80,7 @@ function endsUnpaged(paging: HostPaging, statement: string): boolean {
  * legacy prepare answers: the effective limit, `MAX_UNLIMITED_ROWS` for `unlimited` and otherwise the limit or
  * `DEFAULT_QUERY_LIMIT`, the offset, and, for a SELECT the limiter bounds whose end matches no unpaged ending, the
  * statement with the bound written and `wasLimited` true; every other statement as written, `wasLimited` false, and so
- * a text of more than one statement, counted under the engine's grammar as the confirmation gate and the script path
+ * a page past offset 0 under the `limit` clause, which writes no `OFFSET`, and a text of more than one statement, counted under the engine's grammar as the confirmation gate and the script path
  * split it (`countCodeStatements`), whatever its first statement is.
  *
  * @throws {QueryError} For a SELECT, a limit or offset that is no row bound (`assertRowBounds`), as the limiter refuses
@@ -95,6 +97,7 @@ export function prepareHostPage(
   if (analyzeUnderGrammar(statement, paging.grammar).type !== "SELECT") return asWritten;
   // The limiter first, as the SQL base's prepare runs it, so a page option that is no row bound is refused alike.
   const written = applyLimitUnderGrammar(statement, effectiveLimit, offset, paging.grammar);
+  if (paging.clause === "limit" && offset > 0) return asWritten;
   if (endsUnpaged(paging, statement) || countCodeStatements(statement, paging.grammar) > 1) return asWritten;
   const query =
     paging.clause === "offset-limit" && written.wasLimited && offset > 0

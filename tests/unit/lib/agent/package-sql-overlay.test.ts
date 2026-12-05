@@ -3,28 +3,36 @@
  * M-67 to M-69): its catalog read, plan estimate, profile and statistics are composed through the functions its
  * manifest names, called by Studio from its own copy of the package's table with the literal writer and identifier
  * writer its declared SQL writing names; a declared catalog capture reads its kinds in order and builds its tables
- * through the package's capture builder; the SQL workflows' requirement lists hold it where its dialect supplies what
+ * through the package's capture builder; a declared row mapper turns a catalog read's rows into the rows the agent
+ * reads through the package's function; the SQL workflows' requirement lists hold it where its dialect supplies what
  * each requires; and a restated estimating prefix it declares is stripped under the catalog that serves it.
  *
  * Every engine is planted (tests/helpers/planted-sql-overlay.ts), its id generated at run time.
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { AgentComposedSqlError } from "@libredb/provider-sdk/agent";
 import { checkProviderModule, type ProviderImpl } from "@libredb/provider-sdk/calls";
 import { AGENT_REQUIREMENT_ENGINES, openWorkflows, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { composeCatalogRead, composeEstimatingExplain } from "@/lib/agent/composed-sql";
 import { engineServerDialect, engineServerOverlay } from "@/lib/agent/languages/engines/server";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
+import { inspectSchemaTool } from "@/lib/agent/tools";
 import { composeTableProfile } from "@/lib/agent/table-profile";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { servedEngines } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { identifierBacktickDoubled, literalDoubleAndBackslash } from "@/lib/db/sql-writing/shared";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import type { ColumnSchema } from "@/lib/types";
 import { withCatalog } from "../../../helpers/package-catalog";
 import { PLANTED_ESTIMATE_PREFIX } from "../../../helpers/planted-sql-agent";
-import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
+import { plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
+
+// The catalog read of a run goes through the host core's calls, so the file installs one for its cases.
+beforeAll(() => installHostCore(createHostCore(), "test"));
+afterAll(forgetHostCore);
 
 /** The planted overlay's dialect, as its manifest states it, for an edit. */
 function dialectOf(engine: Record<string, Record<string, unknown>>): Record<string, unknown> {
@@ -177,6 +185,53 @@ describe("a package engine's SQL dialect", () => {
     expect(refusals.filter(({ rule }) => rule.startsWith("function"))).toEqual([
       expect.objectContaining({ rule: "function-missing", pointer: expect.stringContaining("/catalogCapture/build") }),
     ]);
+  });
+
+  test("a package engine's stated row mapper maps its catalog read's rows through the package's function", async () => {
+    const marker = `m${crypto.randomUUID().replaceAll("-", "")}`;
+    const mapped = plantedSqlOverlay({
+      mapRows: (kind, rows) => ({
+        fields: ["object_name", "read_as"],
+        rows: rows.map((row) => ({ object_name: String(row.table_name), read_as: `${kind}-${marker}` })),
+      }),
+    });
+    await withCatalog(mapped.catalog, async () => {
+      const outcome = await inspectSchemaTool(plantedOverlayRun(mapped, { mode: "agent" }).context, {
+        table: "orders",
+      });
+      if (outcome.kind !== "completed") throw new Error(`expected completed, got ${outcome.kind}`);
+      // The agent reads the mapper's rows, not the engine's.
+      expect(outcome.modelText).toContain(`columns-${marker}`);
+      expect(outcome.modelText).toContain("object_name");
+      expect(outcome.modelText).not.toContain("estimated_rows");
+      const call = mapped.calls.find(({ name }) => name === "mapRows");
+      expect(call?.args[0]).toBe("columns");
+      expect(Object.isFrozen(call?.args[1])).toBe(true);
+
+      // An answer of another form is Studio's refusal naming the engine's row mapper.
+      const read = engineServerDialect(mapped.id).catalogRead;
+      if (read === "unsupported") throw new Error("the planted overlay states a catalog read");
+      expect(read.mapRows?.("columns", [{ table_name: "orders" }])).toEqual({
+        fields: ["object_name", "read_as"],
+        rows: [{ object_name: "orders", read_as: `columns-${marker}` }],
+      });
+    });
+    const refusing = plantedSqlOverlay({ mapRows: () => ({ fields: ["a"], rows: [{ a: { nested: true } }] }) });
+    await withCatalog(refusing.catalog, () => {
+      const read = engineServerDialect(refusing.id).catalogRead;
+      if (read === "unsupported") throw new Error("the planted overlay states a catalog read");
+      expect(() => read.mapRows?.("columns", [{ table_name: "orders" }])).toThrow(
+        /names for its catalog row mapper answered a value of another form/,
+      );
+    });
+
+    // A catalog read stating no row mapper has none.
+    const unmapped = plantedSqlOverlay();
+    await withCatalog(unmapped.catalog, () => {
+      const read = engineServerDialect(unmapped.id).catalogRead;
+      if (read === "unsupported") throw new Error("the planted overlay states a catalog read");
+      expect(read.mapRows).toBeUndefined();
+    });
   });
 
   test("a package engine whose row grants no SQL language has no dialect, and none of its functions is called", async () => {

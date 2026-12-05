@@ -217,8 +217,6 @@ describe("the answer", () => {
       authMethod: "pat",
     };
     const seeds = [
-      { id: "search", type: "elasticsearch", host: "127.0.0.1", port: 9200 },
-      { id: "fork-search", type: "opensearch", host: "127.0.0.1", port: 9201 },
       { id: "ledger", type: "oracle", host: "127.0.0.1", port: 1521, database: "FREEPDB1" },
       { id: "mainframe", type: "db2", host: "127.0.0.1", port: 50000, database: "SAMPLE" },
       { id: "ring", type: "cassandra", host: "127.0.0.1", port: 9042, database: "shop" },

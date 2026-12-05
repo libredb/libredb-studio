@@ -27,6 +27,9 @@
     "packages/provider-druid": {
       "entry": ["tests/fixtures/druid/37.0.0/agent-boundary/probe.mjs"]
     },
+    "packages/provider-elasticsearch": {
+      "entry": ["tests/live/*.ts"]
+    },
     "packages/provider-etcd": {
       "entry": ["tests/live/etcd-agent-boundary.ts"]
     },

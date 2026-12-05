@@ -92,15 +92,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "Requires table recreation.",
     ] as const),
   }),
-  elasticsearch: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- Elasticsearch: Cannot generate table DDL. Elasticsearch SQL reads only; change a field by reindexing into an index whose mapping declares it.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "Elasticsearch SQL reads only; change a field by reindexing into an index whose mapping declares it.",
-    ] as const),
-  }),
   libredb: Object.freeze({
     tableDdl: "refused",
     refusal: "-- LibreDB: Cannot generate table DDL. The embedded engine speaks a JSON command grammar, not SQL DDL.",
@@ -125,15 +116,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
     modifyColumn: "modifyColumn",
     dropTable: "dropTableStandard",
     reasons: Object.freeze([] as const),
-  }),
-  opensearch: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- OpenSearch: Cannot generate table DDL. OpenSearch SQL reads only; change a field by reindexing into an index whose mapping declares it.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "OpenSearch SQL reads only; change a field by reindexing into an index whose mapping declares it.",
-    ] as const),
   }),
   oracle: Object.freeze({
     tableDdl: "written",

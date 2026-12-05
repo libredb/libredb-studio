@@ -49,8 +49,8 @@ export type DatabaseType =
   | "couchbase"
   | "clickhouse"
   | "druid"
-  // Two type-ids, ONE provider implementation (issue #424 Phase 1,
-  // `src/lib/db/providers/sql/search/index.ts`): the two products speak the same
+  // Two type-ids, ONE provider implementation (issue #424 Phase 1, one provider
+  // package serves both): the two products speak the same
   // shape of SQL over HTTP and differ only in wire detail. They stay separate ids
   // because a connection has to say which product is listening - the SQL endpoint
   // path is product-specific and the wrong one never reaches a SQL engine - and

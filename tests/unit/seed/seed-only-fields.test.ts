@@ -12,12 +12,13 @@ import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve
 import { type SeedConnection, SeedConfigSchema } from "@/lib/seed/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { seedBase, seedFileIssues, seedIssues } from "../db/connection-string/fixtures";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import {
   admittedFor,
   admittedManifest,
   type EditableEngine,
+  API_KEY_PAIR_REFUSAL,
   packageRow,
+  withApiKeyPair,
   withDeclaredFields,
   withEngineRecord,
   withOperatorOnlyFields,
@@ -31,14 +32,28 @@ import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
  * `connection.seedOnly`, are the only place that fact lives.
  */
 
-const API_KEY_PREFIX = "apiKeyId and apiKeySecret are Elasticsearch-only.";
+/** A planted package engine that takes the API key pair and states it as its seed-only "set" row (`withApiKeyPair`). */
+function keyPairPackage(engineId: string) {
+  return admittedFor(`${engineId}-pkg`, admittedManifest(engineId, withApiKeyPair));
+}
+
+/** Installs a catalog serving the planted key pair engine `engineId` alone. */
+function installKeyPair(engineId: string): void {
+  const pkg = keyPairPackage(engineId);
+  installServerCatalog(
+    composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, engineId)])),
+  );
+}
 
 describe("seed-only fields at load", () => {
-  test("the API key secret alone on opensearch is refused once at its path", () => {
-    const issues = seedIssues({ ...seedBase("opensearch"), apiKeySecret: "s" });
-    expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(["apiKeySecret"]);
-    expect(issues[0].message.startsWith(API_KEY_PREFIX)).toBe(true);
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  test("one half of a package engine's seed-only pair alone on another engine is refused once at its path", () => {
+    installKeyPair("acmekeypair");
+    const issues = seedIssues({ ...seedBase("mysql"), apiKeySecret: "s" });
+    expect(issues).toEqual([{ path: ["apiKeySecret"], message: API_KEY_PAIR_REFUSAL }]);
   });
 });
 
@@ -87,39 +102,48 @@ describe("a provider package engine's seed-only fields on another engine's seed"
     ]);
   });
 
-  test("on mysql a package engine's seed-only issue comes before the API key issue", () => {
-    // The "each" rows are refused before the "set" rows, so a package engine's field keeps its place before
-    // Elasticsearch's API key pair, whatever order the entry lists them in.
-    installSeedOnly("acmeseedonly", ["plantedTag"], ["plantedTag"]);
+  /** A planted package engine whose seed-only "each" row names its one declared field `field`. */
+  const eachPackage = (engineId: string, field: string) =>
+    admittedFor(
+      `${engineId}-pkg`,
+      admittedManifest(engineId, (engine) => {
+        withDeclaredFields([{ name: field, class: "identity", cacheKey: false }])(engine);
+        engine.connection.seedOnly = {
+          fields: [field],
+          scope: "each",
+          refusal: "{field} is Acme only: no other engine's provider reads it. Remove {field} from this connection.",
+          projectionRefusal: null,
+        };
+      }),
+    );
+
+  test("on mysql a package engine's seed-only issue comes before a set row's issue", () => {
+    // The "each" rows are refused before the "set" rows, so a package engine's field keeps its place before the
+    // planted key pair engine's set row, whatever order the entry lists them in and whatever the engines' ids.
+    const each = eachPackage("acmeseedonly", "plantedTag");
+    const pair = keyPairPackage("acmekeypair");
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(each, "acmeseedonly", { connectionFieldClasses: [{ field: "plantedTag", class: "identity" }] }),
+      packageRow(pair, "acmekeypair"),
+    ]);
+    installServerCatalog(composeServerCatalog([pair, each], [], register));
     const issues = seedFileIssues({ ...seedBase("mysql"), apiKeyId: "k", plantedTag: `tag-${randomUUID()}` });
     expect(issues.map((i) => i.path)).toEqual([["plantedTag"], ["apiKeyId"]]);
-    expect(issues[0].message).toBe(ACME_SENTENCE("plantedTag"));
-    expect(issues[1].message.startsWith(API_KEY_PREFIX)).toBe(true);
+    expect(issues.map((i) => i.message)).toEqual([ACME_SENTENCE("plantedTag"), API_KEY_PAIR_REFUSAL]);
   });
 
   test("a seed carrying several engines' seed-only fields is refused in the catalog's id order, whatever order it lists them in", () => {
     // Two planted package engines, acmeseedone and acmeseedtwo, each with a seed-only field, listed against the id
-    // order of their engines, and Elasticsearch's set row last whatever its id.
-    const plant = (engineId: string, field: string) =>
-      admittedFor(
-        `${engineId}-pkg`,
-        admittedManifest(engineId, (engine) => {
-          withDeclaredFields([{ name: field, class: "identity", cacheKey: false }])(engine);
-          engine.connection.seedOnly = {
-            fields: [field],
-            scope: "each",
-            refusal: "{field} is Acme only: no other engine's provider reads it. Remove {field} from this connection.",
-            projectionRefusal: null,
-          };
-        }),
-      );
-    const one = plant("acmeseedone", "plantedOne");
-    const two = plant("acmeseedtwo", "plantedTwo");
+    // order of their engines, and the planted key pair engine's set row last, though its id sorts first.
+    const one = eachPackage("acmeseedone", "plantedOne");
+    const two = eachPackage("acmeseedtwo", "plantedTwo");
+    const pair = keyPairPackage("acmekeypair");
     const register = STUDIO_GRANT_REGISTER.withPackageRows([
       packageRow(one, "acmeseedone", { connectionFieldClasses: [{ field: "plantedOne", class: "identity" }] }),
       packageRow(two, "acmeseedtwo", { connectionFieldClasses: [{ field: "plantedTwo", class: "identity" }] }),
+      packageRow(pair, "acmekeypair"),
     ]);
-    installServerCatalog(composeServerCatalog([two, one], [], register));
+    installServerCatalog(composeServerCatalog([two, pair, one], [], register));
     const parsed = SeedConfigSchema.safeParse({
       version: "1",
       connections: [{ ...seedBase("postgres"), apiKeyId: "k", plantedTwo: "b", plantedOne: "a" }],
@@ -218,26 +242,31 @@ describe("a provider package engine's seed-only fields on another engine's seed"
 
 describe("seed-only fields at projection", () => {
   const inMemory = (extra: Partial<SeedConnection>): SeedConnection =>
-    ({ id: "x", name: "X", type: "opensearch", host: "h", port: 9200, roles: ["*"], ...extra }) as SeedConnection;
+    ({ id: "x", name: "X", type: "mysql", host: "h", port: 3306, roles: ["*"], ...extra }) as SeedConnection;
 
-  test("an in-memory opensearch seed with an API key id is refused", () => {
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  test("an in-memory seed of another engine with a package engine's seed-only field is refused in its projection words", () => {
+    installKeyPair("acmekeypair");
     expect(() => filterByRoles([inMemory({ apiKeyId: "k" })], ["admin"])).toThrow(
-      'Seed connection "x" of type "opensearch" carries an Elasticsearch API key pair.',
+      'Seed connection "x" of type "mysql" carries an Acme Key API key pair.',
     );
   });
 
   test("an empty API key id is not a pair", () => {
+    installKeyPair("acmekeypair");
     expect(() => filterByRoles([inMemory({ apiKeyId: "" })], ["admin"])).not.toThrow();
   });
 });
 
-describe("no owning engine named in a comparison", () => {
-  // Every engine whose seed-only row core's table holds, read at run time, so no owner is named here either.
-  const OWNERS = new Set(
-    Object.keys(SEED_ONLY_FIELDS).filter((type) => SEED_ONLY_FIELDS[type as BundledEngineId] !== null),
-  );
-  if (OWNERS.size === 0)
-    throw new Error("SEED_ONLY_FIELDS holds no engine's seed-only row: the scan would find nothing");
+describe("no engine named in a comparison", () => {
+  // No bundled engine states a seed-only row since Elasticsearch moved into its provider package, and a package engine
+  // states its own in its manifest, so any engine may own one: every bundled engine id, read at run time, so none is
+  // named here either.
+  const OWNERS = new Set<string>(Object.keys(SEED_ONLY_FIELDS));
+  if (OWNERS.size === 0) throw new Error("SEED_ONLY_FIELDS is keyed by no engine: the scan would find nothing");
   const COMPARISONS = new Set([
     ts.SyntaxKind.EqualsEqualsEqualsToken,
     ts.SyntaxKind.ExclamationEqualsEqualsToken,

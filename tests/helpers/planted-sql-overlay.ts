@@ -3,7 +3,7 @@
  * M-67 to M-69), for the tests of a package engine's agent dialect: its manifest is the SDK's minimal manifest with its
  * agent segment requesting the SQL language and stating a dialect, eight function names, an estimating prefix no
  * bundled engine states, a statistics probe and a limit note, and, where a case states one, a catalog capture built
- * by a ninth function beside an object model stating its words' kinds; its package exports a function table of those
+ * by a ninth function beside an object model stating its words' kinds, and a catalog row mapper; its package exports a function table of those
  * names, each a recorder around the case's own function or the plant's default; its console execute honours
  * `readOnly` unless a case names other fields; and, where the language is granted, a register row grants it, agent
  * execution, the grammar its manifest declares and, where its execute honours `readOnly`, no read roots, so its
@@ -18,6 +18,7 @@ import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
 import {
   type AgentCaptureBuilder,
   type AgentCatalogComposer,
+  type AgentCatalogRead,
   type AgentDeclaredSchemaFold,
   type AgentDigitRunShapeTest,
   type AgentEmailShapeTest,
@@ -95,8 +96,11 @@ export const PLANTED_OVERLAY_DEFAULTS: PlantedOverlayFunctions = Object.freeze({
     ),
 });
 
-/** The name of a function of the planted table: one of the eight, or the capture builder where a capture is stated. */
-export type PlantedFunctionName = keyof PlantedOverlayFunctions | "captureBuild";
+/**
+ * The name of a function of the planted table: one of the eight, the capture builder where a capture is stated, or the
+ * row mapper where one is.
+ */
+export type PlantedFunctionName = keyof PlantedOverlayFunctions | "captureBuild" | "mapRows";
 
 /** A planted catalog capture: its declaration and the builder the table exports as `captureBuild`. */
 export interface PlantedCapture extends PlantedCaptureDeclaration {
@@ -110,6 +114,11 @@ export interface PlantedSqlOverlayOptions {
    * engine's object model (`kindWordsModel`); none by default, so the plant states eight names and no capture.
    */
   readonly capture?: PlantedCapture;
+  /**
+   * The catalog row mapper the catalog read states, exported as `mapRows`; none by default, so the catalog read states
+   * `mapRows: null`.
+   */
+  readonly mapRows?: NonNullable<AgentCatalogRead["mapRows"]>;
   /** Functions replacing the defaults, by name. */
   readonly functions?: Partial<PlantedOverlayFunctions>;
   /** The statistics probe the manifest declares; a single read of a planted table by default. */
@@ -150,6 +159,11 @@ export function plantedSqlOverlay(options: PlantedSqlOverlayOptions = {}): Plant
       if (options.capture !== undefined) {
         (engine as Record<string, unknown>).objects = kindWordsModel(options.capture.kindWords);
       }
+      if (options.mapRows !== undefined) {
+        const dialect = (engine.agent as { overlay: { dialect: { catalogRead: Record<string, unknown> } } }).overlay
+          .dialect;
+        dialect.catalogRead.mapRows = "mapRows";
+      }
       options.edit?.(engine);
     },
     honours,
@@ -159,6 +173,7 @@ export function plantedSqlOverlay(options: PlantedSqlOverlayOptions = {}): Plant
     ...PLANTED_OVERLAY_DEFAULTS,
     ...options.functions,
     ...(options.capture !== undefined && { captureBuild: options.capture.build }),
+    ...(options.mapRows !== undefined && { mapRows: options.mapRows }),
   };
   const table = Object.fromEntries(
     (Object.keys(chosen) as PlantedFunctionName[]).map((name) => [

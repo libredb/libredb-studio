@@ -458,15 +458,13 @@ describe("the claim record readers", () => {
         expect(memberReads(file, member)).toEqual([`${reader} reads ${member}`]);
       }
     }
-    // Vacuity: the two overlays that request the claim are in the source read.
+    // No overlay of the source read requests the claim since Elasticsearch's and OpenSearch's, the two that did, moved
+    // into their provider package, whose manifest states the request as data; each listed reader is held above.
     expect(
       files
         .filter((file) => file.path.endsWith(".ts") && file.text.includes(`${COMMAND_SHAPED}: true`))
         .map((file) => file.path),
-    ).toEqual([
-      "src/lib/agent/languages/sql/engines/elasticsearch.ts",
-      "src/lib/agent/languages/sql/engines/opensearch.ts",
-    ]);
+    ).toEqual([]);
 
     for (const [member, readers] of scans) {
       const planted = (text: string) =>

@@ -61,6 +61,7 @@ const CONFIRMATION_READER = "/statementLanguageData/confirmation/function";
 const CONNECTION_IMPORTER = "/connection/import/importer";
 const ROW_ACTION = "/editor/dialect/requestFunctions/rowAction";
 const CARD_CHECK = "/statementLanguageData/agent/card/check";
+const MAP_ROWS = "/agent/overlay/dialect/catalogRead/mapRows";
 
 /** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
 function captureRows(): Map<string, readonly Record<string, unknown>[]> {
@@ -1003,7 +1004,7 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(18);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(19);
   });
 
   test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {
@@ -1173,6 +1174,77 @@ describe("checkFunctionAnswer", () => {
         name,
         verdict: refusal,
       });
+    }
+    expect(calls).toBe(0);
+  });
+
+  test("a row mapper's answer is read as fields and rows, frozen", () => {
+    const handed = [{ TABLE_NAME: "orders" }, { TABLE_NAME: "lines" }];
+    const answer = {
+      fields: ["table_name", "position", "nullable", "comment"],
+      rows: [
+        { table_name: "orders", position: 1, nullable: true, comment: null },
+        { table_name: "lines", position: 2.5 },
+      ],
+      extra: "dropped",
+    };
+    const check = checkFunctionAnswer(MAP_ROWS, answer, ["columns", handed]);
+
+    expect(check.kind).toBe("read");
+    if (check.kind !== "read") return;
+    expect(check.answer).not.toBe(answer);
+    expect(check.answer).toEqual({
+      fields: ["table_name", "position", "nullable", "comment"],
+      rows: [
+        { table_name: "orders", position: 1, nullable: true, comment: null },
+        { table_name: "lines", position: 2.5 },
+      ],
+    });
+    expect([
+      Object.isFrozen(check.answer),
+      Object.isFrozen(check.answer.fields),
+      Object.isFrozen(check.answer.rows),
+      Object.isFrozen(check.answer.rows[0]),
+    ]).toEqual([true, true, true, true]);
+    expect(check.answer.rows[0]).not.toBe(answer.rows[0]);
+    // The package's own objects are left as they were.
+    expect(Object.isFrozen(answer.rows[0])).toBe(false);
+    expect(FUNCTION_ANSWER_FORMS[MAP_ROWS]).toBe("catalog-rows");
+  });
+
+  test("a row mapper answering more rows than it was handed, a cell that is no scalar or a key outside its fields is refused", () => {
+    const handed = [{ TABLE_NAME: "orders" }];
+    let calls = 0;
+    const getter = Object.defineProperty({}, "a", {
+      enumerable: true,
+      get() {
+        calls += 1;
+        return "x";
+      },
+    });
+    const overFields: unknown[] = [];
+    overFields.length = ANSWER_LIST_MAX.columns + 1;
+    const rows = (...list: unknown[]) => ({ fields: ["a"], rows: list });
+    const cases: [string, unknown, string][] = [
+      ["a promise", Promise.resolve({ fields: [], rows: [] }), "thenable"],
+      ["a list", [["a"], []], "wrong-form"],
+      ["more rows than handed", rows({ a: "x" }, { a: "y" }), "over-bound"],
+      ["fields past their bound", { fields: overFields, rows: [] }, "over-bound"],
+      ["fields that are no list", { fields: "a", rows: [] }, "wrong-form"],
+      ["a field that is no text", { fields: [1], rows: [] }, "wrong-form"],
+      ["an empty field", { fields: [""], rows: [] }, "wrong-form"],
+      ["a field named twice", { fields: ["a", "a"], rows: [] }, "wrong-form"],
+      ["rows that are no list", { fields: ["a"], rows: {} }, "wrong-form"],
+      ["a row that is no plain record", rows(["x"]), "wrong-form"],
+      ["a key outside its fields", rows({ b: "x" }), "wrong-form"],
+      ["a cell that is a record", rows({ a: { nested: true } }), "wrong-form"],
+      ["a cell that is a bigint", rows({ a: BigInt(1) }), "wrong-form"],
+      ["a cell that is no finite number", rows({ a: Number.NaN }), "wrong-form"],
+      ["a cell that is undefined", rows({ a: undefined }), "wrong-form"],
+      ["a cell behind a getter", rows(getter), "wrong-form"],
+    ];
+    for (const [name, answer, refusal] of cases) {
+      expect({ name, verdict: verdict(MAP_ROWS, answer, ["columns", handed]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
   });

@@ -244,7 +244,12 @@ describe("the connection form layout", () => {
   });
 
   test("draws the API-key pair as one row", () => {
-    expect(bodyOf("elasticsearch")).toEqual(["address", "login(user,password)", "apiKey(apiKeyId,apiKeySecret)"]);
+    const keyPair = spec(["host", "port", "user", "password", "apiKeyId", "apiKeySecret"]);
+    expect(connectionFormLayout(keyPair, {}).body.map(word)).toEqual([
+      "address",
+      "login(user,password)",
+      "apiKey(apiKeyId,apiKeySecret)",
+    ]);
   });
 
   test("draws a placeable field where the engine places it", () => {

@@ -150,10 +150,14 @@ import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 import {
   ACME_LANGUAGE_DATA,
   admittedManifest,
+  API_KEY_PAIR_PROJECTION,
+  API_KEY_PAIR_REFUSAL,
   type EditableEngine,
   PLANTED_HOST_PATH_FIELDS,
   rawManifest,
+  withApiKeyPair,
   withHostPathFields,
+  withLoosestClaims,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
 import { fixtureEngineDeclaration } from "../../helpers/fixture-engine-declaration";
@@ -573,20 +577,20 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       } as never;
     });
     const warned = plantedWarned();
-    const rows = projectConnectionTables([warned, admitted("elasticsearch"), refusing]);
+    // The planted engine that takes the API key pair states it as its seed-only set, with a projection refusal.
+    const keyPair = planted("acmekeypair", withApiKeyPair);
+    const rows = projectConnectionTables([warned, keyPair, refusing]);
     expect(Object.entries(rows.refused.acmerefused)).toEqual(
       refusing.connection.refused.map(({ field, refusal }) => [field, refusal]),
     );
     expect(Object.keys(rows.refused.acmerefused)).toEqual(["apiPath", "namespaces", "tlsServerName"]);
-    const seedOnly = admitted("elasticsearch").connection.seedOnly;
-    if (seedOnly === null) throw new Error("elasticsearch declares no seed-only fields");
-    expect(rows.seedOnly.elasticsearch).toEqual({
+    expect(rows.seedOnly.acmekeypair).toEqual({
       fields: ["apiKeyId", "apiKeySecret"],
       kind: "set",
-      refusal: seedOnly.refusal,
-      projectionRefusal: seedOnly.projectionRefusal,
+      refusal: API_KEY_PAIR_REFUSAL,
+      projectionRefusal: API_KEY_PAIR_PROJECTION,
     });
-    expect(rows.seedOnly.elasticsearch?.projectionRefusal).toContain('"{id}" of type "{type}"');
+    expect(rows.seedOnly.acmekeypair?.projectionRefusal).toContain('"{id}" of type "{type}"');
     expect(rows.refused.acmewarned).toEqual({ user: PLANTED_USER_REFUSAL });
     expect(rows.credentialWarnings).toEqual({
       acmerefused: refusing.connection.credentialWarnings,
@@ -1371,7 +1375,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       engine.connection = { ...engine.connection, agentCredential: { form: "pair", supersededBy: [] } };
       engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
     });
-    const set = [claims, keyed, ...["elasticsearch", "postgres", "databend"].map(admitted)];
+    // A planted SQL engine whose catalog read is a command and whose agent credential the API key pair supersedes.
+    const command = planted("acmecommand", (engine) => {
+      withLoosestClaims(engine);
+      withApiKeyPair(engine);
+      engine.connection.agentCredential = { form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] };
+    });
+    const set = [claims, keyed, command, ...["postgres", "databend"].map(admitted)];
     const requests = projectClaimRequests(set);
     const expected = (declaration: BundledDeclaration) => ({
       policy: declaration.policy,
@@ -1390,7 +1400,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       },
     });
 
-    expect(Object.keys(requests)).toEqual(["acmeclaimkey", "acmeclaims", "databend", "elasticsearch", "postgres"]);
+    expect(Object.keys(requests)).toEqual(["acmeclaimkey", "acmeclaims", "acmecommand", "databend", "postgres"]);
     for (const declaration of set) {
       expect(requests[declaration.id]).toEqual(expected(declaration));
       // Each member in the declaration's order, every key its own property.
@@ -1400,7 +1410,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // The agent mode claims as the declaration states them: a statement language or null, whether its catalog read is
     // a command, false where the declaration states no overlay, and the curated readings, the empty list included.
     expect(requests.postgres?.agent).toEqual({ statementLanguage: "sql", catalogReadCommandShaped: false });
-    expect(requests.elasticsearch?.agent).toEqual({ statementLanguage: "sql", catalogReadCommandShaped: true });
+    expect(requests.acmecommand?.agent).toEqual({ statementLanguage: "sql", catalogReadCommandShaped: true });
     expect(requests.databend?.agent).toEqual({ statementLanguage: null, catalogReadCommandShaped: false });
     expect(requests.postgres?.facets.agentReadings).toEqual(admitted("postgres").facets.agentReadings);
     expect(requests.acmeclaims?.facets).toEqual({ agentReadings: [] });
@@ -1411,7 +1421,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(requests.acmeclaims?.connection.hostPathFields).toEqual([...PLANTED_HOST_PATH_FIELDS]);
     expect(requests.acmeclaims?.connection.opensLocalFile).toBe(true);
     expect(requests.postgres?.connection.serverLevelWithoutDatabase).toBe(true);
-    expect(requests.elasticsearch?.connection.agentCredential).toEqual({
+    expect(requests.acmecommand?.connection.agentCredential).toEqual({
       form: "pair",
       supersededBy: ["apiKeyId", "apiKeySecret"],
     });
@@ -2758,11 +2768,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   }, 60000);
 
   test("bun run engines:generate regenerates a registry overlay's command flag change into the claim requests in one run", () => {
-    // The subject is chosen by shape, the first declaration whose overlay reads its catalog by command, so the case
-    // names no engine; its overlay is the module Studio's agent overlay registry holds for it.
-    const subject = ADMITTED.find((d) => d.agent.overlay?.dialect?.catalogRead?.commandShaped === true);
-    if (subject === undefined) throw new Error("no committed declaration states a command-shaped catalog read");
-    expect(typeIdRow(BUNDLED_CLAIM_REQUESTS, subject.id).agent.catalogReadCommandShaped).toBe(true);
+    // The subject is chosen by shape, the first declaration whose overlay reads its catalog by a SELECT, so the case
+    // names no engine; its overlay is the module Studio's agent overlay registry holds for it, and the case states its
+    // catalog read a command there. No committed overlay reads its catalog by command since Elasticsearch's and
+    // OpenSearch's moved into their provider package.
+    const subject = ADMITTED.find((d) => d.agent.overlay?.dialect?.catalogRead?.commandShaped === false);
+    if (subject === undefined) throw new Error("no committed declaration states a catalog read by SELECT");
+    expect(typeIdRow(BUNDLED_CLAIM_REQUESTS, subject.id).agent.catalogReadCommandShaped).toBe(false);
     const copy = generatingCopy();
     try {
       const overlay = path.join(
@@ -2773,8 +2785,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         `${subject.id}.ts`,
       );
       const source = readFileSync(overlay, "utf8");
-      expect(source.split("commandShaped: true,").length).toBe(2);
-      writeFileSync(overlay, source.replace("commandShaped: true,", "commandShaped: false,"));
+      const opening = /(_CATALOG_READ: AgentCatalogRead = Object\.freeze\(\{\n)/;
+      expect(source.split(opening).length).toBe(3);
+      writeFileSync(overlay, source.replace(opening, "$1  commandShaped: true,\n"));
 
       const run = copy.generate();
       expect(run.stderr).not.toContain("is not what the engine declarations project");
@@ -2782,10 +2795,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
       const regenerated = admittedDeclarations(path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY));
       const declaration = regenerated.find((d) => d.id === subject.id);
-      expect(declaration?.agent.overlay?.dialect?.catalogRead?.commandShaped).toBe(false);
+      expect(declaration?.agent.overlay?.dialect?.catalogRead?.commandShaped).toBe(true);
       const claims = readFileSync(path.join(copy.root, ENGINE_CLAIMS_MODULE), "utf8");
       expect(claims).toBe(renderClaimRequests(projectClaimRequests(regenerated)));
-      expect(projectClaimRequests(regenerated)[subject.id as DatabaseType].agent.catalogReadCommandShaped).toBe(false);
+      expect(projectClaimRequests(regenerated)[subject.id as DatabaseType].agent.catalogReadCommandShaped).toBe(true);
     } finally {
       copy.remove();
     }

@@ -145,9 +145,10 @@ const NOT_OFFERED = Object.freeze({
  *   capability: the agent reads them as a label (`agentEngineDeclarations` in src/lib/agent/engine-view.ts).
  * - `schemaRefreshPattern`: the record's declared pattern (`EngineRecord.schemaRefreshPattern`, clause M-96), or
  *   `NO_SCHEMA_REFRESH_PATTERN` where it states none, so no tree is refreshed on a statement.
- * - `supportsResultPagination`: true where the record states the paging Studio writes (`EngineRecord.paging`,
- *   docs/providers/CONTRACT.md, clause S-25), so the grid offers Load More for a page Studio bounded, and true where a
- *   package's console execute honours `offset`, so the grid offers it for a page the session applied, which is where
+ * - `supportsResultPagination`: true where the record states the paging Studio writes by the `limit-offset` clause
+ *   (`EngineRecord.paging`, docs/providers/CONTRACT.md, clause S-25), so the grid offers Load More for a page Studio
+ *   bounded, absent under the `limit` clause, which writes no page past offset 0, and, where the record states no
+ *   paging, true where a package's console execute honours `offset`, so the grid offers it for a page the session applied, which is where
  *   the query route offers the next one (`sessionPagedStatement` in src/lib/api/session-target.ts); absent otherwise.
  *   A legacy record states none, and its bridged session's offset is the bridge's, not a page its provider applies:
  *   provider-meta answers a legacy engine its provider's own capabilities.
@@ -200,13 +201,14 @@ export function recordCapabilities(
 }
 
 /**
- * Whether the grid offers Load More for `engine`'s pages: where the record states the paging Studio writes, or where a
+ * Whether the grid offers Load More for `engine`'s pages: where the record states the paging Studio writes by the
+ * `limit-offset` clause, never by `limit`, which writes no page past offset 0; or, where it states none, where a
  * provider package's console execute honours `offset`, so a page its session answered it applied is followed by the
  * next one the query route offers (`sessionPagedStatement` in src/lib/api/session-target.ts). A legacy record's bridged
  * session honours `offset` for every provider, paging or not, so it is not read for one; see `recordCapabilities`.
  */
 function offersNextPage(engine: EngineRecord, calls: DeclaredSession["calls"]): boolean {
-  if (engine.paging !== null) return true;
+  if (engine.paging !== null) return engine.paging.clause === "limit-offset";
   return engine.source.package !== null && calls.console.execute.honours.includes("offset");
 }
 

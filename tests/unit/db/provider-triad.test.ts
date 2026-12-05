@@ -644,3 +644,24 @@ test("spark lives in the package layout with no agent leg", () => {
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "spark"))).toBe(false);
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", "spark.json"))).toBe(false);
 });
+
+test("elasticsearch and opensearch live in one package with no agent leg", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-elasticsearch", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name ?? null])).toEqual([
+    ["elasticsearch", null],
+    ["opensearch", null],
+  ]);
+  for (const type of ["elasticsearch", "opensearch"] as const) {
+    expect(SHIPPED_DATABASE_TYPES).not.toContain(type);
+    expect(providerTriadViolations(REPOSITORY_ROOT, [type])).toEqual([]);
+    expect(providerTriad(REPOSITORY_ROOT, type)).toMatchObject({ type, layout: "package", agent: null });
+    expect(
+      existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", `${type}.ts`)),
+    ).toBe(false);
+  }
+});

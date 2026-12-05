@@ -470,74 +470,6 @@ describe("createDatabaseProvider", () => {
     expect(provider.type).toBe("db2");
   });
 
-  test('creates provider for type "elasticsearch"', async () => {
-    // Two type-ids resolve to ONE module (`providers/sql/search/index`), which is the
-    // first time that happens here - so both cases are asserted, and each is asserted
-    // to produce its OWN class. A copy-paste that returned the same provider for both
-    // would otherwise pass every other test in the suite.
-    const conn = makeConnection("elasticsearch", { port: 9200 });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("elasticsearch");
-  });
-
-  test('creates provider for type "opensearch"', async () => {
-    const conn = makeConnection("opensearch", { port: 9200 });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("opensearch");
-  });
-
-  test("the execution context rides along to elasticsearch: queryReadOnly answers only under the agent profile", async () => {
-    const conn = makeConnection("elasticsearch", { port: 9200 });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const editor = await createDatabaseProvider(conn);
-    if (profiled.queryReadOnly === undefined || editor.queryReadOnly === undefined) throw new Error("no queryReadOnly");
-    // A transport in place of a connection, answering one row, so only the context tells the two apart.
-    const sent: string[] = [];
-    const transport = {
-      queryBounded: async (sql: string) => {
-        sent.push(sql);
-        return { rows: [{ x: 1 }], fieldNames: ["x"], columnTypes: null, totalHits: null };
-      },
-    };
-    for (const provider of [profiled, editor]) {
-      Object.assign(provider, { transport, ensureConnected: () => undefined });
-    }
-    await expect(editor.queryReadOnly("SELECT 1", AGENT_BUDGET)).rejects.toThrow(
-      "Read-only execution requires a provider opened under the agent read-only profile",
-    );
-    expect(sent).toEqual([]);
-    await expect(profiled.queryReadOnly("SELECT 1", AGENT_BUDGET)).resolves.toMatchObject({ rows: [{ x: 1 }] });
-    expect(sent).toEqual(["SELECT 1"]);
-  });
-
-  test("the execution context rides along to opensearch: queryReadOnly answers only under the agent profile", async () => {
-    const conn = makeConnection("opensearch", { port: 9200 });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const editor = await createDatabaseProvider(conn);
-    if (profiled.queryReadOnly === undefined || editor.queryReadOnly === undefined) throw new Error("no queryReadOnly");
-    // A transport in place of a connection, answering one row, so only the context tells the two apart. OpenSearch
-    // reads its result limit before each agent statement, so the fake answers that read too.
-    const sent: string[] = [];
-    const transport = {
-      sqlResultLimit: async () => ({ setting: "plugins.query.size_limit", rows: 10_000 }),
-      queryBounded: async (sql: string) => {
-        sent.push(sql);
-        return { rows: [{ x: 1 }], fieldNames: ["x"], columnTypes: null, totalHits: null };
-      },
-    };
-    for (const provider of [profiled, editor]) {
-      Object.assign(provider, { transport, ensureConnected: () => undefined });
-    }
-    await expect(editor.queryReadOnly("SELECT 1", AGENT_BUDGET)).rejects.toThrow(
-      "Read-only execution requires a provider opened under the agent read-only profile",
-    );
-    expect(sent).toEqual([]);
-    await expect(profiled.queryReadOnly("SELECT 1", AGENT_BUDGET)).resolves.toMatchObject({ rows: [{ x: 1 }] });
-    expect(sent).toEqual(["SELECT 1"]);
-  });
-
   test("the execution context rides along to db2: queryReadOnly answers only under the agent profile", async () => {
     const conn = makeConnection("db2", { port: 50000, database: "TESTDB", allowInsecureAuth: true });
     const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
@@ -677,8 +609,6 @@ describe("createDatabaseProvider", () => {
     const overrides: Record<string, Partial<DatabaseConnection>> = {
       sqlite: { database: ":memory:" },
       oracle: { serviceName: "ORCL" } as Partial<DatabaseConnection>,
-      elasticsearch: { port: 9200 },
-      opensearch: { port: 9200 },
       clickhouse: { port: 8123, database: "demo" },
       cassandra: { port: 9042, database: "probe", localDataCenter: "datacenter1" } as Partial<DatabaseConnection>,
       libredb: { database: CENSUS_LIBREDB_FILE },
@@ -732,8 +662,6 @@ describe("createDatabaseProvider", () => {
     const overrides: Record<string, Partial<DatabaseConnection>> = {
       sqlite: { database: ":memory:" },
       oracle: { serviceName: "ORCL" } as Partial<DatabaseConnection>,
-      elasticsearch: { port: 9200 },
-      opensearch: { port: 9200 },
       clickhouse: { port: 8123, database: "demo" },
       cassandra: { port: 9042, database: "probe", localDataCenter: "datacenter1" } as Partial<DatabaseConnection>,
       libredb: { database: CENSUS_LIBREDB_FILE },

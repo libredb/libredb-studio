@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { CONNECTION_FIELDS } from "@/lib/db/connection-fields";
 import { createDatabaseProvider } from "@/lib/db/factory";
-import { SearchHttpTransport } from "@/lib/db/providers/sql/search/http-transport";
 import type { AgentCredentialForm } from "@/lib/db/types";
-import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
-import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
+import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyAgentCredentialTable, legacyRegisterTable } from "../../helpers/legacy-register";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
@@ -14,8 +12,6 @@ const LEGACY_TYPES = legacyEngineIds();
 
 const agentCredentialForm = legacyRegisterTable("agentCredentialForm");
 const agentCredential = legacyAgentCredentialTable();
-
-const STAND_IN_PASSWORD = ["not", "a", "real", "password"].join("-");
 
 /**
  * The agent credential form of every shipped engine's legacy row in the grant register, Studio's review of
@@ -107,34 +103,18 @@ describe("the legacy rows' agent credential against each provider's form and fie
         .map((field) => `${type}: ${field}`),
     );
     expect(foreign).toEqual([]);
-    // Vacuity: a superseding field is read.
-    expect(agentCredential.elasticsearch?.supersededBy.length).toBeGreaterThan(0);
   });
 
-  test("only Elasticsearch names a field that supersedes the agent's user and password", () => {
+  // The API key pair Elasticsearch's transport sends in preference to a user and password left with its engine for its
+  // provider package, whose manifest states it, so no legacy row names a superseding field and the rule above reads
+  // none: a row that names one fails here, and the rule above then reads it.
+  test("no legacy row names a field that supersedes the agent's user and password", () => {
     const superseding = Object.fromEntries(
       LEGACY_TYPES.flatMap((type) => {
         const fields = agentCredential[type]?.supersededBy ?? [];
         return fields.length === 0 ? [] : [[type, fields]];
       }),
     );
-    // src/lib/db/providers/sql/search/http-transport.ts: the API key pair is sent in preference to user and password.
-    expect(superseding).toEqual({ elasticsearch: ["apiKeyId", "apiKeySecret"] });
-  });
-
-  test("the Elasticsearch transport signs with the API key pair when a user and password stand beside it", () => {
-    const transport = new SearchHttpTransport(
-      "elasticsearch",
-      {
-        ...censusConnection("elasticsearch"),
-        apiKeyId: "not-a-real-key-id",
-        apiKeySecret: "not-a-real-key-secret",
-        user: "agent_reader",
-        password: STAND_IN_PASSWORD,
-      },
-      ALLOWS_PRIVATE_HOSTS,
-    );
-    const authorization = (transport as unknown as { readonly authorization?: string }).authorization ?? "";
-    expect(authorization.startsWith("ApiKey ")).toBe(true);
+    expect(superseding).toEqual({});
   });
 });

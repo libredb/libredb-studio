@@ -17,7 +17,7 @@
  * exactly one of them is wrong, and the repair is to the DECLARATION or to the design's table,
  * never to this expectation.
  *
- * THREE PROPERTIES OF THE POPULATION, each inherited from the two censuses beside this file
+ * TWO PROPERTIES OF THE POPULATION, each inherited from the two censuses beside this file
  * because each has been got wrong at least once:
  *
  * 1. The type-id list is DRIVEN from `EXTERNAL_DATABASE_TYPES` plus the embedded store, never
@@ -29,9 +29,6 @@
  *    structurally EXCLUDES MariaDB's `package` and `sequence`. MariaDB's `sequence` is one of the
  *    five `config` kinds that do have columns, so a census that read only unconnected providers
  *    could not see the declaration it is most likely to get wrong. The branch is driven below.
- * 3. `elasticsearch` and `opensearch` share ONE declaration constant (`SEARCH_OBJECT_KINDS` in
- *    `src/lib/db/providers/sql/search/index.ts`), so a mutation on one of their kinds fails two
- *    rows of this census at once. That is one kill, not two.
  *
  * AND ONE HOLE THIS FILE CLOSES, which neither other census needs. The expectation names kind
  * IDS, and a kind id in the table that no provider declares is silently satisfiable in one

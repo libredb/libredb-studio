@@ -19,7 +19,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     seedCheck: null,
   }),
   duckdb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  elasticsearch: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   libredb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   mysql: Object.freeze({
     scheme: "mysql",
@@ -27,7 +26,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["mysql://"] as const) }),
     seedCheck: null,
   }),
-  opensearch: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   oracle: Object.freeze({
     scheme: "oracle",
     urlTls: null,

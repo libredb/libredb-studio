@@ -315,8 +315,8 @@ export class QueryError extends DatabaseError {
 }
 
 /**
- * What `prepareQuery()` raises for a positive offset on an engine whose SQL cannot page a result: Cassandra's CQL and
- * Elasticsearch SQL have no OFFSET clause. A `QueryError`, so the query route answers it as before; its own class, so
+ * What `prepareQuery()` raises for a positive offset on an engine whose SQL cannot page a result: Cassandra's CQL has
+ * no OFFSET clause. A `QueryError`, so the query route answers it as before; its own class, so
  * MCP `run_read_query` answers exactly this refusal as `mcp_offset_unsupported`, in the provider's own sentence behind a
  * notice naming the provider, and every other failure of `prepareQuery()` as the engine's. Studio's own refusal of an
  * offset a provider's prepare did not apply is its subclass `StudioOffsetRefusal`.

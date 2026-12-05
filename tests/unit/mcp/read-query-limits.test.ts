@@ -79,7 +79,10 @@ const SERIALISED =
   "The server returned this result as one serialised value, which this server cannot bound. Select the rows themselves rather than one serialised value.";
 const OWN_LIMIT =
   "This query has its own LIMIT or TOP, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: LIMIT n OFFSET m.";
-/** Elasticsearch SQL has no OFFSET, so the next page is asked for by key, as measured on 9.1.4. */
+/**
+ * The paging words of an engine whose SQL has no OFFSET, which Studio writes for a package engine whose pages it writes
+ * with LIMIT alone: the next page is asked for by key, as measured on Elasticsearch 9.1.4.
+ */
 const KEYSET = "ORDER BY a unique field, and for the next page add WHERE that field > the last value read";
 const NO_OFFSET = `This engine's SQL has no OFFSET, so this query cannot be paged with offset. Page it in SQL: ${KEYSET}.`;
 /** CQL has no OFFSET either (a syntax error on 5.0.9): the next partitions by token, rows of one partition by key. */
@@ -96,18 +99,11 @@ const OWN_LIMIT_DB2 =
 describe("the texts", () => {
   test("are the design's words", () => {
     expect(inSqlPaging("postgres")).toBe("Page it in SQL: LIMIT n OFFSET m.");
-    expect(inSqlPaging("opensearch")).toBe("Page it in SQL: LIMIT n OFFSET m.");
-    expect(inSqlPaging("elasticsearch")).toBe(
-      "Page it in SQL: ORDER BY a unique field, and for the next page add WHERE that field > the last value read.",
-    );
     expect(inSqlPaging("cassandra")).toBe(`Page it in SQL: ${BY_TOKEN}.`);
     expect(inSqlPaging("oracle")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
     expect(inSqlPaging("db2")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
     expect(moreRowsThanPageableHint("postgres")).toBe(
       "More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
-    );
-    expect(moreRowsThanPageableHint("elasticsearch")).toBe(
-      "More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: ORDER BY a unique field, and for the next page add WHERE that field > the last value read.",
     );
     expect(moreRowsThanPageableHint("cassandra")).toBe(
       `More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: ${BY_TOKEN}.`,
@@ -159,12 +155,7 @@ describe("the texts", () => {
 
 /**
  * The statements each served engine takes, among those the fence admits, as measured on 2026-10-27: MariaDB 11.8
- * refuses `TABLE` where MySQL runs it, so a refusal names only what the connection's engine runs. Elasticsearch
- * 9.1.4, measured on 2026-11-01 through the agent read-only path, runs a `SELECT` and `EXPLAIN`, parses a `WITH` but
- * reads a name it defines as an index ("Unknown index"), and refuses `VALUES`, `TABLE` and `EXPLAIN ANALYZE` in its
- * grammar. OpenSearch 3.8.0, measured on 2026-11-02 through the agent read-only path, runs a `SELECT` and pages it
- * with `LIMIT n OFFSET m`; the path's statement check refuses a comment, a subquery, a `WITH`, a `JOIN` and a
- * double-quoted name, and the plugin refuses `WITH`, `VALUES`, `TABLE` and `EXPLAIN`. Oracle AI Database 26ai Free
+ * refuses `TABLE` where MySQL runs it, so a refusal names only what the connection's engine runs. Oracle AI Database 26ai Free
  * 23.26.3, measured on 2026-11-02 through the agent read-only path, runs a `SELECT` and a `WITH`, answers a bare
  * `VALUES` and `TABLE` with ORA-00900 and `EXPLAIN` with ORA-02000, and refuses `EXPLAIN PLAN`, which writes its rows
  * into PLAN_TABLE, inside the read-only transaction (ORA-01456).
@@ -179,14 +170,6 @@ describe("the accepted forms each engine's refusal names", () => {
     ["postgres", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
     ["duckdb", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
     ["mysql", "a SELECT (a WITH is fine), VALUES, TABLE (MySQL, not MariaDB), or EXPLAIN without ANALYZE"],
-    [
-      "elasticsearch",
-      "a SELECT that reads at most one index expression, with no comment, subquery, WITH or JOIN, or an EXPLAIN of such a SELECT",
-    ],
-    [
-      "opensearch",
-      "a SELECT that reads at most one index expression, with no comment, subquery, WITH, JOIN or double quote (quote a name in backticks)",
-    ],
     ["oracle", "a SELECT (a WITH is fine)"],
     ["db2", "a SELECT (a WITH is fine), or VALUES"],
     ["cassandra", "a SELECT of one table of the connection's keyspace or of system_schema"],
@@ -200,9 +183,8 @@ describe("the accepted forms each engine's refusal names", () => {
     for (const type of RUN_READ_QUERY_TYPES) expect(READ_QUERY_FORMS[type]).not.toBeNull();
   });
 
-  test("every engine pages with OFFSET but Elasticsearch and Cassandra, whose SQL has none", () => {
-    expect(RUN_READ_QUERY_TYPES.filter((type) => !pagesWithOffset(type))).toEqual(["cassandra", "elasticsearch"]);
-    expect(READ_QUERY_FORMS.elasticsearch?.paging).toBe(KEYSET);
+  test("every engine pages with OFFSET but Cassandra, whose SQL has none", () => {
+    expect(RUN_READ_QUERY_TYPES.filter((type) => !pagesWithOffset(type))).toEqual(["cassandra"]);
     expect(READ_QUERY_FORMS.cassandra?.paging).toBe(BY_TOKEN);
   });
 
@@ -292,6 +274,30 @@ describe("a package engine's read query forms", () => {
     });
   });
 
+  test("a package engine whose pages Studio writes with LIMIT alone is refused offset paging in Studio's key words", async () => {
+    const LIMITED = plantedEngineId();
+    const limited = () =>
+      mcpPackageSqlCatalog({
+        id: LIMITED,
+        statements: STATEMENTS,
+        declare: (engine) => {
+          declare(engine);
+          (engine.sqlText.paging as { clause: string }).clause = "limit";
+        },
+      });
+    await withCatalog(limited(), () => {
+      const type = LIMITED as DatabaseType;
+      expect(pagesWithOffset(type)).toBe(false);
+      expect(inSqlPaging(type)).toBe(`Page it in SQL: ${KEYSET}.`);
+      expect(moreRowsThanPageableHint(type)).toBe(
+        `More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: ${KEYSET}.`,
+      );
+      expect(offsetRefusalText("SELECT k FROM probe_buckets", type)).toBe(NO_OFFSET);
+      expect(offsetRefusalText("SELECT k FROM probe_buckets ORDER BY k LIMIT 5", type)).toBe(NO_OFFSET);
+      expect(offsetRefusalText("EXPLAIN SELECT k FROM probe_buckets", type)).toBe(NOT_PAGEABLE);
+    });
+  });
+
   // A characterization: each text refuses such a value by name before this change, and keeps doing so when it reads
   // the engine's record.
   test("every text refuses a value that names no engine by name", () => {
@@ -309,25 +315,6 @@ describe("a package engine's read query forms", () => {
 
 describe("the offset rule", () => {
   test.each([
-    ["SELECT k FROM probe_buckets", "elasticsearch", NO_OFFSET],
-    ["SELECT k FROM probe_buckets ORDER BY k LIMIT 5", "elasticsearch", NO_OFFSET],
-    [
-      "EXPLAIN SELECT k FROM probe_buckets",
-      "elasticsearch",
-      "This statement's result cannot be paged. Call again without offset.",
-    ],
-    // OpenSearch's SQL has an OFFSET, so its offset refusals are the shared ones.
-    ["SELECT k FROM probe_buckets ORDER BY k LIMIT 5", "opensearch", OWN_LIMIT],
-    [
-      "SELECT k FROM probe_buckets",
-      "opensearch",
-      "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
-    ],
-    [
-      "EXPLAIN SELECT k FROM probe_buckets",
-      "opensearch",
-      "This statement's result cannot be paged. Call again without offset.",
-    ],
     // Oracle's own row limiting clause, its OFFSET form, and ROWNUM each count as the query's own limit.
     ["SELECT id FROM t ORDER BY id FETCH FIRST 3 ROWS ONLY", "oracle", OWN_LIMIT_ORACLE],
     ["SELECT id FROM t ORDER BY id OFFSET 1 ROWS FETCH NEXT 3 ROWS ONLY", "oracle", OWN_LIMIT_ORACLE],
@@ -544,7 +531,7 @@ describe("a failure is answered by its class", () => {
     expect(classifyReadQueryFailure(new RowBudgetRefusal(words(), "oracle"), 1_000, deadline, texts)).toEqual(
       tooLarge(texts.rows ?? ""),
     );
-    for (const type of ["postgres", "opensearch"] as const) {
+    for (const type of ["postgres"] as const) {
       expect(tooLargeTextsOf(type)).toEqual({});
     }
   });

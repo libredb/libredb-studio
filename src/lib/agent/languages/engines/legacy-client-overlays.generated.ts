@@ -22,23 +22,11 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
       dialect: Object.freeze({ catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" }),
     }),
   }),
-  elasticsearch: Object.freeze({
-    family: "sql",
-    overlay: Object.freeze({
-      dialect: Object.freeze({ catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" }),
-    }),
-  }),
   libredb: Object.freeze({ family: "libredbkv", overlay: Object.freeze({}) }),
   mysql: Object.freeze({
     family: "sql",
     overlay: Object.freeze({
       dialect: Object.freeze({ catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" }),
-    }),
-  }),
-  opensearch: Object.freeze({
-    family: "sql",
-    overlay: Object.freeze({
-      dialect: Object.freeze({ catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" }),
     }),
   }),
   oracle: Object.freeze({

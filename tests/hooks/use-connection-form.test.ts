@@ -27,6 +27,10 @@ import "../helpers/mock-navigation";
 const OPERATOR_ENGINE = "acmeformoperator";
 const OPERATOR_ONLY = ["acmeHostNote", "acmeKeyPath"] as const;
 const OPERATOR_DRAWN = "acmeDrawnNote";
+/** A planted package engine that takes the API key pair, rendered in a catalog that serves it. */
+const KEY_PAIR_ENGINE = "acmeformkeypair";
+const KEY_PAIR_CATALOG = plantedClientCatalog([KEY_PAIR_ENGINE]).client;
+
 const operatorCatalog = plantedClientCatalog(
   [OPERATOR_ENGINE],
   [],
@@ -78,8 +82,8 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   // The planted engine that opens a local file: a path and nothing else.
   acmefileform: ["database"],
   druid: ["host", "port", "user", "password"],
-  elasticsearch: ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"],
-  opensearch: ["host", "port", "user", "password"],
+  // The planted engine that takes the API key pair.
+  acmeformkeypair: ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"],
   // The planted engine that declares a SASL mechanism field of its own, as Kafka does: no database is taken, so under
   // the fallback below `buildConnection` would write a `database` and never a `saslMechanism`.
   acmeformsasl: ["host", "port", "saslMechanism", "user", "password"],
@@ -3528,20 +3532,22 @@ describe("useConnectionForm", () => {
     }
   });
 
-  // ── buildConnection with the Elasticsearch API key pair ─────────────────
+  // ── buildConnection with the API key pair, on a planted engine that takes it ─
 
-  test("buildConnection includes the Elasticsearch API key pair", async () => {
+  test("buildConnection includes the API key pair of an engine that takes it", async () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
     });
+    const apiKeyId = `key-id-${crypto.randomUUID()}`;
+    const apiKeySecret = crypto.randomUUID();
 
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
+    const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog: KEY_PAIR_CATALOG });
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("elasticsearch");
-      result.current.setApiKeyId("seed-key-id");
-      result.current.setApiKeySecret("seed-key-secret");
+      result.current.setType(KEY_PAIR_ENGINE);
+      result.current.setApiKeyId(apiKeyId);
+      result.current.setApiKeySecret(apiKeySecret);
     });
 
     await act(async () => {
@@ -3552,25 +3558,25 @@ describe("useConnectionForm", () => {
       (call) => typeof call[0] === "string" && call[0].includes("/api/db/test-connection"),
     );
     const body = JSON.parse(testCall![1]!.body as string);
-    expect(body.apiKeyId).toBe("seed-key-id");
-    expect(body.apiKeySecret).toBe("seed-key-secret");
+    expect(body.apiKeyId).toBe(apiKeyId);
+    expect(body.apiKeySecret).toBe(apiKeySecret);
   });
 
   test("an API key pair typed for another engine is not sent", async () => {
-    // The fields are on elasticsearch's connectionFields list, not on a type
-    // branch inside buildConnection. Carrying them onto OpenSearch would store a
-    // pair that engine refuses.
+    // The fields are on the planted engine's connectionFields list, not on a type
+    // branch inside buildConnection. Carrying them onto PostgreSQL would store a
+    // pair that engine never reads.
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
     });
 
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-    act(() => result.current.setType("postgres"));
+    const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog: KEY_PAIR_CATALOG });
+    act(() => result.current.setType(KEY_PAIR_ENGINE));
 
     act(() => {
-      result.current.setType("opensearch");
-      result.current.setApiKeyId("seed-key-id");
-      result.current.setApiKeySecret("seed-key-secret");
+      result.current.setApiKeyId(`key-id-${crypto.randomUUID()}`);
+      result.current.setApiKeySecret(crypto.randomUUID());
+      result.current.setType("postgres");
     });
 
     await act(async () => {

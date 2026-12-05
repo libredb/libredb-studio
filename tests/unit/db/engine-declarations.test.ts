@@ -131,7 +131,6 @@ import {
   REFUSED_CONNECTION_FIELDS,
   SEED_ONLY_FIELDS,
   type SeedAgentCredential,
-  seedOnlyProjectionRefusal,
   seedOnlyRefusal,
 } from "@/lib/db/connection-fields";
 import {
@@ -1251,10 +1250,7 @@ describe("the committed declarations", () => {
     expect(authored("postgres").connection.serverLevelWithoutDatabase).toBe(true);
     expect(plantedAuthored().connection.opensLocalFile).toBe(true);
     expect(plantedHostAuthored().connection.hostPathFields).toEqual([...PLANTED_HOST_PATH_FIELDS]);
-    expect(authored("elasticsearch").connection.agentCredential).toEqual({
-      form: "pair",
-      supersededBy: ["apiKeyId", "apiKeySecret"],
-    });
+    expect(authored("postgres").connection.agentCredential).toEqual({ form: "pair", supersededBy: [] });
     expect(authored("libredb").connection.agentCredential).toBeNull();
     // The facets are authored whole: the monitoring panels, the maintenance operations and their specs, and the agent
     // readings, a request agent mode reads only as Studio's grant of it. The agent's statement language is a request
@@ -1307,7 +1303,7 @@ describe("the committed declarations", () => {
     expect(
       differing((type, declaration) => sameValue(authored(type).connection.refused, declaration.connection.refused)),
     ).toEqual([]);
-    expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).connection.refused.length > 0)).toBe(true);
+    // No legacy engine refuses a field since the search engines' move took the last; the equality above holds every engine to its declaration.
     // Every engine's credential warnings are authored as they are declared; vacuity: some engine declares one.
     expect(
       differing((type, declaration) =>
@@ -2191,26 +2187,16 @@ describe("the census", () => {
   });
 
   test("connection.seedOnly is the engine's SEED_ONLY_FIELDS row, and every refusal Studio renders from it is the sentence the table gave", () => {
-    const samples: readonly [string, string][] = [
-      ["seed-one", "opensearch"],
-      ["warehouse_2", "postgres"],
-    ];
     // The sentences the table's functions gave before the rows were projected from the declarations, each written out
     // whole so the renderers are held to text no projection produced: the refusals in each engine's census module
-    // (`seedOnlyRefusals`), Elasticsearch's projection refusal here.
-    const elasticsearchProjection = (id: string, type: string) =>
-      `Seed connection "${id}" of type "${type}" carries an Elasticsearch API key pair. The pair is Elasticsearch-only; OpenSearch's security plugin has not been measured to accept Authorization: ApiKey, so the seed is refused rather than projected as a connection that silently falls back to user/password.`;
+    // (`seedOnlyRefusals`). No legacy row states a projection refusal since Elasticsearch, the one that did, moved into
+    // its provider package, so a row that states one fails here until its sentence is written out beside it.
     const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
       const row = SEED_ONLY_FIELDS[type];
       const seedOnly = d.connection.seedOnly;
       if (row === null || seedOnly === null) return row === seedOnly;
       const refusals = censusOf(type).seedOnlyRefusals;
-      const projectionMatches =
-        seedOnly.projectionRefusal === null
-          ? row.projectionRefusal === null && type !== "elasticsearch"
-          : samples.every(
-              ([id, other]) => seedOnlyProjectionRefusal(row, id, other) === elasticsearchProjection(id, other),
-            );
+      const projectionMatches = seedOnly.projectionRefusal === null && row.projectionRefusal === null;
       return (
         sameList(seedOnly.fields, row.fields) &&
         seedOnly.scope === row.kind &&
@@ -2233,9 +2219,7 @@ describe("the census", () => {
     const entries = (d: BundledDeclaration) => d.connection.refused.map(({ field, refusal }) => [field, refusal]);
 
     expect(differing((type, d) => sameValue(entries(d), Object.entries(REFUSED_CONNECTION_FIELDS[type])))).toEqual([]);
-    expect(
-      SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.refused.length > 0).length,
-    ).toBeGreaterThan(0);
+    // No legacy engine refuses a field since the search engines' move took the last.
   });
 
   test("core refuses a connection that sets a refused field with the sentence its declaration states", () => {
@@ -2559,8 +2543,9 @@ describe("the census", () => {
         return held !== undefined && sameValue(declaredDialectData(overlay.dialect), dialectData(held));
       }),
     ).toEqual([]);
-    // Vacuity: some engine states each plan form, the command flag, an uncountable pattern and a capture, and some SQL
-    // engine composes none of them.
+    // Vacuity: some engine states each plan form, an uncountable pattern and a capture, and some SQL engine composes
+    // none of them; no legacy engine states the command flag since Elasticsearch and OpenSearch, the two that did, moved
+    // into their provider package, so only its false value is read here.
     const dialects = SHIPPED_DATABASE_TYPES.flatMap((type) => {
       const dialect = declared(type).agent.overlay?.dialect;
       return dialect === null || dialect === undefined ? [] : [dialect];
@@ -2569,7 +2554,6 @@ describe("the census", () => {
     // No engine Studio bundles states a session-mode estimate or an uncountable profile type since SQL Server moved into
     // its provider package.
     expect(dialects.some((dialect) => dialect.planEstimate === null)).toBe(true);
-    expect(dialects.some((dialect) => dialect.catalogRead?.commandShaped === true)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogRead?.commandShaped === false)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogCapture !== null)).toBe(true);
     expect(dialects.some((dialect) => dialect.catalogCapture === null)).toBe(true);
@@ -3514,10 +3498,14 @@ describe("the census", () => {
     );
     // Vacuity: some row states each nullable fact and some row leaves it out, some row turns tagged runs off, and some
     // row declares more than one clause, whose order sameValue keeps. No row states confirmConfigKeys since Apache
-    // Spark's provider, the one that did, moved into a package, so the fact is not held here.
+    // Spark's provider, the one that did, moved into a package, so the fact is not held here. No legacy row states the
+    // single-quote reading since Elasticsearch, the one that did, moved into its provider package, so only its absence
+    // is read here.
     const facts = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.grammar);
     for (const member of ["doubleQuoteBackslashEscapes", "singleQuoteBackslashEscapes"] as const) {
       expect(facts.some((grammar) => grammar[member] === null)).toBe(true);
+    }
+    for (const member of ["doubleQuoteBackslashEscapes"] as const) {
       expect(facts.some((grammar) => grammar[member] !== null)).toBe(true);
     }
     expect(facts.some((grammar) => !grammar.dollarTags)).toBe(true);

@@ -27,7 +27,6 @@ import { namedList } from "@/lib/agent/engine-support";
 import { AGENT_HISTORY_MAX_CONVERSATIONS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterEngines } from "../helpers/legacy-register";
-import { providerDirectoryFiles } from "../helpers/provider-directory-map";
 import { providerTriad } from "../helpers/provider-layout";
 import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 
@@ -290,17 +289,15 @@ const DEFINES_QUERY_READ_ONLY = /^\s+(public\s+)?(override\s+)?(async\s+)?queryR
 
 /**
  * The provider files that implement a listed engine's `queryReadOnly`, which `docs/AGENT.md` links in its engine
- * paragraph, read from the tree: the files of the engine's provider code (`providerTriad`), a directory's files narrowed
- * to the engine's own and the shared ones where two type-ids share it (`providerDirectoryFiles`), that define the method.
+ * paragraph, read from the tree: the files of the engine's provider code (`providerTriad`) that define the method.
  */
 function readOnlyProviderFiles(type: DatabaseType): string[] {
   const code = providerTriad(ROOT, type).code;
   const files = statSync(code).isFile()
     ? [code]
-    : (providerDirectoryFiles(code, type) ??
-      readdirSync(code)
+    : readdirSync(code)
         .filter((name) => name.endsWith(".ts"))
-        .map((name) => path.join(code, name)));
+        .map((name) => path.join(code, name));
   return files
     .filter((file) => DEFINES_QUERY_READ_ONLY.test(readFileSync(file, "utf8")))
     .map((file) => path.relative(ROOT, file).split(path.sep).join("/"));

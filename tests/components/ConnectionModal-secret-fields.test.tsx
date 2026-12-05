@@ -8,6 +8,7 @@ import { ConnectionModal } from "@/components/ConnectionModal";
 import { getDBConfig, isFileBased, offersSshTunnel, sslPanelOffered } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 
 /**
  * Every field of the connection dialog that holds a secret or key material keeps the browser's spell checker and
@@ -64,6 +65,9 @@ function offending(found: Map<string, Field>): string[] {
 function renderDialog() {
   render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
 }
+
+/** A planted package engine that takes the API key pair; its display name is the SDK minimal manifest's, ExampleDB. */
+const KEY_PAIR_ENGINE = "acmesecretkeypair";
 
 // One test per engine, each on a fresh dialog: walked in one test, the thirty-odd engines ran past bun's five-second
 // timeout on a loaded CI runner. Every field any test collects also lands here, for the reach check at the end.
@@ -136,6 +140,23 @@ describe("the connection dialog's secret fields turn spell checking, autocorrect
       keypair: ["host", "privateKey", "privateKeyPassphrase"],
       pat: ["host", "password"],
     });
+    expect(offending(found)).toEqual([]);
+  });
+
+  test("on a planted package engine that takes the API key pair", () => {
+    // No bundled engine takes the pair since Elasticsearch moved into its provider package, so its secret half is
+    // walked on a planted engine whose fields take it, as the package's do.
+    const catalog = plantedClientCatalog([KEY_PAIR_ENGINE], [], {
+      [KEY_PAIR_ENGINE]: (engine) => {
+        engine.connection.fields = ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"];
+      },
+    }).client;
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog });
+    fireEvent.click(screen.getByRole("button", { name: "ExampleDB" }));
+    const found = new Map<string, Field>();
+    collect(found);
+    expect([...found.keys()]).toContain("apiKeySecret");
+    for (const [key, field] of found) reached.set(key, field);
     expect(offending(found)).toEqual([]);
   });
 

@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { FUNCTION_ANSWER_FORMS, FUNCTION_TABLE_SLOTS, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { BOUND_FUNCTION_SLOTS, unboundFunctionPointers } from "@/lib/provider-host/bound-function-slots";
 
-/** An engine stating a name at the capture builder and at each slot Studio still refuses. */
+/** An engine stating a name at the capture builder, at the row mapper and at each slot Studio still refuses. */
 function statingEngine(): unknown {
   return {
     agent: {
@@ -26,13 +26,12 @@ function statingEngine(): unknown {
 }
 
 describe("the bound function slots", () => {
-  test("a capture builder is a bound slot, and a retry, a row mapper and a grounding derivation are still refused", () => {
+  test("a capture builder and a row mapper are bound slots, and a retry and a grounding derivation are still refused", () => {
     const { names, unread } = readFunctionSlots(statingEngine());
     expect(unread).toEqual([]);
     expect(unboundFunctionPointers(names)).toEqual([
       "/agent/overlay/dialect/catalogRead/retry/matches",
       "/agent/overlay/dialect/catalogRead/retry/rewrite",
-      "/agent/overlay/dialect/catalogRead/mapRows",
       "/agent/overlay/grounding",
     ]);
     // Every bound slot is one of the table's, in its order, and one whose answer form the SDK states.
@@ -41,6 +40,7 @@ describe("the bound function slots", () => {
     expect(bound).toEqual(tableSlots.filter((slot) => bound.includes(slot)));
     expect([...bound].sort()).toEqual(Object.keys(FUNCTION_ANSWER_FORMS).sort());
     expect(bound).toContain("/agent/overlay/dialect/catalogCapture/build");
+    expect(bound).toContain("/agent/overlay/dialect/catalogRead/mapRows");
   });
 
   test("a request reader is a bound slot", () => {
@@ -145,7 +145,7 @@ describe("the bound function slots", () => {
     expect(unboundFunctionPointers(stated.names)).toEqual([]);
     expect([BOUND_FUNCTION_SLOTS.at(-2), FUNCTION_TABLE_SLOTS.at(-2)]).toEqual([rowAction, rowAction]);
     const bound: readonly string[] = BOUND_FUNCTION_SLOTS;
-    expect(bound).toHaveLength(18);
+    expect(bound).toHaveLength(19);
     expect([...bound].sort()).toEqual(Object.keys(FUNCTION_ANSWER_FORMS).sort());
   });
 
@@ -162,7 +162,7 @@ describe("the bound function slots", () => {
     expect(unboundFunctionPointers(stated.names)).toEqual([]);
     expect([BOUND_FUNCTION_SLOTS.at(-1), FUNCTION_TABLE_SLOTS.at(-1)]).toEqual([check, check]);
     const bound: readonly string[] = BOUND_FUNCTION_SLOTS;
-    expect(bound).toHaveLength(18);
+    expect(bound).toHaveLength(19);
     expect([...bound].sort()).toEqual(Object.keys(FUNCTION_ANSWER_FORMS).sort());
   });
 });

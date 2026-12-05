@@ -45,7 +45,6 @@ import {
 } from "@/lib/db/providers/sql/snowflake/account-host";
 import { CONNECTION_FIELDS as FIELD_CLASS } from "@/lib/storage/secret-fields";
 import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
-import { PROVIDER_DIRECTORY_MAP, providerDirectoryFiles } from "../../helpers/provider-directory-map";
 import {
   declareCredentialWarnings,
   SYNTHETIC_NO_SECRET,
@@ -116,26 +115,6 @@ describe("db-ui-config", () => {
       for (const type of ALL_TYPES) {
         expect([type, getDBConfig(type).showConnectionStringToggle]).toEqual([type, withToggle.includes(type)]);
       }
-    });
-
-    test("elasticsearch offers the API key pair, and OpenSearch does not", () => {
-      // #708. Deleting either half from elasticsearch's list (or adding either to
-      // opensearch's) is the silent loss the maintainer measured: every other suite
-      // stayed green. The form reads this list; the transport refuses the pair on
-      // OpenSearch rather than sending it.
-      expect(getDBConfig("elasticsearch").connectionFields).toEqual([
-        "host",
-        "port",
-        "user",
-        "password",
-        "apiKeyId",
-        "apiKeySecret",
-      ]);
-      expect(getDBConfig("opensearch").connectionFields).toEqual(["host", "port", "user", "password"]);
-      expect(takesConnectionField("elasticsearch", "apiKeyId")).toBe(true);
-      expect(takesConnectionField("elasticsearch", "apiKeySecret")).toBe(true);
-      expect(takesConnectionField("opensearch", "apiKeyId")).toBe(false);
-      expect(takesConnectionField("opensearch", "apiKeySecret")).toBe(false);
     });
 
     test("cassandra asks for the data centre its driver refuses to start without", () => {
@@ -330,14 +309,12 @@ describe("db-ui-config", () => {
 
     const providerSource = (type: DatabaseType): string => {
       const base = path.join(ROOT, "src/lib/db/providers", moduleForType(type));
-      // A directory that serves two type-ids declares which of its files each one reads
-      // (tests/helpers/provider-directory-map.ts); any other directory is read whole.
+      // A provider directory is read whole.
       const files = existsSync(`${base}.ts`)
         ? [`${base}.ts`]
-        : (providerDirectoryFiles(base, type) ??
-          readdirSync(base, { recursive: true, encoding: "utf8" })
+        : readdirSync(base, { recursive: true, encoding: "utf8" })
             .map((entry) => path.join(base, entry))
-            .filter((entry) => entry.endsWith(".ts")));
+            .filter((entry) => entry.endsWith(".ts"));
       const source = files.map((file) => readFileSync(file, "utf8")).join("\n");
       return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     };
@@ -348,23 +325,15 @@ describe("db-ui-config", () => {
     });
 
     /**
-     * A directory that serves two type-ids (`PROVIDER_DIRECTORY_MAP` in tests/helpers/provider-directory-map.ts) has a
-     * connection layer both read, so a field it reads is offered when either type-id's dialog draws it: a shared
-     * connection layer may read a field one of its type-ids refuses. The type-aware census
-     * (tests/unit/lib/db/provider-field-census.test.ts) holds the same union rule. A field an engine refuses by name
-     * is never read by its own provider: core refuses it before the build (`REFUSED_CONNECTION_FIELDS`).
+     * Whether `type`'s dialog draws the field. A field an engine refuses by name is never read by its own provider:
+     * core refuses it before the build (`REFUSED_CONNECTION_FIELDS`).
      */
-    const offeredByDirectory = (type: DatabaseType, field: "user" | "database"): boolean => {
-      const directory = moduleForType(type);
-      const types = Object.hasOwn(PROVIDER_DIRECTORY_MAP, directory)
-        ? ALL_TYPES.filter((other) => moduleForType(other) === directory)
-        : [type];
-      return types.some((other) => getDBConfig(other).connectionFields.includes(field));
-    };
+    const offered = (type: DatabaseType, field: "user" | "database"): boolean =>
+      getDBConfig(type).connectionFields.includes(field);
 
     test.each(["user", "database"] as const)("a provider that reads config.%s is given it", (field) => {
       const diverging = ALL_TYPES.filter(
-        (type) => new RegExp(`config\\.${field}\\b`).test(providerSource(type)) !== offeredByDirectory(type, field),
+        (type) => new RegExp(`config\\.${field}\\b`).test(providerSource(type)) !== offered(type, field),
       );
       expect(diverging).toEqual([]);
     });
@@ -377,9 +346,9 @@ describe("db-ui-config", () => {
     */
     describe("takesConnectionField", () => {
       test("answers for the engines whose field set is not the networked default", () => {
-        // The two HTTP-Basic search engines take a credential but name their index in
-        // the statement.
-        for (const type of ["elasticsearch", "opensearch"] as const) {
+        // No legacy HTTP-Basic engine naming its datasource or index in the statement is left since the search engines'
+        // move.
+        for (const type of [] as DatabaseType[]) {
           expect(takesConnectionField(type, "user")).toBe(true);
           expect(takesConnectionField(type, "database")).toBe(false);
         }

@@ -534,7 +534,7 @@ services:
       # template and a data stream are all created over REST - so the fixture is a
       # script, mounted read-only and run by hand or by `docker exec`. The exact
       # commands are in docs/providers/elasticsearch.md.
-      - ./docker/search-init:/opt/search-init:ro
+      - ./packages/provider-elasticsearch/tests/fixtures/docker/search-init:/opt/search-init:ro
     ports:
       # 9200 is the HTTP API, the only protocol this provider speaks. 9300 (transport) is
       # deliberately not published: there is no transport-protocol client in this codebase.
@@ -566,7 +566,7 @@ services:
     volumes:
       # The same fixture script, unchanged: every endpoint it calls answered identically
       # on both products (#789). See docs/providers/opensearch.md for the commands.
-      - ./docker/search-init:/opt/search-init:ro
+      - ./packages/provider-elasticsearch/tests/fixtures/docker/search-init:/opt/search-init:ro
     ports:
       # 9201 on the host because both products ship on 9200 in the container and the
       # elasticsearch service above already publishes it. The provider's default port stays

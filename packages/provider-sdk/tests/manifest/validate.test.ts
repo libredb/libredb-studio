@@ -2278,6 +2278,16 @@ describe("schema refusals", () => {
     }
   });
 
+  test("a page clause of limit is admitted beside readQueryForms", () => {
+    const limited = manifest((m) => {
+      sqlTextOf(m).paging = { clause: "limit", unpagedEndings: [] };
+      sqlTextOf(m).readQueryForms = { statements: "a SELECT" };
+    });
+
+    expect(refusalsFor(limited)).toEqual([]);
+    expect(validator.validateEngine(limited.engines[0]).admitted).toBe(true);
+  });
+
   test("read query forms stated without paging are refused as read-query-forms-without-paging, at their pointer", () => {
     const FORMS = `${SQL_TEXT}/readQueryForms`;
     const unpaged = manifest((m) => (sqlTextOf(m).readQueryForms = { statements: "a SELECT" }));

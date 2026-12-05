@@ -4,8 +4,6 @@ import {
   MySQLIcon,
   OracleIcon,
   LibreDBIcon,
-  ElasticsearchIcon,
-  OpenSearchIcon,
   CassandraIcon,
   DuckDBIcon,
   Db2Icon,
@@ -69,14 +67,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   duckdb: branded(CONNECTION_FORM.duckdb, DuckDBIcon, "text-hue-yellow-alt"),
   oracle: branded(CONNECTION_FORM.oracle, OracleIcon, "text-hue-red"),
   db2: branded(CONNECTION_FORM.db2, Db2Icon, "text-hue-purple"),
-  // The Elastic mark's own hues are teal (#00bfb3) and yellow (#fed10a); teal-400
-  // and yellow-400 are already owned by druid and clickhouse, and the distinct-colour
-  // assertion in tests/unit/lib/db-ui-config.test.ts rules a duplicate out. teal-300
-  // is the nearest free shade to the brand teal.
-  elasticsearch: branded(CONNECTION_FORM.elasticsearch, ElasticsearchIcon, "text-hue-teal-alt"),
-  // OpenSearch's Pacific Blue (#005EB8) is deeper and bluer than postgres' own
-  // blue-400, which already owns "blue" here; indigo-400 is the nearest free shade.
-  opensearch: branded(CONNECTION_FORM.opensearch, OpenSearchIcon, "text-hue-indigo"),
   // Cassandra's own mark is a mid-cyan eye (#1287B1). sky-400 is mssql's and the
   // distinct-colour assertion in tests/unit/lib/db-ui-config.test.ts rules a
   // duplicate out, so sky-300 is the nearest free shade.

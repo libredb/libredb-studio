@@ -183,7 +183,6 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
       refusal: "{field} and {field} again, but never {id} or {type}.",
       projectionRefusal: 'Seed "{id}" of "{type}", "{id}" again, never {field}.',
     };
-    const elasticsearch = SEED_ONLY_FIELDS.elasticsearch as SeedOnlyFields;
 
     expect(seedOnlyRefusal(row, "registerMap")).toBe("registerMap and registerMap again, but never {id} or {type}.");
     expect(seedOnlyRefusal(row, "{field}$&$1$$")).toBe(
@@ -191,9 +190,6 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
     );
     expect(seedOnlyProjectionRefusal(row, "{type}$&", "{id}$'")).toBe(
       `Seed "{type}$&" of "{id}$'", "{type}$&" again, never {field}.`,
-    );
-    expect(seedOnlyProjectionRefusal(elasticsearch, "{type}$&", "opensearch")).toStartWith(
-      'Seed connection "{type}$&" of type "opensearch" carries an Elasticsearch API key pair.',
     );
     // A row that declares no projection refusal is refused by its fields' names when one is asked of it.
     const unprojected: SeedOnlyFields = {
@@ -223,7 +219,8 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
       const refused = censusOf(id).refusedConnectionFields;
       return refused === null ? [] : [[id, Object.keys(refused)]];
     });
-    expect(stated.length).toBeGreaterThan(0);
+    // No legacy engine refuses a connection field since the search engines' move took the last; the equality below
+    // still holds every census to the table.
     expect(Object.fromEntries(refusing)).toEqual(Object.fromEntries(stated));
     for (const id of EVERY_TYPE as BundledEngineId[]) {
       for (const [field, sentence] of Object.entries(REFUSED_CONNECTION_FIELDS[id])) {

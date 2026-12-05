@@ -13,7 +13,7 @@ import {
 
 const PG = resolveSqlGrammar("postgres");
 const BATCHES = batchScriptGrammar();
-const ES = resolveSqlGrammar("elasticsearch");
+const MYSQL = resolveSqlGrammar("mysql");
 const TWO = "SELECT 1;\n\nSELECT 2;"; // targets [0, 8) and [11, 19); length 20
 /** A rule that holds a grammar, as `runnableTarget` takes it. */
 type GrammarInput = RunTargetInput & { readonly grammar: SqlGrammar };
@@ -51,7 +51,7 @@ describe("a selection", () => {
         sqlAt("SELECT a FROM t LIMIT 2;", 24, {
           selection: { start: 0, end: 24 },
           statementTerminator: "none",
-          grammar: ES,
+          grammar: MYSQL,
         }),
       ),
     ).toEqual({ statement: "SELECT a FROM t LIMIT 2", range: { start: 0, end: 24 } });
@@ -63,20 +63,20 @@ describe("a selection", () => {
         sqlAt("SELECT 1; SELECT 2;", 19, {
           selection: { start: 0, end: 19 },
           statementTerminator: "none",
-          grammar: ES,
+          grammar: MYSQL,
         }),
       ),
     ).toEqual({ statement: "SELECT 1; SELECT 2;", range: { start: 0, end: 19 } });
   });
 
   test("one statement on an engine with a terminator keeps its `;`", () => {
-    expect(runTarget(sqlAt("SELECT a FROM t LIMIT 2;", 24, { selection: { start: 0, end: 24 }, grammar: ES }))).toEqual(
-      { statement: "SELECT a FROM t LIMIT 2;", range: { start: 0, end: 24 } },
-    );
+    expect(
+      runTarget(sqlAt("SELECT a FROM t LIMIT 2;", 24, { selection: { start: 0, end: 24 }, grammar: MYSQL })),
+    ).toEqual({ statement: "SELECT a FROM t LIMIT 2;", range: { start: 0, end: 24 } });
   });
 
   test("the terminator exception applies to the sql editor language only", () => {
-    expect(selectionTarget("SELECT 1;", { editorLanguage: "json", statementTerminator: "none", grammar: ES })).toBe(
+    expect(selectionTarget("SELECT 1;", { editorLanguage: "json", statementTerminator: "none", grammar: MYSQL })).toBe(
       "SELECT 1;",
     );
   });
@@ -151,7 +151,7 @@ describe("no grammar", () => {
     // Under a terminator-less engine a one-statement selection is read through the splitter; with no grammar it is
     // sent exactly as selected.
     expect(selectionTarget("SELECT 1;", rule)).toBe("SELECT 1;");
-    expect(selectionTarget("SELECT 1;", { ...rule, grammar: ES })).toBe("SELECT 1");
+    expect(selectionTarget("SELECT 1;", { ...rule, grammar: MYSQL })).toBe("SELECT 1");
     expect(selectionTarget("   ", rule)).toBeNull();
     expect(cursorTarget(TWO, 12, rule)).toBeNull();
     // So the whole rule sends the selection, or else the whole text with no range.
@@ -266,7 +266,7 @@ describe("runnableTarget", () => {
         sqlAt("SELECT a FROM t LIMIT 2;", 24, {
           selection: { start: 0, end: 24 },
           statementTerminator: "none",
-          grammar: ES,
+          grammar: MYSQL,
         }),
       ),
     ).toEqual({ statement: "SELECT a FROM t LIMIT 2", range: { start: 0, end: 24 } });

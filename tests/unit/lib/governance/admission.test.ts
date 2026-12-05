@@ -44,6 +44,7 @@ import {
   admittedFor,
   admittedManifest,
   packageRow,
+  withApiKeyPair,
   withEngineRecord,
   withLoosestClaims,
 } from "../../../helpers/package-catalog";
@@ -81,11 +82,21 @@ const admit = (rows: readonly ConnectionRow[], options: Partial<AdmissionOptions
   admitConnectionRows(rows, { ...OPTIONS, ...options });
 
 /**
- * What `read` answers with Studio's own catalog installed, the grants of each engine `changes` names replaced by its
- * record's grants and the change, and forgotten whatever `read` does, so no case leaves a catalog behind.
+ * Studio's own catalog with a planted package engine served beside it that takes the API key pair and states it as its
+ * seed-only row (`withApiKeyPair`), so a row of another engine carrying the pair is one Studio's seed validation refuses.
+ */
+function keyPairCatalog() {
+  const pkg = admittedFor("acmekeypair-pkg", admittedManifest("acmekeypair", withApiKeyPair));
+  return composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmekeypair")]));
+}
+
+/**
+ * What `read` answers with Studio's own catalog installed, beside the planted key pair engine (`keyPairCatalog`), the
+ * grants of each engine `changes` names replaced by its record's grants and the change, and forgotten whatever `read`
+ * does, so no case leaves a catalog behind.
  */
 function underCatalog<T>(changes: Readonly<Record<string, Partial<EngineGrants>>>, read: () => T): T {
-  let catalog = composeServerCatalog([], [], STUDIO_GRANT_REGISTER);
+  let catalog = keyPairCatalog();
   for (const [id, change] of Object.entries(changes)) {
     catalog = withEngineRecord(catalog, id, (engine) => ({
       ...engine,
@@ -587,14 +598,17 @@ describe("admitConnectionRows", () => {
   });
 
   test("a merged record that Studio's seed validation refuses is DEFINITION_INVALID at the first issue's path and level", () => {
-    // The read credential of a PostgreSQL row carries the Elasticsearch-only API key pair: the row is skipped.
-    const apiKey = admit([connectionRow({ read: { ...READ, apiKeyId: "example-only-key-id" } })]);
+    // The read credential of a PostgreSQL row carries the API key pair only a planted package engine reads: the row is
+    // skipped.
+    const apiKey = underCatalog({}, () =>
+      admit([connectionRow({ read: { ...READ, apiKeyId: "example-only-key-id" } })]),
+    );
     expect(apiKey.admitted).toEqual([]);
     expect(itemsOf(apiKey)).toEqual([skipItem(ID, "DEFINITION_INVALID", { level: "read", path: "apiKeyId" })]);
 
     // The write credential of a PostgreSQL row carries the same key pair: the row is kept with read access only.
     const keyId = `example-only-${crypto.randomUUID()}`;
-    const writeKey = admit([connectionRow({ write: { ...WRITE, apiKeyId: keyId } })]);
+    const writeKey = underCatalog({}, () => admit([connectionRow({ write: { ...WRITE, apiKeyId: keyId } })]));
     expect(writeKey.admitted.map((connection) => [connection.read.user, connection.write])).toEqual([
       ["reader", undefined],
     ]);

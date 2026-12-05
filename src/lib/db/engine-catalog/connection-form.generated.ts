@@ -148,28 +148,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  elasticsearch: Object.freeze({
-    displayName: "Elasticsearch",
-    defaults: Object.freeze({ port: 9200 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([] as const),
-      hints: Object.freeze([] as const),
-      placeholders: Object.freeze([] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   libredb: Object.freeze({
     displayName: "LibreDB",
     defaults: Object.freeze({}),
@@ -195,28 +173,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
   mysql: Object.freeze({
     displayName: "MySQL",
     defaults: Object.freeze({ port: 3306 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([] as const),
-      hints: Object.freeze([] as const),
-      placeholders: Object.freeze([] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
-  opensearch: Object.freeze({
-    displayName: "OpenSearch",
-    defaults: Object.freeze({ port: 9200 }),
     tls: Object.freeze({
       modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
     }),

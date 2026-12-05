@@ -1346,8 +1346,8 @@ describe("planted violations yield exactly their findings", () => {
     expect(boundaryFindings(prepend(posture, "function duckDbPlan() {}"))).toEqual([
       `${posture}#duckDbPlan: R8c duckDbPlan`,
     ]);
-    expect(boundaryFindings(prepend(posture, "const OpenSearchCap = 2;"))).toEqual([
-      `${posture}#OpenSearchCap: R8c OpenSearchCap`,
+    expect(boundaryFindings(prepend(posture, "const LibreDbCap = 2;"))).toEqual([
+      `${posture}#LibreDbCap: R8c LibreDbCap`,
     ]);
   });
 

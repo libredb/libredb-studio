@@ -929,14 +929,14 @@ describe("buildResultExport — the bare names the remaining reachable dialects 
     expect(ddl({ c: "year" }, undefined)).toContain('"c" BIGINT');
   });
 
-  // The three dialects no row could be measured for: the two search endpoints parse no CREATE TABLE, and the embedded
-  // store declares `queryLanguage: "json"`, so no SQL statement is ever built for it to read.
+  // The one dialect no row could be measured for: the embedded store declares `queryLanguage: "json"`, so no SQL
+  // statement is ever built for it to read.
   // A file for one of those is a file meant to run somewhere else, so it gets the same
   // portable spelling as no dialect at all rather than a guessed row.
   test("writes portable standard SQL for the dialects that parse no CREATE TABLE", () => {
     // The identifier quoting differs per dialect and is not what this is about, so the
     // assertion is on the type name alone.
-    for (const dialect of ["elasticsearch", "opensearch", "libredb"] as const) {
+    for (const dialect of ["libredb"] as const) {
       expect(ddl({ c: "VARCHAR2" }, dialect)).toContain(" TEXT\n");
       expect(ddl({ c: "BINARY_DOUBLE" }, dialect)).toContain(" DOUBLE PRECISION\n");
     }

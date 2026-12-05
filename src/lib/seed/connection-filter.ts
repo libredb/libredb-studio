@@ -1,5 +1,5 @@
-import { SEED_ONLY_FIELDS, seedOnlyProjectionRefusal } from "@/lib/db/connection-fields";
-import { type EngineRecord, servedEngineRecord, serverEngine } from "@/lib/db/server-catalog";
+import { seedOnlyProjectionRefusal } from "@/lib/db/connection-fields";
+import { type EngineRecord, servedEngineRecord, servedEngines, serverEngine } from "@/lib/db/server-catalog";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { withoutSecretFields } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection, DatabaseType, SSLConfig } from "@/lib/types";
@@ -36,10 +36,15 @@ export function rolesMatch(connectionRoles: string[], userRoles: string[]): bool
   return connectionRoles.some((r) => userRoles.includes(r));
 }
 
-/** The mapper's own gate on a field only one engine reads: why, at that engine's row of SEED_ONLY_FIELDS in src/lib/db/connection-fields.ts. */
+/**
+ * The mapper's own gate on a field only one engine reads: why, at that engine's `connection.seedOnly` row, which every
+ * engine the server serves states on its record (`servedEngines` in src/lib/db/server-catalog.ts), a bundled engine's
+ * from its declaration and a provider package engine's from its manifest, as the seed schema reads them at load.
+ */
 function assertSeedOnlyFieldsBelong(conn: SeedConnection): void {
   const fields = conn as Readonly<Record<string, unknown>>;
-  for (const [owner, row] of Object.entries(SEED_ONLY_FIELDS)) {
+  for (const [owner, engine] of servedEngines()) {
+    const row = engine.connection.seedOnly;
     if (!row?.projectionRefusal || owner === conn.type) continue;
     if (!row.fields.some((field) => fields[field])) continue;
     throw new Error(seedOnlyProjectionRefusal(row, conn.id, conn.type));
