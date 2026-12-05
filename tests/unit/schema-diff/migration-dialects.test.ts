@@ -123,7 +123,7 @@ describe("migration dialect regressions (#284)", () => {
     });
   }
 
-  for (const dialect of ["oracle", "cassandra"] as const) {
+  for (const dialect of ["oracle"] as const) {
     test(`${dialect}: object names cannot escape generated comments with a newline`, () => {
       const attack = "x\r\nDELETE FROM valuable;\n--";
       const sql = generateMigrationSQL(

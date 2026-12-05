@@ -1,13 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import {
-  PostgreSQLIcon,
-  MySQLIcon,
-  OracleIcon,
-  LibreDBIcon,
-  CassandraIcon,
-  DuckDBIcon,
-  Db2Icon,
-} from "@/components/icons/db-icons";
+import { PostgreSQLIcon, MySQLIcon, OracleIcon, LibreDBIcon, DuckDBIcon, Db2Icon } from "@/components/icons/db-icons";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import { CONNECTION_FORM, type ConnectionFormSpec, connectionFormOf } from "@/lib/db/connection-form";
@@ -61,10 +53,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   duckdb: branded(CONNECTION_FORM.duckdb, DuckDBIcon, "text-hue-yellow-alt"),
   oracle: branded(CONNECTION_FORM.oracle, OracleIcon, "text-hue-red"),
   db2: branded(CONNECTION_FORM.db2, Db2Icon, "text-hue-purple"),
-  // Cassandra's own mark is a mid-cyan eye (#1287B1). sky-400 is mssql's and the
-  // distinct-colour assertion in tests/unit/lib/db-ui-config.test.ts rules a
-  // duplicate out, so sky-300 is the nearest free shade.
-  cassandra: branded(CONNECTION_FORM.cassandra, CassandraIcon, "text-hue-sky-alt"),
   // A generic bucket drawn for Studio, never a vendor's logo.
   // `hue-green` was Kafka's; of the hues with no identity `-alt` (amber, pink, green, cyan), `green-alt` left the light
   // set's minimum where it was within 0.0006 and the dark one unchanged, which is why `green` joined IDENTITY_ALTS in

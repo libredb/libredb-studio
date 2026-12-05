@@ -35,7 +35,6 @@ import {
   standardPrimaryKey,
 } from "@/lib/db/migration-ddl/shared";
 import type { ColumnDiff, ForeignKeyDdl, IndexDdl } from "@/lib/db/migration-ddl/types";
-import { CASSANDRA_CREATE_TABLE_REFUSAL } from "@/lib/db/providers/sql/cassandra/migration-ddl";
 import { MYSQL_DROP_INDEX, MYSQL_MODIFY_COLUMN } from "@/lib/db/providers/sql/mysql-migration-ddl";
 import { ORACLE_DROP_TABLE } from "@/lib/db/providers/sql/oracle-migration-ddl";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
@@ -198,10 +197,19 @@ describe("Studio's migration DDL, composed from the declarations", () => {
   });
 
   test("a written declaration's CREATE TABLE is written with its key writers or refused with its line writer", () => {
-    const cassandra = MIGRATION_DDL.cassandra;
-    if (cassandra.tableDdl !== "written") throw new Error("cassandra's migration DDL writes no table DDL");
-    expect(cassandra.createTable).toEqual({ kind: "refused", createTableRefusal: CASSANDRA_CREATE_TABLE_REFUSAL });
-    expect(Object.keys(cassandra.createTable)).toEqual(["kind", "createTableRefusal"]);
+    // No bundled declaration refuses its CREATE TABLE, so a written entry stating the refused form with a declined line.
+    const refused = composeMigrationDdl(
+      "postgres",
+      {
+        ...writtenEntry("postgres"),
+        createTable: { kind: "refused", createTableRefusal: { decline: "-- No table." } },
+      },
+      MIGRATION_DDL_FUNCTIONS,
+    );
+    if (refused.tableDdl !== "written") throw new Error("the refused form's migration DDL writes no table DDL");
+    if (refused.createTable.kind !== "refused") throw new Error("the refused form wrote its CREATE TABLE");
+    expect(Object.keys(refused.createTable)).toEqual(["kind", "createTableRefusal"]);
+    expect(refused.createTable.createTableRefusal("t")).toBe("-- No table.");
     const postgres = MIGRATION_DDL.postgres;
     if (postgres.tableDdl !== "written") throw new Error("postgres's migration DDL writes no table DDL");
     expect(Object.keys(postgres.createTable)).toEqual(["kind", "primaryKey", "foreignKey"]);
@@ -253,17 +261,16 @@ describe("Studio's migration DDL, composed from the declarations", () => {
         MIGRATION_DDL_FUNCTIONS,
       ),
     ).toThrow('postgres names the function "createTableRefusal", which Studio holds no function for.');
-    const cassandra = writtenEntry("cassandra");
     expect(() =>
       composeMigrationDdl(
-        "cassandra",
+        "mysql",
         {
-          ...cassandra,
+          ...mysql,
           createTable: { kind: "written", primaryKey: "createTablePrimaryKey", foreignKey: "createTableForeignKey" },
         },
         MIGRATION_DDL_FUNCTIONS,
       ),
-    ).toThrow('cassandra names the function "createTablePrimaryKey", which Studio holds no function for.');
+    ).toThrow('mysql names the function "createTablePrimaryKey", which Studio holds no function for.');
     // A refused engine holds no function of its own at any slot: mysql's first own name, its index drop, is refused.
     expect(() =>
       composeMigrationDdl(REFUSED.id, { ...mysql, reasons: REFUSED.entry.reasons }, MIGRATION_DDL_FUNCTIONS),
@@ -311,9 +318,6 @@ describe("Studio's migration DDL, composed from the declarations", () => {
     expect(writing.length).toBeGreaterThan(0);
     expect(bindings.length).toBeGreaterThan(writing.length);
     expect([...new Set(bindings)].sort()).toEqual(writing.sort());
-    expect(MIGRATION_DDL_FUNCTIONS.createTableRefusals.cassandra?.createTableRefusal).toBe(
-      CASSANDRA_CREATE_TABLE_REFUSAL,
-    );
     expect(MIGRATION_DDL_FUNCTIONS.dropIndexes.mysql?.dropIndex).toBe(MYSQL_DROP_INDEX);
     expect(MIGRATION_DDL_FUNCTIONS.dropTables.oracle?.dropTable).toBe(ORACLE_DROP_TABLE);
     // An engine naming only shared functions has no row: its row binds them by their vocabulary names.

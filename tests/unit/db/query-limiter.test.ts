@@ -1749,7 +1749,20 @@ describe("analyzeQuery: a mention in a comment or a literal is not the statement
   provider's own regex, and `LIMIT 3 ALLOW FILTERING` - an existing bound followed
   by a trailing clause - was not read as bounded at all, so the old path emitted
   `LIMIT 3 LIMIT 500 ALLOW FILTERING`. All four now come from the one declaration.
+  No engine Studio bundles declares the CQL clauses since Apache Cassandra moved into its
+  provider package, so their rows read a planted grammar that declares them as CQL does.
 */
+
+/** A planted grammar declaring CQL's three trailing clauses and reading `//` as a line comment. */
+const TRAILING = plantedSqlGrammar((facts) => {
+  facts.doubleSlashComment = true;
+  facts.trailingLimitClauses = [
+    { source: "\\s+ALLOW\\s+FILTERING\\s*$", flags: "i" },
+    { source: "\\s+BYPASS\\s+CACHE\\s*$", flags: "i" },
+    { source: "\\s+USING\\s+TIMEOUT\\s+[^()\\s]+\\s*$", flags: "i" },
+  ];
+});
+
 describe("a declared trailing clause keeps its place after the bound (#1398)", () => {
   test("Materialize AS OF AT LEAST: the bound goes before it", () => {
     const result = applyQueryLimit("SELECT * FROM ui_mv AS OF AT LEAST 0", 500, 0, {}, "postgres");
@@ -1763,74 +1776,65 @@ describe("a declared trailing clause keeps its place after the bound (#1398)", (
   });
 
   test("ScyllaDB BYPASS CACHE: the bound goes before it", () => {
-    const result = applyQueryLimit("SELECT * FROM shop.e2e_t BYPASS CACHE", 500, 0, {}, "cassandra");
+    const result = applyLimitUnderGrammar("SELECT * FROM shop.e2e_t BYPASS CACHE", 500, 0, TRAILING);
     expect(result.sql).toBe("SELECT * FROM shop.e2e_t LIMIT 500 BYPASS CACHE");
     expect(result.wasLimited).toBe(true);
   });
 
   test("ScyllaDB USING TIMEOUT: the bound goes before it", () => {
-    const result = applyQueryLimit("SELECT * FROM shop.e2e_t USING TIMEOUT 5s", 500, 0, {}, "cassandra");
+    const result = applyLimitUnderGrammar("SELECT * FROM shop.e2e_t USING TIMEOUT 5s", 500, 0, TRAILING);
     expect(result.sql).toBe("SELECT * FROM shop.e2e_t LIMIT 500 USING TIMEOUT 5s");
   });
 
   test("both ScyllaDB clauses in one statement: the bound goes before the run", () => {
-    const result = applyQueryLimit("SELECT * FROM shop.e2e_t USING TIMEOUT 5s BYPASS CACHE", 500, 0, {}, "cassandra");
+    const result = applyLimitUnderGrammar("SELECT * FROM shop.e2e_t USING TIMEOUT 5s BYPASS CACHE", 500, 0, TRAILING);
     expect(result.sql).toBe("SELECT * FROM shop.e2e_t LIMIT 500 USING TIMEOUT 5s BYPASS CACHE");
   });
 
   test("ALLOW FILTERING: the bound goes before it, the writer's spacing preserved", () => {
-    const result = applyQueryLimit(
+    const result = applyLimitUnderGrammar(
       "SELECT * FROM probe.orders WHERE amount > 5 ALLOW FILTERING",
       500,
       0,
-      {},
-      "cassandra",
+      TRAILING,
     );
     expect(result.sql).toBe("SELECT * FROM probe.orders WHERE amount > 5 LIMIT 500 ALLOW FILTERING");
   });
 
   test("an existing bound followed by a trailing clause is recognised and left alone", () => {
-    for (const [sql, type] of [
-      ["SELECT * FROM shop.e2e_t LIMIT 10 BYPASS CACHE", "cassandra"],
-      ["SELECT * FROM probe.orders WHERE amount > 5 LIMIT 3 ALLOW FILTERING", "cassandra"],
-      ["SELECT * FROM ui_mv LIMIT 10 AS OF AT LEAST 0", "postgres"],
+    for (const [sql, grammar] of [
+      ["SELECT * FROM shop.e2e_t LIMIT 10 BYPASS CACHE", TRAILING],
+      ["SELECT * FROM probe.orders WHERE amount > 5 LIMIT 3 ALLOW FILTERING", TRAILING],
+      ["SELECT * FROM ui_mv LIMIT 10 AS OF AT LEAST 0", resolveSqlGrammar("postgres")],
     ] as const) {
-      const result = applyQueryLimit(sql, 500, 0, {}, type);
+      const result = applyLimitUnderGrammar(sql, 500, 0, grammar);
       expect(result.wasLimited).toBe(false);
       expect(result.sql).toBe(sql);
-      expect(analyzeQuery(sql, type).hasLimit).toBe(true);
+      expect(analyzeUnderGrammar(sql, grammar).hasLimit).toBe(true);
     }
   });
 
   test("forceLimit replaces the bound once, keeping the clause after it", () => {
-    const result = applyQueryLimit(
-      "SELECT * FROM shop.e2e_t LIMIT 10 BYPASS CACHE",
-      20,
-      0,
-      { forceLimit: true },
-      "cassandra",
-    );
+    const result = applyLimitUnderGrammar("SELECT * FROM shop.e2e_t LIMIT 10 BYPASS CACHE", 20, 0, TRAILING, {
+      forceLimit: true,
+    });
     expect(result.sql).toBe("SELECT * FROM shop.e2e_t LIMIT 20 BYPASS CACHE");
   });
 
   test("forceLimit strips an OFFSET bound before the clause too", () => {
-    const result = applyQueryLimit(
-      "SELECT * FROM shop.e2e_t LIMIT 10 OFFSET 5 BYPASS CACHE",
-      20,
-      0,
-      { forceLimit: true },
-      "cassandra",
-    );
+    const result = applyLimitUnderGrammar("SELECT * FROM shop.e2e_t LIMIT 10 OFFSET 5 BYPASS CACHE", 20, 0, TRAILING, {
+      forceLimit: true,
+    });
     expect(result.sql).toBe("SELECT * FROM shop.e2e_t LIMIT 20 BYPASS CACHE");
   });
 
   test("trailing trivia is still re-attached after the clause", () => {
-    const result = applyQueryLimit("SELECT * FROM shop.e2e_t BYPASS CACHE; -- note", 500, 0, {}, "cassandra");
+    const result = applyLimitUnderGrammar("SELECT * FROM shop.e2e_t BYPASS CACHE; -- note", 500, 0, TRAILING);
     expect(result.sql).toBe("SELECT * FROM shop.e2e_t LIMIT 500 BYPASS CACHE; -- note");
   });
 
   test("the clause words inside a literal are not a clause", () => {
-    const result = applyQueryLimit("SELECT * FROM t WHERE note = 'BYPASS CACHE'", 500, 0, {}, "cassandra");
+    const result = applyLimitUnderGrammar("SELECT * FROM t WHERE note = 'BYPASS CACHE'", 500, 0, TRAILING);
     expect(result.sql).toBe("SELECT * FROM t WHERE note = 'BYPASS CACHE' LIMIT 500");
   });
 
@@ -1866,12 +1870,11 @@ describe("the clause patterns keep their guards (#1398)", () => {
   });
 
   test("a USING TIMEOUT followed by a parenthesis is not the clause", () => {
-    const result = applyQueryLimit(
+    const result = applyLimitUnderGrammar(
       "SELECT * FROM t WHERE id IN (SELECT id FROM u USING TIMEOUT 5s)",
       500,
       0,
-      {},
-      "cassandra",
+      TRAILING,
     );
     expect(result.sql).toBe("SELECT * FROM t WHERE id IN (SELECT id FROM u USING TIMEOUT 5s) LIMIT 500");
   });
@@ -1887,13 +1890,13 @@ describe("the clause patterns keep their guards (#1398)", () => {
 // and the clause and the probes read code only.
 describe("a comment before a trailing clause keeps the bound in code (#1398 review)", () => {
   test("-- note before ALLOW FILTERING: the bound is written before the comment", () => {
-    const result = applyQueryLimit("SELECT * FROM big -- note\nALLOW FILTERING", 500, 0, {}, "cassandra");
+    const result = applyLimitUnderGrammar("SELECT * FROM big -- note\nALLOW FILTERING", 500, 0, TRAILING);
     expect(result.sql).toBe("SELECT * FROM big LIMIT 500 -- note\nALLOW FILTERING");
     expect(result.wasLimited).toBe(true);
   });
 
   test("// note before BYPASS CACHE: the bound is written before the comment", () => {
-    const result = applyQueryLimit("SELECT * FROM shop.e2e_t // note\nBYPASS CACHE", 500, 0, {}, "cassandra");
+    const result = applyLimitUnderGrammar("SELECT * FROM shop.e2e_t // note\nBYPASS CACHE", 500, 0, TRAILING);
     expect(result.sql).toBe("SELECT * FROM shop.e2e_t LIMIT 500 // note\nBYPASS CACHE");
     expect(result.wasLimited).toBe(true);
   });
@@ -1905,16 +1908,16 @@ describe("a comment before a trailing clause keeps the bound in code (#1398 revi
   });
 
   test("a commented-out bound before the clause is not read as real", () => {
-    const info = analyzeQuery("SELECT * FROM big -- LIMIT 5\nALLOW FILTERING", "cassandra");
+    const info = analyzeUnderGrammar("SELECT * FROM big -- LIMIT 5\nALLOW FILTERING", TRAILING);
     expect(info.hasLimit).toBe(false);
 
-    const result = applyQueryLimit("SELECT * FROM big -- LIMIT 5\nALLOW FILTERING", 500, 0, {}, "cassandra");
+    const result = applyLimitUnderGrammar("SELECT * FROM big -- LIMIT 5\nALLOW FILTERING", 500, 0, TRAILING);
     expect(result.sql).toBe("SELECT * FROM big LIMIT 500 -- LIMIT 5\nALLOW FILTERING");
     expect(result.wasLimited).toBe(true);
   });
 
   test("a real bound before a comment before the clause is still recognised", () => {
-    const result = applyQueryLimit("SELECT * FROM big LIMIT 5 -- note\nALLOW FILTERING", 500, 0, {}, "cassandra");
+    const result = applyLimitUnderGrammar("SELECT * FROM big LIMIT 5 -- note\nALLOW FILTERING", 500, 0, TRAILING);
     expect(result.wasLimited).toBe(false);
     expect(result.sql).toBe("SELECT * FROM big LIMIT 5 -- note\nALLOW FILTERING");
   });
@@ -2572,7 +2575,6 @@ describe("the trailing-clause strip stays linear in the statement's length", () 
 
   test.each([
     ["postgres", "AS"],
-    ["cassandra", "ALLOW"],
     ["mysql", "FOR"],
     ["mysql", "LOCK"],
   ] as const)(

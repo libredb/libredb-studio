@@ -119,7 +119,7 @@ export function QueriesTab({ data, loading, labels }: QueriesTabProps) {
 
   // Calculate stats. Absence and zero are different inputs: `MonitoringData.slowQueries`
   // is required, so a provider that keeps no query log at all - the `getSlowQueries()` of
-  // Cassandra (cassandra/index.ts), Druid (its legacy provider) and SQLite (its legacy provider), named
+  // Cassandra (its provider package's session), Druid (its legacy provider) and SQLite (its legacy provider), named
   // rather than pinned by line because all three coordinates this comment used to carry
   // had drifted - can only answer `[]`, and reducing that yielded "Queries 0 / Avg Time
   // 0.00ms / Slow 0" (the card wording of the day), measured 2026-08-21 in Chrome against

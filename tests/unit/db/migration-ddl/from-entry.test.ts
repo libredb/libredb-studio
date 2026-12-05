@@ -62,10 +62,11 @@ describe("an engine's migration DDL from its catalog entry", () => {
     for (const engine of engines) {
       expectSameRow(migrationDdlOf(engine), MIGRATION_DDL[engine.id as BundledEngineId], engine.id);
     }
-    // Vacuity: the census reads both CREATE TABLE forms and a refused form.
+    // Vacuity: the census reads a written CREATE TABLE and a refused form. No bundled row refuses its CREATE TABLE since
+    // Apache Cassandra's move into its provider package.
     const rows = engines.map((engine) => migrationDdlOf(engine));
     expect(rows.some((row) => row?.tableDdl === "refused")).toBe(true);
-    expect(rows.some((row) => row?.tableDdl === "written" && row.createTable.kind === "refused")).toBe(true);
+    expect(rows.some((row) => row?.tableDdl === "written" && row.createTable.kind === "refused")).toBe(false);
     expect(rows.some((row) => row?.tableDdl === "written" && row.createTable.kind === "written")).toBe(true);
   });
 

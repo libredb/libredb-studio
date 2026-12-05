@@ -2055,7 +2055,9 @@
           ]
         },
         "writtenIn": "Apache DataFusion SQL as InfluxDB 3 runs it, not InfluxQL and not Flux: one SELECT, WITH, VALUES, SHOW, EXPLAIN or DESCRIBE statement; unquoted names fold to lower case; the time column is \"time\"; filter time with now() - INTERVAL '1 hour'.",
-        "selectRowBound": "limit"
+        "selectRowBound": "limit",
+        "constantPredicate": true,
+        "multiRowInsert": true
       },
       "policy": {
         "writeReach": "none",

@@ -85,10 +85,6 @@ const OWN_LIMIT =
  */
 const KEYSET = "ORDER BY a unique field, and for the next page add WHERE that field > the last value read";
 const NO_OFFSET = `This engine's SQL has no OFFSET, so this query cannot be paged with offset. Page it in SQL: ${KEYSET}.`;
-/** CQL has no OFFSET either (a syntax error on 5.0.9): the next partitions by token, rows of one partition by key. */
-const BY_TOKEN =
-  "LIMIT n, and for the next page add WHERE token(the partition key) > token(the last one read), or, within one partition, WHERE the clustering column > the last value read";
-const NO_CQL_OFFSET = `This engine's SQL has no OFFSET, so this query cannot be paged with offset. Page it in SQL: ${BY_TOKEN}.`;
 /** Oracle has no LIMIT (ORA-03047 on 23ai); its own row limiting clauses are named instead. */
 const OWN_LIMIT_ORACLE =
   "This query has its own FETCH FIRST, OFFSET ... FETCH or ROWNUM, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.";
@@ -99,14 +95,10 @@ const OWN_LIMIT_DB2 =
 describe("the texts", () => {
   test("are the design's words", () => {
     expect(inSqlPaging("postgres")).toBe("Page it in SQL: LIMIT n OFFSET m.");
-    expect(inSqlPaging("cassandra")).toBe(`Page it in SQL: ${BY_TOKEN}.`);
     expect(inSqlPaging("oracle")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
     expect(inSqlPaging("db2")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
     expect(moreRowsThanPageableHint("postgres")).toBe(
       "More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
-    );
-    expect(moreRowsThanPageableHint("cassandra")).toBe(
-      `More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: ${BY_TOKEN}.`,
     );
     expect(nextPageHint(100)).toBe("Call again with offset 100 for the next page.");
     expect(timeoutText(500)).toBe(
@@ -159,9 +151,6 @@ describe("the texts", () => {
  * 23.26.3, measured on 2026-11-02 through the agent read-only path, runs a `SELECT` and a `WITH`, answers a bare
  * `VALUES` and `TABLE` with ORA-00900 and `EXPLAIN` with ORA-02000, and refuses `EXPLAIN PLAN`, which writes its rows
  * into PLAN_TABLE, inside the read-only transaction (ORA-01456).
- * Apache Cassandra 5.0.9, measured on 2026-11-02 as a role holding only SELECT on its keyspace, runs a `SELECT`
- * (`JSON` and `DISTINCT` too) and answers `WITH`, `VALUES`, `TABLE`, `EXPLAIN` and `OFFSET` with a syntax error, and the
- * agent path reads one table of the connection's keyspace or of `system_schema`.
  * Db2 12.1.0.0, measured on 2026-11-02 through the agent read-only path, which sends the statement inside a derived
  * table, runs a `SELECT`, a `WITH` and a bare `VALUES`, and answers `TABLE` and `EXPLAIN` with SQL0104N.
  */
@@ -172,7 +161,6 @@ describe("the accepted forms each engine's refusal names", () => {
     ["mysql", "a SELECT (a WITH is fine), VALUES, TABLE (MySQL, not MariaDB), or EXPLAIN without ANALYZE"],
     ["oracle", "a SELECT (a WITH is fine)"],
     ["db2", "a SELECT (a WITH is fine), or VALUES"],
-    ["cassandra", "a SELECT of one table of the connection's keyspace or of system_schema"],
   ] as const)("%s: %s", (type, statements) => {
     expect(fenceRefusalText("NON_READ_STATEMENT", type)).toBe(
       `The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: ${statements}.`,
@@ -183,9 +171,9 @@ describe("the accepted forms each engine's refusal names", () => {
     for (const type of RUN_READ_QUERY_TYPES) expect(READ_QUERY_FORMS[type]).not.toBeNull();
   });
 
-  test("every engine pages with OFFSET but Cassandra, whose SQL has none", () => {
-    expect(RUN_READ_QUERY_TYPES.filter((type) => !pagesWithOffset(type))).toEqual(["cassandra"]);
-    expect(READ_QUERY_FORMS.cassandra?.paging).toBe(BY_TOKEN);
+  // Elasticsearch and Apache Cassandra, whose SQL has no OFFSET, moved into their provider packages.
+  test("every engine pages with OFFSET", () => {
+    expect(RUN_READ_QUERY_TYPES.filter((type) => !pagesWithOffset(type))).toEqual([]);
   });
 
   test("an engine with no row is refused by name, never answered with another engine's forms", () => {
@@ -346,9 +334,6 @@ describe("the offset rule", () => {
       "db2",
       "This statement's result cannot be paged. Call again without offset.",
     ],
-    ["SELECT id FROM probe.customers", "cassandra", NO_CQL_OFFSET],
-    ["SELECT id FROM probe.customers LIMIT 5", "cassandra", NO_CQL_OFFSET],
-    ["SELECT id FROM probe.customers WHERE id = 1 LIMIT 5 ALLOW FILTERING", "cassandra", NO_CQL_OFFSET],
     ["TABLE numbers", "postgres", "This statement's result cannot be paged. Call again without offset."],
     ["EXPLAIN SELECT id FROM numbers", "duckdb", "This statement's result cannot be paged. Call again without offset."],
   ] as const)("answers %p on %s with the case that applies", (sql, type, expected) => {

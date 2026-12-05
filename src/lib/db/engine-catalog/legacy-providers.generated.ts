@@ -5,7 +5,6 @@ import type { BundledEngineId } from "./catalog.generated";
 
 /** Each legacy engine's provider build, loaded from its entry module on demand, read by `openLegacyEngine`. */
 export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<LegacyProviderBuild>>> = Object.freeze({
-  cassandra: () => import("@/lib/db/providers/sql/cassandra/index").then((loaded) => loaded.CASSANDRA_LEGACY_PROVIDER),
   db2: () => import("@/lib/db/providers/sql/db2/index").then((loaded) => loaded.DB2_LEGACY_PROVIDER),
   duckdb: () => import("@/lib/db/providers/sql/duckdb/index").then((loaded) => loaded.DUCKDB_LEGACY_PROVIDER),
   libredb: () => import("@/lib/db/providers/embedded/libredb").then((loaded) => loaded.LIBREDB_LEGACY_PROVIDER),

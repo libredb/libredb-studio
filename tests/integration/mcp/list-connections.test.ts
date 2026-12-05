@@ -210,7 +210,6 @@ describe("the answer", () => {
     const seeds = [
       { id: "ledger", type: "oracle", host: "127.0.0.1", port: 1521, database: "FREEPDB1" },
       { id: "mainframe", type: "db2", host: "127.0.0.1", port: 50000, database: "SAMPLE" },
-      { id: "ring", type: "cassandra", host: "127.0.0.1", port: 9042, database: "shop" },
       { id: "kv", type: "libredb", database: join(dir, "kv.libredb") },
     ];
     writeSeedFile(dir, seeds);

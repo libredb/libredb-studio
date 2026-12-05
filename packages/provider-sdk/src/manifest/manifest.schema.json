@@ -6754,7 +6754,7 @@
       "pattern": "^[A-Za-z][A-Za-z0-9_]*\\(\\*\\)$"
     },
     "sqlStatements": {
-      "description": "The facts of the SQL statements Studio writes for an SQL engine and of the statements its agent is told to write, each read as a legacy provider's own capability or label is read. Stated only by an engine whose query language is sql, and left out where the engine states none, which reads as Studio's default quoting, a statement ending with ;, an unwindowed preview, no written-in words and a LIMIT row bound; a member stating every fact at its none value is refused, since the member left out says the same. Every fact is required inside it, written at its none value where the engine has none.",
+      "description": "The facts of the SQL statements Studio writes for an SQL engine and of the statements its agent is told to write, each read as a legacy provider's own capability or label is read. Stated only by an engine whose query language is sql, and left out where the engine states none, which reads as Studio's default quoting, a statement ending with ;, an unwindowed preview, no written-in words, a LIMIT row bound, a constant predicate and a multi-row INSERT; a member stating every fact at its none value is refused, since the member left out says the same. Every fact is required inside it, written at its none value where the engine has none.",
       "type": "object",
       "properties": {
         "identifierQuoting": {
@@ -6779,9 +6779,25 @@
         },
         "selectRowBound": {
           "$ref": "#/$defs/selectRowBound"
+        },
+        "constantPredicate": {
+          "description": "Whether the engine's grammar takes a constant predicate, so Generate Query's SELECT writes WHERE 1=1 as a place to type a filter. false: a predicate of the grammar names a column, so Generate Query writes no WHERE clause. true is the none value.",
+          "type": "boolean"
+        },
+        "multiRowInsert": {
+          "description": "Whether one INSERT of the engine's grammar carries several rows in its VALUES list, so the import writes up to 100 rows per INSERT and the test data generator one INSERT for all its rows. false: an INSERT takes exactly one row, so both write one statement per row. true is the none value.",
+          "type": "boolean"
         }
       },
-      "required": ["identifierQuoting", "terminator", "previewTimeWindow", "writtenIn", "selectRowBound"],
+      "required": [
+        "identifierQuoting",
+        "terminator",
+        "previewTimeWindow",
+        "writtenIn",
+        "selectRowBound",
+        "constantPredicate",
+        "multiRowInsert"
+      ],
       "additionalProperties": false
     },
     "statementIdentifierQuoting": {

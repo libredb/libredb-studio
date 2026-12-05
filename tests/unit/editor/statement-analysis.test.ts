@@ -997,6 +997,8 @@ describe("analyzeStatement of a package engine's reading", () => {
         previewTimeWindow: null,
         writtenIn: null,
         selectRowBound: "limit",
+        constantPredicate: true,
+        multiRowInsert: true,
       };
     });
     expect(unterminated.selected).toBe("SELECT 1");

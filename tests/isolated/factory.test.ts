@@ -85,7 +85,6 @@ import { closeProviderCaches, resetShutdownHooks } from "@/lib/shutdown";
 import { TUNNEL_ROUTE, type DatabaseType, type SSHTunnelConfig, type WithTunnelRoute } from "@/lib/types";
 import { providerFields } from "@/lib/db/provider-connection";
 import { REFUSED_CONNECTION_FIELDS } from "@/lib/db/connection-fields";
-import { CassandraTransportError } from "@/lib/db/providers/sql/cassandra/transport";
 import { censusOf } from "../helpers/engine-census";
 import { legacyEngineIds } from "../helpers/shipped-engines";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../helpers/outside-the-union";
@@ -500,72 +499,10 @@ describe("createDatabaseProvider", () => {
     expect(opened).toEqual(["test"]);
   });
 
-  test("the execution context rides along to cassandra: queryReadOnly answers only under the agent profile", async () => {
-    const conn = makeConnection("cassandra", {
-      port: 9042,
-      database: "probe",
-      localDataCenter: "datacenter1",
-      user: "agent_ro",
-      password: "not-a-real-password",
-    });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const editor = await createDatabaseProvider(conn);
-    if (profiled.queryReadOnly === undefined || editor.queryReadOnly === undefined) throw new Error("no queryReadOnly");
-    // A session of its own per agent call, answering the role check as a SELECT-only role and the statement with one
-    // row, so only the context tells the two apart.
-    const sent: string[] = [];
-    const answers: Record<string, { rows: Record<string, unknown>[]; fieldNames: string[] | null }> = {
-      "SELECT release_version FROM system.local": {
-        rows: [{ release_version: "5.0.9" }],
-        fieldNames: ["release_version"],
-      },
-      "LIST ROLES OF 'agent_ro'": { rows: [{ role: "agent_ro", super: false }], fieldNames: ["role", "super"] },
-      "LIST ALL PERMISSIONS OF 'agent_ro'": {
-        rows: [{ role: "agent_ro", resource: "<keyspace probe>", permission: "SELECT" }],
-        fieldNames: ["role", "resource", "permission"],
-      },
-      "SELECT x FROM probe.t": { rows: [{ x: 1 }], fieldNames: ["x"] },
-    };
-    const openAgentTransport = () => ({
-      kind: "native" as const,
-      connect: async () => {},
-      close: async () => {},
-      execute: async (cql: string) => {
-        sent.push(cql);
-        if (cql === "SELECT key FROM system.versions") {
-          throw new CassandraTransportError("table versions does not exist", "invalid", 8704);
-        }
-        if (cql.startsWith("DROP TABLE IF EXISTS")) throw new CassandraTransportError("no DROP", "permission", 8448);
-        const answer = answers[cql] ?? { rows: [], fieldNames: null };
-        return { ...answer, columnTypes: null, pageState: null };
-      },
-    });
-    for (const provider of [profiled, editor]) {
-      Object.assign(provider, { openAgentTransport, ensureConnected: () => undefined, transport: {} });
-    }
-    await expect(editor.queryReadOnly("SELECT x FROM probe.t", AGENT_BUDGET)).rejects.toThrow(
-      "Read-only execution requires a provider opened under the agent read-only profile",
-    );
-    expect(sent).toEqual([]);
-    await expect(profiled.queryReadOnly("SELECT x FROM probe.t", AGENT_BUDGET)).resolves.toMatchObject({
-      rows: [{ x: 1 }],
-    });
-    expect(sent.at(-1)).toBe("SELECT x FROM probe.t");
-  });
-
   test("a connection with readOnly: true on an engine that cannot honour it is refused before anything is built", async () => {
     const conn = { ...makeConnection("db2", { port: 50000 }), readOnly: true };
     expect(() => assertReadOnlyHonoured(conn)).toThrow("readOnly: true is refused for db2");
     await expect(createDatabaseProvider(conn)).rejects.toThrow(DatabaseConfigError);
-  });
-
-  test('creates provider for type "cassandra"', async () => {
-    // `database` carries the KEYSPACE and `localDataCenter` is required by the
-    // driver, so a connection missing it cannot be constructed at all.
-    const conn = makeConnection("cassandra", { port: 9042, database: "probe", localDataCenter: "datacenter1" });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("cassandra");
   });
 
   test('creates provider for type "libredb"', async () => {
@@ -594,7 +531,6 @@ describe("createDatabaseProvider", () => {
       sqlite: { database: ":memory:" },
       oracle: { serviceName: "ORCL" } as Partial<DatabaseConnection>,
       clickhouse: { port: 8123, database: "demo" },
-      cassandra: { port: 9042, database: "probe", localDataCenter: "datacenter1" } as Partial<DatabaseConnection>,
       libredb: { database: CENSUS_LIBREDB_FILE },
     };
 
@@ -645,7 +581,6 @@ describe("createDatabaseProvider", () => {
       sqlite: { database: ":memory:" },
       oracle: { serviceName: "ORCL" } as Partial<DatabaseConnection>,
       clickhouse: { port: 8123, database: "demo" },
-      cassandra: { port: 9042, database: "probe", localDataCenter: "datacenter1" } as Partial<DatabaseConnection>,
       libredb: { database: CENSUS_LIBREDB_FILE },
     };
 

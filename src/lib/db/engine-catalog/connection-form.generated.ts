@@ -5,37 +5,6 @@ import type { ConnectionFormEntry } from "./projection";
 
 /** Each engine's connection form, its display name and connection dialog members, read by `CONNECTION_FORM` (M-72). */
 export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, ConnectionFormEntry>> = Object.freeze({
-  cassandra: Object.freeze({
-    displayName: "Apache Cassandra",
-    defaults: Object.freeze({ port: 9042 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([Object.freeze({ field: "database", text: "Keyspace Name" })] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "database",
-          text: "The keyspace to open. Tables inside it are the level below; statements can still name any keyspace in full.",
-        }),
-        Object.freeze({
-          field: "localDataCenter",
-          text: "Required: the Cassandra driver refuses to connect without it. A stock single-node install reports datacenter1; the server lists the ones it has if this is wrong.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([Object.freeze({ field: "database", text: "probe" })] as const),
-      placement: Object.freeze([Object.freeze({ field: "localDataCenter", where: "open" })] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   db2: Object.freeze({
     displayName: "Db2 LUW",
     defaults: Object.freeze({ port: 50000 }),

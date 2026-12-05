@@ -128,7 +128,7 @@ describe("core's shared helpers are the SDK's", () => {
   });
 
   test("core's composed statement primitives and catalog rows module are the SDK's", () => {
-    for (const name of ["AgentComposedSqlError", "MAX_CATALOG_SELECTOR_LENGTH", "assertSelector"]) {
+    for (const name of ["AgentComposedSqlError", "MAX_CATALOG_SELECTOR_LENGTH"]) {
       const same = (primitives as Record<string, unknown>)[name] === (sdkAgent as Record<string, unknown>)[name];
       expect({ name, same }).toEqual({ name, same: true });
     }

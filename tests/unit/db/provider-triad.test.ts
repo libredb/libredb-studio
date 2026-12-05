@@ -708,3 +708,30 @@ test("snowflake lives in its package, with no statement language and no agent le
     false,
   );
 });
+
+test("cassandra lives in the package layout with its overlay in the package", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-cassandra", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly {
+      readonly id: string;
+      readonly agent: { readonly statementLanguage: string | null };
+      readonly statementLanguageData?: { name: string } | null;
+    }[];
+  };
+
+  expect(
+    manifest.engines.map((engine) => [engine.id, engine.agent.statementLanguage, engine.statementLanguageData ?? null]),
+  ).toEqual([["cassandra", "sql", null]]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("cassandra");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["cassandra"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "cassandra")).toMatchObject({
+    type: "cassandra",
+    layout: "package",
+    agent: null,
+  });
+  expect(
+    existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "cassandra.ts")),
+  ).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "cassandra"))).toBe(false);
+});

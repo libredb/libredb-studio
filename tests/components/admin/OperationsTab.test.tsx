@@ -1629,7 +1629,7 @@ describe("OperationsTab", () => {
   });
 
   test("no session row offers Terminate where the provider declares no maintenance at all", async () => {
-    // Cassandra's and Druid's own declaration.
+    // Druid's own declaration.
     mockMetadata = { capabilities: { supportsMaintenance: false, maintenanceOperations: [] } };
     expect(await terminateLabels()).toEqual([]);
   });
@@ -3422,13 +3422,12 @@ describe("OperationsTab", () => {
   });
 
   test("draws no Tables card where the engine does not offer table statistics", async () => {
-    expect(ENGINE_FACETS.cassandra.monitoring.tables).toBe("not-offered");
-    expect(ENGINE_FACETS.cassandra.monitoring.activeSessions).toBe("offered");
-    mockConnectionsList = [connectionOfType("cassandra")];
-    mockActiveConnectionId = "c-facets";
+    // No engine Studio bundles offers sessions without table statistics, so a planted package engine's entry does.
+    savedConnectionOf(SESSIONS_ID);
+    mockMetadata = { capabilities: packageEngineCapabilities() as unknown as Record<string, unknown> };
     let view: ReturnType<typeof render>;
     await act(async () => {
-      view = render(<OperationsTab />);
+      view = render(<OperationsTab />, { catalog: plantedCatalog() });
     });
     expect(view!.queryByText("Sessions (1)")).not.toBeNull();
     expect(view!.queryByText(/^Tables/)).toBeNull();
@@ -3549,6 +3548,8 @@ describe("OperationsTab", () => {
   const CARDS_ID = "acmeopscards";
   /** The planted engine whose declaration offers no monitoring panel. */
   const NONE_ID = "acmemonnone";
+  /** The planted engine that offers overview and active sessions, and no table statistics. */
+  const SESSIONS_ID = "acmeopssessions";
   const offering =
     (offered: readonly string[]) =>
     (engine: Record<string, Record<string, unknown>>): void => {
@@ -3558,9 +3559,10 @@ describe("OperationsTab", () => {
       }
     };
   const plantedCatalog = () =>
-    plantedClientCatalog([CARDS_ID, NONE_ID], [], {
+    plantedClientCatalog([CARDS_ID, NONE_ID, SESSIONS_ID], [], {
       [CARDS_ID]: offering(["overview", "activeSessions", "tables"]),
       [NONE_ID]: offering([]),
+      [SESSIONS_ID]: offering(["overview", "activeSessions"]),
     }).client;
   /** One saved connection of engine `type`, named with a marker generated at run time, the active one. */
   const savedConnectionOf = (type: string) => {

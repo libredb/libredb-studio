@@ -48,9 +48,9 @@ function connectionOf(): DatabaseConnection {
 }
 
 /**
- * `notes` carries an EMPTY type on purpose: `cassandra/objects.ts` maps a UDT field whose position
- * has no entry in `field_types` to `type: types[index] ?? ""`, and an empty span with an empty
- * tooltip in the right-hand slot reads as a rendering bug.
+ * `notes` carries an EMPTY type on purpose: packages/provider-cassandra's `src/objects.ts` maps a
+ * UDT field whose position has no entry in `field_types` to `type: types[index] ?? ""`, and an
+ * empty span with an empty tooltip in the right-hand slot reads as a rendering bug.
  */
 const ordersColumns: ColumnSchema[] = [
   { name: "id", type: "integer", nullable: false, isPrimary: true },
@@ -141,8 +141,12 @@ const cassandra = capabilitiesOf({
   ],
 });
 
+/**
+ * The connection the Cassandra-shaped declaration above is drawn for. Its type is PostgreSQL's, an engine Studio
+ * bundles, since Apache Cassandra moved into its provider package; the tree reads the declaration it is handed.
+ */
 function cassandraConnection(): DatabaseConnection {
-  return { id: "cass", name: "conn cassandra", type: "cassandra", createdAt: new Date("2026-01-01") };
+  return { id: "cass", name: "conn cassandra", type: "postgres", createdAt: new Date("2026-01-01") };
 }
 
 /** One keyspace, one table, and the user-defined type the case below opens. */

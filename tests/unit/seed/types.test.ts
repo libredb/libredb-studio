@@ -77,6 +77,7 @@ import {
   throwing,
   writingInto,
 } from "../../helpers/planted-seed-checks";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 import { takeReservedScratch } from "../../helpers/reserved-file-paths";
 import {
@@ -255,7 +256,7 @@ describe("SeedConnectionSchema", () => {
   });
 
   it("accepts every valid database type", () => {
-    const allTypes = ["postgres", "mysql", "oracle", "db2", "libredb", "cassandra"];
+    const allTypes = ["postgres", "mysql", "oracle", "db2", "libredb"];
     for (const type of allTypes) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type });
       expect(result.success).toBe(true);
@@ -365,35 +366,37 @@ describe("SeedDefaultsSchema", () => {
   });
 });
 
-describe("SeedConnectionSchema: Cassandra's localDataCenter", () => {
+describe("SeedConfigSchema: Cassandra's localDataCenter", () => {
   // The driver refuses to connect without it, so a seeded Cassandra connection that
   // could not carry it would be a managed connection nobody can open. It is optional
   // in the SCHEMA - every other engine has no use for it - and required by the
-  // provider, which is where the refusal belongs.
+  // provider, which is where the refusal belongs. The engine is its provider package's,
+  // so each case parses a seed file on a catalog serving the package's committed manifest.
+  beforeEach(() => {
+    installServerCatalog(servingCommittedPackages("provider-cassandra"));
+  });
+
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  const parsed = (entry: Record<string, unknown>) =>
+    SeedConfigSchema.safeParse({ version: "1", connections: [{ id: "ring", name: "Ring", roles: ["*"], ...entry }] });
+
   it("accepts a seeded connection that names its data centre", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "ring",
-      name: "Ring",
+    const result = parsed({
       type: "cassandra",
       host: "cassandra.internal",
       port: 9042,
       database: "probe",
       localDataCenter: "datacenter1",
-      roles: ["*"],
     });
 
     expect(result.success).toBe(true);
   });
 
   it("rejects a data centre that is not a string", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "ring",
-      name: "Ring",
-      type: "cassandra",
-      host: "cassandra.internal",
-      localDataCenter: 1,
-      roles: ["*"],
-    });
+    const result = parsed({ type: "cassandra", host: "cassandra.internal", localDataCenter: 1 });
 
     expect(result.success).toBe(false);
   });

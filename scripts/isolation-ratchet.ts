@@ -705,6 +705,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/types.ts", ids: ["mongodb"], line: '| "mongodb"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["trino"], line: '| "trino"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["snowflake"], line: '| "snowflake"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["cassandra"], line: '| "cassandra"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =

@@ -77,9 +77,15 @@ describe("inPickerOrder", () => {
     expect(ids(inPickerOrder(swapped.engines)).filter((id) => id.startsWith("acme"))).toEqual(["acmeaaa", "acmezzz"]);
   });
 
-  test("the bundled catalog in the picker's order starts with Apache Cassandra and ends with the one embedded engine", () => {
+  test("the bundled catalog in the picker's order starts with the external engine whose name sorts first and ends with the one embedded engine", () => {
     const ordered = inPickerOrder(bundledClientCatalog().engines);
-    expect(ordered[0]?.client.displayName).toBe("Apache Cassandra");
+    // The first name read at run time, as a reader sorts names, since the bundled set shrinks as engines move into
+    // their provider packages.
+    const external = ordered.filter((engine) => engine.client.location === "external");
+    const first = [...external.map((engine) => engine.client.displayName)].sort(
+      new Intl.Collator("en", { sensitivity: "base" }).compare,
+    )[0];
+    expect(ordered[0]?.client.displayName).toBe(first);
     expect(ordered.at(-1)?.id).toBe("libredb");
     const locations = ordered.map((engine) => engine.client.location);
     const legacyExternal = shippedEngines().filter(

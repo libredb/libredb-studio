@@ -114,7 +114,8 @@ describe("TestDataGenerator", () => {
   });
 
   // CQL's INSERT takes one row: on Cassandra 5.0.9 a multi-row VALUES list answered "mismatched input ','
-  // expecting EOF" (#1410), so an engine declaring no multi-row insert gets one statement per row.
+  // expecting EOF" (#1410), so an engine declaring no multi-row insert gets one statement per row. The declaration is
+  // the capability alone, so the rows restate it on PostgreSQL's dialect since Cassandra moved into its provider package.
   test("writes one INSERT per row where the engine declares no multi-row insert", () => {
     const renderWith = (databaseType: string, capabilities: ProviderCapabilities): string => {
       const { container } = render(
@@ -132,7 +133,7 @@ describe("TestDataGenerator", () => {
       cleanup();
       return text;
     };
-    const single = renderWith("cassandra", capsOf({ defaultPort: 9042, supportsMultiRowInsert: false }));
+    const single = renderWith("postgres", { ...postgresCaps, supportsMultiRowInsert: false });
     const inserts = single.match(/INSERT INTO shop\.employees/g) ?? [];
     expect(inserts.length).toBeGreaterThan(1);
     expect(single.match(/VALUES/g)?.length).toBe(inserts.length);

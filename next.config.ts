@@ -219,11 +219,6 @@ const nextConfig: NextConfig = {
 
   // Externalize native modules to reduce bundle size and memory usage
   // These packages will be loaded from node_modules at runtime
-  // `cassandra-driver` is pure JavaScript, unlike the rest of this list, and it is
-  // here for a different reason: it does `require('kerberos')` inside a try/catch as
-  // an OPTIONAL dependency, so bundling it makes the build try to resolve a module
-  // nobody installed. Externalizing leaves the try/catch to fail at runtime the way
-  // the driver intends.
   // `@duckdb/node-bindings` is listed next to `@duckdb/node-api` on purpose: it is
   // the loader that does a bare top-level `require('@duckdb/node-bindings-<platform>-
   // <arch>/duckdb.node')`, so it is the module that must never be bundled.
@@ -250,7 +245,6 @@ const nextConfig: NextConfig = {
     "mysql2",
     "better-sqlite3",
     "ssh2",
-    "cassandra-driver",
     "oracledb",
     "@duckdb/node-api",
     "@duckdb/node-bindings",

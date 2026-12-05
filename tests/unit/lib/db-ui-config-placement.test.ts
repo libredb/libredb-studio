@@ -14,7 +14,6 @@ import { CONNECTION_FIELDS, PLACEABLE_FIELDS } from "@/lib/db/connection-fields"
 import {
   DB_UI_CONFIG,
   type DatabaseUIConfig,
-  connectionFieldLabel,
   connectionFieldPlacement,
   connectionFieldPlaceholder,
 } from "@/lib/db-ui-config";
@@ -58,11 +57,8 @@ describe("connectionFieldPlacement", () => {
   });
 });
 
-describe("the labels and placeholders the dialog used to choose by type id", () => {
-  test("Cassandra's database box is its keyspace", () => {
-    expect(connectionFieldLabel(DB_UI_CONFIG.cassandra, "database", "x")).toBe("Keyspace Name");
-  });
-});
+// The labels the dialog used to choose by type id have no legacy subject since Apache Cassandra, the last legacy engine
+// whose declaration names one, moved into its provider package (backlog PP393).
 
 describe("no comparison with an engine's id", () => {
   const TYPE_IDS = new Set(Object.keys(CONNECTION_FIELDS));

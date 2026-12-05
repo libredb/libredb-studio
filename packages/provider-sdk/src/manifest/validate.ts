@@ -788,7 +788,9 @@ function sqlStatementsRefusals(engine: EngineDeclaration, at: string): SchemaRef
     facts.terminator === "semicolon" &&
     facts.previewTimeWindow === null &&
     facts.writtenIn === null &&
-    facts.selectRowBound === "limit";
+    facts.selectRowBound === "limit" &&
+    facts.constantPredicate &&
+    facts.multiRowInsert;
   return statesNone ? [schemaRefusal("sql-statements-empty", pointer)] : [];
 }
 

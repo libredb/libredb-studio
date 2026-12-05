@@ -560,107 +560,6 @@ function makeModifiedColumnDiff(col: Partial<ColumnDiff>): SchemaDiff {
   };
 }
 
-describe("generateMigrationSQL: Cassandra spells ADD and DROP without the COLUMN keyword", () => {
-  // All three measured on 5.0.9. `ALTER TABLE probe.tmp_ok ADD COLUMN extra TEXT` is
-  // "line 1:42 mismatched input 'TEXT' expecting EOF" and `... DROP COLUMN extra` is
-  // "mismatched input 'extra' expecting EOF", while `ADD extra text` and
-  // `DROP extra` both succeed. The keyword is simply not in CQL's ALTER grammar, so
-  // inheriting the shared spelling would emit two statements the server refuses.
-  test("an added column uses CQL's own ADD spelling", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "cassandra");
-
-    expect(sql).toContain('ALTER TABLE "users" ADD "phone" varchar(20);');
-    expect(sql).not.toContain("ADD COLUMN");
-  });
-
-  test("a removed column uses CQL's own DROP spelling", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "cassandra");
-
-    expect(sql).toContain('ALTER TABLE "users" DROP "legacy_col";');
-    expect(sql).not.toContain("DROP COLUMN");
-  });
-
-  test("an added column carries no NOT NULL and no DEFAULT, because CQL has neither", () => {
-    // Measured: `CREATE TABLE probe.t (id UUID PRIMARY KEY, name TEXT NOT NULL)` is
-    // "no viable alternative at input 'NOT'", and the same shape with `DEFAULT 'x'`
-    // or `UNIQUE` fails the same way. A CQL column definition is a name and a type.
-    // The modified-table path is where this is observable, because the created-table
-    // path is declined outright (see the next describe).
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "cassandra");
-
-    expect(sql).toContain('ALTER TABLE "users" ADD "phone" varchar(20);');
-    expect(sql).not.toContain("NOT NULL");
-    expect(sql).not.toContain("DEFAULT");
-  });
-
-  test("no transaction wrapper, because CQL has neither BEGIN nor COMMIT", () => {
-    // Measured on 5.0.9: `BEGIN;` answers "line 1:5 mismatched input ';' expecting
-    // K_BATCH" and `COMMIT;` answers "no viable alternative at input 'COMMIT'". CQL's
-    // only grouping is `BEGIN BATCH ... APPLY BATCH`, which is not a transaction and
-    // takes no DDL. The shared wrapper was once gated on the SQLite type id alone, so
-    // Cassandra inherited it the moment the type id existed - putting a statement the
-    // server refuses on the first line of a migration whose ALTERs otherwise run.
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "cassandra");
-
-    expect(sql).not.toContain("BEGIN;");
-    expect(sql).not.toContain("COMMIT;");
-  });
-
-  test("no foreign-key statement, because the clause is not in the grammar", () => {
-    // Measured on 5.0.9: `ALTER TABLE probe.customers ADD CONSTRAINT fk_x FOREIGN KEY
-    // (id) REFERENCES probe.orders (id)` is "line 1:48 mismatched input 'FOREIGN'
-    // expecting EOF", and `DROP CONSTRAINT IF EXISTS fk_x` is "mismatched input 'IF'".
-    //
-    // Reachable even though the provider reports `declaresForeignKeys: false`, which is
-    // what makes this worth a branch: `SchemaDiff.tsx` takes the dialect from the CURRENT
-    // connection and the diff from a snapshot that may belong to a DIFFERENT one, so a
-    // Cassandra connection compared against a PostgreSQL snapshot carries foreign keys
-    // into this generator. SQLite's provider package declares the same decline.
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "cassandra");
-
-    expect(sql).not.toContain("FOREIGN KEY");
-    expect(sql).not.toContain("ADD CONSTRAINT");
-    expect(sql).not.toContain("DROP CONSTRAINT");
-    expect(sql).toContain("-- Apache Cassandra: Cannot add a foreign key");
-    expect(sql).toContain("-- Apache Cassandra: Cannot drop a foreign key");
-  });
-});
-
-describe("generateMigrationSQL: Cassandra declines CREATE TABLE rather than guess the partitioning", () => {
-  // `src/components/SchemaDiff.tsx` calls this generator with the connection's `type`
-  // and never consults `createTable`, so the refusal the provider already
-  // publishes (`cassandra/index.ts`) has to be repeated on this path or the two
-  // contradict each other.
-  //
-  // Measured on 5.0.9 against two probe tables that differ only in one pair of
-  // brackets - `probe.composite_pk` is `PRIMARY KEY ((tenant, day), ts)` and
-  // `probe.pk_flat` is `PRIMARY KEY (tenant, day, ts)`. `SELECT * FROM probe.pk_flat
-  // WHERE tenant = 'a'` is served; the same restriction on `probe.composite_pk`
-  // answers code 2200, "Cannot execute this query as it might involve data filtering
-  // and thus may have unpredictable performance". `system_schema.columns` reports the
-  // same three columns as key columns for both, and `ColumnDiff` keeps only
-  // `targetIsPrimary` - so the diff cannot say which of the two physical layouts was
-  // meant, and the shared `PRIMARY KEY (a, b, c)` serializer would silently pick the
-  // flat one.
-  test("an added table emits a refusal naming the reason, not CREATE TABLE", () => {
-    const sql = generateMigrationSQL(makeAddedTableDiff(), "cassandra");
-
-    expect(sql).toContain('-- Apache Cassandra: Cannot generate CREATE TABLE for "users".');
-    expect(sql).toContain("partition key and clustering columns");
-    // Not the statement, and not the statement commented out either.
-    expect(sql).not.toMatch(/^\s*(--\s*)?CREATE TABLE/m);
-    expect(sql).not.toContain("PRIMARY KEY (");
-    expect(sql).not.toContain('"id" integer');
-  });
-
-  test("the declined table takes its indexes with it, since there is no table to index", () => {
-    const sql = generateMigrationSQL(makeAddedTableDiff(), "cassandra");
-
-    expect(sql).not.toContain("idx_users_email");
-    expect(sql).not.toMatch(/CREATE (UNIQUE )?INDEX/);
-  });
-});
-
 /**
  * #515. Both directions, both ids, because the generator got each of the four cases from a different
  * place and only one of them was right.
@@ -704,8 +603,7 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
    * gate structurally cannot see an arm that adds no line; this census is the mechanism that does notice. The two other
    * states are asserted too, so that moving an EXISTING id into the implementation's map is red as well:
    * `"key-follows-in-an-alter"` means the key is emitted as a trailing `ADD CONSTRAINT` statement instead, and
-   * `"engine-has-no-foreign-key"` is an engine with no foreign key, such as `cassandra`, whose whole `CREATE TABLE` is
-   * declined ahead of any constraint.
+   * `"engine-has-no-foreign-key"` is an engine with no foreign key.
    *
    * `distinguishingClause` is the half of each reason that the grammar ids do NOT share: pinning only the
    * common "recreate the table and copy the rows" tail would stay green if two reasons were

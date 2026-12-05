@@ -1,58 +1,51 @@
 {
   "engines": {
-    "cassandra": {
+    "db2": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
       "refused": 3
     },
-    "db2": {
+    "duckdb": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
       "refused": 4
     },
-    "duckdb": {
-      "plan": 0,
-      "plan-handover": 0,
-      "reads": 1,
-      "widened": 2,
-      "refused": 5
-    },
     "libredb": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 6,
-      "widened": 6,
-      "refused": 7
+      "reads": 5,
+      "widened": 5,
+      "refused": 6
     },
     "mysql": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
-      "refused": 8
+      "refused": 7
     },
     "oracle": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
-      "refused": 9
+      "refused": 8
     },
     "postgres": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
-      "refused": 10
+      "refused": 9
     }
   },
   "unresolved": {
     "plan": 0,
-    "agent": 11
+    "agent": 10
   },
   "answers": [
     {
@@ -75,13 +68,6 @@
       "qualifier": "500 rows, no time limit, same read-only session",
       "title": "Reads only, and one statement lands in your editor",
       "body": "The run always produces its answer on its own read-only path, bounded to 200 rows and 10 seconds. Tick this and it will also put that statement in your editor and run it there — on the connection the run was opened on, at the editor's 500-row limit and with no time limit. It is the same database-enforced read-only session either way, so writes and DDL are refused by the engine rather than by reading the statement. Statements whose plan reads as expensive, or which the run measured as slow, are put in the editor without being run."
-    },
-    {
-      "tone": "blocked",
-      "headline": "Refused on this connection",
-      "qualifier": "plan mode drafts here, and the operations workflow still runs",
-      "title": "Agent mode cannot run on this Apache Cassandra connection as it is configured",
-      "body": "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain. Plan mode drafts on every connection, and the operations workflow still runs here, because it sends no statement."
     },
     {
       "tone": "blocked",
@@ -137,7 +123,7 @@
       "headline": "Cannot execute yet",
       "qualifier": "no connection is resolved, so no engine has been established",
       "title": "Agent mode has no connection to execute on",
-      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, Db2 LUW, DuckDB, LibreDB, MySQL, Oracle and PostgreSQL. No connection is resolved here, so this panel cannot say which engine you are on, or whether it is one of those: until one is resolved, agent mode executes nothing. The operations workflow sends no statement at all, so it runs on every engine that offers agent mode an operational reading, and plan mode drafts on every engine."
+      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Db2 LUW, DuckDB, LibreDB, MySQL, Oracle and PostgreSQL. No connection is resolved here, so this panel cannot say which engine you are on, or whether it is one of those: until one is resolved, agent mode executes nothing. The operations workflow sends no statement at all, so it runs on every engine that offers agent mode an operational reading, and plan mode drafts on every engine."
     }
   ]
 }

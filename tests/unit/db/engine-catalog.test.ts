@@ -485,13 +485,13 @@ function editOracleDeclaration(
 
 describe("the engine catalog, projected from the admitted declarations", () => {
   test("the catalog holds one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const catalog = projectCatalog([admitted("cassandra"), admitted("libredb"), admitted("duckdb")]);
+    const catalog = projectCatalog([admitted("postgres"), admitted("libredb"), admitted("duckdb")]);
 
-    expect(Object.keys(catalog)).toEqual(["cassandra", "duckdb", "libredb"]);
+    expect(Object.keys(catalog)).toEqual(["duckdb", "libredb", "postgres"]);
     expect(catalog).toEqual({
-      cassandra: { location: "external", connectBudgetMs: null },
       duckdb: { location: "external", connectBudgetMs: null },
       libredb: { location: "embedded", connectBudgetMs: null },
+      postgres: { location: "external", connectBudgetMs: null },
     });
     expect(Object.isFrozen(catalog)).toBe(true);
     expect(Object.values(catalog).every((entry) => Object.isFrozen(entry))).toBe(true);
@@ -534,22 +534,22 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection tables hold one row per declaration, keyed in ascending id order whatever order they come in", () => {
-    const tables = projectConnectionTables([admitted("cassandra"), admitted("libredb"), admitted("duckdb")]);
-    const ids = ["cassandra", "duckdb", "libredb"];
+    const tables = projectConnectionTables([admitted("postgres"), admitted("libredb"), admitted("duckdb")]);
+    const ids = ["duckdb", "libredb", "postgres"];
 
     for (const table of Object.values(tables)) {
       expect(Object.keys(table)).toEqual(table === tables.credentialWarnings ? [] : ids);
     }
     expect(tables.fields).toEqual({
-      cassandra: admitted("cassandra").connection.fields,
       duckdb: admitted("duckdb").connection.fields,
       libredb: ["database"],
+      postgres: admitted("postgres").connection.fields,
     });
-    expect(tables.seedOnly).toEqual({ cassandra: null, duckdb: null, libredb: null });
-    expect(tables.refused).toEqual({ cassandra: {}, duckdb: {}, libredb: {} });
-    expect(tables.readsTrustMaterial).toEqual({ cassandra: false, duckdb: false, libredb: false });
-    expect(tables.connectionStringAccepted).toEqual({ cassandra: false, duckdb: false, libredb: false });
-    expect(tables.dialogOffersUri).toEqual({ cassandra: false, duckdb: false, libredb: false });
+    expect(tables.seedOnly).toEqual({ duckdb: null, libredb: null, postgres: null });
+    expect(tables.refused).toEqual({ duckdb: {}, libredb: {}, postgres: {} });
+    expect(tables.readsTrustMaterial).toEqual({ duckdb: false, libredb: false, postgres: false });
+    expect(tables.connectionStringAccepted).toEqual({ duckdb: false, libredb: false, postgres: true });
+    expect(tables.dialogOffersUri).toEqual({ duckdb: false, libredb: false, postgres: false });
     // An id sorts after the id it begins with, given in either order.
     const prefixed = projectConnectionTables(prefixPair());
     expect(Object.keys(prefixed.fields)).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
@@ -652,9 +652,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection forms hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const forms = projectConnectionForms([admitted("oracle"), admitted("libredb"), admitted("cassandra")]);
+    const forms = projectConnectionForms([admitted("oracle"), admitted("libredb"), admitted("postgres")]);
 
-    expect(Object.keys(forms)).toEqual(["cassandra", "libredb", "oracle"]);
+    expect(Object.keys(forms)).toEqual(["libredb", "oracle", "postgres"]);
     // Each entry holds the nine form members in one order, each as the declaration states it.
     const entryOf = ({ displayName, connection }: BundledDeclaration): ConnectionFormEntry => ({
       displayName,
@@ -1126,10 +1126,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlText answers each declaration's SQL text but its redaction, frozen, in ascending id order", () => {
-    const set = ["postgres", "oracle", "cassandra"].map(admitted);
+    const set = ["postgres", "oracle", "db2"].map(admitted);
     const texts = projectSqlText(set);
 
-    expect(Object.keys(texts)).toEqual(["cassandra", "oracle", "postgres"]);
+    expect(Object.keys(texts)).toEqual(["db2", "oracle", "postgres"]);
     for (const declaration of set) {
       const { readsSqlText, grammar, updateTarget, completion } = declaration.sqlText;
       expect(texts[declaration.id]).toEqual({ readsSqlText, grammar, updateTarget, completion });
@@ -1189,10 +1189,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlWriting answers each declaration's SQL writing, frozen, in ascending id order", () => {
-    const set = ["postgres", "oracle", "cassandra"].map(admitted);
+    const set = ["postgres", "oracle", "db2"].map(admitted);
     const writings = projectSqlWriting(set);
 
-    expect(Object.keys(writings)).toEqual(["cassandra", "oracle", "postgres"]);
+    expect(Object.keys(writings)).toEqual(["db2", "oracle", "postgres"]);
     for (const declaration of set) {
       expect(writings[declaration.id]).toEqual(declaration.sqlWriting);
       // Each member in the declaration's order, at every level.
@@ -1236,10 +1236,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectMigrationDdl answers each declaration's migration DDL, frozen, in ascending id order", () => {
-    const set = [admitted("postgres"), plantedRefusedDdl(), admitted("mysql"), admitted("cassandra")];
+    const set = [admitted("postgres"), plantedRefusedDdl(), admitted("mysql"), admitted("db2")];
     const ddls = projectMigrationDdl(set);
 
-    expect(Object.keys(ddls)).toEqual(["acmeddl", "cassandra", "mysql", "postgres"]);
+    expect(Object.keys(ddls)).toEqual(["acmeddl", "db2", "mysql", "postgres"]);
     for (const declaration of set) {
       expect(ddls[declaration.id]).toEqual(declaration.migrationDdl);
       // Each member in the declaration's order, at every level.
@@ -1252,10 +1252,6 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       commit: "COMMIT;",
     });
     expect(ddls.postgres?.tableDdl === "written" && ddls.postgres.dropIndex).toBe("dropIndexStandard");
-    expect(ddls.cassandra?.tableDdl === "written" && ddls.cassandra.createTable).toEqual({
-      kind: "refused",
-      createTableRefusal: "createTableRefusal",
-    });
     // The same answer for the set reversed, and for every committed declaration in any order.
     expect(JSON.stringify(projectMigrationDdl([...set].reverse()))).toBe(JSON.stringify(ddls));
     expect(JSON.stringify(projectMigrationDdl([...ADMITTED].reverse()))).toBe(
@@ -1265,10 +1261,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(ddls)).toBe(true);
-    const cassandra = structuredClone(admitted("cassandra"));
-    const copied = projectMigrationDdl([cassandra]);
-    (cassandra.migrationDdl.reasons as string[]).push("A planted reason.");
-    expect(copied.cassandra?.reasons).not.toContain("A planted reason.");
+    const db2 = structuredClone(admitted("db2"));
+    const copied = projectMigrationDdl([db2]);
+    (db2.migrationDdl.reasons as string[]).push("A planted reason.");
+    expect(copied.db2?.reasons).not.toContain("A planted reason.");
   });
 
   test("the migration DDL reads only the members a declaration authors", () => {
@@ -1648,26 +1644,23 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const scratch = scratchDirectory();
     try {
       const { directory } = scratch;
-      const cassandra = admitted("cassandra");
-      const fields: string[] = [
-        ...cassandra.connection.fields.filter((field) => field !== "localDataCenter"),
-        "authSource",
-      ];
+      const oracle = admitted("oracle");
+      const fields: string[] = [...oracle.connection.fields.filter((field) => field !== "serviceName"), "authSource"];
       writeFileSync(
-        path.join(directory, "cassandra.json"),
-        JSON.stringify({ ...cassandra, connection: { ...cassandra.connection, fields } }),
+        path.join(directory, "oracle.json"),
+        JSON.stringify({ ...oracle, connection: { ...oracle.connection, fields } }),
       );
 
-      // The declaration's dialog, authored for the previous fields, still places localDataCenter and leaves authSource
+      // The declaration's dialog, authored for the previous fields, still places serviceName and leaves authSource
       // unplaced, so the validator refuses the file while --write still projects its authored members.
       expect(() => admittedDeclarations(directory)).toThrow(
-        /^cassandra\.json is refused by the provider manifest schema: .*has no placement in the engine's connection dialog\.$/,
+        /^oracle\.json is refused by the provider manifest schema: .*has no placement in the engine's connection dialog\.$/,
       );
       const authored = authoredDeclarations(directory);
       expect(authored.map((d) => d.id)).toEqual(ADMITTED.map((d) => d.id));
-      expect(projectConnectionTables(authored).fields.cassandra).toEqual(fields);
+      expect(projectConnectionTables(authored).fields.oracle).toEqual(fields);
       // The authored members of an unedited file are the admitted declaration's, so both modes project one set alike.
-      writeFileSync(path.join(directory, "cassandra.json"), JSON.stringify(cassandra));
+      writeFileSync(path.join(directory, "oracle.json"), JSON.stringify(oracle));
       expect(projectConnectionTables(authoredDeclarations(directory))).toEqual(projectConnectionTables(ADMITTED));
       expect(projectCatalog(authoredDeclarations(directory))).toEqual(projectCatalog(ADMITTED));
       expect(projectConnectionForms(authoredDeclarations(directory))).toEqual(projectConnectionForms(ADMITTED));
@@ -1867,7 +1860,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(committed).toContain("bun run engines:generate");
     expect([...committed.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual(["BUNDLED_SQL_TEXT"]);
     // A clause's source is written in the formatter's quotes, its backslashes doubled.
-    expect(committed).toContain(String.raw`source: "\\s+ALLOW\\s+FILTERING\\s*$"`);
+    expect(committed).toContain(String.raw`source: "\\s+AS\\s+OF\\s+(?:AT\\s+LEAST\\s+)?(?:\\d+|'[^']*')\\s*$"`);
     // Type imports only, so a reader of the module loads no other module through it.
     const imports = [...committed.matchAll(/^import .*$/gm)].map((match) => match[0]);
     expect(imports.length).toBeGreaterThan(0);
@@ -1887,11 +1880,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(Object.keys(BUNDLED_SQL_WRITING)).toEqual([...SHIPPED_DATABASE_TYPES]);
     expect(committed).toContain("bun run engines:generate");
     expect([...committed.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual(["BUNDLED_SQL_WRITING"]);
-    // A pattern's source is written in the formatter's quotes, its backslashes doubled, and cassandra's note with each
-    // line feed as its escape.
+    // A pattern's source is written in the formatter's quotes, its backslashes doubled. No committed declaration states
+    // a CREATE TABLE key's note since Apache Cassandra's move into its provider package; the renderer's escape of a
+    // note's line feed is held below.
     expect(committed).toContain(String.raw`source: "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$"`);
-    expect(committed).toContain(String.raw`PRIMARY KEY per table`);
-    expect(committed).toMatch(/note: ".*\\n.*\\n"/);
     // Type imports only, so a reader of the module loads no other module through it.
     const imports = [...committed.matchAll(/^import .*$/gm)].map((match) => match[0]);
     expect(imports.length).toBeGreaterThan(0);
@@ -1918,7 +1910,20 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(renderMigrationDdl(projectMigrationDdl([plantedRefusedDdl()]))).toContain(
       JSON.stringify(PLANTED_DDL_REFUSAL),
     );
-    expect(committed).toContain('createTableRefusal: "createTableRefusal"');
+    // No committed declaration refuses its CREATE TABLE since Apache Cassandra's move into its provider package, so a
+    // declaration stating the refused form is rendered.
+    const mysql = admitted("mysql");
+    if (mysql.migrationDdl.tableDdl !== "written") throw new Error("mysql's migration DDL writes no table DDL");
+    const refusedCreateTable: BundledDeclaration = {
+      ...mysql,
+      migrationDdl: {
+        ...mysql.migrationDdl,
+        createTable: { kind: "refused", createTableRefusal: "createTableRefusal" },
+      },
+    };
+    expect(renderMigrationDdl(projectMigrationDdl([refusedCreateTable]))).toContain(
+      'createTableRefusal: "createTableRefusal"',
+    );
     // Type imports only, so a reader of the module loads no other module through it.
     const imports = [...committed.matchAll(/^import .*$/gm)].map((match) => match[0]);
     expect(imports.length).toBeGreaterThan(0);
@@ -2112,10 +2117,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
   test("the renderer writes a line feed and every other control character as an escape, and refuses a character it does not quote", () => {
     const writings = projectSqlWriting(ADMITTED);
-    const cassandra = writings.cassandra as NonNullable<(typeof writings)["cassandra"]>;
+    const postgres = writings.postgres as NonNullable<(typeof writings)["postgres"]>;
     const note = (text: string) => ({
       ...writings,
-      cassandra: { ...cassandra, export: { ...cassandra.export, createTableKey: { note: text, clause: "c" } } },
+      postgres: { ...postgres, export: { ...postgres.export, createTableKey: { note: text, clause: "c" } } },
     });
 
     expect(renderSqlWriting(note("-- one\n-- two\n"))).toContain(String.raw`note: "-- one\n-- two\n",`);
@@ -2127,7 +2132,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       );
     }
     // A value it cannot write is refused naming the module it renders.
-    const planted = { ...writings, cassandra: { ...cassandra, export: { ...cassandra.export, insertForm: 1.5 } } };
+    const planted = { ...writings, postgres: { ...postgres, export: { ...postgres.export, insertForm: 1.5 } } };
     expect(() => renderSqlWriting(planted as unknown as typeof writings)).toThrow(
       `The generated module ${ENGINE_SQL_WRITING_MODULE} cannot write 1.5`,
     );
@@ -3003,8 +3008,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
       const refused = copy.generate();
       expect(refused.exitCode).toBe(1);
-      expect(refused.stderr).toContain(
-        'The editor language "sql" is stated with a different accent, console, tokenizer or completion table by cassandra and mysql.',
+      // The first declaration stating the language is named beside mysql, whichever engine that is as engines move.
+      expect(refused.stderr).toMatch(
+        /The editor language "sql" is stated with a different accent, console, tokenizer or completion table by [a-z0-9]+ and mysql\./,
       );
       // Refused before any module or declaration is written.
       expect(readFileSync(queryEditorModule, "utf8")).toBe(before);
@@ -3790,12 +3796,17 @@ describe("the legacy module index, projected from the declarations and the provi
   }, 120_000);
 
   test("deleting a legacy engine's declaration and its modules and rerunning the catalog generator leaves the engine facets and migration DDL tables loading over the remaining engines, and the legacy adapter's open loading unedited, with no hand-written file changed", () => {
-    // The subject is chosen by shape, never by name: the first engine naming a migration DDL function of its own. Once
-    // no legacy engine names one, the first engine of the facets index stands in, and the case then holds the facets
-    // table alone; it leaves with the index when the last legacy engine moves.
+    // The subject is chosen by shape among the stand-ins that stay legacy until the last moves: the first of them naming
+    // a migration DDL function of its own. An engine still moving into its provider package may yet be named by a
+    // hand-written core module its move deletes, so it is never the subject. Once no stand-in names one, the first
+    // engine of the facets index stands in, and the case then holds the facets table alone; it leaves with the index
+    // when the last legacy engine moves. The paste order hand-written in src/lib/db/connection-string/index.ts names
+    // postgres, mysql, oracle and db2, so none of them is the subject either.
     const index = projectLegacyModules(ADMITTED, FILES);
-    const ownIds = [...new Set(Object.values(index.migrationDdl).flatMap((entries) => entries.map(({ id }) => id)))];
-    const subject = ownIds.sort()[0] ?? index.engineFacets[0]?.id;
+    const ownIds = new Set(Object.values(index.migrationDdl).flatMap((entries) => entries.map(({ id }) => id)));
+    const subject =
+      ["duckdb", "libredb"].find((id) => ownIds.has(id)) ??
+      index.engineFacets.find(({ id }) => id === "duckdb" || id === "libredb")?.id;
     if (subject === undefined) throw new Error("the legacy module index holds no engine");
     const modules = [...index.engineFacets, ...Object.values(index.migrationDdl).flat()]
       .filter(({ id }) => id === subject)

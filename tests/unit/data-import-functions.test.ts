@@ -634,11 +634,12 @@ describe("generateImportSQL", () => {
   });
 
   // CQL's INSERT takes one row: on Cassandra 5.0.9 a two-row VALUES list answered "line 3:17
-  // mismatched input ',' expecting EOF" and inserted nothing (#1410).
+  // mismatched input ',' expecting EOF" and inserted nothing (#1410). The declaration is the capability alone, so the
+  // case restates it on PostgreSQL's generator since Cassandra moved into its provider package.
   test("writes one INSERT per row where the engine declares no multi-row insert", () => {
-    const cql = {
+    const singleRow = {
       queryLanguage: "sql",
-      defaultPort: 9042,
+      defaultPort: 5432,
       supportsMultiRowInsert: false,
       objectKinds: [{ id: "table", label: "Table", labelPlural: "Tables", acceptsRowWrites: true }],
     } as unknown as ProviderCapabilities;
@@ -651,7 +652,7 @@ describe("generateImportSQL", () => {
       totalRows: 2,
     };
     const target: ImportTarget = { kind: "existing", path: ["shop", "e2e_t"] };
-    expect(generateImportSQL(data, target, {}, generatorEngine("cassandra"), cql)).toBe(
+    expect(generateImportSQL(data, target, {}, generatorEngine("postgres"), singleRow)).toBe(
       "INSERT INTO shop.e2e_t (id, v)\nVALUES\n  (10, 'on');\n\n" +
         "INSERT INTO shop.e2e_t (id, v)\nVALUES\n  (11, 'on bir, x');",
     );

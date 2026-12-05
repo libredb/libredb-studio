@@ -167,6 +167,10 @@ describe("the manifest", () => {
         "Elasticsearch SQL, the product's own SQL endpoint - NOT the JSON query DSL, NOT an aggregation body, and NOT ES|QL",
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
+      // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
+      // carried several rows.
+      constantPredicate: true,
+      multiRowInsert: true,
     });
     expect(engine("opensearch").sqlStatements).toEqual({
       identifierQuoting: "backtick",
@@ -176,6 +180,10 @@ describe("the manifest", () => {
         "OpenSearch SQL, the SQL plugin's own dialect - NOT the JSON query DSL, NOT an aggregation body, and NOT PPL",
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
+      // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
+      // carried several rows.
+      constantPredicate: true,
+      multiRowInsert: true,
     });
     for (const id of ["elasticsearch", "opensearch"]) {
       expect(engine(id).sqlGenerators).toBeNull();

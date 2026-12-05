@@ -122,10 +122,11 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   // The four engines with a field of their own that `buildConnection` wrote by type id until it read these lists.
   oracle: ["host", "port", "user", "password", "database", "serviceName"],
   mssql: ["host", "port", "user", "password", "database", "instanceName"],
-  cassandra: ["host", "port", "user", "password", "database", "localDataCenter"],
   couchbase: ["host", "port", "user", "password", "database", "connectionString"],
   // The planted engine that takes core's authentication database field, the database its users are looked up in.
   acmeformauthdb: ["host", "port", "user", "password", "database", "authSource"],
+  // The planted engine that takes core's local data centre field, the one its driver balances against.
+  acmeformdatacentre: ["host", "port", "user", "password", "database", "localDataCenter"],
 };
 const mockFields = (type: string): string[] =>
   MOCK_CONNECTION_FIELDS[type] ?? ["host", "port", "user", "password", "database"];
@@ -177,8 +178,8 @@ const mockFieldShown = (config: { label: string }, field: string, connection: Re
 const MOCK_PLACEMENT: Record<string, Record<string, "open" | "advanced">> = {
   oracle: { serviceName: "advanced" },
   mssql: { instanceName: "advanced" },
-  cassandra: { localDataCenter: "open" },
   acmeformauthdb: { authSource: "open" },
+  acmeformdatacentre: { localDataCenter: "open" },
 };
 
 mock.module("@/lib/db-ui-config", () => ({
@@ -267,10 +268,13 @@ const writeReach = legacyRegisterTable("writeReach");
 /** The bundled catalog with postgres granted a guarded write reach: the crafted stand-in for a guarded engine. */
 const guardedPostgres = (): ClientCatalog => withGrants(bundledClientCatalog(), "postgres", { writeReach: "guarded" });
 
-/** The first shipped engine other than postgres whose granted write reach is open, read at run time. */
+/**
+ * The first of the networked stand-ins whose granted write reach is open, read at run time: named stand-ins whose
+ * dialog saves on its defaults, rather than the first such shipped engine in id order, which need not save on them.
+ */
 const OPEN_OTHER_THAN_POSTGRES: DatabaseType = (() => {
-  const type = SHIPPED_DATABASE_TYPES.find((candidate) => candidate !== "postgres" && writeReach[candidate] === "open");
-  if (type === undefined) throw new Error("no shipped engine other than postgres has write reach open");
+  const type = (["mysql", "oracle", "db2"] as const).find((candidate) => writeReach[candidate] === "open");
+  if (type === undefined) throw new Error("no networked stand-in has write reach open");
   return type;
 })();
 
@@ -1643,10 +1647,10 @@ describe("useConnectionForm", () => {
 
     const existing: DatabaseConnection = {
       id: "edit-degraded",
-      name: "Scylla ring",
-      type: "cassandra",
+      name: "Degraded server",
+      type: "postgres",
       host: "127.0.0.1",
-      port: 9042,
+      port: 5432,
       database: "probe",
       createdAt: new Date(0),
     };
@@ -2435,7 +2439,7 @@ describe("useConnectionForm", () => {
     expect(body.sshTunnel.password).toBe("tunnelpass");
   });
 
-  test.each(["cassandra"] as const)(
+  test.each(["duckdb", "libredb"] as const)(
     "a tunnel left switched on in the dialog is not saved on a %s connection (FND-2 slice 5)",
     async (type) => {
       const fetchMock = mockGlobalFetch({
@@ -2532,18 +2536,28 @@ describe("useConnectionForm", () => {
     expect(body.serviceName).toBe("MYSERVICE");
   });
 
-  // ── buildConnection with Cassandra localDataCenter ─────────────────────
+  // ── buildConnection with core's localDataCenter ────────────────────────
+  //
+  // A planted package engine that takes core's local data centre field, rendered in a catalog that serves it.
 
-  test("buildConnection includes the Cassandra localDataCenter", async () => {
+  const DATA_CENTRE_ENGINE = "acmeformdatacentre";
+  const dataCentreCatalog = plantedClientCatalog([DATA_CENTRE_ENGINE], [], {
+    [DATA_CENTRE_ENGINE]: (engine) => {
+      engine.connection.fields = ["host", "port", "user", "password", "database", "localDataCenter"];
+      (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "localDataCenter", where: "open" }];
+    },
+  }).client;
+
+  test("buildConnection includes the localDataCenter of an engine that takes it", async () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
     });
 
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
+    const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog: dataCentreCatalog });
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("cassandra");
+      result.current.setType(DATA_CENTRE_ENGINE);
       result.current.setLocalDataCenter("datacenter1");
     });
 
@@ -2559,7 +2573,7 @@ describe("useConnectionForm", () => {
   });
 
   test("a localDataCenter typed for another engine is not sent", async () => {
-    // The field is Cassandra's alone. Carrying it onto a PostgreSQL connection would
+    // The field stays on the engine that takes it. Carrying it onto a PostgreSQL connection would
     // store a topology answer that engine has no use for, exactly as `serviceName`
     // stays on Oracle.
     const fetchMock = mockGlobalFetch({
@@ -2972,19 +2986,21 @@ describe("useConnectionForm", () => {
     expect(result.current.readOnlyControl).toBe("fixed");
   });
 
-  test("populates the Cassandra localDataCenter in edit mode", () => {
+  test("populates the localDataCenter of an engine that takes it in edit mode", () => {
     const conn: DatabaseConnection = {
       id: "c1",
       name: "Ring",
-      type: "cassandra",
-      host: "cassandra.internal",
+      type: DATA_CENTRE_ENGINE as DatabaseConnection["type"],
+      host: "ring.internal",
       port: 9042,
       database: "probe",
       localDataCenter: "eu-west-1",
       createdAt: new Date(),
     };
 
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: conn }));
+    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: conn }), {
+      catalog: dataCentreCatalog,
+    });
 
     expect(result.current.localDataCenter).toBe("eu-west-1");
   });
@@ -2996,11 +3012,12 @@ describe("useConnectionForm", () => {
     // topology. It resets with the other new-connection fields.
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, isOpen: true },
+      catalog: dataCentreCatalog,
     });
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("cassandra");
+      result.current.setType(DATA_CENTRE_ENGINE);
       result.current.setLocalDataCenter("datacenter1");
     });
 
@@ -3018,8 +3035,8 @@ describe("useConnectionForm", () => {
     const withDC: DatabaseConnection = {
       id: "c1",
       name: "Ring",
-      type: "cassandra",
-      host: "cassandra.internal",
+      type: DATA_CENTRE_ENGINE as DatabaseConnection["type"],
+      host: "ring.internal",
       port: 9042,
       database: "probe",
       localDataCenter: "eu-west-1",
@@ -3028,8 +3045,8 @@ describe("useConnectionForm", () => {
     const withoutDC: DatabaseConnection = {
       id: "c2",
       name: "Other ring",
-      type: "cassandra",
-      host: "cassandra-2.internal",
+      type: DATA_CENTRE_ENGINE as DatabaseConnection["type"],
+      host: "ring-2.internal",
       port: 9042,
       database: "probe",
       createdAt: new Date(),
@@ -3037,6 +3054,7 @@ describe("useConnectionForm", () => {
 
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, editConnection: withDC },
+      catalog: dataCentreCatalog,
     });
 
     expect(result.current.localDataCenter).toBe("eu-west-1");

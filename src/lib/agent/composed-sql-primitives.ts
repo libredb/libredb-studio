@@ -26,7 +26,6 @@ export {
   type AgentCatalogSelector,
   AgentComposedSqlError,
   type AgentPlanEstimate,
-  assertSelector,
   MAX_CATALOG_SELECTOR_LENGTH,
 } from "@libredb/provider-sdk/agent";
 

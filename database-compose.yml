@@ -932,7 +932,7 @@ services:
       #
       # The full recipe, including the optional trigger step, is in
       # docs/providers/cassandra.md.
-      - ./docker/cassandra-init:/fixtures:ro
+      - ./packages/provider-cassandra/tests/fixtures/docker/cassandra-init:/fixtures:ro
     # No seed sidecar, because there is nothing for one to hook into: see the volume
     # above. The object fixture (issue #789) builds keyspace `probe` with three tables, a
     # materialized view, three indexes of two different catalog kinds, a user-defined

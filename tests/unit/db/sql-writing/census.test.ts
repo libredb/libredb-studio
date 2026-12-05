@@ -279,10 +279,4 @@ describe("SQL export census", () => {
     expect(text?.("2026-09-01 10:30:00")).toBeUndefined();
     expect(text?.(5)).toBeUndefined();
   });
-
-  test("cassandra keys its CREATE TABLE on the first column under a note", () => {
-    const key = SQL_WRITING.cassandra.export.createTableKey;
-    expect(key?.clause(['"a"', '"b"'])).toBe('PRIMARY KEY ("a")');
-    expect(key?.note.startsWith("-- CQL requires exactly one PRIMARY KEY per table")).toBe(true);
-  });
 });

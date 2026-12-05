@@ -359,7 +359,7 @@ export function TreeRow({
         (7.7:1); composited at 70% those become 2.7:1 and 4.2:1, both under the 4.5:1 that text
         below 18.66px needs. The old list's `/60` had the same defect and is not carried over.
 
-        The empty-type guard is not defensive padding: `cassandra/objects.ts` maps a UDT field
+        The empty-type guard is not defensive padding: `packages/provider-cassandra/src/objects.ts` maps a UDT field
         whose position has no entry in `field_types` to `type: types[index] ?? ""`, and an empty
         span with an empty tooltip in the right-hand slot reads as a rendering bug.
       */}

@@ -527,7 +527,7 @@ export async function getOverview(runner: TrinoQueryRunner, catalog: string): Pr
     // `SHOW STATS` reports a per-table logical estimate that covers variable-width
     // columns only (shape 2) - summing that into "the database size" would be a
     // number that is neither a footprint nor complete. So `databaseSizeBytes` is not
-    // written AT ALL, the shape `cassandra/introspect.ts` uses for the same argument:
+    // written AT ALL, the shape the Cassandra package's `src/introspect.ts` uses for the same argument:
     // the key is optional precisely so the absence can be said, and a 0 is a
     // measurement the Storage tab formats as "0 B" beside a 0.0% breakdown. No
     // conditional spread here because the value is never knowable - unlike

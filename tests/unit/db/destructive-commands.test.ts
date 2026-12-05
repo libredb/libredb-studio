@@ -241,7 +241,8 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     const beside = SHIPPED_DATABASE_TYPES.find((type) => Object.hasOwn(statementLanguage, type) && type !== subject);
     if (beside === undefined) throw new Error("no further legacy type id keys the planted row beside its provider");
     const commandText = `@/${statementLanguageFamilyDirectory(language).replace(/^src\//, "")}/command-text`;
-    // The row from another language's family module is keyed by a third legacy type id and imported from the destructive module of
+    // The row from another language's family module is keyed by a third legacy type id that does not speak that language, and
+    // imported from the destructive module of
     // the first legacy engine's granted language that is not the subject's, chosen by shape as the subject is.
     const otherLanguage = legacyEngineIds()
       .map((id) => statementLanguage[id])
@@ -250,7 +251,11 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
       throw new Error("no legacy engine is granted a language other than the subject's");
     const otherFamily = `@/${statementLanguageFamilyDirectory(otherLanguage).replace(/^src\//, "")}/destructive`;
     const keyed = SHIPPED_DATABASE_TYPES.find(
-      (type) => Object.hasOwn(statementLanguage, type) && type !== subject && type !== beside,
+      (type) =>
+        Object.hasOwn(statementLanguage, type) &&
+        type !== subject &&
+        type !== beside &&
+        statementLanguage[type] !== otherLanguage,
     );
     if (keyed === undefined) throw new Error("no third legacy type id keys the row from another family module");
     const planted = ts.createSourceFile(

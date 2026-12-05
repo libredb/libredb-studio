@@ -5,52 +5,6 @@ import type { SqlTextEntry } from "./projection";
 
 /** Each engine's SQL text but its redaction, a claim, read by `SQL_GRAMMAR` (docs/providers/CONTRACT.md, M-78). */
 export const BUNDLED_SQL_TEXT: Readonly<Record<BundledEngineId, SqlTextEntry>> = Object.freeze({
-  cassandra: Object.freeze({
-    readsSqlText: true,
-    grammar: Object.freeze({
-      hash: "code",
-      bracket: "subscript",
-      blockComment: "flat",
-      alternateQuoting: false,
-      doubleSlashComment: true,
-      backslashAlwaysEscapes: false,
-      tripleQuotedStrings: false,
-      backtickBackslashEscapes: false,
-      dollarTags: true,
-      doubleQuoteBackslashEscapes: null,
-      singleQuoteBackslashEscapes: null,
-      rawStrings: false,
-      hintsAreCode: false,
-      lineCommentBackslashContinues: false,
-      lineCommentEndsAtCarriageReturn: true,
-      script: Object.freeze({
-        blocks: "none",
-        separatorLine: null,
-        unit: "statement",
-        terminatedStatements: Object.freeze([] as const),
-      }),
-      trailingLimitClauses: Object.freeze([
-        Object.freeze({ source: "\\s+ALLOW\\s+FILTERING\\s*$", flags: "i" }),
-        Object.freeze({ source: "\\s+BYPASS\\s+CACHE\\s*$", flags: "i" }),
-        Object.freeze({ source: "\\s+USING\\s+TIMEOUT\\s+[^()\\s]+\\s*$", flags: "i" }),
-      ] as const),
-      nonNumericRowBounds: Object.freeze([] as const),
-      confirmForms: Object.freeze([] as const),
-      confirmCodeForms: Object.freeze([] as const),
-      confirmFormsWhen: Object.freeze([] as const),
-      confirmExemptForms: Object.freeze([] as const),
-      formatterLanguage: "postgresql",
-      completionWords: Object.freeze({ keywords: Object.freeze([] as const), functions: Object.freeze([] as const) }),
-      confirmConfigKeys: null,
-      explainExecutesWithAnalyze: false,
-    }),
-    updateTarget: Object.freeze({
-      dashCommentNeedsSeparator: false,
-      extraQueryOpeners: Object.freeze([] as const),
-      extraSetOperators: Object.freeze([] as const),
-    }),
-    completion: Object.freeze({ formatSegment: null, readQuotedQualifier: null }),
-  }),
   db2: Object.freeze({
     readsSqlText: true,
     grammar: Object.freeze({

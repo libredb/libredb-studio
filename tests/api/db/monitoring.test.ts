@@ -735,26 +735,26 @@ describe("what the monitoring route answers today, which the host core keeps", (
     }
     expect((defaults.getStorageStats as Mocked).mock.calls).toEqual([[]]);
 
-    // Cassandra's row declares the slow queries, the tables, the indexes and the storage not offered.
-    const cassandra = panelProvider("cassandra");
-    const narrow = await send(cassandra, "cassandra");
+    // Db2's row declares the performance, the slow queries, the sessions, the indexes and the storage not offered.
+    const db2 = panelProvider("db2");
+    const narrow = await send(db2, "db2");
     const body = await parseResponseJSON<Record<string, unknown>>(narrow);
     expect(narrow.status).toBe(200);
-    for (const member of ["getSlowQueries", "getTableStats", "getIndexStats", "getStorageStats"] as const) {
-      expect(cassandra[member]).not.toHaveBeenCalled();
+    for (const member of [
+      "getPerformanceMetrics",
+      "getSlowQueries",
+      "getActiveSessions",
+      "getIndexStats",
+      "getStorageStats",
+    ] as const) {
+      expect(db2[member]).not.toHaveBeenCalled();
     }
-    expect((cassandra.getOverview as Mocked).mock.calls).toEqual([[]]);
-    expect((cassandra.getPerformanceMetrics as Mocked).mock.calls).toEqual([[]]);
-    expect((cassandra.getActiveSessions as Mocked).mock.calls).toEqual([[{ limit: 50 }]]);
-    expect(body.notOffered).toEqual(["slowQueries", "tables", "indexes", "storage"]);
-    expect(Object.keys(body).sort()).toEqual([
-      "activeSessions",
-      "maintenance",
-      "notOffered",
-      "overview",
-      "performance",
-      "timestamp",
-    ]);
+    expect((db2.getOverview as Mocked).mock.calls).toEqual([[]]);
+    const [[tablesArgument]] = (db2.getTableStats as Mocked).mock.calls as [[Record<string, unknown>]];
+    expect(Object.keys(tablesArgument)).toEqual(["schema"]);
+    expect(tablesArgument.schema).toBeUndefined();
+    expect(body.notOffered).toEqual(["performance", "slowQueries", "activeSessions", "indexes", "storage"]);
+    expect(Object.keys(body).sort()).toEqual(["maintenance", "notOffered", "overview", "tables", "timestamp"]);
   });
 
   test("the payload is the panels' answers, the engine's sentence for a failed panel, the panels not offered and the connected provider's maintenance", async () => {

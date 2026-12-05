@@ -120,6 +120,10 @@ describe("the manifest", () => {
       writtenIn: null,
       // The legacy provider answered no TOP bound, so Generate Query wrote the shared LIMIT.
       selectRowBound: "limit",
+      // The legacy provider answered neither grammar fact false, so Generate Query wrote WHERE 1=1 and an INSERT
+      // carried several rows.
+      constantPredicate: true,
+      multiRowInsert: true,
     });
     // The legacy `prepareQuery` wrote a page as OFFSET m LIMIT n, the only order Trino's grammar reads.
     expect(engine?.sqlText?.paging).toEqual({ clause: "offset-limit", unpagedEndings: [] });

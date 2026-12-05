@@ -136,11 +136,13 @@ const NOT_OFFERED = Object.freeze({
  *   the two offers as booleans (`writingFormMembers`); absent where the record states no forms or no SQL writing, which
  *   their readers read as no Create action, no inline edit and no test data. A legacy record states none: provider-meta
  *   answers a legacy engine its provider's own.
- * - `identifierQuoting`, `statementTerminator`, `previewTimeWindow` and `selectRowBound`: the SQL statement facts the
- *   record states (`EngineRecord.sqlStatements`, `sqlStatementMembers`), the quoting where it states one, `"none"`
- *   where its terminator is none, the window by reference where it states one, and `"top"` where its row bound is at
- *   the head; each absent otherwise, which the generators and the run target read as Studio's default quoting, a
- *   statement ending with `;`, an unwindowed preview and a `LIMIT` row bound. A
+ * - `identifierQuoting`, `statementTerminator`, `previewTimeWindow`, `selectRowBound`, `supportsConstantPredicate` and
+ *   `supportsMultiRowInsert`: the SQL statement facts the record states (`EngineRecord.sqlStatements`,
+ *   `sqlStatementMembers`), the quoting where it states one, `"none"` where its terminator is none, the window by
+ *   reference where it states one, `"top"` where its row bound is at the head, and `false` where its grammar takes no
+ *   constant predicate or no multi-row INSERT; each absent otherwise, which the generators, the import, the test data
+ *   generator and the run target read as Studio's default quoting, a statement ending with `;`, an unwindowed preview,
+ *   a `LIMIT` row bound, a `WHERE 1=1` and an INSERT carrying several rows. A
  *   legacy record states none: provider-meta answers a legacy engine its provider's own. The written-in words are no
  *   capability: the agent reads them as a label (`agentEngineDeclarations` in src/lib/agent/engine-view.ts).
  * - `schemaRefreshPattern`: the record's declared pattern (`EngineRecord.schemaRefreshPattern`, clause M-96), or
@@ -277,14 +279,24 @@ function maintenanceMembers(
  */
 function sqlStatementMembers(
   facts: SqlStatements | null,
-): Pick<ProviderCapabilities, "identifierQuoting" | "statementTerminator" | "previewTimeWindow" | "selectRowBound"> {
+): Pick<
+  ProviderCapabilities,
+  | "identifierQuoting"
+  | "statementTerminator"
+  | "previewTimeWindow"
+  | "selectRowBound"
+  | "supportsConstantPredicate"
+  | "supportsMultiRowInsert"
+> {
   if (facts === null) return {};
-  const { identifierQuoting, terminator, previewTimeWindow, selectRowBound } = facts;
+  const { identifierQuoting, terminator, previewTimeWindow, selectRowBound, constantPredicate, multiRowInsert } = facts;
   return {
     ...(identifierQuoting === null ? {} : { identifierQuoting }),
     ...(terminator === "none" ? { statementTerminator: "none" as const } : {}),
     ...(previewTimeWindow === null ? {} : { previewTimeWindow }),
     ...(selectRowBound === "top" ? { selectRowBound: "top" as const } : {}),
+    ...(constantPredicate ? {} : { supportsConstantPredicate: false }),
+    ...(multiRowInsert ? {} : { supportsMultiRowInsert: false }),
   };
 }
 

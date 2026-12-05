@@ -84,9 +84,6 @@ describe("fenceTagEngine", () => {
     // connection the block was drafted for.
     expect(isQueryFenceTag("cql", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("cql", BUNDLED_FENCE_TAGS)).toBeNull();
-    // The product name is the tag that DOES name the engine, and the canonical-engine
-    // walk above asserts it.
-    expect(isQueryFenceTag("cassandra", BUNDLED_FENCE_TAGS)).toBe(true);
   });
 
   test("libredbkv names libredb, the agent's name for the only command language libredb runs", () => {

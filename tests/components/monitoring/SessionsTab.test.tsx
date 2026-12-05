@@ -8,7 +8,6 @@ import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { SessionsTab } from "@/components/monitoring/tabs/SessionsTab";
 import type { MonitoringData, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
-import { CassandraProvider } from "@/lib/db/providers/sql/cassandra/index";
 import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
 
 mock.module("@/components/ui/tooltip", () => ({
@@ -24,10 +23,6 @@ const config = { name: "t", host: "localhost", port: 1, database: "app", created
 const postgresCaps = new PostgresProvider({ ...config, id: "pg", type: "postgres" }).getCapabilities();
 const enginesWithoutKill: [string, ProviderCapabilities][] = [
   ["A planted package engine", packageEngineCapabilities(PLANTED_CAPABILITY_ENGINES.plain)],
-  [
-    "Cassandra",
-    new CassandraProvider({ ...config, id: "cassandra", type: "cassandra", localDataCenter: "dc1" }).getCapabilities(),
-  ],
 ];
 
 function makeData(): MonitoringData {

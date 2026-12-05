@@ -1243,8 +1243,8 @@ export interface ProviderCapabilities {
    * `prepareQuery(sql, { limit, offset })` with a positive `offset` really applies it.
    *
    * It is NOT `supportsExternalQueryLimiting`, which answers whether a bound can be
-   * injected at all. Cassandra declares that one `true` and still throws on any
-   * `offset > 0`, because CQL has no `OFFSET` clause.
+   * injected at all. Elasticsearch declares that one `true` and still throws on any
+   * `offset > 0`, because Elasticsearch SQL has no `OFFSET` clause.
    *
    * False hides the Load More control entirely rather than offering one that can only
    * re-fetch page one — issue #269's rule, applied to #816. Measured 2026-09-20 by
@@ -1689,7 +1689,9 @@ export interface ProviderCapabilities {
    * Query" writes `WHERE 1=1` as a place to type a filter. `false` says the grammar has no such
    * predicate, so the generator writes no WHERE clause at all. Measured on Cassandra 5.0.9 and
    * ScyllaDB 2026.3.2: `SELECT ... FROM shop.customers WHERE 1=1 LIMIT 100;` answers "line 24:6 no
-   * viable alternative at input '1'", because a CQL predicate names a column.
+   * viable alternative at input '1'", because a CQL predicate names a column. A package states it as
+   * its SQL statement facts' `constantPredicate` (`sqlStatementMembers` in
+   * src/lib/db/client-capabilities.ts), read by `generateSelectQuery`, never by a type-id.
    */
   supportsConstantPredicate?: boolean;
   /**
@@ -1699,7 +1701,9 @@ export interface ProviderCapabilities {
    * Generator one INSERT for all its rows. `false` says an INSERT takes exactly one row, so both write
    * one statement per row. Measured on Cassandra
    * 5.0.9: `INSERT INTO shop.e2e_t (id, v, n) VALUES (10, 'on', 100), (11, 'x', 110);` answers
-   * "line 3:17 mismatched input ',' expecting EOF" and inserts nothing.
+   * "line 3:17 mismatched input ',' expecting EOF" and inserts nothing. A package states it as its
+   * SQL statement facts' `multiRowInsert` (`sqlStatementMembers` in src/lib/db/client-capabilities.ts),
+   * read by the import builder and the Test Data Generator, never by a type-id.
    */
   supportsMultiRowInsert?: boolean;
   /**
