@@ -333,7 +333,8 @@ function admitRow(row: ConnectionRow, repeated: ReadonlySet<unknown>, options: A
   if (!options.allowedEngines.includes(engine)) return skipOf(id, { code: "ENGINE_NOT_ALLOWED" });
   const definition = row.definition;
   if (!isPlainObject(definition)) return skipOf(id, { path: "definition", code: "DEFINITION_INVALID" });
-  // The provider's own rule (`serverLevel` in providers/sql/postgres.ts): an empty or absent database is the server.
+  // The legacy provider's own rule (`serverLevel` in PostgreSQL's legacy provider, src/lib/db/providers/sql/postgres.ts
+  // at 704cd08d5): an empty or absent database is the server.
   if (grants.serverLevelAtAdmission && !definition.database) {
     return skipOf(id, { path: "database", code: "SERVER_LEVEL_NOT_ALLOWED" });
   }

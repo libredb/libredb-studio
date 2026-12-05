@@ -125,11 +125,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) && asBytes(value) === undefined;
 }
 
-/** A declared type with its case and inner runs of spaces normalized, since both are engine output. */
-export function normalized(declared: string | undefined): string {
-  return declared?.trim().toLowerCase().replace(/\s+/g, " ") ?? "";
-}
-
 /** A ClickHouse type split into its name and its top-level arguments: `Map(String, Int32)`. */
 export interface ClickHouseType {
   name: string;

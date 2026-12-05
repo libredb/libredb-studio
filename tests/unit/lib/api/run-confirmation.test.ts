@@ -46,22 +46,22 @@ import { installStandInVocabulary, STAND_IN_TYPE } from "../../../helpers/stand-
 const NOW = Date.UTC(2026, 10, 22, 12, 0, 0);
 const clock = () => NOW;
 
-const postgres: DatabaseConnection = {
+const orders: DatabaseConnection = {
   id: "gate-1",
   name: "Orders",
-  type: "postgres",
+  type: "libredb",
   host: "db.internal",
   port: 5432,
   database: "orders",
   createdAt: new Date(0),
 };
 
-/** A run request on `postgres`, changed by `overrides`, with the served record of its connection's engine. */
+/** A run request on `orders`, changed by `overrides`, with the served record of its connection's engine. */
 function request(overrides: Partial<RunGateRequest> = {}): RunGateRequest {
   const changed = {
     route: "query",
     issuer: runConfirmationIssuerForSession({ username: "alice", role: "user", iat: 1_700_000_000 }),
-    connection: postgres,
+    connection: orders,
     catalog: undefined,
     sql: "DELETE FROM t",
     params: undefined,
@@ -135,7 +135,7 @@ describe("the run confirmation gate (FND-5)", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]).toEqual([
       "A statement that needs a confirmation ran without one",
-      { route: "api/db/query", type: "postgres", user: "alice" },
+      { route: "api/db/query", type: "libredb", user: "alice" },
     ]);
     expect(JSON.stringify(warn.mock.calls)).not.toContain("DELETE");
   });
@@ -150,11 +150,11 @@ describe("the run confirmation gate (FND-5)", () => {
     expect(warn.mock.calls).toEqual([
       [
         "A statement that needs a confirmation ran without one",
-        { route: "vscode/query/run", type: "postgres", user: "vscode-extension" },
+        { route: "vscode/query/run", type: "libredb", user: "vscode-extension" },
       ],
       [
         "A statement that needs a confirmation ran without one",
-        { route: "api/db/multi-query", type: "postgres", user: "alice" },
+        { route: "api/db/multi-query", type: "libredb", user: "alice" },
       ],
     ]);
   });
@@ -255,7 +255,7 @@ describe("the run confirmation gate (FND-5)", () => {
       read: () => undefined,
       typedConfirmation: () => ({ type: "connection-name", targets: ["every key"] }),
     });
-    const nameless = { ...postgres, type: STAND_IN_TYPE, name: "" };
+    const nameless = { ...orders, type: STAND_IN_TYPE, name: "" };
     const refused = { kind: "answer" as const, status: 400, body: { error: TYPED_NAME_MISSING_REFUSAL } };
     expect(await gateRun(request({ engine, connection: nameless, sql: "wipe" }), clock)).toEqual({
       kind: "run",
@@ -278,7 +278,7 @@ describe("the run confirmation gate (FND-5)", () => {
       typedConfirmation: () => ({ type: "connection-name", targets: ["every key"] }),
     });
     const decision = await gateRun(
-      request({ engine, connection: { ...postgres, type: STAND_IN_TYPE }, sql: "wipe", confirmation: "ask" }),
+      request({ engine, connection: { ...orders, type: STAND_IN_TYPE }, sql: "wipe", confirmation: "ask" }),
       clock,
     );
     expect(decision).toMatchObject({
@@ -296,7 +296,7 @@ describe("the run confirmation gate (FND-5)", () => {
         throw new RangeError(`the reader choked on ${secret}`);
       },
     });
-    const connection = { ...postgres, type: STAND_IN_TYPE };
+    const connection = { ...orders, type: STAND_IN_TYPE };
     const decision = await gateRun(request({ engine, connection, sql: secret, confirmation: "ask" }), clock);
     expect(decision).toMatchObject({
       status: 428,
@@ -383,7 +383,7 @@ describe("the production escalation and the typed check (6c)", () => {
     warn = spyOn(logger, "warn").mockImplementation(() => {});
     error = spyOn(logger, "error").mockImplementation(() => {});
     name = crypto.randomUUID();
-    production = { ...postgres, name, environment: "production" };
+    production = { ...orders, name, environment: "production" };
   });
 
   afterEach(() => {
@@ -512,7 +512,7 @@ describe("the production escalation and the typed check (6c)", () => {
       read: (text) => (text.startsWith("wipe") ? ["wipe"] : []),
       typedConfirmation: (text) => (text === sql ? { type: "text", text: lease } : undefined),
     });
-    const connection = { ...postgres, type: STAND_IN_TYPE, environment: "development" as const };
+    const connection = { ...orders, type: STAND_IN_TYPE, environment: "development" as const };
     const asked = await gateRun(request({ engine, connection, sql, confirmation: "ask" }), clock);
     expect(asked).toMatchObject({
       status: 428,
@@ -911,7 +911,7 @@ describe("one gate for every engine, reading the record's confirmation reader", 
     expect(
       [...LEGACY_ENGINE_IDS].filter((id) => servedEngineRecord(id).statementLanguageRow?.decidesAlone === false),
     ).toEqual([]);
-    const legacy = ["postgres"].map((type) => servedEngineRecord(type));
+    const legacy = ["libredb"].map((type) => servedEngineRecord(type));
     for (const engine of [...legacy, loose, exempt, packageEngine("acmeplain")]) {
       for (const sql of statements) {
         const { name, environment } = connectionOf(engine.id);
@@ -948,22 +948,25 @@ describe("one gate for every engine, reading the record's confirmation reader", 
     const reads = (type: DatabaseConnection["type"], sql: string) =>
       outcomeOf(() => confirmationVerdict(sql, readingOfType(type), "Orders"));
 
-    // Postgres's record handed a row that names every statement's operation asks about a read, which the reading of
-    // the type postgres runs.
+    // The embedded store's record handed a row that names every statement's operation asks about a read, which the
+    // reading of the type libredb runs.
     const naming: EngineRecord = Object.freeze({
-      ...servedEngineRecord("postgres"),
+      ...servedEngineRecord("libredb"),
       statementLanguageRow: Object.freeze({
         operations: Object.freeze(new Set(["select"])),
         read: () => ["select"],
         decidesAlone: false,
       }),
     });
-    expect(reads("postgres", "SELECT 1")).toBe("run");
-    expect(await run(naming, "postgres", "SELECT 1")).toBe("428");
+    expect(reads("libredb", "SELECT 1")).toBe("run");
+    expect(await run(naming, "libredb", "SELECT 1")).toBe("428");
 
     // The stand-in vocabulary row installed under STAND_IN_TYPE cannot read any text, so the reading of that type
     // (`readingOfType`, which reads the table under the entry's id on each call) asks about every text; removed in
     // `finally`.
+    // LibreDB's verdict, read before the stand-in row is installed under its type: the stand-in type is LibreDB's since
+    // PostgreSQL's move into its provider package (#3177).
+    const libredbVerdict = reads("libredb", "FLUSHALL");
     const remove = installStandInVocabulary({ read: () => undefined });
     try {
       // The stand-in's record with no row runs FLUSHALL, which the reading of its type asks about.
@@ -985,7 +988,7 @@ describe("one gate for every engine, reading the record's confirmation reader", 
       expect(await run(handed, "acmegate", "GET k")).toBe("run");
 
       // A connection of the stand-in's type read with LibreDB's record answers LibreDB's record's verdict.
-      expect(await run(servedEngineRecord("libredb"), STAND_IN_TYPE, "FLUSHALL")).toBe(reads("libredb", "FLUSHALL"));
+      expect(await run(servedEngineRecord("libredb"), STAND_IN_TYPE, "FLUSHALL")).toBe(libredbVerdict);
       expect(await run(servedEngineRecord("libredb"), STAND_IN_TYPE, "FLUSHALL")).toBe("run");
     } finally {
       remove();

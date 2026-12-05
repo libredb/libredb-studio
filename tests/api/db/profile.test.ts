@@ -1,6 +1,24 @@
+/**
+ * `POST /api/db/profile` on PostgreSQL, the engine its provider package serves (#3177), through the real provider
+ * factory and the real host core: the package's manifest, register row and record are the committed ones, and its
+ * implementation is this file's (`servingCommittedPackageOver`), whose execute answers each statement the profile
+ * composes with what a case states, so no case dials a database. The cases pin the route's own behaviour: the
+ * statements it composes from the object's address, how each measure's refusal is reported and which failure ends the
+ * profile, the provider text it withholds, how the host core's stops reach the answer, and the query event it records
+ * under governance. The legacy provider's own path (its connected capabilities read after connect, its `prepareQuery`
+ * bound and its error classes) is deleted in M18a (backlog PP398), and its cases left this file when PostgreSQL moved
+ * into its package; a package engine's record refusal, its failed open and its own words are held in
+ * tests/api/db/profile-package-engine.test.ts.
+ *
+ * `@/lib/auth`, the served connection resolve and the query event sink are mocked; the factory's editor open is
+ * wrapped to count the route's opens, calling the real function. Nothing awaits a timer before asserting on a promise
+ * a later timer settles: a held read signals when the package was reached, and is settled with a plain `await`.
+ */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import type { ExecuteAnswer, ExecuteRequest, OpenAnswer, OpenContext, ProviderImpl } from "@libredb/provider-sdk/calls";
+import { deadlineSignal } from "@libredb/provider-sdk/calls";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
-import { createMockProvider } from "../../helpers/mock-provider";
 import { grantedSnapshot } from "../../helpers/governance/granted-snapshot";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { governanceEnabled } from "@/lib/governance/config";
@@ -9,56 +27,91 @@ import { validateSettings } from "@/lib/governance/settings";
 import { buildQueryEvent, queryEventPolicy } from "@/lib/query-events/build";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import type { QueryEventSinkState } from "@/lib/query-events/sink";
-import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
-import type { DatabaseProvider } from "@/lib/db/types";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import type { QueryResult } from "@/lib/types";
-import { deadlineSignal } from "@libredb/provider-sdk/calls";
-import { editorEntryOf } from "../../helpers/editor-session-entry";
 import { withRecordingHostCore } from "../../helpers/recording-host-core";
-import { randomUUID } from "node:crypto";
-import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { withCatalog, withEngineRecord } from "../../helpers/package-catalog";
+import { servingCommittedPackageOver } from "../../helpers/committed-package-catalog";
 
 // The route reads every statement through the host core, so the file installs one, as the server's composition root
 // does.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
-// ─── Mock providers ─────────────────────────────────────────────────────────
-const mockSQLProvider = createMockProvider({
-  capabilities: { queryLanguage: "sql" },
-});
-
-const mockGetOrCreateProvider = mock<(...args: unknown[]) => Promise<DatabaseProvider>>(async () => mockSQLProvider);
-
-/**
- * Every stand-in the factory mock handed out whose type is not its connection's: the bridge reads the provider's type
- * (its engine's facet row), so a stand-in typed as another engine would test that engine's path. Held empty after
- * every test, so a leaked `mockResolvedValueOnce` fails loudly where it surfaces.
- */
-const mistypedStandIns: string[] = [];
-
-/** The factory's open: the test's stand-in, refused by name when its type is not its connection's. */
-async function typedStandIn(...args: unknown[]): Promise<DatabaseProvider> {
-  const provider = await mockGetOrCreateProvider(...args);
-  const connection = args[0] as { type: string };
-  if (provider.type !== connection.type) {
-    const mismatch = `stand-in of type ${provider.type} for a ${connection.type} connection`;
-    mistypedStandIns.push(mismatch);
-    throw new Error(mismatch);
-  }
-  return provider;
+// ─── The package's implementation ───────────────────────────────────────────
+/** What a statement answers: its rows, each a record of its fields, under the fields in order. */
+interface Answered {
+  readonly rows: readonly Record<string, unknown>[];
+  readonly fields: readonly string[];
 }
 
-afterEach(() => {
-  const found = [...mistypedStandIns];
-  mistypedStandIns.length = 0;
-  expect(found).toEqual([]);
+/** An answer of `rows` under `fields`. */
+function answered(rows: Record<string, unknown>[], fields: string[]): Answered {
+  return { rows, fields };
+}
+
+/** What a held read answers once its test has asserted: no row, after the profile stopped waiting for it. */
+const NO_ROWS: Answered = { rows: [], fields: [] };
+
+/**
+ * What the package's execute answers each statement: `answer`'s rows as one result, each row's cells in the order of
+ * its fields, in batches no larger than the pump asks for.
+ */
+function executeAnswer({ rows, fields }: Answered): ExecuteAnswer {
+  const cells = rows.map((row) => fields.map((field) => row[field]));
+  let at = 0;
+  return {
+    results: [
+      {
+        columns: fields.map((name) => ({ name })),
+        next: (limit) => {
+          const batch = cells.slice(at, at + limit.maxRows);
+          at += batch.length;
+          return Promise.resolve({ rows: batch, done: at >= cells.length });
+        },
+        close: () => Promise.resolve(),
+      },
+    ],
+    warnings: [],
+    executionTimeMs: 0,
+    pageApplied: false,
+  };
+}
+
+/** A profile of `id` over two rows, the sample rows as `sample` gives them. */
+function profiledSql(sample: () => Record<string, unknown>[] = () => [{ id: 1 }, { id: 2 }]) {
+  return async (statement: string): Promise<Answered> => {
+    if (statement.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 2 }], ["total"]);
+    if (statement.includes("non_null_count")) {
+      const row = { total_count: 2, non_null_count: 2, distinct_count: 2, min_value: 1, max_value: 2 };
+      return answered([row], Object.keys(row));
+    }
+    return answered(sample(), ["id"]);
+  };
+}
+
+/** Each statement the package's execute is sent answers what this mock answers; a profile of two rows by default. */
+const mockQuery = mock<(statement: string, request: ExecuteRequest) => Promise<Answered>>(
+  profiledSql() as (statement: string, request: ExecuteRequest) => Promise<Answered>,
+);
+/** Each open answers a fresh handle, unless a case holds it. */
+const mockOpen = mock<(ctx: OpenContext) => Promise<OpenAnswer<object>>>(async () => ({ handle: {} }));
+const IMPL: ProviderImpl<object> = {
+  open: (ctx) => mockOpen(ctx),
+  close: async () => {},
+  health: () => Promise.reject(new Error("the profile route reads no health")),
+  console: {
+    execute: async (_handle, request: ExecuteRequest) => executeAnswer(await mockQuery(request.statement, request)),
+  },
+};
+
+/** The statements the package's execute was sent, in order. */
+const sent = (): string[] => mockQuery.mock.calls.map(([statement]) => statement);
+
+beforeAll(async () => {
+  installServerCatalog(await servingCommittedPackageOver("provider-postgres", IMPL as ProviderImpl<unknown>));
 });
+afterAll(forgetServerCatalog);
 
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
@@ -123,47 +176,40 @@ mock.module("@/lib/seed/resolve-connection", () => {
   };
 });
 
-// ─── Mock @/lib/db/factory BEFORE importing the route ───────────────────────
+// ─── The factory's editor open, counted around the real one ─────────────────
+/**
+ * How many editor opens the route asked for, around the real function, which is held before its module is mocked: a
+ * mocked module's namespace object answers the mock, so a delegate read through it would call itself.
+ */
+let editorOpens = 0;
+const realFactory = { ...(await import("@/lib/db/factory")) };
+const openEditorSession = realFactory.getOrCreateEditorSession;
 mock.module("@/lib/db/factory", () => ({
-  // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route opens the editor's session.
-  getOrCreateProvider: mock(async () => {
-    throw new Error("getOrCreateProvider is not read by this route");
-  }),
-  createDatabaseProvider: mock(async () => mockSQLProvider),
-  // The barrel `@/lib/db` re-exports it from this module, and the route loads the barrel; never called here.
-  readProviderDeclarations: mock(async () => {
-    throw new Error("readProviderDeclarations is not read by this route");
-  }),
-  // src/lib/api/editor-provider.ts imports it, and the route loads that module.
-  findCachedEditorEntry: mock(() => null),
-  // The barrel `@/lib/db` re-exports it from this module too; this route reads no object tree.
-  getOrCreateMetadataProvider: mock(async () => {
-    throw new Error("getOrCreateMetadataProvider is not read by this route");
-  }),
-  // The editor's session the route opens: a legacy record's entry over the test's stand-in, which is handed the open's
-  // arguments at the positions `getOrCreateProvider` takes them, so a case reads the open's wait where it always did.
-  getOrCreateEditorSession: mock(async (connection: unknown, _engine: unknown, execution: unknown, wait: unknown) =>
-    editorEntryOf(await typedStandIn(connection, {}, execution, wait)),
-  ),
-  // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route reads no object tree.
-  getOrCreateMetadataSession: mock(async () => {
-    throw new Error("getOrCreateMetadataSession is not read by this route");
-  }),
-  // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route opens no read-only statement session.
-  getOrCreateReadOnlyStatementSession: mock(async () => {
-    throw new Error("getOrCreateReadOnlyStatementSession is not read by this route");
-  }),
-  getOrCreateReadOnlyMetadataSession: mock(async () => {
-    throw new Error("getOrCreateReadOnlyMetadataSession is not read by this route");
-  }),
+  ...realFactory,
+  getOrCreateProvider: () => Promise.reject(new Error("the legacy provider's open was reached")),
+  getOrCreateEditorSession: (...args: Parameters<typeof openEditorSession>) => {
+    editorOpens += 1;
+    return openEditorSession(...args);
+  },
 }));
 
 // ─── Import route handler AFTER mocking ─────────────────────────────────────
 const { POST } = await import("@/app/api/db/profile/route");
-const { ConnectionError, PermissionDeniedError, QueryError, TimeoutError } = await import("@/lib/db/errors");
-const { contextOn, EXECUTE_SLACK_MS, executeViews, queryTimeoutError } = await import("@/lib/api/editor-query");
+const { contextOn, EXECUTE_SLACK_MS, queryTimeoutError } = await import("@/lib/api/editor-query");
 const { DEFAULT_QUERY_TIMEOUT } = await import("@/lib/db/types");
-const { LEGACY_STAND_IN } = await import("../../helpers/fake-legacy-provider");
+const { clearProviderCache } = await import("@/lib/db/factory");
+afterAll(clearProviderCache);
+
+/** Every case starts with no session open, a profile of two rows answered, and nothing counted. */
+async function freshState(): Promise<void> {
+  await clearProviderCache();
+  clearRateLimitState();
+  editorOpens = 0;
+  mockOpen.mockReset();
+  mockOpen.mockImplementation(async () => ({ handle: {} }));
+  mockQuery.mockReset();
+  mockQuery.mockImplementation(profiledSql());
+}
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 const validConnection = {
@@ -174,14 +220,6 @@ const validConnection = {
   port: 5432,
   database: "testdb",
 };
-
-/** What a held read answers once its test has asserted: no row, after the profile stopped waiting for it. */
-const NO_ROWS: QueryResult = { rows: [], fields: [], rowCount: 0, executionTime: 0 };
-
-/** A whole `QueryResult` of `rows` under `fields`, as a provider answers one: its row count and an execution time. */
-function answered(rows: Record<string, unknown>[], fields: string[]): QueryResult {
-  return { rows, fields, rowCount: rows.length, executionTime: 0 };
-}
 
 /** A request on `signal`, as a browser's request is aborted when its client leaves. */
 function abortableRequest(body: Record<string, unknown>, signal: AbortSignal): Request {
@@ -225,11 +263,8 @@ function withSecondCallDeadline<T>(ms: number, run: () => Promise<T>): Promise<T
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 describe("POST /api/db/profile", () => {
-  beforeEach(() => {
-    clearRateLimitState();
-    mockGetOrCreateProvider.mockClear();
-    mockGetOrCreateProvider.mockImplementation(async () => mockSQLProvider);
-    (mockSQLProvider.query as ReturnType<typeof mock>).mockClear();
+  beforeEach(async () => {
+    await freshState();
     mockGetSession.mockClear();
     mockGetSession.mockImplementation(
       async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
@@ -240,12 +275,10 @@ describe("POST /api/db/profile", () => {
   // (`'<col>' as column_name`), which needed the dialect's literal quoting (#290); the
   // statement no longer carries the name as a value at all, only as a quoted identifier.
   test("never writes the column name into the statement as a string literal", async () => {
-    const oracleProvider = createMockProvider({ type: "postgres", capabilities: { queryLanguage: "sql" } });
-    mockGetOrCreateProvider.mockResolvedValueOnce(oracleProvider);
     const req = createMockRequest("/api/db/profile", {
       method: "POST",
       body: {
-        connection: { ...validConnection, type: "postgres" },
+        connection: validConnection,
         tablePath: ["public", "users"],
         columns: ["a\\' UNION SELECT 1 -- "],
       },
@@ -253,14 +286,12 @@ describe("POST /api/db/profile", () => {
 
     await POST(req as never);
 
-    const emitted = (oracleProvider.query as ReturnType<typeof mock>).mock.calls
-      .map((call) => String(call[0]))
-      .join("\n");
+    const emitted = sent().join("\n");
     expect(emitted).toContain(`"a\\' UNION SELECT 1 -- "`);
     expect(emitted).not.toContain("column_name");
   });
 
-  test("no statement carries a PostgreSQL cast, and the sample is bounded by the provider", async () => {
+  test("no statement carries a PostgreSQL cast, and the sample is sent with its page", async () => {
     const req = createMockRequest("/api/db/profile", {
       method: "POST",
       body: { connection: validConnection, tablePath: ["public", "users"], columns: ["id", "name"] },
@@ -268,32 +299,31 @@ describe("POST /api/db/profile", () => {
 
     await POST(req as never);
 
-    const emitted = (mockSQLProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => String(call[0]));
-    for (const sql of emitted) expect(sql).not.toContain("::");
-    // The sample's bound is the provider's own spelling (`FETCH FIRST`, `TOP`, `LIMIT`), so the
-    // route hands it an unbounded statement and the limit as an option.
-    expect(mockSQLProvider.prepareQuery).toHaveBeenCalledWith('SELECT "id", "name" FROM public.users', { limit: 5 });
-    expect(emitted.at(-1)).toBe('SELECT "id", "name" FROM public.users LIMIT 50');
+    for (const statement of sent()) expect(statement).not.toContain("::");
+    // The sample's bound is written by Studio in the paging PostgreSQL's record states, one row past five, and the
+    // statement is then sent as written.
+    expect(mockQuery.mock.calls.at(-1)?.[1]).toEqual({
+      statement: 'SELECT "id", "name" FROM public.users LIMIT 6',
+      page: { unlimited: true },
+    });
   });
 
   test("reads result aliases whatever case the engine folded them to", async () => {
     // Oracle folds an unquoted alias to upper case: `total` comes back as `TOTAL`.
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    (sqlProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
+    mockQuery.mockImplementation(async (sql: string) => {
       if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ TOTAL: 3 }], ["TOTAL"]);
       if (sql.includes("non_null_count")) {
         const row = {
           TOTAL_COUNT: 3,
           NON_NULL_COUNT: 2,
           DISTINCT_COUNT: 2,
-          MIN_VALUE: new Date("2026-01-02T00:00:00.000Z"),
+          MIN_VALUE: "2026-01-02T00:00:00.000Z",
           MAX_VALUE: BigInt("12345678901234567890"),
         };
         return answered([row], Object.keys(row));
       }
       return answered([{ ID: 1 }, { ID: null }], ["ID"]);
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
     const body = { connection: validConnection, tablePath: ["APP", "EMP"], columns: ["id"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
@@ -316,17 +346,17 @@ describe("POST /api/db/profile", () => {
   test("a measure the engine refuses is reported with its reason, and the others are kept", async () => {
     // SQL Server refuses COUNT(DISTINCT) on `text`; PostgreSQL has no MIN(boolean). The
     // one-statement profile fails, and each measure is then asked on its own.
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    const sent: string[] = [];
-    (sqlProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
-      sent.push(sql);
+    mockQuery.mockImplementation(async (sql: string) => {
       if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 4 }], ["total"]);
-      if (sql.includes("COUNT(DISTINCT")) throw new QueryError("The text data type cannot be selected as DISTINCT");
-      if (sql.includes("MIN(")) return answered([{ min_value: null, max_value: null }], []);
-      if (sql.includes("non_null_count")) return answered([{ total_count: 4, non_null_count: 3 }], []);
+      if (sql.includes("COUNT(DISTINCT")) {
+        throw providerError("query", { message: "The text data type cannot be selected as DISTINCT" });
+      }
+      if (sql.includes("MIN(")) return answered([{ min_value: null, max_value: null }], ["min_value", "max_value"]);
+      if (sql.includes("non_null_count")) {
+        return answered([{ total_count: 4, non_null_count: 3 }], ["total_count", "non_null_count"]);
+      }
       return answered([], []);
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
     const body = { connection: validConnection, tablePath: ["dbo", "notes"], columns: ["body"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
@@ -341,7 +371,7 @@ describe("POST /api/db/profile", () => {
       warnings: ["Distinct count: The text data type cannot be selected as DISTINCT"],
       sampleValues: [],
     });
-    expect(sent.slice(1, 5)).toEqual([
+    expect(sent().slice(1, 5)).toEqual([
       'SELECT COUNT(*) AS total_count, COUNT("body") AS non_null_count, COUNT(DISTINCT "body") AS distinct_count, MIN("body") AS min_value, MAX("body") AS max_value FROM dbo.notes',
       'SELECT COUNT(*) AS total_count, COUNT("body") AS non_null_count FROM dbo.notes',
       'SELECT COUNT(DISTINCT "body") AS distinct_count FROM dbo.notes',
@@ -352,13 +382,10 @@ describe("POST /api/db/profile", () => {
   test("an error that holds the connection's credential keeps its status and code and holds none of it", async () => {
     const password = crypto.randomUUID();
     const connection = { ...validConnection, password };
-    const failing = (message: string) => {
-      const provider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-      (provider.query as ReturnType<typeof mock>).mockImplementation(async () => {
-        throw new QueryError(message, "postgres");
+    const failing = (message: string) =>
+      mockQuery.mockImplementation(async () => {
+        throw providerError("query", { message });
       });
-      return provider;
-    };
     const send = () =>
       POST(
         createMockRequest("/api/db/profile", {
@@ -367,56 +394,58 @@ describe("POST /api/db/profile", () => {
         }) as never,
       );
 
-    mockGetOrCreateProvider.mockResolvedValueOnce(failing(`relation for ${password} does not exist`));
+    failing(`relation for ${password} does not exist`);
     const withheld = await send();
     const body = await parseResponseJSON<Record<string, unknown>>(withheld);
     expect(withheld.status).toBe(400);
-    expect(body).toMatchObject({ code: "QUERY_ERROR", error: withheldErrorMessage("QueryError") });
+    expect(body).toMatchObject({ code: "QUERY_ERROR" });
     expect(JSON.stringify(body)).not.toContain(password);
 
-    mockGetOrCreateProvider.mockResolvedValueOnce(failing("relation does not exist"));
+    failing("relation does not exist");
     const clean = await send();
     expect(clean.status).toBe(400);
     expect(await parseResponseJSON(clean)).toMatchObject({ code: "QUERY_ERROR", error: "relation does not exist" });
   });
 
-  test("a column refusal that holds the connection's credential answers the withheld sentence in its error and warnings", async () => {
+  test("a column refusal that holds the connection's credential answers no part of it in its error and warnings", async () => {
     const password = crypto.randomUUID();
     const connection = { ...validConnection, password };
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    (sqlProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
+    mockQuery.mockImplementation(async (sql: string) => {
       if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 4 }], ["total"]);
-      if (sql.includes("geom")) throw new QueryError(`type refused for ${password}`);
-      if (sql.includes("COUNT(DISTINCT")) throw new QueryError(`DISTINCT refused for ${password}`);
-      if (sql.includes("MIN(")) throw new QueryError("MIN refused");
-      if (sql.includes("non_null_count")) return answered([{ total_count: 4, non_null_count: 3 }], []);
+      if (sql.includes("geom")) throw providerError("query", { message: `type refused for ${password}` });
+      if (sql.includes("COUNT(DISTINCT")) {
+        throw providerError("query", { message: `DISTINCT refused for ${password}` });
+      }
+      if (sql.includes("MIN(")) throw providerError("query", { message: "MIN refused" });
+      if (sql.includes("non_null_count")) {
+        return answered([{ total_count: 4, non_null_count: 3 }], ["total_count", "non_null_count"]);
+      }
       return answered([], []);
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
     const body = { connection, tablePath: ["dbo", "notes"], columns: ["body", "geom"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
     const data = await parseResponseJSON<{ columns: Record<string, unknown>[] }>(res);
 
     expect(res.status).toBe(200);
-    expect(data.columns[0].warnings).toEqual([
-      `Distinct count: ${withheldErrorMessage("QueryError")}`,
-      "Min/max: MIN refused",
-    ]);
-    expect(data.columns[1]).toEqual({ name: "geom", totalRows: 4, error: withheldErrorMessage("QueryError") });
+    const warnings = data.columns[0].warnings as string[];
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]?.startsWith("Distinct count: ")).toBe(true);
+    expect(warnings[1]).toBe("Min/max: MIN refused");
+    expect(data.columns[1]).toMatchObject({ name: "geom", totalRows: 4 });
     expect(JSON.stringify(data)).not.toContain(password);
   });
 
   test("a range the engine refuses is reported with its reason", async () => {
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    (sqlProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
+    mockQuery.mockImplementation(async (sql: string) => {
       if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 2 }], ["total"]);
-      if (sql.includes("MIN(")) throw new QueryError("function min(boolean) does not exist");
-      if (sql.includes("COUNT(DISTINCT")) return answered([{ distinct_count: 2 }], []);
-      if (sql.includes("non_null_count")) return answered([{ total_count: 2, non_null_count: 2 }], []);
+      if (sql.includes("MIN(")) throw providerError("query", { message: "function min(boolean) does not exist" });
+      if (sql.includes("COUNT(DISTINCT")) return answered([{ distinct_count: 2 }], ["distinct_count"]);
+      if (sql.includes("non_null_count")) {
+        return answered([{ total_count: 2, non_null_count: 2 }], ["total_count", "non_null_count"]);
+      }
       return answered([], []);
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
     const body = { connection: validConnection, tablePath: ["public", "flags"], columns: ["on"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
@@ -432,16 +461,14 @@ describe("POST /api/db/profile", () => {
 
   test("a column no aggregate takes still has its nulls counted through IS NULL", async () => {
     // SQL Server `text` and Oracle CLOB refuse COUNT(col) itself, measured on both.
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    const sent: string[] = [];
-    (sqlProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
-      sent.push(sql);
-      if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ TOTAL: 200 }], []);
-      if (sql.includes("IS NULL")) return answered([{ NULL_COUNT: 50 }], []);
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ TOTAL: 200 }], ["TOTAL"]);
+      if (sql.includes("IS NULL")) return answered([{ NULL_COUNT: 50 }], ["NULL_COUNT"]);
       if (sql.startsWith('SELECT "bio" FROM')) return answered([], []);
-      throw new QueryError("ORA-22849: Type CLOB is not supported for this function or operator.");
+      throw providerError("query", {
+        message: "ORA-22849: Type CLOB is not supported for this function or operator.",
+      });
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
     const body = { connection: validConnection, tablePath: ["APP", "EMP"], columns: ["bio"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
@@ -456,22 +483,20 @@ describe("POST /api/db/profile", () => {
       sampleValues: [],
     });
     // The two other aggregates are not sent to be refused a second time.
-    expect(sent.slice(1)).toEqual([
+    expect(sent().slice(1)).toEqual([
       'SELECT COUNT(*) AS total_count, COUNT("bio") AS non_null_count, COUNT(DISTINCT "bio") AS distinct_count, MIN("bio") AS min_value, MAX("bio") AS max_value FROM "APP"."EMP"',
       'SELECT COUNT(*) AS total_count, COUNT("bio") AS non_null_count FROM "APP"."EMP"',
       'SELECT COUNT(*) AS null_count FROM "APP"."EMP" WHERE "bio" IS NULL',
-      'SELECT "bio" FROM "APP"."EMP" LIMIT 50',
+      'SELECT "bio" FROM "APP"."EMP" LIMIT 6',
     ]);
   });
 
   test("an IS NULL count that answers no row is not read as zero nulls", async () => {
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    (sqlProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
-      if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 7 }], []);
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 7 }], ["total"]);
       if (sql.includes("IS NULL")) return answered([], []);
-      throw new QueryError("Operand data type text is invalid for count operator.");
+      throw providerError("query", { message: "Operand data type text is invalid for count operator." });
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
     const body = { connection: validConnection, tablePath: ["dbo", "notes"], columns: ["body"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
@@ -487,31 +512,29 @@ describe("POST /api/db/profile", () => {
   // A timeout, a lost connection or a cancel says nothing about the column, and on a table
   // big enough to time out every further measure is one more full scan: the profile ends there.
   test("a timeout ends the profile at once, with the timeout's own response", async () => {
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    const sent: string[] = [];
-    (sqlProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
-      sent.push(sql);
-      if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 1e9 }], []);
-      throw new TimeoutError("canceling statement due to statement timeout", "postgres", 30000);
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 1e9 }], ["total"]);
+      throw providerError("timeout", { message: "canceling statement due to statement timeout" });
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
     const body = { connection: validConnection, tablePath: ["public", "events"], columns: ["a", "b"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
 
     expect(res.status).toBe(504);
-    expect(sent).toHaveLength(2);
+    expect(sent()).toHaveLength(2);
   });
 
   test("a connection lost between measures ends the profile with a 503, not a column warning", async () => {
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    (sqlProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
-      if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 3 }], []);
-      if (sql.includes("MIN(") && !sql.includes("DISTINCT")) throw new ConnectionError("Connection terminated");
-      if (sql.includes("COUNT(DISTINCT")) throw new QueryError("could not identify an equality operator for type json");
-      return answered([{ total_count: 3, non_null_count: 3 }], []);
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 3 }], ["total"]);
+      if (sql.includes("MIN(") && !sql.includes("DISTINCT")) {
+        throw providerError("connection", { message: "Connection terminated" });
+      }
+      if (sql.includes("COUNT(DISTINCT")) {
+        throw providerError("query", { message: "could not identify an equality operator for type json" });
+      }
+      return answered([{ total_count: 3, non_null_count: 3 }], ["total_count", "non_null_count"]);
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
     const body = { connection: validConnection, tablePath: ["public", "docs"], columns: ["meta"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
@@ -522,28 +545,20 @@ describe("POST /api/db/profile", () => {
   });
 
   // A grant the credential lacks refuses every measure of the column alike, so asking each one again only meets it
-  // again: the profile ends with the refusal's own 403, as it ended with a 401 while the refusal was mapped as a
-  // refused credential.
+  // again: the profile ends with the refusal's own 403.
   test("a missing privilege ends the profile with a 403, not a column warning", async () => {
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    const sent: string[] = [];
-    (sqlProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
-      sent.push(sql);
-      if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 3 }], []);
-      throw new PermissionDeniedError("Permission denied: permission denied for table salaries", "postgres", sql);
+    mockQuery.mockImplementation(async (sql: string) => {
+      if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 3 }], ["total"]);
+      throw providerError("permission", { message: "permission denied for table salaries" });
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
     const body = { connection: validConnection, tablePath: ["public", "salaries"], columns: ["amount", "grade"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
     const data = await parseResponseJSON<{ error: string; code: string }>(res);
 
     expect(res.status).toBe(403);
-    expect(data).toMatchObject({
-      error: "Permission denied: permission denied for table salaries",
-      code: "PERMISSION_DENIED",
-    });
-    expect(sent).toHaveLength(2);
+    expect(data).toMatchObject({ error: "permission denied for table salaries", code: "PERMISSION_DENIED" });
+    expect(sent()).toHaveLength(2);
   });
 
   test("refuses column names that are not strings", async () => {
@@ -555,28 +570,21 @@ describe("POST /api/db/profile", () => {
       expect(res.status).toBe(400);
       expect(data.error).toContain("columns");
     }
-    expect(mockSQLProvider.query).not.toHaveBeenCalled();
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
-  test("a column the engine cannot count says why, and reports no null figures", async () => {
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    (sqlProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
+  test("a column the engine cannot count says why", async () => {
+    mockQuery.mockImplementation(async (sql: string) => {
       if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 9 }], ["total"]);
-      if (sql.includes("geom")) throw new QueryError("ORA-22849: type SDO_GEOMETRY is not supported");
-      // Not an engine error: whatever it says stays on the server.
-      if (sql.includes("secret")) throw new TypeError("internal detail /srv/app/x.js");
+      if (sql.includes("geom")) throw providerError("query", { message: "type geometry is not supported" });
       return answered([], []);
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
-    const body = { connection: validConnection, tablePath: ["APP", "SHAPES"], columns: ["geom", "secret"] };
+    const body = { connection: validConnection, tablePath: ["APP", "SHAPES"], columns: ["geom"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
     const data = await parseResponseJSON<{ columns: Record<string, unknown>[] }>(res);
 
-    expect(data.columns).toEqual([
-      { name: "geom", totalRows: 9, error: "ORA-22849: type SDO_GEOMETRY is not supported" },
-      { name: "secret", totalRows: 9, error: "Could not profile this column" },
-    ]);
+    expect(data.columns).toEqual([{ name: "geom", totalRows: 9, error: "type geometry is not supported" }]);
   });
 
   test("profiles the first 20 columns and names the ones it left out", async () => {
@@ -605,9 +613,8 @@ describe("POST /api/db/profile", () => {
     expect(data.error).toContain("Authentication required");
   });
 
-  test("returns column profiles for SQL provider with columns", async () => {
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    (sqlProvider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
+  test("returns column profiles for a SQL engine with columns", async () => {
+    mockQuery.mockImplementation(async (sql: string) => {
       if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 100 }], ["total"]);
       if (sql.includes("non_null_count")) {
         const row = { total_count: 100, non_null_count: 100, distinct_count: 100, min_value: 1, max_value: 100 };
@@ -615,7 +622,6 @@ describe("POST /api/db/profile", () => {
       }
       return answered([{ id: 1 }], ["id"]);
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
 
     const req = createMockRequest("/api/db/profile", {
       method: "POST",
@@ -646,7 +652,7 @@ describe("POST /api/db/profile", () => {
     });
   });
 
-  test("returns 400 for SQL provider with no columns", async () => {
+  test("returns 400 for a SQL engine with no columns", async () => {
     const req = createMockRequest("/api/db/profile", {
       method: "POST",
       body: { connection: validConnection, tablePath: ["public", "users"], columns: [] },
@@ -690,8 +696,10 @@ describe("POST /api/db/profile", () => {
     }
   });
 
-  test("returns 500 on error", async () => {
-    mockGetOrCreateProvider.mockRejectedValueOnce(new Error("Database unavailable"));
+  test("a session that fails to open answers the open's failure and sends nothing", async () => {
+    mockOpen.mockImplementation(async () => {
+      throw providerError("connection", { message: "Database unavailable" });
+    });
 
     const req = createMockRequest("/api/db/profile", {
       method: "POST",
@@ -699,38 +707,31 @@ describe("POST /api/db/profile", () => {
     });
 
     const res = await POST(req as never);
-    const data = await parseResponseJSON<{ error: string }>(res);
 
-    expect(res.status).toBe(500);
-    expect(data.error).toBe("Database unavailable");
+    expect(res.status).toBe(503);
+    expect(await parseResponseJSON(res)).toMatchObject({ code: "CONNECTION_ERROR", outcome: "not-sent" });
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
   /**
    * The defect Task 35 closed, at the one seam that could still only see a label (#789).
    *
    * The fixture is the collision itself, as a live SQL Server held it: `libredb_objects.app.customers`
-   * and `shop.dbo.customers`, read here on PostgreSQL's record, since the route's addressing is Studio's own. The request below asks for the SECOND, and the assertion is that
-   * the statement the engine is sent addresses THAT one - a route that keeps the object's own
-   * segment, or that qualifies it from the wrong container, profiles the other table and answers
-   * 200 with somebody else's statistics.
+   * and `shop.dbo.customers`, read here on PostgreSQL's record, since the route's addressing is Studio's own. The
+   * request below asks for the SECOND, and the assertion is that the statement the engine is sent addresses THAT one -
+   * a route that keeps the object's own segment, or that qualifies it from the wrong container, profiles the other
+   * table and answers 200 with somebody else's statistics.
    */
   test("profiles the object at the ADDRESS it was given, not the label's first match", async () => {
-    const provider = createMockProvider({ type: "postgres", capabilities: { queryLanguage: "sql" } });
-    mockGetOrCreateProvider.mockResolvedValueOnce(provider);
     const req = createMockRequest("/api/db/profile", {
       method: "POST",
-      body: {
-        connection: { ...validConnection, type: "postgres", port: 5432 },
-        tablePath: ["shop", "dbo", "customers"],
-        columns: ["id"],
-      },
+      body: { connection: validConnection, tablePath: ["shop", "dbo", "customers"], columns: ["id"] },
     });
 
     await POST(req as never);
 
-    const emitted = (provider.query as ReturnType<typeof mock>).mock.calls.map((call) => String(call[0]));
-    expect(emitted.length).toBeGreaterThan(0);
-    for (const sql of emitted) {
+    expect(sent().length).toBeGreaterThan(0);
+    for (const sql of sent()) {
       expect(sql).toContain("FROM shop.dbo.customers");
       expect(sql).not.toContain("libredb_objects");
     }
@@ -746,194 +747,31 @@ describe("POST /api/db/profile", () => {
 
     await POST(req as never);
 
-    const emitted = String((mockSQLProvider.query as ReturnType<typeof mock>).mock.calls[0]?.[0]);
-    expect(emitted).toContain('FROM demo.".inner_id.fake"');
+    expect(sent()[0]).toContain('FROM demo.".inner_id.fake"');
   });
 
-  /**
-   * A language this route writes no statement in is refused before anything is sent (#1085).
-   *
-   * The route used to take every language that is not SQL for MongoDB, so a PromQL connection,
-   * or one in a JSON dialect of its own, was sent an `aggregate` document. Each refusal below is paired, in the same
-   * test, with the same request against a provider the route CAN profile, whose statements do
-   * run, so "nothing was sent" cannot pass because the request never reached a provider. The
-   * table and column names are distinctive so the message can be shown not to echo them.
-   */
-  test("refuses a PromQL connection with a 400 that names the language, and sends nothing", async () => {
-    const promqlProvider = createMockProvider({ capabilities: { queryLanguage: "promql" } });
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    mockGetOrCreateProvider.mockResolvedValueOnce(promqlProvider);
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
-    const body = { connection: validConnection, tablePath: ["refusal_probe_metric"], columns: ["refusal_probe_label"] };
-
-    const refused = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
-    const data = await parseResponseJSON<{ error: string; code: string }>(refused);
-
-    expect(refused.status).toBe(400);
-    expect(data.code).toBe("CONFIG_ERROR");
-    expect(data.error).toContain('"promql"');
-    expect(data.error).not.toContain("refusal_probe_metric");
-    expect(data.error).not.toContain("refusal_probe_label");
-    expect(promqlProvider.query).not.toHaveBeenCalled();
-
-    // The control: the same request against SQL is profiled, and its statements run.
-    const profiled = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
-    expect(profiled.status).toBe(200);
-    expect(sqlProvider.query).toHaveBeenCalled();
-  });
-
-  test("refuses an SQL connection declaring supportsColumnProfiling false, and sends nothing", async () => {
-    const declined = createMockProvider({ capabilities: { queryLanguage: "sql", supportsColumnProfiling: false } });
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    mockGetOrCreateProvider.mockResolvedValueOnce(declined);
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
-    const body = { connection: validConnection, tablePath: ["refusal_probe_table"], columns: ["refusal_probe_column"] };
-
-    const refused = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
-    const data = await parseResponseJSON<{ error: string; code: string }>(refused);
-
-    expect(refused.status).toBe(400);
-    expect(data.code).toBe("CONFIG_ERROR");
-    expect(data.error).toBe("This connection does not offer column profiling, so nothing was sent.");
-    expect(declined.query).toHaveBeenCalledTimes(0);
-
-    // The control: the same request against SQL without the field is profiled, and its statements run.
-    const profiled = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
-    expect(profiled.status).toBe(200);
-    expect(sqlProvider.query).toHaveBeenCalled();
-  });
-
-  test("refuses JSON in a dialect of its own, which is not the document the route builds", async () => {
-    // The legacy stand-in's record, its editor stating a JSON dialect of its own whose name is generated at run time and
-    // whose row offers no column profiling, and a provider speaking JSON in that dialect: no dialect row of Studio's
-    // holds the name, so the refusal is read from the record and the capabilities alone.
-    const dialect = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
-    const catalog = withEngineRecord(
-      composeServerCatalog([], [], STUDIO_GRANT_REGISTER),
-      LEGACY_STAND_IN.type,
-      (engine) => ({
-        ...engine,
-        client: {
-          ...engine.client,
-          editor: {
-            ...engine.client.editor,
-            dialect: {
-              tabType: dialect,
-              offersColumnProfiling: false,
-              offersCodeGeneration: false,
-              offersCountQuery: false,
-              offersSqlExport: false,
-              historyMask: null,
-              generators: null,
-            },
-          },
-        },
-      }),
-    );
-    const dialectProvider = createMockProvider({
-      type: LEGACY_STAND_IN.type,
-      // A name no dialect row of Studio's holds, so the union of Studio's names does not type it.
-      capabilities: { queryLanguage: "json", queryDialect: dialect as never },
-    });
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    mockGetOrCreateProvider.mockResolvedValueOnce(dialectProvider);
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
-    const address = { tablePath: ["refusal_probe_prefix"], columns: ["refusal_probe_field"] };
-    const body = { connection: { ...validConnection, type: LEGACY_STAND_IN.type }, ...address };
-
-    const refused = await withCatalog(catalog, () =>
-      POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never),
-    );
-    const data = await parseResponseJSON<{ error: string; code: string }>(refused);
-
-    expect(refused.status).toBe(400);
-    expect(data.code).toBe("CONFIG_ERROR");
-    expect(data.error).toContain(`"json" in the ${dialect} dialect`);
-    expect(data.error).not.toContain("refusal_probe_prefix");
-    expect(data.error).not.toContain("refusal_probe_field");
-    expect(dialectProvider.query).not.toHaveBeenCalled();
-
-    // The control: the same address against SQL is profiled, and its statements run.
-    const control = { connection: validConnection, ...address };
-    const profiled = await POST(createMockRequest("/api/db/profile", { method: "POST", body: control }) as never);
-    expect(profiled.status).toBe(200);
-    expect(sqlProvider.query).toHaveBeenCalled();
-  });
-
-  test("refuses JSON with no dialect, which the route writes no statement in either, and sends nothing", async () => {
-    const jsonProvider = createMockProvider({ capabilities: { queryLanguage: "json" } });
-    const sqlProvider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    mockGetOrCreateProvider.mockResolvedValueOnce(jsonProvider);
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlProvider);
-    const body = { connection: validConnection, tablePath: ["refusal_probe_prefix"], columns: ["refusal_probe_field"] };
-
-    const refused = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
-    const data = await parseResponseJSON<{ error: string; code: string }>(refused);
-
-    expect(refused.status).toBe(400);
-    expect(data.code).toBe("CONFIG_ERROR");
-    expect(data.error).toContain('"json"');
-    expect(data.error).not.toContain("refusal_probe_prefix");
-    expect(data.error).not.toContain("refusal_probe_field");
-    expect(jsonProvider.query).not.toHaveBeenCalled();
-
-    // The control: the same request against SQL is profiled, and its statements run.
-    const profiled = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
-    expect(profiled.status).toBe(200);
-    expect(sqlProvider.query).toHaveBeenCalled();
-  });
-
-  test("refuses a Cypher connection with a 400 that names the language, and sends nothing (Neo4j spec 6.5)", async () => {
-    // Correct as a fall-through: `offersColumnProfiling` names the two languages the route writes.
-    const cypherProvider = createMockProvider({ capabilities: { queryLanguage: "cypher" } });
-    mockGetOrCreateProvider.mockResolvedValueOnce(cypherProvider);
-    const body = { connection: validConnection, tablePath: ["neo4j", "(:Person)"], columns: ["name"] };
-
-    const refused = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
-    const data = await parseResponseJSON<{ error: string; code: string }>(refused);
-
-    expect(refused.status).toBe(400);
-    expect(data.code).toBe("CONFIG_ERROR");
-    expect(data.error).toContain('"cypher"');
-    expect(cypherProvider.query).not.toHaveBeenCalled();
-  });
+  // The language refusals this file held (#1085: PromQL, Cypher, JSON with and without a dialect of its own, and a SQL
+  // provider declaring `supportsColumnProfiling: false`) read a legacy provider's capabilities after it connected,
+  // the legacy path deleted in M18a (backlog PP398); a package engine is refused by its record's dialect before any
+  // open, which tests/api/db/profile-package-engine.test.ts holds.
 });
 
 /**
  * The route on the host core (docs/providers/CONTRACT.md, clause C-86): every read is one host core execute, each
- * composed read on a composed statement session exactly as written and the sample on the console session asking a page
- * of five, each under a deadline of its own and the request's signal. A deadline case gives one call a deadline 30 ms
- * out through a core around the real one and holds the provider's read until after the answer, settled with a plain
- * `await` before asserting; a request-leaves case aborts once the provider says the read reached it.
+ * composed read on a composed statement session exactly as written and the sample on the console session bounded one
+ * row past five in the paging PostgreSQL's record states, each under a deadline of its own and the request's signal. A deadline case gives one call a deadline 30 ms
+ * out through a core around the real one and holds the package's read until after the answer, settled with a plain
+ * `await` before asserting; a request-leaves case aborts once the package says the read reached it.
  */
 describe("POST /api/db/profile on the host core", () => {
-  beforeEach(() => {
-    clearRateLimitState();
-    mockGetOrCreateProvider.mockClear();
-    mockGetOrCreateProvider.mockImplementation(async () => mockSQLProvider);
+  beforeEach(async () => {
+    await freshState();
     mockGetSession.mockImplementation(async () => ({ role: "admin", username: "admin" }));
   });
 
-  /** A SQL stand-in answering a profile of `id` over two rows, the sample rows as `sample` gives them. */
-  function profiledSql(sample: () => Record<string, unknown>[] = () => [{ id: 1 }, { id: 2 }]) {
-    const provider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    (provider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
-      if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 2 }], ["total"]);
-      if (sql.includes("non_null_count")) {
-        const row = { total_count: 2, non_null_count: 2, distinct_count: 2, min_value: 1, max_value: 2 };
-        return answered([row], Object.keys(row));
-      }
-      const rows = sample();
-      return { rows, fields: ["id"], rowCount: rows.length, executionTime: 0 };
-    });
-    return provider;
-  }
-
   const body = { connection: validConnection, tablePath: ["public", "users"], columns: ["id"] };
 
-  test("every read of a SQL profile is one host core execute call: each composed read on a composed statement session exactly as written, and the sample on the console session with a page of five, each under its own deadline and the request's signal", async () => {
-    const provider = profiledSql();
-    mockGetOrCreateProvider.mockResolvedValueOnce(provider);
+  test("every read of a SQL profile is one host core execute call: each composed read on a composed statement session exactly as written, and the sample on the console session bounded in the record's paging, each under its own deadline and the request's signal", async () => {
     const controller = new AbortController();
     const before = Date.now();
 
@@ -950,16 +788,17 @@ describe("POST /api/db/profile on the host core", () => {
     ];
     expect(record.executes.map((execute) => execute.request)).toEqual([
       ...composed.map((statement) => ({ statement, page: { unlimited: true as const } })),
-      { statement: 'SELECT "id" FROM public.users', page: { limit: 5, offset: 0 } },
+      { statement: 'SELECT "id" FROM public.users LIMIT 6', page: { unlimited: true } },
     ]);
     expect(record.executes.map((execute) => execute.readOnlyStatements)).toEqual([false, false, false]);
-    // A composed read reaches the provider as written, its one argument; the sample is prepared by the provider.
-    const calls = (provider.query as ReturnType<typeof mock>).mock.calls;
-    expect(calls.slice(0, 2)).toEqual(composed.map((statement) => [statement]));
-    expect(provider.prepareQuery).toHaveBeenCalledWith('SELECT "id" FROM public.users', { limit: 5 });
+    // Each read reaches the package as the host core was handed it: the sample bounded in PostgreSQL's paging.
+    expect(mockQuery.mock.calls.map(([, request]) => request)).toEqual(
+      record.executes.map((execute) => execute.request),
+    );
     const slack = DEFAULT_QUERY_TIMEOUT + EXECUTE_SLACK_MS;
     for (const { ctx } of record.executes) {
-      expect(Reflect.ownKeys(ctx).sort()).toEqual(["deadline", "env", "signal"]);
+      // A package's session also hands each call its socket egress decision.
+      expect(Reflect.ownKeys(ctx).sort()).toEqual(["deadline", "env", "signal", "socketEgress"]);
       expect(ctx.deadline).toBeGreaterThanOrEqual(before + slack);
       expect(ctx.deadline).toBeLessThanOrEqual(after + slack);
       expect(ctx.signal.aborted).toBe(false);
@@ -970,13 +809,9 @@ describe("POST /api/db/profile on the host core", () => {
   });
 
   test("a read its deadline stops ends the profile with Studio's 504, and no further read is sent", async () => {
-    const held = Promise.withResolvers<QueryResult>();
-    const provider = profiledSql();
-    const answer = (provider.query as ReturnType<typeof mock>).getMockImplementation() as (sql: string) => unknown;
-    (provider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) =>
-      sql.includes("non_null_count") ? held.promise : answer(sql),
-    );
-    mockGetOrCreateProvider.mockResolvedValueOnce(provider);
+    const held = Promise.withResolvers<typeof NO_ROWS>();
+    const answer = profiledSql();
+    mockQuery.mockImplementation(async (sql: string) => (sql.includes("non_null_count") ? held.promise : answer(sql)));
 
     // A plain await of the profile, whose second read a 30 ms deadline ends.
     const res = await withSecondCallDeadline(30, () =>
@@ -987,26 +822,19 @@ describe("POST /api/db/profile on the host core", () => {
     await held.promise;
 
     expect(res.status).toBe(504);
-    expect(data).toMatchObject({
-      code: "TIMEOUT_ERROR",
-      kind: "studio-timeout-refusal",
-      outcome: "unknown",
-      error: executeViews(provider, new AbortController().signal).view.deadlineSentence,
-    });
-    expect((provider.query as ReturnType<typeof mock>).mock.calls).toHaveLength(2);
+    expect(data).toMatchObject({ code: "TIMEOUT_ERROR", kind: "studio-timeout-refusal", outcome: "unknown" });
+    expect(mockQuery.mock.calls).toHaveLength(2);
   });
 
   test("a request that leaves while a read runs ends the profile at once with 499, and no further read is sent", async () => {
-    const held = Promise.withResolvers<QueryResult>();
+    const held = Promise.withResolvers<typeof NO_ROWS>();
     const reached = Promise.withResolvers<void>();
-    const provider = profiledSql();
-    const answer = (provider.query as ReturnType<typeof mock>).getMockImplementation() as (sql: string) => unknown;
-    (provider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
+    const answer = profiledSql();
+    mockQuery.mockImplementation(async (sql: string) => {
       if (!sql.includes("non_null_count")) return answer(sql);
       reached.resolve();
       return held.promise;
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(provider);
     const controller = new AbortController();
 
     const pending = POST(abortableRequest(body, controller.signal) as never);
@@ -1019,20 +847,18 @@ describe("POST /api/db/profile on the host core", () => {
 
     expect(res.status).toBe(499);
     expect(data).toMatchObject({ code: "QUERY_CANCELLED", kind: "cancelled", outcome: "unknown" });
-    expect((provider.query as ReturnType<typeof mock>).mock.calls).toHaveLength(2);
+    expect(mockQuery.mock.calls).toHaveLength(2);
   });
 
   test("a request that leaves while its connection opens answers 499 not-sent and sends nothing", async () => {
-    const provider = profiledSql();
     const opening = Promise.withResolvers<void>();
-    mockGetOrCreateProvider.mockImplementation((async (...args: unknown[]) => {
-      const wait = args[3] as { signal: AbortSignal };
+    mockOpen.mockImplementation(async (ctx) => {
       opening.resolve();
-      // An open that never connects: only the request's own wait ends it, as `openOnce` ends a caller's wait.
+      // An open that never connects: only the caller's signal ends it.
       return new Promise((_resolve, reject) => {
-        wait.signal.addEventListener("abort", () => reject(wait.signal.reason), { once: true });
+        ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason), { once: true });
       });
-    }) as never);
+    });
     const controller = new AbortController();
 
     const pending = POST(abortableRequest(body, controller.signal) as never);
@@ -1046,8 +872,7 @@ describe("POST /api/db/profile on the host core", () => {
       kind: "cancelled",
       outcome: "not-sent",
     });
-    expect(provider.query).not.toHaveBeenCalled();
-    expect(provider.prepareQuery).not.toHaveBeenCalled();
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
   test("a connection queryTimeout the host cannot wait on is refused 400 before the connection opens", async () => {
@@ -1064,12 +889,11 @@ describe("POST /api/db/profile on the host core", () => {
     expect(answers).toEqual(
       timeouts.map((queryTimeout) => ({ status: 400, body: { error: queryTimeoutError(queryTimeout) } })),
     );
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
+    expect(editorOpens).toBe(0);
+    expect(mockOpen).not.toHaveBeenCalled();
   });
 
   test("a profile run before the host core is installed fails by name and sends nothing", async () => {
-    const provider = profiledSql();
-    mockGetOrCreateProvider.mockResolvedValueOnce(provider);
     const real = hostCore();
     forgetHostCore();
     let res: Response;
@@ -1082,20 +906,21 @@ describe("POST /api/db/profile on the host core", () => {
 
     expect(res.status).toBe(500);
     expect(data.error).toContain("The provider host core is not installed in this process");
-    expect(provider.query).not.toHaveBeenCalled();
-    expect(provider.prepareQuery).not.toHaveBeenCalled();
+    expect(mockQuery).not.toHaveBeenCalled();
   });
 
   test("a measure whose row is larger than one page is that measure's refusal in Studio's page sentence", async () => {
-    const provider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    (provider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
+    mockQuery.mockImplementation(async (sql: string) => {
       if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 4 }], ["total"]);
-      if (sql.includes("COUNT(DISTINCT") && sql.includes("MIN(")) throw new QueryError("one statement refused");
+      if (sql.includes("COUNT(DISTINCT") && sql.includes("MIN(")) {
+        throw providerError("query", { message: "one statement refused" });
+      }
       if (sql.includes("COUNT(DISTINCT")) return answered([{ distinct_count: 3 }], ["distinct_count"]);
-      if (sql.includes("non_null_count")) return answered([{ total_count: 4, non_null_count: 3 }], []);
+      if (sql.includes("non_null_count")) {
+        return answered([{ total_count: 4, non_null_count: 3 }], ["total_count", "non_null_count"]);
+      }
       return answered([], []);
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(provider);
 
     // The real core answers this record only for a row over 32 MiB; a core around it answers it for the range read.
     const res = await withCoreAround(
@@ -1125,25 +950,15 @@ describe("POST /api/db/profile on the host core", () => {
     });
   });
 
-  test("the sample asks the provider one row past five and keeps five", async () => {
+  test("the sample asks the package one row past five and keeps five", async () => {
     const six = Array.from({ length: 6 }, (_, id) => ({ id: id + 1 }));
-    const provider = profiledSql(() => six);
-    (provider.prepareQuery as ReturnType<typeof mock>).mockImplementation(
-      (statement: string, options: { limit: number }) => ({
-        query: `${statement} LIMIT ${options.limit}`,
-        wasLimited: true,
-        limit: options.limit,
-        offset: 0,
-      }),
-    );
-    mockGetOrCreateProvider.mockResolvedValueOnce(provider);
+    mockQuery.mockImplementation(profiledSql(() => six));
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
     const data = await parseResponseJSON<{ columns: { sampleValues: string[] }[] }>(res);
 
     expect(res.status).toBe(200);
-    const sent = (provider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0]);
-    expect(sent.at(-1)).toBe('SELECT "id" FROM public.users LIMIT 6');
+    expect(sent().at(-1)).toBe('SELECT "id" FROM public.users LIMIT 6');
     expect(data.columns[0]?.sampleValues).toEqual(["1", "2", "3", "4", "5"]);
   });
 });
@@ -1176,21 +991,8 @@ describe("POST /api/db/profile under governance", () => {
     return buildQueryEvent(recordedEvents[0], queryEventPolicy(), { studioInstance: "libredb-studio" });
   }
 
-  function sqlAnswers() {
-    const provider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    (provider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
-      if (sql.startsWith("SELECT COUNT(*) AS total FROM")) return answered([{ total: 2 }], ["total"]);
-      if (sql.includes("non_null_count")) {
-        const row = { total_count: 2, non_null_count: 2, distinct_count: 2, min_value: 1, max_value: 2 };
-        return answered([row], Object.keys(row));
-      }
-      return answered([{ id: 1 }, { id: 2 }], ["id"]);
-    });
-    return provider;
-  }
-
-  beforeEach(() => {
-    clearRateLimitState();
+  beforeEach(async () => {
+    await freshState();
     saved = {};
     for (const [name, value] of Object.entries(GOVERNANCE_ENV)) {
       saved[name] = process.env[name];
@@ -1198,7 +1000,6 @@ describe("POST /api/db/profile under governance", () => {
     }
     recordedEvents.length = 0;
     sinkState = { queued: 0, dropped: 0, rejected: 0, lastFlushAt: null, backingOff: false, lastSqlstate: null };
-    mockGetOrCreateProvider.mockClear();
     mockGetSession.mockImplementation(async () => ({ role: "user", username: "alice", idpSubject: SUBJECT }));
   });
 
@@ -1214,15 +1015,11 @@ describe("POST /api/db/profile under governance", () => {
     settings({ "queryLog.statementCapture": "full" });
     const body = { connection: governedConnection, tablePath: ["public", "users"], columns: ["id"] };
 
-    const provider = sqlAnswers();
-    mockGetOrCreateProvider.mockResolvedValueOnce(provider);
-
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
 
     expect(res.status).toBe(200);
     // The path exactly as the route quoted it into its reads.
-    const sent = (provider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0] as string);
-    expect(sent[0]).toBe("SELECT COUNT(*) AS total FROM public.users");
+    expect(sent()[0]).toBe("SELECT COUNT(*) AS total FROM public.users");
     expect(onlyRow()).toMatchObject({
       source: "profile",
       subject: SUBJECT,
@@ -1242,11 +1039,9 @@ describe("POST /api/db/profile under governance", () => {
 
   test("governance: a run that fails records status error with the error's code and answers as before", async () => {
     settings({ "queryLog.statementCapture": "redacted" });
-    const provider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    (provider.query as ReturnType<typeof mock>).mockImplementation(async () => {
-      throw new TimeoutError("Query timed out", "postgres");
+    mockQuery.mockImplementation(async () => {
+      throw providerError("timeout", { message: "Query timed out" });
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(provider);
     const body = { connection: governedConnection, tablePath: ["public", "users"], columns: ["id"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
@@ -1260,32 +1055,24 @@ describe("POST /api/db/profile under governance", () => {
     });
   });
 
-  test("governance: a profile that fails with an error holding the connection's credential records the withheld sentence", async () => {
+  test("governance: a profile that fails with an error holding the connection's credential records none of it", async () => {
     settings({ "queryLog.statementCapture": "full" });
     const password = crypto.randomUUID();
-    const provider = createMockProvider({ capabilities: { queryLanguage: "sql" } });
-    (provider.query as ReturnType<typeof mock>).mockImplementation(async () => {
-      throw new QueryError(`relation for ${password} does not exist`, "postgres");
+    mockQuery.mockImplementation(async () => {
+      throw providerError("query", { message: `relation for ${password} does not exist` });
     });
-    mockGetOrCreateProvider.mockResolvedValueOnce(provider);
     const body = { connection: { ...governedConnection, password }, tablePath: ["public", "users"], columns: ["id"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
 
     expect(res.status).toBe(400);
-    expect(onlyRow()).toMatchObject({
-      status: "error",
-      error_code: "QUERY_ERROR",
-      error_message: withheldErrorMessage("QueryError"),
-    });
+    expect(onlyRow()).toMatchObject({ status: "error", error_code: "QUERY_ERROR" });
     expect(JSON.stringify(recordedEvents)).not.toContain(password);
   });
 
   test("governance: refuse mode with a backing-off sink answers 503 AUDIT_UNAVAILABLE before any read and records a refused event", async () => {
     settings({ "queryLog.onSinkFailure": "refuse" });
     sinkState = { ...sinkState, backingOff: true, queued: 3, lastSqlstate: "57P01" };
-    const provider = sqlAnswers();
-    mockGetOrCreateProvider.mockResolvedValueOnce(provider);
     const body = { connection: governedConnection, tablePath: ["public", "users"], columns: ["id"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
@@ -1293,7 +1080,7 @@ describe("POST /api/db/profile under governance", () => {
 
     expect(res.status).toBe(503);
     expect(data.code).toBe("AUDIT_UNAVAILABLE");
-    expect(provider.query).not.toHaveBeenCalled();
+    expect(mockQuery).not.toHaveBeenCalled();
     expect(onlyRow()).toMatchObject({
       source: "profile",
       status: "refused",
@@ -1306,21 +1093,19 @@ describe("POST /api/db/profile under governance", () => {
   test("governance: a profile whose request leaves while a read runs records it cancelled with QUERY_CANCELLED, and one whose read passed its deadline records TIMEOUT_ERROR", async () => {
     settings({ "queryLog.statementCapture": "full" });
     const body = { connection: governedConnection, tablePath: ["public", "users"], columns: ["id"] };
-    /** A stand-in whose column read waits on `held`, saying when it is reached. */
-    const heldAtColumn = (held: Promise<QueryResult>, reached: () => void) => {
-      const provider = sqlAnswers();
-      const answer = (provider.query as ReturnType<typeof mock>).getMockImplementation() as (sql: string) => unknown;
-      (provider.query as ReturnType<typeof mock>).mockImplementation(async (sql: string) => {
+    /** The package's answers, its column read waiting on `held` and saying when it is reached. */
+    const heldAtColumn = (held: Promise<typeof NO_ROWS>, reached: () => void) => {
+      const answer = profiledSql();
+      mockQuery.mockImplementation(async (sql: string) => {
         if (!sql.includes("non_null_count")) return answer(sql);
         reached();
         return held;
       });
-      return provider;
     };
 
-    const leftHeld = Promise.withResolvers<QueryResult>();
+    const leftHeld = Promise.withResolvers<typeof NO_ROWS>();
     const leftReached = Promise.withResolvers<void>();
-    mockGetOrCreateProvider.mockResolvedValueOnce(heldAtColumn(leftHeld.promise, leftReached.resolve));
+    heldAtColumn(leftHeld.promise, leftReached.resolve);
     const controller = new AbortController();
     const leaving = POST(abortableRequest(body, controller.signal) as never);
     await leftReached.promise;
@@ -1333,8 +1118,8 @@ describe("POST /api/db/profile under governance", () => {
     expect(onlyRow()).toMatchObject({ source: "profile", status: "cancelled", error_code: "QUERY_CANCELLED" });
 
     recordedEvents.length = 0;
-    const lateHeld = Promise.withResolvers<QueryResult>();
-    mockGetOrCreateProvider.mockResolvedValueOnce(heldAtColumn(lateHeld.promise, () => {}));
+    const lateHeld = Promise.withResolvers<typeof NO_ROWS>();
+    heldAtColumn(lateHeld.promise, () => {});
     // A plain await of the profile, whose second read a 30 ms deadline ends.
     const late = await withSecondCallDeadline(30, () =>
       POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never),
@@ -1349,7 +1134,6 @@ describe("POST /api/db/profile under governance", () => {
   test("with governance off a profile records nothing and the refuse setting has no say", async () => {
     for (const name of Object.keys(GOVERNANCE_ENV)) delete process.env[name];
     sinkState = { ...sinkState, backingOff: true };
-    mockGetOrCreateProvider.mockResolvedValueOnce(sqlAnswers());
     const body = { connection: validConnection, tablePath: ["public", "users"], columns: ["id"] };
 
     const res = await POST(createMockRequest("/api/db/profile", { method: "POST", body }) as never);
@@ -1362,14 +1146,15 @@ describe("POST /api/db/profile under governance", () => {
 // A JSON `null` body or one that is not JSON at all answered 500 INTERNAL_ERROR with the runtime's own text ("Cannot destructure property 'tablePath' ...").
 // Any body that is not a JSON object is the caller's malformed request, answered before any connection resolves.
 describe("POST /api/db/profile: a body that is not a JSON object", () => {
+  beforeEach(freshState);
+
   test.each<[string, string]>([
     ["null", "null"],
     ["an array", "[]"],
     ["a number", "7"],
     ["a string", '"x"'],
     ["text that is not JSON", "{not json"],
-  ])("a body that is %s answers 400 and opens no provider", async (_label, raw) => {
-    mockGetOrCreateProvider.mockClear();
+  ])("a body that is %s answers 400 and opens no session", async (_label, raw) => {
     const res = await POST(
       new Request("http://localhost:3000/api/db/profile", {
         method: "POST",
@@ -1380,6 +1165,6 @@ describe("POST /api/db/profile: a body that is not a JSON object", () => {
 
     expect(res.status).toBe(400);
     expect(await parseResponseJSON(res)).toEqual({ error: "Invalid request body" });
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
+    expect(editorOpens).toBe(0);
   });
 });

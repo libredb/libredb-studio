@@ -31,8 +31,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import ts from "typescript";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
+import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const LAYER = "src/lib/db/auth";
@@ -231,8 +231,17 @@ const auth2AmbientEffects: Rule = (root, env) =>
     return findings;
   });
 
+/**
+ * The external engines the published catalog serves, a provider package's included: the legacy list
+ * (`EXTERNAL_DATABASE_TYPES`) holds none since PostgreSQL's and DuckDB's moves into their packages (#3177), and an empty
+ * alternation would match at every word boundary.
+ */
+const EXTERNAL_ENGINE_IDS: readonly string[] = publishedClientCatalog()
+  .engines.filter(({ client }) => client.location === "external")
+  .map(({ id }) => id);
+
 /** AUTH3: the whole text of each file of the layer, comments included, names no external engine. */
-const ENGINE_NAME = new RegExp(`\\b(?:${EXTERNAL_DATABASE_TYPES.join("|")})\\b`, "gi");
+const ENGINE_NAME = new RegExp(`\\b(?:${EXTERNAL_ENGINE_IDS.join("|")})\\b`, "gi");
 const auth3NoEngineName: Rule = (root, env) =>
   layerFiles(root, env).flatMap(({ path, text }) =>
     text
@@ -584,12 +593,14 @@ describe("planted violations: each rule fails by name", () => {
   test(
     "AUTH3: a comment naming an engine fails, in any case; a word that only holds one passes",
     () => {
-      // PostgreSQL is the one external legacy engine since DuckDB's move into its provider package.
       expect(planted({ [LANES_FILE]: "// as the Postgres lane does\nexport {};\n" }, auth3NoEngineName)).toEqual([
         `AUTH3 names: ${LANES_FILE}:1 names postgres`,
       ]);
       expect(planted({ [LANES_FILE]: "export {};\n/** The POSTGRES rule. */\n" }, auth3NoEngineName)).toEqual([
         `AUTH3 names: ${LANES_FILE}:2 names postgres`,
+      ]);
+      expect(planted({ [LANES_FILE]: "export {};\n/** The DUCKDB rule. */\n" }, auth3NoEngineName)).toEqual([
+        `AUTH3 names: ${LANES_FILE}:2 names duckdb`,
       ]);
       expect(
         planted(
@@ -604,11 +615,10 @@ describe("planted violations: each rule fails by name", () => {
   test(
     "the engine names AUTH3 refuses are the external engines",
     () => {
-      // PostgreSQL alone since DuckDB's move into its provider package.
-      expect(EXTERNAL_DATABASE_TYPES.length).toBeGreaterThan(0);
-      const text = EXTERNAL_DATABASE_TYPES.map((name) => `// ${name}`).join("\n");
+      expect(EXTERNAL_ENGINE_IDS.length).toBeGreaterThan(1);
+      const text = EXTERNAL_ENGINE_IDS.map((name) => `// ${name}`).join("\n");
       expect(planted({ [LANES_FILE]: `${text}\n` }, auth3NoEngineName)).toEqual(
-        EXTERNAL_DATABASE_TYPES.map((name, index) => `AUTH3 names: ${LANES_FILE}:${index + 1} names ${name}`),
+        EXTERNAL_ENGINE_IDS.map((name, index) => `AUTH3 names: ${LANES_FILE}:${index + 1} names ${name}`),
       );
     },
     platformTimeoutMs(40_000),

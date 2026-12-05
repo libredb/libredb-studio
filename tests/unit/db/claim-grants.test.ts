@@ -94,10 +94,14 @@ function legacyRow(engine: string): RegisterRow {
   return LEGACY_ROWS[engine];
 }
 
-/** postgres's requests, the base every hand-made request changes one claim of. */
-const BASE: ClaimRequestEntry = BUNDLED_CLAIM_REQUESTS.postgres;
+/**
+ * libredb's requests, the base every hand-made request changes one claim of: the embedded store is the one legacy
+ * engine left free to stand in since PostgreSQL's move into its provider package (#3177), so a case that needs a
+ * networked engine's claim crafts it on a copy of the embedded store's row.
+ */
+const BASE: ClaimRequestEntry = BUNDLED_CLAIM_REQUESTS.libredb;
 
-/** One engine's requests: postgres's with `policy`, `mcp`, `connection`, `facets` and `agent` members changed. */
+/** One engine's requests: libredb's with `policy`, `mcp`, `connection`, `facets` and `agent` members changed. */
 function request(
   policy: Partial<PolicyClaims> = {},
   mcp: Partial<McpClaims> = {},
@@ -159,17 +163,20 @@ function sqlTextOf(engine: string): SqlTextRequest {
   return engine === UNRECORDED ? UNRECORDED_SQL_TEXT : legacySqlText(engine);
 }
 
+/** A seed agent credential of the pair form with no superseding field, as a networked engine's row grants it. */
+const PAIR = Object.freeze({ form: "pair", supersededBy: Object.freeze([]) } as const);
+
 /** The legacy row of `engine`, or null for an id with none. */
 function shippedRow(engine: string): RegisterRow | null {
   return Object.hasOwn(LEGACY_ROWS, engine) ? legacyRow(engine) : null;
 }
 
 /**
- * A legacy-keyed register row for `engine`: its legacy row, or postgres's for an id with none, keyed to `engine`, with
+ * A legacy-keyed register row for `engine`: its legacy row, or libredb's for an id with none, keyed to `engine`, with
  * the grants `changes` names changed.
  */
 function rowWith(engine: string, changes: Partial<RegisterGrants> = {}): RegisterRow {
-  const base = Object.hasOwn(LEGACY_ROWS, engine) ? legacyRow(engine) : legacyRow("postgres");
+  const base = Object.hasOwn(LEGACY_ROWS, engine) ? legacyRow(engine) : legacyRow("libredb");
   return { legacy: LEGACY_KEY, engine, grants: { ...base.grants, ...changes } };
 }
 
@@ -240,12 +247,12 @@ describe("Studio's grant of each policy and MCP claim", () => {
     const recordedNone = (writeReach: PolicyClaims["writeReach"]) =>
       grantOf(UNRECORDED, request({ writeReach }), rowWith(UNRECORDED, { writeReach: "none" }));
 
-    expect(legacyRegisterTable("writeReach").postgres).toBe("open");
+    expect(legacyRegisterTable("writeReach").libredb).toBe("open");
     expect(recordedGuarded("none").writeReach).toBe("guarded");
     expect(recordedGuarded("guarded").writeReach).toBe("guarded");
     expect(recordedGuarded("open").writeReach).toBe("open");
     expect(
-      grantOf("postgres", request({ writeReach: "open" }), rowWith("postgres", { writeReach: "none" })).writeReach,
+      grantOf("libredb", request({ writeReach: "open" }), rowWith("libredb", { writeReach: "none" })).writeReach,
     ).toBe("open");
     expect(recordedNone("none").writeReach).toBe("none");
     expect(recordedNone("guarded").writeReach).toBe("guarded");
@@ -275,7 +282,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
   test.each(RESTRICTIVE_TRUE_CASES)(
     "a claim whose restrictive value is true is granted true where the request or the record is, or no record exists: %s, request %p, record %p",
     (claim, segment, requested, row, granted) => {
-      const engine = row === undefined ? UNRECORDED : "postgres";
+      const engine = row === undefined ? UNRECORDED : "libredb";
       const asked = segment === "policy" ? request({ [claim]: requested }) : request({}, { [claim]: requested });
       const against = row === undefined ? null : rowWith(engine, { [claim]: row });
 
@@ -297,7 +304,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
   test.each(RESTRICTIVE_FALSE_CASES)(
     "a claim whose restrictive value is false is granted true only where both the request and the record are: %s, request %p, record %p",
     (claim, requested, row, granted) => {
-      const engine = row === undefined ? UNRECORDED : "postgres";
+      const engine = row === undefined ? UNRECORDED : "libredb";
       const against = row === undefined ? null : rowWith(engine, { [claim]: row });
 
       expect(grantOf(engine, request({}, { [claim]: requested }), against)[claim]).toBe(granted);
@@ -314,11 +321,11 @@ describe("Studio's grant of each policy and MCP claim", () => {
 
     expect(legacyRegisterTable("deniedFileAccessRefusal").libredb).toBeNull();
     expect(refusalOf("libredb", own, refusing)).toBe(own);
-    expect(refusalOf("postgres", own)).toBe(own);
+    expect(refusalOf("libredb", own)).toBe(own);
     expect(refusalOf(UNRECORDED, own)).toBe(own);
     expect(refusalOf("libredb", null, refusing)).toBe(recorded);
     expect(refusalOf(UNRECORDED, null)).toBe(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE);
-    expect(refusalOf("postgres", null)).toBeNull();
+    expect(refusalOf("libredb", null)).toBeNull();
     expect(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE).toBe(
       "Connections of this engine require an administrator because Studio holds no grant that its provider confines file access for a caller whose file access is denied",
     );
@@ -329,11 +336,9 @@ describe("Studio's grant of each policy and MCP claim", () => {
 
     expect(legacyRegisterTable("singleWriterFile").libredb).toBe(true);
     expect(of("libredb", true)).toMatchObject({ singleWriterFile: true, ungrantedRefusals: null });
-    expect(of("postgres", false)).toMatchObject({ singleWriterFile: false, ungrantedRefusals: null });
     expect(of(UNRECORDED, false)).toMatchObject({ singleWriterFile: false, ungrantedRefusals: null });
     for (const [engine, singleWriterFile] of [
       [UNRECORDED, true],
-      ["postgres", true],
       ["libredb", false],
     ] as const) {
       expect(of(engine, singleWriterFile)).toMatchObject({
@@ -347,10 +352,11 @@ describe("Studio's grant of each policy and MCP claim", () => {
   });
 
   test("a state directory an engine states is refused at every open unless Studio's distribution ships its package", () => {
-    const of = (engine: string, stateDirectory: StateDirectoryClaim, singleWriterFile = false) =>
+    const of = (engine: string, stateDirectory: StateDirectoryClaim, singleWriterFile = engine === "libredb") =>
       grantOf(engine, request({ singleWriterFile }), undefined, undefined, stateDirectory).ungrantedRefusals;
 
-    for (const engine of [UNRECORDED, "postgres"]) {
+    // The embedded store requests the single-writer file its row grants, and an unrecorded engine none.
+    for (const engine of [UNRECORDED, "libredb"]) {
       expect(of(engine, { stated: true, shipped: false })).toBe(UNGRANTED_STATE_DIRECTORY_SENTENCE);
       expect(of(engine, { stated: true, shipped: true })).toBeNull();
       expect(of(engine, { stated: false, shipped: false })).toBeNull();
@@ -371,11 +377,12 @@ describe("Studio's grant of each policy and MCP claim", () => {
     ) => grantOf(engine, request({ agentCredentialForm }), against).agentCredentialForm;
     const dedicated = rowWith(UNRECORDED, { agentCredentialForm: "dedicated-user" });
 
-    expect(legacyRegisterTable("agentCredentialForm").postgres).toBeNull();
-    expect(of("postgres", "pair")).toBeNull();
+    // A null row crafted on the embedded store, whose committed row states none.
+    const nullRow = rowWith("libredb", { agentCredentialForm: null });
+    expect(of("libredb", "pair", nullRow)).toBeNull();
     expect(of(UNRECORDED, "dedicated-user", dedicated)).toBe("dedicated-user");
-    expect(of("libredb", "none")).toBe("none");
-    expect(of("postgres", "token")).toBe("none");
+    expect(of("libredb", "none", nullRow)).toBe("none");
+    expect(of("libredb", "token", nullRow)).toBe("none");
     expect(of(UNRECORDED, "pair", dedicated)).toBe("none");
     expect(of(UNRECORDED, "token", rowWith(UNRECORDED, { agentCredentialForm: "service-account-key" }))).toBe("none");
     expect(of(UNRECORDED, "pair")).toBe("none");
@@ -395,22 +402,28 @@ describe("Studio's grant of each policy and MCP claim", () => {
     expect(of(UNRECORDED, { column: "^(?:acme_id|value)$", reason: row.reason }, exempting)).toBeNull();
     expect(of(UNRECORDED, { column: row.column, reason: "Another reason." }, exempting)).toBeNull();
     expect(of(UNRECORDED, null, exempting)).toBeNull();
-    expect(of("postgres", { column: row.column, reason: row.reason })).toBeNull();
-    expect(of("postgres", null)).toBeNull();
+    expect(of("libredb", { column: row.column, reason: row.reason })).toBeNull();
+    expect(of("libredb", null)).toBeNull();
     expect(of(UNRECORDED, { column: row.column, reason: row.reason })).toBeNull();
   });
 
   test("an engine read as requiring an agent credential its seeds take none of is closed to MCP", () => {
-    const open = request({}, { exposable: true, agentCredentialRequired: true });
+    // Seeds that take a pair, requested and crafted on the embedded store, whose committed seeds take none.
+    const open = request(
+      { agentCredentialForm: "pair" },
+      { exposable: true, agentCredentialRequired: true },
+      { agentCredential: PAIR },
+    );
+    const seeds = { agentCredential: PAIR, agentCredentialForm: null };
 
-    // postgres's seeds take one too; read as required, it stays exposed.
-    expect(grantOf("postgres", open, rowWith("postgres", { agentCredentialRequired: true }))).toMatchObject({
+    // Read as required, it stays exposed.
+    expect(grantOf("libredb", open, rowWith("libredb", { ...seeds, agentCredentialRequired: true }))).toMatchObject({
       exposable: true,
       agentCredentialRequired: true,
     });
     // Seeds that take none: closed, whatever the request and the exposure record.
     expect(
-      grantOf("postgres", open, rowWith("postgres", { agentCredentialRequired: true, agentCredential: null })),
+      grantOf("libredb", open, rowWith("libredb", { agentCredentialRequired: true, agentCredential: null })),
     ).toMatchObject({ exposable: false, agentCredentialRequired: true });
     expect(legacyAgentCredentialTable().libredb).toBeNull();
     expect(grantOf("libredb", open, rowWith("libredb", { exposable: true }))).toMatchObject({
@@ -480,9 +493,9 @@ describe("Studio's grant of each policy and MCP claim", () => {
     // A hand-made row's value is copied and frozen, never handed out.
     const row = { column: "^a$", reason: "Holds no protected value." };
     const granted = grantOf(
-      "postgres",
+      "libredb",
       request({ maskingExemptColumns: { ...row } }),
-      rowWith("postgres", {
+      rowWith("libredb", {
         maskingExemptColumns: row,
       }),
     );
@@ -490,7 +503,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
     expect(granted.maskingExemptColumns).not.toBe(row);
     expect(Object.isFrozen(granted.maskingExemptColumns)).toBe(true);
     // Each engine's grants are frozen to their leaves, with a row and with none.
-    expect(frozen(grantOf("postgres", BUNDLED_CLAIM_REQUESTS.postgres))).toBe(true);
+    expect(frozen(grantOf("libredb", BUNDLED_CLAIM_REQUESTS.libredb))).toBe(true);
     expect(frozen(grantOf(UNRECORDED, request()))).toBe(true);
   });
 });
@@ -543,7 +556,8 @@ describe("Studio's grant of each connection claim", () => {
     // none holds it everywhere.
     const granted = shippedEngines().map(({ grants }) => grants);
     expectSomeNotAll(granted.map((g) => g.opensLocalFile));
-    expectSomeNotAll(granted.map((g) => g.serverLevelWithoutDatabase));
+    // No legacy engine is granted a server-level connection since PostgreSQL's move into its provider package (#3177).
+    expect(granted.some((g) => g.serverLevelWithoutDatabase)).toBe(false);
     expectSomeNotAll(granted.map((g) => g.sshTunnel === null));
     expectSomeNotAll(granted.map((g) => g.agentCredential === null));
     expect(legacyGrantTable("exposable")).toEqual(legacyRegisterTable("exposable"));
@@ -560,7 +574,7 @@ describe("Studio's grant of each connection claim", () => {
   test.each(LOCAL_FILE_CASES)(
     "a local file request is granted true where the request or the record is, or no record exists: request %p, record %p",
     (requested, row, granted) => {
-      const engine = row === undefined ? UNRECORDED : "postgres";
+      const engine = row === undefined ? UNRECORDED : "libredb";
       const against = row === undefined ? null : rowWith(engine, { opensLocalFile: row });
 
       expect(grantOf(engine, request({}, {}, { opensLocalFile: requested }), against).opensLocalFile).toBe(granted);
@@ -574,22 +588,22 @@ describe("Studio's grant of each connection claim", () => {
       against: RegisterRow | null = shippedRow(engine),
     ) => grantOf(engine, request({}, {}, { hostPathFields }), against).hostPathFields;
     // A record naming the planted host path fields: PostgreSQL's row with them.
-    const planted = rowWith("postgres", { hostPathFields: Object.freeze([...PLANTED_HOST_PATH_FIELDS]) });
+    const planted = rowWith("libredb", { hostPathFields: Object.freeze([...PLANTED_HOST_PATH_FIELDS]) });
     const row = planted.grants.hostPathFields;
 
     // A request adding nothing to the record is the record's own row.
-    expect(of("postgres", [], planted)).toBe(row);
-    expect(of("postgres", [PLANTED_HOST_PATH_FIELDS[1]], planted)).toBe(row);
+    expect(of("libredb", [], planted)).toBe(row);
+    expect(of("libredb", [PLANTED_HOST_PATH_FIELDS[1]], planted)).toBe(row);
     // A request naming a field the record does not: the record's fields first, then the request's others.
-    const certificate = rowWith("postgres", { hostPathFields: ["acmeCertificatePath"] });
-    expect(of("postgres", ["acmeKeyPath"], certificate)).toEqual(["acmeCertificatePath", "acmeKeyPath"]);
-    expect(of("postgres", ["acmeKeyPath", "acmeCertificatePath"], certificate)).toEqual([
+    const certificate = rowWith("libredb", { hostPathFields: ["acmeCertificatePath"] });
+    expect(of("libredb", ["acmeKeyPath"], certificate)).toEqual(["acmeCertificatePath", "acmeKeyPath"]);
+    expect(of("libredb", ["acmeKeyPath", "acmeCertificatePath"], certificate)).toEqual([
       "acmeCertificatePath",
       "acmeKeyPath",
     ]);
-    expect(of("postgres", [])).toEqual([]);
+    expect(of("libredb", [])).toEqual([]);
     // Every answer frozen.
-    expect(Object.isFrozen(of("postgres", ["acmeKeyPath"], certificate))).toBe(true);
+    expect(Object.isFrozen(of("libredb", ["acmeKeyPath"], certificate))).toBe(true);
     expect(Object.isFrozen(of(UNRECORDED, []))).toBe(true);
   });
 
@@ -622,13 +636,14 @@ describe("Studio's grant of each connection claim", () => {
   });
 
   test("a host path grant on a field that is not operator-only refuses every open", () => {
-    const claims = request({}, {}, { hostPathFields: ["acmeCertificatePath"] });
-    const granting = rowWith("postgres", {
+    const claims = request({ singleWriterFile: false }, {}, { hostPathFields: ["acmeCertificatePath"] });
+    const granting = rowWith("libredb", {
+      singleWriterFile: false,
       hostPathFields: ["acmeCertificatePath"],
       connectionFieldClasses: [{ field: "acmeCertificatePath", class: "identity" }],
     });
     const refusalOf = (declaredFields: ConnectionFieldRequest["declaredFields"], row: RegisterRow | null = granting) =>
-      grantOf("postgres", claims, row, { declaredFields }).ungrantedRefusals;
+      grantOf("libredb", claims, row, { declaredFields }).ungrantedRefusals;
 
     // Declared with no dialog and granted identity: only the operator's seed file sets it, so Studio may admit a file.
     expect(refusalOf([operatorOnly("acmeCertificatePath")])).toBeNull();
@@ -648,7 +663,7 @@ describe("Studio's grant of each connection claim", () => {
     // The single-writer and state-directory refusals keep their place before it.
     expect(
       grantOf(
-        "postgres",
+        "libredb",
         request({ singleWriterFile: true }, {}, { hostPathFields: ["acmeCertificatePath"] }),
         granting,
         { declaredFields: [drawn("acmeCertificatePath")] },
@@ -656,7 +671,7 @@ describe("Studio's grant of each connection claim", () => {
     ).toBe(UNGRANTED_SINGLE_WRITER_FILE_SENTENCE);
     expect(
       grantOf(
-        "postgres",
+        "libredb",
         claims,
         granting,
         { declaredFields: [drawn("acmeCertificatePath")] },
@@ -674,10 +689,10 @@ describe("Studio's grant of each connection claim", () => {
   test("a host path grant on a field its row grants no class other than secret refuses every open", () => {
     const claims = request({}, {}, { hostPathFields: ["acmeCertificatePath"] });
     const refusalOf = (row: RegisterRow, asked: GrantedClass = "identity") =>
-      grantOf("postgres", claims, row, { declaredFields: [operatorOnly("acmeCertificatePath", asked)] })
+      grantOf("libredb", claims, row, { declaredFields: [operatorOnly("acmeCertificatePath", asked)] })
         .ungrantedRefusals;
     const rowGranting = (classes: RegisterGrants["connectionFieldClasses"]) =>
-      rowWith("postgres", { hostPathFields: ["acmeCertificatePath"], connectionFieldClasses: classes });
+      rowWith("libredb", { hostPathFields: ["acmeCertificatePath"], connectionFieldClasses: classes });
 
     // Granted identity or public: the path is stored readable.
     expect(refusalOf(rowGranting([{ field: "acmeCertificatePath", class: "identity" }]))).toBeNull();
@@ -702,7 +717,7 @@ describe("Studio's grant of each connection claim", () => {
   test.each(SERVER_LEVEL_CASES)(
     "a server level request is read per gate: true at governance admission where either is or no record exists, true at the choice of database only where both are: request %p, record %p",
     (requested, row, atAdmission, atCatalogChoice) => {
-      const engine = row === undefined ? UNRECORDED : "postgres";
+      const engine = row === undefined ? UNRECORDED : "libredb";
       const against = row === undefined ? null : rowWith(engine, { serverLevelWithoutDatabase: row });
       const granted = grantOf(engine, request({}, {}, { serverLevelWithoutDatabase: requested }), against);
 
@@ -739,14 +754,14 @@ describe("Studio's grant of each connection claim", () => {
       drawn("tenantToken", "secret"),
       operatorOnly("plannedRoute"),
     ];
-    const granting = rowWith("postgres", {
+    const granting = rowWith("libredb", {
       connectionFieldClasses: [
         { field: "brokerMode", class: "identity" },
         { field: "shownNote", class: "identity" },
         { field: "tenantToken", class: "public" },
       ],
     });
-    const classesOf = (row: RegisterRow | null, engine = "postgres") =>
+    const classesOf = (row: RegisterRow | null, engine = "libredb") =>
       grantOf(engine, BASE, row, { declaredFields }).connectionFieldClasses;
 
     // brokerMode: requested and granted identity. shownNote: requested public, granted identity, a different class.
@@ -764,7 +779,7 @@ describe("Studio's grant of each connection claim", () => {
       "secret",
       "secret",
     ]);
-    expect(classesOf(shippedRow("postgres")).map((granted) => granted.class)).toEqual([
+    expect(classesOf(shippedRow("libredb")).map((granted) => granted.class)).toEqual([
       "secret",
       "secret",
       "secret",
@@ -775,19 +790,19 @@ describe("Studio's grant of each connection claim", () => {
     expect(granted.every((entry) => Object.isFrozen(entry))).toBe(true);
     // A class outside the declared vocabulary is refused by name, naming the claim and the engine.
     expect(() =>
-      grantOf("postgres", BASE, shippedRow("postgres"), {
+      grantOf("libredb", BASE, shippedRow("libredb"), {
         declaredFields: [{ name: "brokerMode", class: "nested" as "secret", dialog: null }],
       }),
     ).toThrow(
-      'postgres requests connection.declaredFields [{"name":"brokerMode","class":"nested","dialog":null}], which is not a value of the claim',
+      'libredb requests connection.declaredFields [{"name":"brokerMode","class":"nested","dialog":null}], which is not a value of the claim',
     );
     // A dialog that is neither an object nor null, or none stated, is refused the same way.
     expect(() =>
-      grantOf("postgres", BASE, shippedRow("postgres"), {
+      grantOf("libredb", BASE, shippedRow("libredb"), {
         declaredFields: [{ name: "brokerMode", class: "identity" } as never],
       }),
     ).toThrow(
-      'postgres requests connection.declaredFields [{"name":"brokerMode","class":"identity"}], which is not a value of the claim',
+      'libredb requests connection.declaredFields [{"name":"brokerMode","class":"identity"}], which is not a value of the claim',
     );
   });
 
@@ -795,7 +810,7 @@ describe("Studio's grant of each connection claim", () => {
     // No legacy row names a superseding field since Elasticsearch moved into its provider package, so the row that
     // names the API key pair is PostgreSQL's, crafted to.
     const keyPair = { form: "pair" as const, supersededBy: ["apiKeyId", "apiKeySecret"] as const };
-    const keyed = rowWith("postgres", { agentCredential: keyPair });
+    const keyed = rowWith("libredb", { agentCredential: keyPair });
     const of = (
       engine: string,
       agentCredential: ConnectionClaims["agentCredential"],
@@ -803,16 +818,16 @@ describe("Studio's grant of each connection claim", () => {
     ) => grantOf(engine, request({}, {}, { agentCredential }), row).agentCredential;
     const pair = { form: "pair" as const, supersededBy: [] };
 
-    expect(of("postgres", keyPair, keyed)).toEqual(keyPair);
-    expect(of("postgres", pair)).toEqual(legacyAgentCredentialTable().postgres);
-    expect(of("postgres", { form: "secret", supersededBy: [] })).toBeNull();
-    expect(of("postgres", pair, keyed)).toBeNull();
-    expect(of("postgres", { form: "pair", supersededBy: ["apiKeySecret", "apiKeyId"] }, keyed)).toBeNull();
-    expect(of("postgres", { form: "pair", supersededBy: ["apiKeyId"] }, keyed)).toBeNull();
-    expect(of("postgres", { form: "pair", supersededBy: ["apiKeyId"] })).toBeNull();
+    expect(of("libredb", keyPair, keyed)).toEqual(keyPair);
+    expect(of("libredb", pair)).toEqual(legacyAgentCredentialTable().libredb);
+    expect(of("libredb", { form: "secret", supersededBy: [] })).toBeNull();
+    expect(of("libredb", pair, keyed)).toBeNull();
+    expect(of("libredb", { form: "pair", supersededBy: ["apiKeySecret", "apiKeyId"] }, keyed)).toBeNull();
+    expect(of("libredb", { form: "pair", supersededBy: ["apiKeyId"] }, keyed)).toBeNull();
+    expect(of("libredb", { form: "pair", supersededBy: ["apiKeyId"] })).toBeNull();
     // A field no row's narrowed credential may hold, a connection field the form draws but never as text, reads null.
-    expect(of("postgres", { form: "pair", supersededBy: ["connectionString"] })).toBeNull();
-    expect(of("postgres", null)).toBeNull();
+    expect(of("libredb", { form: "pair", supersededBy: ["connectionString"] })).toBeNull();
+    expect(of("libredb", null)).toBeNull();
     // A row that grants no agent credential reads any request as null.
     expect(legacyAgentCredentialTable().libredb).toBeNull();
     expect(of("libredb", pair)).toBeNull();
@@ -821,15 +836,24 @@ describe("Studio's grant of each connection claim", () => {
   });
 
   test("an engine read as requiring an agent credential whose granted credential is null, or whose granted form is none, is closed to MCP", () => {
+    // Seeds that take a pair, requested and crafted on the embedded store, whose committed seeds take none.
     const open = (policy: Partial<PolicyClaims> = {}, connection: Partial<ConnectionClaims> = {}) =>
-      request(policy, { exposable: true, agentCredentialRequired: true }, connection);
-    const required = rowWith("postgres", { agentCredentialRequired: true });
+      request(
+        { agentCredentialForm: "pair", ...policy },
+        { exposable: true, agentCredentialRequired: true },
+        { agentCredential: PAIR, ...connection },
+      );
+    const required = rowWith("libredb", {
+      agentCredentialRequired: true,
+      agentCredential: PAIR,
+      agentCredentialForm: null,
+    });
 
     // Both granted: exposed as before.
-    expect(grantOf("postgres", open(), required)).toMatchObject({ exposable: true, agentCredentialRequired: true });
+    expect(grantOf("libredb", open(), required)).toMatchObject({ exposable: true, agentCredentialRequired: true });
     // A seed agent credential request the record does not grant: closed.
     expect(
-      grantOf("postgres", open({}, { agentCredential: { form: "secret", supersededBy: [] } }), required),
+      grantOf("libredb", open({}, { agentCredential: { form: "secret", supersededBy: [] } }), required),
     ).toMatchObject({
       exposable: false,
       agentCredentialRequired: true,
@@ -837,16 +861,17 @@ describe("Studio's grant of each connection claim", () => {
     // A granted form of none refuses every agent acquisition: closed.
     expect(
       grantOf(
-        "postgres",
+        "libredb",
         open({ agentCredentialForm: "none" }),
-        rowWith("postgres", {
+        rowWith("libredb", {
           agentCredentialRequired: true,
+          agentCredential: PAIR,
           agentCredentialForm: "dedicated-user",
         }),
       ),
     ).toMatchObject({ exposable: false, agentCredentialForm: "none", agentCredentialRequired: true });
     // Not required: the form and the seed credential leave the exposure as granted.
-    expect(grantOf("postgres", request({ agentCredentialForm: "none" }, { exposable: true }))).toMatchObject({
+    expect(grantOf("libredb", request({ agentCredentialForm: "none" }, { exposable: true }))).toMatchObject({
       exposable: true,
       agentCredentialRequired: false,
     });
@@ -887,17 +912,17 @@ describe("Studio's grant of each connection claim", () => {
   test("a value outside its vocabulary in Studio's record is refused naming the record, the claim and the engine, never as the engine's request", () => {
     const wrong = (value: unknown) => value as never;
 
-    expect(() => grantOf("postgres", request(), rowWith("postgres", { writeReach: wrong("partial") }))).toThrow(
-      'Studio\'s record of policy.writeReach holds "partial" for postgres, which is not a value of the claim',
+    expect(() => grantOf("libredb", request(), rowWith("libredb", { writeReach: wrong("partial") }))).toThrow(
+      'Studio\'s record of policy.writeReach holds "partial" for libredb, which is not a value of the claim',
     );
     expect(() =>
-      grantOf("postgres", request(), rowWith("postgres", { hostPathFields: wrong(["ca_cert_path"]) })),
+      grantOf("libredb", request(), rowWith("libredb", { hostPathFields: wrong(["ca_cert_path"]) })),
     ).toThrow(
-      'Studio\'s record of connection.hostPathFields holds ["ca_cert_path"] for postgres, which is not a value of the claim',
+      'Studio\'s record of connection.hostPathFields holds ["ca_cert_path"] for libredb, which is not a value of the claim',
     );
     // A request outside the vocabulary still names the request.
-    expect(() => grantOf("postgres", request({ writeReach: wrong("partial") }))).toThrow(
-      'postgres requests policy.writeReach "partial", which is not a value of the claim',
+    expect(() => grantOf("libredb", request({ writeReach: wrong("partial") }))).toThrow(
+      'libredb requests policy.writeReach "partial", which is not a value of the claim',
     );
   });
 });
@@ -939,15 +964,15 @@ describe("Studio's grant of each agent mode claim", () => {
         return readings.length > 0 && readings.length < CURATED_OPERATION_KINDS.length;
       }),
     ).toBe(true);
-    expect(grantedReadings.postgres).toEqual([...CURATED_OPERATION_KINDS]);
+    // No legacy row grants every reading since PostgreSQL's move into its provider package (#3177).
   });
 
   const STATEMENT_LANGUAGE_CASES = [
-    ["postgres", "sql", "sql", "sql"],
-    ["postgres", "kubectl", "sql", null],
-    ["postgres", null, "sql", null],
-    ["postgres", "sql", null, null],
-    ["postgres", null, null, null],
+    ["libredb", "sql", "sql", "sql"],
+    ["libredb", "kubectl", "sql", null],
+    ["libredb", null, "sql", null],
+    ["libredb", "sql", null, null],
+    ["libredb", null, null, null],
     [UNRECORDED, "sql", undefined, null],
     [UNRECORDED, null, undefined, null],
   ] as const;
@@ -987,19 +1012,19 @@ describe("Studio's grant of each agent mode claim", () => {
     const of = (engine: string, agentReadings: FacetClaims["agentReadings"], row = shippedRow(engine)) =>
       grantOf(engine, request({}, {}, {}, { agentReadings }), row).agentReadings;
     const readings = ["storage", "health"] as const;
-    const two = rowWith("postgres", { agentReadings: readings });
+    const two = rowWith("libredb", { agentReadings: readings });
 
     // The row's order, whatever the request's.
-    expect(of("postgres", ["health", "storage"], two)).toEqual(["storage", "health"]);
+    expect(of("libredb", ["health", "storage"], two)).toEqual(["storage", "health"]);
     // A request holding every reading of the row reads a copy of the row, frozen, never the row's own list.
-    const all = of("postgres", [...CURATED_OPERATION_KINDS], two);
+    const all = of("libredb", [...CURATED_OPERATION_KINDS], two);
     expect(all).toEqual(["storage", "health"]);
     expect(all).not.toBe(readings);
     expect(Object.isFrozen(all)).toBe(true);
     // A reading the row lacks is never gained, and one the request drops is never kept.
-    expect(of("postgres", ["sessions", "health"], two)).toEqual(["health"]);
-    expect(of("postgres", ["sessions"], two)).toEqual([]);
-    expect(of("postgres", [], two)).toEqual([]);
+    expect(of("libredb", ["sessions", "health"], two)).toEqual(["health"]);
+    expect(of("libredb", ["sessions"], two)).toEqual([]);
+    expect(of("libredb", [], two)).toEqual([]);
     // A planted engine requesting two readings whose row reviews one of them is granted exactly that one.
     expect(of(UNRECORDED, ["storage", "health"], rowWith(UNRECORDED, { agentReadings: ["health"] }))).toEqual([
       "health",
@@ -1027,12 +1052,12 @@ describe("Studio's grant of each agent mode claim", () => {
       true,
     );
     // A row that reviews no reading grants none, whatever the request.
-    expect(of("postgres", [...CURATED_OPERATION_KINDS], rowWith("postgres", { agentReadings: [] }))).toEqual([]);
+    expect(of("libredb", [...CURATED_OPERATION_KINDS], rowWith("libredb", { agentReadings: [] }))).toEqual([]);
     // No row: the empty list, whatever the request.
     expect(of(UNRECORDED, [...CURATED_OPERATION_KINDS])).toEqual([]);
     expect(Object.isFrozen(of(UNRECORDED, ["health"]))).toBe(true);
     // No register row: the empty list, even for an engine whose legacy row offers readings.
-    expect(of("postgres", ["health"], null)).toEqual([]);
+    expect(of("libredb", ["health"], null)).toEqual([]);
   });
 
   test("the statement language form is the schema's statementLanguage pattern, the agent reading vocabulary is the schema's agentReading enum, and the readings are CURATED_OPERATION_KINDS", () => {
@@ -1046,15 +1071,15 @@ describe("Studio's grant of each agent mode claim", () => {
   });
 
   test("StatementLanguageRequest is a bundled engine's requested statement language as its literal type", () => {
-    const postgres: StatementLanguageRequest<"postgres"> = "sql";
+    const libredb: StatementLanguageRequest<"libredb"> = "libredbkv";
     // @ts-expect-error The request's literal type, never the claim's whole vocabulary.
-    const postgresAsKubectl: StatementLanguageRequest<"postgres"> = "kubectl";
+    const libredbAsKubectl: StatementLanguageRequest<"libredb"> = "kubectl";
 
     // Every legacy engine requests a statement language since Snowflake, the last that requested none, moved into its
     // package, so the null request has no bundled subject.
-    expect(postgres).toBe(BUNDLED_CLAIM_REQUESTS.postgres.agent.statementLanguage);
+    expect(libredb).toBe(BUNDLED_CLAIM_REQUESTS.libredb.agent.statementLanguage);
     // The refused assignment holds whatever it was handed at run time; typecheck is what refuses it.
-    expect<unknown>(postgresAsKubectl).toBe("kubectl");
+    expect<unknown>(libredbAsKubectl).toBe("kubectl");
   });
 
   test("an agent mode claim value outside its vocabulary is refused by name, naming the claim and the engine", () => {
@@ -1082,29 +1107,33 @@ describe("Studio's grant of each agent mode claim", () => {
 });
 
 describe("the register's legacy rows the grant reader reads", () => {
-  /** A register of two rows structured-cloned from the committed register, postgres's and db2's. */
-  const twoRowRegister = () => {
+  /**
+   * A register of the rows of `engines` structured-cloned from the committed register, or crafted from LibreDB's for an
+   * engine it holds none for (`rowWith`): LibreDB's is the one legacy row left since PostgreSQL's and DuckDB's moves into
+   * their provider packages (#3177), so a second row is a planted engine's.
+   */
+  const registerOf = (...engines: string[]) => {
     const committed = readGrantRegister(SHIPPED_DATABASE_TYPES);
-    const rows = ["postgres", "libredb"].map((engine) => committed.rowFor({ legacy: LEGACY_KEY, engine }));
-    return parseGrantRegister(structuredClone(rows), ["postgres", "libredb"]);
+    const rows = engines.map((engine) => committed.rowFor({ legacy: LEGACY_KEY, engine }) ?? rowWith(engine));
+    return parseGrantRegister(structuredClone(rows), engines);
   };
 
   test("legacyGrantRows answers each engine's legacy row of the register in the engines' order, frozen", () => {
-    const register = twoRowRegister();
-    const rows = legacyGrantRows(register, ["libredb", "postgres"]);
+    const register = registerOf("libredb", "acmeplanted");
+    const rows = legacyGrantRows(register, ["acmeplanted", "libredb"]);
 
-    expect(Object.keys(rows)).toEqual(["libredb", "postgres"]);
+    expect(Object.keys(rows)).toEqual(["acmeplanted", "libredb"]);
+    expect(rows.acmeplanted).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "acmeplanted" }) as never);
     expect(rows.libredb).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "libredb" }) as never);
-    expect(rows.postgres).toBe(register.rowFor({ legacy: LEGACY_KEY, engine: "postgres" }) as never);
     expect(Object.isFrozen(rows)).toBe(true);
-    expect(Object.isFrozen(rows.postgres)).toBe(true);
+    expect(Object.isFrozen(rows.libredb)).toBe(true);
     // Vacuity: the rows read are the committed register's, not empty grants.
-    expect(rows.postgres?.grants.writeReach).toBe(legacyEngineGrants("postgres").writeReach);
+    expect(rows.libredb?.grants.writeReach).toBe(legacyEngineGrants("libredb").writeReach);
   });
 
   test("grantEngineClaims refuses by name a register row of another engine", () => {
-    expect(() => grantOf("libredb", request(), rowWith("postgres"))).toThrow(
-      "grantEngineClaims was handed the register row of postgres for libredb",
+    expect(() => grantOf("libredb", request(), rowWith("acmeplanted"))).toThrow(
+      "grantEngineClaims was handed the register row of acmeplanted for libredb",
     );
     // Vacuity: the same row keyed to the engine it is handed for is read.
     expect(grantOf("libredb", request(), rowWith("libredb")).writeReach).toBe(
@@ -1135,52 +1164,53 @@ describe("the register's legacy rows the grant reader reads", () => {
   });
 
   test("legacyGrantRows refuses an engine the register holds no legacy row for, naming it", () => {
-    expect(() => legacyGrantRows(twoRowRegister(), ["postgres", "libredb", "duckdb"])).toThrow(
-      "the grant register holds no legacy row for duckdb, an engine the legacy adapter serves",
+    expect(() => legacyGrantRows(registerOf("acmeplanted"), ["acmeplanted", "libredb"])).toThrow(
+      "the grant register holds no legacy row for libredb, an engine the legacy adapter serves",
     );
   });
 
-  /** PostgreSQL's committed grants with its agent credential superseded by `fields`. */
+  /** LibreDB's committed grants with its agent credential superseded by `fields`. */
   function supersededBy(...fields: string[]): RegisterGrants {
-    const committed = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["postgres"]);
-    return { ...(committed.postgres as RegisterRow).grants, agentCredential: { form: "pair", supersededBy: fields } };
+    const committed = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["libredb"]);
+    return { ...(committed.libredb as RegisterRow).grants, agentCredential: { form: "pair", supersededBy: fields } };
   }
 
   test("legacyAgentCredentials answers each engine's agent credential of its legacy row, each superseding field found among the fields it is handed, frozen", () => {
-    // No legacy row names a superseding field since Elasticsearch moved into its provider package, so PostgreSQL's row
-    // is crafted to name the API key pair, beside LibreDB's committed row.
+    // No legacy row names a superseding field since Elasticsearch moved into its provider package, so a planted row is
+    // crafted to name the API key pair, beside LibreDB's committed row: PostgreSQL's, crafted so before, is its provider
+    // package's since #3177.
     const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["libredb"]);
     const credentials = legacyAgentCredentials(
       {
         libredb: (rows.libredb as RegisterRow).grants,
-        postgres: supersededBy("apiKeyId", "apiKeySecret"),
+        acmeplanted: supersededBy("apiKeyId", "apiKeySecret"),
       },
       BODY_CONNECTION_FIELDS,
     );
 
-    expect(Object.keys(credentials)).toEqual(["libredb", "postgres"]);
-    expect(credentials.postgres).toEqual({ form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] });
+    expect(Object.keys(credentials)).toEqual(["libredb", "acmeplanted"]);
+    expect(credentials.acmeplanted).toEqual({ form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] });
     expect(credentials.libredb).toBeNull();
     expect(Object.isFrozen(credentials)).toBe(true);
-    expect(Object.isFrozen(credentials.postgres)).toBe(true);
-    expect(Object.isFrozen(credentials.postgres?.supersededBy)).toBe(true);
+    expect(Object.isFrozen(credentials.libredb)).toBe(true);
+    expect(Object.isFrozen(credentials.libredb?.supersededBy)).toBe(true);
   });
 
   test("legacyAgentCredentials reads no engine's connection row: a drawn text field of another engine narrows, which the agent credential census refuses", () => {
     // The census in tests/unit/db/agent-credential-capability.test.ts holds every legacy row's superseding fields
     // among its engine's own connection fields; the load narrows against the vocabulary alone.
-    expect(legacyAgentCredentials({ postgres: supersededBy("apiKeyId") }, BODY_CONNECTION_FIELDS)).toEqual({
-      postgres: { form: "pair", supersededBy: ["apiKeyId"] },
+    expect(legacyAgentCredentials({ libredb: supersededBy("apiKeyId") }, BODY_CONNECTION_FIELDS)).toEqual({
+      libredb: { form: "pair", supersededBy: ["apiKeyId"] },
     });
   });
 
   test("legacyAgentCredentials refuses by name a superseding field the fields it is handed do not hold", () => {
-    expect(() => legacyAgentCredentials({ postgres: supersededBy("notAField") }, BODY_CONNECTION_FIELDS)).toThrow(
-      'the grant register\'s row for postgres names "notAField" among the fields superseding its agent credential, which is not a text field a connection form draws',
+    expect(() => legacyAgentCredentials({ libredb: supersededBy("notAField") }, BODY_CONNECTION_FIELDS)).toThrow(
+      'the grant register\'s row for libredb names "notAField" among the fields superseding its agent credential, which is not a text field a connection form draws',
     );
     // A connection field the dialog's own layout draws, never a text field the renderer saves.
-    expect(() => legacyAgentCredentials({ postgres: supersededBy("host") }, BODY_CONNECTION_FIELDS)).toThrow(
-      'the grant register\'s row for postgres names "host" among the fields superseding its agent credential, which is not a text field a connection form draws',
+    expect(() => legacyAgentCredentials({ libredb: supersededBy("host") }, BODY_CONNECTION_FIELDS)).toThrow(
+      'the grant register\'s row for libredb names "host" among the fields superseding its agent credential, which is not a text field a connection form draws',
     );
   });
 
@@ -1196,28 +1226,28 @@ describe("the register's legacy rows the grant reader reads", () => {
     expect(SHIPPED_DATABASE_TYPES.map((engine) => legacyEngineGrants(engine).servesOneSession)).toEqual(
       SHIPPED_DATABASE_TYPES.map((engine) => grantsOf(engine).servesOneSession),
     );
-    // Vacuity: each holds some shipped engines, and the one-session list leaves others out. Every legacy row grants
-    // agent execution since Snowflake, the last that granted none, moved into its provider package (backlog PP392).
+    // Vacuity: each holds some shipped engines. Every legacy row grants agent execution since Snowflake, the last that
+    // granted none, moved into its provider package (backlog PP392), and every one serves one session since
+    // PostgreSQL, the last that served more, moved into its provider package (#3177).
     for (const list of [executing, oneSession]) expect(list.length).toBeGreaterThan(0);
-    expect(oneSession.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
   });
 });
 
 describe("Studio's grant of each SQL text claim", () => {
   /** A grammar digest of the form a row states, new on every call. */
   const digest = () => createHash("sha256").update(randomUUID()).digest("hex");
-  /** A SQL text request: postgres's but for the members `changes` names. */
+  /** A SQL text request: libredb's but for the members `changes` names. */
   const sqlText = (changes: Partial<SqlTextRequest> = {}): SqlTextRequest => ({
-    ...legacySqlText("postgres"),
+    ...legacySqlText("libredb"),
     ...changes,
   });
-  /** The SQL text grants of postgres requesting `requested` against `row`, its other requests its bundled ones. */
+  /** The SQL text grants of libredb requesting `requested` against `row`, its other requests its bundled ones. */
   const sqlTextGrants = (requested: SqlTextRequest, row: RegisterRow | null) => {
     const { redaction, readsSqlText, confirmExemptForms, decidesAlone, reviewedGrammar } = grantEngineClaims(
-      "postgres",
+      "libredb",
       BASE,
       requested,
-      languageDataOf("postgres"),
+      languageDataOf("libredb"),
       { declaredFields: [] },
       row,
       { stated: false, shipped: true },
@@ -1236,7 +1266,7 @@ describe("Studio's grant of each SQL text claim", () => {
   test("a SQL text claim is granted from the engine's register row only for the grammar that row reviewed, and at its restrictive value otherwise", () => {
     const reviewed = digest();
     const loose = { readsSqlText: false, redaction: NAMES, grammarSha256: reviewed };
-    const row = rowWith("postgres", {
+    const row = rowWith("libredb", {
       redaction: { kind: "sql", nameQuote: '"' },
       readsSqlText: false,
       confirmExemptForms: [
@@ -1279,7 +1309,7 @@ describe("Studio's grant of each SQL text claim", () => {
       expect(sqlTextGrants(sqlText({ ...loose, redaction }), row).redaction).toEqual({ kind: "none" });
     }
     // A row more restrictive than the request: the row's.
-    const tight = rowWith("postgres", {
+    const tight = rowWith("libredb", {
       ...row.grants,
       readsSqlText: true,
       decidesAlone: false,
@@ -1296,7 +1326,7 @@ describe("Studio's grant of each SQL text claim", () => {
     const all = sqlText({ ...loose, confirmExemptForms: forms });
     expect(sqlTextGrants(sqlText({ ...all, grammarSha256: digest() }), row)).toEqual(RESTRICTIVE);
     expect(sqlTextGrants(sqlText({ ...all, grammarSha256: null }), row)).toEqual(RESTRICTIVE);
-    const unreviewing = rowWith("postgres", { ...row.grants, grammarSha256: null });
+    const unreviewing = rowWith("libredb", { ...row.grants, grammarSha256: null });
     expect(sqlTextGrants(sqlText({ ...all, grammarSha256: null }), unreviewing)).toEqual(RESTRICTIVE);
     expect(sqlTextGrants(all, unreviewing)).toEqual(RESTRICTIVE);
     expect(sqlTextGrants(all, null)).toEqual(RESTRICTIVE);
@@ -1304,7 +1334,7 @@ describe("Studio's grant of each SQL text claim", () => {
 
   test("an exempt form the request lists twice, in any letter case, is granted once, at its first place in the request", () => {
     const reviewed = digest();
-    const row = rowWith("postgres", {
+    const row = rowWith("libredb", {
       confirmExemptForms: [
         ["ALTER", "SESSION", "SET"],
         ["DROP", "PLANTED"],
@@ -1331,7 +1361,7 @@ describe("Studio's grant of each SQL text claim", () => {
     const packageRow = (redaction: RegisterGrants["redaction"]) => ({
       package: pkg,
       engine: UNRECORDED,
-      grants: { ...legacyRow("postgres").grants, redaction, grammarSha256: reviewed },
+      grants: { ...legacyRow("libredb").grants, statementLanguage: "sql", redaction, grammarSha256: reviewed },
     });
     const rowOf = (redaction: RegisterGrants["redaction"]) =>
       parseGrantRegister([packageRow(redaction)], SHIPPED_DATABASE_TYPES).rowFor({ package: pkg, engine: UNRECORDED });
@@ -1376,15 +1406,15 @@ describe("Studio's grant of each SQL text claim", () => {
     for (const [changes, refusal] of cases) {
       expect(() =>
         grantEngineClaims(
-          "postgres",
+          "libredb",
           BASE,
           sqlText(changes as Partial<SqlTextRequest>),
-          languageDataOf("postgres"),
+          languageDataOf("libredb"),
           { declaredFields: [] },
-          legacyRow("postgres"),
+          legacyRow("libredb"),
           { stated: false, shipped: true },
         ),
-      ).toThrow(`postgres requests ${refusal}, which is not a value of the claim`);
+      ).toThrow(`libredb requests ${refusal}, which is not a value of the claim`);
     }
   });
 });
@@ -1397,7 +1427,7 @@ describe("Studio's grant of an engine's statement language data", () => {
 
   /** The digest of the grammar the planted engine's SQL text request states, which its row reviewed. */
   const GRAMMAR = digest();
-  /** The planted engine's requests: postgres's, requesting the statement language `acmeread`, no language of Studio's. */
+  /** The planted engine's requests: libredb's, requesting the statement language `acmeread`, no language of Studio's. */
   const REQUESTED = request({}, {}, {}, {}, { statementLanguage: "acmeread" as never });
   /**
    * A register row for the planted engine granting its language `acmeread`, `readsSqlText: false` and `decidesAlone`
@@ -1599,9 +1629,9 @@ describe("Studio's grant of the agent overlay's command-shaped catalog read", ()
     ] as const;
     for (const [asked, row, granted] of cases) {
       const grants = grantOf(
-        "postgres",
+        "libredb",
         request({}, {}, {}, {}, { catalogReadCommandShaped: asked }),
-        rowWith("postgres", { catalogReadCommandShaped: row }),
+        rowWith("libredb", { catalogReadCommandShaped: row }),
       );
       expect({ asked, row, granted: grants.catalogReadCommandShaped }).toEqual({ asked, row, granted });
     }
@@ -1613,8 +1643,8 @@ describe("Studio's grant of the agent overlay's command-shaped catalog read", ()
       ).toBe(false);
     }
     for (const value of [undefined, "yes", 1, null]) {
-      expect(() => grantOf("postgres", request({}, {}, {}, {}, { catalogReadCommandShaped: value as never }))).toThrow(
-        `postgres requests ${CLAIM} ${JSON.stringify(value)}, which is not a value of the claim`,
+      expect(() => grantOf("libredb", request({}, {}, {}, {}, { catalogReadCommandShaped: value as never }))).toThrow(
+        `libredb requests ${CLAIM} ${JSON.stringify(value)}, which is not a value of the claim`,
       );
     }
 
@@ -1647,26 +1677,26 @@ describe("Studio's grant of the agent overlay's command-shaped catalog read", ()
     // No shipped legacy engine requests the claim since Elasticsearch and OpenSearch, the two that did, moved into
     // their provider package; the case above holds the grant of a package's request against its register row.
     expect(granted).toEqual([]);
-    expect(BUNDLED_CLAIM_REQUESTS.postgres.agent.catalogReadCommandShaped).toBe(false);
+    expect(BUNDLED_CLAIM_REQUESTS.libredb.agent.catalogReadCommandShaped).toBe(false);
   });
 });
 
 describe("the statement language an engine requests", () => {
   test("requestsStatementLanguage is the request whatever the row, and every legacy engine requests a language exactly where its row grants one", () => {
     for (const row of [
-      rowWith("postgres", { statementLanguage: "sql" }),
-      rowWith("postgres", { statementLanguage: null }),
+      rowWith("libredb", { statementLanguage: "sql" }),
+      rowWith("libredb", { statementLanguage: null }),
       null,
     ]) {
       expect(
-        grantOf("postgres", request({}, {}, {}, {}, { statementLanguage: "sql" }), row).requestsStatementLanguage,
+        grantOf("libredb", request({}, {}, {}, {}, { statementLanguage: "sql" }), row).requestsStatementLanguage,
       ).toBe(true);
       expect(
-        grantOf("postgres", request({}, {}, {}, {}, { statementLanguage: null }), row).requestsStatementLanguage,
+        grantOf("libredb", request({}, {}, {}, {}, { statementLanguage: null }), row).requestsStatementLanguage,
       ).toBe(false);
     }
     // A request the row does not grant: requested, and no language granted.
-    const ungranted = grantOf("postgres", request({}, {}, {}, {}, { statementLanguage: "acmeql" }));
+    const ungranted = grantOf("libredb", request({}, {}, {}, {}, { statementLanguage: "acmeql" }));
     expect([ungranted.requestsStatementLanguage, ungranted.statementLanguage]).toEqual([true, null]);
 
     const mismatched = SHIPPED_DATABASE_TYPES.filter((type) => {
@@ -1851,16 +1881,16 @@ describe("the grant reader's engine-keyed exports", () => {
       engineKeyedExports({
         frozenTable: Object.freeze({ ...legacyGrantTable("writeReach") }),
         table: { ...legacyGrantTable("writeReach") },
-        someEngines: { postgres: 1 },
+        someEngines: { libredb: 1 },
         list: SHIPPED_DATABASE_TYPES.filter((engine) => legacyEngineGrants(engine).agentExecution),
-        set: new Set(["postgres"]),
-        map: new Map([["postgres", 1]]),
-        mixed: { postgres: 1, rowFor: 2 },
-        mixedList: ["postgres", "sql"],
+        set: new Set(["libredb"]),
+        map: new Map([["libredb", 1]]),
+        mixed: { libredb: 1, rowFor: 2 },
+        mixedList: ["libredb", "sql"],
         empty: {},
         emptyList: [],
         reader: claimGrants.legacyEngineGrants,
-        sentence: "postgres",
+        sentence: "libredb",
       }),
     ).toEqual(["frozenTable", "list", "map", "set", "someEngines", "table"]);
   });

@@ -1,8 +1,9 @@
 /**
  * A walk over everything reachable from an object, for the FND-2 tests that hold no SSH tunnel credential reaches a
- * provider (docs/SECURITY.md control 3.41): `tests/security/provider-tunnel-secrets.test.ts` and the entry-point cases
- * in `tests/isolated/factory.test.ts`; and, by identity, for the test that holds each guarded provider keeps the egress
- * decision core took (`tests/security/provider-egress-decision.test.ts`). It lives here so all of them walk the same way.
+ * provider (docs/SECURITY.md control 3.41), `tests/security/provider-tunnel-secrets.test.ts`; for the case of
+ * `tests/isolated/factory.test.ts` that holds no agent credential reaches an editor provider; and, by identity, for the
+ * test that holds each guarded provider keeps the egress decision core took
+ * (`tests/security/provider-egress-decision.test.ts`). It lives here so all of them walk the same way.
  */
 
 /**

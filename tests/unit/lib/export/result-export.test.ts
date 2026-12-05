@@ -902,66 +902,12 @@ describe("buildResultExport: a cell whose literal depends on its declared type (
   const insert = (dialect: Dialect, row: Record<string, unknown>, columnTypes: Record<string, string>) =>
     buildResultExport("sql-insert", source({ rows: [row], fields: Object.keys(row), dialect, columnTypes })).content;
 
-  test("writes a Postgres array as an array literal, not as JSON", () => {
-    expect(insert("postgres", { a: [1, 2, 3] }, { a: "integer[]" })).toContain(`VALUES ('{"1","2","3"}');`);
-    expect(insert("postgres", { a: [] }, { a: "integer[]" })).toContain(`VALUES ('{}');`);
-    expect(
-      insert(
-        "postgres",
-        {
-          a: [
-            [1, 2],
-            [3, null],
-          ],
-        },
-        { a: "integer[]" },
-      ),
-    ).toContain(`VALUES ('{{"1","2"},{"3",NULL}}');`);
-  });
-
-  test("escapes a Postgres text element that holds a quote, a comma, a brace or the word NULL", () => {
-    const content = insert(
-      "postgres",
-      { a: ["q'x", "a,b", "{b}", "NULL", null, 'say "hi"', "back\\slash"] },
-      { a: "text[]" },
-    );
-
-    expect(content).toContain(`VALUES ('{"q''x","a,b","{b}","NULL",NULL,"say \\"hi\\"","back\\\\slash"}');`);
-  });
-
-  test("writes each element of a json or jsonb array as one document, arrays included", () => {
-    expect(insert("postgres", { a: [{ a: 1 }, [1, 2]] }, { a: "jsonb[]" })).toContain(
-      `VALUES ('{"{\\"a\\":1}","[1,2]"}');`,
-    );
-  });
+  // PostgreSQL's typed literals (arrays, intervals, geometric types) left with its legacy provider when it moved into
+  // its provider package (#3177); the package states no export writer yet, a recorded gap (postgres/exportTypedLiterals).
 
   test("leaves an array in a jsonb column as the JSON document it is", () => {
     expect(insert("postgres", { a: [1, 2] }, { a: "jsonb" })).toContain(`VALUES ('[1,2]');`);
     expect(insert("postgres", { a: [1, 2] }, {})).toContain(`VALUES ('[1,2]');`);
-  });
-
-  test("writes a Postgres interval as interval text", () => {
-    expect(insert("postgres", { a: { days: 1, hours: 2 } }, { a: "interval" })).toContain(`VALUES ('1 days 2 hours');`);
-    expect(
-      insert("postgres", { a: { years: -1, months: -2, days: 3, seconds: -1, milliseconds: -500 } }, { a: "interval" }),
-    ).toContain(`VALUES ('-1 years -2 months 3 days -1 seconds -500 milliseconds');`);
-    expect(insert("postgres", { a: {} }, { a: "interval" })).toContain(`VALUES ('0 seconds');`);
-  });
-
-  test("writes a Postgres point and circle in their input syntax", () => {
-    expect(insert("postgres", { a: { x: 1, y: 2 } }, { a: "point" })).toContain(`VALUES ('(1,2)');`);
-    expect(insert("postgres", { a: { x: 1, y: 2, radius: 3 } }, { a: "circle" })).toContain(`VALUES ('<(1,2),3>');`);
-  });
-
-  test("writes the elements of an interval, point or bytea array in their own text forms", () => {
-    expect(insert("postgres", { a: [{ days: 1 }, {}] }, { a: "interval[]" })).toContain(
-      `VALUES ('{"1 days","0 seconds"}');`,
-    );
-    expect(insert("postgres", { a: [{ x: 1, y: 2 }] }, { a: "point[]" })).toContain(`VALUES ('{"(1,2)"}');`);
-    expect(insert("postgres", { a: [{ type: "Buffer", data: [1, 255] }] }, { a: "bytea[]" })).toContain(
-      `VALUES ('{"\\\\x01ff"}');`,
-    );
-    expect(insert("postgres", { a: [true, false] }, { a: "boolean[]" })).toContain(`VALUES ('{"true","false"}');`);
   });
 
   // The MySQL date writer is left out until the provider reads the server's own date text

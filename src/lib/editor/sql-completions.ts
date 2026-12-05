@@ -455,7 +455,8 @@ export function registerSQLCompletionProvider(
       const typedQualifier = typed.text;
       // Preserve ordinary identifiers; quote catalog names only when needed
       // to preserve case, escape special characters, or avoid keywords.
-      // A dialect with its own quoting rule (PostgreSQL's keyword-aware one) keeps it; every other
+      // A dialect with its own quoting rule keeps it (none does now: PostgreSQL's keyword-aware one left with its
+      // engine's move into its provider package, whose manifest names none); every other
       // dialect quotes through the connection's capabilities, so a MySQL `e2e-other` or a SQL Server
       // segment with a space is written in a form the engine parses.
       const quoteSegment = schemaCompletionCache.quoteSegment;
@@ -556,7 +557,8 @@ export function registerSQLCompletionProvider(
       // Dot-triggered: Show columns for specific table or alias
       if (lastChar === ".") {
         const textToDot = line.substring(0, position.column - 1);
-        // Only a dialect whose completions introduce quoted table names reads one back (PostgreSQL's).
+        // Only a dialect whose completions introduce quoted table names reads one back (none now: PostgreSQL's left
+        // with its engine's move into its provider package).
         // Other dialects retain their existing bare-identifier lookup.
         const quotedIdentifier = completion.readQuotedQualifier?.(textToDot);
         const identifier = (quotedIdentifier ?? textToDot.match(/(\w+)\.$/)?.[1])?.toLowerCase();

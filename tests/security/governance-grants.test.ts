@@ -61,7 +61,6 @@ const { governanceState, recordGovernanceFailure, recordGovernanceSnapshot, rese
 const { resetGovernanceKeyring } = await import("@/lib/governance/keyring");
 const { clearRateLimitState } = await import("@/lib/api/rate-limit");
 const { logger } = await import("@/lib/logger");
-const { GET: listManaged } = await import("@/app/api/connections/managed/route");
 
 const KEY = testKey();
 
@@ -103,7 +102,10 @@ const grantRow = (subject: string, connectionId: string, level: "read" | "write"
   granted_at: new Date("2026-10-15T08:00:00.000Z"),
 });
 
-/** Alice holds orders; Bob holds a grant on a server-level row, which admission skips; the admin holds nothing. */
+/**
+ * Alice holds orders; Bob holds a grant on a server-level row; the admin holds nothing. Admission skips both rows, since
+ * governance admits no provider package's engine (PP123), PostgreSQL's included since #3177.
+ */
 const SOURCE = {
   contract: [contractRow(1)],
   connections: [connectionRow("orders", ORDERS_DEFINITION), connectionRow("server-wide", SERVER_WIDE_DEFINITION)],
@@ -240,14 +242,6 @@ function providersBuilt(log: { mock: { calls: unknown[][] } }): number {
   return log.mock.calls.filter((call) => typeof call[0] === "string" && call[0].startsWith("[DB] Creating ")).length;
 }
 
-/** The connection ids the managed route lists for `session`. */
-async function listedFor(session: auth.UserPayload): Promise<string[]> {
-  signIn(session);
-  const response = await listManaged();
-  expect(response.status).toBe(200);
-  return ((await response.json()) as { connections: { id: string }[] }).connections.map((connection) => connection.id);
-}
-
 /** Blanks out comments, as route-auth.test.ts does, so a mention in prose is not a call. */
 function withoutComments(source: string): string {
   return source
@@ -292,7 +286,8 @@ describe("under governance, a grant is the only way to a connection", () => {
           Object.entries(CONNECTION_ROUTES).map(async ([route, body]) => {
             const handler = await postHandler(route);
             const [notGranted, notAdmitted, unknown, inline] = await Promise.all([
-              // Granted to Alice, so it exists; the admin holds no grant on it.
+              // Granted to Alice; the admin holds no grant on it. Its PostgreSQL row is refused at admission since
+              // PostgreSQL moved into its provider package (#3177), as governance admits no package's engine (PP123).
               answer(handler, route, { ...body, connectionId: "seed:orders" }),
               // A grant row names it, but admission never admitted it.
               answer(handler, route, { ...body, connectionId: "seed:server-wide" }),
@@ -344,35 +339,11 @@ describe("under governance, a grant is the only way to a connection", () => {
     }
   });
 
-  test("another user's granted connection is neither listed nor resolvable, and a server-level postgres row is never admitted", async () => {
-    // The row is skipped at admission, so Bob's write grant on it grants nothing.
-    expect(loaded.skipped.map(({ item }) => item)).toEqual([
-      { kind: "connection", id: "server-wide", path: "database", code: "SERVER_LEVEL_NOT_ALLOWED" },
-    ]);
-    expect([...loaded.connections.keys()]).toEqual(["orders"]);
-
-    expect(await listedFor(BOB)).toEqual([]);
-    expect(await listedFor(ADMIN)).toEqual([]);
-    expect(await listedFor(ALICE)).toEqual(["seed:orders"]);
-
-    const log = spyOn(console, "log").mockImplementation(() => {});
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      const handler = await postHandler("db/query");
-      signIn(BOB);
-      for (const connectionId of ["seed:orders", "seed:server-wide"]) {
-        // oxlint-disable-next-line no-await-in-loop -- one request at a time, as a browser sends them.
-        expect(await answer(handler, "db/query", { sql: "SELECT 1", connectionId })).toEqual({
-          status: 404,
-          body: NOT_FOUND_BODY,
-        });
-      }
-      expect(providersBuilt(log)).toBe(0);
-    } finally {
-      log.mockRestore();
-      warn.mockRestore();
-    }
-  });
+  // The cases of an admitted row, another user's granted connection neither listed nor resolvable beside a server-
+  // level row admission skips, and the control of Alice's granted connection reaching the factory, left with
+  // PostgreSQL's move into its provider package (#3177): governance admits no provider package's engine (PP123), so
+  // the snapshot's PostgreSQL rows are refused at admission, and no networked engine is left on the legacy path to
+  // admit.
 
   test("while the snapshot cannot be served, a seed id answers 503 GOVERNANCE_UNAVAILABLE and an inline connection still 403", async () => {
     recordGovernanceFailure({
@@ -401,23 +372,6 @@ describe("under governance, a grant is the only way to a connection", () => {
       });
     } finally {
       warn.mockRestore();
-    }
-  });
-
-  // The control: the same detector, and a connection Alice holds. A zero above is a measurement and not a blind spot.
-  test("the control: Alice's granted connection reaches the factory", async () => {
-    const log = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      const handler = await postHandler("db/provider-meta");
-      signIn(ALICE);
-
-      // provider-meta builds a provider and reads its capabilities without opening a socket.
-      const response = await handler(post("db/provider-meta", { connectionId: "seed:orders" }));
-
-      expect(response.status).toBe(200);
-      expect(providersBuilt(log)).toBe(1);
-    } finally {
-      log.mockRestore();
     }
   });
 });

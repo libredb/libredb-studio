@@ -35,12 +35,12 @@ describe("inPickerOrder", () => {
     const bundled = inPickerOrder(bundledClientCatalog().engines);
     const external = bundled.filter((engine) => engine.client.location === "external");
     const bundledExternal = ids(external);
-    // "ExampleDB" goes after every bundled name the collator src/lib/catalog/engine-order.ts names puts before it.
-    // PostgreSQL, the one bundled external engine since DuckDB's move into its provider package, sorts after it and
-    // before "Zeta", so the planted engines sit on both sides of a bundled one.
+    // "ExampleDB" goes after every bundled name the collator src/lib/catalog/engine-order.ts names puts before it. No
+    // bundled external engine is left since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so the
+    // planted engines sit beside no bundled one and the split is empty (backlog PP398).
     const collator = new Intl.Collator("en", { sensitivity: "base" });
     const split = external.filter((engine) => collator.compare(engine.client.displayName, "ExampleDB") < 0).length;
-    expect(split).toBeLessThan(bundledExternal.length);
+    expect(bundledExternal).toEqual([]);
     expect(ordered).toEqual([
       "acmealpha",
       "acmealphb",
@@ -77,23 +77,17 @@ describe("inPickerOrder", () => {
     expect(ids(inPickerOrder(swapped.engines)).filter((id) => id.startsWith("acme"))).toEqual(["acmeaaa", "acmezzz"]);
   });
 
-  test("the bundled catalog in the picker's order starts with the external engine whose name sorts first and ends with the one embedded engine", () => {
+  test("the bundled catalog in the picker's order ends with the one embedded engine, after every external one", () => {
     const ordered = inPickerOrder(bundledClientCatalog().engines);
-    // The first name read at run time, as a reader sorts names, since the bundled set shrinks as engines move into
-    // their provider packages.
-    const external = ordered.filter((engine) => engine.client.location === "external");
-    const first = [...external.map((engine) => engine.client.displayName)].sort(
-      new Intl.Collator("en", { sensitivity: "base" }).compare,
-    )[0];
-    expect(ordered[0]?.client.displayName).toBe(first);
-    expect(ordered.at(-1)?.id).toBe("libredb");
-    const locations = ordered.map((engine) => engine.client.location);
+    // No bundled external engine is left since PostgreSQL's and DuckDB's moves into their provider packages (#3177),
+    // so the order is the embedded engine alone; the external ones' order is held by the planted catalogs above
+    // (backlog PP398).
     const legacyExternal = shippedEngines().filter(
       ({ layout, declaration }) => layout === "legacy" && declaration.location === "external",
     ).length;
-    expect(legacyExternal).toBeGreaterThan(0);
-    expect(locations.filter((location) => location === "external")).toHaveLength(legacyExternal);
-    expect(locations.slice(legacyExternal)).toEqual(["embedded"]);
+    expect(legacyExternal).toBe(0);
+    expect(ordered.map((engine) => engine.client.location)).toEqual(["embedded"]);
+    expect(ordered.at(-1)?.id).toBe("libredb");
   });
 
   test("the order loads nothing", () => {

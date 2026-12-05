@@ -7,8 +7,13 @@
  * refused cases put the value in a text that does not parse and exit 3 when the reader refuses it as unparseable.
  * Any other outcome is an uncaught error, which exits non-zero with its stack on stderr.
  */
+import { installServerCatalog } from "../../../src/lib/db/server-catalog";
 import { parseSeedConfigText } from "../../../src/lib/seed/sources/config-text";
 import { OperatorSourceError } from "../../../src/lib/seed/sources/types";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it before any seed file is read.
+installServerCatalog(servingCommittedPackages("provider-postgres"));
 
 const [kind, value] = process.argv.slice(2);
 if (value === undefined) throw new Error("parse-probe: expected a case and a value");

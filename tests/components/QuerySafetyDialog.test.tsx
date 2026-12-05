@@ -13,10 +13,9 @@ import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-voc
 import { isDangerousQuery } from "../helpers/browser-gate-by-type";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { render as renderOutsideCatalog } from "@testing-library/react";
-import { QuerySafetyDialog as PublishedQuerySafetyDialog } from "@/exports/components";
 import { ProviderUnavailableError } from "@/lib/db/errors";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
-import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { plantedClientCatalog, publishedLibraryPackageEngines } from "../helpers/planted-client-catalog";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
 import { OUTSIDE_THE_UNION, refusalOf } from "../helpers/outside-the-union";
 import { schemaContextOf } from "@/lib/db/detailed-object";
@@ -93,6 +92,14 @@ function onProcedural(sql: string): boolean {
   return entryIsDangerousQuery(sql, proceduralEngine().engine);
 }
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
+
+// The library's build carries the packages the distribution lists, PostgreSQL's among them, so `LIBRARY_CATALOG` serves
+// their engines; the published component is imported after the mock and dynamically, for the reason
+// tests/components/studio/embedded-object-tree.test.tsx gives.
+mock.module("@/workspace/library-package-engines", () => ({
+  LIBRARY_PACKAGE_ENGINES: Object.freeze(publishedLibraryPackageEngines()),
+}));
+const { QuerySafetyDialog: PublishedQuerySafetyDialog } = await import("@/exports/components");
 
 function createStreamResponse({
   chunks,
@@ -1716,8 +1723,6 @@ describe("isDangerousQuery", () => {
     ["ANALYZE +0x0", "EXPLAIN (ANALYZE +0x0) DELETE FROM users"],
     ["ANALYZE 0.., the integer 0 with the range operator given back", "EXPLAIN (ANALYZE 0..) DELETE FROM users"],
     ["a plain EXPLAIN of a DELETE", "EXPLAIN DELETE FROM users"],
-    ["a plain EXPLAIN of an UPDATE … SET", "EXPLAIN UPDATE users SET id = 0"],
-    ["ANALYZE false around an UPDATE … SET", "EXPLAIN (ANALYZE false) UPDATE users SET id = 0"],
     ["EXPLAIN ANALYZE of a SELECT", "EXPLAIN ANALYZE SELECT 1"],
     ["EXPLAIN VERBOSE, which does not execute", "EXPLAIN VERBOSE DELETE FROM users"],
     ["a parenthesised list with no ANALYZE", "EXPLAIN (BUFFERS) DELETE FROM users"],
@@ -1731,11 +1736,21 @@ describe("isDangerousQuery", () => {
     ["the option name written as a string", "EXPLAIN ('ANALYZE') DELETE FROM users"],
     ["an unclosed option list", "EXPLAIN (ANALYZE DELETE FROM users"],
     ["ANALYZE with no statement after it", "EXPLAIN ANALYZE"],
-    ["a DO block that is only planned", "EXPLAIN DO $$ BEGIN DELETE FROM t; END $$"],
-    ["ANALYZE false around a DO block", "EXPLAIN (ANALYZE false) DO $$ BEGIN DELETE FROM t; END $$"],
     ["a nested EXPLAIN that does not analyze", "EXPLAIN ANALYZE EXPLAIN DELETE FROM users"],
   ])("does not prompt for %s", (_label, query) => {
     expect(isDangerousQuery(query, "postgres")).toBe(false);
+  });
+
+  // PostgreSQL served from its provider package (#3177): a package engine's explain claim is read under either value, so
+  // an EXPLAIN whose body is an UPDATE … SET or a DO block now asks, as the body alone would (answer change
+  // postgres/explainAnalyzeConfirmation, the stricter side).
+  test.each([
+    ["a plain EXPLAIN of an UPDATE … SET", "EXPLAIN UPDATE users SET id = 0"],
+    ["ANALYZE false around an UPDATE … SET", "EXPLAIN (ANALYZE false) UPDATE users SET id = 0"],
+    ["a DO block that is only planned", "EXPLAIN DO $$ BEGIN DELETE FROM t; END $$"],
+    ["ANALYZE false around a DO block", "EXPLAIN (ANALYZE false) DO $$ BEGIN DELETE FROM t; END $$"],
+  ])("prompts on PostgreSQL's served record for %s", (_label, query) => {
+    expect(isDangerousQuery(query, "postgres")).toBe(true);
   });
 
   test("does not prompt for EXPLAIN ANALYZE on a dialect whose EXPLAIN does not execute", () => {

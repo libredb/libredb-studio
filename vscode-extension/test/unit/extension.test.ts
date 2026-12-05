@@ -6,7 +6,7 @@ import type * as vscode from "vscode";
 import { setImmediate } from "node:timers/promises";
 import { PassThrough } from "node:stream";
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { committedPackageCatalog } from "../fakes/package-catalog";
 import { engineCatalog } from "../../src/backend/engine-catalog";
 import type { BackendCrash, BackendSupervisor } from "../../src/host/backend-supervisor";
 import { activate, deactivate } from "../../src/host/extension";
@@ -375,7 +375,10 @@ function serveBackend(): RunQueryParams[] {
   const host = createMessageConnection(new StreamMessageReader(down), new StreamMessageWriter(up));
   const child = createMessageConnection(new StreamMessageReader(up), new StreamMessageWriter(down));
   const runs: RunQueryParams[] = [];
-  child.onRequest(METHODS.listEngines, () => engineCatalog(LEGACY_ENGINES, INITIALIZED.enabledProviders ?? null));
+  // The child's catalog: the legacy records and PostgreSQL's committed package, the engine of the stored connection.
+  child.onRequest(METHODS.listEngines, () =>
+    engineCatalog(committedPackageCatalog("provider-postgres").engines, INITIALIZED.enabledProviders ?? null),
+  );
   child.onRequest(METHODS.openConnection, () => ({ description: ZERO_LEVELS }));
   child.onRequest(METHODS.runTarget, (params: RunTargetParams) => ({ statement: params.text, confirmation: null }));
   child.onRequest(METHODS.runQuery, (params: RunQueryParams) => {

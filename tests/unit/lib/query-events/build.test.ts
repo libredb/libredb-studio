@@ -16,7 +16,7 @@ import { QUERY_EVENT_COLUMNS } from "@/lib/governance/contract";
 import { SETTINGS_REGISTRY } from "@/lib/governance/settings-registry";
 import { validateSettings } from "@/lib/governance/settings";
 import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
-import { analyzeQuery } from "@/lib/db/utils/query-limiter";
+import { analyzeQuery, analyzeUnderGrammar } from "@/lib/db/utils/query-limiter";
 import { buildQueryEvent, contractConnectionId, queryEventPolicy, queryEventStart } from "@/lib/query-events/build";
 import { maskCredentials, redactStatement } from "@/lib/query-events/redact";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
@@ -49,6 +49,7 @@ import {
   packageRow,
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { namingRedactionReader, PLANTED_REDACTION_READER } from "../../../helpers/planted-redaction-readers";
 import { counting } from "../../../helpers/planted-request-readers";
 import { throwing } from "../../../helpers/planted-seed-checks";
@@ -222,8 +223,10 @@ function installEngines({ declare, row, grants = {}, statementGrammar = {}, func
           ],
           LEGACY_ENGINE_IDS,
         );
+  // Beside PostgreSQL's package, which serves this file's connections (#3177).
+  const postgres = servingCommittedPackages("provider-postgres").engines.get("postgres") as EngineRecord;
   const composed = composeServerCatalog([pkg], [], register);
-  const engines = new Map(composed.engines);
+  const engines = new Map([...composed.engines, ["postgres", postgres]]);
   for (const [id, edit] of Object.entries(grants)) {
     const engine = engines.get(id) as EngineRecord;
     engines.set(id, { ...engine, grants: { ...engine.grants, ...edit } });
@@ -231,6 +234,7 @@ function installEngines({ declare, row, grants = {}, statementGrammar = {}, func
   for (const [id, grammar] of Object.entries(statementGrammar)) {
     engines.set(id, { ...(engines.get(id) as EngineRecord), statementGrammar: grammar });
   }
+  forgetServerCatalog();
   installServerCatalog({ engines, unavailable: composed.unavailable });
 }
 
@@ -245,7 +249,17 @@ const NESTED_STATEMENT = `SELECT "Users".id /* a /* b */ 'gift' */ FROM "Users" 
 
 let savedSource: string | undefined;
 
+/**
+ * Installs the catalog serving PostgreSQL from its provider package's committed manifest, as boot admits it since its
+ * move (#3177), in place of any catalog installed: the engine of this file's connections.
+ */
+function servePostgres(): void {
+  forgetServerCatalog();
+  installServerCatalog(servingCommittedPackages("provider-postgres"));
+}
+
 beforeEach(() => {
+  servePostgres();
   savedSource = process.env.GOVERNANCE_SOURCE;
   resetGovernanceState();
 });
@@ -279,7 +293,9 @@ describe("buildQueryEvent", () => {
       );
 
       expect(row.statement_type).toBe(type);
-      expect(row.statement_type).toBe(analyzeQuery(statement, "postgres").type);
+      const grammar = servedEngineRecord("postgres").statementGrammar;
+      if (grammar === null) throw new Error("PostgreSQL's record holds no grammar");
+      expect(row.statement_type).toBe(analyzeUnderGrammar(statement, grammar).type);
       expect(row).toMatchObject({
         statement_capture: "none",
         statement: null,
@@ -332,7 +348,7 @@ describe("buildQueryEvent", () => {
           error_message: null,
         });
       }
-      forgetServerCatalog();
+      servePostgres();
     }
   });
 
@@ -379,7 +395,7 @@ describe("buildQueryEvent", () => {
         error_message: null,
       });
     }
-    forgetServerCatalog();
+    servePostgres();
 
     // Crafted: a record with no grammar whose grants say a row reviewed one, which no composition gives.
     const defect = `The engine "acmeevents"'s record grants a grammar its register row reviewed but holds no grammar: a host defect, since an engine that states no SQL text requests no grammar digest for a row to review.`;
@@ -387,7 +403,7 @@ describe("buildQueryEvent", () => {
     for (const capture of [NONE, REDACTED, FULL]) {
       expect(() => buildQueryEvent(input(event), capture, CONTEXT)).toThrow(defect);
     }
-    forgetServerCatalog();
+    servePostgres();
 
     // The control: the same record with its grammar keeps the masked text under full.
     installEngines({ row: { redaction: { kind: "none" } } });
@@ -406,8 +422,8 @@ describe("buildQueryEvent", () => {
     expect(build(input({ statement: `SELECT "Users".id FROM "Users" WHERE id = 7` }), REDACTED).statement).toBe(
       "SELECT ?.id FROM ? WHERE id = ?",
     );
-    forgetServerCatalog();
-    // The control: Studio's own postgres record keeps it.
+    servePostgres();
+    // The control: PostgreSQL's record, served from its provider package, keeps it.
     expect(build(input({ statement: `SELECT "Users".id FROM "Users" WHERE id = 7` }), REDACTED).statement).toBe(
       `SELECT "Users".id FROM "Users" WHERE id = ?`,
     );
@@ -499,7 +515,7 @@ describe("buildQueryEvent", () => {
 
     installEngines({ declare: declaresQuotedSql, row: { redaction: { kind: "sql", nameQuote: '"' } } });
     expect(build(input({ connection: kv, statement })).statement_type).toBe("SELECT");
-    forgetServerCatalog();
+    servePostgres();
 
     installEngines({
       declare: (engine) => {
@@ -550,7 +566,7 @@ describe("buildQueryEvent", () => {
         });
       }
     }
-    forgetServerCatalog();
+    servePostgres();
 
     // A crafted postgres record granted readsSqlText false: its statement reads as OTHER, and its text is masked as
     // text that is not SQL, so a password written as a literal is kept.

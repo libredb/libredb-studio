@@ -160,6 +160,7 @@ describe("namedList", () => {
     const sentence = namedList(names);
 
     for (const name of names) expect(sentence).toContain(name);
-    expect(sentence.match(/ and /g)?.length).toBe(1);
+    // One engine, LibreDB, since PostgreSQL's and DuckDB's moves into their provider packages (#3177): no "and" then.
+    expect(sentence.match(/ and /g)?.length ?? 0).toBe(names.length > 1 ? 1 : 0);
   });
 });

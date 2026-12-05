@@ -111,11 +111,12 @@ function countingRead(): { reads: string[]; readFile: (target: string) => Promis
   };
 }
 
-// MARIADB maps to the mysql engine, which the MySQL provider package serves, so each case runs with that package
-// admitted, as boot admits a bundled package.
+// MARIADB maps to the mysql engine, which the MySQL provider package serves, and POSTGRES to the postgres engine, which
+// the PostgreSQL provider package serves (#3177), so each case runs with both packages admitted, as boot admits a
+// bundled package.
 describe("discovery-loader", () => {
   beforeEach(() => {
-    installServerCatalog(servingCommittedPackages("provider-mysql"));
+    installServerCatalog(servingCommittedPackages("provider-mysql", "provider-postgres"));
     resetDiscoveryCache();
     resetCache();
     for (const logger of [debug, info, warn, error]) logger.mockClear();

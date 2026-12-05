@@ -69,17 +69,18 @@ const claimSentence = (site: string): string => {
     }))
     .find(
       (candidate) =>
-        candidate.flat.includes("implement it") &&
+        /implements? it/.test(candidate.flat) &&
         (candidate.flat.includes("endOpenQueryTransaction") || candidate.declares.includes("endOpenQueryTransaction")),
     );
   if (block === undefined) throw new Error(`${site} has no endOpenQueryTransaction docblock claiming a list`);
-  const sentence = block.flat.split(/(?<=\.)\s/).find((part) => part.includes("implement it"));
+  // "implement it" after a list, "implements it" after one name, as it reads since PostgreSQL left the list (#3177).
+  const sentence = block.flat.split(/(?<=\.)\s/).find((part) => /implements? it/.test(part));
   if (sentence === undefined) throw new Error(`${site} has no sentence saying who implements it`);
   // The ENUMERATION, which is what precedes the verb. A third narrowing, and a third measured
   // false pass: `types.ts`'s sentence runs on past a colon and names `redis` again for a
   // different reason, so taking the whole sentence let the enumeration lose a name and still
   // pass. Everything after "implement it" is commentary and is not the claim.
-  return sentence.slice(0, sentence.indexOf("implement it"));
+  return sentence.slice(0, sentence.search(/implements? it/));
 };
 
 const namedIn = (sentence: string): string[] => [
@@ -87,9 +88,11 @@ const namedIn = (sentence: string): string[] => [
 ];
 
 describe("the endOpenQueryTransaction implementer list", () => {
-  test("the providers themselves are the list, and it is not empty", () => {
+  test("the providers themselves are the list", () => {
+    // Empty since PostgreSQL's and DuckDB's moves into their provider packages (#3177), which end their scope through
+    // `console.endScope`; the prose sites below say so (backlog PP398).
     const stated = legacyEngineIds().filter((id) => censusOf(id).endsOpenQueryTransaction);
-    expect(stated.length).toBeGreaterThan(0);
+    expect(stated).toEqual([]);
     expect(implementers).toEqual([...stated].sort());
   });
 

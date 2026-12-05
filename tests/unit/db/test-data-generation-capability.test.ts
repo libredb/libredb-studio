@@ -44,13 +44,15 @@ describe("supportsTestDataGeneration (#1468)", () => {
     expect(await offeredOn(type)).toBe(censusOf(type).testDataOffered);
   });
 
-  test("the offered set is the census modules' offered engines, some but not all of the legacy engines", async () => {
+  test("the offered set is the census modules' offered engines, none of the legacy engines", async () => {
     const offered: DatabaseType[] = [];
     for (const type of TYPES) if (await offeredOn(type)) offered.push(type);
     const expected = TYPES.filter((type) => censusOf(type).testDataOffered);
     expect(offered).toEqual(expected);
-    expect(expected.length).toBeGreaterThan(0);
-    expect(expected.length).toBeLessThan(TYPES.length);
+    // PostgreSQL's and DuckDB's offers left with their moves into their provider packages (#3177); the package case
+    // below reads the offered side (backlog PP398).
+    expect(expected).toEqual([]);
+    expect(TYPES.length).toBeGreaterThan(0);
   });
 
   test("a package engine is offered Generate Test Data exactly where its declaration offers it and a kind of its model accepts row writes, and never where it states no SQL writing", () => {

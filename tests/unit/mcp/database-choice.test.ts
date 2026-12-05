@@ -16,23 +16,31 @@ import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/i
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { plantedEngineId } from "../../helpers/generator-engine";
-import { admittedFor, admittedManifest, withCatalog } from "../../helpers/package-catalog";
+import { admittedFor, admittedManifest, craftedCatalog } from "../../helpers/package-catalog";
+import { withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+
+// The provider is the embedded store's, the legacy stand-in since PostgreSQL's move into its provider package (#3177),
+// on a record crafted to be granted a session per database, as PostgreSQL's legacy row was: no legacy engine left is.
+const holdsCatalogs = () => craftedCatalog({ libredb: { serverLevelAtCatalogChoice: true } });
+beforeAll(() => installServerCatalog(holdsCatalogs()));
+afterAll(forgetServerCatalog);
 
 /** The choice of `database` on `provider` within a call of a minute whose request stays open. */
 const choose = (provider: DatabaseProvider, database: string | undefined) =>
   providerInDatabase(provider, database, new AbortController().signal, Date.now() + 60_000);
 
 function pinned(): DatabaseProvider {
-  return { type: "postgres", getCapabilities: () => ({}) } as unknown as DatabaseProvider;
+  return { type: "libredb", getCapabilities: () => ({}) } as unknown as DatabaseProvider;
 }
 
 function serverLevel(names: string[], forCatalog = mock(async (_catalog: string) => pinned())): DatabaseProvider {
   return {
-    type: "postgres",
-    config: { id: "c", name: "c", type: "postgres", database: "" },
+    type: "libredb",
+    config: { id: "c", name: "c", type: "libredb", database: "" },
     getCapabilities: () => ({ catalogSessions: true }),
     listContainers: async () => names.map((name) => ({ path: [name], name, level: 0 })),
     forCatalog,
@@ -99,7 +107,7 @@ describe("providerInDatabase", () => {
   test("a database the provider refuses to open is answered as the provider's refusal, and any other failure passes through", async () => {
     const refusal = new DatabaseConfigError(
       '"payroll" is not a database this PostgreSQL connection can open',
-      "postgres",
+      "libredb",
     );
     const refused = mock(async () => {
       throw refusal;
@@ -120,8 +128,8 @@ describe("providerInDatabase", () => {
     const listContainers = mock(async () => []);
     const forCatalog = mock(async () => pinned());
     const provider = {
-      type: "postgres",
-      config: { id: "c", name: "c", type: "postgres", database: "app" },
+      type: "libredb",
+      config: { id: "c", name: "c", type: "libredb", database: "app" },
       getCapabilities: () => ({ catalogSessions: true }),
       listContainers,
       forCatalog,
@@ -153,7 +161,7 @@ describe("providerInDatabase", () => {
       listContainers,
       forCatalog,
     } as unknown as DatabaseProvider;
-    await withCatalog(catalog, async () => {
+    await withCatalogInPlaceOf(holdsCatalogs, catalog, async () => {
       expect(await choose(provider, undefined)).toEqual({ kind: "chosen", provider });
       expect(listContainers).not.toHaveBeenCalled();
       const refusal = await choose(provider, "shop").catch((error: unknown) => error);
@@ -167,8 +175,8 @@ describe("providerInDatabase", () => {
 
   test("a provider that reaches a whole server and opens no database by name is refused in Studio's words, before it is asked", async () => {
     const provider = {
-      type: "postgres",
-      config: { id: "c", name: "c", type: "postgres", database: "" },
+      type: "libredb",
+      config: { id: "c", name: "c", type: "libredb", database: "" },
       getCapabilities: () => ({ catalogSessions: true }),
       listContainers: async () => [],
     } as unknown as DatabaseProvider;

@@ -49,58 +49,5 @@
       "sshTunnel": "The sentence says how to clear the tunnel because a stored connection may still carry one switched on, written by the dialog before it stopped writing a tunnel for this engine; the dialog's save writes none.",
       "agentExecution": "The boundary is the handle's: an embedded file with no principal, which each statement opens on a handle of its own through Studio's read-only file adapter, with no writer lock, so it opens beside the editor's writer, and with no call that can write the file, the engine's one write path refusing before any write; Studio's reader admits get, prefix and range only."
     }
-  },
-  {
-    "legacy": "@libredb/studio",
-    "engine": "postgres",
-    "grants": {
-      "writeReach": "open",
-      "readsFileAccessPosture": false,
-      "deniedFileAccessRefusal": null,
-      "singleWriterFile": false,
-      "readRootsRequired": false,
-      "agentCredentialForm": null,
-      "maskingExemptColumns": null,
-      "exposable": true,
-      "statementRead": true,
-      "metadataReadChangesState": false,
-      "agentCredentialRequired": false,
-      "opensLocalFile": false,
-      "hostPathFields": [],
-      "serverLevelWithoutDatabase": true,
-      "sshTunnel": null,
-      "agentCredential": {
-        "form": "pair",
-        "supersededBy": []
-      },
-      "statementLanguage": "sql",
-      "agentReadings": [
-        "sessions",
-        "slow-queries",
-        "table-stats",
-        "index-stats",
-        "storage",
-        "health"
-      ],
-      "catalogReadCommandShaped": false,
-      "servesOneSession": null,
-      "agentExecution": true,
-      "ownWords": "scrubbed",
-      "redaction": {
-        "kind": "sql",
-        "nameQuote": "\""
-      },
-      "readsSqlText": true,
-      "confirmExemptForms": [],
-      "decidesAlone": false,
-      "grammarSha256": "0f541b8aa712365a939312edb0917ee7bb560b0975319092f6c789eac066dbdf",
-      "languageSha256": null,
-      "connectionFieldClasses": []
-    },
-    "reasons": {
-      "serverLevelWithoutDatabase": "An empty `database` on discrete fields reaches the whole server (`serverLevel` in providers/sql/postgres.ts); a connection string never does.",
-      "agentExecution": "This engine bounds a statement with its own read-only mechanism: it refuses the write inside `BEGIN READ ONLY`.",
-      "redaction": "A double quote is a name under every session setting, the one quoted run a redacted statement keeps."
-    }
   }
 ]

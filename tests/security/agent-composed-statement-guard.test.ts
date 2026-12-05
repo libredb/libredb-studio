@@ -1,19 +1,7 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { AgentRunDeadline } from "@/lib/agent/deadline";
-import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { getServerAuditBuffer } from "@/lib/audit";
-import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
-import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
-import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
-import { createTargetScope } from "@/lib/db/operations/policy";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import type { DatabaseConnection, QueryResult } from "@/lib/types";
-import { TABLE_LABELS } from "../fixtures/provider-labels";
-import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
 import { withCatalog } from "../helpers/package-catalog";
 import { type PlantedSqlOverlay, plantedOverlayRun, plantedSqlOverlay } from "../helpers/planted-sql-overlay";
 
@@ -23,106 +11,17 @@ import { type PlantedSqlOverlay, plantedOverlayRun, plantedSqlOverlay } from "..
  * The statistics read is the one statement the agent sends outside the read-only statement path, under the operations
  * profile, where no read-only transaction contains it. So the guard every other agent statement meets is the boundary there
  * too: a composition the guard refuses is never sent, nothing is acquired for it, and the refusal is audited as the
- * pipeline's input denial, with no statement text, exactly as the same statement is refused under the execution
- * profile.
+ * pipeline's input denial, with no statement text.
  *
  * The composition is planted, since no shipped engine composes one the guard refuses
- * (`tests/unit/lib/agent/schema-stats.test.ts` holds that). A bundled engine's: `mock.module` replaces both statistics
- * compositions, the estimates and the availability probe, with the shipped statement followed by a second one, for a
- * bundled engine only, which PostgreSQL meets under the execution profile. A provider package engine's (clause M-69): its own composer appends a second statement, or its
- * declared probe holds two (tests/helpers/planted-sql-overlay.ts), each carrying a marker generated at run time. This
- * file runs in a process of its own, so the replacement reaches no other suite.
+ * (`tests/unit/lib/agent/schema-stats.test.ts` holds that): a provider package engine's (clause M-69) own composer
+ * appends a second statement, or its declared probe holds two (tests/helpers/planted-sql-overlay.ts), each carrying a
+ * marker generated at run time. A bundled engine's case, PostgreSQL's under the execution profile, left with
+ * PostgreSQL's move into its provider package (#3177).
  */
-
-const PLANTED_TAIL = "; DELETE FROM orders";
-
-/** Whether engine `id` is one of Studio's own, whose composition this file plants by replacing the composer. */
-function bundled(id: string): boolean {
-  return servedEngineRecord(id).source.package === null;
-}
-
-const realComposedSql = { ...(await import("@/lib/agent/composed-sql")) };
-mock.module("@/lib/agent/composed-sql", () => ({
-  ...realComposedSql,
-  composeCatalogRead: (...args: Parameters<typeof realComposedSql.composeCatalogRead>) => {
-    const sql = realComposedSql.composeCatalogRead(...args);
-    return args[1].kind === "statistics" && bundled(args[0]) ? `${sql}${PLANTED_TAIL}` : sql;
-  },
-  composeStatisticsAvailabilityProbe: (
-    ...args: Parameters<typeof realComposedSql.composeStatisticsAvailabilityProbe>
-  ) => {
-    const probe = realComposedSql.composeStatisticsAvailabilityProbe(...args);
-    return probe === null || !bundled(args[0]) ? probe : `${probe}${PLANTED_TAIL}`;
-  },
-}));
 
 const { readStatisticsForGrounding } = await import("@/lib/agent/tools");
 const { packSchemaStatistics, readSchemaStatistics } = await import("@/lib/agent/schema-stats");
-type AgentToolContext = Parameters<typeof readStatisticsForGrounding>[0];
-
-const capabilities: ProviderCapabilities = {
-  queryLanguage: "sql",
-  supportsExplain: true,
-  supportsExternalQueryLimiting: true,
-  supportsInlineRowEdit: true,
-  supportsMaintenance: false,
-  maintenanceOperations: [],
-  supportsConnectionString: true,
-  defaultPort: 5432,
-  schemaRefreshPattern: "manual",
-};
-
-const connection: DatabaseConnection = { id: "conn-1", name: "Orders", type: "postgres", createdAt: new Date(0) };
-
-const frozenClock = () => 1_000;
-
-interface Harness {
-  readonly context: AgentToolContext;
-  readonly acquireProvider: ReturnType<typeof mock>;
-  readonly query: ReturnType<typeof mock>;
-  readonly queryReadOnly: ReturnType<typeof mock>;
-}
-
-/**
- * A run on PostgreSQL, which grounds through its composed catalog, so its statements go under the execution profile.
- * No engine of Studio's states a statistics reading and grounds under the operations profile since SQL Server moved
- * into its provider package: that profile's cases are a planted package engine's below.
- */
-function harness(): Harness {
-  const answer = async (): Promise<QueryResult> => ({ rows: [], fields: [], rowCount: 0, executionTime: 1 });
-  const query = mock(answer);
-  const queryReadOnly = mock(answer);
-  const provider = { query, queryReadOnly } as unknown as DatabaseProvider;
-  const acquireProvider = mock(async () => provider);
-  return {
-    context: {
-      runId: "run-1",
-      modelId: "unmeasured-model-for-tests",
-      mode: "agent",
-      workflowType: "investigation",
-      statementLanguage: "sql",
-      actor: { sessionId: "session-1", role: "user" },
-      connection,
-      capabilities,
-      labels: TABLE_LABELS,
-      registry: createCanonicalOperationRegistry(),
-      scope: createTargetScope("conn-1"),
-      tracker: new ExecutionBudgetTracker(),
-      artifacts: new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 }),
-      deadline: new AgentRunDeadline(
-        AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxTotalRunMs * 2,
-        frozenClock,
-      ),
-      repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
-      acquireProvider,
-      clock: frozenClock,
-    },
-    acquireProvider,
-    query,
-    queryReadOnly,
-  };
-}
 
 // A provider package engine's statistics read is sent through the host core's console execute.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -231,26 +130,7 @@ describe("a composed statistics statement the statement guard refuses", () => {
     }
   });
 
-  test("the same statement is refused the same way under the execution profile", async () => {
-    const h = harness();
-
-    const outcome = await readStatisticsForGrounding(h.context, "estimates");
-
-    expect(outcome).toMatchObject({
-      kind: "refused",
-      refusal: { class: "policy-denied", reasonCode: "INPUT_VALIDATION_FAILED" },
-    });
-    expect(h.acquireProvider).not.toHaveBeenCalled();
-    expect(h.queryReadOnly).not.toHaveBeenCalled();
-    expect(getServerAuditBuffer().getAll()).toEqual([
-      expect.objectContaining({
-        type: "agent_operation",
-        action: "sql.query.read",
-        target: "agent/operations/decision",
-        result: "failure",
-        reason: "agent_input_validation_failed",
-      }),
-    ]);
-    expect(auditedText()).not.toContain("DELETE");
-  });
+  // The case of the same statement refused the same way under the execution profile ran on PostgreSQL's legacy
+  // provider, whose composed catalog grounded under that profile; it left with PostgreSQL's move into its provider
+  // package (#3177), since no legacy engine left grounds through a composed catalog.
 });

@@ -18,12 +18,24 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { withCatalog } from "../../../helpers/package-catalog";
 import {
+  packageEngineRun,
   plantedAnswer,
   plantedOverlayRun,
   type PlantedSqlOverlay,
   plantedSqlOverlay,
 } from "../../../helpers/planted-sql-overlay";
 import { frozenClock, type Harness, harness, result } from "../../../helpers/schema-stats-harness";
+import {
+  servingCommittedPackagesWithFunctions,
+  withCatalogInPlaceOf,
+} from "../../../helpers/committed-package-catalog";
+import type { AgentRunMode } from "@/lib/agent/types";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+  serverCatalogInstalled,
+} from "@/lib/db/server-catalog";
 
 // The agent's statements run through the host core's read-only execute, and plan mode's statistics read through its
 // console execute, so this file installs one for its runs.
@@ -176,13 +188,63 @@ async function plantedGrounding(statement: "availability" | "estimates", options
   });
 }
 
-async function readOf(h: Pick<Harness, "context">): Promise<AgentSchemaStatistics> {
-  return readSchemaStatistics(h.context);
+/**
+ * A plan run's statistics read on PostgreSQL, served from its provider package (#3177) with its function table, so its
+ * overlay's composer and statistics builder are the package's own: its session's execute answers each statement with
+ * what `answer` answers for it, as a server would, and records the statement. The read runs with the catalog installed.
+ */
+interface ServedHarness {
+  readonly catalog: ServerCatalog;
+  readonly context: Harness["context"];
+  readonly artifacts: Harness["artifacts"];
+  readonly statements: () => string[];
+}
+
+let SERVED_POSTGRES: ServerCatalog;
+beforeAll(async () => {
+  SERVED_POSTGRES = await servingCommittedPackagesWithFunctions("provider-postgres");
+});
+
+function servedPostgres(answer: (sql: string) => Promise<QueryResult>, mode: AgentRunMode = "planning"): ServedHarness {
+  const catalog = SERVED_POSTGRES;
+  const record = catalog.engines.get("postgres");
+  if (record === undefined) throw new Error("the catalog serving PostgreSQL's package holds no record of postgres");
+  const run = packageEngineRun(record, {
+    mode,
+    ...(mode === "agent" ? { statementLanguage: "sql" } : {}),
+    answer: async (request) => {
+      const read = await answer(request.statement);
+      return {
+        results: [
+          rowsSource(
+            read.fields.map((name) => ({ name, type: "text" })),
+            read.rows.map((row) => read.fields.map((field) => row[field])),
+          ),
+        ],
+        warnings: [],
+        executionTimeMs: 1,
+        pageApplied: false,
+      };
+    },
+  });
+  return {
+    catalog,
+    context: run.context,
+    artifacts: run.context.artifacts,
+    statements: () => run.requests.map((request) => request.statement),
+  };
+}
+
+async function readOf(h: Pick<Harness, "context"> | ServedHarness): Promise<AgentSchemaStatistics> {
+  // A served run's read installs its catalog, unless a describe that packs its reading installed it for every case.
+  return "catalog" in h && !serverCatalogInstalled()
+    ? withCatalog(h.catalog, () => readSchemaStatistics(h.context))
+    : readSchemaStatistics(h.context);
 }
 
 describe("readSchemaStatistics — PostgreSQL", () => {
   test("sends exactly one statement, the server-composed statistics read", async () => {
-    const h = harness("postgres", answerPostgres);
+    const h = servedPostgres(answerPostgres);
 
     await readOf(h);
 
@@ -194,7 +256,7 @@ describe("readSchemaStatistics — PostgreSQL", () => {
   });
 
   test("keys the estimates by the qualified name the inventory uses", async () => {
-    const statistics = await readOf(harness("postgres", answerPostgres));
+    const statistics = await readOf(servedPostgres(answerPostgres));
 
     if (statistics.kind !== "read") throw new Error(`expected a reading, got ${statistics.reasonCode}`);
     expect([...statistics.byTable.keys()].sort()).toEqual(["public.audit_log", "public.orders"]);
@@ -202,7 +264,7 @@ describe("readSchemaStatistics — PostgreSQL", () => {
   });
 
   test("reltuples of -1 is the engine saying it has never counted, so it is absence and not a count", async () => {
-    const statistics = await readOf(harness("postgres", answerPostgres));
+    const statistics = await readOf(servedPostgres(answerPostgres));
 
     if (statistics.kind !== "read") throw new Error("expected a reading");
     expect(statistics.byTable.get("public.audit_log")?.estimatedRows).toBeNull();
@@ -212,7 +274,7 @@ describe("readSchemaStatistics — PostgreSQL", () => {
   });
 
   test("carries n_distinct and null_frac per column, raw, and keeps the ratio's sign", async () => {
-    const statistics = await readOf(harness("postgres", answerPostgres));
+    const statistics = await readOf(servedPostgres(answerPostgres));
 
     if (statistics.kind !== "read") throw new Error("expected a reading");
     expect(statistics.byTable.get("public.orders")?.columns).toEqual([
@@ -225,7 +287,7 @@ describe("readSchemaStatistics — PostgreSQL", () => {
   });
 
   test("n_distinct of 0 is PostgreSQL's unknown, and is read as unknown rather than as no distinct values", async () => {
-    const h = harness("postgres", async () =>
+    const h = servedPostgres(async () =>
       result([
         { table_schema: "public", table_name: "t", estimated_rows: 5, column_name: "c", n_distinct: 0, null_frac: 0 },
       ]),
@@ -238,7 +300,7 @@ describe("readSchemaStatistics — PostgreSQL", () => {
   });
 
   test("numbers an engine returned as text are read as numbers, and unreadable ones as absent", async () => {
-    const h = harness("postgres", async () =>
+    const h = servedPostgres(async () =>
       result([
         {
           table_schema: "public",
@@ -263,7 +325,7 @@ describe("readSchemaStatistics — PostgreSQL", () => {
   });
 
   test("a refused read leaves the run without statistics, and says which", async () => {
-    const h = harness("postgres", async () => {
+    const h = servedPostgres(async () => {
       throw new QueryError("permission denied for relation pg_statistic", "postgres");
     });
 
@@ -273,11 +335,11 @@ describe("readSchemaStatistics — PostgreSQL", () => {
   });
 
   test("a reading whose rows the run no longer holds is not reconstructed from the model text", async () => {
-    const h = harness("postgres", answerPostgres);
+    const h = servedPostgres(answerPostgres);
     const original = h.artifacts.put.bind(h.artifacts);
     h.artifacts.put = ((artifact: Parameters<typeof original>[0], nowMs: number) => {
       original(artifact, nowMs);
-      h.artifacts.releaseRun("run-1");
+      h.artifacts.releaseRun(h.context.runId);
     }) as typeof original;
 
     const statistics = await readOf(h);
@@ -368,16 +430,9 @@ describe("readSchemaStatistics: the profile it reads under", () => {
     });
   });
 
-  test.each([["postgres", answerPostgres, 1]] as const)(
-    "%s reads its composed catalog under the read-only profile, so its statistics are unchanged",
-    async (type, answer, sent) => {
-      const h = harness(type, answer);
-
-      expect((await readOf(h)).kind).toBe("read");
-      expect(h.profiles()).toEqual(Array(sent).fill("agent-read-only"));
-      expect(h.methods()).toEqual(Array(sent).fill("queryReadOnly"));
-    },
-  );
+  // A legacy engine that reads its composed catalog under the read-only profile was PostgreSQL: it moved into its
+  // provider package (#3177), whose runs read it on package sessions, and no legacy engine free to stand in composes a
+  // statistics read.
 
   test("a read that fails under the operations profile is a refused read, said as one", async () => {
     expect(
@@ -621,8 +676,8 @@ describe("readSchemaStatistics — what it will not do", () => {
     // The mode gate in `tools.ts` refuses a model-driven call outside agent mode.
     // This read is not one: it is the server establishing the run's context before
     // the first turn, exactly as it does in agent mode.
-    const planning = await readOf(harness("postgres", answerPostgres, "planning"));
-    const agent = await readOf(harness("postgres", answerPostgres, "agent"));
+    const planning = await readOf(servedPostgres(answerPostgres, "planning"));
+    const agent = await readOf(servedPostgres(answerPostgres, "agent"));
 
     expect(planning.kind).toBe("read");
     expect(agent.kind).toBe("read");
@@ -633,23 +688,29 @@ describe("readSchemaStatistics — what it will not do", () => {
 // Packing
 // ============================================================================
 
-async function statisticsOf(h: Harness): Promise<AgentSchemaStatistics> {
+async function statisticsOf(h: Harness | ServedHarness): Promise<AgentSchemaStatistics> {
   return readOf(h);
 }
 
 describe("packSchemaStatistics", () => {
+  // The pack names the provider that relayed the reading from its served record, so PostgreSQL's catalog is installed
+  // for every case here; a planted engine's case reads in its place.
+  beforeAll(() => installServerCatalog(SERVED_POSTGRES));
+  afterAll(forgetServerCatalog);
+
   test("the statistics block is fenced naming the provider of the connection that read them", async () => {
-    const statistics = await statisticsOf(harness("postgres", answerPostgres));
+    const statistics = await statisticsOf(servedPostgres(answerPostgres));
 
     const packed = packSchemaStatistics(TABLES, statistics);
 
     expect(packed).toContain(
-      "[UNTRUSTED DATABASE CONTENT: estimated table statistics; relayed by the PostgreSQL provider, bundled with Studio; operation agent/schema-stats; reference postgres engine estimates]",
+      // The package's version is the one the test catalog admits it under (tests/helpers/package-catalog.ts).
+      "[UNTRUSTED DATABASE CONTENT: estimated table statistics; relayed by the PostgreSQL provider, from the provider package @libredb/provider-postgres 1.0.0; operation agent/schema-stats; reference postgres engine estimates]",
     );
   });
 
   test("lists a table the engine holds no statistics for AS holding none", async () => {
-    const statistics = await statisticsOf(harness("postgres", answerPostgres));
+    const statistics = await statisticsOf(servedPostgres(answerPostgres));
 
     const packed = packSchemaStatistics(TABLES, statistics);
 
@@ -661,7 +722,7 @@ describe("packSchemaStatistics", () => {
   });
 
   test("labels every number an estimate, and says so in the server's own voice as well", async () => {
-    const statistics = await statisticsOf(harness("postgres", answerPostgres));
+    const statistics = await statisticsOf(servedPostgres(answerPostgres));
 
     const packed = packSchemaStatistics(TABLES, statistics);
 
@@ -674,7 +735,7 @@ describe("packSchemaStatistics", () => {
   });
 
   test("converts a negative n_distinct, and says the number is derived rather than reported", async () => {
-    const statistics = await statisticsOf(harness("postgres", answerPostgres));
+    const statistics = await statisticsOf(servedPostgres(answerPostgres));
 
     const packed = packSchemaStatistics(TABLES, statistics);
 
@@ -684,7 +745,7 @@ describe("packSchemaStatistics", () => {
   });
 
   test("a ratio with no row estimate to apply it to stays a ratio, and is not invented into a count", async () => {
-    const h = harness("postgres", async () =>
+    const h = servedPostgres(async () =>
       result([
         {
           table_schema: "public",
@@ -705,21 +766,25 @@ describe("packSchemaStatistics", () => {
 
   test("names the engine's own limits where they are absolute, rather than leaving a gap to be guessed at", async () => {
     const planted = plantedSqlOverlay();
-    await withCatalog(planted.catalog, async () => {
-      const statistics = await readOf(plantedOverlayRun(planted));
+    await withCatalogInPlaceOf(
+      () => SERVED_POSTGRES,
+      planted.catalog,
+      async () => {
+        const statistics = await readOf(plantedOverlayRun(planted));
 
-      const packed = packSchemaStatistics(
-        { objects: [{ name: "orders", columns: [], indexes: [], foreignKeys: [] }] },
-        statistics,
-      );
+        const packed = packSchemaStatistics(
+          { objects: [{ name: "orders", columns: [], indexes: [], foreignKeys: [] }] },
+          statistics,
+        );
 
-      expect(packed).toContain("orders: roughly 42 row(s), estimated");
-      expect(packed).toContain(planted.limitNote);
-    });
+        expect(packed).toContain("orders: roughly 42 row(s), estimated");
+        expect(packed).toContain(planted.limitNote);
+      },
+    );
   });
 
   test("database-derived text is fenced, because a table name is writable by whoever can write to the database", async () => {
-    const statistics = await statisticsOf(harness("postgres", answerPostgres));
+    const statistics = await statisticsOf(servedPostgres(answerPostgres));
 
     const packed = packSchemaStatistics(TABLES, statistics);
 
@@ -752,7 +817,7 @@ describe("packSchemaStatistics", () => {
     a model as a fact, so the pack reads only what the declared role says has rows.
   */
   test("a FUNCTION in the inventory gets no line, because a routine has no rows and no size", async () => {
-    const statistics = await statisticsOf(harness("postgres", answerPostgres));
+    const statistics = await statisticsOf(servedPostgres(answerPostgres));
     const withRoutine: AgentInventory = {
       ...TABLES,
       objects: [
@@ -768,7 +833,7 @@ describe("packSchemaStatistics", () => {
   });
 
   test("an inventory of nothing but routines packs the same sentence an empty one does", async () => {
-    const statistics = await statisticsOf(harness("postgres", answerPostgres));
+    const statistics = await statisticsOf(servedPostgres(answerPostgres));
     const routinesOnly: AgentInventory = {
       kinds: TABLES.kinds,
       objects: [{ name: "public.order_total(integer)", kind: "function", columns: [], indexes: [] }],
@@ -778,7 +843,7 @@ describe("packSchemaStatistics", () => {
   });
 
   test("an empty inventory packs to the reason it is empty rather than to a bare fence", async () => {
-    const statistics = await statisticsOf(harness("postgres", answerPostgres));
+    const statistics = await statisticsOf(servedPostgres(answerPostgres));
 
     const packed = packSchemaStatistics({ objects: [] }, statistics);
 
@@ -795,7 +860,7 @@ describe("packSchemaStatistics", () => {
       n_distinct: 5,
       null_frac: 0.5,
     }));
-    const statistics = await readOf(harness("postgres", async () => result(rows)));
+    const statistics = await readOf(servedPostgres(async () => result(rows)));
     const tables = rows.map((row) => ({
       name: `public.${row.table_name}`,
       columns: [],
@@ -818,7 +883,7 @@ describe("packSchemaStatistics", () => {
       n_distinct: 3,
       null_frac: 0,
     }));
-    const statistics = await readOf(harness("postgres", async () => result(rows)));
+    const statistics = await readOf(servedPostgres(async () => result(rows)));
 
     const packed = packSchemaStatistics(
       { objects: [{ name: "public.orders", columns: [], indexes: [], foreignKeys: [] }] },
@@ -840,7 +905,7 @@ describe("packSchemaStatistics", () => {
     keeps. Found by review on #411.
   */
   test("row estimates alone, for a reader that has been shown no columns", async () => {
-    const statistics = await statisticsOf(harness("postgres", answerPostgres));
+    const statistics = await statisticsOf(servedPostgres(answerPostgres));
 
     const packed = packSchemaStatistics(TABLES, statistics, { detail: "rows" });
 
@@ -862,7 +927,7 @@ describe("packSchemaStatistics", () => {
       n_distinct: 3,
       null_frac: 0,
     }));
-    const statistics = await readOf(harness("postgres", async () => result(rows)));
+    const statistics = await readOf(servedPostgres(async () => result(rows)));
 
     const packed = packSchemaStatistics(
       { objects: [{ name: "public.orders", columns: [], indexes: [], foreignKeys: [] }] },
@@ -876,12 +941,16 @@ describe("packSchemaStatistics", () => {
 
   test("an engine's per-column gap is not mentioned to a reader that gets no column either way", async () => {
     const planted = plantedSqlOverlay();
-    await withCatalog(planted.catalog, async () => {
-      const statistics = await readOf(plantedOverlayRun(planted));
+    await withCatalogInPlaceOf(
+      () => SERVED_POSTGRES,
+      planted.catalog,
+      async () => {
+        const statistics = await readOf(plantedOverlayRun(planted));
 
-      expect(packSchemaStatistics(TABLES, statistics)).toContain(planted.limitNote);
-      expect(packSchemaStatistics(TABLES, statistics, { detail: "rows" })).not.toContain(planted.limitNote);
-    });
+        expect(packSchemaStatistics(TABLES, statistics)).toContain(planted.limitNote);
+        expect(packSchemaStatistics(TABLES, statistics, { detail: "rows" })).not.toContain(planted.limitNote);
+      },
+    );
   });
 
   test("with no statistics at all, a prose reader is not told what not to rest a STATEMENT on", async () => {

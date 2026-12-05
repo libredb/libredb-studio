@@ -16,8 +16,9 @@ import { STAND_IN_TYPE, type StandInFields } from "./stand-in-vocabulary";
  * table keyed by type: `STAND_IN_TYPE`'s record as Studio composes it, with its statement language row replaced by a
  * frozen row that asks about nothing and decides alone, changed by `fields`.
  *
- * The record keeps every other member, so its grants are PostgreSQL's and do not grant the row's decides-alone claim: the
- * gate reads a text as SQL under PostgreSQL's grammar as well as through the row, as it reads the stand-in vocabulary row.
+ * The record keeps every other member, so its grants are the embedded store's and do not grant the row's decides-alone
+ * claim: the gate reads a text as SQL under its grammar as well as through the row, as it reads the stand-in vocabulary
+ * row.
  * A unit test hands the record to the reader it tests; a route test installs it with `installStandInRecord`.
  */
 export function standInRecord(fields: StandInFields): EngineRecord {

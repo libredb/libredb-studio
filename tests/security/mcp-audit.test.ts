@@ -31,6 +31,14 @@ import { mintTestToken, useMcpChannel } from "../helpers/mcp-token";
 import { registeredMcpToolNames } from "../helpers/mcp-tool-names";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { forgetServerCatalog } from "@/lib/db/server-catalog";
+import {
+  type PlantedMcpSqlSeeds,
+  plantMcpSqlSeeds,
+  plantedRows,
+  servePlantedSql,
+} from "../helpers/mcp-planted-sql-seed";
+import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import {
   builtLegacyStandIn,
   FakeLegacyProvider,
@@ -71,11 +79,25 @@ pinMcpTestEnvironment();
 const serve = routeServe(route);
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-audit-"));
 const AUDIT_FAILURE = "The call was not run because its audit record could not be written.";
-/** The audit actions an MCP call writes: each registered tool's name, and the token mint. */
-const TOOL_ACTIONS = new Set([...registeredMcpToolNames(), "mint_token"]);
+/**
+ * The audit actions an MCP call writes: each registered tool's name, and the token mint. Read when a case runs, under
+ * the catalog the planted SQL engine is served in, since no legacy engine serves run_read_query (#3177).
+ */
+const toolActions = (): Set<string> => new Set([...registeredMcpToolNames(), "mint_token"]);
 let token = "";
 let restoreChannel: () => void = () => {};
 let sink: ReturnType<typeof spyOn<Console, "log">>;
+
+/**
+ * The planted SQL engine (tests/helpers/mcp-planted-sql-seed.ts) is run_read_query's subject here: run_read_query does
+ * not serve LibreDB, the fake legacy provider's engine since PostgreSQL moved into its provider package (#3177).
+ */
+const planting = scratchDirectory("studio-mcp-audit-planted-");
+let planted: PlantedMcpSqlSeeds;
+
+beforeAll(async () => {
+  planted = await plantMcpSqlSeeds(planting);
+});
 
 beforeEach(async () => {
   clearRateLimitState();
@@ -84,7 +106,9 @@ beforeEach(async () => {
   writeSeedFile(dir, [
     { id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" },
     { id: "warehouse", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "warehouse" },
+    { id: "sqlshop", type: planted.sql.id, host: "db.example.test" },
   ]);
+  servePlantedSql(planted.sql.id, () => plantedRows(["id"], [[1]]));
   sink = spyOn(console, "log").mockImplementation(() => {});
 });
 
@@ -95,6 +119,8 @@ afterEach(async () => {
 });
 
 afterAll(() => {
+  forgetServerCatalog();
+  removeScratch(planting);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -170,7 +196,7 @@ describe("every refusal exit writes one event with its reason", () => {
     [
       "a fence refusal",
       "run_read_query",
-      { connection_id: "seed:shop", sql: "DELETE FROM numbers" },
+      { connection_id: "seed:sqlshop", sql: "DELETE FROM numbers" },
       "mcp/decision",
       "mcp_statement_refused",
     ],
@@ -184,7 +210,7 @@ describe("every refusal exit writes one event with its reason", () => {
     [
       "an offset on a query that cannot be paged",
       "run_read_query",
-      { connection_id: "seed:shop", sql: "EXPLAIN SELECT 1", offset: 1 },
+      { connection_id: "seed:sqlshop", sql: "EXPLAIN SELECT 1", offset: 1 },
       "mcp/execution",
       "mcp_offset_unsupported",
     ],
@@ -276,14 +302,14 @@ describe("what the trail records", () => {
   );
 
   test("the decision precedes the outcome under one correlation id, and a reused JSON-RPC id gets a new one", async () => {
-    await callTool("run_read_query", { connection_id: "seed:shop", sql: "SELECT id FROM numbers" }, 7);
-    await callTool("run_read_query", { connection_id: "seed:shop", sql: "SELECT id FROM numbers" }, 7);
+    await callTool("run_read_query", { connection_id: "seed:sqlshop", sql: "SELECT id FROM numbers" }, 7);
+    await callTool("run_read_query", { connection_id: "seed:sqlshop", sql: "SELECT id FROM numbers" }, 7);
     const lines = mcpLines();
     expect(lines.map((line) => line.route)).toEqual(["mcp/decision", "mcp/execution", "mcp/decision", "mcp/execution"]);
     expect(lines[0].correlation_id).toBe(lines[1].correlation_id);
     expect(lines[2].correlation_id).toBe(lines[3].correlation_id);
     expect(lines[0].correlation_id).not.toBe(lines[2].correlation_id);
-    expect(lines[0].connection).toBe("shop");
+    expect(lines[0].connection).toBe("sqlshop");
   });
 
   test("list_connections writes one event", async () => {
@@ -295,7 +321,7 @@ describe("what the trail records", () => {
     await callTool("run_read_query", { connection_id: "seed:shop", sql: "SELECT 'mallory' AS user_name" });
     for (const line of mcpLines()) {
       expect(line.actor).toBe("alice");
-      expect(TOOL_ACTIONS.has(String(line.action))).toBe(true);
+      expect(toolActions().has(String(line.action))).toBe(true);
     }
   });
 

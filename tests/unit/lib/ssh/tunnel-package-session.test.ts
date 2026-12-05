@@ -8,8 +8,11 @@ import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 /**
  * A provider package's session on the real tunnel pool (src/lib/ssh/tunnel.ts), opened by the real provider factory
  * (docs/providers/CONTRACT.md, clause C-109), with `ssh2` and the loopback listener faked as
- * `tunnel-factory-share.test.ts` fakes them: the package's forward is the pool's, dialled once for every session of
+ * `tunnel-pool-route.test.ts` fakes them: the package's forward is the pool's, dialled once for every session of
  * one connection, closed by an open that failed with no other caller on it, and kept until the connection's removal.
+ * The concurrent connects of one legacy connection through one forward were held in tunnel-factory-share.test.ts over
+ * PostgreSQL's legacy provider, which left that file with its move into its provider package (#3177): no networked
+ * legacy engine is left free to stand in.
  *
  * The planted package is written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), granted the tunnel by its register row; its `open` records the context

@@ -57,6 +57,7 @@ import {
 import type { DatabaseType } from "@/lib/types";
 import { censusConnection } from "../../helpers/census-connection";
 import { admittedFor, admittedManifest, withCatalog } from "../../helpers/package-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { mcpPackageLanguageCatalog, mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
 import { plantedEngineId } from "../../helpers/generator-engine";
 import { acmereadData } from "../../helpers/declared-agent-language";
@@ -78,6 +79,23 @@ const ARMS = Object.values(BUNDLED_ARMS).flatMap((arm) => (arm === null ? [] : [
 const RUN_READ_QUERY_ARM = mcpStatementArm("run_read_query");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 const RunReadQueryInputSchema = RUN_READ_QUERY_ARM.inputSchema;
+
+/**
+ * The catalog serving PostgreSQL's provider package beside Studio's own engines, and the SQL arm it composes: no bundled
+ * engine is served by run_read_query since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so the
+ * cases of an arm that serves an engine read this one.
+ */
+const SERVING_POSTGRES = servingCommittedPackages("provider-postgres");
+const SERVED_SQL_ARM = (() => {
+  installServerCatalog(SERVING_POSTGRES);
+  try {
+    const arm = mcpStatementSurface().arms.sql;
+    if (arm === null || arm.types.length === 0) throw new Error("the catalog serving PostgreSQL serves no SQL arm");
+    return arm;
+  } finally {
+    forgetServerCatalog();
+  }
+})();
 const RunLibredbReadInputSchema = RUN_LIBREDB_READ_ARM.inputSchema;
 
 /** True only when `A` and `B` are the same union, member for member. */
@@ -194,7 +212,7 @@ describe("the statement arms", () => {
       shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent?.mcp?.withholdsDatabase)
         .length,
     ).toBeGreaterThan(0);
-    expect(mcpWithholdsDatabase("postgres")).toBe(false);
+    expect(mcpWithholdsDatabase("libredb")).toBe(false);
     // Every legacy record grants a statement language since Snowflake's move, so no legacy engine withholds its database
     // for want of a reviewed facet (backlog PP392).
   });
@@ -336,7 +354,7 @@ describe("the tool names MCP keeps are the arms' own", () => {
 });
 
 describe("the SQL arm", () => {
-  test("is run_read_query as SQL clients knew it: sql, offset paging, the SQL fence", () => {
+  test("is run_read_query as SQL clients knew it: sql, offset paging, the SQL fence", async () => {
     expect(RUN_READ_QUERY_ARM.argument).toBe("sql");
     expect(RUN_READ_QUERY_ARM.paging).toBe("offset");
     expect<readonly string[]>(RUN_READ_QUERY_ARM.types).toEqual(RUN_READ_QUERY_TYPES);
@@ -344,11 +362,14 @@ describe("the SQL arm", () => {
     expect(RUN_READ_QUERY_ARM.inputSchema.shape).toHaveProperty("offset");
     expect(RUN_READ_QUERY_ARM.canonicalize("SELECT 1")).toBe("SELECT 1");
     expect(RUN_READ_QUERY_ARM.canonicalize({ sql: "SELECT 1" })).toBeNull();
-    expect(RUN_READ_QUERY_ARM.fence("SELECT 1", "postgres")).toBeNull();
-    expect(RUN_READ_QUERY_ARM.fence("DROP TABLE users", "postgres")).toStartWith(
-      "The statement was refused before it reached the database (",
-    );
-    expect(RUN_READ_QUERY_ARM.tooLarge("SELECT 1", "postgres")).toEqual({});
+    // The fence reads the record of the engine it names: PostgreSQL's served package (#3177).
+    await withCatalog(SERVING_POSTGRES, () => {
+      expect(RUN_READ_QUERY_ARM.fence("SELECT 1", "postgres")).toBeNull();
+      expect(RUN_READ_QUERY_ARM.fence("DROP TABLE users", "postgres")).toStartWith(
+        "The statement was refused before it reached the database (",
+      );
+      expect(RUN_READ_QUERY_ARM.tooLarge("SELECT 1", "postgres")).toEqual({});
+    });
   });
 
   test("takes a database, drops an unknown key rather than refusing it, and refuses an empty statement in its own words", () => {
@@ -424,10 +445,10 @@ describe("the tool each engine is read with", () => {
     const idle = Object.freeze({ ...RUN_LIBREDB_READ_ARM, types: [] });
     const arms = {
       ...Object.fromEntries(Object.keys(BUNDLED_ARMS).map((language) => [language, null])),
-      sql: RUN_READ_QUERY_ARM,
+      sql: SERVED_SQL_ARM,
       libredbkv: idle,
     } as unknown as McpStatementSurface["arms"];
-    expect(servingStatementArms(arms)).toEqual([RUN_READ_QUERY_ARM]);
+    expect(servingStatementArms(arms)).toEqual([SERVED_SQL_ARM]);
     const registerTool = mock<(name: string) => undefined>(() => undefined);
     registerStatementTools({ registerTool } as unknown as McpServer, {} as McpConnectionContext, undefined, arms);
     expect(registerTool.mock.calls.map(([name]) => name)).toEqual(["run_read_query"]);
@@ -578,26 +599,29 @@ describe("listedStatementArms", () => {
     expect(listedStatementArms(new Set(["druid", "databend"]))).toEqual([]);
   });
 
-  test("lists each arm once, in record order, however many of its engines are reached", () => {
-    // The second arm is read at run time: the first serving arm other than the SQL arm, reached by its first type.
-    const other = servingStatementArms().find((arm) => arm !== RUN_READ_QUERY_ARM);
-    if (other === undefined) throw new Error("no statement arm but the SQL arm serves an engine");
-    const expected = servingStatementArms().filter((arm) => arm === RUN_READ_QUERY_ARM || arm === other);
-    // The reach names the other arm's engine first, so a lister that kept reach order would list it first and fail.
-    expect(expected).toEqual([RUN_READ_QUERY_ARM, other]);
-    expect(listedStatementArms(new Set<DatabaseType>([other.types[0] as DatabaseType, "duckdb", "postgres"]))).toEqual(
-      expected,
-    );
-  });
+  test("lists each arm once, in record order, however many of its engines are reached", () =>
+    // Under the catalog serving PostgreSQL's package, whose SQL arm serves it (#3177).
+    withCatalog(SERVING_POSTGRES, () => {
+      const sql = mcpStatementSurface().arms.sql;
+      // The second arm is read at run time: the first serving arm other than the SQL arm, reached by its first type.
+      const other = servingStatementArms().find((arm) => arm !== sql);
+      if (other === undefined || sql === null) throw new Error("no statement arm but the SQL arm serves an engine");
+      const expected = servingStatementArms().filter((arm) => arm === sql || arm === other);
+      // The reach names the other arm's engine first, so a lister that kept reach order would list it first and fail.
+      expect(expected).toEqual([sql, other]);
+      expect(
+        listedStatementArms(new Set<DatabaseType>([other.types[0] as DatabaseType, "postgres", "libredb"])),
+      ).toEqual(expected);
+    }));
 
   test("never lists an arm that serves nothing, whatever the reach", () => {
     const idle = Object.freeze({ ...RUN_LIBREDB_READ_ARM, types: [] });
     const arms = {
       ...Object.fromEntries(Object.keys(BUNDLED_ARMS).map((language) => [language, null])),
-      sql: RUN_READ_QUERY_ARM,
+      sql: SERVED_SQL_ARM,
       libredbkv: idle,
     } as unknown as McpStatementSurface["arms"];
-    expect(listedStatementArms(new Set(["libredb", "postgres"]), arms)).toEqual([RUN_READ_QUERY_ARM]);
+    expect(listedStatementArms(new Set(["libredb", "postgres"]), arms)).toEqual([SERVED_SQL_ARM]);
   });
 
   test("lists every serving arm for a reach of every served engine", () => {

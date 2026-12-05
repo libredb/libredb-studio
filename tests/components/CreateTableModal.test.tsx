@@ -8,17 +8,26 @@ import { act, cleanup, fireEvent, render, within } from "@testing-library/react"
 import { CreateTableModal, type CreateTableNames } from "@/components/CreateTableModal";
 import { quoteObjectPath, quoteTypedName } from "@/lib/query-generators";
 import type { CreateTableSpec, ProviderCapabilities } from "@/lib/db/types";
-import { POSTGRES_CREATE_TABLE } from "@/lib/db/providers/sql/postgres-create-table";
 import { committedPackageEngine } from "../helpers/committed-package-catalog";
 import { generatorEngine } from "../helpers/generator-engine";
 import { withWritingForms } from "../helpers/package-catalog";
+import { publishedEngine } from "../helpers/planted-client-catalog";
 import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 
 /**
  * The engines whose providers declare a `createTable` grammar of their own, the only grammars that reach this form. An
  * engine that declares another engine's grammar is held to that declaration in its own suite.
  */
-type Engine = "postgres" | "duckdb" | "plain";
+type Engine = "postgres" | "limited" | "duckdb" | "plain";
+
+/**
+ * PostgreSQL's capabilities as provider-meta answers its package's served record: its create-table grammar is the form
+ * its package declares. Studio composes no identifier limit for a package record (the plan's gap
+ * `postgres/createTableIdentifierBytes`), so the `limited` engine of these tests is these capabilities with the 63-byte
+ * limit PostgreSQL truncates at stated, which is how the form's limit is pinned apart from any served engine.
+ */
+const POSTGRES_CAPABILITIES = publishedEngine("postgres").capabilities;
+const POSTGRES_CREATE_TABLE = POSTGRES_CAPABILITIES.createTable as CreateTableSpec;
 
 /**
  * The form's grammar with no column constraints: a column is a name, a type and an optional NOT NULL, with no generated
@@ -49,13 +58,13 @@ const PLAIN_CREATE_TABLE: CreateTableSpec = {
 };
 
 /**
- * The fields of each engine's capabilities that the form reads: its create-table grammar, how it
- * quotes, and the identifier limit PostgreSQL truncates at. The values are the providers' own
- * declarations, and the grammars are the providers' own: the constant PostgreSQL's provider returns, and the one
- * DuckDB's package manifest states.
+ * Each engine's capabilities the form reads: its create-table grammar, how it quotes, and, for `limited`, the
+ * identifier limit PostgreSQL truncates at. PostgreSQL's are its served record's, DuckDB's grammar is the one its
+ * package manifest states.
  */
 const CAPS = {
-  postgres: { queryLanguage: "sql", defaultPort: 5432, maxIdentifierBytes: 63, createTable: POSTGRES_CREATE_TABLE },
+  postgres: POSTGRES_CAPABILITIES,
+  limited: { ...POSTGRES_CAPABILITIES, maxIdentifierBytes: 63 },
   duckdb: {
     queryLanguage: "sql",
     defaultPort: null,
@@ -65,18 +74,18 @@ const CAPS = {
   plain: { queryLanguage: "sql", defaultPort: null, identifierQuoting: "double", createTable: PLAIN_CREATE_TABLE },
 } as unknown as Record<Engine, ProviderCapabilities>;
 
-/**
- * The name quoting the shell binds for one engine's connection: its served engine and the capabilities the form is
- * handed, as `StudioOverlays` binds the active connection's.
- */
-function servedEngine(engine: Engine) {
-  return engine === "postgres" ? generatorEngine("postgres") : DUCKDB.engine;
-}
+/** The served engine whose quoting each engine of these tests binds. */
+const GENERATOR_ENGINE: Record<Engine, string> = {
+  postgres: "postgres",
+  limited: "postgres",
+  duckdb: "duckdb",
+  plain: "duckdb",
+};
 
 function namesOf(engine: Engine, capabilities: ProviderCapabilities): CreateTableNames {
   return {
-    typed: (name) => quoteTypedName(name, servedEngine(engine), capabilities),
-    container: (path) => quoteObjectPath(path, servedEngine(engine), capabilities),
+    typed: (name) => quoteTypedName(name, generatorEngine(GENERATOR_ENGINE[engine]), capabilities),
+    container: (path) => quoteObjectPath(path, generatorEngine(GENERATOR_ENGINE[engine]), capabilities),
   };
 }
 
@@ -301,7 +310,7 @@ describe("CreateTableModal", () => {
     // 64 UTF-8 bytes in 32 characters: PostgreSQL would keep the first 63 and say so only in a NOTICE.
     const long = "ü".repeat(32);
     const onTableCreated = mock((_sql: string) => {});
-    const { baseElement, sql } = typeNames("postgres", long, "id", onTableCreated);
+    const { baseElement, sql } = typeNames("limited", long, "id", onTableCreated);
     expect((baseElement.querySelector("#tableName") as HTMLInputElement).value).toBe(long);
     expect(baseElement.querySelector("#tableName-error")?.textContent).toBe("Table name must be at most 63 bytes");
     expect(baseElement.querySelector("#tableName")?.getAttribute("aria-invalid")).toBe("true");
@@ -315,7 +324,7 @@ describe("CreateTableModal", () => {
 
   test("a column name past the limit is refused under that column", () => {
     const onTableCreated = mock((_sql: string) => {});
-    const { baseElement } = typeNames("postgres", "orders", "ü".repeat(32), onTableCreated);
+    const { baseElement } = typeNames("limited", "orders", "ü".repeat(32), onTableCreated);
     expect(baseElement.querySelector("#columnName-error-0")?.textContent).toBe("Column name must be at most 63 bytes");
     expect(baseElement.querySelector("#tableName-error")).toBeNull();
     act(() => {
@@ -327,7 +336,7 @@ describe("CreateTableModal", () => {
 
   test("a name at the limit, or on an engine that declares none, is accepted", () => {
     // 63 bytes exactly.
-    expect(typeNames("postgres", `${"ü".repeat(31)}a`, "id").sql).toContain(`CREATE TABLE "${"ü".repeat(31)}a" (`);
+    expect(typeNames("limited", `${"ü".repeat(31)}a`, "id").sql).toContain(`CREATE TABLE "${"ü".repeat(31)}a" (`);
     cleanup();
     // DuckDB's capabilities here declare no client-side limit: what it refuses, it refuses with an error of its own.
     expect(typeNames("duckdb", "ü".repeat(40), "id").sql).toContain(`CREATE TABLE "${"ü".repeat(40)}" (`);

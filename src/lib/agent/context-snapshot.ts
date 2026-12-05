@@ -634,7 +634,7 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
     `provider.query`: none routes them through `queryReadOnly`, so there is no read-only
     transaction for them to arrive inside. A dialect with a `catalogCapture` is precisely
     one whose provider HAS that path, and the run's posture on it is that every statement
-    it sends arrives inside `BEGIN READ ONLY` - `postgres.ts`'s connect declines even a
+    it sends arrives inside `BEGIN READ ONLY` - `packages/provider-postgres/src/session.ts`'s connect declines even a
     bare EXPLAIN-format probe to keep that true. Taking the object read here acquired a
     second provider under `agent-operations` and sent the walk's catalog SQL outside that
     envelope, which `tests/isolated/agent-investigation-e2e.test.ts` caught as two bare
@@ -645,7 +645,7 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
     word table, or under no word where every other engine has one, is the defect #414
     measured. So the kind is composed the way this path carries every other fact: the
     catalog statement selects the engine's own word for the relation - `pg_class.relkind`,
-    joined in `languages/sql/engines/postgres.ts`, and `sqlite_schema.type`, which that statement already
+    joined in PostgreSQL's overlay (packages/provider-postgres/src/overlay.ts), and `sqlite_schema.type`, which that statement already
     selected and this module used to discard - and `composedKindResolver` maps it onto the
     kind id the PROVIDER declares. No provider method is called, no second provider is
     acquired, and the envelope is untouched.

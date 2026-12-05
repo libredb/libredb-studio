@@ -7,7 +7,7 @@ import { cleanup, act, fireEvent, waitFor, within } from "@testing-library/react
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { expectNoBundledRows } from "../helpers/bundled-rows";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
-import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { plantedClientCatalog, publishedPlantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEngineId } from "../helpers/generator-engine";
 import { plantedSqlEngine, withBacktickSqlWriting } from "../helpers/planted-sql-engine";
 import React from "react";
@@ -1031,7 +1031,8 @@ describe("Studio", () => {
     const next = { id: "c2", type: "libredb", name: "Oracle" };
     mockStorageGetConnections.mockReturnValue([gone, served, next]);
     connMgrOverride = { activeConnection: pgConn, connections: [pgConn, gone, served, next] };
-    render(<Studio />, { catalog: plantedClientCatalog(["acmebrowse"], ["acmegone"]).client });
+    // Planted beside the published engines, so the active PostgreSQL connection is one the catalog serves.
+    render(<Studio />, { catalog: publishedPlantedClientCatalog(["acmebrowse"], ["acmegone"]).client });
 
     act(() => (capturedSidebarProps.onDeleteConnection as (id: string) => void)("c1"));
     fireEvent.click(within(document.body as HTMLElement).getByText("Delete"));

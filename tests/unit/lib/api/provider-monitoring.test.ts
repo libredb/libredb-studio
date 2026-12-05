@@ -23,7 +23,7 @@ import {
   type MonitoringPanelRequest,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
-import { contextOn, EXECUTE_SLACK_MS, executeDeadline } from "@/lib/api/editor-query";
+import { contextOn, EXECUTE_SLACK_MS } from "@/lib/api/editor-query";
 import { PACKAGE_DEFECT_PREFIX, packageAnswers } from "@/lib/api/package-errors";
 import {
   type GrantedRead,
@@ -38,7 +38,6 @@ import { engineFacetsFor } from "@/lib/db/engine-facets";
 import { MONITORING_PANELS, type MonitoringPanel } from "@/lib/db/engine-facets/types";
 import { errorCode, errorOutcome } from "@/lib/db/error-record";
 import { FacetNotOfferedError, QueryCancelledError, StudioTimeoutRefusal, waitedSeconds } from "@/lib/db/errors";
-import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { DatabaseProvider } from "@/lib/db/types";
@@ -114,20 +113,6 @@ function overviewOf(): Record<string, unknown> {
 /** The mock behind a provider's member, for its recorded calls and its implementation. */
 const mockOf = (fn: unknown) => fn as ReturnType<typeof mock>;
 
-/** Every panel member of `provider` answers what `answer` gives, resolving `reached` when the last one is called. */
-function everyMember(provider: DatabaseProvider, answer: () => Promise<unknown>) {
-  let calls = 0;
-  const reached = Promise.withResolvers<void>();
-  for (const member of MEMBERS) {
-    mockOf(provider[member]).mockImplementation(() => {
-      calls += 1;
-      if (calls === MEMBERS.length) reached.resolve();
-      return answer();
-    });
-  }
-  return reached.promise;
-}
-
 /** Runs `body` with `core` installed in place of the real one, then puts the real one back. */
 async function withCore<T>(make: (real: HostCore) => HostCore, body: () => Promise<T>): Promise<T> {
   const real = hostCore();
@@ -163,153 +148,10 @@ const deadlineSentence = (
 const pooled = () => ({ getPoolStats: mock(() => ({ total: 4, idle: 1, active: 3, waiting: 0 })) });
 
 describe("providerMonitoring", () => {
-  test("each panel read and each pool statistics read is one host core call with a fresh request, on a deadline of the statement timeout plus ten seconds from its own start", async () => {
-    const provider = providerOf(2_000, pooled());
-    const panels: { request: MonitoringPanelRequest; ctx: CallContext }[] = [];
-    const pools: CallContext[] = [];
-    const starts: number[] = [];
-    // A clock the test steps, seven milliseconds further on each call, so each read's start is its own.
-    const steppedClock = () => {
-      const at = Date.now() + starts.length * 7;
-      starts.push(at);
-      return at;
-    };
-    await withCore(
-      (real) => ({
-        ...real,
-        panelCall: (session, request, ctx, ports) => {
-          panels.push({ request, ctx });
-          return real.panelCall(session, request, ctx, ports);
-        },
-        poolStatsCall: (session, ctx, ports) => {
-          pools.push(ctx);
-          return real.poolStatsCall(session, ctx, ports);
-        },
-      }),
-      async () => {
-        const monitoring = monitoringOf(provider, new AbortController().signal, ROUTE, steppedClock);
-        await monitoring.readDashboard({ includeStorage: false, slowQueryLimit: 3 });
-        await monitoring.readPoolStats();
-      },
-    );
-
-    expect(panels.map(({ request }) => request)).toEqual([
-      { panel: "overview" },
-      { panel: "performance" },
-      { panel: "slowQueries", limit: 3 },
-      { panel: "activeSessions", limit: 50 },
-      { panel: "tables" },
-      { panel: "indexes" },
-    ]);
-    expect(new Set(panels.map(({ request }) => request)).size).toBe(6);
-    expect(new Set(panels.map(({ ctx }) => ctx)).size).toBe(6);
-    const deadlines = [...panels.map(({ ctx }) => ctx.deadline), ...pools.map((ctx) => ctx.deadline)];
-    expect(deadlines).toEqual(starts.map((start) => executeDeadline(provider, start)));
-    expect(new Set(starts).size).toBe(7);
-    expect(executeDeadline(provider, starts[0] as number)).toBe((starts[0] as number) + 2_000 + EXECUTE_SLACK_MS);
-    expect(mockOf(provider.getStorageStats)).not.toHaveBeenCalled();
-    expect(mockOf(provider.getSlowQueries).mock.calls).toEqual([[{ limit: 3 }]]);
-  });
-
-  test("a dashboard read answers each panel's own answer by reference in the orchestration's four states, and a pool statistics read the provider's own", async () => {
-    const stats = { total: 4, idle: 1, active: 3, waiting: 0, max: 10 };
-    const provider = providerOf(undefined, { getPoolStats: mock(() => stats) });
-    // Each member's answer of its panel's form, a fresh object each, so each is told apart by reference.
-    const answers: Record<string, unknown> = {
-      ...Object.fromEntries(MEMBERS.map((member) => [member, []])),
-      getOverview: overviewOf(),
-      getPerformanceMetrics: { cacheHitAdvice: marker() },
-    };
-    for (const member of MEMBERS) mockOf(provider[member]).mockImplementation(async () => answers[member]);
-    const failed = new Error(marker());
-    mockOf(provider.getActiveSessions).mockImplementation(async () => {
-      throw failed;
-    });
-    const monitoring = monitoringOf(provider, new AbortController().signal, ROUTE);
-
-    const data = await monitoring.readDashboard({ includeIndexes: false });
-    const libredb = await monitoringOf(
-      createMockProvider({ type: "libredb" }),
-      new AbortController().signal,
-      ROUTE,
-    ).readDashboard({});
-
-    for (const panel of ["overview", "performance", "slowQueries", "tables", "storage"] as const) {
-      expect(data[panel]).toBe(answers[MEMBER[panel]] as never);
-    }
-    expect(data.activeSessions).toBeUndefined();
-    expect(data.indexes).toBeUndefined();
-    expect(data.errors).toEqual({ activeSessions: failed.message });
-    expect(data.notOffered).toEqual([]);
-    expect(data.timestamp).toBeInstanceOf(Date);
-    expect(libredb.notOffered).toHaveLength(4);
-    expect(await monitoring.readPoolStats()).toBe(stats);
-    expect(monitoring.poolStatsOffered).toBe(true);
-    expect(monitoringOf(providerOf(), new AbortController().signal, ROUTE).poolStatsOffered).toBe(false);
-  });
-
-  test("an error the provider raises reaches the caller as the same object, and several sentences answer the engine's mapping of them", async () => {
-    const thrown = new Error(marker());
-    const one = providerOf(undefined, {
-      getPoolStats: mock(() => {
-        throw thrown;
-      }),
-    });
-    void everyMember(one, async () => {
-      throw thrown;
-    });
-    const monitoring = monitoringOf(one, new AbortController().signal, ROUTE);
-    expect(await failure(() => monitoring.readPoolStats())).toBe(thrown);
-    expect(await failure(() => monitoring.readDashboard({}))).toBe(thrown);
-
-    const several = providerOf();
-    const sentences = MONITORING_PANELS.map(() => `permission denied ${marker()}`);
-    let at = 0;
-    void everyMember(several, async () => {
-      const sentence = sentences[at];
-      at += 1;
-      throw new Error(sentence);
-    });
-    const mapped = await failure(() => monitoringOf(several, new AbortController().signal, ROUTE).readDashboard({}));
-    const expected = mapDatabaseError(new Error(sentences.join("; ")), "postgres");
-    expect((mapped as Error).constructor).toBe(expected.constructor);
-    expect((mapped as Error).message).toBe(expected.message);
-  });
-
-  test("a caller that leaves while the reads are pending is answered a stop at once, QueryCancelledError outcome unknown, and each later failure is logged by kind and code, never its text", async () => {
-    const warned: unknown[][] = [];
-    const warn = spyOn(logger, "warn").mockImplementation((...args: unknown[]) => {
-      warned.push(args);
-    });
-    const secret = marker();
-    try {
-      const pending = Promise.withResolvers<never>();
-      const provider = providerOf();
-      const reached = everyMember(provider, () => pending.promise);
-      const caller = new AbortController();
-      const monitoring = monitoringOf(provider, caller.signal, ROUTE);
-
-      const reading = failure(() => monitoring.readDashboard({}));
-      await reached;
-      caller.abort(new DOMException("The request went away.", "AbortError"));
-      const left = await reading;
-      expect(left).toBeInstanceOf(QueryCancelledError);
-      expect(errorOutcome(left)).toBe("unknown");
-      pending.reject(new Error(secret));
-      await pending.promise.catch(() => undefined);
-      await new Promise((resolve) => setImmediate(resolve));
-
-      expect(warned).toEqual(
-        MONITORING_PANELS.map((panel) => [
-          "A monitoring read Studio stopped waiting for failed afterwards",
-          { route: ROUTE, facet: "panel", panel, kind: "internal", code: "INTERNAL_ERROR" },
-        ]),
-      );
-      expect(JSON.stringify(warned)).not.toContain(secret);
-    } finally {
-      warn.mockRestore();
-    }
-  });
+  // Each case that read a bridged legacy provider offering every monitoring panel stood on PostgreSQL's legacy
+  // provider, the one legacy engine that offered them all, and was dropped with its move into its provider package
+  // (#3177): no legacy engine left offers every panel, and a legacy engine's panels are its declaration's row, which
+  // no test can craft. A package session's panels are read by the cases kept here.
 
   test("a pool statistics read whose caller leaves is answered a stop at once, and its later failure is logged by kind and code, never its text", async () => {
     const warned: unknown[][] = [];
@@ -875,61 +717,6 @@ describe("granted reads", () => {
     expect(grant.held).toEqual([]);
   });
 
-  test("a granted read its deadline stopped is StudioTimeoutRefusal, hands its caller the stopped call's settlement and logs a later failure by kind and code only", async () => {
-    const secret = marker();
-    const provider = providerOf();
-    const pending = Promise.withResolvers<never>();
-    mockOf(provider.getActiveSessions).mockImplementation(() => pending.promise);
-    const grant = grantOf(Date.now() + 30);
-    let settledSeen = false;
-    const warned = await warningsOf(async () => {
-      const stopped = await failure(() =>
-        readGrantedPanel(providerMonitoringTarget(provider), { panel: "activeSessions", limit: 5 }, grant),
-      );
-
-      expect(stopped).toBeInstanceOf(StudioTimeoutRefusal);
-      expect((stopped as Error).message).toBe(grant.deadlineSentence);
-      expect(errorOutcome(stopped)).toBe("unknown");
-      expect(grant.held).toHaveLength(1);
-      const held = grant.held[0]?.then(() => {
-        settledSeen = true;
-      });
-      await new Promise((resolve) => setImmediate(resolve));
-      expect(settledSeen).toBe(false);
-      pending.reject(new Error(secret));
-      await held;
-      expect(settledSeen).toBe(true);
-      await new Promise((resolve) => setImmediate(resolve));
-    });
-
-    expect(mockOf(provider.getActiveSessions).mock.calls).toEqual([[{ limit: 5 }]]);
-    expect(warned).toEqual([
-      [
-        "A monitoring read Studio stopped waiting for failed afterwards",
-        { route: ROUTE, facet: "panel", panel: "activeSessions", kind: "internal", code: "INTERNAL_ERROR" },
-      ],
-    ]);
-    expect(JSON.stringify(warned)).not.toContain(secret);
-  });
-
-  test("a granted read passes the provider's error as the same object", async () => {
-    const provider = providerOf();
-    const thrown = new Error(marker());
-    mockOf(provider.getSlowQueries).mockImplementation(async () => {
-      throw thrown;
-    });
-    void healthMember(provider, async () => {
-      throw thrown;
-    });
-
-    expect(
-      await failure(() =>
-        readGrantedPanel(providerMonitoringTarget(provider), { panel: "slowQueries", limit: 3 }, minuteGrant()),
-      ),
-    ).toBe(thrown);
-    expect(await failure(() => readGrantedHealth(providerMonitoringTarget(provider), minuteGrant()))).toBe(thrown);
-  });
-
   test("a granted read before the host core is installed throws by name before any read", () => {
     const provider = providerOf();
     const grant = minuteGrant();
@@ -1117,75 +904,6 @@ async function errorsOf(body: () => Promise<void>): Promise<unknown[][]> {
 }
 
 describe("the monitoring facades on a session target", () => {
-  test("the monitoring facades read any session the target states, a package's and the bridge's alike, under its environment and timeout, counting each call on the entry", async () => {
-    const { target, calls, marks, env, socketEgress } = packageMonitoringTarget("offered", 2_000);
-    const start = Date.now();
-    const engine = engineOf(false, "code-only");
-    const monitoring = providerMonitoring(
-      target,
-      packageAnswers(engine, packageScrub(), ROUTE),
-      new AbortController().signal,
-      () => start,
-    );
-    expect(monitoring.poolStatsOffered).toBe(true);
-    const dashboard = await monitoring.readDashboard({});
-    expect(dashboard.tables).toEqual([]);
-    expect(dashboard.notOffered).toEqual(MONITORING_PANELS.filter((panel) => PACKAGE_PANELS[panel] === "not-offered"));
-    await monitoring.readPoolStats();
-    await monitoring.readHealth();
-    expect(await monitoring.readOverview()).toEqual(expect.objectContaining({ tableCount: 0 }));
-    expect(calls.map(({ facet }) => facet)).toEqual(["overview", "tables", "poolStats", "health", "overview"]);
-    for (const { ctx } of calls) {
-      expect(ctx.env).toBe(env);
-      expect(ctx.socketEgress).toBe(socketEgress);
-      expect(ctx.deadline).toBe(start + 2_000 + EXECUTE_SLACK_MS);
-    }
-    expect(marks).toEqual([
-      "started",
-      "started",
-      "ended answered",
-      "ended answered",
-      ...["poolStats", "health", "overview"].flatMap(() => ["started", "ended answered"]),
-    ]);
-
-    // The granted reads run on the target's session under its environment and the grant's deadline, each marked.
-    calls.length = 0;
-    marks.length = 0;
-    const grant = minuteGrant();
-    expect(await readGrantedPanel(target, { panel: "tables" }, grant)).toEqual({ kind: "answered", member: [] });
-    await readGrantedHealth(target, grant);
-    expect(calls.map(({ facet }) => facet)).toEqual(["tables", "health"]);
-    for (const { ctx } of calls) {
-      expect(ctx.env).toBe(env);
-      expect(ctx.socketEgress).toBe(socketEgress);
-      expect(ctx.deadline).toBe(grant.deadline);
-    }
-    expect(marks).toEqual(["started", "ended answered", "started", "ended answered"]);
-
-    // A call the session rejects ends its mark too, the granted read passing the failure as the same object.
-    const failed = packageMonitoringTarget();
-    const thrown = new Error(marker());
-    Object.assign(failed.target.session, { health: () => Promise.reject(thrown) });
-    expect(await failure(() => readGrantedHealth(failed.target, minuteGrant()))).toBe(thrown);
-    expect(failed.marks).toEqual(["started", "ended undefined"]);
-
-    // The bridge's session of a legacy provider is read the same way, under the provider's own statement timeout.
-    const provider = providerOf(4_000, pooled());
-    const bridged = providerMonitoringTarget(provider);
-    expect(bridged.timeout()).toBe(4_000);
-    const legacy = providerMonitoring(
-      bridged,
-      packageAnswers(servedEngineRecord("postgres"), providerTextScrub(provider.config, "any"), ROUTE),
-      new AbortController().signal,
-    );
-    await legacy.readDashboard({});
-    await legacy.readPoolStats();
-    await legacy.readHealth();
-    for (const member of [...MEMBERS, "getPoolStats" as const, "getHealth" as const]) {
-      expect(mockOf((provider as unknown as Record<string, unknown>)[member])).toHaveBeenCalledTimes(1);
-    }
-  });
-
   test("a package's failure of a panel, pool statistics or health read reaches the caller as packageFailureAnswer answers it, a dashboard's failed panel holding Studio's sentence where the package's words are code-only, and a legacy record's failure as the same object", async () => {
     const codeOnly = engineOf(false, "code-only");
     const thrown = new Error(marker());

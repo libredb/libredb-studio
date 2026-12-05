@@ -72,7 +72,7 @@ export type AgentStatisticsUnavailableCode =
   /** The read completed but its rows are no longer in the run's artifact store. */
   | "STATISTICS_RESULT_UNAVAILABLE";
 
-export type { AgentColumnEstimate, AgentTableEstimate } from "@libredb/provider-sdk/agent";
+export type { AgentTableEstimate } from "@libredb/provider-sdk/agent";
 
 export type AgentSchemaStatistics =
   | {

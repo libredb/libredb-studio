@@ -52,11 +52,18 @@ import { mockSchema, emptySchema } from "../../fixtures/schemas";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { TEST_CREATE_TABLE_SPEC } from "../../helpers/mock-provider";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
-import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { plantedClientCatalog, publishedLibraryPackageEngines } from "../../helpers/planted-client-catalog";
 import { refusalOf, shapeOfRefusal } from "../../helpers/outside-the-union";
-import { SchemaExplorer as PublishedSchemaExplorer } from "@/exports/components";
 import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id";
+
+// The library's build carries the packages the distribution lists, PostgreSQL's among them, so `LIBRARY_CATALOG` serves
+// their engines; the published component is imported after the mock and dynamically, for the reason
+// tests/components/studio/embedded-object-tree.test.tsx gives.
+mock.module("@/workspace/library-package-engines", () => ({
+  LIBRARY_PACKAGE_ENGINES: Object.freeze(publishedLibraryPackageEngines()),
+}));
+const { SchemaExplorer: PublishedSchemaExplorer } = await import("@/exports/components");
 
 // =============================================================================
 // SchemaExplorer Tests

@@ -188,7 +188,7 @@ mock.module("@/lib/storage", () => ({
 
 import { describe, test, expect, afterEach, beforeAll, spyOn } from "bun:test";
 import { fireEvent, cleanup, act, within } from "@testing-library/react";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { craftedCatalog } from "../../helpers/planted-editor-engine";
 import userEvent from "@testing-library/user-event";
 import React from "react";
@@ -586,8 +586,8 @@ describe("BottomPanel", () => {
         const broken = { id: "c1", name: "broken", type: TYPE_THROWS, createdAt: new Date(0) };
         const props = createDefaultProps({ mode, schema, activeConnection: broken });
         // The panel reads the active engine's catalog entry, so the catalog serves the broken type: a copy of a bundled
-        // engine's entry under it.
-        const catalog = craftedCatalog(bundledClientCatalog(), (copy) => {
+        // engine's entry under it, in the published catalog, which serves the other connection's PostgreSQL.
+        const catalog = craftedCatalog(defaultClientCatalog(), (copy) => {
           const [first] = copy.engines;
           if (first === undefined) throw new Error("the bundled catalog serves no engine");
           copy.engines.push({ ...structuredClone(first), id: TYPE_THROWS });
@@ -682,7 +682,7 @@ describe("BottomPanel", () => {
       // `resultQuery` and not `query`: the editor buffer is rewritten on every keystroke,
       // and the condition being stated is about the rows on screen (#881's rule).
       const props = pagedProps({ supportsResultPagination: true });
-      const catalog = bundledClientCatalog();
+      const catalog = defaultClientCatalog();
       render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />, { catalog });
 
       expect(capturedResultsGridProps.resultQuery).toBe("SELECT * FROM orders");
@@ -865,7 +865,8 @@ describe("BottomPanel", () => {
   });
 
   test("the pivot is handed the active engine's SQL writing from its catalog entry", () => {
-    const catalog = bundledClientCatalog();
+    // The published catalog, where PostgreSQL is served from its provider package (#3177).
+    const catalog = defaultClientCatalog();
     const activeConnection = { id: "pivot-c", name: "pivot", type: "postgres", createdAt: new Date(0) };
     const props = createDefaultProps({ mode: "pivot", activeConnection });
     render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />, { catalog });

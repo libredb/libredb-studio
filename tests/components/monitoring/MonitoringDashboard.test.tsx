@@ -253,7 +253,7 @@ import React from "react";
 import { mockRouterPush } from "../../helpers/mock-navigation";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
-import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
+import type { MonitoringPanel, MonitoringPanelOffer } from "@/lib/db/engine-facets/types";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 
@@ -262,7 +262,9 @@ import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 // records for files this test never exercises.
 const { MonitoringDashboard } = await import("@/components/monitoring/MonitoringDashboard");
 const { packageEngineCapabilities } = await import("../../helpers/package-engine-capabilities");
-const { plantedClientCatalog } = await import("../../helpers/planted-client-catalog");
+const { plantedClientCatalog, publishedEngine, publishedPlantedClientCatalog } = await import(
+  "../../helpers/planted-client-catalog"
+);
 const { maintenanceControl, offersSessionTermination } = await import("@/lib/db/types");
 
 // =============================================================================
@@ -855,11 +857,19 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
     },
   );
 
-  test("the engines above include LibreDB and PostgreSQL, whose offers tell the tabs apart", () => {
-    const titles = (type: BundledEngineId) =>
-      PANEL_OF_TAB.filter(([, panel]) => ENGINE_FACETS[type].monitoring[panel] === "offered").map(([title]) => title);
-    expect(titles("libredb")).toEqual(["Overview", "Tables", "Storage"]);
-    expect(titles("postgres")).toEqual(["Overview", "Performance", "Queries", "Sessions", "Tables", "Storage"]);
+  test("LibreDB's offer and PostgreSQL's tell the tabs apart", () => {
+    // LibreDB's row of the bundled facets, and PostgreSQL's offer as its package declares it in the published catalog.
+    const titles = (offer: MonitoringPanelOffer) =>
+      PANEL_OF_TAB.filter(([, panel]) => offer[panel] === "offered").map(([title]) => title);
+    expect(titles(ENGINE_FACETS.libredb.monitoring)).toEqual(["Overview", "Tables", "Storage"]);
+    expect(titles(publishedEngine("postgres").record.client.monitoring)).toEqual([
+      "Overview",
+      "Performance",
+      "Queries",
+      "Sessions",
+      "Tables",
+      "Storage",
+    ]);
   });
 
   test("draws every tab and no not-offered line for an engine that offers every panel", async () => {
@@ -873,7 +883,7 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
     const user = userEvent.setup();
     // The planted engine is the SDK's minimal declaration: overview offered, every other panel, Sessions with them, not.
     const planted = "acmemonfirsttab";
-    const catalog = plantedClientCatalog([planted]).client;
+    const catalog = publishedPlantedClientCatalog([planted]).client;
     const view = await openOn([ofType("p1", "postgres"), ofType("k1", planted)], "p1", catalog);
     const sessions = Array.from(view.container.querySelectorAll('[role="tab"]')).find(
       (tab) => tab.getAttribute("title") === "Sessions",

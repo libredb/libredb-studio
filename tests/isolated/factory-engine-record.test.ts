@@ -4,8 +4,10 @@
  * mode, an ungranted refusal, a denied file-access posture, the trust material a build reads, the single-writer
  * registration and borrow, the agent credential's form and the agent user.
  *
- * Under tests/isolated because it replaces the postgres provider module with `mock.module()` before it
- * imports the factory, which holds only while this file is the first in its bun process to evaluate them: the
+ * The engine is LibreDB, a legacy engine left since PostgreSQL moved into its provider package (#3177), its record
+ * crafted networked (`NETWORKED`: no single-writer file, no local file, the pair agent credential form) where a case
+ * reads a networked engine's grants. Under tests/isolated because it replaces LibreDB's provider module with
+ * `mock.module()` before it imports the factory, which holds only while this file is the first in its bun process to evaluate them: the
  * replacement records its construction and connects without a network, so a case reads whether a build or an open got
  * through; the single-writer case names a file in a scratch directory, which the recorded provider never opens. Each
  * case installs a catalog of its own and forgets it, and clears the factory's caches, in `finally`. Every fabricated
@@ -45,10 +47,21 @@ class RecordedProvider {
 
 /** The build the legacy open loads from each mocked module, beside its class: it constructs the recorded provider. */
 const recordedBuild = (connection: DatabaseConnection) => new RecordedProvider(connection);
-mock.module("@/lib/db/providers/sql/postgres", () => ({
-  PostgresProvider: RecordedProvider,
-  POSTGRES_LEGACY_PROVIDER: recordedBuild,
+mock.module("@/lib/db/providers/embedded/libredb", () => ({
+  LibreDBProvider: RecordedProvider,
+  LIBREDB_LEGACY_PROVIDER: recordedBuild,
 }));
+
+/** The legacy engine whose record each case crafts. */
+const STAND_IN = "libredb";
+
+/** The stand-in's record crafted networked: it keeps no single handle per file, opens no local file, and takes a pair. */
+const NETWORKED: Readonly<Record<string, unknown>> = Object.freeze({
+  singleWriterFile: false,
+  opensLocalFile: false,
+  agentCredentialForm: "pair",
+  agentCredential: Object.freeze({ form: "pair", supersededBy: [] }),
+});
 
 const {
   acquireExecutionProfileProvider,
@@ -72,7 +85,7 @@ afterAll(() => {
   removeScratch(scratch);
 });
 
-/** Installs the composed catalog with `id`'s record changed by `grants` and `connection` members. */
+/** Installs the composed catalog with `id`'s record crafted networked and changed by `grants` and `connection` members. */
 function installCrafted(
   id: string,
   change: { grants?: Record<string, unknown>; connection?: Record<string, unknown> },
@@ -80,7 +93,7 @@ function installCrafted(
   installServerCatalog(
     withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), id, (engine: EngineRecord) => ({
       ...engine,
-      grants: Object.freeze({ ...engine.grants, ...change.grants }),
+      grants: Object.freeze({ ...engine.grants, ...NETWORKED, ...change.grants }),
       connection: Object.freeze({ ...engine.connection, ...change.connection }),
     })),
   );
@@ -98,12 +111,12 @@ async function crafted(body: () => Promise<void>): Promise<void> {
   }
 }
 
-/** A postgres connection with `fields`. */
-function postgres(fields: Record<string, unknown> = {}): DatabaseConnection {
+/** A connection of the stand-in with `fields`. */
+function standIn(fields: Record<string, unknown> = {}): DatabaseConnection {
   return {
-    id: `pg-${randomUUID()}`,
-    name: "pg",
-    type: "postgres",
+    id: `stand-in-${randomUUID()}`,
+    name: "stand-in",
+    type: STAND_IN,
     host: "db.internal",
     port: 5432,
     database: "app",
@@ -126,22 +139,22 @@ describe("the factory reads the installed record of a legacy engine", () => {
   test("the factory's entry points refuse by the installed record's grants: read-only kept, an ungranted refusal and a denied file access posture", async () => {
     // A record that keeps the read-only mode is built read-only, where Studio's table refuses the mode.
     await crafted(async () => {
-      installCrafted("postgres", { grants: { readOnlyEnforced: true } });
-      const provider = await createDatabaseProvider(postgres({ readOnly: true }));
+      installCrafted(STAND_IN, { grants: { readOnlyEnforced: true } });
+      const provider = await createDatabaseProvider(standIn({ readOnly: true }));
       expect(provider).toBeInstanceOf(RecordedProvider);
     });
 
     // An ungranted refusal the record holds refuses every entry point before any cache, tunnel or build.
     await crafted(async () => {
-      const sentence = "Postgres is refused by its grants in this test.";
-      installCrafted("postgres", { grants: { ungrantedRefusals: sentence } });
+      const sentence = "The stand-in is refused by its grants in this test.";
+      installCrafted(STAND_IN, { grants: { ungrantedRefusals: sentence } });
       const built = RecordedProvider.built.length;
       const run = mock(async () => "ran");
       const errors = [
-        await rejection(createDatabaseProvider(postgres())),
-        await rejection(getOrCreateProvider(postgres())),
-        await rejection(acquireExecutionProfileProvider(postgres(), "agent-operations")),
-        await rejection(withOneShotTunnel(postgres(), run)),
+        await rejection(createDatabaseProvider(standIn())),
+        await rejection(getOrCreateProvider(standIn())),
+        await rejection(acquireExecutionProfileProvider(standIn(), "agent-operations")),
+        await rejection(withOneShotTunnel(standIn(), run)),
       ];
       for (const error of errors) {
         expect(error).toBeInstanceOf(DatabaseConfigError);
@@ -153,11 +166,11 @@ describe("the factory reads the installed record of a legacy engine", () => {
 
     // A denied file-access posture the record's grant refuses.
     await crafted(async () => {
-      const sentence = "Postgres opens no handle under a denied file-access posture in this test.";
-      installCrafted("postgres", { grants: { deniedFileAccessRefusal: sentence } });
-      const error = await rejection(createDatabaseProvider(postgres(), {}, { allowExternalFileAccess: false }));
+      const sentence = "The stand-in opens no handle under a denied file-access posture in this test.";
+      installCrafted(STAND_IN, { grants: { deniedFileAccessRefusal: sentence } });
+      const error = await rejection(createDatabaseProvider(standIn(), {}, { allowExternalFileAccess: false }));
       expect((error as Error).message).toBe(sentence);
-      expect(await createDatabaseProvider(postgres(), {}, { allowExternalFileAccess: true })).toBeInstanceOf(
+      expect(await createDatabaseProvider(standIn(), {}, { allowExternalFileAccess: true })).toBeInstanceOf(
         RecordedProvider,
       );
     });
@@ -171,12 +184,13 @@ describe("the factory reads the installed record of a legacy engine", () => {
     try {
       // The record's own row reads none, so the invalid bundle refuses nothing.
       await crafted(async () => {
-        expect(await createDatabaseProvider(postgres())).toBeInstanceOf(RecordedProvider);
+        installCrafted(STAND_IN, {});
+        expect(await createDatabaseProvider(standIn())).toBeInstanceOf(RecordedProvider);
       });
       await crafted(async () => {
-        installCrafted("postgres", { connection: { readsTrustMaterial: true } });
+        installCrafted(STAND_IN, { connection: { readsTrustMaterial: true } });
         const built = RecordedProvider.built.length;
-        const error = await rejection(createDatabaseProvider(postgres()));
+        const error = await rejection(createDatabaseProvider(standIn()));
         expect(error).toBeInstanceOf(DatabaseConfigError);
         expect((error as Error).message).toStartWith("Invalid NODE_EXTRA_CA_CERTS: ");
         expect(RecordedProvider.built.length).toBe(built);
@@ -192,7 +206,7 @@ describe("the factory reads the installed record of a legacy engine", () => {
       ({
         id: "single-writer",
         name: "single-writer",
-        type: "postgres",
+        type: STAND_IN,
         host: "db.internal",
         database: path.join(scratch, "single-writer.db"),
         createdAt: new Date(0),
@@ -201,7 +215,7 @@ describe("the factory reads the installed record of a legacy engine", () => {
     // A record that keeps one handle per file and reads no posture: the handle registers its file, and a caller of
     // either posture borrows it.
     await crafted(async () => {
-      installCrafted("postgres", { grants: { singleWriterFile: true, readsFileAccessPosture: false } });
+      installCrafted(STAND_IN, { grants: { singleWriterFile: true, readsFileAccessPosture: false } });
       const provider = await getOrCreateProvider(file(), {}, { allowExternalFileAccess: true });
       expect(isSingleWriterFileOpen(file())).toBe(true);
       expect(findOpenSingleWriterProvider(file(), false)).toBe(provider);
@@ -210,14 +224,15 @@ describe("the factory reads the installed record of a legacy engine", () => {
 
     // The same record reading the posture: only a caller of the handle's own posture borrows it.
     await crafted(async () => {
-      installCrafted("postgres", { grants: { singleWriterFile: true, readsFileAccessPosture: true } });
+      installCrafted(STAND_IN, { grants: { singleWriterFile: true, readsFileAccessPosture: true } });
       const provider = await getOrCreateProvider(file(), {}, { allowExternalFileAccess: true });
       expect(findOpenSingleWriterProvider(file(), false)).toBeNull();
       expect(findOpenSingleWriterProvider(file(), true)).toBe(provider);
     });
 
-    // Studio's own row keeps no single handle for PostgreSQL, so nothing registers.
+    // The networked record keeps no single handle, so nothing registers.
     await crafted(async () => {
+      installCrafted(STAND_IN, {});
       await getOrCreateProvider(file(), {}, { allowExternalFileAccess: true });
       expect(isSingleWriterFileOpen(file())).toBe(false);
     });
@@ -226,10 +241,10 @@ describe("the factory reads the installed record of a legacy engine", () => {
   test("the agent credential form and the agent user refusal read the record", async () => {
     // A record whose form takes no agent credential refuses one before the provider connects.
     await crafted(async () => {
-      installCrafted("postgres", { grants: { agentCredentialForm: "none" } });
+      installCrafted(STAND_IN, { grants: { agentCredentialForm: "none" } });
       const error = await rejection(
         acquireExecutionProfileProvider(
-          postgres({ agentUser: "agent", agentPassword: randomUUID() }),
+          standIn({ agentUser: "agent", agentPassword: randomUUID() }),
           "agent-operations",
         ),
       );
@@ -237,19 +252,18 @@ describe("the factory reads the installed record of a legacy engine", () => {
       expect((error as Error).message).toContain("and this engine takes none");
     });
 
-    // A record that refuses the user field refuses the agent user the overlay writes into it, with the record's own
-    // sentence, before any connect; Studio's postgres record refuses no field and takes it.
-    const withAgentUser = (): DatabaseConnection => postgres({ agentUser: "agent", agentPassword: randomUUID() });
+    // A record that refuses the user field refuses the agent user before any connect (`assertAgentUserTaken` reads the
+    // record's refusals); the networked record refuses no field and takes it.
+    const withAgentUser = (): DatabaseConnection => standIn({ agentUser: "agent", agentPassword: randomUUID() });
     const sentence = "This engine takes no user name.";
     await crafted(async () => {
-      installCrafted("postgres", { connection: { refused: Object.freeze({ user: sentence }) } });
-      const built = RecordedProvider.built.length;
+      installCrafted(STAND_IN, { connection: { refused: Object.freeze({ user: sentence }) } });
       const error = await rejection(acquireExecutionProfileProvider(withAgentUser(), "agent-operations"));
-      expect(error).toBeInstanceOf(DatabaseConfigError);
-      expect((error as Error).message).toBe(sentence);
-      expect(RecordedProvider.built.length).toBe(built);
+      expect(error).toBeInstanceOf(StudioProfileRefusal);
+      expect((error as Error).message).toContain("configures an agent user, and this engine takes no user name");
     });
     await crafted(async () => {
+      installCrafted(STAND_IN, {});
       expect(await acquireExecutionProfileProvider(withAgentUser(), "agent-operations")).toBeInstanceOf(
         RecordedProvider,
       );

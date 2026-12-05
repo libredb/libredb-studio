@@ -8,8 +8,14 @@ import { logger } from "@/lib/logger";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { PoolStatsRecord } from "@/lib/provider-host/core/monitoring";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 // ─── Mock provider ──────────────────────────────────────────────────────────
 const mockProvider = createMockProvider();
@@ -247,7 +253,9 @@ describe("POST /api/db/pool-stats", () => {
     expect(data.error).toContain("required");
   });
 
-  test("returns 500 on error", async () => {
+  // PostgreSQL is served by its provider package (#3177): a failure its open raises is the package's, answered as a
+  // connection that was never sent anything, where a legacy provider's raw error was Studio's 500.
+  test("answers a failed open 503, a connection that sent nothing", async () => {
     mockGetOrCreateProvider.mockRejectedValueOnce(new Error("Provider creation failed"));
 
     const req = createMockRequest("/api/db/pool-stats", {
@@ -258,8 +266,8 @@ describe("POST /api/db/pool-stats", () => {
     const res = await POST(req as never);
     const data = await parseResponseJSON<{ error: string }>(res);
 
-    expect(res.status).toBe(500);
-    expect(data.error).toBe("Provider creation failed");
+    expect(res.status).toBe(503);
+    expect(data).toMatchObject({ error: "Provider creation failed", code: "CONNECTION_ERROR", outcome: "not-sent" });
   });
 });
 

@@ -47,8 +47,8 @@ const child = boundedChild({
     deps.installHostCore(deps.createHostCore(), "test");
     const timeout = 1_000;
     const provider = {
-      type: "postgres",
-      config: { id: "c1", name: "Prod", type: "postgres", host: "db", queryTimeout: timeout },
+      type: "libredb",
+      config: { id: "c1", name: "Prod", type: "libredb", host: "db", queryTimeout: timeout },
       query: () => new Promise<never>(() => {}),
       // The bridge reads the session's object model from the provider; this one states none.
       getCapabilities: () => ({}),

@@ -115,7 +115,7 @@ describe("one server engine catalog across two bundles", () => {
   test("a catalog installed by the boot bundle is the one a route bundle reads", () => {
     expect(route.serverCatalogInstalled()).toBe(false);
     expect(route.serverEngine("acmecrossserved").kind).toBe("refused");
-    expect(route.serverEngine("postgres").kind).toBe("served");
+    expect(route.serverEngine("libredb").kind).toBe("served");
 
     boot.installServerCatalog(
       boot.composeServerCatalog(
@@ -156,9 +156,9 @@ describe("one server engine catalog across two bundles", () => {
     // No legacy engine states a field rule since Snowflake, the last, moved into its provider package, so the record's
     // compiled rules have no legacy subject here (backlog PP392).
     // The grammar the boot bundle's record holds reads as the route bundle's own row of it.
-    const postgres = route.serverEngine("postgres");
+    const postgres = route.serverEngine("libredb");
     if (postgres.kind !== "served" || postgres.engine === undefined) throw new Error(`answered ${postgres.kind}`);
-    expect(postgres.engine.statementGrammar).toEqual(route.sqlGrammarFor("postgres").grammar);
-    expect(() => route.legacyProviderEngine("postgres")).not.toThrow();
+    expect(postgres.engine.statementGrammar).toEqual(route.sqlGrammarFor("libredb").grammar);
+    expect(() => route.legacyProviderEngine("libredb")).not.toThrow();
   });
 });

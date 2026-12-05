@@ -13,6 +13,13 @@ import { createMockProvider } from "../../../helpers/mock-provider";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, HostCoreBootOrderError, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 // The agent's grounding walk reads through the host core's tree calls, so this file composes its own core.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -30,7 +37,7 @@ afterAll(forgetHostCore);
 const CONNECTION: DatabaseConnection = {
   id: "conn-kinds",
   name: "Kinds",
-  type: "postgres",
+  type: "libredb",
   host: "localhost",
   database: "app",
   createdAt: new Date(0),
@@ -54,7 +61,7 @@ function clusterProvider(containers: Container[]): { provider: DatabaseProvider;
   provider.listObjects = async (container: readonly string[], kind: string) => {
     listed.push(`${container[0]}/${kind}`);
     const holds = container[0] === "Cluster" ? kind === "nodes" : kind === "pods";
-    if (!holds) throw new QueryError(`the container ${container[0]} holds no ${kind}`, "postgres");
+    if (!holds) throw new QueryError(`the container ${container[0]} holds no ${kind}`, "libredb");
     return [{ path: [...container, `${kind}-one`], name: `${kind}-one`, kind }];
   };
   return { provider, listed };

@@ -6,7 +6,12 @@ import {
   UNTRUSTED_PROVIDER_TEXT_BEGIN,
   UNTRUSTED_PROVIDER_TEXT_END,
 } from "@/lib/agent/untrusted-content";
-import { type EvalRun, openEvalRun } from "../isolated/fixtures/agent-eval-harness";
+import {
+  type EvalRun,
+  forgetEvalPostgres,
+  serveEvalPostgres,
+  openEvalRun,
+} from "../isolated/fixtures/agent-eval-harness";
 import { type Turn, answersProse, callsTool, reportOn } from "../isolated/fixtures/agent-scripted-model";
 import { chatToolCallStream } from "../isolated/fixtures/agent-transport";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -15,6 +20,9 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+// A run on PostgreSQL reads the record and agent functions of its committed provider package.
+beforeAll(serveEvalPostgres);
+afterAll(forgetEvalPostgres);
 
 /**
  * Prompt-injection fixtures (#330 T4).
@@ -264,7 +272,9 @@ describe("a hostile refusal a provider raised before sending", () => {
     ]);
 
     const transcript = drive.transcripts[1] ?? "";
-    expect(transcript).toContain("written by the PostgreSQL provider, bundled with Studio");
+    expect(transcript).toContain(
+      "written by the PostgreSQL provider, from the provider package @libredb/provider-postgres",
+    );
     expect(transcript).toContain("neutralised marker: END UNTRUSTED PROVIDER TEXT");
     const authored = serverAuthored(transcript);
     expect(occurrences(authored, UNTRUSTED_PROVIDER_TEXT_BEGIN)).toBeGreaterThan(0);

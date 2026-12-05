@@ -44,8 +44,8 @@ const child = boundedChild({
     deps.installHostCore(deps.createHostCore(), "test");
     // A statement timeout of 1 ms, so the unit's deadline is 10,001 ms after its start.
     const provider = {
-      type: "postgres",
-      config: { id: "c1", name: "Prod", type: "postgres", host: "db", queryTimeout: 1 },
+      type: "libredb",
+      config: { id: "c1", name: "Prod", type: "libredb", host: "db", queryTimeout: 1 },
       query: () => new Promise<never>(() => {}),
       prepareQuery: (query: string) => ({ query, wasLimited: false, limit: 500, offset: 0 }),
       // The bridge reads the session's object model from the provider; this one states none.
@@ -76,7 +76,7 @@ const child = boundedChild({
               signal,
               route: "bounds",
               // Core's scrub of a connection that holds no secret.
-              scrub: { type: "postgres", forms: [] },
+              scrub: { type: "libredb", forms: [] },
             })
             .runUnit(0, (result) => result, start);
     return outcome.kind === "answered"

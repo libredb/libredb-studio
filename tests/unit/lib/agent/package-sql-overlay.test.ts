@@ -18,9 +18,7 @@ import { engineServerDialect, engineServerOverlay } from "@/lib/agent/languages/
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { inspectSchemaTool } from "@/lib/agent/tools";
 import { composeTableProfile } from "@/lib/agent/table-profile";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { servedEngines } from "@/lib/db/server-catalog";
-import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { identifierBacktickDoubled, literalDoubleAndBackslash } from "@/lib/db/sql-writing/shared";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -303,24 +301,25 @@ describe("a package engine's SQL dialect", () => {
   test("a package engine's estimating prefix is stripped where a model restates it, under the catalog that serves the engine", async () => {
     const planted = plantedSqlOverlay();
     const restated = `${PLANTED_ESTIMATE_PREFIX} SELECT 1`;
-    const bundledPrefixed = (): { readonly id: string; readonly prefix: string } => {
-      for (const id of bundledDialectEngines()) {
-        const estimate = engineServerDialect(id).planEstimate;
-        if (estimate !== "unsupported" && estimate.kind === "prefix") return { id, prefix: estimate.prefix };
-      }
-      throw new Error("no bundled engine states an estimating prefix");
-    };
+    // The other engine stating a prefix is a second planted one: no bundled engine states one since PostgreSQL's and
+    // DuckDB's moves into their provider packages (#3177).
+    const otherPrefix = "EXPLAIN OTHERPLAN";
+    const other = plantedSqlOverlay({
+      edit: (engine) => {
+        const dialect = (engine.agent as { overlay: { dialect: Record<string, unknown> } }).overlay.dialect;
+        dialect.planEstimate = { kind: "prefix", prefix: otherPrefix };
+      },
+    });
+    const both = { ...planted.catalog, engines: new Map([...planted.catalog.engines, ...other.catalog.engines]) };
 
-    await withCatalog(planted.catalog, () => {
+    await withCatalog(both, () => {
       expect(composeEstimatingExplain(planted.id, restated)).toEqual({ sql: restated, mode: "execute" });
-      const bundled = bundledPrefixed();
-      expect(composeEstimatingExplain(bundled.id, restated).sql).toBe(`${bundled.prefix} SELECT 1`);
+      expect(composeEstimatingExplain(other.id, restated).sql).toBe(`${otherPrefix} SELECT 1`);
     });
 
     // Under a catalog that serves no such engine, only the first word is a restated prefix.
-    await withCatalog(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), () => {
-      const bundled = bundledPrefixed();
-      expect(composeEstimatingExplain(bundled.id, restated).sql).toBe(`${bundled.prefix} ACMEPLAN SELECT 1`);
+    await withCatalog(other.catalog, () => {
+      expect(composeEstimatingExplain(other.id, restated).sql).toBe(`${otherPrefix} ACMEPLAN SELECT 1`);
     });
   });
 

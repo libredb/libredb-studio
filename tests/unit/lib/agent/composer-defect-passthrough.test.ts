@@ -91,14 +91,14 @@ function contextFor(type: DatabaseType): { context: AgentToolContext; queryReadO
 
 describe("a composer defect leaves as itself, not as a refusal", () => {
   test("inspect_schema rethrows a foreign error from the catalog composer", async () => {
-    const { context, queryReadOnly } = contextFor("postgres");
+    const { context, queryReadOnly } = contextFor("libredb");
 
     await expect(inspectSchemaTool(context, { kind: "columns" })).rejects.toBe(DEFECT);
     expect(queryReadOnly).not.toHaveBeenCalled();
   });
 
   test("readSchemaStatistics rethrows a foreign error from the availability probe composer", async () => {
-    const { context, queryReadOnly } = contextFor("postgres");
+    const { context, queryReadOnly } = contextFor("libredb");
 
     await expect(readSchemaStatistics(context)).rejects.toBe(DEFECT);
     expect(queryReadOnly).not.toHaveBeenCalled();

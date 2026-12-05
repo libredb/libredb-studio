@@ -93,10 +93,11 @@ function prepare(
 }
 
 describe("supportsResultPagination (#816)", () => {
-  test("some, not all, of the legacy engines page, so both walks below over the census read a populated set", () => {
+  test("no legacy engine pages, so the walks below over the census read the side that does not", () => {
+    // PostgreSQL's and DuckDB's paging left with their moves into their provider packages (#3177) (backlog PP398).
     const paging = TYPES.filter((type) => expected(type));
-    expect(paging.length).toBeGreaterThan(0);
-    expect(paging.length).toBeLessThan(TYPES.length);
+    expect(paging).toEqual([]);
+    expect(TYPES.length).toBeGreaterThan(0);
   });
 
   test.each(TYPES)("%s declares the flag explicitly", async (type) => {

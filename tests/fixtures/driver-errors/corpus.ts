@@ -8,9 +8,10 @@
  * answer only MySQL's rules gave; MySQL's other fields stay, answered by the shared words as before. So did Oracle's ten
  * messages and its eight `errorNum` field sets, which its package's classification test holds. Db2's two field sets of
  * an access refusal's SQLCODE, `-1060` beside `08004` and `-30082` alone, left the same way with Db2's rules for its
- * provider package, whose error tests hold their answers. The second provider stays the label `oracle`: the
- * classification writes the label into a message and reads nothing else of it, so each entry the golden file keeps is
- * the answer it recorded before the move.
+ * provider package, whose error tests hold their answers. So did PostgreSQL's six messages, the syntax error, the three
+ * cancels and the two missing names, whose answer only PostgreSQL's rules gave (#3177). The two providers stay the
+ * labels `postgres` and `oracle`: the classification writes the label into a message and reads nothing else of it, so
+ * each entry the golden file keeps is the answer it recorded before the move.
  */
 
 /** Messages, as drivers spell them, each reaching one branch of the classification or none. */
@@ -21,17 +22,11 @@ export const CORPUS_MESSAGES: readonly string[] = [
   "permission denied for table orders",
   'password authentication failed for user "app"',
   "Access denied for user 'app'@'%'",
-  'syntax error at or near "SELEC"',
-  "canceling statement due to statement timeout",
-  "canceling statement due to lock timeout",
-  "canceling statement due to user request",
   "Query was cancelled",
   "KILL QUERY was issued",
   "Canceled.",
   "Connection timed out",
   "operation timeout",
-  'column "x" does not exist',
-  'relation "y" does not exist',
   "pool is draining",
   "Too many connections",
   "something else entirely",

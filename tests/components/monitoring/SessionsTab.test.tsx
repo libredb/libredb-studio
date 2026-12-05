@@ -7,7 +7,7 @@ import React from "react";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { SessionsTab } from "@/components/monitoring/tabs/SessionsTab";
 import type { MonitoringData, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
-import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
+import { publishedEngine } from "../../helpers/planted-client-catalog";
 import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
 
 mock.module("@/components/ui/tooltip", () => ({
@@ -17,10 +17,9 @@ mock.module("@/components/ui/tooltip", () => ({
   TooltipContent: ({ children }: { children: React.ReactNode }) => React.createElement("div", {}, children),
 }));
 
-// Each engine's own declaration, read from the provider or, for a planted package engine, composed from its record as
-// provider-meta answers it, rather than written here (#1424).
-const config = { name: "t", host: "localhost", port: 1, database: "app", createdAt: new Date(0) };
-const postgresCaps = new PostgresProvider({ ...config, id: "pg", type: "postgres" }).getCapabilities();
+// Each engine's own declaration, composed from its package's record as provider-meta answers it, rather than written
+// here (#1424): PostgreSQL's served record and a planted package engine's.
+const postgresCaps = publishedEngine("postgres").capabilities;
 const enginesWithoutKill: [string, ProviderCapabilities][] = [
   ["A planted package engine", packageEngineCapabilities(PLANTED_CAPABILITY_ENGINES.plain)],
 ];

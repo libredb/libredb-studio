@@ -25,7 +25,12 @@ import {
   TimeoutError,
 } from "@/lib/db/errors";
 import { READ_QUERY_FORMS, readQueryFormsOf } from "@/lib/sql/read-query-forms";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import {
+  servedEngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+} from "@/lib/db/server-catalog";
 import { analyzeQuery } from "@/lib/db/utils/query-limiter";
 import { mcpStatementToolFor } from "@/lib/mcp/tools/statement-arms";
 import type { DatabaseType } from "@/lib/types";
@@ -67,7 +72,17 @@ import { RUN_READ_QUERY_ENGINES, RUN_READ_QUERY_TYPES } from "../../helpers/run-
 import { mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
 import { plantedEngineId } from "../../helpers/generator-engine";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
-import { type EditableEngine, withCatalog, withHostPaging } from "../../helpers/package-catalog";
+import { type EditableEngine, withHostPaging } from "../../helpers/package-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
+
+/** Runs `read` with `catalog` installed in place of this file's PostgreSQL catalog, which is installed again after. */
+const inPlaceOfFileCatalog = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
+  withCatalogInPlaceOf(() => servingCommittedPackages("provider-postgres"), catalog, read);
 
 const ROWS =
   "The result has more than 1000 rows, the most this server reads for one call. Add a LIMIT of 1000 or less, or remove your own LIMIT and page with offset.";
@@ -209,7 +224,7 @@ describe("a package engine's read query forms", () => {
   ];
 
   test("a package engine's refusals and paging words are its declared row's, and an engine that declares none is not served the tool", async () => {
-    await withCatalog(formed(), () => {
+    await inPlaceOfFileCatalog(formed(), () => {
       const type = FORMED as DatabaseType;
       expect(fenceRefusalText("NON_READ_STATEMENT", type)).toBe(
         `The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: ${STATEMENTS}.`,
@@ -225,7 +240,7 @@ describe("a package engine's read query forms", () => {
         "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
       );
     });
-    await withCatalog(unformed(), () => {
+    await inPlaceOfFileCatalog(unformed(), () => {
       const type = UNFORMED as DatabaseType;
       // The premise: Studio writes its pages, and its record holds no forms.
       expect(servedEngineRecord(type).paging).not.toBeNull();
@@ -244,7 +259,7 @@ describe("a package engine's read query forms", () => {
     const sql = "SELECT n FROM t LIMIT 5 HOLD FAST";
     // The no-connection grammar reads no bound at the end of this statement.
     expect(analyzeQuery(sql).hasLimit).toBe(false);
-    await withCatalog(formed(), () => {
+    await inPlaceOfFileCatalog(formed(), () => {
       expect(offsetRefusalText(sql, FORMED as DatabaseType)).toBe(OWN_LIMIT);
     });
   });
@@ -260,7 +275,7 @@ describe("a package engine's read query forms", () => {
           (engine.sqlText.paging as { clause: string }).clause = "limit";
         },
       });
-    await withCatalog(limited(), () => {
+    await inPlaceOfFileCatalog(limited(), () => {
       const type = LIMITED as DatabaseType;
       expect(pagesWithOffset(type)).toBe(false);
       expect(inSqlPaging(type)).toBe(`Page it in SQL: ${KEYSET}.`);

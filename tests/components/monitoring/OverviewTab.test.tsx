@@ -6,15 +6,18 @@ import React from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 import { OverviewTab } from "@/components/monitoring/tabs/OverviewTab";
-import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import type { MonitoringPanel, MonitoringPanelOffer } from "@/lib/db/engine-facets/types";
+import { publishedEngine } from "../../helpers/planted-client-catalog";
 import { flattenTree } from "@/components/object-tree/flatten";
 import { storage } from "@/lib/storage";
 import type { MonitoringData } from "@/lib/db/types";
 import type { TimeSeriesPoint } from "@/lib/time-series-buffer";
 
-/** PostgreSQL's row, which offers all seven panels: the offer every render passes unless a test narrows it. */
-const ALL_PANELS: MonitoringPanelOffer = ENGINE_FACETS.postgres.monitoring;
+/**
+ * PostgreSQL's offer, which offers all seven panels, as its package declares it and the published catalog serves it to
+ * the browser: the offer every render passes unless a test narrows it.
+ */
+const ALL_PANELS: MonitoringPanelOffer = publishedEngine("postgres").record.client.monitoring;
 
 /** PostgreSQL's offer with the named panels not offered. */
 const withheld = (...panels: MonitoringPanel[]): MonitoringPanelOffer => ({

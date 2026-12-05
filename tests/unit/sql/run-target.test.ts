@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { committedPackageGrammar } from "../../helpers/committed-package-catalog";
-import { batchScriptGrammar } from "../../helpers/planted-sql-grammar";
+import { batchScriptGrammar, plantedSqlGrammar } from "../../helpers/planted-sql-grammar";
 import {
   cursorTarget,
   RunTargetRangeError,
@@ -12,7 +12,7 @@ import {
   type RunTargetInput,
 } from "@/lib/sql/run-target";
 
-const PG = resolveSqlGrammar("postgres");
+const PLANTED = plantedSqlGrammar();
 const BATCHES = batchScriptGrammar();
 const DUCKDB = committedPackageGrammar("provider-duckdb", "duckdb");
 const TWO = "SELECT 1;\n\nSELECT 2;"; // targets [0, 8) and [11, 19); length 20
@@ -24,7 +24,7 @@ const sqlAt = (text: string, cursor: number, over: Partial<GrammarInput> = {}): 
   cursor,
   editorLanguage: "sql",
   statementTerminator: undefined,
-  grammar: PG,
+  grammar: PLANTED,
   ...over,
 });
 
@@ -42,7 +42,7 @@ describe("a selection", () => {
       range: { start: 11, end: 19 },
     });
     expect(
-      selectionTarget("   \n  ", { editorLanguage: "sql", statementTerminator: undefined, grammar: PG }),
+      selectionTarget("   \n  ", { editorLanguage: "sql", statementTerminator: undefined, grammar: PLANTED }),
     ).toBeNull();
   });
 
@@ -138,11 +138,11 @@ describe("the cursor", () => {
   });
 
   test("cursorTarget answers the split statement, or null outside the sql language", () => {
-    const current = cursorTarget(TWO, 4, { editorLanguage: "sql", grammar: PG });
+    const current = cursorTarget(TWO, 4, { editorLanguage: "sql", grammar: PLANTED });
     expect(current?.sql).toBe("SELECT 1");
     expect(current?.start).toBe(0);
     expect(current?.end).toBe(8);
-    expect(cursorTarget(TWO, 4, { editorLanguage: "json", grammar: PG })).toBeNull();
+    expect(cursorTarget(TWO, 4, { editorLanguage: "json", grammar: PLANTED })).toBeNull();
   });
 });
 

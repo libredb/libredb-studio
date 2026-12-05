@@ -246,12 +246,12 @@ describe("the legacy adapter's open", () => {
       expect((noProvider as Error).constructor).toBe(Error);
       expect((noProvider as Error).message).toContain(quoteTypeId("acmelegacyopen"));
 
-      const [first, second] = [...LEGACY_ENGINES.values()] as [EngineRecord, EngineRecord];
-      const other = { ...censusConnection(second.id as string as DatabaseType) };
-      const mismatch = await openLegacyEngine(first, other, {}, {}).catch((error: unknown) => error);
+      // The connection of another type is the planted engine's: LibreDB is the one legacy engine left (#3177).
+      const [first] = [...LEGACY_ENGINES.values()] as [EngineRecord];
+      const mismatch = await openLegacyEngine(first, packageConnection, {}, {}).catch((error: unknown) => error);
       expect((mismatch as Error).constructor).toBe(Error);
       expect((mismatch as Error).message).toContain(quoteTypeId(first.id));
-      expect((mismatch as Error).message).toContain(quoteTypeId(second.id));
+      expect((mismatch as Error).message).toContain(quoteTypeId("acmelegacyopen"));
 
       expect(calls).toEqual([]);
       expect(log).not.toHaveBeenCalled();

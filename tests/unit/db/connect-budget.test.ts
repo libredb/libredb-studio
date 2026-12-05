@@ -38,7 +38,7 @@ describe("connect budgets", () => {
   });
 
   test("connectBudgetFor answers the declared budget, or the host's default where the row is null", () => {
-    expect(connectBudgetFor("postgres")).toBe(DEFAULT_CONNECT_BUDGET_MS);
+    expect(connectBudgetFor("libredb")).toBe(DEFAULT_CONNECT_BUDGET_MS);
   });
 
   test.each(OUTSIDE_THE_UNION)(

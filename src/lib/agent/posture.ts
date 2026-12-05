@@ -282,12 +282,24 @@ function catalogCaptureNames(catalog: ClientCatalog): string {
   return namedList([...CATALOG_CAPTURE_ENGINES.map((type) => getDBConfig(type).label), ...declared]);
 }
 
+/**
+ * The sentence of the plan words that says how the schema capture reaches each engine of `catalog`: the capturing
+ * engines named, then every other engine; or, where `catalog` names none (the bundled catalog alone, or a deployment
+ * that serves no capturing package), every engine describing its own schema, so no empty list is printed.
+ */
+function captureSentence(catalog: ClientCatalog): string {
+  const names = catalogCaptureNames(catalog);
+  return names === ""
+    ? "On every engine it asks the provider to describe its own schema."
+    : `On ${names} that capture is itself a catalog read; on every other engine it asks the provider to describe its own schema.`;
+}
+
 /** The plan words every engine reads unless its language says its own, naming the capturing engines of `catalog`. */
 function sharedPlanCopy(catalog: ClientCatalog): AgentPostureCopy {
   return {
     qualifier: "one schema read grounds it, nothing else reaches the database",
     title: "Plan mode drafts, and never runs what it drafted",
-    body: `Plan mode never executes the statement it wrote, on any engine — production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. On ${catalogCaptureNames(catalog)} that capture is itself a catalog read; on every other engine it asks the provider to describe its own schema.`,
+    body: `Plan mode never executes the statement it wrote, on any engine — production included. Its one reach is the schema capture that grounds it: metadata only, no data rows, and it is where the inventory in Run details came from. ${captureSentence(catalog)}`,
   };
 }
 

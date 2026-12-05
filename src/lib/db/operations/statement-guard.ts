@@ -4,7 +4,7 @@
  * DEFENSE IN DEPTH, NEVER THE BOUNDARY. The boundary is database-native: a
  * PostgreSQL read-only transaction under a least-privilege role, and a SQLite
  * read-only open with `query_only` re-asserted per statement (see the execution
- * profiles in `providers/sql/postgres.ts` and `packages/provider-sqlite/src/provider.ts`). This guard exists
+ * profiles in `packages/provider-postgres/src/session.ts` and `packages/provider-sqlite/src/provider.ts`). This guard exists
  * because those controls are scoped to what they protect and because silent
  * truncation is not a refusal: `prepare()` drops the tail of a multi-statement
  * string rather than rejecting it, and an operation that asked to run two

@@ -16,7 +16,7 @@ import type { DatabaseType } from "@/lib/types";
  * unbounded. Each case below runs under every type here, Cassandra's row (which ends the comment at the carriage
  * return) and the dialect-less reading among them.
  */
-const TYPES: readonly (DatabaseType | undefined)[] = [undefined, "postgres", "libredb"];
+const TYPES: readonly (DatabaseType | undefined)[] = [undefined, "libredb"];
 
 // Code after the carriage return that a reading which ends the comment there runs, while a reading that keeps the
 // comment to the line feed sees none of it.
@@ -102,8 +102,8 @@ describe("the row limiter leaves such a text unbounded rather than place a bound
   const READS = ["SELECT id FROM t -- note\rWHERE id = 1", "SELECT id FROM t -- note\r/*\nWHERE id = 1 -- */"];
 
   test("the statement's end may not be cut", () => {
-    for (const sql of READS) expect(readStatementEnd(sql, resolveSqlGrammar("postgres")).rewritable).toBe(false);
-    expect(readStatementEnd(UNAMBIGUOUS[0], resolveSqlGrammar("postgres")).rewritable).toBe(true);
+    for (const sql of READS) expect(readStatementEnd(sql, resolveSqlGrammar(undefined)).rewritable).toBe(false);
+    expect(readStatementEnd(UNAMBIGUOUS[0], resolveSqlGrammar(undefined)).rewritable).toBe(true);
   });
 
   for (const type of TYPES) {
@@ -119,7 +119,7 @@ describe("the row limiter leaves such a text unbounded rather than place a bound
   }
 
   test("a comment ended by CR LF is still bounded after it", () => {
-    expect(applyQueryLimit(UNAMBIGUOUS[0], 50, 0, {}, "postgres").sql).toBe(
+    expect(applyQueryLimit(UNAMBIGUOUS[0], 50, 0, {}, undefined).sql).toBe(
       "SELECT id FROM t -- note\r\nWHERE id = 1 LIMIT 50",
     );
   });

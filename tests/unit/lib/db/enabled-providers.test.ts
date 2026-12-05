@@ -3,7 +3,7 @@
  * outside a set list is refused before its provider module is evaluated, so its driver is never required.
  * Runs in its own process, as the runner gives every file: the provider modules below are mocked process-wide.
  */
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createErrorResponse } from "@/lib/api/errors";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { DatabaseConfigError, ProviderUnavailableError } from "@/lib/db/errors";
@@ -22,7 +22,6 @@ const providerModule = (name: string, exportName: string) => () => {
   };
 };
 mock.module("@/lib/db/providers/embedded/libredb", providerModule("libredb", "LibreDBProvider"));
-mock.module("@/lib/db/providers/sql/postgres", providerModule("postgres", "PostgresProvider"));
 
 const createSSHTunnel = mock(async () => {
   throw new Error("the tunnel was dialled");
@@ -56,6 +55,7 @@ const {
 const { composeServerCatalog } = await import("@/lib/db/server-catalog-compose");
 const { STUDIO_GRANT_REGISTER } = await import("@/lib/db/claim-grants");
 const { admittedFor, admittedManifest } = await import("../../../helpers/package-catalog");
+const { servingCommittedPackages } = await import("../../../helpers/committed-package-catalog");
 
 const VSCODE_LIST = "postgres,libredb";
 
@@ -65,6 +65,10 @@ afterEach(() => {
 });
 
 describe("enabledProviderTypes", () => {
+  // PostgreSQL, which the lists name, is served from its provider package since #3177, as boot admits it.
+  beforeEach(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+  afterEach(() => forgetServerCatalog());
+
   test("unset answers null", () => {
     expect(enabledProviderTypes()).toBeNull();
   });
@@ -95,6 +99,10 @@ describe("enabledProviderTypes", () => {
 });
 
 describe("readEnabledProviders, the one reading enabledProviderTypes and the SQLite sample share", () => {
+  // PostgreSQL, which the lists name, is served from its provider package since #3177, as boot admits it.
+  beforeEach(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+  afterEach(() => forgetServerCatalog());
+
   test("unset or blank is every provider", () => {
     expect(readEnabledProviders()).toEqual({ kind: "every" });
     process.env.LIBREDB_ENABLED_PROVIDERS = "  \t ";
@@ -127,7 +135,7 @@ describe("enabledProvidersListed, the variable's ids before any catalog reads th
     expect(enabledProvidersListed()).toEqual([]);
     // The in-process set is not the variable's.
     delete process.env.LIBREDB_ENABLED_PROVIDERS;
-    setEnabledProviders(["postgres"]);
+    setEnabledProviders(["libredb"]);
     try {
       expect(enabledProvidersListed()).toBeNull();
     } finally {
@@ -147,6 +155,10 @@ const POSTGRES_ONLY = "postgres";
 const EXCLUDED = ["libredb"] as const;
 
 describe("createDatabaseProvider under a set list", () => {
+  // PostgreSQL, which the lists name, is served from its provider package since #3177, as boot admits it.
+  beforeEach(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+  afterEach(() => forgetServerCatalog());
+
   for (const type of EXCLUDED) {
     test(`${type} is refused with CONFIG_ERROR and its module is never evaluated`, async () => {
       process.env.LIBREDB_ENABLED_PROVIDERS = POSTGRES_ONLY;
@@ -171,16 +183,9 @@ describe("createDatabaseProvider under a set list", () => {
     );
   });
 
-  test("a listed type is built", async () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = VSCODE_LIST;
-    const provider = await createDatabaseProvider(conn("postgres"));
-    expect(provider).toBeDefined();
-    expect(evaluated).toContain("postgres");
-  });
-
   test("a bad value refuses every type, naming the entry", async () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = "postgres,nosuch";
-    await expect(createDatabaseProvider(conn("postgres"))).rejects.toThrow(/"nosuch"/);
+    await expect(createDatabaseProvider(conn("libredb"))).rejects.toThrow(/"nosuch"/);
   });
 
   for (const [label, value] of [
@@ -189,7 +194,7 @@ describe("createDatabaseProvider under a set list", () => {
   ] as const) {
     test(`${label} answers 400 CONFIG_ERROR, an operator fault rather than an internal one`, async () => {
       process.env.LIBREDB_ENABLED_PROVIDERS = value;
-      const refusal = await createDatabaseProvider(conn("postgres")).then(
+      const refusal = await createDatabaseProvider(conn("libredb")).then(
         () => null,
         (error: unknown) => error,
       );
@@ -200,11 +205,6 @@ describe("createDatabaseProvider under a set list", () => {
       expect((await response.json()).code).toBe("CONFIG_ERROR");
     });
   }
-
-  test("unset builds a listed type", async () => {
-    const provider = await createDatabaseProvider(conn("postgres"));
-    expect(provider).toBeDefined();
-  });
 });
 
 const tunnelled = (type: string) =>
@@ -221,6 +221,10 @@ const tunnelled = (type: string) =>
 const REFUSAL = "The libredb provider is not available in this distribution of LibreDB Studio.";
 
 describe("the cached and tunnelled entry points refuse before the cache and the tunnel", () => {
+  // PostgreSQL, which the lists name, is served from its provider package since #3177, as boot admits it.
+  beforeEach(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+  afterEach(() => forgetServerCatalog());
+
   test("getOrCreateProvider", async () => {
     process.env.LIBREDB_ENABLED_PROVIDERS = POSTGRES_ONLY;
     await expect(getOrCreateProvider(tunnelled("libredb"))).rejects.toThrow(REFUSAL);
@@ -245,15 +249,19 @@ describe("the cached and tunnelled entry points refuse before the cache and the 
 });
 
 describe("the in-process enabled set", () => {
+  // PostgreSQL, which the lists name, is served from its provider package since #3177, as boot admits it.
+  beforeEach(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+  afterEach(() => forgetServerCatalog());
+
   afterEach(() => {
     forgetEnabledProviders();
   });
 
   test("a set list is the enabled set, read on every call, with the variable unset", () => {
-    setEnabledProviders(["postgres", "acmeform"]);
-    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres", "acmeform"] });
-    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres", "acmeform"] });
-    expect(enabledProviderTypes()).toEqual(["postgres", "acmeform"]);
+    setEnabledProviders(["libredb", "acmeform"]);
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["libredb", "acmeform"] });
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["libredb", "acmeform"] });
+    expect(enabledProviderTypes()).toEqual(["libredb", "acmeform"]);
   });
 
   test("a second set is refused by name and the first list stays", () => {
@@ -289,7 +297,7 @@ describe("the in-process enabled set", () => {
   });
 
   test("a forgotten set leaves the environment's reading as it was", () => {
-    setEnabledProviders(["postgres"]);
+    setEnabledProviders(["libredb"]);
     forgetEnabledProviders();
     expect(readEnabledProviders()).toEqual({ kind: "every" });
     process.env.LIBREDB_ENABLED_PROVIDERS = "libredb";
@@ -317,21 +325,21 @@ describe("an entry naming an engine the installed catalog serves", () => {
   test("an entry naming a served package engine enables it, alone or beside a bundled one, and one naming nothing served refuses the list by name", () => {
     installPlanted();
     const planted = servedEngineRecord("acmeenabled");
-    const postgres = servedEngineRecord("postgres");
+    const embedded = servedEngineRecord("libredb");
 
     process.env.LIBREDB_ENABLED_PROVIDERS = "acmeenabled";
     expect(enabledProviderTypes()).toEqual(["acmeenabled"]);
     expect(() => assertProviderEnabled(planted)).not.toThrow();
-    expect(() => assertProviderEnabled(postgres)).toThrow(
-      "The postgres provider is not available in this distribution of LibreDB Studio.",
+    expect(() => assertProviderEnabled(embedded)).toThrow(
+      "The libredb provider is not available in this distribution of LibreDB Studio.",
     );
 
-    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres,acmeenabled";
-    expect(enabledProviderTypes()).toEqual(["postgres", "acmeenabled"]);
+    process.env.LIBREDB_ENABLED_PROVIDERS = "libredb,acmeenabled";
+    expect(enabledProviderTypes()).toEqual(["libredb", "acmeenabled"]);
     expect(() => assertProviderEnabled(planted)).not.toThrow();
-    expect(() => assertProviderEnabled(postgres)).not.toThrow();
+    expect(() => assertProviderEnabled(embedded)).not.toThrow();
 
-    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres,acmenone";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "libredb,acmenone";
     const read = readEnabledProviders();
     expect(read.kind).toBe("refused");
     const error = read.kind === "refused" ? read.error : undefined;
@@ -344,9 +352,9 @@ describe("an entry naming an engine the installed catalog serves", () => {
 
   test("an entry naming an engine only refused packages name keeps the list, enables nothing else, and its connection answers PROVIDER_UNAVAILABLE naming the codes", async () => {
     installPlanted();
-    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres,acmegone";
-    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres", "acmegone"] });
-    expect(() => assertProviderEnabled(servedEngineRecord("postgres"))).not.toThrow();
+    process.env.LIBREDB_ENABLED_PROVIDERS = "libredb,acmegone";
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["libredb", "acmegone"] });
+    expect(() => assertProviderEnabled(servedEngineRecord("libredb"))).not.toThrow();
     expect(() => assertProviderEnabled(servedEngineRecord("acmeenabled"))).toThrow(
       "The acmeenabled provider is not available in this distribution of LibreDB Studio.",
     );
@@ -365,7 +373,7 @@ describe("an entry naming an engine the installed catalog serves", () => {
   });
 
   test("a read while boot has begun, or after it ended unfinished, throws by name, and the in-process set is still read", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "libredb";
     beginServerCatalogBoot();
     expect(() => readEnabledProviders()).toThrow(EnabledProvidersOrderError);
     expect(() => readEnabledProviders()).toThrow(
@@ -378,16 +386,28 @@ describe("an entry naming an engine the installed catalog serves", () => {
     );
 
     delete process.env.LIBREDB_ENABLED_PROVIDERS;
-    setEnabledProviders(["postgres"]);
-    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres"] });
+    setEnabledProviders(["libredb"]);
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["libredb"] });
     forgetServerCatalog();
     beginServerCatalogBoot();
-    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres"] });
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["libredb"] });
   });
 });
 
-// Last in the file: it loads the libredb module, which no later case could then prove unloaded.
+// Last in the file: both load the libredb module, which no later case could then prove unloaded. LibreDB is the one
+// legacy engine left (#3177), so it is the type a set list excludes in the cases above and the type built here.
 describe("unset changes nothing", () => {
+  // PostgreSQL, which the lists name, is served from its provider package since #3177, as boot admits it.
+  beforeEach(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+  afterEach(() => forgetServerCatalog());
+
+  test("a listed type is built", async () => {
+    process.env.LIBREDB_ENABLED_PROVIDERS = VSCODE_LIST;
+    const provider = await createDatabaseProvider(conn("libredb"));
+    expect(provider).toBeDefined();
+    expect(evaluated).toContain("libredb");
+  });
+
   test("a type a set list excludes is built when the variable is unset", async () => {
     const provider = await createDatabaseProvider(conn("libredb"));
     expect(provider).toBeDefined();

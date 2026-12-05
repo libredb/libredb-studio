@@ -125,7 +125,9 @@ describe("connection string registry census", () => {
       }
     }
     expect(foreign).toEqual([]);
-    expect(bound.length).toBeGreaterThan(0);
+    // No bundled declaration names a function since PostgreSQL's moved into its provider package (#3177), so nothing is
+    // bound until the legacy declarations leave in M18a (PP398).
+    expect(bound).toEqual([]);
     // Every engine that names a function has a module, and every module is that of an engine that names one.
     expect(sorted(new Set(bound.map((name) => name.split(".")[0] as string)))).toEqual(sorted(EXPORTS.keys()));
   });
@@ -143,12 +145,10 @@ describe("connection string registry census", () => {
       ["scheme", "scheme"],
       ["readTls", "urlTls"],
     ] as const) {
+      // No committed declaration states a scheme or a URL TLS reader since PostgreSQL's moved into its provider package
+      // (#3177), the last that did.
       const declaring = stating(member);
-      expect({ member, some: declaring.length > 0, all: declaring.length === ALL.length }).toEqual({
-        member,
-        some: true,
-        all: false,
-      });
+      expect({ member, declaring }).toEqual({ member, declaring: [] });
       expect(idsWhere((id) => CONNECTION_STRING[id][row] !== null)).toEqual(declaring);
     }
     // No committed declaration states a seed check since the last that did moved into its package, and no row holds one.
@@ -163,7 +163,7 @@ describe("connection string registry census", () => {
   test("connectionStringFor answers no connection with its own spec and a type id with its row", () => {
     expect(connectionStringFor(undefined)).toBe(NO_CONNECTION_CONNECTION_STRING);
     expect(NO_CONNECTION_CONNECTION_STRING).toEqual({ scheme: null, readTls: null, paste: null, validateSeed: null });
-    expect(connectionStringFor("postgres")).toBe(CONNECTION_STRING.postgres);
+    expect(connectionStringFor("libredb")).toBe(CONNECTION_STRING.libredb);
   });
 
   test.each(OUTSIDE_THE_UNION)("connectionStringFor refuses %s by name", (_label, value) => {

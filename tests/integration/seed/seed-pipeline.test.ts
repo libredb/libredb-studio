@@ -22,10 +22,16 @@ import {
 } from "../../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
 
 describe("seed pipeline integration", () => {
+  // PostgreSQL, the type of the seeds here, is served by its provider package (#3177), so the describe installs the
+  // catalog serving it.
+  beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+  afterAll(forgetServerCatalog);
+
   beforeEach(() => {
     resetCache();
     resetPlaintextWarnings();

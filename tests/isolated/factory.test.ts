@@ -5,8 +5,8 @@
  *
  * It can only pass while it is the FIRST thing in its bun process to evaluate
  * `@/lib/db/factory`. Two of its setup steps happen exactly once per process and cannot be
- * repeated: the `mock.module()` calls below, which stand in for five native driver packages
- * and `@/lib/ssh/tunnel` so that real providers can be constructed without a server, and the
+ * repeated: the `mock.module()` calls below, which stand in for `@/lib/ssh/tunnel` and the
+ * connect budgets, and the
  * `await import("@/lib/db/factory")` under a temporary `NODE_ENV=production`, which shows by
  * diffing `process.listeners` that the import adds no SIGTERM or SIGINT listener even under
  * production.
@@ -52,7 +52,7 @@ import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
 import type { AgentCredentialForm, DatabaseProvider, ProviderCapabilities, QueryResult } from "@/lib/db/types";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, relative as relativePath } from "node:path";
 import type {
@@ -76,13 +76,12 @@ import { summarizeWriteReach } from "@/lib/db/write-reach";
 import { secretForms } from "@/lib/db/utils/server-text";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
 import { supportsQueryCancel } from "@/lib/db/query-cancel";
-import { removeOwnerProviders } from "@/lib/db/owner-removal";
 import { egressDecision, forgetEgressDecision, INVALID_EGRESS_SETTING } from "@/lib/db/egress-decision";
 import { logger } from "@/lib/logger";
 import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import { projectSeedConnection } from "@/lib/seed/connection-filter";
 import { closeProviderCaches, resetShutdownHooks } from "@/lib/shutdown";
-import { TUNNEL_ROUTE, type DatabaseType, type SSHTunnelConfig, type WithTunnelRoute } from "@/lib/types";
+import type { DatabaseType, SSHTunnelConfig } from "@/lib/types";
 import { providerFields } from "@/lib/db/provider-connection";
 import { REFUSED_CONNECTION_FIELDS } from "@/lib/db/connection-fields";
 import { censusOf } from "../helpers/engine-census";
@@ -98,7 +97,6 @@ import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated"
 const agentCredential = legacyAgentCredentialTable();
 
 const STAND_IN_AGENT_PASSWORD = ["not", "a", "real", "agent", "password"].join("-");
-const STAND_IN_OWNER_PASSWORD = ["not", "a", "real", "owner", "password"].join("-");
 
 /** The error a factory log line renders when the scrub withheld a failure of class `className`. */
 const withheldLine = (className: string) => `ProviderTextWithheldError: ${withheldErrorMessage(className)}`;
@@ -168,74 +166,38 @@ function makeConnection(type: string, overrides: Partial<DatabaseConnection> = {
 }
 
 // ============================================================================
-// Mock native driver packages so providers can construct without real DBs.
-// We do NOT mock provider module paths — that would poison other test files.
+// The LibreDB stand-in. No legacy engine left takes a network address, so the engine-neutral cases of the cache, the
+// open in flight, the waits, the deadlines and the removals run on LibreDB, the legacy engine whose real provider opens
+// a local file. We do NOT mock provider module paths, which would poison other test files.
 // ============================================================================
 
-/**
- * The privileges the mocked PostgreSQL role reports to the agent profile's
- * open-time check. All false = a least-privilege role, which is what the profile
- * requires: a read-only transaction does not stop server-side file access or
- * program execution, so the role is part of that boundary (#328).
- */
-let mockPgRolePrivileges: Record<string, boolean> = {
-  is_superuser: false,
-  reads_server_files: false,
-  writes_server_files: false,
-  executes_programs: false,
-};
+/** The directory every stand-in file lives in, removed once the file's tests ended. */
+const STAND_IN_DIR = mkdtempSync(join(tmpdir(), "libredb-factory-stand-in-"));
 
-const mockPgQuery = async (sql?: string) =>
-  typeof sql === "string" && /is_superuser/i.test(sql)
-    ? { rows: [{ ...mockPgRolePrivileges }], fields: [] }
-    : { rows: [], fields: [] };
-
-const mockPgPool = {
-  query: mockPgQuery,
-  connect: async () => ({ query: mockPgQuery, release: () => {} }),
-  end: async () => {},
-  on: () => {},
-};
+/** Counts the file's tests, so a stand-in file is a test's own and never one an earlier test left a handle open on. */
+let standInRound = 0;
 
 /**
- * The configuration of every pg Pool a PostgreSQL provider built, oldest first, so the pool an owned
- * provider opens (docs/GOVERNANCE.md#per-user-providers) is read where the driver receives it. A test that reads it
- * empties it first.
+ * A LibreDB connection on a store of its own, one file per connection id within a test (and per `file` a case names,
+ * for two records of one id): the file is created as an empty store the first time it is named, so a read-only
+ * profile opens it as a writable editor does. A real open takes the file's lock, so two ids never share a file.
  */
-const pgPoolConfigs: { min?: number; max?: number; idleTimeoutMillis?: number }[] = [];
-
-// The provider imports `types` from pg for its per-pool parsers, so the mock has to export
-// it. These rows never reach a parser, and the real registry is passed rather than a stub.
-// `Client` likewise: the provider subclasses it to keep server notices (#1401), and the
-// mocked pool never builds one.
-const { types: realPgTypes, Client: realPgClient } = await import("pg");
-
-class MockPgPool {
-  constructor(config: { min?: number; max?: number; idleTimeoutMillis?: number }) {
-    pgPoolConfigs.push(config);
-    return mockPgPool;
-  }
+function standIn(id: string, overrides: Partial<DatabaseConnection> = {}, file = id): DatabaseConnection {
+  const database = join(STAND_IN_DIR, `${standInRound}-${file.replace(/[^A-Za-z0-9-]/g, "_")}.libredb`);
+  if (!existsSync(database)) libreOpen({ path: database }).close();
+  return makeConnection("libredb", { id, database, ...overrides });
 }
 
-/** Run `body` while the mocked pg pool refuses every connect, restoring it after. */
-async function withRefusingPgPool(body: () => Promise<void>): Promise<void> {
-  const originalConnect = mockPgPool.connect;
-  mockPgPool.connect = async () => {
-    throw new Error("connection refused");
-  };
-  try {
-    await body();
-  } finally {
-    mockPgPool.connect = originalConnect;
-  }
-}
+/** The stand-in's display name, read from its record, as a log line or a refusal names its provider. */
+const standInName = (): string => servedEngineRecord("libredb").displayName;
 
-mock.module("pg", () => ({
-  default: { Pool: MockPgPool },
-  Pool: MockPgPool,
-  Client: realPgClient,
-  types: realPgTypes,
-}));
+afterAll(async () => {
+  // The cache is emptied first, then every handle a replaced disconnect left open: Windows refuses to remove a file a
+  // provider still holds open.
+  await clearProviderCache();
+  await Promise.all([...connectedStandIns].map((provider) => libreDBDisconnect.call(provider)));
+  rmSync(STAND_IN_DIR, { recursive: true, force: true });
+});
 
 /**
  * The tunnel this mock stands in for now HAS a far end, and a test can make it a different
@@ -261,7 +223,7 @@ const mockCloseSSHTunnel = mock(async () => {});
 /**
  * The two reports a cached entry point makes on the tunnel it was handed: its provider opened, or it did not and the
  * tunnel is released. Whether a release closes the forward is the pool's decision (it closes only when no other caller
- * is connecting through it and no provider opened on it), and `tests/unit/lib/ssh/tunnel-factory-share.test.ts` drives
+ * is connecting through it and no provider opened on it), and `tests/unit/lib/ssh/tunnel-package-session.test.ts` drives
  * that against the real pool. This release closes, which is the pool's answer for a forward only this call held; a test
  * that needs the pool to keep the forward overrides it.
  */
@@ -323,8 +285,24 @@ const {
   logUnclaimedOpen,
 } = await import("@/lib/db/factory");
 const { assertReadOnlyHonoured: assertReadOnlyOf } = await import("@/lib/db/open-check");
-const { legacyConnection, legacyProviderEngine, servedEngineRecord } = await import("@/lib/db/server-catalog");
+const { forgetServerCatalog, installServerCatalog, legacyConnection, legacyProviderEngine, servedEngineRecord } =
+  await import("@/lib/db/server-catalog");
 const { craftedCatalog, withCatalog } = await import("../helpers/package-catalog");
+const { LibreDBProvider } = await import("@/lib/db/providers/embedded/libredb");
+
+/**
+ * Every stand-in provider that connected, and LibreDB's own disconnect. A case that makes a disconnect fail or hang
+ * replaces it on the instance, so the file's handle would stay open past the case; the stand-in's `afterAll` closes
+ * each through the class's own disconnect, which closes a handle once, before the directory is removed (Windows
+ * refuses to remove a file that is still open).
+ */
+const connectedStandIns = new Set<DatabaseProvider>();
+const libreDBDisconnect = LibreDBProvider.prototype.disconnect;
+const libreDBConnect = LibreDBProvider.prototype.connect;
+LibreDBProvider.prototype.connect = async function (this: InstanceType<typeof LibreDBProvider>) {
+  connectedStandIns.add(this);
+  return libreDBConnect.call(this);
+};
 const { PLANTED_MASKING_EXEMPTION } = await import("../helpers/package-engine-capabilities");
 /** `assertReadOnlyHonoured` of `connection`, read with its engine's record as the factory's entry points read it. */
 function assertReadOnlyHonoured(connection: DatabaseConnection): void {
@@ -348,6 +326,7 @@ for (const listener of sigintListenersAdded) process.removeListener("SIGINT", li
 // ============================================================================
 
 beforeEach(async () => {
+  standInRound += 1;
   await clearProviderCache();
   // Resets, not clears: a test that overrides one dial or one release and fails before its call would otherwise
   // leave the override queued for whichever later test dials or releases a tunnel next (Bun's mockClear keeps a
@@ -369,23 +348,16 @@ describe("createDatabaseProvider", () => {
     [5000, undefined, 5000],
     [120000, 10000, 10000],
   ])("resolves connection timeout %s with override %s to %s ms", async (saved, override, expected) => {
-    const provider = await createDatabaseProvider(makeConnection("postgres", { queryTimeout: saved }), {
+    const provider = await createDatabaseProvider(standIn("timeout-resolution", { queryTimeout: saved }), {
       queryTimeout: override,
     });
     // Read the effective value consumed by drivers, not just the saved configuration.
     expect((provider as unknown as { queryTimeout: number }).queryTimeout).toBe(expected);
   });
 
-  test('creates provider for type "postgres"', async () => {
-    const conn = makeConnection("postgres");
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("postgres");
-  });
-
   test("a connection with readOnly: true on an engine that cannot honour it is refused before anything is built", async () => {
-    const conn = { ...makeConnection("postgres"), readOnly: true };
-    expect(() => assertReadOnlyHonoured(conn)).toThrow("readOnly: true is refused for postgres");
+    const conn = { ...standIn("read-only-unhonoured"), readOnly: true };
+    expect(() => assertReadOnlyHonoured(conn)).toThrow("readOnly: true is refused for libredb");
     await expect(createDatabaseProvider(conn)).rejects.toThrow(DatabaseConfigError);
   });
 
@@ -443,13 +415,13 @@ describe("createDatabaseProvider", () => {
       }
     }
 
-    // PostgreSQL declares its own COMMIT synonyms. The MySQL, Oracle and Db2 provider packages state their own
-    // (`editor.implicitCommit`).
-    expect(implicitCommitTypes.sort()).toEqual(["postgres"]);
+    // No legacy provider left declares COMMIT synonyms: the PostgreSQL, MySQL, Oracle and Db2 provider packages state
+    // their own (`editor.implicitCommit`).
+    expect(implicitCommitTypes).toEqual([]);
 
-    // The positive half, pinned by name: exactly one legacy provider holds a transaction
-    // session, so a second (or a lost one) fails here and not only in the loop above.
-    expect(declaringTypes.sort()).toEqual(["postgres"]);
+    // The positive half, pinned by name: no legacy provider left holds a transaction session, so one that gains the
+    // trio fails here and not only in the loop above.
+    expect(declaringTypes).toEqual([]);
   });
 
   // ─── supportsQueryCancel, by name (#1364) ───
@@ -476,146 +448,19 @@ describe("createDatabaseProvider", () => {
 
     const expected = legacyEngineIds().filter((type) => !censusOf(type).cancelsStatements);
     expect(expected.length).toBeGreaterThan(0);
-    expect(expected.length).toBeLessThan(legacyEngineIds().length);
+    // No legacy engine cancels a running statement since PostgreSQL's and DuckDB's moves into their provider packages
+    // (#3177), so the census's other side has no subject here (backlog PP398).
+    expect<string[]>(expected).toEqual([...legacyEngineIds()]);
     expect(cannotCancel.sort()).toEqual([...expected].sort());
   });
 });
 
 // ─── getOrCreateProvider ─────────────────────────────────────────────────
-
-describe("getOrCreateProvider", () => {
-  test("creates SSH tunnel when sshTunnel is configured", async () => {
-    // PostgreSQL, an engine that takes a tunnel: a file engine's tunnel is refused before any dial (FND-2 slice 5).
-    const conn = makeConnection("postgres", {
-      id: "ssh-conn",
-      host: "remote-db.example.com",
-      port: 5432,
-      sshTunnel: {
-        enabled: true,
-        host: "bastion.example.com",
-        port: 22,
-        username: "admin",
-        authMethod: "password",
-        password: "secret",
-      },
-    } as Partial<DatabaseConnection>);
-
-    await getOrCreateProvider(conn);
-    expect(mockCreateSSHTunnel).toHaveBeenCalledTimes(1);
-  });
-
-  test("reports the provider that opened through the tunnel to the pool, and releases nothing", async () => {
-    // A provider that opened leaves its forward to the connection's teardown, so a concurrent connect of the same
-    // forward that fails cannot close it under this provider.
-    const conn = makeConnection("postgres", {
-      id: "ssh-tunnel-opened",
-      host: "remote-db.example.com",
-      port: 5432,
-      sshTunnel: {
-        enabled: true,
-        host: "bastion.example.com",
-        port: 22,
-        username: "admin",
-        authMethod: "password",
-        password: "secret",
-      },
-    } as Partial<DatabaseConnection>);
-
-    await getOrCreateProvider(conn);
-
-    const tunnel = await mockCreateSSHTunnel.mock.results[0]?.value;
-    expect(mockTunnelProviderOpened.mock.calls).toEqual([[tunnel]]);
-    expect(mockReleaseUnopenedTunnel).not.toHaveBeenCalled();
-  });
-
-  test("seals the far end the tunnel forwards to, not the one the record names", async () => {
-    // D86. The factory used to build the far end from the RECORD it was handed, while the
-    // pooled tunnel could be forwarding somewhere else entirely, so a plan verified against
-    // a machine the statement never reached. The far end now comes off the tunnel.
-    const forwardedTo = { host: "forwarded-db.internal", port: 15432 };
-    const conn = makeConnection("postgres", {
-      id: "ssh-seal-far-end",
-      host: "record-db.example.com",
-      port: 5432,
-      sshTunnel: {
-        enabled: true,
-        host: "bastion.example.com",
-        port: 22,
-        username: "admin",
-        authMethod: "password",
-        password: "secret",
-      },
-    } as Partial<DatabaseConnection>);
-    // The forward reaches an address this record does not name: a tunnel opened before the
-    // record's host was edited. The factory is handed it and must seal what it reaches.
-    mockCreateSSHTunnel.mockImplementationOnce(async () => ({
-      localHost: "127.0.0.1",
-      localPort: 54321,
-      remoteHost: forwardedTo.host,
-      remotePort: forwardedTo.port,
-      close: mock(async () => {}),
-    }));
-
-    const provider = await getOrCreateProvider(conn);
-
-    const sealed = await connectionFingerprint(provider.config, []);
-    expect(sealed).toBe(await connectionFingerprint({ ...conn, host: forwardedTo.host, port: forwardedTo.port }, []));
-    expect(sealed).not.toBe(await connectionFingerprint(conn, []));
-  });
-
-  test("closes SSH tunnel when provider connect fails", async () => {
-    // The mocked pool refuses, so PostgresProvider.connect() throws after the tunnel is created.
-    const conn = makeConnection("postgres", {
-      id: "ssh-connect-fail",
-      sshTunnel: {
-        enabled: true,
-        host: "bastion.example.com",
-        port: 22,
-        username: "admin",
-        authMethod: "password",
-        password: "secret",
-      },
-    } as Partial<DatabaseConnection>);
-
-    await withRefusingPgPool(async () => {
-      await expect(getOrCreateProvider(conn)).rejects.toThrow(/connection refused|Failed to connect/);
-    });
-
-    expect(mockCreateSSHTunnel).toHaveBeenCalledTimes(1);
-    const tunnel = (await mockCreateSSHTunnel.mock.results[0]?.value) as { close: ReturnType<typeof mock> } | undefined;
-    expect(mockReleaseUnopenedTunnel.mock.calls).toEqual([[tunnel]]);
-    expect(tunnel?.close).toHaveBeenCalledTimes(1);
-    expect(mockTunnelProviderOpened).not.toHaveBeenCalled();
-    expect(getProviderCacheStats().size).toBe(0);
-  });
-
-  test("leaves a tunnel the pool keeps open when provider connect fails", async () => {
-    // createSSHTunnel hands every caller of one forward the same forward, so a failed connect
-    // releases it to the pool and does not close it itself: another provider (e.g. an
-    // execution-profile one) may be connecting or serving through it.
-    const conn = makeConnection("postgres", {
-      id: "ssh-connect-fail-shared",
-      sshTunnel: {
-        enabled: true,
-        host: "bastion.example.com",
-        port: 22,
-        username: "admin",
-        authMethod: "password",
-        password: "secret",
-      },
-    } as Partial<DatabaseConnection>);
-    mockReleaseUnopenedTunnel.mockImplementationOnce(async () => {});
-
-    await withRefusingPgPool(async () => {
-      await expect(getOrCreateProvider(conn)).rejects.toThrow(/connection refused|Failed to connect/);
-    });
-
-    const tunnel = (await mockCreateSSHTunnel.mock.results[0]?.value) as { close: ReturnType<typeof mock> } | undefined;
-    expect(mockReleaseUnopenedTunnel.mock.calls).toEqual([[tunnel]]);
-    expect(tunnel?.close).not.toHaveBeenCalled();
-    expect(getProviderCacheStats().size).toBe(0);
-  });
-});
+//
+// Its SSH tunnel cases (the dial, the report to the pool, the far end it seals and the release when the connect
+// fails) left this file when PostgreSQL moved into its provider package: no legacy engine left takes a tunnel, the
+// legacy factory's paths are deleted in M18a (backlog PP398), and a package engine's tunnel is held in
+// tests/isolated/factory-package-engines.test.ts.
 
 describe("a deadline in the connect (connection, never query)", () => {
   const CONNECT_SENTENCE =
@@ -631,7 +476,7 @@ describe("a deadline in the connect (connection, never query)", () => {
   }
 
   test("getOrCreateProvider raises a ConnectionError with the connection's sentence and caches nothing", async () => {
-    const conn = makeConnection("postgres", { id: "pg-connect-deadline" });
+    const conn = standIn("connect-deadline");
     const restore = await connectTimesOut(conn);
     try {
       const error = await getOrCreateProvider(conn).catch((e: unknown) => e);
@@ -645,7 +490,7 @@ describe("a deadline in the connect (connection, never query)", () => {
   });
 
   test("acquireExecutionProfileProvider raises the same ConnectionError and caches nothing", async () => {
-    const conn = makeConnection("postgres", { id: "pg-profile-connect-deadline" });
+    const conn = standIn("profile-connect-deadline");
     const restore = await connectTimesOut(conn);
     try {
       const error = await acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e);
@@ -664,80 +509,20 @@ describe("a deadline in the connect (connection, never query)", () => {
 // names the session's identity provider subject as `owner`, the cache key frames it, and the provider
 // opens a pool of the user's own share, `ownerPoolMax`. A context without an owner is what every
 // install without governance passes, and the tests above pin that nothing about it changed.
+//
+// The cases of two owners' providers of one connection, their pools and their profiled acquisitions left this file
+// when PostgreSQL moved into its provider package: the factory frames no owner on an engine granted a single-writer
+// file, so no legacy engine left keeps a provider per user, governance opens no package engine until backlog PP123,
+// and the legacy factory's paths are deleted in M18a (backlog PP398). The refusal of a malformed pool size is
+// engine-neutral and runs before the owner is read, so it is held on the LibreDB stand-in.
 
 describe("per-user providers", () => {
-  const owned = (owner: string, ownerPoolMax = 3): EditorExecutionContext => ({ owner, ownerPoolMax });
-
-  test("two owners resolving one connection get two provider instances", async () => {
-    const conn = makeConnection("postgres", { id: "seed:orders" });
-
-    const alice = await getOrCreateProvider(conn, {}, owned("alice-subject"));
-    const bob = await getOrCreateProvider(conn, {}, owned("bob-subject"));
-
-    expect(bob).not.toBe(alice);
-    // The control that the cache is still a cache: the same owner asking again gets its own provider back.
-    expect(await getOrCreateProvider(conn, {}, owned("alice-subject"))).toBe(alice);
-    // And a caller that names no owner gets the provider every such caller shares, apart from both.
-    const shared = await getOrCreateProvider(conn);
-    expect(new Set([alice, bob, shared]).size).toBe(3);
-    expect(getProviderCacheStats()).toEqual({ size: 3, connections: ["seed:orders", "seed:orders", "seed:orders"] });
-  });
-
-  test("an owned provider is created with pool min 0 and max ownerPoolMax", async () => {
-    pgPoolConfigs.length = 0;
-
-    await getOrCreateProvider(makeConnection("postgres", { id: "seed:owned-pool" }), {}, owned("alice-subject", 3));
-    // A caller's own pool options stand, except the size: min and max are the owner's share.
-    await getOrCreateProvider(
-      makeConnection("postgres", { id: "seed:owned-pool-options" }),
-      { pool: { min: 4, max: 50, idleTimeout: 5_000 } },
-      owned("alice-subject", 2),
-    );
-    // Without an owner the pool is the one every provider opened before owners existed.
-    await getOrCreateProvider(makeConnection("postgres", { id: "seed:shared-pool" }));
-
-    expect(pgPoolConfigs.map(({ min, max, idleTimeoutMillis }) => ({ min, max, idleTimeoutMillis }))).toEqual([
-      { min: 0, max: 3, idleTimeoutMillis: 30_000 },
-      { min: 0, max: 2, idleTimeoutMillis: 5_000 },
-      { min: 2, max: 10, idleTimeoutMillis: 30_000 },
-    ]);
-  });
-
-  test("an owner's execution-profile acquisitions are its own too, opened with the owner's pool", async () => {
-    const conn = makeConnection("postgres", { id: "seed:orders-agent" });
-    pgPoolConfigs.length = 0;
-
-    const alice = await acquireExecutionProfileProvider(conn, "agent-read-only", {}, owned("alice-subject"));
-    const bob = await acquireExecutionProfileProvider(conn, "agent-read-only", {}, owned("bob-subject"));
-
-    expect(bob).not.toBe(alice);
-    expect(await acquireExecutionProfileProvider(conn, "agent-read-only", {}, owned("alice-subject"))).toBe(alice);
-    expect(pgPoolConfigs.map(({ min, max }) => ({ min, max }))).toEqual([
-      { min: 0, max: 3 },
-      { min: 0, max: 3 },
-    ]);
-    // The profiled key is the writable key with the profile framed onto it, so the owner is its last part as well.
-    expect(await profiledCacheKey(conn, "agent-read-only", owned("alice-subject"))).toBe(
-      `${await profiledCacheKey(conn, "agent-read-only")}19:owner:alice-subject`,
-    );
-  });
-
   test.each([undefined, 0, -1, 2.5, Number.NaN, "3"])(
     "an owner with ownerPoolMax %p is refused before anything is built or dialled",
     async (ownerPoolMax) => {
       // A pool size pg cannot honour would be replaced or wedged silently: 0 and NaN open its default of 10, and a
       // negative size never hands out a connection. So an owner states a whole size from 1, or nothing is opened.
-      const conn = makeConnection("postgres", {
-        id: "seed:owned-bad-pool",
-        sshTunnel: {
-          enabled: true,
-          host: "bastion.example.com",
-          port: 22,
-          username: "admin",
-          authMethod: "password",
-          password: "secret",
-        },
-      });
+      const conn = standIn("seed:owned-bad-pool");
       const execution = { owner: "alice-subject", ownerPoolMax } as EditorExecutionContext;
 
       const refusals = await Promise.all([
@@ -764,13 +549,21 @@ describe("per-user providers", () => {
 /**
  * Holds every `connect()` of the provider class `conn` builds at one gate the test opens or fails, and records each
  * provider that reached it, so a test can start concurrent opens and see how many built and connected a provider.
+ *
+ * With `opensFile: false` a connect past the gate marks its provider connected without opening the stand-in's file,
+ * for a case whose subject is two providers of one connection open at once: the real open takes the file's lock, so
+ * the second would be refused by the lock rather than answer what the case asks of the factory.
  */
-async function gateConnects(conn: DatabaseConnection) {
+async function gateConnects(conn: DatabaseConnection, { opensFile = true }: { opensFile?: boolean } = {}) {
   // Built without its tunnel, which only an entry point that opens one may build with.
   const prototype = Object.getPrototypeOf(
     await createDatabaseProvider({ ...conn, sshTunnel: undefined }),
   ) as DatabaseProvider;
-  const original = prototype.connect;
+  const original = opensFile
+    ? prototype.connect
+    : async function (this: DatabaseProvider) {
+        (this as unknown as { setConnected(connected: boolean): void }).setConnected(true);
+      };
   const connected: DatabaseProvider[] = [];
   const arrivals: { count: number; resolve: () => void }[] = [];
   let open: () => void = () => {};
@@ -847,22 +640,9 @@ function countDisconnects(provider: DatabaseProvider): { readonly count: number 
   return counter;
 }
 
-const TUNNELLED: Partial<DatabaseConnection> = {
-  sshTunnel: {
-    enabled: true,
-    host: "bastion.example.com",
-    port: 22,
-    username: "admin",
-    authMethod: "password",
-    password: crypto.randomUUID(),
-  },
-} as Partial<DatabaseConnection>;
-
 describe("one open in flight per cache key", () => {
-  const owned = (owner: string): EditorExecutionContext => ({ owner, ownerPoolMax: 3 });
-
   test("two concurrent first calls for one connection build, connect and cache one provider", async () => {
-    const conn = makeConnection("postgres", { id: "open-once-shared" });
+    const conn = standIn("open-once-shared");
     const gate = await gateConnects(conn);
     const digests = trackDigests();
     try {
@@ -883,8 +663,10 @@ describe("one open in flight per cache key", () => {
     }
   });
 
-  test("a connect two concurrent callers share fails once for both, releases the tunnel once and caches nothing", async () => {
-    const conn = makeConnection("postgres", { id: "open-once-fails", ...TUNNELLED });
+  // The release of the tunnel such a connect dialled left with PostgreSQL's move: no legacy engine left takes a tunnel
+  // (backlog PP398).
+  test("a connect two concurrent callers share fails once for both and caches nothing", async () => {
+    const conn = standIn("open-once-fails");
     const gate = await gateConnects(conn);
     const digests = trackDigests();
     try {
@@ -893,16 +675,13 @@ describe("one open in flight per cache key", () => {
       await gate.reached(1);
       await digests.settled();
       await turns(20);
-      const failure = new ConnectionError("The server refused the connection.", "postgres");
+      const failure = new ConnectionError("The server refused the connection.", "libredb");
       gate.fail(failure);
       const [one, two] = await Promise.all([first, second]);
       expect(one).toBe(failure);
       expect(two).toBe(failure);
       expect(errorOutcome(one)).toBe("not-sent");
       expect(gate.connected).toHaveLength(1);
-      expect(mockCreateSSHTunnel).toHaveBeenCalledTimes(1);
-      const tunnel = (await mockCreateSSHTunnel.mock.results[0]?.value) as { close: ReturnType<typeof mock> };
-      expect(mockReleaseUnopenedTunnel.mock.calls).toEqual([[tunnel]]);
       expect(getProviderCacheStats().size).toBe(0);
     } finally {
       gate.restore();
@@ -915,25 +694,11 @@ describe("one open in flight per cache key", () => {
     expect(getProviderCacheStats().size).toBe(1);
   });
 
-  test("two owners' concurrent first calls still build two providers", async () => {
-    const conn = makeConnection("postgres", { id: "open-once-owners" });
-    const gate = await gateConnects(conn);
-    try {
-      const alice = getOrCreateProvider(conn, {}, owned("alice-subject"));
-      const bob = getOrCreateProvider(conn, {}, owned("bob-subject"));
-      await gate.reached(2);
-      gate.open();
-      const [forAlice, forBob] = await Promise.all([alice, bob]);
-      expect(forAlice).not.toBe(forBob);
-      expect(gate.connected).toHaveLength(2);
-      expect(getProviderCacheStats().size).toBe(2);
-    } finally {
-      gate.restore();
-    }
-  });
+  // Two owners' concurrent first calls left with PostgreSQL's move: the factory frames no owner on an engine granted a
+  // single-writer file, so no legacy engine left keeps a provider per owner (backlogs PP123 and PP398).
 
   test("a joiner naming another query timeout takes the timeout path after the shared open", async () => {
-    const conn = makeConnection("postgres", { id: "open-once-timeout", queryTimeout: 1_000 });
+    const conn = standIn("open-once-timeout", { queryTimeout: 1_000 });
     const other = { ...conn, queryTimeout: 2_000 };
     const gate = await gateConnects(conn);
     const digests = trackDigests();
@@ -960,7 +725,7 @@ describe("one open in flight per cache key", () => {
   });
 
   test("twelve concurrent first acquisitions of one connection and profile construct one provider", async () => {
-    const conn = makeConnection("postgres", { id: "open-once-profiled" });
+    const conn = standIn("open-once-profiled");
     const gate = await gateConnects(conn);
     const digests = trackDigests();
     try {
@@ -983,9 +748,9 @@ describe("one open in flight per cache key", () => {
   test("an open that fails after every caller stopped waiting is logged by its connection, kind and code, never its text", () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
-      logUnclaimedOpen(new ConnectionError(`refused by ${crypto.randomUUID()}`, "postgres"), {
+      logUnclaimedOpen(new ConnectionError(`refused by ${crypto.randomUUID()}`, "libredb"), {
         key: "key",
-        meta: { connectionId: "seed:orders", frame: "frame", budget: 1_000, name: "seed:orders (PostgreSQL)" },
+        meta: { connectionId: "seed:orders", frame: "frame", budget: 1_000, name: "seed:orders (LibreDB)" },
         signal: new AbortController().signal,
       });
       expect(warn.mock.calls).toEqual([
@@ -1016,7 +781,7 @@ describe("a caller's own wait for an open", () => {
   }
 
   test("a caller whose wait ends stops waiting with its reason, and the others still get the open", async () => {
-    const conn = makeConnection("postgres", { id: "open-wait-leaves" });
+    const conn = standIn("open-wait-leaves");
     const gate = await gateConnects(conn);
     const digests = trackDigests();
     try {
@@ -1041,7 +806,7 @@ describe("a caller's own wait for an open", () => {
   });
 
   test("an open every caller stopped waiting for is admitted once and served from the cache", async () => {
-    const conn = makeConnection("postgres", { id: "open-wait-admitted" });
+    const conn = standIn("open-wait-admitted");
     const gate = await gateConnects(conn);
     const digests = trackDigests();
     try {
@@ -1071,7 +836,7 @@ describe("a caller's own wait for an open", () => {
   });
 
   test("an open that fails after every caller stopped waiting is logged by its connection, kind and code, never its text", async () => {
-    const conn = makeConnection("postgres", { id: "open-wait-unclaimed" });
+    const conn = standIn("open-wait-unclaimed");
     const gate = await gateConnects(conn);
     const digests = trackDigests();
     const rejections: unknown[] = [];
@@ -1094,7 +859,7 @@ describe("a caller's own wait for an open", () => {
       wait.abort(reason);
       expect(await caller).toBe(reason);
       const marker = randomUUID();
-      gate.fail(new ConnectionError(`refused by ${marker}`, "postgres"));
+      gate.fail(new ConnectionError(`refused by ${marker}`, "libredb"));
       await unclaimedLogged;
       await turns(2);
 
@@ -1117,7 +882,7 @@ describe("a caller's own wait for an open", () => {
   });
 
   test("a caller whose wait already ended builds and connects nothing", async () => {
-    const conn = makeConnection("postgres", { id: "open-wait-ended" });
+    const conn = standIn("open-wait-ended");
     const gate = await gateConnects(conn);
     try {
       const wait = new AbortController();
@@ -1138,7 +903,7 @@ describe("a caller's own wait for an open", () => {
 
 describe("an execution-profile acquisition's own wait", () => {
   test("a caller whose wait ends stops waiting while the open goes on and admits itself once", async () => {
-    const conn = makeConnection("postgres", { id: "profiled-wait-leaves" });
+    const conn = standIn("profiled-wait-leaves");
     const gate = await gateConnects(conn);
     const digests = trackDigests();
     try {
@@ -1168,7 +933,7 @@ describe("an execution-profile acquisition's own wait", () => {
   });
 
   test("a profile acquisition without a wait waits for the open as before", async () => {
-    const conn = makeConnection("postgres", { id: "profiled-wait-none" });
+    const conn = standIn("profiled-wait-none");
     const gate = await gateConnects(conn);
     const digests = trackDigests();
     try {
@@ -1217,7 +982,7 @@ describe("an open's deadline, its engine's connect budget", () => {
     `The connection did not open within ${seconds} seconds, so Studio stopped waiting for it and sent nothing.`;
 
   test("an open still connecting at its engine's connect budget answers StudioTimeoutRefusal not-sent to every caller, one without a wait included", async () => {
-    const conn = makeConnection("postgres", { id: "open-deadline-callers" });
+    const conn = standIn("open-deadline-callers");
     const gate = await gateConnects(conn);
     const digests = trackDigests();
     // Long enough for the joiner's digests to settle and join the open before its deadline.
@@ -1248,8 +1013,8 @@ describe("an open's deadline, its engine's connect budget", () => {
   });
 
   test("the next call after an open's deadline builds and connects a new provider", async () => {
-    const conn = makeConnection("postgres", { id: "open-deadline-next" });
-    const gate = await gateConnects(conn);
+    const conn = standIn("open-deadline-next");
+    const gate = await gateConnects(conn, { opensFile: false });
     budgetOverride = 40;
     try {
       const expired = await getOrCreateProvider(conn).catch((error: unknown) => error);
@@ -1270,8 +1035,8 @@ describe("an open's deadline, its engine's connect budget", () => {
   });
 
   test("a provider whose connect settles after its open's deadline is closed once and never cached", async () => {
-    const conn = makeConnection("postgres", { id: "open-deadline-late" });
-    const gate = await gateConnects(conn);
+    const conn = standIn("open-deadline-late");
+    const gate = await gateConnects(conn, { opensFile: false });
     budgetOverride = 40;
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
@@ -1301,7 +1066,7 @@ describe("an open's deadline, its engine's connect budget", () => {
   });
 
   test("an execution-profile open ends at the same budget", async () => {
-    const conn = makeConnection("postgres", { id: "open-deadline-profiled" });
+    const conn = standIn("open-deadline-profiled");
     const gate = await gateConnects(conn);
     budgetOverride = 40;
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
@@ -1324,7 +1089,6 @@ describe("an open's deadline, its engine's connect budget", () => {
 // ─── an open a removal or a cache close overtakes (docs/providers/CONTRACT.md, clause C-44) ────────────────────
 
 describe("an open a removal or a cache close overtakes", () => {
-  const owned = (owner: string): EditorExecutionContext => ({ owner, ownerPoolMax: 3 });
   /** Lets every pending promise settle: bun's fake timers leave setImmediate real. */
   const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
   const OVERTAKEN =
@@ -1334,8 +1098,10 @@ describe("an open a removal or a cache close overtakes", () => {
     jest.useRealTimers();
   });
 
+  // The release of the tunnel such an open dialled left with PostgreSQL's move: no legacy engine left takes a tunnel
+  // (backlog PP398).
   test("a removal of the connection closes an open it overtook and caches nothing", async () => {
-    const conn = makeConnection("postgres", { id: "overtaken", ...TUNNELLED });
+    const conn = standIn("overtaken");
     const gate = await gateConnects(conn);
     try {
       const opening = getOrCreateProvider(conn).catch((error: unknown) => error);
@@ -1351,40 +1117,20 @@ describe("an open a removal or a cache close overtakes", () => {
       expect(errorOutcome(error)).toBe("not-sent");
       expect(disconnects.count).toBe(1);
       expect(gate.connected[0]?.isConnected()).toBe(false);
-      const tunnel = (await mockCreateSSHTunnel.mock.results[0]?.value) as { close: ReturnType<typeof mock> };
-      expect(mockReleaseUnopenedTunnel.mock.calls).toEqual([[tunnel]]);
-      expect(mockTunnelProviderOpened).not.toHaveBeenCalled();
       expect(getProviderCacheStats().size).toBe(0);
     } finally {
       gate.restore();
     }
   });
 
-  test("an owner-scoped removal overtakes only that owner's open", async () => {
-    const conn = makeConnection("postgres", { id: "overtaken-owner" });
-    const gate = await gateConnects(conn);
-    try {
-      const alice = getOrCreateProvider(conn, {}, owned("alice-subject")).catch((error: unknown) => error);
-      const bob = getOrCreateProvider(conn, {}, owned("bob-subject"));
-      await gate.reached(2);
-
-      await removeProvider("overtaken-owner", { owner: "alice-subject" });
-      gate.open();
-
-      expect((await alice) as Error).toBeInstanceOf(ConnectionError);
-      const forBob = await bob;
-      expect(forBob.isConnected()).toBe(true);
-      expect(await getOrCreateProvider(conn, {}, owned("bob-subject"))).toBe(forBob);
-      expect(getProviderCacheStats().size).toBe(1);
-    } finally {
-      gate.restore();
-    }
-  });
+  // An owner-scoped removal's overtake left with PostgreSQL's move: the factory frames no owner on an engine granted a
+  // single-writer file, so no legacy engine left keeps an open per owner (backlogs PP123 and PP398).
 
   test("a key-scoped removal overtakes only the open under its key", async () => {
-    const record = makeConnection("postgres", { id: "overtaken-key", user: "alice", password: crypto.randomUUID() });
-    const otherRecord = makeConnection("postgres", { id: "overtaken-key", user: "bob", password: crypto.randomUUID() });
-    const gate = await gateConnects(record);
+    // Two records of one id on two files name two keys; three providers are open at once, two of them on one file.
+    const record = standIn("overtaken-key", {}, "overtaken-key-a");
+    const otherRecord = standIn("overtaken-key", {}, "overtaken-key-b");
+    const gate = await gateConnects(record, { opensFile: false });
     try {
       const editor = getOrCreateProvider(record).catch((error: unknown) => error);
       const profiled = acquireExecutionProfileProvider(record, "agent-read-only").catch((error: unknown) => error);
@@ -1405,7 +1151,7 @@ describe("an open a removal or a cache close overtakes", () => {
   });
 
   test("a cache clear closes an open in flight and names one still opening at the cut", async () => {
-    const conn = makeConnection("postgres", { id: "overtaken-clear" });
+    const conn = standIn("overtaken-clear");
     const gate = await gateConnects(conn);
     try {
       const opening = getOrCreateProvider(conn).catch((error: unknown) => error);
@@ -1428,7 +1174,7 @@ describe("an open a removal or a cache close overtakes", () => {
     }
 
     // A connect that never answers is waited for until the close deadline, and named then.
-    const hanging = makeConnection("postgres", { id: "still-opening" });
+    const hanging = standIn("still-opening");
     const neverOpens = await gateConnects(hanging);
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     const error = spyOn(logger, "error").mockImplementation(() => {});
@@ -1453,7 +1199,7 @@ describe("an open a removal or a cache close overtakes", () => {
       expect(error).toHaveBeenCalledWith(
         "Provider cache close failed",
         expect.objectContaining({
-          message: "Providers not closed: still-opening (PostgreSQL provider, bundled with Studio)",
+          message: `Providers not closed: still-opening (${standInName()} provider, bundled with Studio)`,
         }),
         { route: "shutdown" },
       );
@@ -1476,7 +1222,7 @@ describe("an open a removal or a cache close overtakes", () => {
   });
 
   test("a cache clear names an open its deadline ended that is still connecting at the cut", async () => {
-    const hanging = makeConnection("postgres", { id: "expired-still-opening" });
+    const hanging = standIn("expired-still-opening");
     const neverOpens = await gateConnects(hanging);
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     const error = spyOn(logger, "error").mockImplementation(() => {});
@@ -1506,7 +1252,7 @@ describe("an open a removal or a cache close overtakes", () => {
       expect(error).toHaveBeenCalledWith(
         "Provider cache close failed",
         expect.objectContaining({
-          message: "Providers not closed: expired-still-opening (PostgreSQL provider, bundled with Studio)",
+          message: `Providers not closed: expired-still-opening (${standInName()} provider, bundled with Studio)`,
         }),
         { route: "shutdown" },
       );
@@ -1526,7 +1272,7 @@ describe("an open a removal or a cache close overtakes", () => {
   });
 
   test("a cache clear names an open that connected and is still inside its own close at the cut as closing, not connecting", async () => {
-    const conn = makeConnection("postgres", { id: "still-closing" });
+    const conn = standIn("still-closing");
     const gate = await gateConnects(conn);
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
@@ -1574,14 +1320,14 @@ describe("an open a removal or a cache close overtakes", () => {
   });
 
   test("an overtaken open whose close fails is logged by its kind and code, and its callers are still answered", async () => {
-    const conn = makeConnection("postgres", { id: "overtaken-close-fails" });
+    const conn = standIn("overtaken-close-fails");
     const gate = await gateConnects(conn);
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
       const opening = getOrCreateProvider(conn).catch((error: unknown) => error);
       await gate.reached(1);
       (gate.connected[0] as DatabaseProvider).disconnect = async () => {
-        throw new ConnectionError(`pool ended by ${crypto.randomUUID()}`, "postgres");
+        throw new ConnectionError(`pool ended by ${crypto.randomUUID()}`, "libredb");
       };
       await removeProvider("overtaken-close-fails");
       gate.open();
@@ -1598,7 +1344,7 @@ describe("an open a removal or a cache close overtakes", () => {
   });
 
   test("an overtaken open whose close never settles is cut at the close deadline and logged", async () => {
-    const conn = makeConnection("postgres", { id: "overtaken-close-hangs" });
+    const conn = standIn("overtaken-close-hangs");
     const gate = await gateConnects(conn);
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
@@ -1635,14 +1381,14 @@ describe("an open a removal or a cache close overtakes", () => {
   });
 
   test("an overtaken open whose connect fails rejects with its own error and closes nothing", async () => {
-    const conn = makeConnection("postgres", { id: "overtaken-fails" });
+    const conn = standIn("overtaken-fails");
     const gate = await gateConnects(conn);
     try {
       const opening = getOrCreateProvider(conn).catch((error: unknown) => error);
       await gate.reached(1);
       const disconnects = countDisconnects(gate.connected[0] as DatabaseProvider);
       await removeProvider("overtaken-fails");
-      const failure = new ConnectionError("The server refused the connection.", "postgres");
+      const failure = new ConnectionError("The server refused the connection.", "libredb");
       gate.fail(failure);
       expect(await opening).toBe(failure);
       expect(disconnects.count).toBe(0);
@@ -1663,7 +1409,7 @@ describe("an open a removal or a cache close overtakes", () => {
     cached: () => string[],
   ): Promise<{ hops: number; cached: boolean; disconnects: number }[]> {
     const prototype = Object.getPrototypeOf(
-      await createDatabaseProvider(makeConnection("postgres")),
+      await createDatabaseProvider(standIn("overtaken-after-connect")),
     ) as DatabaseProvider;
     const original = prototype.connect;
     let afterConnect: (provider: DatabaseProvider) => void = () => {};
@@ -1684,7 +1430,7 @@ describe("an open a removal or a cache close overtakes", () => {
           removal = turn.then(() => removeProvider(id));
         };
         // oxlint-disable-next-line no-await-in-loop -- each removal is timed in microtasks from its own connect, so the opens run one at a time.
-        await open(makeConnection("postgres", { id })).catch(() => null);
+        await open(standIn(id)).catch(() => null);
         // oxlint-disable-next-line no-await-in-loop -- as above: the next open starts once this removal ended.
         await removal;
         results.push({ hops, cached: cached().includes(id), disconnects: disconnects.count });
@@ -1696,7 +1442,7 @@ describe("an open a removal or a cache close overtakes", () => {
   }
 
   test("an open that settles while the caches close is closed once, admits nothing and answers not-sent, in either cache", async () => {
-    const slow = await getOrCreateProvider(makeConnection("postgres", { id: "closing-slowly" }));
+    const slow = await getOrCreateProvider(standIn("closing-slowly"));
     const slowDisconnect = slow.disconnect.bind(slow);
     let releaseSlow: () => void = () => {};
     const slowGate = new Promise<void>((resolve) => {
@@ -1706,8 +1452,8 @@ describe("an open a removal or a cache close overtakes", () => {
       await slowGate;
       await slowDisconnect();
     };
-    const editorConn = makeConnection("postgres", { id: "opened-while-closing" });
-    const profiledConn = makeConnection("postgres", { id: "acquired-while-closing" });
+    const editorConn = standIn("opened-while-closing");
+    const profiledConn = standIn("acquired-while-closing");
     const gate = await gateConnects(editorConn);
     try {
       let cleared = false;
@@ -1775,25 +1521,26 @@ describe("editorCacheKey and findCachedEditorEntry", () => {
     return entry === null ? null : entry.opened.form === "provider" ? entry.opened.provider : entry;
   };
 
+  // The keys of another owner left this file when PostgreSQL moved into its provider package: the factory frames no
+  // owner on an engine granted a single-writer file, so no legacy engine left keys a provider by owner (backlogs PP123
+  // and PP398).
   test("editorCacheKey is the frame getOrCreateProvider caches under, and findCachedEditorEntry answers the entry cached there", async () => {
-    // The transaction route records the key a governed begin resolved and later looks the entry up by it, to roll
-    // back a transaction whose credential changed; both only work if this key is the one the provider is cached under.
-    const writer = makeConnection("postgres", { id: "seed:orders", user: "writer", password: "write-secret" });
-    const reader = makeConnection("postgres", { id: "seed:orders", user: "reader", password: "read-secret" });
+    // The transaction route records the key a begin resolved and later looks the entry up by it, to roll back a
+    // transaction whose record changed; both only work if this key is the one the provider is cached under.
+    const writer = standIn("seed:orders", {}, "seed-orders-writer");
+    const reader = standIn("seed:orders", {}, "seed-orders-reader");
 
-    const provider = await getOrCreateProvider(writer, {}, owned("alice-subject"));
+    const provider = await getOrCreateProvider(writer);
 
-    expect(cachedProviderOf(writer, await editorCacheKey(writer, owned("alice-subject")))).toBe(provider);
-    // Another credential, another owner, or no owner at all names another key, under which nothing is cached.
-    expect(cachedProviderOf(writer, await editorCacheKey(reader, owned("alice-subject")))).toBeNull();
-    expect(cachedProviderOf(writer, await editorCacheKey(writer, owned("bob-subject")))).toBeNull();
-    expect(cachedProviderOf(writer, await editorCacheKey(writer))).toBeNull();
+    expect(cachedProviderOf(writer, await editorCacheKey(writer))).toBe(provider);
+    // Another record of the same id names another key, under which nothing is cached.
+    expect(cachedProviderOf(writer, await editorCacheKey(reader))).toBeNull();
     // A lookup opens nothing.
     expect(getProviderCacheStats().size).toBe(1);
   });
 
   test("editorCacheKey refuses a connection without an id, as getOrCreateProvider does", async () => {
-    const refusal = await editorCacheKey(makeConnection("postgres", { id: "" }), owned("alice-subject")).catch(
+    const refusal = await editorCacheKey(standIn("", {}, "no-id"), owned("alice-subject")).catch(
       (error: unknown) => error,
     );
 
@@ -1806,9 +1553,9 @@ describe("editorCacheKey and findCachedEditorEntry", () => {
 
 describe("removeProvider", () => {
   test("the shared entries of a connection are disconnected beside each other, each leaving the cache once its own disconnect answers", async () => {
-    // One connection id opened with two credentials holds two shared entries in the writable cache.
-    const first = makeConnection("postgres", { id: "remove-beside", password: "first" });
-    const second = makeConnection("postgres", { id: "remove-beside", password: "second" });
+    // One connection id opened with two records holds two shared entries in the writable cache.
+    const first = standIn("remove-beside", {}, "remove-beside-first");
+    const second = standIn("remove-beside", {}, "remove-beside-second");
     const providers = [await getOrCreateProvider(first), await getOrCreateProvider(second)];
     expect(providers[0]).not.toBe(providers[1]);
     expect(getProviderCacheStats().size).toBe(2);
@@ -1877,8 +1624,8 @@ describe("removeProvider", () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
       const password = randomUUID();
-      const secret = makeConnection("postgres", { id: "remove-secret", password });
-      const clean = makeConnection("postgres", { id: "remove-clean" });
+      const secret = standIn("remove-secret", { password });
+      const clean = standIn("remove-clean");
       failsToDisconnect(await getOrCreateProvider(secret), echoing(password));
       failsToDisconnect(await acquireExecutionProfileProvider(secret, "agent-read-only"), echoing(password));
       failsToDisconnect(await getOrCreateProvider(clean), new Error("disconnect failed"));
@@ -1911,26 +1658,9 @@ describe("removeProvider", () => {
     }
   });
 
-  test("a profiled provider's failed disconnect that holds the agent credential is logged withheld", async () => {
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      const agentPassword = randomUUID();
-      const conn = makeConnection("postgres", { id: "remove-agent", agentUser: "agent_ro", agentPassword });
-      failsToDisconnect(await acquireExecutionProfileProvider(conn, "agent-read-only"), echoing(agentPassword));
-
-      await removeProvider("remove-agent");
-
-      expect(warn.mock.calls).toEqual([
-        [
-          "Error disconnecting profiled provider remove-agent",
-          { connectionId: "remove-agent", error: withheldLine("Error") },
-        ],
-      ]);
-      expect(JSON.stringify(warn.mock.calls)).not.toContain(agentPassword);
-    } finally {
-      warn.mockRestore();
-    }
-  });
+  // A profiled provider's failed disconnect that holds the agent credential left this file when PostgreSQL moved into
+  // its provider package: no legacy engine left takes an agent credential, and the legacy factory's paths are deleted
+  // in M18a (backlog PP398).
 
   test("a failed disconnect is logged withheld for every form of the connection's credential", async () => {
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
@@ -1938,9 +1668,7 @@ describe("removeProvider", () => {
       const password = randomUUID();
       const forms = secretForms([password]);
       const ids = forms.map((_form, index) => `forms-${index}`);
-      const providers = await Promise.all(
-        ids.map((id) => getOrCreateProvider(makeConnection("postgres", { id, password }))),
-      );
+      const providers = await Promise.all(ids.map((id) => getOrCreateProvider(standIn(id, { password }))));
       providers.forEach((provider, index) => failsToDisconnect(provider, new Error(`server said ${forms[index]}`)));
 
       await Promise.all(ids.map((id) => removeProvider(id)));
@@ -1968,66 +1696,9 @@ describe("removeProvider", () => {
 
 describe("removeProvider with an owner scope", () => {
   const owned = (owner: string): EditorExecutionContext => ({ owner, ownerPoolMax: 3 });
-  const TUNNEL: SSHTunnelConfig = {
-    enabled: true,
-    host: "bastion.example.com",
-    port: 22,
-    username: "tunnel",
-    authMethod: "password",
-    password: "example-only-tunnel-password",
-  };
-
-  test("removeProvider with an owner scope removes only that owner's entries", async () => {
-    const conn = makeConnection("postgres", { id: "seed:orders", sshTunnel: TUNNEL });
-    const alice = await getOrCreateProvider(conn, {}, owned("alice-subject"));
-    const aliceAgent = await acquireExecutionProfileProvider(conn, "agent-read-only", {}, owned("alice-subject"));
-    const bob = await getOrCreateProvider(conn, {}, owned("bob-subject"));
-    const bobAgent = await acquireExecutionProfileProvider(conn, "agent-read-only", {}, owned("bob-subject"));
-    const shared = await getOrCreateProvider(conn);
-    const bobBilling = await getOrCreateProvider(
-      makeConnection("postgres", { id: "seed:billing" }),
-      {},
-      owned("bob-subject"),
-    );
-
-    await removeProvider("seed:orders", { owner: "bob-subject" });
-
-    // Bob's providers of the connection are gone, his editor provider and his profiled one alike.
-    expect([bob.isConnected(), bobAgent.isConnected()]).toEqual([false, false]);
-    // Alice's, the one every caller without an owner shares, and Bob's provider of another connection stay open.
-    expect([alice.isConnected(), aliceAgent.isConnected(), shared.isConnected(), bobBilling.isConnected()]).toEqual([
-      true,
-      true,
-      true,
-      true,
-    ]);
-    expect(getProviderCacheStats().connections.sort()).toEqual(["seed:billing", "seed:orders", "seed:orders"]);
-    expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: ["seed:orders"] });
-    // Alice is served her own provider again rather than a new one, so nothing of hers was reopened.
-    expect(await getOrCreateProvider(conn, {}, owned("alice-subject"))).toBe(alice);
-    // The tunnel still serves Alice and the shared entry.
-    expect(mockCloseSSHTunnel).not.toHaveBeenCalled();
-  });
-
-  test("an owner scope closes the connection's SSH tunnel only once no entry serves the connection", async () => {
-    const conn = makeConnection("postgres", { id: "seed:orders", sshTunnel: TUNNEL });
-    await getOrCreateProvider(conn, {}, owned("alice-subject"));
-    await acquireExecutionProfileProvider(conn, "agent-read-only", {}, owned("bob-subject"));
-
-    // Bob's profiled entry still reaches the connection through the tunnel.
-    await removeProvider("seed:orders", { owner: "alice-subject" });
-    expect(mockCloseSSHTunnel).not.toHaveBeenCalled();
-
-    // Bob's removal takes the last entry, so the tunnel goes with it, and a failing close is logged, not thrown.
-    mockCloseSSHTunnel.mockImplementationOnce(async () => {
-      throw new Error("tunnel close failed");
-    });
-    await removeProvider("seed:orders", { owner: "bob-subject" });
-    expect(mockCloseSSHTunnel).toHaveBeenCalledTimes(1);
-    expect(mockCloseSSHTunnel).toHaveBeenCalledWith("seed:orders");
-    expect(getProviderCacheStats().size).toBe(0);
-    expect(getExecutionProfileCacheStats().size).toBe(0);
-  });
+  // The owner scope's removal of one owner's entries and its close of the SSH tunnel left this file when PostgreSQL
+  // moved into its provider package: the factory frames no owner on an engine granted a single-writer file, so no
+  // legacy engine left keeps an owned entry or takes a tunnel (backlogs PP123 and PP398).
 
   test("an owner scope leaves the one handle of a single-writer file, which every owner shares", async () => {
     // A provider per user on such an engine would be a second handle on one file, so the factory opens one handle for
@@ -2053,7 +1724,7 @@ describe("removeProvider with an owner scope", () => {
     ["{ owner: 7 }", { owner: 7 }],
   ])("a scope without an owner string, %s, is refused before anything is removed", async (_label, scope) => {
     // Matching on a missing owner would remove the entries every caller shares, which is not what a scope promises.
-    const conn = makeConnection("postgres", { id: "seed:orders" });
+    const conn = standIn("seed:orders");
     const alice = await getOrCreateProvider(conn, {}, owned("alice-subject"));
     const shared = await getOrCreateProvider(conn);
 
@@ -2077,19 +1748,10 @@ describe("removeProvider with an owner scope", () => {
 // nothing of theirs. The SSH tunnel serves every entry of the connection, so it closes only once nothing serves it.
 
 describe("removeProvider with a key scope", () => {
-  const TUNNEL: SSHTunnelConfig = {
-    enabled: true,
-    host: "bastion.example.com",
-    port: 22,
-    username: "tunnel",
-    authMethod: "password",
-    password: "example-only-tunnel-password",
-  };
-
   test("removeProvider with a key scope removes only the entry its key names", async () => {
-    const alice = makeConnection("postgres", { id: "conn-orders", user: "alice", password: "a-pw", sshTunnel: TUNNEL });
-    const bob = makeConnection("postgres", { id: "conn-orders", user: "bob", password: "b-pw", sshTunnel: TUNNEL });
-    const billing = makeConnection("postgres", { id: "conn-billing", user: "bob", password: "b-pw" });
+    const alice = standIn("conn-orders", {}, "conn-orders-alice");
+    const bob = standIn("conn-orders", {}, "conn-orders-bob");
+    const billing = standIn("conn-billing");
     const alicesProvider = await getOrCreateProvider(alice);
     const bobsProvider = await getOrCreateProvider(bob);
     const billingProvider = await getOrCreateProvider(billing);
@@ -2116,14 +1778,14 @@ describe("removeProvider with a key scope", () => {
 
   test("a key scope removes the profiled entries of the record its key names, and nothing of another record's", async () => {
     // An execution profile caches a record's provider under that record's editor key with the profile framed onto it
-    // (`profiledCacheKey`). A removal by the key must take those entries too, or they and the tunnel they reach the
-    // connection through stay open until the idle sweep.
-    const alice = makeConnection("postgres", { id: "conn-orders", user: "alice", password: "a-pw", sshTunnel: TUNNEL });
-    const bob = makeConnection("postgres", { id: "conn-orders", user: "bob", password: "b-pw", sshTunnel: TUNNEL });
+    // (`profiledCacheKey`). A removal by the key must take those entries too, or they stay open until the idle sweep.
+    // The two profiles that send statements open the stand-in's file read-only beside the editor's handle; the
+    // operations profile borrows the editor's handle on a single-writer file, so it caches no entry of its own here.
+    const alice = standIn("conn-orders", {}, "conn-orders-alice");
+    const bob = standIn("conn-orders", {}, "conn-orders-bob");
     const alicesEditor = await getOrCreateProvider(alice);
     const alicesAgents = [
       await acquireExecutionProfileProvider(alice, "agent-read-only"),
-      await acquireExecutionProfileProvider(alice, "agent-operations"),
       await acquireExecutionProfileProvider(alice, "agent-handover"),
     ];
     const bobsEditor = await getOrCreateProvider(bob);
@@ -2132,19 +1794,14 @@ describe("removeProvider with a key scope", () => {
     await removeProvider("conn-orders", { key: await editorCacheKey(alice) });
 
     // Alice's editor entry goes, and so does her entry under every profile.
-    expect([alicesEditor, ...alicesAgents].map((provider) => provider.isConnected())).toEqual([
-      false,
-      false,
-      false,
-      false,
-    ]);
-    // Bob's record names other keys, so his editor and profiled entries stay, and the tunnel they share stays open.
+    expect([alicesEditor, ...alicesAgents].map((provider) => provider.isConnected())).toEqual([false, false, false]);
+    // Bob's record names other keys, so his editor and profiled entries stay.
     expect([bobsEditor.isConnected(), bobsAgent.isConnected()]).toEqual([true, true]);
     expect(getProviderCacheStats()).toEqual({ size: 1, connections: ["conn-orders"] });
     expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: ["conn-orders"] });
     expect(mockCloseSSHTunnel).not.toHaveBeenCalled();
 
-    // Bob's key takes the last entries of the connection, his profiled one included, so the tunnel closes with them.
+    // Bob's key takes the last entries of the connection, his profiled one included.
     await removeProvider("conn-orders", { key: await editorCacheKey(bob) });
     expect([bobsEditor.isConnected(), bobsAgent.isConnected()]).toEqual([false, false]);
     expect(getProviderCacheStats().size).toBe(0);
@@ -2159,7 +1816,7 @@ describe("removeProvider with a key scope", () => {
   ])(
     "a scope that names no single owner or key string, %s, is refused before anything is removed",
     async (_label, scope) => {
-      const conn = makeConnection("postgres", { id: "conn-orders" });
+      const conn = standIn("conn-orders");
       const provider = await getOrCreateProvider(conn);
 
       const refusal: unknown = await removeProvider("conn-orders", scope as { key: string }).catch(
@@ -2184,7 +1841,6 @@ describe("removeProvider with a key scope", () => {
 // caller shares keeps the path the tests above pin.
 
 describe("teardown of an owned provider", () => {
-  const owned = (owner: string): EditorExecutionContext => ({ owner, ownerPoolMax: 3 });
   /** Lets every pending promise settle: bun's fake timers leave setImmediate real. */
   const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
   const hangs = (): Promise<void> => new Promise<void>(() => {});
@@ -2243,285 +1899,16 @@ describe("teardown of an owned provider", () => {
   /** The first argument of every call `spy` saw, which is the line each log call writes. */
   const lines = (spy: ReturnType<typeof spyOn>): string[] => spy.mock.calls.map((call: unknown[]) => String(call[0]));
 
-  test("teardown of an owned provider in a transaction rolls back, removes the entry before disconnecting, and returns within 15 s when disconnect hangs", async () => {
-    const conn = makeConnection("postgres", { id: "seed:orders" });
-    const provider = await getOrCreateProvider(conn, {}, owned("alice-subject"));
-    const events: string[] = [];
-    openTransaction(provider, events);
-    recordDisconnect(provider, events, hangs);
-    jest.useFakeTimers();
-
-    let returned = false;
-    const removal = removeProvider("seed:orders", { owner: "alice-subject" }).then(() => {
-      returned = true;
-    });
-    await settle();
-
-    // The entry went first, so neither the rollback nor the disconnect ran on a provider a request could still be
-    // handed, and the transaction was rolled back before the provider was closed.
-    expect(events).toEqual(["rollback, 0 cached", "disconnect, 0 cached"]);
-    expect(lines(info)).toContain(
-      "[DB] Rolled back the open transaction of an owned provider of seed:orders before closing it.",
-    );
-    // The disconnect never answers: it is waited for 10 s, so the teardown ends within the 15 s a rollback and a
-    // disconnect may take together, and the pool is abandoned with a line that says so.
-    jest.advanceTimersByTime(9_999);
-    await settle();
-    expect(returned).toBe(false);
-    jest.advanceTimersByTime(1);
-    await removal;
-    expect(lines(warn)).toEqual([
-      "[DB] Abandoned the pool of owned provider seed:orders: its disconnect did not finish within 10000 ms.",
-    ]);
-    expect(getProviderCacheStats().size).toBe(0);
-  });
-
-  test("a rollback that does not finish within 5 s is given up, the provider is still disconnected, and the teardown ends by 15 s", async () => {
-    const provider = await getOrCreateProvider(
-      makeConnection("postgres", { id: "seed:orders" }),
-      {},
-      owned("alice-subject"),
-    );
-    const events: string[] = [];
-    openTransaction(provider, events, hangs);
-    recordDisconnect(provider, events, hangs);
-    jest.useFakeTimers();
-
-    let returned = false;
-    const removal = removeProvider("seed:orders", { owner: "alice-subject" }).then(() => {
-      returned = true;
-    });
-    await settle();
-    expect(events).toEqual(["rollback, 0 cached"]);
-
-    jest.advanceTimersByTime(5_000);
-    await settle();
-    expect(events).toEqual(["rollback, 0 cached", "disconnect, 0 cached"]);
-    jest.advanceTimersByTime(9_999);
-    await settle();
-    expect(returned).toBe(false);
-    jest.advanceTimersByTime(1);
-    await removal;
-    expect(lines(warn)).toEqual([
-      "[DB] The open transaction of an owned provider of seed:orders did not roll back within 5000 ms, so the provider is closed with it open.",
-      "[DB] Abandoned the pool of owned provider seed:orders: its disconnect did not finish within 10000 ms.",
-    ]);
-  });
-
-  test("a rollback that fails is logged, and the provider is still disconnected", async () => {
-    const provider = await getOrCreateProvider(
-      makeConnection("postgres", { id: "seed:orders" }),
-      {},
-      owned("alice-subject"),
-    );
-    const events: string[] = [];
-    openTransaction(provider, events, async () => {
-      throw new Error("Connection terminated unexpectedly");
-    });
-    recordDisconnect(provider, events);
-
-    await removeProvider("seed:orders", { owner: "alice-subject" });
-
-    expect(events).toEqual(["rollback, 0 cached", "disconnect, 0 cached"]);
-    expect(warn.mock.calls).toEqual([
-      [
-        "[DB] The open transaction of an owned provider of seed:orders failed to roll back, so the provider is closed with it open.",
-        { connectionId: "seed:orders", error: "Error: Connection terminated unexpectedly" },
-      ],
-    ]);
-  });
-
-  test("a provider whose transaction state throws is logged as a failed rollback and still disconnected", async () => {
-    // The provider's defect, as a throwing hasRunsInFlight is for the idle sweep: it must not leave the provider open.
-    const provider = await getOrCreateProvider(
-      makeConnection("postgres", { id: "seed:orders" }),
-      {},
-      owned("alice-subject"),
-    );
-    const events: string[] = [];
-    openTransaction(provider, events);
-    Object.assign(provider, {
-      isInTransaction: () => {
-        throw new Error("transaction state unreadable");
-      },
-    });
-    recordDisconnect(provider, events);
-
-    await removeProvider("seed:orders", { owner: "alice-subject" });
-
-    expect(events).toEqual(["disconnect, 0 cached"]);
-    expect(lines(warn)).toEqual([
-      "[DB] The open transaction of an owned provider of seed:orders failed to roll back, so the provider is closed with it open.",
-    ]);
-  });
-
-  test("an owned provider without an open transaction, or without a transaction session at all, is only disconnected, and a failing disconnect is logged", async () => {
-    const postgres = await getOrCreateProvider(
-      makeConnection("postgres", { id: "seed:orders" }),
-      {},
-      owned("alice-subject"),
-    );
-    // A second entry of the same id, its record another database, and with no transaction session at all: its own
-    // members shadow the provider's two transaction methods, so the factory reads none.
-    const sessionless = await getOrCreateProvider(
-      makeConnection("postgres", { id: "seed:orders", port: 6379, database: "other" }),
-      {},
-      owned("alice-subject"),
-    );
-    Object.assign(sessionless, { isInTransaction: undefined, rollbackTransaction: undefined });
-    const events: string[] = [];
-    openTransaction(postgres, events);
-    Object.assign(postgres, { isInTransaction: () => false });
-    recordDisconnect(postgres, events, async () => {
-      throw new Error("pool already ended");
-    });
-    expect(typeof (sessionless as { rollbackTransaction?: unknown }).rollbackTransaction).toBe("undefined");
-    recordDisconnect(sessionless, events);
-
-    await removeProvider("seed:orders", { owner: "alice-subject" });
-
-    // Each left the cache just before its own disconnect: the sessionless entry was still there at the first one.
-    expect(events).toEqual(["disconnect, 1 cached", "disconnect, 0 cached"]);
-    expect(warn.mock.calls).toEqual([
-      [
-        "[DB] Error disconnecting owned provider seed:orders",
-        { connectionId: "seed:orders", error: "Error: pool already ended" },
-      ],
-    ]);
-    expect(lines(info).some((line) => line.includes("Rolled back"))).toBe(false);
-  });
-
-  test("an owned provider's failed rollback and failed disconnect are logged withheld when their text holds the connection's credential", async () => {
-    const password = randomUUID();
-    const provider = await getOrCreateProvider(
-      makeConnection("postgres", { id: "seed:orders", password }),
-      {},
-      owned("alice-subject"),
-    );
-    const events: string[] = [];
-    openTransaction(provider, events, async () => {
-      throw echoing(password);
-    });
-    recordDisconnect(provider, events, async () => {
-      throw echoing(password);
-    });
-
-    await removeProvider("seed:orders", { owner: "alice-subject" });
-
-    expect(events).toEqual(["rollback, 0 cached", "disconnect, 0 cached"]);
-    expect(warn.mock.calls).toEqual([
-      [
-        "[DB] The open transaction of an owned provider of seed:orders failed to roll back, so the provider is closed with it open.",
-        { connectionId: "seed:orders", error: withheldLine("Error") },
-      ],
-      [
-        "[DB] Error disconnecting owned provider seed:orders",
-        { connectionId: "seed:orders", error: withheldLine("Error") },
-      ],
-    ]);
-    expect(JSON.stringify(warn.mock.calls)).not.toContain(password);
-  });
-
-  test("an owner's profiled provider is torn down with its editor provider, and the shared provider keeps today's path", async () => {
-    const conn = makeConnection("postgres", { id: "seed:orders" });
-    const editor = await getOrCreateProvider(conn, {}, owned("alice-subject"));
-    const agent = await acquireExecutionProfileProvider(conn, "agent-read-only", {}, owned("alice-subject"));
-    const shared = await getOrCreateProvider(conn);
-    const events: string[] = [];
-    openTransaction(editor, events);
-    recordDisconnect(editor, events);
-    agent.disconnect = async () => {
-      events.push(`agent disconnect, ${getExecutionProfileCacheStats().size} profiled`);
-    };
-    // Without a scope every entry of the connection goes: the shared one is disconnected while it is still cached,
-    // as before owners existed, and the owned ones are torn down.
-    shared.disconnect = async () => {
-      events.push(`shared disconnect, ${getProviderCacheStats().size} cached`);
-    };
-
-    await removeProvider("seed:orders");
-
-    // The owned editor entry was deleted before its rollback, while the shared one was still cached when it was
-    // disconnected. The owned teardown runs beside the shared disconnect, so only its own order is pinned.
-    expect(events).toContain("rollback, 1 cached");
-    expect(events).toContain("shared disconnect, 1 cached");
-    expect(events).toContain("agent disconnect, 0 profiled");
-    expect(events.indexOf("rollback, 1 cached")).toBeLessThan(
-      events.findIndex((event) => event.startsWith("disconnect")),
-    );
-    expect(events).toHaveLength(4);
-    expect(getProviderCacheStats().size).toBe(0);
-    expect(getExecutionProfileCacheStats().size).toBe(0);
-    expect(mockCloseSSHTunnel).toHaveBeenCalledWith("seed:orders");
-  });
-
-  test("the idle sweep tears down an idle owned provider, rolling back its open transaction, and evicts a shared one as before", async () => {
-    const conn = makeConnection("postgres", { id: "seed:orders" });
-    const editor = await getOrCreateProvider(conn, {}, owned("alice-subject"));
-    const agent = await acquireExecutionProfileProvider(conn, "agent-read-only", {}, owned("alice-subject"));
-    const shared = await getOrCreateProvider(makeConnection("postgres", { id: "idle-shared" }));
-    const events: string[] = [];
-    openTransaction(editor, events);
-    recordDisconnect(editor, events);
-    openTransaction(agent, events);
-    agent.disconnect = async () => {
-      events.push(`agent disconnect, ${getExecutionProfileCacheStats().size} profiled`);
-    };
-    shared.disconnect = async () => {
-      events.push(`shared disconnect, ${getProviderCacheStats().size} cached`);
-    };
-
-    expect(await evictIdleProviders(0)).toBe(3);
-
-    // The shared entry is disconnected first and deleted after, as the sweep always did; each owned entry is deleted
-    // before its transaction is rolled back and it is disconnected.
-    expect(events).toEqual([
-      "rollback, 1 cached",
-      "disconnect, 1 cached",
-      "shared disconnect, 1 cached",
-      "rollback, 0 cached",
-      "agent disconnect, 0 profiled",
-    ]);
-    expect(getProviderCacheStats().size).toBe(0);
-    expect(getExecutionProfileCacheStats().size).toBe(0);
-    expect(mockCloseSSHTunnel).toHaveBeenCalledWith("seed:orders");
-  });
-
-  test("clearProviderCache tears down every owned provider, rolling back an open transaction, beside the shared ones", async () => {
-    const conn = makeConnection("postgres", { id: "seed:orders" });
-    const editor = await getOrCreateProvider(conn, {}, owned("alice-subject"));
-    const agent = await acquireExecutionProfileProvider(conn, "agent-read-only", {}, owned("bob-subject"));
-    const shared = await getOrCreateProvider(conn);
-    const events: string[] = [];
-    openTransaction(editor, events);
-    recordDisconnect(editor, events);
-    agent.disconnect = async () => {
-      events.push("agent disconnect");
-    };
-    shared.disconnect = async () => {
-      events.push("shared disconnect");
-    };
-
-    await clearProviderCache();
-
-    // Every entry leaves its cache as its teardown starts: the shared one was still cached when the owned one's rollback
-    // started, and gone by the time the owned one disconnected.
-    expect(events.sort()).toEqual([
-      "agent disconnect",
-      "disconnect, 0 cached",
-      "rollback, 1 cached",
-      "shared disconnect",
-    ]);
-    expect(getProviderCacheStats().size).toBe(0);
-    expect(getExecutionProfileCacheStats().size).toBe(0);
-  });
+  // The teardown of an owned provider (its rollback within 5 s, its disconnect cut at 10 s, the owner's profiled
+  // provider, the idle sweep and the cache close of owned entries, the shutdown's naming of an owned provider and the
+  // registered owner-scoped removal) left this file when PostgreSQL moved into its provider package: the factory frames
+  // no owner on an engine granted a single-writer file, so no legacy engine left keeps an owned provider, governance
+  // opens no package engine until backlog PP123, and the legacy factory's paths are deleted in M18a (backlog PP398).
+  // A shared provider's teardown is engine-neutral, so it is held on the LibreDB stand-in.
 
   test("a shared provider in a transaction is rolled back before it is closed when the caches close", async () => {
-    const shared = await getOrCreateProvider(makeConnection("postgres", { id: "seed:shared" }));
-    const profiled = await acquireExecutionProfileProvider(
-      makeConnection("postgres", { id: "seed:shared-agent" }),
-      "agent-read-only",
-    );
+    const shared = await getOrCreateProvider(standIn("seed:shared"));
+    const profiled = await acquireExecutionProfileProvider(standIn("seed:shared-agent"), "agent-read-only");
     const events: string[] = [];
     openTransaction(shared, events);
     recordDisconnect(shared, events);
@@ -2545,7 +1932,7 @@ describe("teardown of an owned provider", () => {
   });
 
   test("a shared provider whose disconnect never settles is cut at 10 s and named", async () => {
-    const shared = await getOrCreateProvider(makeConnection("postgres", { id: "seed:shared-hangs" }));
+    const shared = await getOrCreateProvider(standIn("seed:shared-hangs"));
     recordDisconnect(shared, [], hangs);
     const error = spyOn(logger, "error").mockImplementation(() => {});
     resetShutdownHooks();
@@ -2565,7 +1952,7 @@ describe("teardown of an owned provider", () => {
       expect(error).toHaveBeenCalledWith(
         "Provider cache close failed",
         expect.objectContaining({
-          message: "Providers not closed: seed:shared-hangs (PostgreSQL provider, bundled with Studio)",
+          message: `Providers not closed: seed:shared-hangs (${standInName()} provider, bundled with Studio)`,
         }),
         { route: "shutdown" },
       );
@@ -2579,7 +1966,8 @@ describe("teardown of an owned provider", () => {
     }
 
     // Outside the shutdown the same cut lets the clear resolve, within the 15 s a rollback and a close may take.
-    const again = await getOrCreateProvider(makeConnection("postgres", { id: "seed:shared-hangs" }));
+    // The hanging disconnect left the first handle open, so the reopen reads a file of its own.
+    const again = await getOrCreateProvider(standIn("seed:shared-hangs", {}, "seed-shared-hangs-again"));
     recordDisconnect(again, [], hangs);
     let cleared = false;
     const clear = clearProviderCache().then(() => {
@@ -2592,7 +1980,7 @@ describe("teardown of an owned provider", () => {
   });
 
   test("a shared provider whose rollback never settles is cut at 5 s and still closed", async () => {
-    const shared = await getOrCreateProvider(makeConnection("postgres", { id: "seed:shared-rollback-hangs" }));
+    const shared = await getOrCreateProvider(standIn("seed:shared-rollback-hangs"));
     const events: string[] = [];
     openTransaction(shared, events, hangs);
     recordDisconnect(shared, events);
@@ -2616,7 +2004,7 @@ describe("teardown of an owned provider", () => {
   });
 
   test("a shared provider whose rollback fails is logged and still closed", async () => {
-    const shared = await getOrCreateProvider(makeConnection("postgres", { id: "seed:shared-rollback-fails" }));
+    const shared = await getOrCreateProvider(standIn("seed:shared-rollback-fails"));
     const events: string[] = [];
     openTransaction(shared, events, async () => {
       throw new Error("Connection terminated unexpectedly");
@@ -2636,9 +2024,7 @@ describe("teardown of an owned provider", () => {
 
   test("a shared provider's failed rollback at the cache close is logged withheld when its text holds the connection's credential", async () => {
     const password = randomUUID();
-    const shared = await getOrCreateProvider(
-      makeConnection("postgres", { id: "seed:shared-rollback-secret", password }),
-    );
+    const shared = await getOrCreateProvider(standIn("seed:shared-rollback-secret", { password }));
     const events: string[] = [];
     openTransaction(shared, events, async () => {
       throw echoing(password);
@@ -2658,26 +2044,13 @@ describe("teardown of an owned provider", () => {
   });
 
   test("the close the factory registers for the shutdown rejects naming each provider whose close failed, while clearProviderCache resolves", async () => {
-    const POSTGRES = servedEngineRecord("postgres").displayName;
-    const shared = await getOrCreateProvider(makeConnection("postgres", { id: "shutdown-shared" }));
-    const failedRollback = await getOrCreateProvider(
-      makeConnection("postgres", { id: "seed:orders" }),
-      {},
-      owned("alice-subject"),
-    );
-    const closes = await getOrCreateProvider(
-      makeConnection("postgres", { id: "seed:fine" }),
-      {},
-      owned("alice-subject"),
-    );
+    const shared = await getOrCreateProvider(standIn("shutdown-shared"));
+    const alsoFails = await getOrCreateProvider(standIn("shutdown-also-fails"));
+    const closes = await getOrCreateProvider(standIn("seed:fine"));
     const failure = new Error("disconnect failed");
     shared.disconnect = () => Promise.reject(failure);
-    const events: string[] = [];
-    openTransaction(failedRollback, events, async () => {
-      throw new Error("Connection terminated unexpectedly");
-    });
-    recordDisconnect(failedRollback, events);
-    recordDisconnect(closes, events);
+    alsoFails.disconnect = () => Promise.reject(failure);
+    recordDisconnect(closes, []);
     const error = spyOn(logger, "error").mockImplementation(() => {});
     const consoleError = spyOn(console, "error").mockImplementation(() => {});
 
@@ -2687,7 +2060,7 @@ describe("teardown of an owned provider", () => {
       expect(error).toHaveBeenCalledWith(
         "Provider cache close failed",
         expect.objectContaining({
-          message: `Providers not closed: shutdown-shared (${POSTGRES} provider, bundled with Studio), seed:orders (${POSTGRES} provider, bundled with Studio)`,
+          message: `Providers not closed: shutdown-shared (${standInName()} provider, bundled with Studio), shutdown-also-fails (${standInName()} provider, bundled with Studio)`,
         }),
         { route: "shutdown" },
       );
@@ -2699,7 +2072,8 @@ describe("teardown of an owned provider", () => {
       expect(getProviderCacheStats().size).toBe(0);
 
       // Outside the shutdown the same failures are logged and the clear resolves, as an embedder's call expects.
-      const again = await getOrCreateProvider(makeConnection("postgres", { id: "shutdown-shared" }));
+      // The failed disconnect left the first handle open, so the reopen reads a file of its own.
+      const again = await getOrCreateProvider(standIn("shutdown-shared", {}, "shutdown-shared-again"));
       again.disconnect = () => Promise.reject(failure);
       expect(await clearProviderCache()).toBeUndefined();
       expect(getProviderCacheStats().size).toBe(0);
@@ -2709,83 +2083,6 @@ describe("teardown of an owned provider", () => {
       consoleError.mockRestore();
     }
   });
-
-  test("the close the factory registers for the shutdown names an owned provider whose rollback or disconnect timed out or failed, and a profiled one whose close failed", async () => {
-    const postgres = (id: string) => makeConnection("postgres", { id });
-    const rollbackHangs = await getOrCreateProvider(postgres("seed:rollback-hangs"), {}, owned("alice-subject"));
-    const disconnectHangs = await getOrCreateProvider(postgres("seed:disconnect-hangs"), {}, owned("alice-subject"));
-    const disconnectFails = await getOrCreateProvider(postgres("seed:disconnect-fails"), {}, owned("alice-subject"));
-    const closes = await getOrCreateProvider(postgres("seed:fine"), {}, owned("alice-subject"));
-    const profiledOwned = await acquireExecutionProfileProvider(
-      postgres("seed:profiled-owned"),
-      "agent-read-only",
-      {},
-      owned("alice-subject"),
-    );
-    const profiledShared = await acquireExecutionProfileProvider(postgres("seed:profiled-shared"), "agent-read-only");
-    const events: string[] = [];
-    openTransaction(rollbackHangs, events, hangs);
-    recordDisconnect(rollbackHangs, events);
-    recordDisconnect(disconnectHangs, events, hangs);
-    recordDisconnect(disconnectFails, events, async () => {
-      throw new Error("pool already ended");
-    });
-    recordDisconnect(closes, events);
-    recordDisconnect(profiledOwned, events, async () => {
-      throw new Error("pool already ended");
-    });
-    const failure = new Error("disconnect failed");
-    profiledShared.disconnect = () => Promise.reject(failure);
-    const error = spyOn(logger, "error").mockImplementation(() => {});
-    const consoleError = spyOn(console, "error").mockImplementation(() => {});
-
-    resetShutdownHooks();
-    try {
-      jest.useFakeTimers();
-      let outcome: unknown;
-      const run = closeProviderCaches().then((result) => {
-        outcome = result;
-      });
-      await settle();
-      // The rollback is given up at 5 s, and the hanging disconnect at 10 s, inside the 15 s the closes may take.
-      jest.advanceTimersByTime(5_000);
-      await settle();
-      jest.advanceTimersByTime(5_000);
-      await run;
-
-      expect(outcome).toEqual({ cut: 0, failed: 1 });
-      expect(error).toHaveBeenCalledWith(
-        "Provider cache close failed",
-        expect.objectContaining({
-          message:
-            "Providers not closed: seed:rollback-hangs (PostgreSQL provider, bundled with Studio), seed:disconnect-hangs (PostgreSQL provider, bundled with Studio), seed:disconnect-fails (PostgreSQL provider, bundled with Studio), seed:profiled-owned (PostgreSQL provider, bundled with Studio), seed:profiled-shared (PostgreSQL provider, bundled with Studio)",
-        }),
-        { route: "shutdown" },
-      );
-      expect(consoleError).toHaveBeenCalledWith(
-        "[DB] Error disconnecting profiled provider",
-        "seed:profiled-shared",
-        String(failure),
-      );
-      expect(getProviderCacheStats().size).toBe(0);
-      expect(getExecutionProfileCacheStats().size).toBe(0);
-    } finally {
-      resetShutdownHooks();
-      error.mockRestore();
-      consoleError.mockRestore();
-    }
-  });
-
-  test("the factory registers its owner-scoped removal, so the governance loader reaches this cache from another bundle", async () => {
-    const conn = makeConnection("postgres", { id: "seed:orders" });
-    const alice = await getOrCreateProvider(conn, {}, owned("alice-subject"));
-    const bob = await getOrCreateProvider(conn, {}, owned("bob-subject"));
-
-    await removeOwnerProviders("seed:orders", "bob-subject");
-
-    expect([alice.isConnected(), bob.isConnected()]).toEqual([true, false]);
-    expect(getProviderCacheStats()).toEqual({ size: 1, connections: ["seed:orders"] });
-  });
 });
 
 // ─── clearProviderCache ────────────────────────────────────────────────────
@@ -2793,7 +2090,7 @@ describe("teardown of an owned provider", () => {
 describe("clearProviderCache", () => {
   test("a shared and a profiled provider's failed disconnect are logged with Studio's withheld sentence when their text holds the connection's credential", async () => {
     const password = randomUUID();
-    const conn = makeConnection("postgres", { id: "clear-secret", password });
+    const conn = standIn("clear-secret", { password });
     const editor = await getOrCreateProvider(conn);
     const agent = await acquireExecutionProfileProvider(conn, "agent-read-only");
     editor.disconnect = () => Promise.reject(echoing(password));
@@ -2825,7 +2122,7 @@ describe("evictIdleProviders", () => {
     const error = spyOn(console, "error").mockImplementation(() => {});
     try {
       const password = randomUUID();
-      const provider = await getOrCreateProvider(makeConnection("postgres", { id: "throws-secret", password }));
+      const provider = await getOrCreateProvider(standIn("throws-secret", { password }));
       Object.assign(provider, {
         hasRunsInFlight: () => {
           throw echoing(password);
@@ -2851,8 +2148,8 @@ describe("evictIdleProviders", () => {
     const info = spyOn(logger, "info").mockImplementation(() => {});
     try {
       const password = randomUUID();
-      const secret = makeConnection("postgres", { id: "idle-secret", password });
-      const clean = makeConnection("postgres", { id: "idle-clean" });
+      const secret = standIn("idle-secret", { password });
+      const clean = standIn("idle-clean");
       const fails = (provider: DatabaseProvider, failure: Error) => {
         provider.disconnect = async () => {
           throw failure;
@@ -2901,8 +2198,8 @@ describe("importing the factory", () => {
   });
 
   test("the factory registers the close of its caches with the shutdown registry, and running it empties both caches", async () => {
-    await getOrCreateProvider(makeConnection("postgres", { id: "shutdown-shared" }));
-    await acquireExecutionProfileProvider(makeConnection("postgres", { id: "shutdown-profiled" }), "agent-read-only");
+    await getOrCreateProvider(standIn("shutdown-shared"));
+    await acquireExecutionProfileProvider(standIn("shutdown-profiled"), "agent-read-only");
     expect(getProviderCacheStats().size).toBe(1);
     expect(getExecutionProfileCacheStats().size).toBe(1);
 
@@ -2970,12 +2267,11 @@ describe("executionContextFor", () => {
 // ─── acquireExecutionProfileProvider — agent read-only profile (#328) ──────
 
 /**
- * Runs `body` with PostgreSQL's `queryReadOnly` shadowed by `undefined` on its prototype, so an engine on the review
- * record has a provider with no read-only statement path, and restores the prototype afterwards.
+ * Runs `body` with the LibreDB stand-in's `queryReadOnly` shadowed by `undefined` on its prototype, so an engine on the
+ * review record has a provider with no read-only statement path, and restores the prototype afterwards.
  */
-async function withoutPostgresReadOnlyPath<T>(body: () => Promise<T>): Promise<T> {
-  const { PostgresProvider } = await import("@/lib/db/providers/sql/postgres");
-  const prototype = PostgresProvider.prototype as unknown as { queryReadOnly?: unknown };
+async function withoutStandInReadOnlyPath<T>(body: () => Promise<T>): Promise<T> {
+  const prototype = LibreDBProvider.prototype as unknown as { queryReadOnly?: unknown };
   const own = Object.getOwnPropertyDescriptor(prototype, "queryReadOnly");
   Object.defineProperty(prototype, "queryReadOnly", { value: undefined, configurable: true, writable: true });
   try {
@@ -2986,9 +2282,18 @@ async function withoutPostgresReadOnlyPath<T>(body: () => Promise<T>): Promise<T
   }
 }
 
+/**
+ * The agent credential's pair form (the record's null row) on the LibreDB stand-in, whose own record takes no agent
+ * credential: the factory reads the form from the record's grant alone, so its refusals before the open are held here.
+ * A provider the pair opens signs in with the agent's user and password, and the stand-in's provider receives neither
+ * field, so the cases that read the credential a provider was opened with left this file with PostgreSQL's move.
+ */
+const PAIR_FORM = () => craftedCatalog({ libredb: { agentCredentialForm: null } });
+
 describe("acquireExecutionProfileProvider", () => {
-  const pgConn = (overrides: Partial<DatabaseConnection> = {}) =>
-    makeConnection("postgres", { id: "pg-profile", ...overrides });
+  // A profile that sends statements opens the stand-in's file read-only beside the editor's handle (single-writer file
+  // reuse below), so both caches hold an entry of one connection.
+  const profileConn = (overrides: Partial<DatabaseConnection> = {}) => standIn("stand-in-profile", overrides);
 
   /**
    * Deterministic clock for the two cross-cache eviction assertions below.
@@ -3024,10 +2329,10 @@ describe("acquireExecutionProfileProvider", () => {
   }
 
   test("acquires a dedicated provider without touching the shared writable cache", async () => {
-    const shared = await getOrCreateProvider(pgConn());
+    const shared = await getOrCreateProvider(profileConn());
     const statsBefore = getProviderCacheStats();
 
-    const agent = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+    const agent = await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
 
     expect(agent).not.toBe(shared);
     expect(getProviderCacheStats()).toEqual(statsBefore);
@@ -3035,31 +2340,31 @@ describe("acquireExecutionProfileProvider", () => {
   });
 
   test("caches per (connection id, profile) and reuses the dedicated instance", async () => {
-    const first = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
-    const second = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+    const first = await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
+    const second = await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
 
     expect(second).toBe(first);
-    expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: ["pg-profile"] });
+    expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: ["stand-in-profile"] });
     expect(getProviderCacheStats().size).toBe(0);
   });
 
   test("shared-cache acquisitions leave the profile cache untouched", async () => {
-    await getOrCreateProvider(pgConn());
+    await getOrCreateProvider(profileConn());
     expect(getExecutionProfileCacheStats().size).toBe(0);
   });
 
   test("re-acquires when the cached profile provider is disconnected", async () => {
-    const first = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+    const first = await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
     await first.disconnect();
 
-    const second = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+    const second = await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
 
     expect(second).not.toBe(first);
     expect(second.isConnected()).toBe(true);
   });
 
   test("refuses an unknown execution profile (fail closed)", async () => {
-    const error: unknown = await acquireExecutionProfileProvider(pgConn(), "agent-read-write" as never).catch(
+    const error: unknown = await acquireExecutionProfileProvider(profileConn(), "agent-read-write" as never).catch(
       (e: unknown) => e,
     );
 
@@ -3074,11 +2379,10 @@ describe("acquireExecutionProfileProvider", () => {
       // The method is a second precondition beside the review record, for both profiles that send statements: an engine
       // the record lists is still refused when its provider has no `queryReadOnly`, never served `query()`, and the
       // provider is never connected, so no pool or session is opened with the agent's credential and left behind.
-      const { PostgresProvider } = await import("@/lib/db/providers/sql/postgres");
-      const connect = spyOn(PostgresProvider.prototype, "connect");
+      const connect = spyOn(LibreDBProvider.prototype, "connect");
       try {
-        const error: unknown = await withoutPostgresReadOnlyPath(() =>
-          acquireExecutionProfileProvider(pgConn({ id: `pg-no-read-only-path-${profile}` }), profile).catch(
+        const error: unknown = await withoutStandInReadOnlyPath(() =>
+          acquireExecutionProfileProvider(profileConn({ id: `stand-in-no-read-only-path-${profile}` }), profile).catch(
             (e: unknown) => e,
           ),
         );
@@ -3088,7 +2392,7 @@ describe("acquireExecutionProfileProvider", () => {
           "PROFILE_UNSUPPORTED_BY_PROVIDER",
         );
         expect((error as Error).message).toBe(
-          'Provider type "postgres" implements no read-only statement path (queryReadOnly)',
+          'Provider type "libredb" implements no read-only statement path (queryReadOnly)',
         );
         expect(connect).not.toHaveBeenCalled();
         expect(getExecutionProfileCacheStats().size).toBe(0);
@@ -3104,12 +2408,12 @@ describe("acquireExecutionProfileProvider", () => {
     // sends model-authored statements and is served only where the engine is on the
     // review record, while `agent-operations` sends none and calls the curated reporting
     // methods every provider implements. Asserting them together is what keeps a later
-    // simplification from collapsing the two. A crafted record of the file's PostgreSQL
+    // simplification from collapsing the two. A crafted record of the file's LibreDB
     // stand-in grants no agent execution, so the acquisition that sends statements is
     // refused and the same connection still grounds a plan under the operations profile.
-    const connection = pgConn({ id: "pg-operations" });
+    const connection = profileConn({ id: "stand-in-operations" });
 
-    await withCatalog(craftedCatalog({ postgres: { agentExecution: false } }), async () => {
+    await withCatalog(craftedCatalog({ libredb: { agentExecution: false } }), async () => {
       const refused: unknown = await acquireExecutionProfileProvider(connection, "agent-read-only").catch(
         (e: unknown) => e,
       );
@@ -3134,17 +2438,17 @@ describe("acquireExecutionProfileProvider", () => {
     // precondition for both profiles is held by the test "refuses %s on an engine on the
     // review record whose provider implements no read-only statement path, before connecting
     // it, and query() is never the fallback".
-    // Every legacy engine is on the review record since Snowflake's move, so PostgreSQL's record is crafted off it.
-    const refused: unknown = await withCatalog(craftedCatalog({ postgres: { agentExecution: false } }), () =>
-      acquireExecutionProfileProvider(pgConn({ id: "pg-handover-unreviewed" }), "agent-handover").catch(
+    // Every legacy engine is on the review record since Snowflake's move, so the stand-in's record is crafted off it.
+    const refused: unknown = await withCatalog(craftedCatalog({ libredb: { agentExecution: false } }), () =>
+      acquireExecutionProfileProvider(profileConn({ id: "stand-in-handover-unreviewed" }), "agent-handover").catch(
         (e: unknown) => e,
       ),
     );
     expect(refused).toBeInstanceOf(ExecutionProfileError);
     expect((refused as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
 
-    const agent = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
-    const handover = await acquireExecutionProfileProvider(pgConn(), "agent-handover");
+    const agent = await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
+    const handover = await acquireExecutionProfileProvider(profileConn(), "agent-handover");
 
     expect(typeof handover.queryReadOnly).toBe("function");
     expect(handover).not.toBe(agent);
@@ -3157,13 +2461,13 @@ describe("acquireExecutionProfileProvider", () => {
     // read off it would refuse the operations profile, which sends no statement.
     // The spy stands in for the build the legacy provider index loads, which the open reads off the module's exports;
     // it calls the real build, so it records the arguments and changes nothing else about the open.
-    const postgres = await import("@/lib/db/providers/sql/postgres");
-    const realBuild = postgres.POSTGRES_LEGACY_PROVIDER;
-    const constructed = spyOn(postgres, "POSTGRES_LEGACY_PROVIDER").mockImplementation((...args) => realBuild(...args));
+    const libredb = await import("@/lib/db/providers/embedded/libredb");
+    const realBuild = libredb.LIBREDB_LEGACY_PROVIDER;
+    const constructed = spyOn(libredb, "LIBREDB_LEGACY_PROVIDER").mockImplementation((...args) => realBuild(...args));
     try {
-      const operations = await acquireExecutionProfileProvider(pgConn(), "agent-operations");
-      const readOnly = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
-      const handover = await acquireExecutionProfileProvider(pgConn(), "agent-handover");
+      const operations = await acquireExecutionProfileProvider(profileConn(), "agent-operations");
+      const readOnly = await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
+      const handover = await acquireExecutionProfileProvider(profileConn(), "agent-handover");
 
       // The factory adds the process's egress decision to every context it hands a provider (FND-2 slice 2b).
       const egress = egressDecision();
@@ -3182,99 +2486,36 @@ describe("acquireExecutionProfileProvider", () => {
     }
   });
 
-  test("refuses to vend a PostgreSQL profile whose role is too privileged, and caches nothing", async () => {
-    // The provider verifies the role at open (a read-only transaction does not
-    // stop COPY TO PROGRAM or pg_read_file), and the refusal has to reach the
-    // caller intact — not as a generic connection failure — with no half-built
-    // entry left in the profiled cache.
-    mockPgRolePrivileges = { ...mockPgRolePrivileges, executes_programs: true };
-    try {
-      const error: unknown = await acquireExecutionProfileProvider(pgConn({ id: "pg-privileged" }), "agent-read-only")
-        .then(() => null)
-        .catch((e: unknown) => e);
-
-      expect(error).toBeInstanceOf(ExecutionProfileError);
-      expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("PROFILE_PRIVILEGES_TOO_BROAD");
-      expect(getExecutionProfileCacheStats().size).toBe(0);
-    } finally {
-      mockPgRolePrivileges = { ...mockPgRolePrivileges, executes_programs: false };
-    }
-
-    // The same connection is still usable on the editor path: the profile's
-    // requirement must not gate ordinary queries.
-    const shared = await getOrCreateProvider(pgConn({ id: "pg-privileged" }));
-    expect(shared.isConnected()).toBe(true);
-  });
-
-  test("uses the least-privilege agent credential for the profile provider only", async () => {
-    const conn = pgConn({ id: "pg-cred", agentUser: "agent_ro", agentPassword: "agent-secret" });
-
-    const agent = await acquireExecutionProfileProvider(conn, "agent-read-only");
-    const shared = await getOrCreateProvider(conn);
-
-    expect(agent.config.user).toBe("agent_ro");
-    expect(agent.config.password).toBe("agent-secret");
-    expect(shared.config.user).toBe("test");
-  });
+  // The refusal of a role too privileged for the profile, and the least-privilege agent credential a provider signs in
+  // with, left this file with PostgreSQL's move: the role check is PostgreSQL's own, held by its provider package, and
+  // no legacy engine left receives a user or a password (backlog PP398).
 
   test("denies when the agent credential is configured but unresolvable (fail closed)", async () => {
     // "v9:a:b" is shaped like a storage envelope (isEnvelopeClaim), so the factory refuses it
     // without opening it, and never uses it as a plaintext password.
-    const conn = pgConn({ id: "pg-bad-cred", agentUser: "agent_ro", agentPassword: "v9:a:b" });
+    const conn = profileConn({ id: "stand-in-bad-cred", agentUser: "agent_ro", agentPassword: "v9:a:b" });
 
-    const error: unknown = await acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e);
+    const error: unknown = await withCatalog(PAIR_FORM(), () =>
+      acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e),
+    );
 
     expect(error).toBeInstanceOf(ExecutionProfileError);
     expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
     expect(getExecutionProfileCacheStats().size).toBe(0);
   });
 
-  /**
-   * A seed delivers its agent credential as plaintext once resolved, never sealed, and the factory uses a value that is
-   * not shaped like an envelope as written (an envelope-shaped one is refused unopened, isEnvelopeClaim). Projected from
-   * a seed, so the test fails if the projection drops a field.
-   */
-  test("opens every profile of a seed connection under its resolved agent credential, and one without under its own", async () => {
-    const seed = {
-      id: "pg-seed",
-      name: "pg-seed",
-      type: "postgres" as const,
-      host: "localhost",
-      port: 5432,
-      database: "testdb",
-      user: "owner",
-      password: STAND_IN_OWNER_PASSWORD,
-      roles: ["*"],
-    };
-    const withAgent = projectSeedConnection(
-      { ...seed, agentUser: "agent_ro", agentPassword: STAND_IN_AGENT_PASSWORD },
-      ["admin"],
-    );
-    for (const profile of ["agent-read-only", "agent-operations", "agent-handover"] as const) {
-      const provider = await acquireExecutionProfileProvider(withAgent, profile);
-      expect([profile, provider.config.user, provider.config.password]).toEqual([
-        profile,
-        "agent_ro",
-        STAND_IN_AGENT_PASSWORD,
-      ]);
-    }
-    const own = await acquireExecutionProfileProvider(
-      projectSeedConnection({ ...seed, id: "pg-seed-own" }, ["admin"]),
-      "agent-read-only",
-    );
-    expect([own.config.user, own.config.password]).toEqual(["owner", STAND_IN_OWNER_PASSWORD]);
-  });
+  // The profiles of a seed connection opened under its resolved agent credential left this file with PostgreSQL's move:
+  // no legacy engine left receives a user or a password (backlog PP398).
 
   test("refuses a plaintext agent password that reads as a sealed envelope, naming no value", async () => {
     // A value whose text before the first colon is v and digits is read as an envelope, so this plaintext is refused
     // where the same text as `password` would open (docs/SEED_CONNECTIONS.md says so).
     const conn = projectSeedConnection(
       {
-        id: "pg-seed-envelope",
-        name: "pg-seed-envelope",
-        type: "postgres",
-        host: "localhost",
-        user: "owner",
+        id: "stand-in-seed-envelope",
+        name: "stand-in-seed-envelope",
+        type: "libredb",
+        database: profileConn().database,
         agentUser: "agent_ro",
         agentPassword: ["v2", "x"].join(":"),
         roles: ["*"],
@@ -3282,11 +2523,13 @@ describe("acquireExecutionProfileProvider", () => {
       ["admin"],
     );
 
-    const error: unknown = await acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e);
+    const error: unknown = await withCatalog(PAIR_FORM(), () =>
+      acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e),
+    );
 
     expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
     expect((error as Error).message).toBe(
-      'Connection "seed:pg-seed-envelope" configures an agent credential that cannot be resolved',
+      'Connection "seed:stand-in-seed-envelope" configures an agent credential that cannot be resolved',
     );
   });
 
@@ -3299,13 +2542,15 @@ describe("acquireExecutionProfileProvider", () => {
       const versionOne = sealVersionOne(STAND_IN_AGENT_PASSWORD);
       const versionTwo = ["v2", randomBytes(12).toString("base64url"), randomBytes(40).toString("base64url")].join(":");
       for (const [id, agentPassword] of [
-        ["pg-sealed-v1", versionOne],
-        ["pg-sealed-v2", versionTwo],
+        ["stand-in-sealed-v1", versionOne],
+        ["stand-in-sealed-v2", versionTwo],
       ] as const) {
-        const conn = pgConn({ id, agentUser: "agent_ro", agentPassword });
+        const conn = profileConn({ id, agentUser: "agent_ro", agentPassword });
 
         // oxlint-disable-next-line no-await-in-loop -- each refusal is checked on its own.
-        const error: unknown = await acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e);
+        const error: unknown = await withCatalog(PAIR_FORM(), () =>
+          acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e),
+        );
 
         expect(error).toBeInstanceOf(ExecutionProfileError);
         expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
@@ -3318,36 +2563,40 @@ describe("acquireExecutionProfileProvider", () => {
   });
 
   test("denies an agent user without a password (fail closed)", async () => {
-    const conn = pgConn({ id: "pg-user-only", agentUser: "agent_ro" });
+    const conn = profileConn({ id: "stand-in-user-only", agentUser: "agent_ro" });
 
-    const error: unknown = await acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e);
+    const error: unknown = await withCatalog(PAIR_FORM(), () =>
+      acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e),
+    );
 
     expect(error).toBeInstanceOf(ExecutionProfileError);
     expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
   });
 
   test("denies an agent password without a user (fail closed)", async () => {
-    const conn = pgConn({ id: "pg-password-only", agentPassword: "agent-secret" });
+    const conn = profileConn({ id: "stand-in-password-only", agentPassword: "agent-secret" });
 
-    const error: unknown = await acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e);
+    const error: unknown = await withCatalog(PAIR_FORM(), () =>
+      acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e),
+    );
 
     expect(error).toBeInstanceOf(ExecutionProfileError);
     expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
     expect((error as Error).message).toBe(
-      'Connection "pg-password-only" configures an incomplete agent credential (user and password are both required)',
+      'Connection "stand-in-password-only" configures an incomplete agent credential (user and password are both required)',
     );
     expect(getExecutionProfileCacheStats().size).toBe(0);
   });
 
   /**
-   * The token form on the file's PostgreSQL stand-in, granted by a crafted record: the factory reads the form from
-   * the record's grant alone, so the rule is held here whichever shipped engine declares the form. The stand-in's
-   * connect is stubbed for the tests that open it, and none of them names a user of the connection's own, as an engine
-   * that takes its token alone has none.
+   * The token form on the file's LibreDB stand-in, granted by a crafted record: the factory reads the form from the
+   * record's grant alone, so the rule is held here whichever engine declares the form. The stand-in's connect is
+   * stubbed for the tests that open it, and none of them names a user of the connection's own, as an engine that takes
+   * its token alone has none. The case of the token a provider was opened with left this file with PostgreSQL's move:
+   * the stand-in's provider receives no password (backlog PP398).
    */
-  const TOKEN_FORM = craftedCatalog({ postgres: { agentCredentialForm: "token" } });
-  const tokenConn = (overrides: Partial<DatabaseConnection> = {}) =>
-    makeConnection("postgres", { id: "pg-token-agent", ...overrides });
+  const TOKEN_FORM = craftedCatalog({ libredb: { agentCredentialForm: "token" } });
+  const tokenConn = (overrides: Partial<DatabaseConnection> = {}) => standIn("stand-in-token-agent", overrides);
 
   async function tokenConnectStubbed(conn: DatabaseConnection): Promise<() => void> {
     const prototype = Object.getPrototypeOf(await createDatabaseProvider(conn)) as DatabaseProvider;
@@ -3357,32 +2606,10 @@ describe("acquireExecutionProfileProvider", () => {
     return () => spy.mockRestore();
   }
 
-  test("a token engine's agent password alone is the agent's token, and the provider holds no user", async () => {
-    await withCatalog(TOKEN_FORM, async () => {
-      const token = crypto.randomUUID();
-      const conn = tokenConn({
-        id: "pg-agent-token",
-        user: undefined,
-        password: crypto.randomUUID(),
-        agentPassword: token,
-      });
-      const restore = await tokenConnectStubbed(conn);
-      try {
-        const agent = await acquireExecutionProfileProvider(conn, "agent-operations");
-
-        expect(agent.config.password).toBe(token);
-        expect(agent.config.user).toBeUndefined();
-        expect(getExecutionProfileCacheStats().size).toBe(1);
-      } finally {
-        restore();
-      }
-    });
-  });
-
   test("a token engine refuses an agent user beside the agent token", async () => {
     await withCatalog(TOKEN_FORM, async () => {
       const conn = tokenConn({
-        id: "pg-agent-user",
+        id: "stand-in-agent-user",
         user: undefined,
         agentUser: "agent",
         agentPassword: crypto.randomUUID(),
@@ -3394,7 +2621,7 @@ describe("acquireExecutionProfileProvider", () => {
         expect(error).toBeInstanceOf(ExecutionProfileError);
         expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
         expect((error as Error).message).toBe(
-          `Connection "pg-agent-user" configures an agent user, and this engine takes the agent's token alone: clear the agent user`,
+          `Connection "stand-in-agent-user" configures an agent user, and this engine takes the agent's token alone: clear the agent user`,
         );
         expect(getExecutionProfileCacheStats().size).toBe(0);
       } finally {
@@ -3405,7 +2632,7 @@ describe("acquireExecutionProfileProvider", () => {
 
   test("a token engine refuses an agent user with no agent token", async () => {
     await withCatalog(TOKEN_FORM, async () => {
-      const conn = tokenConn({ id: "pg-agent-user-only", user: undefined, agentUser: "agent" });
+      const conn = tokenConn({ id: "stand-in-agent-user-only", user: undefined, agentUser: "agent" });
       const restore = await tokenConnectStubbed(conn);
       try {
         const error: unknown = await acquireExecutionProfileProvider(conn, "agent-operations").catch((e: unknown) => e);
@@ -3420,8 +2647,8 @@ describe("acquireExecutionProfileProvider", () => {
 
   /**
    * The agent credential forms past the user-and-password pair and the token (PR 0.7): `"none"`, which libredb
-   * declares, `"service-account-key"` on a crafted record of the file's Oracle stand-in (no engine Studio bundles
-   * declares it; BigQuery's provider package does), the token form on a crafted record, and
+   * declares, `"service-account-key"` on a crafted record of the LibreDB stand-in (no engine Studio bundles declares it;
+   * BigQuery's provider package does), the token form on a crafted record of the LibreDB stand-in, and
    * `"dedicated-user"` on a crafted record. The factory reads each form from Studio's grant of
    * `policy.agentCredentialForm`, never from the provider it builds. Every refusal lands before the provider connects, which each test holds by
    * stubbing `connect` and asserting it never ran.
@@ -3440,7 +2667,7 @@ describe("acquireExecutionProfileProvider", () => {
       return error as ExecutionProfileError;
     }
 
-    const SERVICE_ACCOUNT_KEY = JSON.stringify({
+    const serviceAccountText = JSON.stringify({
       type: "service_account",
       client_email: "agent@project.iam.gserviceaccount.com",
       private_key: "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n",
@@ -3450,21 +2677,15 @@ describe("acquireExecutionProfileProvider", () => {
       makeConnection("libredb", { id: "libredb-agent", database: CENSUS_LIBREDB_FILE, ...overrides });
 
     /**
-     * The token form and the service-account-key form, each granted on PostgreSQL by a crafted record of its own: no
-     * legacy engine but PostgreSQL takes an agent credential since Db2's and DuckDB's moves into their provider
-     * packages, so the two forms are two catalogs.
+     * The service-account-key form on the LibreDB stand-in, granted by the crafted record, and LibreDB's own `"none"` in
+     * Studio's catalog: LibreDB is the one legacy engine left since PostgreSQL's and DuckDB's moves (#3177), so the two
+     * forms are two catalogs.
      */
-    const AGENT_FORMS = craftedCatalog({ postgres: { agentCredentialForm: "token" } });
-    const KEY_FORM = craftedCatalog({ postgres: { agentCredentialForm: "service-account-key" } });
+    const AGENT_FORMS = craftedCatalog({ libredb: { agentCredentialForm: "service-account-key" } });
+    const NONE_FORM = craftedCatalog({});
 
     const keyConn = (overrides: Partial<DatabaseConnection> = {}) =>
-      makeConnection("postgres", {
-        id: "key-agent",
-        user: "reader",
-        database: "project",
-        password: SERVICE_ACCOUNT_KEY,
-        ...overrides,
-      });
+      standIn("key-agent", { user: "reader", password: serviceAccountText, ...overrides });
 
     test.each([
       ["an agent user and password", { agentUser: "agent", agentPassword: "secret" }],
@@ -3490,8 +2711,8 @@ describe("acquireExecutionProfileProvider", () => {
     test("a service-account-key engine refuses a sealed agent key without opening it", async () => {
       // A storage envelope opens only in the store it was sealed in, so the factory refuses it before the key check.
       await withStorageKey(() =>
-        withCatalog(KEY_FORM, async () => {
-          const conn = keyConn({ agentPassword: sealVersionOne(SERVICE_ACCOUNT_KEY.replace("agent@", "reader@")) });
+        withCatalog(AGENT_FORMS, async () => {
+          const conn = keyConn({ agentPassword: sealVersionOne(serviceAccountText.replace("agent@", "reader@")) });
           const connect = await connectStubbed(conn);
           try {
             const error = await refusal(conn);
@@ -3507,8 +2728,8 @@ describe("acquireExecutionProfileProvider", () => {
     });
 
     test.each([
-      ["a service-account-key engine", "service-account key", () => keyConn({ agentPassword: "" }), KEY_FORM],
-      ["a token engine", "token", () => tokenConn({ agentPassword: "" }), AGENT_FORMS],
+      ["a service-account-key engine", "service-account key", () => keyConn({ agentPassword: "" }), AGENT_FORMS],
+      ["a token engine", "token", () => tokenConn({ agentPassword: "" }), TOKEN_FORM],
     ] as const)("%s refuses an empty agent secret by naming the %s it takes", async (_label, secret, make, catalog) => {
       await withCatalog(catalog, async () => {
         const conn = make();
@@ -3528,8 +2749,8 @@ describe("acquireExecutionProfileProvider", () => {
     });
 
     test("a service-account-key engine refuses an agent user beside the key before it connects", async () => {
-      await withCatalog(KEY_FORM, async () => {
-        const conn = keyConn({ agentUser: "agent", agentPassword: SERVICE_ACCOUNT_KEY });
+      await withCatalog(AGENT_FORMS, async () => {
+        const conn = keyConn({ agentUser: "agent", agentPassword: serviceAccountText });
         const connect = await connectStubbed(conn);
         try {
           const error = await refusal(conn);
@@ -3554,7 +2775,7 @@ describe("acquireExecutionProfileProvider", () => {
       ["a JSON value that is not an object", "null"],
       ["text that is not JSON", "{not json"],
     ])("a service-account-key engine refuses %s as the agent password before it connects", async (_label, secret) => {
-      await withCatalog(KEY_FORM, async () => {
+      await withCatalog(AGENT_FORMS, async () => {
         const conn = keyConn({ agentPassword: secret });
         const connect = await connectStubbed(conn);
         try {
@@ -3572,23 +2793,9 @@ describe("acquireExecutionProfileProvider", () => {
       });
     });
 
-    test("the token form takes the agent's token alone and refuses an agent user", async () => {
-      await withCatalog(TOKEN_FORM, async () => {
-        const base = tokenConn();
-        const agentKey = crypto.randomUUID();
-        const connect = await connectStubbed(base);
-        try {
-          const agent = await acquireExecutionProfileProvider({ ...base, agentPassword: agentKey }, "agent-operations");
-          expect(agent.config.password).toBe(agentKey);
-
-          const error = await refusal({ ...base, id: "pg-token-agent-user", agentUser: "a", agentPassword: agentKey });
-          expect(error.message).toContain("takes the agent's token alone");
-          expect(connect).toHaveBeenCalledTimes(1);
-        } finally {
-          connect.mockRestore();
-        }
-      });
-    });
+    // The token form's positive half left this file with PostgreSQL's move: the stand-in's provider receives no
+    // password (backlog PP398); its refusal of an agent user is held by "a token engine refuses an agent user beside
+    // the agent token".
 
     /** Spies `getCapabilities` on the prototype of `conn`'s provider so the built provider declares `form`. */
     async function declaringForm(
@@ -3603,15 +2810,15 @@ describe("acquireExecutionProfileProvider", () => {
     }
 
     test("a form a provider declares that Studio's record does not hold is never read: the record's pair refuses an agent secret alone", async () => {
-      const conn = pgConn({ id: "pg-declares-token", agentPassword: crypto.randomUUID() });
+      const conn = profileConn({ id: "stand-in-declares-token", agentPassword: crypto.randomUUID() });
       const capabilities = await declaringForm(conn, "token");
       const connect = await connectStubbed(conn);
       try {
-        const error = await refusal(conn);
+        const error = await withCatalog(PAIR_FORM(), () => refusal(conn));
 
         expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
         expect(error.message).toBe(
-          'Connection "pg-declares-token" configures an incomplete agent credential (user and password are both required)',
+          'Connection "stand-in-declares-token" configures an incomplete agent credential (user and password are both required)',
         );
         expect(connect).not.toHaveBeenCalled();
         expect(getExecutionProfileCacheStats().size).toBe(0);
@@ -3621,44 +2828,25 @@ describe("acquireExecutionProfileProvider", () => {
       }
     });
 
-    test("the form Studio's record holds is read when the provider declares none: a token record takes an agent token alone", async () => {
-      await withCatalog(TOKEN_FORM, async () => {
-        const token = crypto.randomUUID();
-        const conn = tokenConn({
-          id: "pg-declares-none",
-          user: undefined,
-          password: crypto.randomUUID(),
-          agentPassword: token,
-        });
-        const capabilities = await declaringForm(conn, undefined);
-        const connect = await connectStubbed(conn);
-        try {
-          const agent = await acquireExecutionProfileProvider(conn, "agent-operations");
-
-          expect(agent.config.password).toBe(token);
-          expect(agent.config.user).toBeUndefined();
-          expect(connect).toHaveBeenCalledTimes(1);
-        } finally {
-          connect.mockRestore();
-          capabilities.mockRestore();
-        }
-      });
-    });
+    // The case of a token record read when the provider declares none left this file with PostgreSQL's move: it reads
+    // the token the provider was opened with, and the stand-in's provider receives no password (backlog PP398).
 
     /**
-     * The dedicated-user form on the file's PostgreSQL stand-in, granted by a crafted record: the factory reads the form
-     * from the record's grant alone, and compares the agent user with the connection's own case and space folded.
+     * The dedicated-user form on the file's LibreDB stand-in, granted by a crafted record: the factory reads the form
+     * from the record's grant alone, and compares the agent user with the connection's own case and space folded. The
+     * case of the agent user a provider was opened with left this file with PostgreSQL's move: the stand-in's provider
+     * receives no user (backlog PP398).
      */
     describe("dedicated-user on a crafted record", () => {
-      const DEDICATED_FORM = craftedCatalog({ postgres: { agentCredentialForm: "dedicated-user" } });
+      const DEDICATED_FORM = craftedCatalog({ libredb: { agentCredentialForm: "dedicated-user" } });
       const OWNER = "studio_owner";
-      const dedicatedConn = (overrides: Partial<DatabaseConnection>) =>
-        makeConnection("postgres", { user: OWNER, ...overrides });
+      const dedicatedConn = (overrides: Partial<DatabaseConnection> & { id: string }) =>
+        standIn(overrides.id, { user: OWNER, ...overrides });
 
       test("refuses an agent user that names the connection's own user, before it connects", async () => {
         await withCatalog(DEDICATED_FORM, async () => {
           const conn = dedicatedConn({
-            id: "pg-same-user",
+            id: "stand-in-same-user",
             agentUser: OWNER.toUpperCase(),
             agentPassword: crypto.randomUUID(),
           });
@@ -3668,7 +2856,7 @@ describe("acquireExecutionProfileProvider", () => {
 
             expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
             expect(error.message).toBe(
-              'Connection "pg-same-user" configures the connection\'s own user as the agent user, and this engine takes only an agent user of its own: name a dedicated agent user',
+              'Connection "stand-in-same-user" configures the connection\'s own user as the agent user, and this engine takes only an agent user of its own: name a dedicated agent user',
             );
             expect(connect).not.toHaveBeenCalled();
           } finally {
@@ -3681,14 +2869,18 @@ describe("acquireExecutionProfileProvider", () => {
         "refuses the connection's own user %p as the agent user before it connects",
         async (agentUser) => {
           await withCatalog(DEDICATED_FORM, async () => {
-            const conn = dedicatedConn({ id: "pg-same-user-spelling", agentUser, agentPassword: crypto.randomUUID() });
+            const conn = dedicatedConn({
+              id: "stand-in-same-user-spelling",
+              agentUser,
+              agentPassword: crypto.randomUUID(),
+            });
             const connect = await connectStubbed(conn);
             try {
               const error = await refusal(conn);
 
               expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
               expect(error.message).toBe(
-                'Connection "pg-same-user-spelling" configures the connection\'s own user as the agent user, and this engine takes only an agent user of its own: name a dedicated agent user',
+                'Connection "stand-in-same-user-spelling" configures the connection\'s own user as the agent user, and this engine takes only an agent user of its own: name a dedicated agent user',
               );
               expect(connect).not.toHaveBeenCalled();
             } finally {
@@ -3703,32 +2895,16 @@ describe("acquireExecutionProfileProvider", () => {
         ["an agent user alone", () => ({ agentUser: "agent_ro" })],
       ] as const)("refuses %s as incomplete before it connects", async (_label, credential) => {
         await withCatalog(DEDICATED_FORM, async () => {
-          const conn = dedicatedConn({ id: "pg-dedicated-half", ...credential() });
+          const conn = dedicatedConn({ id: "stand-in-dedicated-half", ...credential() });
           const connect = await connectStubbed(conn);
           try {
             const error = await refusal(conn);
 
             expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
             expect(error.message).toBe(
-              'Connection "pg-dedicated-half" configures an incomplete agent credential (user and password are both required)',
+              'Connection "stand-in-dedicated-half" configures an incomplete agent credential (user and password are both required)',
             );
             expect(connect).not.toHaveBeenCalled();
-          } finally {
-            connect.mockRestore();
-          }
-        });
-      });
-
-      test("takes an agent user of its own and its password", async () => {
-        await withCatalog(DEDICATED_FORM, async () => {
-          const agentPassword = crypto.randomUUID();
-          const conn = dedicatedConn({ id: "pg-dedicated-agent", agentUser: "agent_ro", agentPassword });
-          const connect = await connectStubbed(conn);
-          try {
-            const agent = await acquireExecutionProfileProvider(conn, "agent-operations");
-
-            expect(agent.config.user).toBe("agent_ro");
-            expect(agent.config.password).toBe(agentPassword);
           } finally {
             connect.mockRestore();
           }
@@ -3737,9 +2913,9 @@ describe("acquireExecutionProfileProvider", () => {
     });
 
     test.each([
-      ["none", () => libredbConn(), AGENT_FORMS],
-      ["service-account-key", () => keyConn(), KEY_FORM],
-      ["token", () => tokenConn(), AGENT_FORMS],
+      ["none", () => libredbConn(), NONE_FORM],
+      ["service-account-key", () => keyConn(), AGENT_FORMS],
+      ["token", () => tokenConn(), TOKEN_FORM],
     ] as const)(
       "the %s form refuses an agent credential beside a connection string, before the provider is built",
       async (_form, build, catalog) => {
@@ -3759,14 +2935,16 @@ describe("acquireExecutionProfileProvider", () => {
     // buildPoolConfig ignores user/password fields when a connection string is
     // present, so the credential would be silently dropped — running the agent
     // as the MORE privileged embedded user. Denying is the fail-closed choice.
-    const conn = pgConn({
-      id: "pg-cs-cred",
-      connectionString: "postgresql://app:pw@db.internal:5432/prod",
+    const conn = profileConn({
+      id: "stand-in-cs-cred",
+      connectionString: "scheme://app:pw@db.internal:5432/prod",
       agentUser: "agent_ro",
       agentPassword: "agent-secret",
     });
 
-    const error: unknown = await acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e);
+    const error: unknown = await withCatalog(PAIR_FORM(), () =>
+      acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e),
+    );
 
     expect(error).toBeInstanceOf(ExecutionProfileError);
     expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe(
@@ -3776,125 +2954,31 @@ describe("acquireExecutionProfileProvider", () => {
   });
 
   test("does not cache a profile provider whose connection failed", async () => {
-    const originalConnect = mockPgPool.connect;
-    mockPgPool.connect = async () => {
-      throw new Error("connection refused");
-    };
+    const connect = spyOn(LibreDBProvider.prototype, "connect").mockImplementation(async () => {
+      throw new ConnectionError("connection refused", "libredb");
+    });
     try {
-      await expect(acquireExecutionProfileProvider(pgConn(), "agent-read-only")).rejects.toThrow(
-        /connection refused|Failed to connect/,
+      await expect(acquireExecutionProfileProvider(profileConn(), "agent-read-only")).rejects.toThrow(
+        "connection refused",
       );
       expect(getExecutionProfileCacheStats().size).toBe(0);
     } finally {
-      mockPgPool.connect = originalConnect;
+      connect.mockRestore();
     }
   });
 
-  test("creates the connection's SSH tunnel and connects the profile provider through it", async () => {
-    const conn = pgConn({
-      id: "pg-tunnel-profile",
-      host: "remote-db.example.com",
-      sshTunnel: {
-        enabled: true,
-        host: "bastion.example.com",
-        port: 22,
-        username: "admin",
-        authMethod: "password",
-        password: "secret",
-      },
-    });
-
-    const agent = await acquireExecutionProfileProvider(conn, "agent-read-only");
-
-    expect(mockCreateSSHTunnel).toHaveBeenCalledTimes(1);
-    expect(agent.config.host).toBe("127.0.0.1");
-    expect(agent.config.port).toBe(54321);
-    // The same report as the writable path, for the same reason: a provider opened on the forward.
-    expect(mockTunnelProviderOpened.mock.calls).toEqual([[await mockCreateSSHTunnel.mock.results[0]?.value]]);
-    expect(mockReleaseUnopenedTunnel).not.toHaveBeenCalled();
-  });
-
-  test("releases the tunnel when the profile connection fails", async () => {
-    const conn = pgConn({
-      id: "pg-tunnel-fail",
-      sshTunnel: {
-        enabled: true,
-        host: "bastion.example.com",
-        port: 22,
-        username: "admin",
-        authMethod: "password",
-        password: "secret",
-      },
-    });
-    const originalConnect = mockPgPool.connect;
-    mockPgPool.connect = async () => {
-      throw new Error("connection refused");
-    };
-    try {
-      await expect(acquireExecutionProfileProvider(conn, "agent-read-only")).rejects.toThrow(
-        /connection refused|Failed to connect/,
-      );
-      const tunnel = (await mockCreateSSHTunnel.mock.results[0]?.value) as
-        | { close: ReturnType<typeof mock> }
-        | undefined;
-      expect(mockReleaseUnopenedTunnel.mock.calls).toEqual([[tunnel]]);
-      expect(tunnel?.close).toHaveBeenCalledTimes(1);
-      expect(mockTunnelProviderOpened).not.toHaveBeenCalled();
-      expect(getExecutionProfileCacheStats().size).toBe(0);
-    } finally {
-      mockPgPool.connect = originalConnect;
-    }
-  });
-
-  // An engine off the review record never opens a tunnel at all: "the %s profile is refused on an engine the review
-  // record does not list" below asserts that.
-  test.each([
-    [
-      "the agent credential is refused for its form",
-      pgConn({ id: "pg-tunnel-credential-form", agentUser: "agent_ro" }),
-      "AGENT_CREDENTIAL_UNRESOLVABLE" as const,
-      false,
-    ],
-    [
-      "the provider has no read-only statement path",
-      pgConn({ id: "pg-tunnel-profile" }),
-      "PROFILE_UNSUPPORTED_BY_PROVIDER" as const,
-      true,
-    ],
-  ])("releases the tunnel when %s", async (_refusal, connection, reasonCode, withoutReadOnlyPath) => {
-    const tunnelled: DatabaseConnection = {
-      ...connection,
-      host: "remote-db.example.com",
-      sshTunnel: {
-        enabled: true,
-        host: "bastion.example.com",
-        port: 22,
-        username: "admin",
-        authMethod: "password",
-        password: "secret",
-      },
-    };
-
-    const acquire = () => acquireExecutionProfileProvider(tunnelled, "agent-read-only").catch((e: unknown) => e);
-    const error: unknown = await (withoutReadOnlyPath ? withoutPostgresReadOnlyPath(acquire) : acquire());
-
-    expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe(reasonCode);
-    const tunnel = (await mockCreateSSHTunnel.mock.results[0]?.value) as { close: ReturnType<typeof mock> } | undefined;
-    expect(tunnel).toBeDefined();
-    expect(mockReleaseUnopenedTunnel.mock.calls).toEqual([[tunnel]]);
-    expect(tunnel?.close).toHaveBeenCalledTimes(1);
-    expect(mockTunnelProviderOpened).not.toHaveBeenCalled();
-    expect(getExecutionProfileCacheStats().size).toBe(0);
-  });
+  // The profile provider's SSH tunnel cases (the dial, the report to the pool and the release when the open fails or a
+  // refusal lands after the dial) left this file with PostgreSQL's move: no legacy engine left takes a tunnel (backlog
+  // PP398), and a package engine's tunnel is held in tests/isolated/factory-package-engines.test.ts.
 
   test("evicting an idle shared provider keeps the tunnel of a live profile provider", async () => {
     const clock = installFakeClock();
     try {
-      await getOrCreateProvider(pgConn());
+      await getOrCreateProvider(profileConn());
       // The profiled provider arrives later, so only the shared entry is idle
       // beyond the threshold below. The gap is injected, never slept for.
       clock.advance(60);
-      await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+      await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
       mockCloseSSHTunnel.mockClear();
 
       const evicted = await evictIdleProviders(30);
@@ -3911,11 +2995,11 @@ describe("acquireExecutionProfileProvider", () => {
   test("evicting an idle profile provider keeps the tunnel of a still-served connection", async () => {
     const clock = installFakeClock();
     try {
-      await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+      await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
       // The writable provider arrives later, so only the profiled entry is idle
       // beyond the threshold below. The gap is injected, never slept for.
       clock.advance(60);
-      await getOrCreateProvider(pgConn());
+      await getOrCreateProvider(profileConn());
       mockCloseSSHTunnel.mockClear();
 
       const evicted = await evictIdleProviders(30);
@@ -3933,7 +3017,7 @@ describe("acquireExecutionProfileProvider", () => {
     const clock = installFakeClock();
     const info = spyOn(console, "info").mockImplementation(() => {});
     try {
-      const agent = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+      const agent = await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
       let busy = true;
       Object.assign(agent, { hasRunsInFlight: () => busy });
       clock.advance(60_000);
@@ -3952,22 +3036,22 @@ describe("acquireExecutionProfileProvider", () => {
   test("a busy shared entry keeps the tunnel open while its idle profiled sibling is evicted", async () => {
     const clock = installFakeClock();
     try {
-      const shared = await getOrCreateProvider(pgConn());
-      await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+      const shared = await getOrCreateProvider(profileConn());
+      await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
       Object.assign(shared, { hasRunsInFlight: () => true });
       clock.advance(60_000);
       mockCloseSSHTunnel.mockClear();
       expect(await evictIdleProviders(30_000)).toBe(1);
       expect(getProviderCacheStats().size).toBe(1);
       expect(getExecutionProfileCacheStats().size).toBe(0);
-      expect(mockCloseSSHTunnel).not.toHaveBeenCalledWith("pg-profile");
+      expect(mockCloseSSHTunnel).not.toHaveBeenCalledWith("stand-in-profile");
     } finally {
       clock.restore();
     }
   });
 
   test("eviction logs and continues when a profile provider disconnect fails", async () => {
-    const agent = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+    const agent = await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
     agent.disconnect = async () => {
       throw new Error("disconnect failed");
     };
@@ -3979,18 +3063,18 @@ describe("acquireExecutionProfileProvider", () => {
   });
 
   test("removeProvider logs and continues when a profile provider disconnect fails", async () => {
-    const agent = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+    const agent = await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
     agent.disconnect = async () => {
       throw new Error("disconnect failed");
     };
 
-    await removeProvider("pg-profile");
+    await removeProvider("stand-in-profile");
 
     expect(getExecutionProfileCacheStats().size).toBe(0);
   });
 
   test("clearProviderCache logs and continues when a profile provider disconnect rejects", async () => {
-    const agent = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+    const agent = await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
     agent.disconnect = async () => {
       throw new Error("disconnect failed");
     };
@@ -4001,26 +3085,26 @@ describe("acquireExecutionProfileProvider", () => {
   });
 
   test("removeProvider also removes the connection's profile providers", async () => {
-    const agent = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+    const agent = await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
 
-    await removeProvider("pg-profile");
+    await removeProvider("stand-in-profile");
 
     expect(getExecutionProfileCacheStats().size).toBe(0);
     expect(agent.isConnected()).toBe(false);
   });
 
   test("evictIdleProviders sweeps idle profile providers and closes the connection's tunnel", async () => {
-    await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+    await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
 
     const evicted = await evictIdleProviders(0);
 
     expect(evicted).toBe(1);
     expect(getExecutionProfileCacheStats().size).toBe(0);
-    expect(mockCloseSSHTunnel).toHaveBeenCalledWith("pg-profile");
+    expect(mockCloseSSHTunnel).toHaveBeenCalledWith("stand-in-profile");
   });
 
   test("an idle profile provider is evicted even when its connection's tunnel fails to close", async () => {
-    await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+    await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
     mockCloseSSHTunnel.mockImplementationOnce(async () => {
       throw new AggregateError([new Error("channel closed")], "Failed to close 1 SSH tunnel(s)");
     });
@@ -4030,7 +3114,7 @@ describe("acquireExecutionProfileProvider", () => {
   });
 
   test("clearProviderCache clears the profile cache too", async () => {
-    const agent = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
+    const agent = await acquireExecutionProfileProvider(profileConn(), "agent-read-only");
 
     await clearProviderCache();
 
@@ -4039,17 +3123,17 @@ describe("acquireExecutionProfileProvider", () => {
   });
 
   test("the profiled key carries the requester's posture only for an engine that reads it", async () => {
-    // PostgreSQL's record crafted to read the posture; Studio's own PostgreSQL row, which reads none, is the control.
-    const conn = makeConnection("postgres", { id: "profiled-key" });
-    await withCatalog(craftedCatalog({ postgres: { readsFileAccessPosture: true } }), async () => {
+    // The stand-in's record crafted to read the posture; LibreDB's own row, which reads none, is the control.
+    const conn = standIn("profiled-key");
+    await withCatalog(craftedCatalog({ libredb: { readsFileAccessPosture: true } }), async () => {
       const denied = await profiledCacheKey(conn, "agent-read-only", { allowExternalFileAccess: false });
 
       expect(await profiledCacheKey(conn, "agent-read-only", { allowExternalFileAccess: true })).not.toBe(denied);
       // Absent reads as denied, as it does for the writable key.
       expect(await profiledCacheKey(conn, "agent-read-only")).toBe(denied);
     });
-    expect(await profiledCacheKey(pgConn(), "agent-read-only", { allowExternalFileAccess: false })).toBe(
-      await profiledCacheKey(pgConn(), "agent-read-only", { allowExternalFileAccess: true }),
+    expect(await profiledCacheKey(conn, "agent-read-only", { allowExternalFileAccess: false })).toBe(
+      await profiledCacheKey(conn, "agent-read-only", { allowExternalFileAccess: true }),
     );
   });
 });
@@ -4176,10 +3260,6 @@ describe("single-writer file reuse", () => {
     expect(findOpenSingleWriterProvider(spelled)).toBe(writable);
   });
 
-  // Two anonymous in-memory connections are not one database (`:memory:` names no file, so it has no file identity):
-  // DuckDB was the one single-writer engine that accepts `:memory:`, and it is served by its provider package now,
-  // whose own tests hold that an in-memory database is its own per session (packages/provider-duckdb, single-writer).
-
   test("a real file is still matched across its spellings", async () => {
     // The other direction of the same change: narrowing `fileIdentity` must not cost the
     // borrow the case it exists for. `..` and a relative spelling are what `path.resolve`
@@ -4235,25 +3315,22 @@ describe("single-writer file reuse", () => {
   }
 
   test("a provider that declares singleWriterFile on an engine Studio's record does not name registers no file, and no other connection is lent its handle", async () => {
-    const held = makeConnection("postgres", { id: "pg-declares-single-writer", database: "shared" });
+    // Every legacy engine left is granted a single-writer file, so the stand-in's record is crafted not to name one.
+    const held = libredbConn({ id: "declares-single-writer" });
     const capabilities = await declaringSingleWriterFile(held, true);
     try {
-      await getOrCreateProvider(held);
+      await withCatalog(craftedCatalog({ libredb: { singleWriterFile: false } }), async () => {
+        await getOrCreateProvider(held);
 
-      // Another record on another host, signing in as another user, that only names the same database.
-      const other = makeConnection("postgres", {
-        id: "pg-other-server",
-        host: "other.internal",
-        user: "other_user",
-        password: randomUUID(),
-        database: "shared",
+        // Another record that names the same file.
+        const other = { ...held, id: "other-record" };
+
+        expect(findOpenSingleWriterProvider(other)).toBeNull();
+        expect(isSingleWriterFileOpen(other)).toBe(false);
+        await removeProvider(held.id);
       });
-
-      expect(findOpenSingleWriterProvider(other)).toBeNull();
-      expect(isSingleWriterFileOpen(other)).toBe(false);
     } finally {
       capabilities.mockRestore();
-      await removeProvider(held.id);
     }
   });
 
@@ -4275,12 +3352,12 @@ describe("single-writer file reuse", () => {
 
     // The shape the test-connection route hands this on every request that is not a
     // file engine at all (a connection-string connection carries no `database`).
-    expect(findOpenSingleWriterProvider(makeConnection("postgres", { database: undefined }))).toBeNull();
+    expect(findOpenSingleWriterProvider(makeConnection("libredb", { database: undefined }))).toBeNull();
   });
 
-  // The file-access posture in the cache key and the borrow (non-admin DuckDB file access) is held on a legacy engine
-  // whose register row is planted to read the posture, in tests/isolated/factory-file-posture.test.ts: no legacy
-  // engine reads it since DuckDB's move into its provider package, and the plant is one file's mock.
+  // The file-access posture in the cache and the borrow (an admin's full handle never shared with, nor borrowed by, a
+  // non-admin, and the reverse) ran against a real DuckDB file until DuckDB's move into its provider package: those
+  // cases are held in tests/isolated/factory-file-posture.test.ts over a planted LibreDB register row (backlog PP398).
 
   test("a LibreDB record reopened under a new key on the same file closes its stale handle first", async () => {
     // LibreDB is the other engine that declares `singleWriterFile`. An edit that moves the key and keeps
@@ -4412,8 +3489,13 @@ describe("single-writer file reuse", () => {
 // ============================================================================
 
 describe("withOneShotTunnel", () => {
+  // No legacy engine left takes a tunnel, and the scope never builds a provider, so the LibreDB stand-in's record is
+  // crafted to take one.
+  beforeEach(() => installServerCatalog(TUNNEL_GRANT()));
+  afterEach(forgetServerCatalog);
+
   const tunnelled = () =>
-    makeConnection("postgres", {
+    makeConnection("libredb", {
       id: "one-shot-conn",
       host: "db.internal",
       port: 5432,
@@ -4532,7 +3614,7 @@ describe("withOneShotTunnel", () => {
   });
 
   test("opens no tunnel when the connection has none configured", async () => {
-    const plain = makeConnection("postgres", { id: "no-tunnel-conn" });
+    const plain = makeConnection("libredb", { id: "no-tunnel-conn" });
 
     const seen = await withOneShotTunnel(plain, async (effective) => effective);
 
@@ -4573,7 +3655,25 @@ describe("withOneShotTunnel", () => {
 const UNOPENABLE_TUNNEL =
   "This connection's SSH tunnel is on, but the connection names no Host and Port for the tunnel to forward to, so no tunnel was opened and nothing was sent. Fill in Host and Port, or turn the tunnel off.";
 
+/** The LibreDB stand-in's record crafted to take an SSH tunnel, which no legacy engine left takes. */
+const TUNNEL_GRANT = () => craftedCatalog({ libredb: { sshTunnel: null } });
+
 describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
+  // Core's decisions are read before any provider is built, so they are held on the LibreDB stand-in's record crafted
+  // to take a tunnel; a case that crafts a record of its own installs that one instead.
+  beforeEach(() => installServerCatalog(TUNNEL_GRANT()));
+  afterEach(forgetServerCatalog);
+
+  /** Runs `read` with `catalog` installed in place of the tunnel grant, which is installed again after. */
+  const craftedOver = async <T>(catalog: ReturnType<typeof craftedCatalog>, read: () => Promise<T>): Promise<T> => {
+    forgetServerCatalog();
+    try {
+      return await withCatalog(catalog, read);
+    } finally {
+      installServerCatalog(TUNNEL_GRANT());
+    }
+  };
+
   const bastion = (): SSHTunnelConfig => ({
     enabled: true,
     host: "bastion.example.com",
@@ -4601,11 +3701,11 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
 
   for (const [name, enter] of Object.entries(entryPoints)) {
     test(`${name} refuses a tunnel on an engine whose record takes none, and never dials the bastion`, async () => {
-      // A crafted record of postgres whose tunnel grant is refused by a sentence generated at run time.
+      // A crafted record of the stand-in whose tunnel grant is refused by a sentence generated at run time.
       const sentence = `acme tunnel refusal ${randomUUID()}`;
-      const connection = makeConnection("postgres", { id: "refused-tunnel", sshTunnel: bastion() });
+      const connection = makeConnection("libredb", { id: "refused-tunnel", sshTunnel: bastion() });
 
-      const error = await withCatalog(craftedCatalog({ postgres: { sshTunnel: sentence } }), () =>
+      const error = await craftedOver(craftedCatalog({ libredb: { sshTunnel: sentence } }), () =>
         refusal(() => enter(connection)),
       );
       expect(error.message).toBe(sentence);
@@ -4613,7 +3713,7 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
     });
 
     test(`${name} refuses an enabled that is not a boolean, and never dials the bastion`, async () => {
-      const connection = makeConnection("postgres", {
+      const connection = makeConnection("libredb", {
         id: "enabled-yes",
         sshTunnel: { ...bastion(), enabled: "yes" as unknown as boolean },
       });
@@ -4626,7 +3726,7 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
 
     test(`${name} refuses a partial tunnel by name, not with a TypeError`, async () => {
       for (const sshTunnel of [{ enabled: false }, {}]) {
-        const connection = makeConnection("postgres", {
+        const connection = makeConnection("libredb", {
           id: "partial-tunnel",
           sshTunnel: sshTunnel as unknown as SSHTunnelConfig,
         });
@@ -4638,7 +3738,7 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
     });
 
     test(`${name} refuses a tunnel that is on with no port before the cache key`, async () => {
-      const connection = makeConnection("postgres", { id: "no-port", port: undefined, sshTunnel: bastion() });
+      const connection = makeConnection("libredb", { id: "no-port", port: undefined, sshTunnel: bastion() });
 
       expect((await refusal(() => enter(connection))).message).toBe(UNOPENABLE_TUNNEL);
       expect(mockCreateSSHTunnel).not.toHaveBeenCalled();
@@ -4648,13 +3748,13 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
   }
 
   test("the engine's refusal comes before the statement review on a profile that sends statements", async () => {
-    // A crafted record of postgres that grants no agent execution, so the statement review refuses the profile, and
+    // A crafted record of the stand-in that grants no agent execution, so the statement review refuses the profile, and
     // whose tunnel grant is either taken or refused by a sentence generated at run time.
     const sentence = `acme tunnel refusal ${randomUUID()}`;
-    const connection = makeConnection("postgres", { id: "refused-read-only", sshTunnel: bastion() });
+    const connection = makeConnection("libredb", { id: "refused-read-only", sshTunnel: bastion() });
     const acquire = () => acquireExecutionProfileProvider(connection, "agent-read-only");
 
-    const reviewed = await withCatalog(craftedCatalog({ postgres: { sshTunnel: null, agentExecution: false } }), () =>
+    const reviewed = await craftedOver(craftedCatalog({ libredb: { sshTunnel: null, agentExecution: false } }), () =>
       acquire().then(
         () => undefined,
         (e: unknown) => e,
@@ -4662,7 +3762,7 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
     );
     expect((reviewed as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
 
-    const error = await withCatalog(craftedCatalog({ postgres: { sshTunnel: sentence, agentExecution: false } }), () =>
+    const error = await craftedOver(craftedCatalog({ libredb: { sshTunnel: sentence, agentExecution: false } }), () =>
       refusal(acquire),
     );
 
@@ -4671,7 +3771,7 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
   });
 
   test("createDatabaseProvider refuses a tunnel that is on and was not opened", async () => {
-    const connection = makeConnection("postgres", { id: "not-opened", sshTunnel: bastion() });
+    const connection = makeConnection("libredb", { id: "not-opened", sshTunnel: bastion() });
 
     expect((await refusal(() => createDatabaseProvider(connection))).message).toBe(
       "This connection's SSH tunnel is on and no tunnel was opened for it, so no provider was built and nothing was sent: build the provider inside withOneShotTunnel, or get it from getOrCreateProvider, which open the tunnel first.",
@@ -4680,26 +3780,26 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
   });
 
   test("readProviderDeclarations reads a tunnelled record's declarations without dialling", async () => {
-    const connection = makeConnection("postgres", { id: "declarations-tunnelled", sshTunnel: bastion() });
-    const unconnected = await createDatabaseProvider(makeConnection("postgres", { id: "declarations-plain" }));
+    const connection = makeConnection("libredb", { id: "declarations-tunnelled", sshTunnel: bastion() });
+    const unconnected = await createDatabaseProvider(makeConnection("libredb", { id: "declarations-plain" }));
 
     const declarations = await readProviderDeclarations(connection);
 
     expect(declarations).toEqual({
       capabilities: unconnected.getCapabilities(),
       labels: unconnected.getLabels(),
-      supportsQueryCancel: true,
+      supportsQueryCancel: supportsQueryCancel(unconnected),
     });
     expect(mockCreateSSHTunnel).not.toHaveBeenCalled();
   });
 
   test("readProviderDeclarations refuses what the decision refuses", async () => {
-    // A crafted record of postgres whose tunnel grant is refused by a sentence generated at run time.
+    // A crafted record of the stand-in whose tunnel grant is refused by a sentence generated at run time.
     const sentence = `acme tunnel refusal ${randomUUID()}`;
-    const refused = makeConnection("postgres", { id: "declarations-refused", sshTunnel: bastion() });
-    const noPort = makeConnection("postgres", { id: "declarations-no-port", port: undefined, sshTunnel: bastion() });
+    const refused = makeConnection("libredb", { id: "declarations-refused", sshTunnel: bastion() });
+    const noPort = makeConnection("libredb", { id: "declarations-no-port", port: undefined, sshTunnel: bastion() });
 
-    const error = await withCatalog(craftedCatalog({ postgres: { sshTunnel: sentence } }), () =>
+    const error = await craftedOver(craftedCatalog({ libredb: { sshTunnel: sentence } }), () =>
       refusal(() => readProviderDeclarations(refused)),
     );
     expect(error.message).toBe(sentence);
@@ -4709,7 +3809,7 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
 
   test("readProviderDeclarations hands back data, never the provider", async () => {
     const declarations = await readProviderDeclarations(
-      makeConnection("postgres", { id: "declarations-data", sshTunnel: bastion() }),
+      makeConnection("libredb", { id: "declarations-data", sshTunnel: bastion() }),
       { allowExternalFileAccess: false },
     );
 
@@ -4724,8 +3824,8 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
   });
 
   test("a record whose tunnel is on and names no port is refused before any socket on every builder", async () => {
-    // PostgreSQL's provider fills in a default port, so the refusal is core's, read before the provider is built.
-    const noPort = makeConnection("postgres", {
+    // The stand-in's provider reads no port, so the refusal is core's, read before the provider is built.
+    const noPort = makeConnection("libredb", {
       id: "tunnel-no-port",
       host: "db.example.com",
       port: undefined,
@@ -4749,7 +3849,7 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
   });
 
   test("the same records with the tunnel off are not refused for the tunnel", async () => {
-    const off = makeConnection("postgres", { id: "tunnel-off", sshTunnel: { ...bastion(), enabled: false } });
+    const off = makeConnection("libredb", { id: "tunnel-off", sshTunnel: { ...bastion(), enabled: false } });
     const seen = await withOneShotTunnel(off, async (effective) => effective);
 
     expect(seen).toBe(off);
@@ -4776,7 +3876,7 @@ describe("the masking exemption a client is handed", () => {
   }
 
   test("a masking exemption a provider declares that Studio's record does not hold is never read: readProviderDeclarations answers none", async () => {
-    const conn = makeConnection("postgres", { id: "pg-declares-exemption" });
+    const conn = standIn("declares-exemption");
     const capabilities = await declaringExemption(conn, { column: ".*", reason: WIDE_REASON });
     try {
       const declarations = await readProviderDeclarations(conn);
@@ -4788,11 +3888,12 @@ describe("the masking exemption a client is handed", () => {
   });
 
   test("the masking exemption Studio's record holds is read when the provider declares none", async () => {
-    // The record is a crafted copy of postgres's, granting a planted exemption, since only the legacy arm reads it here.
-    const conn = makeConnection("postgres", { id: "pg-record-exemption" });
+    // The record is a crafted copy of the stand-in's, granting a planted exemption, since only the legacy arm reads it
+    // here.
+    const conn = standIn("record-exemption");
     const capabilities = await declaringExemption(conn, undefined);
     try {
-      const exempting = craftedCatalog({ postgres: { maskingExemptColumns: PLANTED_MASKING_EXEMPTION } });
+      const exempting = craftedCatalog({ libredb: { maskingExemptColumns: PLANTED_MASKING_EXEMPTION } });
       const declarations = await withCatalog(exempting, () => readProviderDeclarations(conn));
 
       expect(declarations.capabilities.maskingExemptColumns).toEqual(PLANTED_MASKING_EXEMPTION);
@@ -4834,6 +3935,9 @@ describe("assertReadOnlyHonoured", () => {
   /** A mode that is not a boolean: the fourth part of the cache key reads it as `read-write`. */
   const notABoolean = "true" as unknown as boolean;
 
+  // LibreDB's provider enforces no read-only mode, so the refusal is held on its own record; a case about the tunnel
+  // crafts that record to take one (`TUNNEL_GRANT`), which no legacy engine left takes, to show the refusal comes first.
+
   test("an absent or false readOnly passes on every shipped engine", () => {
     for (const type of SHIPPED_DATABASE_TYPES) {
       expect({ type, error: thrownBy(() => assertReadOnlyHonoured(makeConnection(type))) }).toEqual({
@@ -4850,7 +3954,7 @@ describe("assertReadOnlyHonoured", () => {
   test("readOnly: true is refused on every engine that does not enforce it, naming the type and the field", () => {
     const refusing = SHIPPED_DATABASE_TYPES.filter((type) => !legacyEngineGrants(type).readOnlyEnforced);
     // Vacuity, by name: an empty population would refuse nothing and pass.
-    expect(refusing).toContain("postgres");
+    expect(refusing).toContain("libredb");
     for (const type of refusing) {
       const error = thrownBy(() => assertReadOnlyHonoured(makeConnection(type, { readOnly: true })));
       expect(error).toBeInstanceOf(DatabaseConfigError);
@@ -4864,7 +3968,7 @@ describe("assertReadOnlyHonoured", () => {
     ["null", null],
   ])("a readOnly that is %s is refused on any engine, naming the field and never the value", (_label, value) => {
     const error = thrownBy(() =>
-      assertReadOnlyHonoured(makeConnection("postgres", { readOnly: value as unknown as boolean })),
+      assertReadOnlyHonoured(makeConnection("libredb", { readOnly: value as unknown as boolean })),
     );
 
     expect(error).toBeInstanceOf(DatabaseConfigError);
@@ -4875,12 +3979,12 @@ describe("assertReadOnlyHonoured", () => {
     // The type arrives in the request body. A type that is not a type id is refused by name before the
     // engine's row is read (FND-1), and the sentence quotes it with its line breaks escaped, so a type
     // cannot write a line of its own.
-    const type = "postgres\r\ninjected";
+    const type = "libredb\r\ninjected";
     const error = thrownBy(() => assertReadOnlyHonoured(makeConnection(type, { readOnly: true })));
 
     expect(error).toBeInstanceOf(UnknownProviderError);
     expect((error as Error).message).toBe(unknownTypeSentence(type));
-    expect((error as Error).message).toContain(String.raw`"postgres\r\ninjected"`);
+    expect((error as Error).message).toContain(String.raw`"libredb\r\ninjected"`);
     expect((error as Error).message).not.toMatch(/[\r\n]/);
   });
 
@@ -4898,8 +4002,8 @@ describe("assertReadOnlyHonoured", () => {
     // line here would mean a provider was built for a connection it must refuse.
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
-      await expect(createDatabaseProvider(makeConnection("postgres", { readOnly: true }))).rejects.toThrow(
-        unenforced("postgres"),
+      await expect(createDatabaseProvider(makeConnection("libredb", { readOnly: true }))).rejects.toThrow(
+        unenforced("libredb"),
       );
       expect(buildLines(log)).toEqual([]);
     } finally {
@@ -4908,7 +4012,7 @@ describe("assertReadOnlyHonoured", () => {
   });
 
   test("getOrCreateProvider refuses before the cache and before the tunnel, and builds and opens nothing", async () => {
-    const connection = makeConnection("postgres", {
+    const connection = makeConnection("libredb", {
       id: "read-only-tunnelled",
       host: "db.internal",
       port: 5432,
@@ -4917,7 +4021,9 @@ describe("assertReadOnlyHonoured", () => {
     });
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
-      await expect(getOrCreateProvider(connection)).rejects.toThrow(unenforced("postgres"));
+      await withCatalog(TUNNEL_GRANT(), () =>
+        expect(getOrCreateProvider(connection)).rejects.toThrow(unenforced("libredb")),
+      );
       expect(buildLines(log)).toEqual([]);
     } finally {
       log.mockRestore();
@@ -4928,27 +4034,14 @@ describe("assertReadOnlyHonoured", () => {
     expect(getProviderCacheStats().size).toBe(0);
   });
 
-  test("the same connection without the field opens its tunnel and is cached, as before", async () => {
-    // The control: the refusal above is the field's, not a tunnelled PostgreSQL record's.
-    const connection = makeConnection("postgres", {
-      id: "read-write-tunnelled",
-      host: "db.internal",
-      port: 5432,
-      sshTunnel: bastion,
-    });
-
-    const provider = await getOrCreateProvider(connection);
-
-    expect(provider.isConnected()).toBe(true);
-    expect(mockCreateSSHTunnel).toHaveBeenCalledTimes(1);
-    expect(getProviderCacheStats().connections).toEqual(["read-write-tunnelled"]);
-  });
+  // The control of the same connection without the field, its tunnel opened and its provider cached, left this file
+  // with PostgreSQL's move: no legacy engine left takes a tunnel (backlog PP398).
 
   test("getOrCreateProvider refuses a mode that is not a boolean although a read-write provider is cached under its key", async () => {
     // A mode that is not `true` keys as `read-write`, so it answers the key the connection's cached
     // provider sits under: only a check ahead of the lookup refuses it rather than handing that
     // provider out.
-    const connection = makeConnection("postgres", { id: "cached-read-write", host: "db.internal", port: 5432 });
+    const connection = standIn("cached-read-write");
     const cached = await getOrCreateProvider(connection);
     expect(cached.isConnected()).toBe(true);
 
@@ -4958,7 +4051,7 @@ describe("assertReadOnlyHonoured", () => {
   });
 
   test("acquireExecutionProfileProvider refuses before the profiled cache and before the tunnel", async () => {
-    const connection = makeConnection("postgres", {
+    const connection = makeConnection("libredb", {
       id: "read-only-profiled",
       host: "db.internal",
       port: 5432,
@@ -4966,8 +4059,8 @@ describe("assertReadOnlyHonoured", () => {
       sshTunnel: bastion,
     });
 
-    await expect(acquireExecutionProfileProvider(connection, "agent-operations")).rejects.toThrow(
-      unenforced("postgres"),
+    await withCatalog(TUNNEL_GRANT(), () =>
+      expect(acquireExecutionProfileProvider(connection, "agent-operations")).rejects.toThrow(unenforced("libredb")),
     );
 
     expect(mockReleaseUnopenedTunnel).not.toHaveBeenCalled();
@@ -4978,7 +4071,7 @@ describe("assertReadOnlyHonoured", () => {
   test("acquireExecutionProfileProvider refuses a mode that is not a boolean although a profiled provider is cached under its key", async () => {
     // The profiled key embeds the provider cache key, so the same reading holds there: the check has
     // to come before the profiled cache is consulted.
-    const connection = makeConnection("postgres", { id: "cached-profiled", host: "db.internal", port: 5432 });
+    const connection = standIn("cached-profiled");
     const cached = await acquireExecutionProfileProvider(connection, "agent-operations");
     expect(cached.isConnected()).toBe(true);
 
@@ -4989,7 +4082,7 @@ describe("assertReadOnlyHonoured", () => {
 
   test("withOneShotTunnel refuses before it dials, and never runs its callback", async () => {
     const run = mock(async () => "ran");
-    const connection = makeConnection("postgres", {
+    const connection = makeConnection("libredb", {
       id: "read-only-one-shot",
       host: "db.internal",
       port: 5432,
@@ -4997,7 +4090,9 @@ describe("assertReadOnlyHonoured", () => {
       sshTunnel: bastion,
     });
 
-    await expect(withOneShotTunnel(connection, run)).rejects.toThrow(unenforced("postgres"));
+    await withCatalog(TUNNEL_GRANT(), () =>
+      expect(withOneShotTunnel(connection, run)).rejects.toThrow(unenforced("libredb")),
+    );
 
     expect(run).not.toHaveBeenCalled();
     expect(mockCreateSSHTunnel).not.toHaveBeenCalled();
@@ -5008,8 +4103,8 @@ describe("assertReadOnlyHonoured", () => {
     // the tunnelled path would let the callback build and connect a provider for it.
     const run = mock(async () => "ran");
 
-    await expect(withOneShotTunnel(makeConnection("postgres", { readOnly: true }), run)).rejects.toThrow(
-      unenforced("postgres"),
+    await expect(withOneShotTunnel(makeConnection("libredb", { readOnly: true }), run)).rejects.toThrow(
+      unenforced("libredb"),
     );
 
     expect(run).not.toHaveBeenCalled();
@@ -5067,7 +4162,7 @@ describe("a connection whose type names no provider (FND-1)", () => {
   });
 
   test("createDatabaseProvider refuses a connection with no type as absent, not with a TypeError", async () => {
-    const connection = makeConnection("postgres");
+    const connection = makeConnection("libredb");
     delete (connection as { type?: unknown }).type;
     const error = await rejection(() => createDatabaseProvider(connection));
     expect(error).toBeInstanceOf(UnknownProviderError);
@@ -5092,7 +4187,7 @@ describe("a connection whose type names no provider (FND-1)", () => {
 
   test("an unknown type is refused for its type while LIBREDB_ENABLED_PROVIDERS is set", async () => {
     const before = process.env.LIBREDB_ENABLED_PROVIDERS;
-    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres";
+    process.env.LIBREDB_ENABLED_PROVIDERS = "libredb";
     try {
       const error = await rejection(() => createDatabaseProvider(makeConnection("acmefoo")));
       expect(error).toBeInstanceOf(UnknownProviderError);
@@ -5169,177 +4264,16 @@ describe("a connection whose type names no provider (FND-1)", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  test("the same tunnelled record with a type id opens its tunnel and is cached, as before", async () => {
-    const provider = await getOrCreateProvider(tunnelled("postgres"));
-    expect(provider.isConnected()).toBe(true);
-    expect(mockCreateSSHTunnel).toHaveBeenCalledTimes(1);
-    expect(getProviderCacheStats().connections).toEqual(["fnd1-postgres"]);
-  });
+  // The control of a tunnelled record with a type id, opened and cached, left this file with PostgreSQL's move: no
+  // legacy engine left takes a tunnel (backlog PP398).
 });
 
-/**
- * A tunnelled connection whose provider refuses to be built.
- *
- * Both cached entry points dial the tunnel before they build the provider, so a refusal raised while the provider is
- * built (a constructor's `validate()`) came after the tunnel. It was raised outside the code that closes a freshly
- * dialled tunnel, so the SSH client and its loopback listener stayed open, pooled under a connection id no cache entry
- * held. The idle sweep never reached them; only a disconnect of the connection (`removeProvider`) or the eviction of
- * another entry of the same id closed them, and a `seed:` connection's disconnect removes nothing without governance.
- * Db2 without a database was such a refusal (MySQL's and Apache Cassandra's were too, before MySQL moved into its
- * provider package and core refused Cassandra's tunnel before any dial). Db2's move took the last legacy constructor
- * refusal a tunnelled connection reaches, since the tunnel rewrites the host PostgreSQL's would read, so PostgreSQL's
- * `validate()` is planted to refuse with a sentence of this file's own; each entry point is tested with it.
- */
-describe("a tunnelled connection its provider refuses to build", () => {
-  const bastion: SSHTunnelConfig = {
-    enabled: true,
-    host: "bastion.example.com",
-    port: 22,
-    username: "jump",
-    authMethod: "password",
-    password: "pw",
-  };
-
-  // One planted constructor refusal drives every release path below.
-  const PLANTED_REFUSAL = `PostgreSQL refuses this connection (planted ${randomUUID()})`;
-  const refusedRecords = [
-    {
-      label: "a planted PostgreSQL constructor refusal",
-      connection: makeConnection("postgres", { id: "refused-postgres", sshTunnel: bastion }),
-      sentence: PLANTED_REFUSAL,
-    },
-  ];
-  let plantedValidate: ReturnType<typeof spyOn> | undefined;
-  beforeEach(async () => {
-    const { PostgresProvider: Planted } = await import("@/lib/db/providers/sql/postgres");
-    plantedValidate = spyOn(Planted.prototype, "validate").mockImplementation(() => {
-      throw new DatabaseConfigError(PLANTED_REFUSAL, "postgres");
-    });
-  });
-  afterEach(() => {
-    plantedValidate?.mockRestore();
-  });
-
-  const rejection = async (run: () => Promise<unknown>): Promise<unknown> => {
-    try {
-      await run();
-    } catch (error) {
-      return error;
-    }
-    return undefined;
-  };
-
-  /** The tunnel the factory was handed by its one `createSSHTunnel` call. */
-  const dialledTunnel = async () => {
-    expect(mockCreateSSHTunnel).toHaveBeenCalledTimes(1);
-    return (await mockCreateSSHTunnel.mock.results[0]?.value) as { close: ReturnType<typeof mock> };
-  };
-
-  for (const { label, connection, sentence } of refusedRecords) {
-    test(`getOrCreateProvider releases the tunnel it was handed and raises the refusal unchanged: ${label}`, async () => {
-      const error = await rejection(() => getOrCreateProvider(connection));
-
-      expect(error).toBeInstanceOf(DatabaseConfigError);
-      expect((error as Error).message).toBe(sentence);
-      expect((await dialledTunnel()).close).toHaveBeenCalledTimes(1);
-      expect(getProviderCacheStats().size).toBe(0);
-    });
-
-    test(`acquireExecutionProfileProvider releases the tunnel it was handed and raises the refusal unchanged: ${label}`, async () => {
-      const error = await rejection(() => acquireExecutionProfileProvider(connection, "agent-operations"));
-
-      expect(error).toBeInstanceOf(DatabaseConfigError);
-      expect((error as Error).message).toBe(sentence);
-      expect((await dialledTunnel()).close).toHaveBeenCalledTimes(1);
-      expect(getExecutionProfileCacheStats().size).toBe(0);
-    });
-  }
-
-  test("a tunnel the pool keeps for another caller stays open after the refusal, on both entry points", async () => {
-    const [{ connection, sentence }] = refusedRecords;
-    mockReleaseUnopenedTunnel.mockImplementationOnce(async () => {});
-    const editor = await rejection(() => getOrCreateProvider(connection));
-    mockReleaseUnopenedTunnel.mockImplementationOnce(async () => {});
-    const profiled = await rejection(() => acquireExecutionProfileProvider(connection, "agent-operations"));
-
-    expect((editor as Error).message).toBe(sentence);
-    expect((profiled as Error).message).toBe(sentence);
-    expect(mockCreateSSHTunnel).toHaveBeenCalledTimes(2);
-    const tunnels = (await Promise.all(mockCreateSSHTunnel.mock.results.map((result) => result.value))) as {
-      close: ReturnType<typeof mock>;
-    }[];
-    expect(mockReleaseUnopenedTunnel.mock.calls).toEqual(tunnels.map((tunnel) => [tunnel]));
-    for (const tunnel of tunnels) expect(tunnel.close).not.toHaveBeenCalled();
-  });
-
-  test("a tunnel that fails to close is logged, and the refusal is still what the caller gets", async () => {
-    const [{ connection, sentence }] = refusedRecords;
-    const failingTunnel = async (_id: string, _ssh: unknown, remoteHost: string, remotePort: number) => ({
-      localHost: "127.0.0.1",
-      localPort: 54321,
-      remoteHost,
-      remotePort,
-      close: mock(async () => {
-        throw new Error("tunnel close failed");
-      }),
-    });
-    mockCreateSSHTunnel.mockImplementationOnce(failingTunnel).mockImplementationOnce(failingTunnel);
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      const editor = await rejection(() => getOrCreateProvider(connection));
-      const profiled = await rejection(() => acquireExecutionProfileProvider(connection, "agent-operations"));
-
-      expect(editor).toBeInstanceOf(DatabaseConfigError);
-      expect((editor as Error).message).toBe(sentence);
-      expect(profiled).toBeInstanceOf(DatabaseConfigError);
-      expect((profiled as Error).message).toBe(sentence);
-      expect(warn.mock.calls).toEqual([
-        [
-          "[DB] Error closing the SSH tunnel of a provider that did not open",
-          { connectionId: "refused-postgres", error: "Error: tunnel close failed" },
-        ],
-        [
-          "[DB] Error closing the SSH tunnel of a provider that did not open",
-          { connectionId: "refused-postgres", error: "Error: tunnel close failed" },
-        ],
-      ]);
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  test("a tunnel close failure that holds the connection's credential is logged withheld on both entry points", async () => {
-    const [{ connection, sentence }] = refusedRecords;
-    const password = randomUUID();
-    const secret = { ...connection, password };
-    const failingTunnel = async (_id: string, _ssh: unknown, remoteHost: string, remotePort: number) => ({
-      localHost: "127.0.0.1",
-      localPort: 54321,
-      remoteHost,
-      remotePort,
-      close: mock(async () => {
-        throw echoing(password);
-      }),
-    });
-    mockCreateSSHTunnel.mockImplementationOnce(failingTunnel).mockImplementationOnce(failingTunnel);
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      const editor = await rejection(() => getOrCreateProvider(secret));
-      const profiled = await rejection(() => acquireExecutionProfileProvider(secret, "agent-operations"));
-
-      expect((editor as Error).message).toBe(sentence);
-      expect((profiled as Error).message).toBe(sentence);
-      const line: [string, { connectionId: string; error: string }] = [
-        "[DB] Error closing the SSH tunnel of a provider that did not open",
-        { connectionId: "refused-postgres", error: withheldLine("Error") },
-      ];
-      expect(warn.mock.calls).toEqual([line, line]);
-      expect(JSON.stringify(warn.mock.calls)).not.toContain(password);
-    } finally {
-      warn.mockRestore();
-    }
-  });
-});
+// ─── A tunnelled connection whose provider refuses to be built ───
+//
+// Both cached entry points dial the tunnel before they build the provider, so a refusal raised while the provider is
+// built had to release the tunnel it was handed. Those cases left this file when PostgreSQL moved into its provider
+// package: no legacy engine left takes a tunnel, and the legacy factory's paths are deleted in M18a (backlog PP398). The
+// tunnel pool's close of a forward every caller released unopened is held in tests/unit/lib/ssh/tunnel-session-end.test.ts.
 
 /**
  * Grounding a plan run on a file the editor already has open (#498).
@@ -5456,9 +4390,12 @@ describe("cached connection query timeout", () => {
     async (profiled) => {
       const acquire = (connection: DatabaseConnection) =>
         profiled ? acquireExecutionProfileProvider(connection, "agent-read-only") : getOrCreateProvider(connection);
-      const connection = makeConnection("postgres");
+      const connection = standIn("timeout-change");
       const initial = await acquire(connection);
+      // The stand-in's file is closed before the disconnect rejects, so the reopen below is not refused by its lock.
+      const closeInitial = initial.disconnect.bind(initial);
       initial.disconnect = mock(async () => {
+        await closeInitial();
         throw new Error("socket already gone");
       });
       const changed = { ...connection, queryTimeout: 120000 };
@@ -5477,7 +4414,7 @@ describe("cached connection query timeout", () => {
     async (profiled) => {
       const acquire = (connection: DatabaseConnection) =>
         profiled ? acquireExecutionProfileProvider(connection, "agent-read-only") : getOrCreateProvider(connection);
-      const connection = makeConnection("postgres");
+      const connection = standIn("timeout-change");
       const initial = await acquire(connection);
       const updated = await acquire({ ...connection, queryTimeout: 120000 });
       expect(updated).not.toBe(initial);
@@ -5496,15 +4433,20 @@ describe("cached connection query timeout", () => {
       const acquire = (connection: DatabaseConnection) =>
         profiled ? acquireExecutionProfileProvider(connection, "agent-read-only") : getOrCreateProvider(connection);
       const password = randomUUID();
-      const connection = makeConnection("postgres", { id: "timeout-change-log", password });
+      const connection = standIn("timeout-change-log", { password });
       const warn = spyOn(logger, "warn").mockImplementation(() => {});
       try {
+        // Each stand-in file is closed before its disconnect rejects, so the reopen is not refused by the file's lock.
         const initial = await acquire(connection);
+        const closeInitial = initial.disconnect.bind(initial);
         initial.disconnect = async () => {
+          await closeInitial();
           throw echoing(password);
         };
         const changed = await acquire({ ...connection, queryTimeout: 120000 });
+        const closeChanged = changed.disconnect.bind(changed);
         changed.disconnect = async () => {
+          await closeChanged();
           throw new Error("socket already gone");
         };
         await acquire(connection);
@@ -5530,111 +4472,34 @@ describe("cached connection query timeout", () => {
 // ============================================================================
 // The tunnel's far end reaches the plan seal (X23)
 // ----------------------------------------------------------------------------
-// `getOrCreateProvider` rewrites `host` and `port` to the tunnel's LOCAL endpoint
-// before the provider is built, and every sealing provider digests `this.config`.
-// The routes digest the record the request RESOLVED, which still names the far end.
-// These assertions drive BOTH sides through the real factory: the left-hand digest
-// is the exact expression `postgres.ts` evaluates.
+// The routes digest the record the request RESOLVED, which still names the far end, so a tunnelled scope must hand
+// on the far end it reaches. The cases of a provider the caches build through the tunnel (both sides of the edit-plan
+// comparison, two databases behind one bastion, one far end behind two bastions, the untunnelled control, the far end
+// lost to JSON and the execution-profile path) left this file when PostgreSQL moved into its provider package: no
+// legacy engine left takes a tunnel (backlog PP398), and tests/unit/lib/db/connection-fingerprint.test.ts holds the
+// digest. The one-shot scope builds no provider, so it is held on the LibreDB stand-in's record crafted to take one.
 // ============================================================================
 
 describe("a tunnelled provider fingerprints the far end (X23)", () => {
-  const BASTION: SSHTunnelConfig = {
-    enabled: true,
-    host: "bastion.internal",
-    port: 22,
-    username: "jump",
-    authMethod: "password",
-    password: "pw",
-  };
+  beforeEach(() => installServerCatalog(TUNNEL_GRANT()));
+  afterEach(forgetServerCatalog);
 
-  /** A distinct id per case: `getOrCreateProvider` caches on it. */
-  function record(id: string, overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
-    return makeConnection("postgres", {
-      id,
+  test("the one-shot scope carries it too", async () => {
+    // `test-connection` and `schema-snapshot` build a provider outside both caches through here.
+    const stored = makeConnection("libredb", {
+      id: "x23-one-shot",
       host: "db.internal",
       port: 5432,
       database: "app",
-      sshTunnel: BASTION,
-      ...overrides,
+      sshTunnel: {
+        enabled: true,
+        host: "bastion.internal",
+        port: 22,
+        username: "jump",
+        authMethod: "password",
+        password: crypto.randomUUID(),
+      },
     });
-  }
-
-  /** The provider's side of the comparison, taken from the factory rather than hand-built. */
-  async function sealedBy(connection: DatabaseConnection): Promise<string> {
-    const provider = await getOrCreateProvider(connection);
-    // The rewrite really happened, so the equality below is not passing by never having moved.
-    expect(provider.config.host).toBe("127.0.0.1");
-    expect(provider.config.port).toBe(54321);
-    return await connectionFingerprint(provider.config, []);
-  }
-
-  test("the two sides of the edit-plan comparison agree", async () => {
-    const stored = record("x23-agree");
-    expect(await sealedBy(stored)).toBe(await connectionFingerprint(stored, []));
-  });
-
-  test("the property the digest exists for survives: same bastion, two databases", async () => {
-    // Two databases behind the SAME bastion reach the SAME local endpoint - both providers
-    // are handed `127.0.0.1:54321` - so this is the collision a fix that simply dropped
-    // `host` and `port` from the frame would produce.
-    const left = record("x23-same-bastion-a", { database: "app" });
-    const right = record("x23-same-bastion-b", { database: "billing" });
-    expect(await sealedBy(left)).not.toBe(await sealedBy(right));
-  });
-
-  test("the property the digest exists for survives: same far end, two bastions", async () => {
-    // Identical `db.internal:5432`, reached through two different machines. `tunnelRoute`
-    // is what separates them and this proves the far end did not displace it.
-    const ours = record("x23-bastion-ours");
-    const theirs = record("x23-bastion-theirs", { sshTunnel: { ...BASTION, host: "attacker.example" } });
-    expect(await sealedBy(ours)).not.toBe(await sealedBy(theirs));
-    expect(await sealedBy(theirs)).toBe(await connectionFingerprint(theirs, []));
-  });
-
-  test("the control: an untunnelled provider is untouched by any of this", async () => {
-    const plain = makeConnection("postgres", { id: "x23-plain", host: "db.internal", port: 5432, database: "app" });
-    const provider = await getOrCreateProvider(plain);
-    expect(provider.config.host).toBe("db.internal");
-    expect(await connectionFingerprint(provider.config, [])).toBe(await connectionFingerprint(plain, []));
-    // And it is NOT the tunnelled record's digest: a carrier that leaked into the untunnelled
-    // path, or a frame that dropped the tunnel, would make these two the same server.
-    expect(await connectionFingerprint(plain, [])).not.toBe(await connectionFingerprint(record("x23-plain-twin"), []));
-  });
-
-  test("the far end cannot be stored, because it does not survive JSON", async () => {
-    // Property 3 of the ruling, asserted rather than argued. Every connection this app
-    // resolves has been through `JSON.parse` on the way out of storage or off the wire, and a
-    // symbol-keyed property is dropped by `JSON.stringify` and unwritable by `JSON.parse`. So
-    // the digest-deciding value cannot be set by whoever stores or posts the connection.
-    const stored = record("x23-no-json");
-    const provider = await getOrCreateProvider(stored);
-    const roundTripped = JSON.parse(JSON.stringify(provider.config)) as DatabaseConnection;
-    expect(await connectionFingerprint(roundTripped, [])).not.toBe(await connectionFingerprint(stored, []));
-    // Fail closed: what a round trip leaves is the LOCAL endpoint, which is what the routes
-    // refuse. The seal never falls back to "equal if we cannot tell". The route marker is a
-    // symbol too and the provider holds no `sshTunnel` (FND-2 slice 5b), so no route is left.
-    const localOnly: DatabaseConnection = { ...stored, host: "127.0.0.1", port: 54321 };
-    delete localOnly.sshTunnel;
-    expect(await connectionFingerprint(roundTripped, [])).toBe(await connectionFingerprint(localOnly, []));
-  });
-
-  test("the execution-profile path carries it too, credential substitution and all", async () => {
-    // The second rewrite site. It has no sealing caller today, and a fix that covered one
-    // site and not the other would be half a fix that nobody notices until it has one.
-    const stored = record("x23-profile", { agentUser: "agent_ro", agentPassword: "s3cret" });
-    const provider = await acquireExecutionProfileProvider(stored, "agent-read-only");
-    expect(provider.config.host).toBe("127.0.0.1");
-    // `user` IS in the frame and the acquisition substituted it, so the digest that must match
-    // is the record's with the agent's role on it - which is the connection this provider is.
-    expect(await connectionFingerprint(provider.config, [])).toBe(
-      await connectionFingerprint({ ...stored, user: "agent_ro" }, []),
-    );
-  });
-
-  test("the one-shot scope carries it too", async () => {
-    // The third rewrite site: `test-connection` and `schema-snapshot` build a provider
-    // outside both caches through here.
-    const stored = record("x23-one-shot");
     const seen = await withOneShotTunnel(stored, async (effective) => {
       expect(effective.host).toBe("127.0.0.1");
       return await connectionFingerprint(effective, []);
@@ -5653,13 +4518,20 @@ describe("a tunnelled provider fingerprints the far end (X23)", () => {
 // ============================================================================
 
 describe("the SSH tunnel's secret fields stay in core (FND-2)", () => {
+  // The cases of a provider built through the tunnel without its secret fields (by each entry point, and the caller's
+  // record keeping them) left this file when PostgreSQL moved into its provider package: no legacy engine left takes a
+  // tunnel (backlog PP398). The refusals of a record that is not plain data come before any build or dial, so they are
+  // held on the LibreDB stand-in's record crafted to take a tunnel.
+  beforeEach(() => installServerCatalog(TUNNEL_GRANT()));
+  afterEach(forgetServerCatalog);
+
   const TUNNEL_MARKER_ONE = "not-a-real-tunnel-marker-7f3a";
   const TUNNEL_MARKER_TWO = "not-a-real-tunnel-marker-91c2";
   const TUNNEL_MARKER_THREE = "not-a-real-tunnel-marker-5d0e";
 
-  /** A tunnelled PostgreSQL record with a marker in each tunnel field the classification calls secret. */
+  /** A tunnelled record of the stand-in with a marker in each tunnel field the classification calls secret. */
   function record(id: string, overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
-    return makeConnection("postgres", {
+    return makeConnection("libredb", {
       id,
       host: "db.internal",
       port: 5432,
@@ -5677,50 +4549,6 @@ describe("the SSH tunnel's secret fields stay in core (FND-2)", () => {
       ...overrides,
     });
   }
-
-  function expectWithoutTunnelSecrets(provider: DatabaseProvider): void {
-    expect(provider.config.host).toBe("127.0.0.1");
-    expect(Object.hasOwn(provider.config, "sshTunnel")).toBe(false);
-    // The route of the record's tunnel, written out by hand.
-    expect((provider.config as WithTunnelRoute)[TUNNEL_ROUTE]).toBe("4:true16:bastion.internal2:224:jump");
-    // The whole provider, not only its config: options and the execution context reach it too.
-    expect(markersReachableFrom(provider, [TUNNEL_MARKER_ONE, TUNNEL_MARKER_TWO, TUNNEL_MARKER_THREE])).toEqual([]);
-  }
-
-  function expectRecordKeepsThem(stored: DatabaseConnection): void {
-    expect(stored.sshTunnel?.password).toBe(TUNNEL_MARKER_ONE);
-    expect(stored.sshTunnel?.privateKey).toBe(TUNNEL_MARKER_TWO);
-    expect(stored.sshTunnel?.passphrase).toBe(TUNNEL_MARKER_THREE);
-  }
-
-  test("getOrCreateProvider dials the tunnel with the record's secret fields and builds the provider without the tunnel, its route under core's marker", async () => {
-    const stored = record("fnd2-cached");
-    const provider = await getOrCreateProvider(stored);
-    expect(mockCreateSSHTunnel).toHaveBeenCalledTimes(1);
-    // Core dials with the record's own tunnel object, the three secret fields in it.
-    expect(mockCreateSSHTunnel.mock.calls[0]?.[1]).toBe(stored.sshTunnel);
-    expectRecordKeepsThem(stored);
-    expectWithoutTunnelSecrets(provider);
-  });
-
-  test("acquireExecutionProfileProvider builds its provider without the tunnel, its route under core's marker", async () => {
-    const stored = record("fnd2-profile", { agentUser: "agent_ro", agentPassword: STAND_IN_AGENT_PASSWORD });
-    const provider = await acquireExecutionProfileProvider(stored, "agent-read-only");
-    expect(mockCreateSSHTunnel.mock.calls[0]?.[1]).toBe(stored.sshTunnel);
-    expect(provider.config.user).toBe("agent_ro");
-    expectWithoutTunnelSecrets(provider);
-  });
-
-  test("a provider built inside withOneShotTunnel holds no tunnel, its route under core's marker", async () => {
-    const stored = record("fnd2-one-shot");
-    const provider = await withOneShotTunnel(stored, async (effective) => {
-      // The callback is core code and still receives the record's whole tunnel (plan Q1).
-      expect(effective.sshTunnel).toBe(stored.sshTunnel);
-      return await createDatabaseProvider(effective);
-    });
-    expect(mockCreateSSHTunnel.mock.calls[0]?.[1]).toBe(stored.sshTunnel);
-    expectWithoutTunnelSecrets(provider);
-  });
 
   const CONNECTION_REFUSAL =
     "A connection with an sshTunnel must be a plain object of data fields; no provider was built.";
@@ -5823,18 +4651,6 @@ describe("the SSH tunnel's secret fields stay in core (FND-2)", () => {
       }
     },
   );
-
-  test("the caller's record keeps them", async () => {
-    const cached = record("fnd2-keeps-cached");
-    await getOrCreateProvider(cached);
-    expectRecordKeepsThem(cached);
-    const profiled = record("fnd2-keeps-profile", { agentUser: "agent_ro", agentPassword: STAND_IN_AGENT_PASSWORD });
-    await acquireExecutionProfileProvider(profiled, "agent-read-only");
-    expectRecordKeepsThem(profiled);
-    const oneShot = record("fnd2-keeps-one-shot");
-    await withOneShotTunnel(oneShot, async (effective) => await createDatabaseProvider(effective));
-    expectRecordKeepsThem(oneShot);
-  });
 });
 
 // Imported after the factory, which this file must evaluate first (the docblock above).
@@ -5855,7 +4671,7 @@ describe("the egress decision comes before any cache, tunnel or provider (FND-2 
     password: crypto.randomUUID(),
   };
   const tunnelled = (id: string) =>
-    makeConnection("postgres", { id, host: "db.internal", port: 5432, sshTunnel: bastion });
+    makeConnection("libredb", { id, host: "db.internal", port: 5432, sshTunnel: bastion });
 
   /** The lines `createDatabaseProvider` logs, one for every provider it builds. */
   const buildLines = (log: { readonly mock: { readonly calls: readonly (readonly unknown[])[] } }) =>
@@ -5868,18 +4684,22 @@ describe("the egress decision comes before any cache, tunnel or provider (FND-2 
       (error: unknown) => error,
     );
 
+  // No legacy engine left takes a tunnel, so the LibreDB stand-in's record is crafted to take one: the refusal is shown
+  // to come before the tunnel, not to be the record's refusal of it.
   beforeEach(() => {
+    installServerCatalog(TUNNEL_GRANT());
     setEgressFlag("yes");
   });
 
   afterEach(() => {
     setEgressFlag(original);
+    forgetServerCatalog();
   });
 
   test("createDatabaseProvider refuses an invalid DB_HTTP_BLOCK_PRIVATE_HOSTS by name for an engine the guard does not cover, and builds nothing", async () => {
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
-      const refusal = await refusalOf(() => createDatabaseProvider(makeConnection("postgres")));
+      const refusal = await refusalOf(() => createDatabaseProvider(makeConnection("libredb")));
       expect(refusal).toBeInstanceOf(DatabaseConfigError);
       expect((refusal as Error).message).toBe(INVALID_EGRESS_SETTING);
       expect(buildLines(log)).toEqual([]);
@@ -5933,8 +4753,8 @@ describe("the egress decision comes before any cache, tunnel or provider (FND-2 
     const info = spyOn(logger, "info").mockImplementation(() => {});
     let reported: unknown[][] = [];
     try {
-      await createDatabaseProvider(makeConnection("postgres", { id: "egress-first" }));
-      await createDatabaseProvider(makeConnection("postgres", { id: "egress-second" }));
+      await createDatabaseProvider(makeConnection("libredb", { id: "egress-first" }));
+      await createDatabaseProvider(makeConnection("libredb", { id: "egress-second" }));
       reported = info.mock.calls.filter((call) => call[1]?.route === "egress-decision");
       expect(buildLines(log)).toHaveLength(2);
     } finally {
@@ -5998,7 +4818,7 @@ describe("createDatabaseProvider refuses an execution context that is not plain 
     let error: unknown;
     let lines: unknown[][] = [];
     try {
-      error = await createDatabaseProvider(makeConnection("postgres"), {}, build()).then(
+      error = await createDatabaseProvider(makeConnection("libredb"), {}, build()).then(
         () => undefined,
         (e: unknown) => e,
       );
@@ -6014,13 +4834,13 @@ describe("createDatabaseProvider refuses an execution context that is not plain 
   test("a plain context, with a null prototype too, reaches the provider with every field and core's decision", async () => {
     // The spy stands in for the build the legacy provider index loads, which the open reads off the module's exports;
     // it calls the real build, so it records the arguments and changes nothing else about the open.
-    const postgres = await import("@/lib/db/providers/sql/postgres");
-    const realBuild = postgres.POSTGRES_LEGACY_PROVIDER;
-    const constructed = spyOn(postgres, "POSTGRES_LEGACY_PROVIDER").mockImplementation((...args) => realBuild(...args));
+    const libredb = await import("@/lib/db/providers/embedded/libredb");
+    const realBuild = libredb.LIBREDB_LEGACY_PROVIDER;
+    const constructed = spyOn(libredb, "LIBREDB_LEGACY_PROVIDER").mockImplementation((...args) => realBuild(...args));
     try {
       const bare = Object.assign(Object.create(null) as ProviderExecutionContext, { allowExternalFileAccess: true });
-      await createDatabaseProvider(makeConnection("postgres", { id: "plain-literal" }), {}, { readOnly: true });
-      await createDatabaseProvider(makeConnection("postgres", { id: "plain-bare" }), {}, bare);
+      await createDatabaseProvider(standIn("plain-literal"), {}, { readOnly: true });
+      await createDatabaseProvider(standIn("plain-bare"), {}, bare);
       const egress = egressDecision();
       expect(constructed.mock.calls.map((call) => (call as unknown[])[2])).toEqual([
         { readOnly: true, egress },
@@ -6043,105 +4863,23 @@ describe("a provider receives only its engine's fields on every entry point (FND
     expect(Object.hasOwn(provider.config, "agentPassword")).toBe(false);
   }
 
-  /** A managed PostgreSQL seed carrying an agent credential with a generated password. */
-  function seedWithAgent(
-    id: string,
-    agentPassword: string,
-    owner: { user: string; password: string },
-  ): DatabaseConnection {
-    return projectSeedConnection(
-      {
-        id,
-        name: id,
-        type: "postgres",
-        host: "localhost",
-        port: 5432,
-        database: "testdb",
-        ...owner,
-        agentUser: "agent_ro",
-        agentPassword,
-        roles: ["*"],
-      },
-      ["admin"],
-    );
-  }
-
-  test("the editor provider of a seed with an agent credential holds neither agent field, and signs in with the record's own user and password", async () => {
+  // The cases of the user and password a provider signs in with (a seed's editor provider under the record's own, its
+  // profiled provider under the agent's, and a secret-only engine's under the agent's secret) and of a provider built
+  // inside withOneShotTunnel left this file when PostgreSQL moved into its provider package: no legacy engine left
+  // receives a user or a password or takes a tunnel (backlog PP398). The agent credential never reaching an editor
+  // provider is engine-neutral, so it is held on the LibreDB stand-in.
+  test("the editor provider of a record with an agent credential holds neither agent field", async () => {
     const agentPassword = crypto.randomUUID();
-    const owner = { user: "owner", password: crypto.randomUUID() };
-    const provider = await getOrCreateProvider(seedWithAgent("pg-s6-editor", agentPassword, owner));
+    const provider = await getOrCreateProvider(standIn("s6-editor", { agentUser: "agent_ro", agentPassword }));
     expectOnlyReceivedFields(provider);
-    expect([provider.config.user, provider.config.password]).toEqual([owner.user, owner.password]);
-    expect(markersReachableFrom(provider, [agentPassword])).toEqual([]);
-  });
-
-  test("the profiled provider holds neither agent field, and signs in with the agent's user and password", async () => {
-    const agentPassword = crypto.randomUUID();
-    const owner = { user: "owner", password: crypto.randomUUID() };
-    const provider = await acquireExecutionProfileProvider(
-      seedWithAgent("pg-s6-profile", agentPassword, owner),
-      "agent-read-only",
-    );
-    expectOnlyReceivedFields(provider);
-    expect([provider.config.user, provider.config.password]).toEqual(["agent_ro", agentPassword]);
-    expect(markersReachableFrom(provider, [owner.password])).toEqual([]);
-  });
-
-  test("a secret-only engine's profiled provider signs in with the agent's secret as its password, and holds no agent field", async () => {
-    const agentPassword = crypto.randomUUID();
-    // The file's PostgreSQL stand-in under a crafted record granting the token form; its connect is stubbed for this
-    // test only.
-    await withCatalog(craftedCatalog({ postgres: { agentCredentialForm: "token" } }), async () => {
-      const conn = makeConnection("postgres", {
-        id: "pg-s6-secret-only",
-        user: undefined,
-        password: crypto.randomUUID(),
-        agentPassword,
-      });
-      const prototype = Object.getPrototypeOf(await createDatabaseProvider(conn)) as DatabaseProvider;
-      const spy = spyOn(prototype, "connect").mockImplementation(async function (this: DatabaseProvider) {
-        (this as unknown as { setConnected(value: boolean): void }).setConnected(true);
-      });
-      try {
-        const provider = await acquireExecutionProfileProvider(conn, "agent-operations");
-        expectOnlyReceivedFields(provider);
-        expect(provider.config.password).toBe(agentPassword);
-      } finally {
-        spy.mockRestore();
-      }
-    });
-  });
-
-  test("a provider built inside withOneShotTunnel holds only its engine's fields", async () => {
-    const agentPassword = crypto.randomUUID();
-    const stored = makeConnection("postgres", {
-      id: "pg-s6-one-shot",
-      host: "db.internal",
-      agentUser: "agent_ro",
-      agentPassword,
-      color: "red",
-      environment: "production",
-      schema: "elsewhere",
-      sshTunnel: {
-        enabled: true,
-        host: "bastion.internal",
-        port: 22,
-        username: "jump",
-        authMethod: "password",
-        password: crypto.randomUUID(),
-      },
-    });
-    const provider = await withOneShotTunnel(stored, async (effective) => await createDatabaseProvider(effective));
-    expectOnlyReceivedFields(provider);
-    expect(Object.hasOwn(provider.config, "schema")).toBe(false);
     expect(markersReachableFrom(provider, [agentPassword])).toEqual([]);
   });
 
   test("a record that is not plain data is refused by every entry point, and nothing is cached", async () => {
     class Connection {
-      id = "pg-s6-class";
-      name = "pg-s6-class";
-      type = "postgres" as const;
+      id = "s6-class";
+      name = "s6-class";
+      type = "libredb" as const;
       host = "localhost";
       port = 5432;
       database = "testdb";
@@ -6167,9 +4905,9 @@ describe("a provider receives only its engine's fields on every entry point (FND
   test("a class-instance record with an agent credential is refused by the profiled acquisition, and by withOneShotTunnel before its callback runs", async () => {
     const agentPassword = crypto.randomUUID();
     class ManagedConnection {
-      id = "pg-s6-class-agent";
-      name = "pg-s6-class-agent";
-      type = "postgres" as const;
+      id = "s6-class-agent";
+      name = "s6-class-agent";
+      type = "libredb" as const;
       host = "localhost";
       port = 5432;
       database = "testdb";
@@ -6199,16 +4937,7 @@ describe("a provider receives only its engine's fields on every entry point (FND
   });
 
   test("a record that is not plain data is refused even when a plain record with the same cache key is cached", async () => {
-    const fields = {
-      id: "pg-s6-class-cached",
-      name: "pg-s6-class-cached",
-      type: "postgres" as const,
-      host: "localhost",
-      port: 5432,
-      database: "testdb",
-      user: "test",
-      createdAt: new Date(0),
-    };
+    const fields = { ...standIn("s6-class-cached"), createdAt: new Date(0) };
     const plain: DatabaseConnection = { ...fields };
     const writable = await getOrCreateProvider(plain);
     const profiled = await acquireExecutionProfileProvider(plain, "agent-read-only");
@@ -6237,9 +4966,9 @@ const { errorKind, errorOutcome } = await import("@/lib/db/error-record");
 describe("every refusal raised while a provider is built answers outcome not-sent (FND-2 slice 6c)", () => {
   /** A record whose class makes it something other than plain data. */
   class ClassConnection {
-    id = "pg-s6c-class";
-    name = "pg-s6c-class";
-    type = "postgres" as const;
+    id = "s6c-class";
+    name = "s6c-class";
+    type = "libredb" as const;
     host = "localhost";
     port = 5432;
     database = "testdb";
@@ -6252,6 +4981,8 @@ describe("every refusal raised while a provider is built answers outcome not-sen
     readonly declarations: boolean;
     /** Words of the refusal, so each fixture is held to the check it names and to no earlier one. */
     readonly says: string;
+    /** The record a case installs for its check, where the stand-in's own record would refuse it earlier. */
+    readonly catalog?: () => ReturnType<typeof craftedCatalog>;
   }
   /** One refusal per check the build runs, each named for what it refuses. */
   const REFUSALS: Readonly<Record<string, BuildRefusal>> = {
@@ -6260,61 +4991,48 @@ describe("every refusal raised while a provider is built answers outcome not-sen
       declarations: true,
       says: 'No provider for the connection type "not-an-engine"',
     },
-    "a type LIBREDB_ENABLED_PROVIDERS leaves out": {
-      connection: () => makeConnection("libredb"),
-      declarations: true,
-      says: "The libredb provider is not available",
-    },
     "a readOnly the engine cannot honour": {
-      connection: () => makeConnection("postgres", { readOnly: true }),
+      connection: () => makeConnection("libredb", { readOnly: true }),
       declarations: true,
-      says: "readOnly: true is refused for postgres",
+      says: "readOnly: true is refused for libredb",
     },
     "an execution context that is not plain data": {
-      connection: () => makeConnection("postgres"),
+      connection: () => makeConnection("libredb"),
       execution: () => Object.create({ allowExternalFileAccess: false }) as ProviderExecutionContext,
       declarations: true,
       says: "The execution context must be a plain object",
     },
     "an owner without ownerPoolMax": {
-      connection: () => makeConnection("postgres"),
+      connection: () => makeConnection("libredb"),
       execution: () => ({ owner: "s6c-subject" }) as ProviderExecutionContext,
       declarations: true,
       says: "ownerPoolMax must be a whole number",
     },
     "a tunnel that is on and was not opened": {
       connection: () =>
-        makeConnection("postgres", {
+        makeConnection("libredb", {
           sshTunnel: { enabled: true, host: "bastion.internal", port: 22, username: "jump", authMethod: "password" },
         }),
       declarations: false,
       says: "no tunnel was opened for it",
+      catalog: TUNNEL_GRANT,
     },
     "a record that is not plain data": {
       connection: () => new ClassConnection() as unknown as DatabaseConnection,
       declarations: true,
       says: "A connection must be a plain object",
     },
-    "a provider constructor's refusal": {
-      connection: () => makeConnection("postgres", { host: undefined }),
-      declarations: true,
-      says: "Host is required for PostgreSQL",
-    },
   };
-  const enabledBefore = process.env.LIBREDB_ENABLED_PROVIDERS;
-  beforeEach(() => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = SHIPPED_DATABASE_TYPES.filter((type) => type !== "libredb").join(",");
-  });
-  afterEach(() => {
-    if (enabledBefore === undefined) delete process.env.LIBREDB_ENABLED_PROVIDERS;
-    else process.env.LIBREDB_ENABLED_PROVIDERS = enabledBefore;
-  });
+  // A provider constructor's refusal left this table with PostgreSQL's move: no legacy provider left refuses in its
+  // constructor (LibreDB validates its file at connect), and the legacy factory's paths are deleted in M18a (backlog
+  // PP398). A type LIBREDB_ENABLED_PROVIDERS leaves out left it with DuckDB's move: LibreDB is the one legacy engine the
+  // factory builds, so no list leaves out another; tests/unit/lib/db/enabled-providers.test.ts holds the refusal.
 
   test.each(Object.keys(REFUSALS))("%s answers not-sent through createDatabaseProvider", async (name) => {
     const refusal = REFUSALS[name];
-    const error: unknown = await createDatabaseProvider(refusal.connection(), {}, refusal.execution?.() ?? {}).catch(
-      (e: unknown) => e,
-    );
+    const build = () =>
+      createDatabaseProvider(refusal.connection(), {}, refusal.execution?.() ?? {}).catch((e: unknown) => e);
+    const error: unknown = await (refusal.catalog === undefined ? build() : withCatalog(refusal.catalog(), build));
     expect(error).toBeInstanceOf(DatabaseConfigError);
     expect((error as Error).message).toContain(refusal.says);
     expect(errorOutcome(error)).toBe("not-sent");
@@ -6335,24 +5053,23 @@ describe("every refusal raised while a provider is built answers outcome not-sen
   );
 });
 
-const { PostgresProvider } = await import("@/lib/db/providers/sql/postgres");
 const { withEngineRecord } = await import("../helpers/package-catalog");
 
 describe("a field its engine refuses is refused by core on every connect path (FND-2 slice 6c)", () => {
-  // The rule reads the installed record's refusals, so the file's PostgreSQL stand-in holds it under a crafted record
-  // that refuses `user` with a sentence of its own; the pg driver is mocked, so the spied connect is the only connect.
+  // The rule reads the installed record's refusals, so the file's LibreDB stand-in holds it under a crafted record
+  // that refuses `user` with a sentence of its own; the connect is spied, so no file is opened.
   const CRAFTED_REFUSAL = "Acme refuses a user name here: clear the connection's user. Nothing was sent.";
   const ENTRIES = [
     {
-      type: "postgres",
+      type: "libredb",
       field: "user",
-      prototype: PostgresProvider.prototype,
-      catalog: withEngineRecord(craftedCatalog({}), "postgres", (engine) => ({
+      prototype: LibreDBProvider.prototype,
+      catalog: withEngineRecord(craftedCatalog({}), "libredb", (engine) => ({
         ...engine,
         connection: Object.freeze({ ...engine.connection, refused: Object.freeze({ user: CRAFTED_REFUSAL }) }),
       })),
       sentence: CRAFTED_REFUSAL,
-      record: (value: string) => makeConnection("postgres", { id: "postgres-s6c", user: value }),
+      record: (value: string) => standIn("libredb-s6c", { user: value }),
     },
   ] as const;
 
@@ -6437,99 +5154,16 @@ describe("a field its engine refuses is refused by core on every connect path (F
 // the SSH tunnel it reaches the connection through.
 
 describe("the metadata session", () => {
-  const owned = (owner: string, ownerPoolMax = 3): EditorExecutionContext => ({ owner, ownerPoolMax });
-  /** Lets every pending promise settle: bun's fake timers leave setImmediate real. */
-  const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
-  const hangs = (): Promise<void> => new Promise<void>(() => {});
-  const OVERTAKEN =
-    "The connection was closed while it was opening: a disconnect, a removal, a change of access or a shutdown closed it before it was ready, so nothing was sent to the database. Try again.";
+  // The cases of a metadata session beside the editor's (its own session and pool, an owner's, one open per key, every
+  // removal, the idle sweep, the caches' close, the tunnel it reaches the connection through and a query timeout
+  // change) left this file when PostgreSQL moved into its provider package: every legacy engine left serves one
+  // session (its record's `servesOneSession` grant), the legacy factory's paths are deleted in M18a (backlog PP398),
+  // and a package engine's metadata session is held in tests/isolated/factory-package-engines.test.ts.
   /** The first argument of every call `spy` saw, which is the line each log call writes. */
   const lines = (spy: ReturnType<typeof spyOn>): string[] => spy.mock.calls.map((call: unknown[]) => String(call[0]));
-  /** The pool size of every pg Pool built since the last reset. */
-  const pools = () => pgPoolConfigs.map(({ min, max, idleTimeoutMillis }) => ({ min, max, idleTimeoutMillis }));
   /** The provider builds `log` saw, by the line `createDatabaseProvider` writes for each. */
   const builds = (log: ReturnType<typeof spyOn>): string[] =>
     lines(log).filter((line) => line.startsWith("[DB] Creating"));
-
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  test("a tree read's provider is a session of its own beside the editor's, from the same connection and posture, with a pool of at most two that opens none until asked", async () => {
-    const conn = makeConnection("postgres", { id: "metadata-pg", password: randomUUID() });
-    pgPoolConfigs.length = 0;
-
-    const editor = await getOrCreateProvider(conn);
-    const tree = await getOrCreateMetadataProvider(conn);
-
-    expect(tree).not.toBe(editor);
-    expect(tree.isConnected()).toBe(true);
-    expect(tree.config).toEqual(editor.config);
-    // The editor's pool is Studio's default; the metadata session's opens none until a read asks, and at most two.
-    expect(pools()).toEqual([
-      { min: 2, max: 10, idleTimeoutMillis: 30_000 },
-      { min: 0, max: 2, idleTimeoutMillis: 30_000 },
-    ]);
-    // Each is cached under its own key: a second call of either answers its own provider, and builds nothing.
-    expect(await getOrCreateMetadataProvider(conn)).toBe(tree);
-    expect(await getOrCreateProvider(conn)).toBe(editor);
-    expect(pgPoolConfigs).toHaveLength(2);
-    // The package's cache statistics count editor providers only.
-    expect(getProviderCacheStats()).toEqual({ size: 1, connections: ["metadata-pg"] });
-
-    // The posture reaches the metadata session as it reaches the editor's: on PostgreSQL's record crafted to refuse a
-    // denied handle, a connection opens under a granted one, and a denied one is refused by the same sentence on both.
-    const sentence = `PostgreSQL refuses a denied file-access posture ${randomUUID()}`;
-    const postured = craftedCatalog({
-      postgres: { readsFileAccessPosture: true, deniedFileAccessRefusal: sentence },
-    });
-    try {
-      await withCatalog(postured, async () => {
-        const guarded = makeConnection("postgres", { id: "metadata-posture" });
-        const granted = { allowExternalFileAccess: true };
-        const guardedEditor = await getOrCreateProvider(guarded, {}, granted);
-        const guardedTree = await getOrCreateMetadataProvider(guarded, {}, granted);
-        expect(guardedTree).not.toBe(guardedEditor);
-        expect(guardedTree.isConnected()).toBe(true);
-        const denied = await Promise.all([
-          getOrCreateProvider({ ...guarded, id: "metadata-denied" }, {}, {}).catch((error: unknown) => error),
-          getOrCreateMetadataProvider({ ...guarded, id: "metadata-denied" }, {}, {}).catch((error: unknown) => error),
-        ]);
-        expect(denied[1]).toBeInstanceOf(DatabaseConfigError);
-        expect((denied[1] as Error).message).toBe(sentence);
-        expect((denied[1] as Error).message).toBe((denied[0] as Error).message);
-      });
-    } finally {
-      await clearProviderCache();
-    }
-  });
-
-  test("under governance each owner's metadata session is their own, with a pool of at most two beside a pool of poolMaxPerUser", async () => {
-    const conn = makeConnection("postgres", { id: "seed:metadata-owned" });
-    pgPoolConfigs.length = 0;
-
-    const aliceEditor = await getOrCreateProvider(conn, {}, owned("alice-subject"));
-    const bobEditor = await getOrCreateProvider(conn, {}, owned("bob-subject"));
-    const aliceTree = await getOrCreateMetadataProvider(conn, {}, owned("alice-subject"));
-    const bobTree = await getOrCreateMetadataProvider(conn, {}, owned("bob-subject"));
-
-    expect(new Set([aliceEditor, bobEditor, aliceTree, bobTree]).size).toBe(4);
-    expect(await getOrCreateMetadataProvider(conn, {}, owned("alice-subject"))).toBe(aliceTree);
-    // A caller's own pool options never widen it: the owned metadata session is two whatever poolMaxPerUser says.
-    const wideTree = await getOrCreateMetadataProvider(
-      makeConnection("postgres", { id: "seed:metadata-wide" }),
-      { pool: { min: 4, max: 50, idleTimeout: 5_000 } },
-      owned("alice-subject", 7),
-    );
-    expect(wideTree.isConnected()).toBe(true);
-    expect(pools()).toEqual([
-      { min: 0, max: 3, idleTimeoutMillis: 30_000 },
-      { min: 0, max: 3, idleTimeoutMillis: 30_000 },
-      { min: 0, max: 2, idleTimeoutMillis: 30_000 },
-      { min: 0, max: 2, idleTimeoutMillis: 30_000 },
-      { min: 0, max: 2, idleTimeoutMillis: 5_000 },
-    ]);
-  });
 
   test("a connection that serves one session answers the editor's own provider and builds no other", async () => {
     const dir = mkdtempSync(join(tmpdir(), "libredb-factory-metadata-one-"));
@@ -6556,7 +5190,7 @@ describe("the metadata session", () => {
   });
 
   test("every refusal of the editor's open refuses a metadata open alike, before anything is built", async () => {
-    const conn = makeConnection("postgres", { id: "metadata-refusals", ...TUNNELLED });
+    const conn = standIn("metadata-refusals");
     const notPlain = Object.assign(new (class ConnectionRecord {})(), conn) as DatabaseConnection;
     const cases: [string, DatabaseConnection, EditorExecutionContext][] = [
       ["a type that names no provider", { ...conn, type: "nonesuch" as DatabaseType }, {}],
@@ -6587,241 +5221,5 @@ describe("the metadata session", () => {
     } finally {
       log.mockRestore();
     }
-  });
-
-  test("two concurrent first tree reads of one connection open one metadata session, and a removal overtakes one in flight", async () => {
-    const conn = makeConnection("postgres", { id: "metadata-open-once" });
-    const gate = await gateConnects(conn);
-    const digests = trackDigests();
-    try {
-      const first = getOrCreateMetadataProvider(conn);
-      const second = getOrCreateMetadataProvider(conn);
-      await gate.reached(1);
-      await digests.settled();
-      await turns(20);
-      gate.open();
-      const [one, two] = await Promise.all([first, second]);
-      expect(gate.connected).toHaveLength(1);
-      expect(one).toBe(two);
-      expect(one).toBe(gate.connected[0]);
-    } finally {
-      gate.restore();
-      digests.restore();
-    }
-
-    const overtaken = makeConnection("postgres", { id: "metadata-overtaken" });
-    const held = await gateConnects(overtaken);
-    try {
-      const opening = getOrCreateMetadataProvider(overtaken).catch((error: unknown) => error);
-      await held.reached(1);
-      const disconnects = countDisconnects(held.connected[0] as DatabaseProvider);
-
-      await removeProvider("metadata-overtaken");
-      held.open();
-      const error = await opening;
-
-      expect(error).toBeInstanceOf(ConnectionError);
-      expect((error as Error).message).toBe(OVERTAKEN);
-      expect(disconnects.count).toBe(1);
-      // Nothing was admitted: the next tree read opens a session of its own.
-      const next = await getOrCreateMetadataProvider(overtaken);
-      expect(next).not.toBe(held.connected[0]);
-      expect(next.isConnected()).toBe(true);
-    } finally {
-      held.restore();
-    }
-  });
-
-  test("a removal closes the metadata session with the editor's, by connection, by owner and by record key", async () => {
-    // Without a scope: every entry of the connection.
-    const conn = makeConnection("postgres", { id: "metadata-remove" });
-    const editor = await getOrCreateProvider(conn);
-    const tree = await getOrCreateMetadataProvider(conn);
-    await removeProvider("metadata-remove");
-    expect([editor.isConnected(), tree.isConnected()]).toEqual([false, false]);
-    expect(await getOrCreateMetadataProvider(conn)).not.toBe(tree);
-
-    // With an owner scope: that owner's metadata session, and no other owner's.
-    const governed = makeConnection("postgres", { id: "seed:metadata-remove" });
-    const aliceTree = await getOrCreateMetadataProvider(governed, {}, owned("alice-subject"));
-    const bobTree = await getOrCreateMetadataProvider(governed, {}, owned("bob-subject"));
-    await removeProvider("seed:metadata-remove", { owner: "alice-subject" });
-    expect([aliceTree.isConnected(), bobTree.isConnected()]).toEqual([false, true]);
-    expect(await getOrCreateMetadataProvider(governed, {}, owned("bob-subject"))).toBe(bobTree);
-
-    // With a key scope: the record's own metadata session, and not another record's of the same id.
-    const alice = makeConnection("postgres", { id: "metadata-keyed", user: "alice", password: randomUUID() });
-    const bob = makeConnection("postgres", { id: "metadata-keyed", user: "bob", password: randomUUID() });
-    const alicesTree = await getOrCreateMetadataProvider(alice);
-    const bobsTree = await getOrCreateMetadataProvider(bob);
-    await removeProvider("metadata-keyed", { key: await editorCacheKey(alice) });
-    expect([alicesTree.isConnected(), bobsTree.isConnected()]).toEqual([false, true]);
-    expect(await getOrCreateMetadataProvider(bob)).toBe(bobsTree);
-
-    // A failed disconnect is logged by the metadata noun, through the entry's scrub.
-    const password = randomUUID();
-    const secret = makeConnection("postgres", { id: "metadata-remove-secret", password });
-    const failing = await getOrCreateMetadataProvider(secret);
-    failing.disconnect = () => Promise.reject(echoing(password));
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      await removeProvider("metadata-remove-secret");
-      expect(warn.mock.calls).toEqual([
-        [
-          "Error disconnecting metadata provider metadata-remove-secret",
-          { connectionId: "metadata-remove-secret", error: withheldLine("Error") },
-        ],
-      ]);
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  test("the idle sweep evicts an idle metadata session and keeps one with a run in flight", async () => {
-    const info = spyOn(logger, "info").mockImplementation(() => {});
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      const tree = await getOrCreateMetadataProvider(makeConnection("postgres", { id: "metadata-idle" }));
-      const busy = await getOrCreateMetadataProvider(makeConnection("postgres", { id: "metadata-busy" }));
-      Object.assign(busy, { hasRunsInFlight: () => true });
-      const password = randomUUID();
-      const failing = await getOrCreateMetadataProvider(
-        makeConnection("postgres", { id: "metadata-idle-fails", password }),
-      );
-      failing.disconnect = () => Promise.reject(echoing(password));
-
-      expect(await evictIdleProviders(0)).toBe(2);
-
-      expect([tree.isConnected(), busy.isConnected()]).toEqual([false, true]);
-      expect(lines(info)).toEqual([
-        "[DB] Evicting idle metadata provider: metadata-idle (idle 0min)",
-        "[DB] Keeping idle metadata provider metadata-busy (idle 0min): it reports a run in flight, so the next sweep checks it again.",
-        "[DB] Evicting idle metadata provider: metadata-idle-fails (idle 0min)",
-      ]);
-      expect(warn.mock.calls).toEqual([
-        [
-          "[DB] Error disconnecting idle metadata provider metadata-idle-fails",
-          { connectionId: "metadata-idle-fails", error: withheldLine("Error") },
-        ],
-      ]);
-      expect(mockCloseSSHTunnel).toHaveBeenCalledWith("metadata-idle");
-      expect(mockCloseSSHTunnel).not.toHaveBeenCalledWith("metadata-busy");
-      // The kept session is still served, not reopened.
-      expect(await getOrCreateMetadataProvider(makeConnection("postgres", { id: "metadata-busy" }))).toBe(busy);
-
-      // An owned metadata session is torn down, as an owned editor provider is.
-      const ownedTree = await getOrCreateMetadataProvider(
-        makeConnection("postgres", { id: "seed:metadata-idle" }),
-        {},
-        owned("alice-subject"),
-      );
-      Object.assign(busy, { hasRunsInFlight: () => false });
-      expect(await evictIdleProviders(0)).toBe(2);
-      expect([ownedTree.isConnected(), busy.isConnected()]).toEqual([false, false]);
-    } finally {
-      info.mockRestore();
-      warn.mockRestore();
-    }
-  });
-
-  test("the caches' close tears the metadata sessions down under the teardown's deadlines and names one not closed", async () => {
-    const warn = spyOn(logger, "warn").mockImplementation(() => {});
-    const error = spyOn(logger, "error").mockImplementation(() => {});
-    const consoleError = spyOn(console, "error").mockImplementation(() => {});
-    const savedVersion = process.env.NEXT_PUBLIC_APP_VERSION;
-    delete process.env.NEXT_PUBLIC_APP_VERSION;
-    resetShutdownHooks();
-    try {
-      const closes = await getOrCreateMetadataProvider(makeConnection("postgres", { id: "metadata-closes" }));
-      const hanging = await getOrCreateMetadataProvider(makeConnection("postgres", { id: "metadata-hangs" }));
-      hanging.disconnect = hangs;
-      const password = randomUUID();
-      const failing = await getOrCreateMetadataProvider(
-        makeConnection("postgres", { id: "metadata-close-fails", password }),
-      );
-      failing.disconnect = () => Promise.reject(echoing(password));
-      jest.useFakeTimers();
-
-      let outcome: unknown;
-      const run = closeProviderCaches().then((result) => {
-        outcome = result;
-      });
-      await settle();
-      jest.advanceTimersByTime(9_999);
-      await settle();
-      expect(outcome).toBeUndefined();
-      jest.advanceTimersByTime(1);
-      await run;
-
-      expect(outcome).toEqual({ cut: 0, failed: 1 });
-      expect(closes.isConnected()).toBe(false);
-      expect(error).toHaveBeenCalledWith(
-        "Provider cache close failed",
-        expect.objectContaining({
-          message:
-            "Providers not closed: metadata-hangs (PostgreSQL provider, bundled with Studio), metadata-close-fails (PostgreSQL provider, bundled with Studio)",
-        }),
-        { route: "shutdown" },
-      );
-      expect(lines(warn)).toEqual([
-        "[DB] Abandoned the pool of shared provider metadata-hangs: its disconnect did not finish within 10000 ms.",
-      ]);
-      expect(consoleError.mock.calls).toEqual([
-        ["[DB] Error disconnecting metadata provider", "metadata-close-fails", withheldLine("Error")],
-      ]);
-      // The caches are empty: the next tree read opens a session of its own.
-      jest.useRealTimers();
-      expect(await getOrCreateMetadataProvider(makeConnection("postgres", { id: "metadata-closes" }))).not.toBe(closes);
-    } finally {
-      resetShutdownHooks();
-      warn.mockRestore();
-      error.mockRestore();
-      consoleError.mockRestore();
-      if (savedVersion === undefined) delete process.env.NEXT_PUBLIC_APP_VERSION;
-      else process.env.NEXT_PUBLIC_APP_VERSION = savedVersion;
-    }
-  });
-
-  test("the SSH tunnel stays open while a metadata session still serves the connection", async () => {
-    const conn = makeConnection("postgres", { id: "metadata-tunnel", ...TUNNELLED });
-    await getOrCreateProvider(conn);
-    const tree = await getOrCreateMetadataProvider(conn);
-    const start = Date.now();
-    const now = spyOn(Date, "now").mockImplementation(() => start + 60_000);
-    try {
-      // The tree is read a minute later: its session is fresh, the editor's has been idle for a minute.
-      expect(await getOrCreateMetadataProvider(conn)).toBe(tree);
-      expect(await evictIdleProviders(30_000)).toBe(1);
-    } finally {
-      now.mockRestore();
-    }
-    expect(tree.isConnected()).toBe(true);
-    expect(mockCloseSSHTunnel).not.toHaveBeenCalled();
-
-    // An owner-scoped removal of the editor's entry leaves the tunnel to another owner's metadata session.
-    const governed = makeConnection("postgres", { id: "seed:metadata-tunnel", ...TUNNELLED });
-    await getOrCreateProvider(governed, {}, owned("alice-subject"));
-    await getOrCreateMetadataProvider(governed, {}, owned("bob-subject"));
-    await removeProvider("seed:metadata-tunnel", { owner: "alice-subject" });
-    expect(mockCloseSSHTunnel).not.toHaveBeenCalled();
-
-    // Once nothing serves the connection, the tunnel goes.
-    await removeProvider("seed:metadata-tunnel", { owner: "bob-subject" });
-    expect(mockCloseSSHTunnel.mock.calls as unknown[][]).toEqual([["seed:metadata-tunnel"]]);
-    // The first connection's metadata session was read a minute ahead of the clock, so a removal takes it, and the
-    // tunnel goes with the last entry serving the connection.
-    await removeProvider("metadata-tunnel");
-    expect(tree.isConnected()).toBe(false);
-    expect(mockCloseSSHTunnel.mock.calls as unknown[][]).toEqual([["seed:metadata-tunnel"], ["metadata-tunnel"]]);
-  });
-
-  test("a saved query timeout change reopens the metadata session", async () => {
-    const conn = makeConnection("postgres", { id: "metadata-timeout" });
-    const initial = await getOrCreateMetadataProvider(conn);
-    const changed = await getOrCreateMetadataProvider({ ...conn, queryTimeout: 120_000 });
-    expect(changed).not.toBe(initial);
-    expect(initial.isConnected()).toBe(false);
-    expect(changed.config.queryTimeout).toBe(120_000);
-    expect(await getOrCreateMetadataProvider({ ...conn, queryTimeout: 120_000 })).toBe(changed);
   });
 });

@@ -151,19 +151,19 @@ describe("the legacy rows' SQL text members", () => {
     // Vacuity: a planted row whose exempt form its declaration does not state, or whose claim no shipped row makes,
     // fails by name. No legacy row makes a claim that needs a review note since Snowflake's move, so the unnoted plant
     // has no subject (backlog PP392).
-    const postgres = rows.find((row) => row.engine === "postgres") as RegisterRow;
+    const libredb = rows.find((row) => row.engine === "libredb") as RegisterRow;
     const undeclared = {
-      ...postgres,
-      grants: { ...postgres.grants, confirmExemptForms: [["ALTER", "SESSION", "SET"]] },
+      ...libredb,
+      grants: { ...libredb.grants, confirmExemptForms: [["ALTER", "SESSION", "SET"]] },
     };
     expect(confirmationClaimProblems(undeclared)).toEqual([
-      "postgres: confirmExemptForms is not the claim its shipped rows make",
-      "postgres: confirmExemptForms has no one-sentence review note",
+      "libredb: confirmExemptForms is not the claim its shipped rows make",
+      "libredb: confirmExemptForms has no one-sentence review note",
     ]);
-    const unmade = { ...postgres, grants: { ...postgres.grants, decidesAlone: true } };
+    const unmade = { ...libredb, grants: { ...libredb.grants, decidesAlone: true } };
     expect(confirmationClaimProblems(unmade)).toEqual([
-      "postgres: decidesAlone is not the claim its shipped rows make",
-      "postgres: decidesAlone has no one-sentence review note",
+      "libredb: decidesAlone is not the claim its shipped rows make",
+      "libredb: decidesAlone has no one-sentence review note",
     ]);
   });
 

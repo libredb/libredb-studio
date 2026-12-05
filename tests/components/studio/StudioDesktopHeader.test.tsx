@@ -5,7 +5,7 @@ import { mockRouterPush } from "../../helpers/mock-navigation";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent } from "@testing-library/react";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 
 mock.module("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: React.ReactNode }) =>
@@ -469,11 +469,12 @@ describe("StudioDesktopHeader", () => {
 
     test("renders for a connection to an engine Studio has no write path on, without the field", () => {
       // The engine's write reach is planted as none in the catalog: Firestore's move took the last bundled engine
-      // granted none but Kubernetes, which moves next, and the marker reads the grant, never the engine.
-      const bundled = bundledClientCatalog();
+      // granted none but Kubernetes, which moves next, and the marker reads the grant, never the engine. The catalog is
+      // the published one, which serves the connection's PostgreSQL from its package.
+      const published = defaultClientCatalog();
       const catalog = {
-        ...bundled,
-        engines: bundled.engines.map((engine) =>
+        ...published,
+        engines: published.engines.map((engine) =>
           engine.id === baseConnection.type
             ? { ...engine, grants: { ...engine.grants, writeReach: "none" as const } }
             : engine,

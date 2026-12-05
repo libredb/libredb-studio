@@ -27,20 +27,19 @@
 // oxlint-disable no-await-in-loop -- each opener runs after the one before, so its dials are read after each.
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { type AddressInfo, connect, createServer, type LookupFunction, type Server, type Socket } from "node:net";
-import type { OpenContext, SocketEgress } from "@libredb/provider-sdk/calls";
+import { connect, createServer, type Server, type Socket } from "node:net";
+import type { OpenContext } from "@libredb/provider-sdk/calls";
 import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { ConnectionError, DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
-import { BLOCKED_HOST, LINK_LOCAL_HOST, requireEgressDecision, socketEgress } from "@/lib/db/http/egress-policy";
+import { LINK_LOCAL_HOST, requireEgressDecision, socketEgress } from "@/lib/db/http/egress-policy";
 import {
   clearProviderCache,
   createDatabaseProvider,
   evictIdleProviders,
   getOrCreateEditorSession,
   getOrCreateMetadataSession,
-  getOrCreateProvider,
   getOrCreateReadOnlyMetadataSession,
   getOrCreateReadOnlyStatementSession,
   removeProvider,
@@ -53,7 +52,6 @@ import { TUNNEL_FAR_END, type DatabaseType, type SSHTunnelConfig, type WithTunne
 import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
 import { FakeLegacyProvider, LEGACY_STAND_IN } from "../helpers/fake-legacy-provider";
 import { legacyRegisterTable } from "../helpers/legacy-register";
-import { withEgressFlag } from "../helpers/egress-flag";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { shippedEngines } from "../helpers/shipped-engines";
@@ -464,19 +462,8 @@ describe("a provider package engine's SSH tunnel (docs/providers/CONTRACT.md, cl
       }
     }
 
-    // The planted legacy engine is refused the same way by the factory, naming its engine, before any dial; the same
-    // connection with a far end the rule admits dials once, to that far end.
-    reset();
-    const legacy = tunnelledConnection(LEGACY_STAND_IN.type) as unknown as DatabaseConnection;
-    const legacyRefusal = await rejection(getOrCreateProvider({ ...legacy, host: "169.254.169.254" }));
-    expect(legacyRefusal).toBeInstanceOf(DatabaseConfigError);
-    expect((legacyRefusal as DatabaseConfigError).message).toBe(LINK_LOCAL_HOST);
-    expect((legacyRefusal as DatabaseConfigError).provider).toBe(LEGACY_STAND_IN.type);
-    expect([dials.length, events.length]).toEqual([0, 0]);
-    nextLocalPort = listenerPort;
-    await getOrCreateProvider({ ...legacy, host: "10.0.0.5" });
-    expect(dials.map(({ host, port }) => [host, port])).toEqual([["10.0.0.5", 5432]]);
-    await clearProviderCache();
+    // The legacy factory's same refusal of a tunnelled legacy socket dialer left with PostgreSQL's move into its provider
+    // package (#3177): no legacy engine left on the legacy path dials a host through a tunnel.
   });
 
   test("a package's open that a removal overtook, or whose refinement withdrew readOnly, releases its tunnel once", async () => {
@@ -520,113 +507,7 @@ describe("a provider package engine's SSH tunnel (docs/providers/CONTRACT.md, cl
     await clearProviderCache();
   });
 
-  test("a tunnelled package's dial through the egress service meets the egress rule at the local forward exactly as a tunnelled legacy socket dialer's", async () => {
-    await clearProviderCache();
-    const engine = engines.get(TUNNELLED) as EngineRecord;
-    // A TCP listener on 127.0.0.1 standing in for the tunnel's local forward, recording every connection it accepts by
-    // the dialling socket's port. A client's connect can be reported before the listener's accept (macOS), so a dial
-    // that connected is counted only once its accept was seen: `acceptedWhere` answers the first accept whose port
-    // meets `wanted`, once the listener has accepted it, with no timer, so a missing accept times the test out.
-    const accepted: number[] = [];
-    const waiting: { wanted: (peerPort: number) => boolean; resolve: (peerPort: number) => void }[] = [];
-    const accepting = createServer((socket) => {
-      const peerPort = socket.remotePort as number;
-      accepted.push(peerPort);
-      socket.destroy();
-      for (const waiter of waiting.filter(({ wanted }) => wanted(peerPort))) {
-        waiting.splice(waiting.indexOf(waiter), 1);
-        waiter.resolve(peerPort);
-      }
-    });
-    const acceptedWhere = (wanted: (peerPort: number) => boolean) => {
-      const seen = accepted.find(wanted);
-      if (seen !== undefined) return Promise.resolve(seen);
-      return new Promise<number>((resolve) => waiting.push({ wanted, resolve }));
-    };
-    /** The port the packaged dial's socket connected from, by which the listener's accept of it is found. */
-    let packagedPort: number | undefined;
-    await new Promise<void>((resolve) => accepting.listen(0, "127.0.0.1", resolve));
-    const forward = (accepting.address() as AddressInfo).port;
-
-    /**
-     * Hooks whose open dials `ctx.connection`'s host and port as a conforming package does: `net.connect` with the
-     * lookup the context's egress service answers for the host, rejecting with the service's refusal where it throws
-     * for a literal, or with the socket's error.
-     */
-    const dialling = () =>
-      setHooks(TUNNELLED, {
-        open: (ctx: unknown) => {
-          const { connection, socketEgress } = ctx as OpenContext;
-          return new Promise((resolve, reject) => {
-            let lookup: LookupFunction;
-            try {
-              lookup = (socketEgress as SocketEgress).lookup(connection.host as string);
-            } catch (refusal) {
-              reject(refusal);
-              return;
-            }
-            const socket = connect({ host: connection.host as string, port: connection.port as number, lookup });
-            socket.once("error", reject);
-            socket.once("connect", () => {
-              packagedPort = socket.localPort;
-              resolve({ handle: { socket } });
-            });
-          });
-        },
-        close: (handle: unknown) => {
-          (handle as { socket: Socket }).socket.destroy();
-          return Promise.resolve();
-        },
-      });
-    /** A record of the planted legacy socket dialer's engine at `db.internal:5432` with its tunnel on. */
-    const legacy = () => tunnelledConnection(LEGACY_STAND_IN.type) as unknown as DatabaseConnection;
-    /** What `open` settled with, the stood-in tunnel's local end being the listener. */
-    const throughForward = async (open: () => Promise<unknown>) => {
-      reset();
-      nextLocalPort = forward;
-      const settled = await open().then(
-        () => null,
-        (error: unknown) => error,
-      );
-      expect(dials).toHaveLength(1);
-      expect([dials[0]?.host, dials[0]?.port]).toEqual(["db.internal", 5432]);
-      return settled;
-    };
-
-    try {
-      // Flag on: both dials are refused at the local forward with core's sentence, not-sent, and nothing reaches it.
-      await withEgressFlag("true", async () => {
-        dialling();
-        const packaged = await throughForward(() =>
-          getOrCreateEditorSession(tunnelledConnection(TUNNELLED), engine, ADMIN),
-        );
-        const legacyRefusal = await throughForward(() => getOrCreateProvider(legacy()));
-        for (const refusal of [packaged, legacyRefusal]) {
-          expect(refusal).toBeInstanceOf(DatabaseConfigError);
-          expect((refusal as Error).message).toBe(BLOCKED_HOST);
-          expect(errorOutcome(refusal)).toBe("not-sent");
-        }
-        expect(accepted).toEqual([]);
-      });
-
-      // Flag unset: both dials reach the local forward, so each is let through as the other is.
-      await withEgressFlag(undefined, async () => {
-        dialling();
-        expect(
-          await throughForward(() => getOrCreateEditorSession(tunnelledConnection(TUNNELLED), engine, ADMIN)),
-        ).toBeNull();
-        const packaged = packagedPort as number;
-        expect(await acceptedWhere((peerPort) => peerPort === packaged)).toBe(packaged);
-        expect(accepted).toEqual([packaged]);
-        // The legacy dialer's socket is the provider's own, so its accept is the one from any port but the packaged
-        // dial's.
-        expect(await throughForward(() => getOrCreateProvider(legacy()))).not.toBeInstanceOf(DatabaseConfigError);
-        const legacyPort = await acceptedWhere((peerPort) => peerPort !== packaged);
-        expect(accepted).toEqual([packaged, legacyPort]);
-      });
-    } finally {
-      await clearProviderCache();
-      await new Promise<void>((resolve, reject) => accepting.close((error) => (error ? reject(error) : resolve())));
-    }
-  });
+  // The case of a tunnelled package's dial meeting the egress rule at the local forward exactly as a tunnelled legacy
+  // socket dialer's left with PostgreSQL's move into its provider package (#3177): no legacy engine left on the
+  // legacy path dials a host through a tunnel to compare against.
 });

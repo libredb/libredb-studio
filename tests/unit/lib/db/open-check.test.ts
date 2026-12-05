@@ -64,17 +64,16 @@ import { publishedPackagesAdmitted } from "../../../helpers/planted-client-catal
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
-/** A legacy record that enforces no read-only mode and takes an SSH tunnel, chosen by its data. */
-const LEGACY = [...LEGACY_ENGINES.values()].find(
-  (engine) =>
-    !engine.grants.readOnlyEnforced &&
-    engine.grants.sshTunnel === null &&
-    engine.grants.deniedFileAccessRefusal === null &&
-    engine.grants.ungrantedRefusals === null,
-) as EngineRecord;
-
-/** Another legacy engine's id, for a `LIBREDB_ENABLED_PROVIDERS` that leaves `LEGACY` out. */
-const OTHER_LEGACY_ID = [...LEGACY_ENGINES.keys()].find((id) => id !== LEGACY.id) as string;
+/**
+ * A legacy record that enforces no read-only mode and takes an SSH tunnel: LibreDB's, crafted to take one, since no
+ * legacy engine that takes a tunnel is left once PostgreSQL moved into its provider package (#3177). The open check
+ * reads the record's grants and offers, so the crafted ones are what it answers from.
+ */
+const LEGACY = Object.freeze({
+  ...(LEGACY_ENGINES.get("libredb") as EngineRecord),
+  grants: Object.freeze({ ...(LEGACY_ENGINES.get("libredb") as EngineRecord).grants, sshTunnel: null }),
+  offers: Object.freeze({ ...(LEGACY_ENGINES.get("libredb") as EngineRecord).offers, sshTunnel: true }),
+}) as EngineRecord;
 
 /** The catalog serving the package record below, composed in memory. */
 const PACKAGE_CATALOG = composeServerCatalog(
@@ -85,6 +84,23 @@ const PACKAGE_CATALOG = composeServerCatalog(
 
 /** A package record, composed in memory: it offers no legacy provider, tunnel or host file. */
 const PACKAGE = PACKAGE_CATALOG.engines.get("acmeopencheck") as EngineRecord;
+
+/**
+ * The id of the other record of the two below, for a `LIBREDB_ENABLED_PROVIDERS` that leaves `engine` out: no legacy
+ * engine but LibreDB is left since PostgreSQL's and DuckDB's moves (#3177), so the list names the package record's id,
+ * read with its catalog installed, or LibreDB's.
+ */
+const otherId = (engine: EngineRecord): string => (engine.id === LEGACY.id ? PACKAGE.id : LEGACY.id);
+
+/** Runs `read` with `PACKAGE_CATALOG` installed, so a list naming the package record's id names a served engine. */
+function withPackageServed<T>(read: () => T): T {
+  installServerCatalog(PACKAGE_CATALOG);
+  try {
+    return read();
+  } finally {
+    forgetServerCatalog();
+  }
+}
 
 /** The two records every row runs against. */
 const SOURCES: readonly (readonly ["legacy" | "package", EngineRecord])[] = [
@@ -193,8 +209,8 @@ describe("the one ordered open check", () => {
     for (const [source, engine] of SOURCES) {
       const id = engine.id;
       // 1. A set LIBREDB_ENABLED_PROVIDERS that leaves the record's id out; one that names it passes this check.
-      process.env.LIBREDB_ENABLED_PROVIDERS = OTHER_LEGACY_ID;
-      expect(openRefusal(engine, connectionOf(engine))).toEqual(
+      process.env.LIBREDB_ENABLED_PROVIDERS = otherId(engine);
+      expect(withPackageServed(() => openRefusal(engine, connectionOf(engine)))).toEqual(
         refusal(engine, `The ${id} provider is not available in this distribution of LibreDB Studio.`),
       );
       // The list names any engine the installed catalog serves, so the package record's id passes once it is served.
@@ -551,9 +567,9 @@ describe("the one ordered open check", () => {
   });
 
   test("the steps the factory runs ahead of its key mark nothing, and assertOpenable marks every refusal not-sent", () => {
-    process.env.LIBREDB_ENABLED_PROVIDERS = OTHER_LEGACY_ID;
+    process.env.LIBREDB_ENABLED_PROVIDERS = otherId(LEGACY);
     const steps: unknown[] = [
-      thrownBy(() => assertProviderEnabled(LEGACY)),
+      withPackageServed(() => thrownBy(() => assertProviderEnabled(LEGACY))),
       thrownBy(() => assertReadOnlyHonoured(LEGACY, connectionOf(LEGACY, { readOnly: "yes" }))),
       thrownBy(() => assertClaimsGranted(granted(LEGACY, { ungrantedRefusals: "Refused." }))),
       thrownBy(() => assertOwnerPoolHonoured(LEGACY, { owner: "o" })),
@@ -574,7 +590,7 @@ describe("a connection that sets a field its engine refuses is refused, to conne
     tlsServerName: `No TLS server name here (${randomUUID()}).`,
   });
   const REFUSING = crafted(PACKAGE, { connection: Object.freeze({ ...PACKAGE.connection, refused }) });
-  const POSTGRES = LEGACY_ENGINES.get("postgres") as EngineRecord;
+  const LIBREDB = LEGACY_ENGINES.get("libredb") as EngineRecord;
 
   /** The sentence the open check refuses `fields` of `engine` with, to connect, or undefined when it opens. */
   function refusedWith(engine: EngineRecord, fields: Record<string, unknown>): string | undefined {
@@ -604,8 +620,8 @@ describe("a connection that sets a field its engine refuses is refused, to conne
   });
 
   test("an engine whose row is empty answers undefined, whatever the connection holds", () => {
-    expect(Object.keys(POSTGRES.connection.refused)).toEqual([]);
-    expect(refusedWith(POSTGRES, { user: "u", database: "d", apiKeyId: "k" })).toBeUndefined();
+    expect(Object.keys(LIBREDB.connection.refused)).toEqual([]);
+    expect(refusedWith(LIBREDB, { user: "u", database: "d", apiKeyId: "k" })).toBeUndefined();
   });
 });
 

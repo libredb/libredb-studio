@@ -101,7 +101,7 @@ function providerOf(
   extra: Record<string, unknown> = {},
 ): DatabaseProvider & { query: ReturnType<typeof mock>; prepareQuery: ReturnType<typeof mock> } {
   return Object.assign(
-    createMockProvider({ type: "postgres" }),
+    createMockProvider({ type: "libredb" }),
     {
       query: mock<(sql: string) => Promise<QueryResult>>((sql) => answer(sql)),
       prepareQuery: mock(limiter),
@@ -118,10 +118,10 @@ function withTimeout<P extends DatabaseProvider>(provider: P, queryTimeout: numb
 /** A script of `sql` as the route opens it, each member overridable. */
 function scriptOf(sql: string, over: Partial<EditorScriptRun> = {}): EditorScriptRun {
   return {
-    units: splitExecutionUnits(sql, resolveSqlGrammar("postgres")),
+    units: splitExecutionUnits(sql, resolveSqlGrammar("libredb")),
     options: { limit: 50 },
     scrub: providerTextScrub(
-      { id: "c1", name: "Prod", type: "postgres", host: "db.internal" } as DatabaseConnection,
+      { id: "c1", name: "Prod", type: "libredb", host: "db.internal" } as DatabaseConnection,
       "any",
     ),
     signal: new AbortController().signal,
@@ -1122,7 +1122,7 @@ function transactionProviderOf(
 /** A script inside a transaction of `sql` as the transaction route opens it, each member overridable. */
 function transactionScriptOf(sql: string, over: Partial<TransactionScriptRun> = {}): TransactionScriptRun {
   return {
-    units: splitExecutionUnits(sql, resolveSqlGrammar("postgres")),
+    units: splitExecutionUnits(sql, resolveSqlGrammar("libredb")),
     options: { limit: 50 },
     signal: new AbortController().signal,
     route: TRANSACTION_ROUTE,

@@ -26,6 +26,17 @@ import { plantedSqlEngine, withBacktickSqlWriting } from "../helpers/planted-sql
 const PLANTED_BACKTICK = plantedSqlEngine({ edit: withBacktickSqlWriting });
 const BACKTICK = PLANTED_BACKTICK.engine;
 const BACKTICK_QUOTING = PLANTED_BACKTICK.capabilities.identifierQuoting;
+import { publishedClientCatalog } from "../helpers/planted-client-catalog";
+
+/** PostgreSQL's engine as the browser's catalog serves it from its provider package (#3177). */
+const POSTGRES = (() => {
+  const engine = publishedClientCatalog().engines.find(({ id }) => id === "postgres");
+  if (engine === undefined) throw new Error("the published catalog serves no PostgreSQL");
+  return engine;
+})();
+
+/** The engine of a case: PostgreSQL's served one, or the bundled engine the case names. */
+const engineOf = (type: "postgres" | "mysql") => (type === "postgres" ? POSTGRES : generatorEngine(type));
 
 // ---------------------------------------------------------------------------
 // parseCSV
@@ -272,7 +283,7 @@ describe("escapeSQL", () => {
     const backtick = sqlWritingOf(BACKTICK);
     if (backtick === null) throw new Error("the planted engine serves no SQL writing");
     expect(escapeSQL("a\\b", backtick)).toBe("'a\\\\b'");
-    expect(escapeSQL("a\\b", sqlWritingFor("postgres"))).toBe("'a\\b'");
+    expect(escapeSQL("a\\b", sqlWritingFor("libredb"))).toBe("'a\\b'");
     expect(escapeSQL("a\\b", NO_CONNECTION_SQL_WRITING)).toBe("'a\\b'");
   });
 
@@ -685,7 +696,7 @@ describe("generateImportSQL", () => {
       createTable: TEST_CREATE_TABLE_SPEC,
       supportsMultiRowInsert: true,
     } as unknown as ProviderCapabilities;
-    const sql = generateImportSQL(data, existing("items"), { id: "id" }, generatorEngine("postgres"), caps);
+    const sql = generateImportSQL(data, existing("items"), { id: "id" }, POSTGRES, caps);
     expect((sql.match(/INSERT INTO/g) || []).length).toBe(2);
   });
 

@@ -106,9 +106,6 @@ class TestSQLProvider extends SQLBaseProvider {
   public callBuildLimitClause(limit: number, offset?: number): string {
     return this.buildLimitClause(limit, offset);
   }
-  public callShouldEnableSSL(): boolean {
-    return this.shouldEnableSSL();
-  }
   public callGetInformationSchemaName(): string {
     return this.getInformationSchemaName();
   }
@@ -152,8 +149,8 @@ describe("SQLBaseProvider", () => {
   // --------------------------------------------------------------------------
 
   describe("escapeIdentifier()", () => {
-    test("postgres wraps in double quotes", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+    test("a legacy SQL engine wraps in double quotes", () => {
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callEscapeIdentifier("users")).toBe('"users"');
     });
 
@@ -162,8 +159,8 @@ describe("SQLBaseProvider", () => {
       expect(p.callEscapeIdentifier("users")).toBe('"users"');
     });
 
-    test("postgres escapes embedded double quotes", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+    test("a legacy SQL engine escapes embedded double quotes", () => {
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callEscapeIdentifier('my"table')).toBe('"my""table"');
     });
   });
@@ -174,81 +171,23 @@ describe("SQLBaseProvider", () => {
 
   describe("buildLimitClause()", () => {
     test("builds LIMIT without offset", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callBuildLimitClause(100)).toBe("LIMIT 100");
     });
 
     test("builds LIMIT OFFSET when offset > 0", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callBuildLimitClause(50, 10)).toBe("LIMIT 50 OFFSET 10");
     });
 
     test("LIMIT only when offset is 0", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callBuildLimitClause(50, 0)).toBe("LIMIT 50");
     });
   });
 
-  // --------------------------------------------------------------------------
-  // shouldEnableSSL
-  // --------------------------------------------------------------------------
-
-  describe("shouldEnableSSL()", () => {
-    test("returns false for localhost", () => {
-      const p = new TestSQLProvider(makeConfig("postgres", { host: "localhost" }));
-      expect(p.callShouldEnableSSL()).toBe(false);
-    });
-
-    test("returns true for supabase host", () => {
-      const p = new TestSQLProvider(makeConfig("postgres", { host: "db.supabase.co" }));
-      expect(p.callShouldEnableSSL()).toBe(true);
-    });
-
-    test("returns true for neon host", () => {
-      const p = new TestSQLProvider(makeConfig("postgres", { host: "ep-cool-neon.neon.tech" }));
-      expect(p.callShouldEnableSSL()).toBe(true);
-    });
-
-    test("returns true for render host", () => {
-      const p = new TestSQLProvider(makeConfig("postgres", { host: "mydb.render.com" }));
-      expect(p.callShouldEnableSSL()).toBe(true);
-    });
-
-    test("returns true for aws host", () => {
-      const p = new TestSQLProvider(makeConfig("postgres", { host: "mydb.aws.rds.amazonaws.com" }));
-      expect(p.callShouldEnableSSL()).toBe(true);
-    });
-
-    test("returns true for azure host", () => {
-      const p = new TestSQLProvider(makeConfig("postgres", { host: "mydb.azure.postgres.database.com" }));
-      expect(p.callShouldEnableSSL()).toBe(true);
-    });
-
-    test("returns true when options.ssl is true", () => {
-      const p = new TestSQLProvider(makeConfig("postgres", { host: "localhost" }), { ssl: true });
-      expect(p.callShouldEnableSSL()).toBe(true);
-    });
-
-    test("returns false for plain hostname", () => {
-      const p = new TestSQLProvider(makeConfig("postgres", { host: "mydb.internal.company.com" }));
-      expect(p.callShouldEnableSSL()).toBe(false);
-    });
-
-    test("returns true for planetscale host", () => {
-      const p = new TestSQLProvider(makeConfig("postgres", { host: "mydb.planetscale.host" }));
-      expect(p.callShouldEnableSSL()).toBe(true);
-    });
-
-    test("returns true for gcp host", () => {
-      const p = new TestSQLProvider(makeConfig("postgres", { host: "mydb.gcp.cloudsql.com" }));
-      expect(p.callShouldEnableSSL()).toBe(true);
-    });
-
-    test("returns true for generic cloud host", () => {
-      const p = new TestSQLProvider(makeConfig("postgres", { host: "mydb.cloud.provider.com" }));
-      expect(p.callShouldEnableSSL()).toBe(true);
-    });
-  });
+  // shouldEnableSSL, the cloud host list that turned TLS on, left with PostgreSQL, its last caller, for its provider
+  // package (#3177), which keeps the list beside its own connection.
 
   // --------------------------------------------------------------------------
   // getInformationSchemaName
@@ -256,7 +195,7 @@ describe("SQLBaseProvider", () => {
 
   describe("getInformationSchemaName()", () => {
     test("returns information_schema", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callGetInformationSchemaName()).toBe("information_schema");
     });
   });
@@ -266,11 +205,8 @@ describe("SQLBaseProvider", () => {
   // --------------------------------------------------------------------------
 
   describe("getDefaultSchema()", () => {
-    test("postgres returns public", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
-      expect(p.callGetDefaultSchema()).toBe("public");
-    });
-
+    // PostgreSQL's `public`, the one default schema a legacy engine had, left with its move into its provider package
+    // (#3177).
     test("an engine with no default schema returns an empty string", () => {
       const p = new TestSQLProvider(makeConfig(plantedEngineId() as DatabaseConnection["type"]));
       expect(p.callGetDefaultSchema()).toBe("");
@@ -283,52 +219,52 @@ describe("SQLBaseProvider", () => {
 
   describe("isReadOnlyQuery()", () => {
     test("SELECT is read-only", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsReadOnlyQuery("SELECT * FROM users")).toBe(true);
     });
 
     test("SHOW is read-only", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsReadOnlyQuery("SHOW DATABASES")).toBe(true);
     });
 
     test("DESCRIBE is read-only", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsReadOnlyQuery("DESCRIBE users")).toBe(true);
     });
 
     test("EXPLAIN is read-only", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsReadOnlyQuery("EXPLAIN SELECT 1")).toBe(true);
     });
 
     test("PRAGMA is read-only", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsReadOnlyQuery("PRAGMA table_info(users)")).toBe(true);
     });
 
     test("INSERT is NOT read-only", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsReadOnlyQuery("INSERT INTO users VALUES (1, 'test')")).toBe(false);
     });
 
     test("UPDATE is NOT read-only", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsReadOnlyQuery("UPDATE users SET name = 'x'")).toBe(false);
     });
 
     test("DELETE is NOT read-only", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsReadOnlyQuery("DELETE FROM users")).toBe(false);
     });
 
     test("case insensitive", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsReadOnlyQuery("select * from users")).toBe(true);
     });
 
     test("leading whitespace handled", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsReadOnlyQuery("  SELECT 1")).toBe(true);
     });
 
@@ -342,17 +278,17 @@ describe("SQLBaseProvider", () => {
         ["a hash comment", "# annotated\nSELECT 1"],
         ["stacked comments", "-- a\n/* b */\nSHOW DATABASES"],
       ])("sees a read-only statement behind %s", (_label, sql) => {
-        const p = new TestSQLProvider(makeConfig("postgres"));
+        const p = new TestSQLProvider(makeConfig("libredb"));
         expect(p.callIsReadOnlyQuery(sql)).toBe(true);
       });
 
       test("a commented write is still not read-only", () => {
-        const p = new TestSQLProvider(makeConfig("postgres"));
+        const p = new TestSQLProvider(makeConfig("libredb"));
         expect(p.callIsReadOnlyQuery("-- annotated\nINSERT INTO users VALUES (1)")).toBe(false);
       });
 
       test("a keyword inside the comment body does not make a write read-only", () => {
-        const p = new TestSQLProvider(makeConfig("postgres"));
+        const p = new TestSQLProvider(makeConfig("libredb"));
         expect(p.callIsReadOnlyQuery("-- SELECT the rows first\nUPDATE users SET name = 'x'")).toBe(false);
       });
     });
@@ -363,7 +299,7 @@ describe("SQLBaseProvider", () => {
     // reported read-only. Nothing valid opens this way, but the honest answer for
     // an unrecognised statement is "not read-only", not a false safe.
     test("a word that merely begins with a keyword is not that keyword", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsReadOnlyQuery("selected_rows_view AS x")).toBe(false);
       expect(p.callIsReadOnlyQuery("explains_table")).toBe(false);
     });
@@ -375,37 +311,37 @@ describe("SQLBaseProvider", () => {
 
   describe("isSchemaModifyingQuery()", () => {
     test("CREATE is schema-modifying", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsSchemaModifyingQuery("CREATE TABLE users (id int)")).toBe(true);
     });
 
     test("DROP is schema-modifying", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsSchemaModifyingQuery("DROP TABLE users")).toBe(true);
     });
 
     test("ALTER is schema-modifying", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsSchemaModifyingQuery("ALTER TABLE users ADD col text")).toBe(true);
     });
 
     test("TRUNCATE is schema-modifying", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsSchemaModifyingQuery("TRUNCATE TABLE users")).toBe(true);
     });
 
     test("SELECT is NOT schema-modifying", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsSchemaModifyingQuery("SELECT * FROM users")).toBe(false);
     });
 
     test("INSERT is NOT schema-modifying", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsSchemaModifyingQuery("INSERT INTO users VALUES (1)")).toBe(false);
     });
 
     test("case insensitive", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsSchemaModifyingQuery("create table t(id int)")).toBe(true);
     });
 
@@ -416,12 +352,12 @@ describe("SQLBaseProvider", () => {
         ["ALTER", "# annotated\nALTER TABLE users ADD col text"],
         ["TRUNCATE", "-- a\n/* b */\nTRUNCATE TABLE users"],
       ])("sees a commented %s as schema-modifying", (_label, sql) => {
-        const p = new TestSQLProvider(makeConfig("postgres"));
+        const p = new TestSQLProvider(makeConfig("libredb"));
         expect(p.callIsSchemaModifyingQuery(sql)).toBe(true);
       });
 
       test("a commented SELECT is not schema-modifying", () => {
-        const p = new TestSQLProvider(makeConfig("postgres"));
+        const p = new TestSQLProvider(makeConfig("libredb"));
         expect(p.callIsSchemaModifyingQuery("-- CREATE this later\nSELECT * FROM users")).toBe(false);
       });
     });
@@ -429,7 +365,7 @@ describe("SQLBaseProvider", () => {
     // Same strictness change as `isReadOnlyQuery` above: `startsWith("create")`
     // counted a statement led by an identifier that happens to begin with a keyword.
     test("a word that merely begins with a keyword is not that keyword", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       expect(p.callIsSchemaModifyingQuery("created_at_report")).toBe(false);
       expect(p.callIsSchemaModifyingQuery("dropped_rows AS x")).toBe(false);
     });
@@ -441,14 +377,14 @@ describe("SQLBaseProvider", () => {
 
   describe("prepareQuery()", () => {
     test("SELECT gets LIMIT applied", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       const result = p.prepareQuery("SELECT * FROM users");
       expect(result.wasLimited).toBe(true);
       expect(result.query).toContain("LIMIT");
     });
 
     test("non-SELECT passes through unchanged", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       const sql = "INSERT INTO users (name) VALUES ('test')";
       const result = p.prepareQuery(sql);
       expect(result.query).toBe(sql);
@@ -456,13 +392,13 @@ describe("SQLBaseProvider", () => {
     });
 
     test("respects custom limit", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       const result = p.prepareQuery("SELECT * FROM users", { limit: 25 });
       expect(result.limit).toBe(25);
     });
 
     test("respects offset", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       const result = p.prepareQuery("SELECT * FROM users", { limit: 50, offset: 100 });
       expect(result.offset).toBe(100);
     });
@@ -474,7 +410,7 @@ describe("SQLBaseProvider", () => {
      * measured in `tests/unit/db/result-pagination-capability.test.ts`.
      */
     test("a positive offset emits LIMIT n OFFSET m and reports the bound as ours", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       const result = p.prepareQuery("SELECT * FROM users", { limit: 50, offset: 50 });
 
       expect(result.query).toBe("SELECT * FROM users LIMIT 50 OFFSET 50");
@@ -492,7 +428,7 @@ describe("SQLBaseProvider", () => {
      * `wasLimited: false` is the honest signal, and the route now requires it.
      */
     test("a statement carrying its own bound is untouched and not ours to page", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       const result = p.prepareQuery("SELECT * FROM users LIMIT 50", { limit: 500, offset: 50 });
 
       expect(result.query).toBe("SELECT * FROM users LIMIT 50");
@@ -501,13 +437,13 @@ describe("SQLBaseProvider", () => {
     });
 
     test("unlimited mode uses MAX_UNLIMITED_ROWS", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       const result = p.prepareQuery("SELECT * FROM users", { unlimited: true });
       expect(result.limit).toBeGreaterThan(500);
     });
 
     test("a commented SELECT gets its LIMIT applied", () => {
-      const p = new TestSQLProvider(makeConfig("postgres"));
+      const p = new TestSQLProvider(makeConfig("libredb"));
       const result = p.prepareQuery("-- annotated\nSELECT * FROM users", { limit: 50 });
 
       expect(result.query).toBe("-- annotated\nSELECT * FROM users LIMIT 50");
@@ -529,7 +465,7 @@ describe("SQLBaseProvider", () => {
           "WITH src AS (SELECT 1 AS id) MERGE INTO target USING src ON target.id = src.id WHEN MATCHED THEN DELETE",
         ],
       ])("passes a CTE operating an %s through byte-identical", (_label, sql) => {
-        const p = new TestSQLProvider(makeConfig("postgres"));
+        const p = new TestSQLProvider(makeConfig("libredb"));
 
         const result = p.prepareQuery(sql, { limit: 500 });
 
@@ -538,7 +474,7 @@ describe("SQLBaseProvider", () => {
       });
 
       test("still bounds a read-only CTE", () => {
-        const p = new TestSQLProvider(makeConfig("postgres"));
+        const p = new TestSQLProvider(makeConfig("libredb"));
         const sql = "WITH t AS (SELECT 1) SELECT * FROM t";
 
         const result = p.prepareQuery(sql, { limit: 500 });
@@ -553,7 +489,7 @@ describe("SQLBaseProvider", () => {
     // caller was handed `wasLimited: true` and the UI reported a capped result.
     describe("a statement ending in a comment", () => {
       test("gets its bound before the comment, not inside it", () => {
-        const p = new TestSQLProvider(makeConfig("postgres"));
+        const p = new TestSQLProvider(makeConfig("libredb"));
 
         const result = p.prepareQuery("SELECT * FROM users -- daily check", { limit: 50 });
 
@@ -562,7 +498,7 @@ describe("SQLBaseProvider", () => {
       });
 
       test("keeps its terminating semicolon outside the comment", () => {
-        const p = new TestSQLProvider(makeConfig("postgres"));
+        const p = new TestSQLProvider(makeConfig("libredb"));
 
         const result = p.prepareQuery("SELECT * FROM users; -- daily check", { limit: 50 });
 
@@ -570,7 +506,7 @@ describe("SQLBaseProvider", () => {
       });
 
       test("is bounded even when the comment contains a bound", () => {
-        const p = new TestSQLProvider(makeConfig("postgres"));
+        const p = new TestSQLProvider(makeConfig("libredb"));
 
         const result = p.prepareQuery("SELECT * FROM users -- LIMIT 10", { limit: 50 });
 
@@ -579,7 +515,7 @@ describe("SQLBaseProvider", () => {
       });
 
       test("keeps a real bound written before the comment", () => {
-        const p = new TestSQLProvider(makeConfig("postgres"));
+        const p = new TestSQLProvider(makeConfig("libredb"));
         const sql = "SELECT * FROM users LIMIT 10 -- deliberate";
 
         const result = p.prepareQuery(sql, { limit: 50 });

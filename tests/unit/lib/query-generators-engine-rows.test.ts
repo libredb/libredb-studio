@@ -65,7 +65,7 @@ describe("the SQL engine rows follow the engine's entry, never the port", () => 
     // A planted SQL package engine that states no SQL generator forms, so it has no row.
     const shared = plantedSqlEngines().shared.engine;
     for (const port of ROW_PORTS) {
-      expect(quoteIdentifier("Order Items", generatorEngine("postgres"), caps({ defaultPort: port }))).toBe(
+      expect(quoteIdentifier("Order Items", generatorEngine("libredb"), caps({ defaultPort: port }))).toBe(
         '"Order Items"',
       );
       expect(quoteIdentifier("Order Items", undefined, caps({ defaultPort: port }))).toBe('"Order Items"');

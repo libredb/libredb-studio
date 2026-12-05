@@ -73,6 +73,9 @@
     "packages/provider-oxia": {
       "entry": ["tests/live/oxia-agent-boundary.ts"]
     },
+    "packages/provider-postgres": {
+      "entry": ["tests/live/*.ts"]
+    },
     "packages/provider-prometheus": {
       "entry": ["tests/live/prometheus-agent-boundary.ts", "tests/live/prometheus-write-reach.ts"]
     },

@@ -26,6 +26,7 @@ import { legacyRegisterTable } from "../../../helpers/legacy-register";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
 
 /**
@@ -66,7 +67,6 @@ function kindEnumOf(definition: AgentToolDefinition): unknown {
 
 const OFFERED: readonly (readonly [DatabaseType, AgentRunRecord["statementLanguage"], readonly string[]])[] = [
   ["libredb", undefined, ["table-stats", "storage", "health"]],
-  ["postgres", undefined, [...CURATED_OPERATION_KINDS]],
 ];
 
 describe("the inspect_operations definition a run is offered", () => {
@@ -110,11 +110,15 @@ describe("the inspect_operations definition a run is offered", () => {
     expect(second).toBe(first);
     expect(Object.isFrozen(first)).toBe(true);
     expect(Object.isFrozen(inspectOperationsOf(operationsRun("libredb")))).toBe(true);
-    expect(selectAgentTools(operationsRun("postgres"))).not.toBe(first);
     // Two engines with one list are handed one set: the tools depend on the readings alone, never on the type id.
-    // PostgreSQL's record, crafted to offer LibreDB's readings.
+    // PostgreSQL's record, served from its provider package (#3177), offers other readings, then is crafted to offer
+    // LibreDB's.
+    const serving = servingCommittedPackages("provider-postgres");
+    await withCatalog(serving, () => {
+      expect(selectAgentTools(operationsRun("postgres"))).not.toBe(selectAgentTools(operationsRun("libredb")));
+    });
     const readings = legacyEngineGrants("libredb").agentReadings;
-    await withCatalog(craftedCatalog({ postgres: { agentReadings: readings } }), () => {
+    await withCatalog(craftedCatalog({ postgres: { agentReadings: readings } }, {}, serving), () => {
       expect(selectAgentTools(operationsRun("postgres"))).toBe(selectAgentTools(operationsRun("libredb")));
     });
   });
@@ -222,10 +226,11 @@ describe("inspectOperationsTool on a run's recorded engine", () => {
   });
 
   test("a context without an engine reads every kind, as a run recorded before the field does", async () => {
-    // A PostgreSQL connection, whose provider's session offers the sessions panel the reading is read through.
-    const h = readingHarness(undefined, "postgres");
+    // An embedded store connection, the legacy stand-in since PostgreSQL's move into its provider package (#3177), whose
+    // provider's session offers the tables panel the reading is read through.
+    const h = readingHarness(undefined, "libredb");
 
-    const outcome = await inspectOperationsTool(h.context, { kind: "sessions" });
+    const outcome = await inspectOperationsTool(h.context, { kind: "table-stats" });
 
     expect(outcome.kind).toBe("completed");
     expect(h.acquireProvider).toHaveBeenCalledTimes(1);

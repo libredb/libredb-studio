@@ -8,7 +8,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { QueriesTab } from "@/components/monitoring/tabs/QueriesTab";
 import type { MonitoringData, ProviderLabels } from "@/lib/db/types";
-import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
+import { publishedEngine } from "../../helpers/planted-client-catalog";
 
 mock.module("@/components/ui/tooltip", () => ({
   TooltipProvider: ({ children }: { children: React.ReactNode }) => React.createElement("div", {}, children),
@@ -123,15 +123,8 @@ describe("QueriesTab", () => {
   });
 
   test("PostgreSQL's own label renders its pg_stat_statements advice", () => {
-    const labels = new PostgresProvider({
-      id: "pg",
-      name: "t",
-      type: "postgres",
-      host: "localhost",
-      port: 1,
-      database: "app",
-      createdAt: new Date(0),
-    }).getLabels();
+    // The labels PostgreSQL's package declares, which provider-meta answers the browser.
+    const labels = publishedEngine("postgres").record.presentation?.labels as ProviderLabels;
     const advice = labels.slowQueriesEmptyState as string;
 
     const { queryByText } = render(

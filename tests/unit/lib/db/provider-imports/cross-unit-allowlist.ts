@@ -12,21 +12,4 @@ export interface CrossUnitAllowlistEntry {
   readonly units: readonly string[];
 }
 
-export const CROSS_UNIT_IMPORTS: readonly CrossUnitAllowlistEntry[] = [
-  {
-    // The column type collector is the SDK's /sql, which the file re-exports; each driver reader moves into its
-    // engine's package with it.
-    module: "sql/column-types.ts",
-    units: ["sql/postgres"],
-  },
-  {
-    // The wire-level cancel of one engine's protocol; it moves into that engine's package with it.
-    module: "sql/pg-wire-cancel.ts",
-    units: ["sql/postgres"],
-  },
-  {
-    // The legacy SQL base class, retired with the legacy bridge as each engine moves into its package.
-    module: "sql/sql-base.ts",
-    units: ["sql/postgres"],
-  },
-];
+export const CROSS_UNIT_IMPORTS: readonly CrossUnitAllowlistEntry[] = [];

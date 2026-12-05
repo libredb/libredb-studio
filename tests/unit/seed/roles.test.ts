@@ -159,7 +159,7 @@ describe("KUBERNETES_REVIEWED_ROLE", () => {
       return {
         codePoint,
         kept: seedRolesOf({ role: "user", claimRoles: [role] }).includes(role),
-        accepted: SeedConnectionSchema.safeParse({ id: "parity", name: "Parity", type: "postgres", roles: [role] })
+        accepted: SeedConnectionSchema.safeParse({ id: "parity", name: "Parity", type: "libredb", roles: [role] })
           .success,
       };
     });

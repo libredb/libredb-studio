@@ -66,7 +66,6 @@ import {
   VECTOR_RESULT_VECTOR_COLUMNS,
   vectorResultRow,
 } from "../../../helpers/package-vector-result";
-
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
@@ -124,7 +123,8 @@ const budgetOf = (over: Partial<ReadOnlyStatementBudget> = {}): ReadOnlyStatemen
 function callOf(over: Partial<ReadOnlyExecuteCall> = {}): ReadOnlyExecuteCall & { readonly held: Promise<void>[] } {
   const held: Promise<void>[] = [];
   return {
-    type: "postgres",
+    // The legacy stand-in, the embedded store, since PostgreSQL's move into its provider package (#3177).
+    type: "libredb",
     statement: `SELECT ${marker()}`,
     budget: budgetOf(),
     caller: new AbortController().signal,
@@ -244,7 +244,7 @@ describe("runReadOnlyExecute", () => {
     const rows = await failure(() =>
       runReadOnlyExecute(
         providerReadOnlyTarget(answering.provider),
-        callOf({ statement, budget: rowBudget, type: "postgres" }),
+        callOf({ statement, budget: rowBudget, type: "libredb" }),
       ),
     );
     const plan = await runReadOnlyExecute(
@@ -261,7 +261,7 @@ describe("runReadOnlyExecute", () => {
 
     expect(rows).toBeInstanceOf(StudioRowBudgetRefusal);
     expect((rows as Error).message).toBe(rowBudgetSentence(3, 2));
-    expect((rows as QueryError).provider).toBe("postgres");
+    expect((rows as QueryError).provider).toBe("libredb");
     expect((rows as QueryError).query).toBe(statement);
     expect(plan).toBe(three);
     expect(bytes).toBeInstanceOf(StudioByteBudgetRefusal);
@@ -289,7 +289,7 @@ describe("runReadOnlyExecute", () => {
         await failure(() =>
           runReadOnlyExecute(providerReadOnlyTarget(provider), callOf({ budget: budgetOf({ statementTimeoutMs: 0 }) })),
         ),
-        await failure(() => runReadOnlyExecute(providerReadOnlyTarget(plain), callOf({ type: "postgres" }))),
+        await failure(() => runReadOnlyExecute(providerReadOnlyTarget(plain), callOf({ type: "libredb" }))),
       ],
     );
     // Every legacy engine is on the review record since Snowflake's move; the refusal of one off it is held on a crafted
@@ -303,7 +303,7 @@ describe("runReadOnlyExecute", () => {
     expect(without).toBeInstanceOf(StudioProfileRefusal);
     expect((without as StudioProfileRefusal).reasonCode).toBe("PROFILE_UNSUPPORTED_BY_PROVIDER");
     expect((without as Error).message).toBe(
-      'Provider type "postgres" implements no read-only statement path (queryReadOnly)',
+      'Provider type "libredb" implements no read-only statement path (queryReadOnly)',
     );
     expect(seen).toEqual([]);
     expect(queryReadOnly).not.toHaveBeenCalled();
@@ -314,7 +314,7 @@ describe("runReadOnlyExecute", () => {
     const secret = marker();
     const pending = Promise.withResolvers<QueryResult>();
     const { provider } = providerOf(() => pending.promise);
-    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 50 }), type: "postgres" });
+    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 50 }), type: "libredb" });
     let settledSeen = false;
 
     const warned = await warningsOf(async () => {
@@ -322,7 +322,7 @@ describe("runReadOnlyExecute", () => {
 
       expect(stopped).toBeInstanceOf(StudioTimeBudgetRefusal);
       expect((stopped as Error).message).toBe(timeSentence(50));
-      expect((stopped as QueryError).provider).toBe("postgres");
+      expect((stopped as QueryError).provider).toBe("libredb");
       expect((stopped as QueryError).query).toBe(call.statement);
       expect(errorKind(stopped)).toBe("studio-time-budget-refusal");
       expect(errorOutcome(stopped)).toBe("unknown");
@@ -383,7 +383,7 @@ describe("runReadOnlyExecute", () => {
 
   test("a statement whose deadline passed before its call starts is refused in the time budget's sentence, outcome not-sent, and never reaches the provider", async () => {
     const { provider, queryReadOnly } = providerOf(async () => resultOf([]));
-    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 1 }), type: "postgres" });
+    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 1 }), type: "libredb" });
     const records: Awaited<ReturnType<HostCore["executeCall"]>>[] = [];
 
     const refused = await withCore(
@@ -412,7 +412,7 @@ describe("runReadOnlyExecute", () => {
     });
     expect(refused).toBeInstanceOf(StudioTimeBudgetRefusal);
     expect((refused as Error).message).toBe(timeSentence(1));
-    expect((refused as QueryError).provider).toBe("postgres");
+    expect((refused as QueryError).provider).toBe("libredb");
     expect((refused as QueryError).query).toBe(call.statement);
     expect(errorKind(refused)).toBe("studio-time-budget-refusal");
     expect(errorOutcome(refused)).toBe("not-sent");
@@ -422,7 +422,7 @@ describe("runReadOnlyExecute", () => {
 
   test("a statement whose deadline passed and whose deadline signal also fired before its call starts, as on a loaded machine, is refused the same way", async () => {
     const { provider, queryReadOnly } = providerOf(async () => resultOf([]));
-    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 1 }), type: "postgres" });
+    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 1 }), type: "libredb" });
     const records: Awaited<ReturnType<HostCore["executeCall"]>>[] = [];
 
     const refused = await withCore(
@@ -453,7 +453,7 @@ describe("runReadOnlyExecute", () => {
     });
     expect(refused).toBeInstanceOf(StudioTimeBudgetRefusal);
     expect((refused as Error).message).toBe(timeSentence(1));
-    expect((refused as QueryError).provider).toBe("postgres");
+    expect((refused as QueryError).provider).toBe("libredb");
     expect((refused as QueryError).query).toBe(call.statement);
     expect(errorKind(refused)).toBe("studio-time-budget-refusal");
     expect(errorOutcome(refused)).toBe("not-sent");
@@ -569,7 +569,7 @@ describe("runReadOnlyPage", () => {
     const applying = pagingProviderOf(true, result);
     const notApplying = pagingProviderOf(false, result);
     const seen: ExecuteRequest[] = [];
-    const call = callOf({ type: "postgres" });
+    const call = callOf({ type: "libredb" });
 
     const [applied, notApplied] = await withCore(
       (real) => ({
@@ -611,7 +611,7 @@ describe("runReadOnlyPage", () => {
 
     const refused = await failure(() =>
       runReadOnlyPage(providerReadOnlyTarget(provider), {
-        ...callOf({ type: "postgres" }),
+        ...callOf({ type: "libredb" }),
         page: { limit: 4, offset: 2 },
       }),
     );

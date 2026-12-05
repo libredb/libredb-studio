@@ -66,12 +66,11 @@ describe("an engine's SQL writing from its catalog entry", () => {
     // Vacuity: the census reads every kind of function member a bundled row binds, and a changed name composes a
     // different row. No bundled row binds a document insert or a declaration from a sample since the last engines that
     // did moved into their packages, none a declared type rewrite or a CREATE TABLE key since Apache Cassandra's, and
-    // none a bound edit or column writers since Oracle's.
+    // none a bound edit or column writers since Oracle's, and none a typed literal since PostgreSQL's (#3177; backlog
+    // PP398).
     const paths = new Set(engines.flatMap((engine) => functionsOf(sqlWritingOf(engine)).map(([at]) => at)));
-    for (const at of ["row.export.typedLiteral"]) {
-      expect([at, paths.has(at)]).toEqual([at, true]);
-    }
     for (const at of [
+      "row.export.typedLiteral",
       "row.insertDocuments",
       "row.export.declareFromSample",
       "row.export.rewriteDeclared",
@@ -81,12 +80,12 @@ describe("an engine's SQL writing from its catalog entry", () => {
     ]) {
       expect([at, paths.has(at)]).toEqual([at, false]);
     }
-    const postgres = generatorEngine("postgres");
-    const backticked = withSqlWriting(postgres, {
-      ...structuredClone(statedWriting(postgres)),
+    const libredb = generatorEngine("libredb");
+    const backticked = withSqlWriting(libredb, {
+      ...structuredClone(statedWriting(libredb)),
       quoteIdentifier: "identifierBacktickDoubled",
     });
-    expect(sqlWritingOf(backticked)?.quoteIdentifier).not.toBe(SQL_WRITING.postgres.quoteIdentifier);
+    expect(sqlWritingOf(backticked)?.quoteIdentifier).not.toBe(SQL_WRITING.libredb.quoteIdentifier);
     expect(sqlWritingOf(backticked)?.quoteIdentifier("a")).toBe("`a`");
   });
 
@@ -128,9 +127,9 @@ describe("an engine's SQL writing from its catalog entry", () => {
     const { client } = plantedClientCatalog([id]);
     const engine = servedOf(client.engines, id);
     const writing = statedWriting(engine);
-    // A bundled engine's own function name, held only under that engine.
-    const ownName = statedWriting(generatorEngine("postgres")).export.typedLiteral;
-    if (ownName === null) throw new Error("the bundled entry states no typed literal");
+    // An engine's own function name, the slot's own name, which Studio binds only under the legacy engines that hold
+    // one there: none under a planted engine's id.
+    const ownName = "typedLiteral";
     const ownNamed = withSqlWriting(engine, {
       ...structuredClone(writing),
       export: { ...structuredClone(writing.export), typedLiteral: ownName },

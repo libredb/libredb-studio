@@ -30,7 +30,6 @@ import {
   NOTHING_STANDS_ALONE,
   NULL_NON_FINITE,
   placeholderAtP,
-  placeholderDollar,
   STANDARD_DDL_TYPES,
   STANDARD_TYPE_VOCABULARY,
   unquoteDoubleAndBackslash,
@@ -43,9 +42,9 @@ import { asBytes } from "@/lib/export/binary";
 import { jsonText } from "@/lib/export/json";
 import { buildResultExport } from "@/lib/export/result-export";
 import { quoteIdentifier } from "@/lib/sql/identifier";
-import { positionalPlaceholder, quoteLiteral, unquoteLiteral } from "@/lib/sql/values";
+import { quoteLiteral, unquoteLiteral } from "@/lib/sql/values";
 import type { DatabaseType } from "@/lib/types";
-import { IDENTIFIER_NAMES, LITERAL_VALUES, PLACEHOLDER_POSITIONS, RAW_LITERALS } from "./fixtures";
+import { IDENTIFIER_NAMES, LITERAL_VALUES, RAW_LITERALS } from "./fixtures";
 import { generatorEngine } from "../../../helpers/generator-engine";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
@@ -56,7 +55,7 @@ import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
  */
 const LITERALS: ReadonlyArray<
   readonly [DatabaseType, (text: string) => string, (literal: string) => string | undefined]
-> = [["postgres", literalStandard, unquoteStandard]];
+> = [["libredb", literalStandard, unquoteStandard]];
 
 // literalDoubleAndBackslash and unquoteDoubleAndBackslash have no bundled engine since MySQL's move to its provider
 // package, which states them as data; the provider SDK's own tests (packages/provider-sdk/tests/sql) hold their answers.
@@ -68,7 +67,7 @@ const LITERALS: ReadonlyArray<
 // identifierBacktickBackslash has no bundled engine since BigQuery's move to its provider package, which states it as
 // data; the provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
 const IDENTIFIERS: ReadonlyArray<readonly [DatabaseType, (name: string) => string]> = [
-  ["postgres", identifierDoubleQuoted],
+  ["libredb", identifierDoubleQuoted],
 ];
 
 // identifierBacktickDoubled has no bundled engine since MySQL's move to its provider package, which states it as data;
@@ -76,10 +75,9 @@ const IDENTIFIERS: ReadonlyArray<readonly [DatabaseType, (name: string) => strin
 
 // placeholderColon has no bundled engine since Oracle's move to its provider package, which states it as data; the
 // provider SDK's own tests (packages/provider-sdk/tests/sql) hold its answers.
-const PLACEHOLDERS: ReadonlyArray<readonly [DatabaseType, (position: number) => string]> = [
-  ["postgres", placeholderDollar],
-  // The `?` form left with DuckDB, the last legacy engine binding it, for its provider package (backlog PP398).
-];
+// placeholderDollar has no bundled engine since PostgreSQL's move to its provider package (#3177), and placeholderQuestion
+// none since DuckDB's, each stating it as data; the provider SDK's own tests (packages/provider-sdk/tests/sql) hold their
+// answers, and no legacy engine is left to bind a positional placeholder (backlog PP398).
 
 describe("SQL writing shared building blocks", () => {
   for (const [engine, escape, unescape] of LITERALS) {
@@ -99,14 +97,6 @@ describe("SQL writing shared building blocks", () => {
     test(`${quote.name} answers as ${engine} does today`, () => {
       for (const name of IDENTIFIER_NAMES) {
         expect(quote(name)).toBe(quoteIdentifier(name, engine));
-      }
-    });
-  }
-
-  for (const [engine, placeholder] of PLACEHOLDERS) {
-    test(`${placeholder.name} answers as ${engine} does today`, () => {
-      for (const position of PLACEHOLDER_POSITIONS) {
-        expect(placeholder(position)).toBe(positionalPlaceholder(engine, position) as string);
       }
     });
   }
@@ -198,7 +188,7 @@ const stating = (binaryLiteral: string): readonly [string, () => ClientEngine] =
 const BINARY_FORMS: ReadonlyArray<
   readonly [readonly [string, () => ClientEngine], (bytes: Uint8Array) => string, string, string]
 > = [
-  [bundled("postgres"), binaryPgBytea, "'\\x0102deadbeef'::bytea", "'\\x'::bytea"],
+  [stating("binaryPgBytea"), binaryPgBytea, "'\\x0102deadbeef'::bytea", "'\\x'::bytea"],
   [stating("binaryZeroX"), binaryZeroX, "0x0102deadbeef", "0x"],
   [stating("binaryBinaryHex"), binaryBinaryHex, "BX'0102deadbeef'", "BX''"],
   [stating("binaryHexToRaw"), binaryHexToRaw, "HEXTORAW('0102deadbeef')", "HEXTORAW('')"],

@@ -145,7 +145,7 @@ const IMPLICIT_PRIMARY_KEY = "(primary key)";
  * A set of names and an `=== name` test was what this did, and it was right only while both
  * sides of the comparison were spelled the same way. They are not: an entry's `name` is its
  * ADDRESS, qualified as far as the object read supplied segments, while `referencedTable` is
- * written by the provider in its own flat dialect — `postgres.ts` strips `public.`,
+ * written by the provider in its own flat dialect: PostgreSQL's session (`packages/provider-postgres/src/session.ts`) strips `public.`,
  * SQL Server's session (`packages/provider-mssql/src/session.ts`) strips the object's own schema, MySQL's (`packages/provider-mysql/src/session.ts`) is always bare. Every same-schema
  * foreign key on PostgreSQL `public`, SQL Server `dbo` and all of MySQL was therefore
  * annotated as pointing outside the inventory it is sitting in.

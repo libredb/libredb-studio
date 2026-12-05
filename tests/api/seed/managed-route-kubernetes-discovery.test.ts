@@ -68,8 +68,9 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
-  // The MongoDB Community row's engine is served by the MongoDB provider package, as a deployment bundles it.
-  installServerCatalog(servingCommittedPackages("provider-mongodb"));
+  // The MongoDB Community row's engine is served by the MongoDB provider package, and the PostgreSQL operators' rows'
+  // engine by the PostgreSQL provider package (#3177), as a deployment bundles them.
+  installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
   api.reset();
   api.useEnv();
   resetAccessReviewDecisions();

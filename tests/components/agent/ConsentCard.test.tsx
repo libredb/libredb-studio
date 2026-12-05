@@ -10,7 +10,7 @@ import { AGENT_HANDOVER_BUDGET } from "@/lib/agent/execution-policy";
 import { autoExecuteTerms } from "@/lib/agent/posture";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
-import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
@@ -282,7 +282,10 @@ describe("ConsentCard", () => {
       expect(getByTestId("agent-consent-bounds").textContent).toContain(planted.consentDeadline.chip);
       cleanup();
 
-      const other = renderCard({ autoExecute: true, engine: "postgres", catalog: planted.catalog });
+      // PostgreSQL, served by its package and stating no deadline, beside the planted entry in the published catalog.
+      const published = defaultClientCatalog();
+      const catalog = { engines: [...published.engines, planted.engine], unavailable: published.unavailable };
+      const other = renderCard({ autoExecute: true, engine: "postgres", catalog });
       expect(other.getByTestId("agent-consent-bounds").textContent).not.toContain(planted.consentDeadline.chip);
     });
   });

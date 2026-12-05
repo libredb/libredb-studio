@@ -40,12 +40,12 @@ const SVC_CLUSTER_DOMAIN =
 const savedClusterDomain = process.env[CLUSTER_DOMAIN];
 
 /**
- * The MongoDB Community row's engine is served by the MongoDB provider package, so every case runs under the catalog
- * boot composes when that package is admitted, as a deployment that bundles it does.
+ * The MongoDB Community and CloudNativePG rows' engines are served by their provider packages, so every case runs under
+ * the catalog boot composes when those packages are admitted, as a deployment that bundles them does.
  */
 beforeEach(() => {
   delete process.env[CLUSTER_DOMAIN];
-  installServerCatalog(servingCommittedPackages("provider-mongodb"));
+  installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
 });
 
 afterEach(() => {

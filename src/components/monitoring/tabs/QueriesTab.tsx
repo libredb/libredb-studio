@@ -131,8 +131,8 @@ export function QueriesTab({ data, loading, labels }: QueriesTabProps) {
   // The same list is also a CAP, which is the other way a figure here can promise more
   // than it measured, and the paragraph above did not cover it (#515): `slowQueryLimit`
   // defaults to 10 in src/lib/db/base-provider.ts, MonitoringDashboard overrides nothing,
-  // and every provider that fills the list applies that ceiling - `LIMIT` in postgres.ts
-  // and packages/provider-mysql/src/session.ts, `SELECT TOP` in packages/provider-mssql/src/session.ts, `ROWNUM <=` in packages/provider-oracle/src/session.ts, `.limit()` in
+  // and every provider that fills the list applies that ceiling - `LIMIT` in
+  // packages/provider-postgres/src/session.ts and packages/provider-mysql/src/session.ts, `SELECT TOP` in packages/provider-mssql/src/session.ts, `ROWNUM <=` in packages/provider-oracle/src/session.ts, `.limit()` in
   // MongoDB's provider package, and a provider whose slow log is a command passes the limit to it. So the
   // length of a populated list is the ceiling, not a count: measured 2026-08-27 on MySQL
   // 26.7.0, the same server as HEALTH_SLOW_QUERY_LIMIT in packages/provider-mysql/src/session.ts, the digest

@@ -85,11 +85,16 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+/**
+ * A statement read on the seeded connection: LibreDB's statement tool, run_libredb_read, since the legacy stand-in's
+ * engine is LibreDB and run_read_query serves no legacy engine left on the legacy path after PostgreSQL's move into its
+ * provider package (#3177).
+ */
 const runQuery = (id: number) => ({
   jsonrpc: "2.0",
   id,
   method: "tools/call",
-  params: { name: "run_read_query", arguments: { connection_id: "seed:shop", sql: "SELECT id FROM numbers" } },
+  params: { name: "run_libredb_read", arguments: { connection_id: "seed:shop", statement: "get numbers:1" } },
 });
 
 async function serversBuiltBy(send: () => Promise<Response>): Promise<number> {
@@ -223,7 +228,7 @@ describe("one provider per connection and profile", () => {
     expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
   });
 
-  test("twelve concurrent run_read_query requests with connect held construct one provider, and all twelve succeed", async () => {
+  test("twelve concurrent run_libredb_read requests with connect held construct one provider, and all twelve succeed", async () => {
     const gate = gateMethod(FakeLegacyProvider.prototype, "connect");
     try {
       const calls = Array.from({ length: 12 }, (_, index) => serve(legacyPost(runQuery(index + 1), { token })));
@@ -240,7 +245,7 @@ describe("one provider per connection and profile", () => {
     }
   });
 
-  test("inspect_schema and run_read_query on one connection construct two providers, one per profile", async () => {
+  test("inspect_schema and run_libredb_read on one connection construct two providers, one per profile", async () => {
     const connects = countMethod(FakeLegacyProvider.prototype, "connect");
     try {
       await readJsonRpc(await serve(legacyPost(runQuery(1), { token })));
@@ -266,7 +271,7 @@ describe("one provider per connection and profile", () => {
 
 describe("the in-process clients", () => {
   test.each(["legacy", "auto"] as const)(
-    "the %s client calls list_connections and run_read_query through the route",
+    "the %s client calls list_connections and run_libredb_read through the route",
     async (negotiation) => {
       const session = await connectClient(serve, { negotiation, token });
       try {
@@ -274,13 +279,13 @@ describe("the in-process clients", () => {
           false,
         );
         const query = await session.client.callTool({
-          name: "run_read_query",
-          arguments: { connection_id: "seed:shop", sql: "SELECT id FROM numbers" },
+          name: "run_libredb_read",
+          arguments: { connection_id: "seed:shop", statement: "get numbers:1" },
         });
         expect(query.isError ?? false).toBe(false);
         const refused = await session.client.callTool({
-          name: "run_read_query",
-          arguments: { connection_id: "seed:shop", sql: "DROP TABLE numbers" },
+          name: "run_libredb_read",
+          arguments: { connection_id: "seed:shop", statement: "del numbers:1" },
         });
         expect(refused.isError).toBe(true);
       } finally {
@@ -327,8 +332,8 @@ describe("no deprecated feature", () => {
     try {
       await session.client.callTool({ name: "list_connections", arguments: {} });
       await session.client.callTool({
-        name: "run_read_query",
-        arguments: { connection_id: "seed:shop", sql: "SELECT id FROM numbers" },
+        name: "run_libredb_read",
+        arguments: { connection_id: "seed:shop", statement: "get numbers:1" },
       });
       await session.client.callTool({ name: "inspect_schema", arguments: { connection_id: "seed:shop" } });
       expect(serverRequests).toBe(0);

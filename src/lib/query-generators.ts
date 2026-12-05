@@ -184,8 +184,8 @@ const PORTABLE_BARE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
  *
  * A reserved word passes the bare test and reaches the engine bare, where it is refused with
  * the engine's own error, as it would be from the editor. There is no per-engine reserved-word
- * list to consult: the one reserved-word list in the repo is PostgreSQL's alone
- * (`src/lib/db/providers/sql/postgres-sql-grammar.ts`).
+ * list to consult: the one reserved-word list Studio held was PostgreSQL's completion quoting, which left core with
+ * that engine's move into its provider package (src/lib/db/providers/sql/postgres-sql-grammar.ts at 704cd08d5).
  */
 export function quoteTypedName(
   name: string,

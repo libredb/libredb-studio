@@ -89,7 +89,7 @@ describe("the declaration follows the check (#1147)", () => {
     expect(
       unknownTypeIds([
         path.join(providers, "embedded/libredb/objects.ts"),
-        path.join(providers, "sql/postgres.ts"),
+        path.join(providers, "embedded/libredb.ts"),
         path.join(providers, "sql/helpers.ts"),
         path.join(providers, "embedded/libredb/statements.ts"),
       ]),

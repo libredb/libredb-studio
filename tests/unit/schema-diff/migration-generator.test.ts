@@ -573,13 +573,14 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
     entry: censusOf(id).foreignKeyGrammar,
   }));
 
-  test("the legacy engines follow the key with an ALTER, and DuckDB's package keeps it inside CREATE TABLE, so both arms are read", () => {
-    // No legacy engine keeps the key inside CREATE TABLE since DuckDB moved into its provider package: its manifest
-    // states that form as data, read below in "generateMigrationSQL: duckdb"; the census fails once a legacy engine
-    // states it again.
+  test("DuckDB's package keeps the key inside CREATE TABLE and PostgreSQL's follows it with an ALTER, so both arms are read", () => {
+    // No legacy engine states either arm since DuckDB and PostgreSQL moved into their provider packages (#3177): their
+    // manifests state the forms as data, read here and in "generateMigrationSQL: duckdb"; the census fails once a legacy
+    // engine states one again.
     expect(GRAMMAR.filter(({ entry }) => typeof entry === "object")).toEqual([]);
-    expect(GRAMMAR.some(({ entry }) => entry === "key-follows-in-an-alter")).toBe(true);
+    expect(GRAMMAR.some(({ entry }) => entry === "key-follows-in-an-alter")).toBe(false);
     expect(duckdbMigration(addedTableWithForeignKey())).not.toContain("ADD CONSTRAINT");
+    expect(generateMigrationSQL(addedTableWithForeignKey(), "postgres")).toContain("ADD CONSTRAINT");
   });
 
   for (const { dialect, label, entry } of GRAMMAR) {
@@ -735,12 +736,13 @@ describe("generateMigrationSQL: duckdb", () => {
 });
 
 describe("generateMigrationSQL: dialects that cannot modify a column", () => {
-  test("some legacy engines cannot modify a column, some of them write no table DDL at all, and some can", () => {
+  test("some legacy engines cannot modify a column, and some of them write no table DDL at all", () => {
     const cannot = MODIFIED_COLUMN_COVERAGE.filter(({ expected }) => typeof expected === "object");
     expect(cannot.some(({ declaration }) => refusesTableDdl(declaration))).toBe(true);
     // An engine that writes table DDL and declines the column is Db2's form, which moved into its provider package;
-    // its served entry is read by the case on Db2's foreign keys above.
-    expect(cannot.length).toBeLessThan(MODIFIED_COLUMN_COVERAGE.length);
+    // its served entry is read by the case on Db2's foreign keys above. No legacy engine modifies a column since
+    // PostgreSQL's move into its provider package (#3177): its served entry is read by "postgres: ADD COLUMN, DROP
+    // COLUMN, ALTER COLUMN TYPE/NULL/DEFAULT" above (backlog PP398).
   });
 
   for (const { dialect, declaration, expected } of MODIFIED_COLUMN_COVERAGE) {

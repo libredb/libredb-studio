@@ -4,16 +4,16 @@
  *
  * The session reader is replaced; the rest is the product's own code. The connection is resolved by the real
  * `resolveServedConnection`, under governance from a granted snapshot and without it from an inline record or the
- * operator's seed file, and the provider is built by the real factory, so every answer below is read off each engine's
- * shipped capabilities. The factory and `resolveServedConnection` are wrapped rather than replaced: the wrapper records what the
- * route handed them, and every provider the factory builds here gets a `connect` that fails the request, so a route
- * that opened a connection could not answer 200. The query event sink and the admission gate are wrapped the same
- * way, so a test can see that the route reaches neither. One test hands the route a provider whose capabilities
- * cannot be read.
+ * operator's seed file. PostgreSQL is served by its committed provider package (#3177), whose record the route answers
+ * from (`recordCapabilities`) without opening a session; the stand-in's legacy record and DuckDB's read their
+ * provider's declarations through the real factory, which builds the provider without connecting it. The declarations
+ * read, the record's capabilities read and `resolveServedConnection` are wrapped rather than replaced: each wrapper
+ * records what the route handed it. The query event sink and the admission gate are wrapped the same way, so a test can
+ * see that the route reaches neither. Two tests make the record's capabilities read fail.
  *
  * Every expected answer is the one #2204 states for its case, never one computed from the code under test.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import path from "node:path";
 import * as auth from "@/lib/auth";
 import * as actualDb from "@/lib/db";
@@ -24,8 +24,32 @@ import { DatabaseConfigError } from "@/lib/db/errors";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseType } from "@/lib/types";
 import { admittedConnection, grantedSnapshot } from "../../helpers/governance/granted-snapshot";
-import { installStandInRecord } from "../../helpers/stand-in-record";
+import { standInRecord } from "../../helpers/stand-in-record";
 import { STAND_IN_TYPE, type StandInFields } from "../../helpers/stand-in-vocabulary";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { withEngineRecord } from "../../helpers/package-catalog";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+
+/**
+ * The catalog every case reads: PostgreSQL served by its committed provider package (#3177), whose record the route
+ * answers from without opening a session, beside Studio's legacy records.
+ */
+const fileCatalog = servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog));
+afterAll(forgetServerCatalog);
+
+/**
+ * Installs the file's catalog with the stand-in's record replaced by `standInRecord(fields)`, and answers the function
+ * that installs the file's own catalog again.
+ */
+function installStandInRecord(fields: StandInFields): () => void {
+  forgetServerCatalog();
+  installServerCatalog(withEngineRecord(fileCatalog, STAND_IN_TYPE, () => standInRecord(fields)));
+  return () => {
+    forgetServerCatalog();
+    installServerCatalog(fileCatalog);
+  };
+}
 
 // The real functions, kept before their modules are replaced, so a wrapper never calls itself.
 const realReadProviderDeclarations = actualFactory.readProviderDeclarations;
@@ -48,6 +72,11 @@ mock.module("@/lib/db", () => ({ ...actualDb, readProviderDeclarations }));
 
 const resolveServedConnection = mock(realResolveServedConnection);
 mock.module("@/lib/seed/resolve-connection", () => ({ ...actualResolve, resolveServedConnection }));
+
+// A package engine's capabilities, composed from its record, through the real function unless a case makes it fail.
+const realClientCapabilities = { ...(await import("@/lib/db/client-capabilities")) };
+const recordCapabilities = mock(realClientCapabilities.recordCapabilities);
+mock.module("@/lib/db/client-capabilities", () => ({ ...realClientCapabilities, recordCapabilities }));
 
 const realAdmission = { ...(await import("@/lib/query-events/admission")) };
 const admitQueryExecution = mock(realAdmission.admitQueryExecution);
@@ -178,6 +207,7 @@ beforeEach(() => {
   clearRateLimitState();
   built.length = 0;
   readProviderDeclarations.mockClear();
+  recordCapabilities.mockClear();
   resolveServedConnection.mockClear();
   admitQueryExecution.mockClear();
   recordQueryEvent.mockClear();
@@ -261,38 +291,35 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     ],
   ])("%s answers 200 with exactly its decision, from a provider it never connects", async (_label, body, expected) => {
     expect(await analyze(body)).toEqual({ status: 200, body: expected, retryAfter: null });
-    expect(built.map(({ args }) => [(args[0] as { id: string }).id, ...args.slice(1)])).toEqual([
-      [body.connectionId, ALICE_EXECUTION],
-    ]);
+    // PostgreSQL's record answers its capabilities with no declarations read and no session; the stand-in's legacy
+    // record reads its provider's declarations once, built for Alice and never connected.
+    const legacy = body.connectionId === "seed:orders-stand-in";
+    expect(built.map(({ args }) => [(args[0] as { id: string }).id, ...args.slice(1)])).toEqual(
+      legacy ? [[body.connectionId, ALICE_EXECUTION]] : [],
+    );
+    expect(recordCapabilities).toHaveBeenCalledTimes(legacy ? 0 : 1);
   });
 
   test("RT17, a selection sent without its ; on an engine whose statements take no terminator answers 200 with exactly its decision", async () => {
     // No engine Studio bundles declares `statementTerminator: "none"` since Oracle moved into its provider package, so
-    // PostgreSQL's shipped declarations are read with that one capability planted.
-    readProviderDeclarations.mockImplementationOnce(async (...args) => {
-      const declarations = await realReadProviderDeclarations(...args);
-      built.push({ args });
-      return { ...declarations, capabilities: { ...declarations.capabilities, statementTerminator: "none" } };
-    });
+    // PostgreSQL's record, served from its provider package since #3177, is read with that one capability planted.
+    recordCapabilities.mockImplementationOnce(
+      (...args: Parameters<typeof realClientCapabilities.recordCapabilities>) => ({
+        ...realClientCapabilities.recordCapabilities(...args),
+        statementTerminator: "none",
+      }),
+    );
     const body = { connectionId: "seed:orders-pg", text: "SELECT 1 FROM dual;", ...selected(0, 19) };
     expect(await analyze(body)).toEqual({
       status: 200,
       body: { decision: "run", statement: "SELECT 1 FROM dual", range: { start: 0, end: 19 }, route: "query" },
       retryAfter: null,
     });
-    expect(built.map(({ args }) => [(args[0] as { id: string }).id, ...args.slice(1)])).toEqual([
-      [body.connectionId, ALICE_EXECUTION],
-    ]);
+    expect(built).toEqual([]);
   });
 
-  test("builds the provider once, for the record it resolved, with editorExecutionContext's answer", async () => {
-    expect((await analyze({ connectionId: "seed:orders-pg", text: TWO, ...at(19) })).status).toBe(200);
-
-    expect(readProviderDeclarations).toHaveBeenCalledTimes(1);
-    expect(built).toHaveLength(1);
-    expect(built[0].args[0]).toMatchObject({ id: "seed:orders-pg", type: "postgres", name: "orders-pg" });
-    expect(built[0].args.slice(1)).toEqual([ALICE_EXECUTION]);
-  });
+  // PostgreSQL's provider built once with editorExecutionContext's answer was its legacy factory's declarations read,
+  // deleted in M18a (backlog PP398); the stand-in's rows above hold that read for a legacy record.
 
   // The text is never trimmed: the range indexes into the text as it was sent, its leading blanks counted.
   test("a text with leading blank lines answers a range that counts them", async () => {
@@ -388,7 +415,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
   });
 
   // H7: offsets the run target cannot honour answer its own sentence, which carries numbers only. The rule needs the
-  // provider's capabilities, so it runs once the provider is built; the provider is still never connected.
+  // engine's capabilities, so it runs once the record's are read; no session is opened.
   test.each([
     [
       "a selection that ends before it starts",
@@ -406,7 +433,8 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       body: { error: sentence },
       retryAfter: null,
     });
-    expect(built).toHaveLength(1);
+    expect(recordCapabilities).toHaveBeenCalledTimes(1);
+    expect(built).toHaveLength(0);
   });
 
   // H8.
@@ -428,8 +456,8 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
   });
 
   // Only the run target's RangeError is the caller's: any other failure is the server's, answered by createErrorResponse.
-  test("a provider that cannot answer its capabilities answers 500 INTERNAL_ERROR, not 400", async () => {
-    readProviderDeclarations.mockImplementationOnce(async () => {
+  test("a record whose capabilities cannot be read answers 500 INTERNAL_ERROR, not 400", async () => {
+    recordCapabilities.mockImplementationOnce(() => {
       throw new TypeError("capabilities unreadable");
     });
 
@@ -443,7 +471,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
   // A RangeError the run target did not raise is no offset of the caller's: a stack overflow inside an engine's reader
   // is one, and it is the server's, answered and logged as every other failure.
   test("a RangeError that is not the run target's answers 500 INTERNAL_ERROR, not 400", async () => {
-    readProviderDeclarations.mockImplementationOnce(async () => {
+    recordCapabilities.mockImplementationOnce(() => {
       throw new RangeError("Maximum call stack size exceeded.");
     });
     const errorSpy = spyOn(logger, "error");
@@ -497,8 +525,8 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
       const said = [...consoleSpies, ...loggerSpies].flatMap((spy) =>
         (spy.mock.calls as unknown[][]).map((args) => args.map(printed).join(" ")),
       );
-      // Not vacuous: the factory announced its providers, and the 404 and the 401 left audit lines.
-      expect(said.some((line) => line.startsWith("[DB] Creating postgres provider"))).toBe(true);
+      // Not vacuous: the factory announced the stand-in's legacy provider, and the 404 and the 401 left audit lines.
+      expect(said.some((line) => line.startsWith(`[DB] Creating ${STAND_IN_TYPE} provider`))).toBe(true);
       expect(said.filter((line) => line.includes(CANARY))).toEqual([]);
       const audited = getServerAuditBuffer().getAll().slice(auditBefore);
       expect(audited.length).toBeGreaterThan(0);
@@ -527,7 +555,7 @@ describe("POST /api/db/statement/analyze under governance, on the connections gr
     expect(spent.body).toMatchObject({ code: "RATE_LIMITED", statusCode: 429, retryable: true });
     expect(Number(spent.retryAfter)).toBeGreaterThan(0);
     expect(resolveServedConnection).toHaveBeenCalledTimes(3);
-    expect(readProviderDeclarations).toHaveBeenCalledTimes(3);
+    expect(recordCapabilities).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -562,7 +590,7 @@ describe("POST /api/db/statement/analyze without governance", () => {
   test("an error that holds the connection's credential keeps its status and code and holds none of it", async () => {
     const password = crypto.randomUUID();
     const connection = { id: "inline-pg", name: "Inline", type: "postgres", host: "127.0.0.1", port: 1, password };
-    readProviderDeclarations.mockImplementationOnce(async () => {
+    recordCapabilities.mockImplementationOnce(() => {
       throw new DatabaseConfigError(`the file ${password} is not a database`, "postgres");
     });
     const withheld = await analyze({ connection, text: TWO, ...at(19) });
@@ -570,7 +598,7 @@ describe("POST /api/db/statement/analyze without governance", () => {
     expect(withheld.body).toMatchObject({ code: "CONFIG_ERROR", error: withheldErrorMessage("DatabaseConfigError") });
     expect(JSON.stringify(withheld.body)).not.toContain(password);
 
-    readProviderDeclarations.mockImplementationOnce(async () => {
+    recordCapabilities.mockImplementationOnce(() => {
       throw new DatabaseConfigError("the file is not a database", "postgres");
     });
     const clean = await analyze({ connection, text: TWO, ...at(19) });
@@ -660,7 +688,7 @@ describe("POST /api/db/statement/analyze without governance", () => {
     expect(readProviderDeclarations).not.toHaveBeenCalled();
   });
 
-  test("answers a tunnelled record's declarations without opening its tunnel (FND-2 slice 5)", async () => {
+  test("answers a tunnelled connection from its record without opening its tunnel (FND-2 slice 5)", async () => {
     const connection = {
       id: "inline-tunnelled",
       name: "tunnelled",
@@ -673,7 +701,8 @@ describe("POST /api/db/statement/analyze without governance", () => {
     const answer = await analyze({ connection, text: TWO, ...at(19) });
 
     expect(answer.status).toBe(200);
-    expect(built).toHaveLength(1);
+    expect(recordCapabilities).toHaveBeenCalledTimes(1);
+    expect(built).toHaveLength(0);
   });
 
   // C14: the analysis reads the name of the connection the route resolved, here the caller's own inline record.

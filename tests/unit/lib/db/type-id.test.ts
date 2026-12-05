@@ -161,7 +161,7 @@ describe("assertDatabaseType", () => {
   });
 
   test("a type id returns", () => {
-    expect(() => assertDatabaseType("postgres")).not.toThrow();
+    expect(() => assertDatabaseType("libredb")).not.toThrow();
   });
 });
 
@@ -178,15 +178,16 @@ describe("typeIdRow", () => {
   const TOTAL: Readonly<Record<DatabaseType, string>> = Object.fromEntries(
     SHIPPED_DATABASE_TYPES.map((id) => [id, `row of ${id}`]),
   ) as Record<DatabaseType, string>;
-  const PARTIAL: Readonly<Partial<Record<DatabaseType, string>>> = { postgres: "row of postgres" };
+  const PARTIAL: Readonly<Partial<Record<DatabaseType, string>>> = { libredb: "row of libredb" };
 
   test("reads a type id's row of a total table", () => {
     for (const id of SHIPPED_DATABASE_TYPES) expect(typeIdRow(TOTAL, id)).toBe(`row of ${id}`);
   });
 
   test("reads a type id's row of a partial table, and undefined where it has none", () => {
-    expect(typeIdRow(PARTIAL, "postgres")).toBe("row of postgres");
-    expect(typeIdRow(PARTIAL, "libredb")).toBeUndefined();
+    expect(typeIdRow(PARTIAL, "libredb")).toBe("row of libredb");
+    // LibreDB is the one shipped type id since PostgreSQL's and DuckDB's moves (#3177): a table with no row of it.
+    expect(typeIdRow({} as typeof PARTIAL, "libredb")).toBeUndefined();
   });
 
   test("reads only a table's own rows, so a row a partial table inherits answers undefined", () => {
@@ -195,11 +196,10 @@ describe("typeIdRow", () => {
       Object.fromEntries(SHIPPED_DATABASE_TYPES.map((id) => [id, `inherited row of ${id}`])),
     );
     const partial: Partial<Record<DatabaseType, string>> = Object.create(inherited);
-    partial.postgres = "row of postgres";
+    partial.libredb = "row of libredb";
     expect(inherited.libredb).toBe("inherited row of libredb");
     for (const id of SHIPPED_DATABASE_TYPES) expect(typeIdRow(inherited, id)).toBeUndefined();
-    expect(typeIdRow(partial, "postgres")).toBe("row of postgres");
-    expect(typeIdRow(partial, "libredb")).toBeUndefined();
+    expect(typeIdRow(partial, "libredb")).toBe("row of libredb");
   });
 
   test.each(OUTSIDE_THE_UNION)("refuses %s by name before it reads the table", (_label, value) => {
@@ -212,8 +212,8 @@ describe("typeIdRow", () => {
 
   test("a recording table sees the read of a type id's row", () => {
     const { table, reads } = recordingTable();
-    expect(typeIdRow(table, "postgres")).toBe("row of postgres");
-    expect(reads).toEqual(["postgres"]);
+    expect(typeIdRow(table, "libredb")).toBe("row of libredb");
+    expect(reads).toEqual(["libredb"]);
   });
 });
 

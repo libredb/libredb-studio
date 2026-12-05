@@ -23,7 +23,6 @@ import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated"
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/function-table";
-import { postgresLiteral } from "@/lib/db/providers/sql/postgres-typed-literals";
 import { typeIdRow } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
 import {
@@ -180,9 +179,7 @@ export const SQL_WRITING_FUNCTIONS: SqlWritingFunctions = Object.freeze({
   binaryLiterals: slotFunctionTable<ExportSpec["binaryLiteral"]>("binaryLiteral", {}),
   rewriteDeclareds: slotFunctionTable<NonNullable<ExportSpec["rewriteDeclared"]>>("rewriteDeclared", {}),
   declareFromSamples: slotFunctionTable<NonNullable<ExportSpec["declareFromSample"]>>("declareFromSample", {}),
-  typedLiterals: slotFunctionTable("typedLiteral", {
-    postgres: postgresLiteral,
-  }),
+  typedLiterals: slotFunctionTable<NonNullable<ExportSpec["typedLiteral"]>>("typedLiteral", {}),
   columnWriters: slotFunctionTable<NonNullable<ExportSpec["columnWriters"]>>("columnWriters", {}),
   createTableKeyClauses: slotFunctionTable<CreateTableKeyClause>("createTableKeyClause", {}),
 });

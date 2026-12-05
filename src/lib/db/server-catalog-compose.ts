@@ -125,8 +125,8 @@ import {
   projectConnectionTables,
   projectQueryEditorFacts,
 } from "./engine-catalog/projection";
-import { HELD_EDITOR_LANGUAGES } from "./held-editor-languages";
-import { BUNDLED_DIALECT_EDITORS, BUNDLED_QUERY_DIALECTS } from "./engine-catalog/query-editor.generated";
+import { HELD_DIALECT_EDITORS, HELD_EDITOR_LANGUAGES } from "./held-editor-languages";
+import { BUNDLED_QUERY_DIALECTS } from "./engine-catalog/query-editor.generated";
 import type {
   DeclaredRelative,
   EngineConnectionTables,
@@ -696,7 +696,7 @@ export function catalogConflicts(
   }
   const editorRules = [
     ["query-dialect", (facts) => facts.queryDialects, BUNDLED_QUERY_DIALECTS],
-    ["tab-type", (facts) => facts.dialectEditors, BUNDLED_DIALECT_EDITORS],
+    ["tab-type", (facts) => facts.dialectEditors, HELD_DIALECT_EDITORS],
     ["editor-language", (facts) => facts.editorLanguages, HELD_EDITOR_LANGUAGES],
   ] as const satisfies readonly (readonly [
     CatalogConflictRule,

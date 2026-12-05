@@ -124,15 +124,19 @@ export interface MockProviderOverrides {
   storageStats?: StorageStats[];
 }
 
+/**
+ * A legacy provider double. Its engine is `libredb` unless the overrides name another: PostgreSQL moved into its
+ * provider package (#3177), and the legacy bridge and catalog a double is read through serve only the legacy engines.
+ */
 export function createMockProvider(overrides: MockProviderOverrides = {}): DatabaseProvider {
   let connected = overrides.connected ?? false;
 
   return {
-    type: overrides.type ?? "postgres",
+    type: overrides.type ?? "libredb",
     config: overrides.config ?? {
       id: "mock-1",
       name: "Mock DB",
-      type: "postgres",
+      type: "libredb",
       host: "localhost",
       port: 5432,
       database: "mockdb",

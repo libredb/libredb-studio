@@ -587,12 +587,6 @@ describe("mapDatabaseError", () => {
     expect(result2.query).toBe("SELECT SLEEP(100)");
   });
 
-  test('"syntax error" maps to QueryError', () => {
-    const err = new Error('syntax error at or near "FORM"');
-    const result = mapDatabaseError(err, "postgres", "SELECT * FORM users");
-    expect(result).toBeInstanceOf(QueryError);
-  });
-
   test('"pool" in message maps to PoolExhaustedError', () => {
     const err = new Error("pool is full, cannot allocate connection");
     const result = mapDatabaseError(err, "postgres");
@@ -636,12 +630,12 @@ describe("mapDatabaseError", () => {
 describe("mapDatabaseError: a cancel read from the driver's code", () => {
   const shaped = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
 
-  test.each([
-    ["canceling statement due to user request", "postgres"],
-    ["query was cancelled by the operator", "clickhouse"],
-  ] as const)("the word-based cancel %p still maps to QueryCancelledError", (message, provider) => {
-    expect(mapDatabaseError(new Error(message), provider)).toBeInstanceOf(QueryCancelledError);
-  });
+  test.each([["query was cancelled by the operator", "clickhouse"]] as const)(
+    "the word-based cancel %p still maps to QueryCancelledError",
+    (message, provider) => {
+      expect(mapDatabaseError(new Error(message), provider)).toBeInstanceOf(QueryCancelledError);
+    },
+  );
 
   test("a PostgreSQL statement timeout keeps its TimeoutError", () => {
     const error = shaped("canceling statement due to statement timeout", { code: "57014" });

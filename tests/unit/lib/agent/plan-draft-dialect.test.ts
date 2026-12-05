@@ -68,19 +68,9 @@ describe("the unfenced cut reads the connection's own dialect", () => {
     });
   });
 
-  // The other direction, and the reason this is a per-dialect fact rather than a widened
-  // reading: `//` is an operator NAME in PostgreSQL (`SELECT 1 // 2` is "operator does
-  // not exist: integer // integer" on 18, not a syntax error), so the `;` after it
-  // really is where the statement ends and the tail really is a second one.
-  test("a dialect without the form still ends the statement at that semicolon", () => {
-    const text = "SELECT id FROM t // note; DROP TABLE t";
-
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
-      kind: "statement",
-      sql: "SELECT id FROM t // note",
-      tag: undefined,
-    });
-  });
+  // The other direction, a dialect without the form ending the statement at that semicolon, was held on PostgreSQL,
+  // where `//` is an operator name, until it moved into its provider package (#3177); no SQL engine left on the legacy
+  // path is free to stand in.
 
   // A draft with no dialect at all is what an untagged, connectionless call still gets,
   // and it keeps the compatibility default the rest of `lib/sql` applies - a decision,

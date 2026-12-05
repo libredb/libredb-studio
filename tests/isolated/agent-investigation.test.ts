@@ -18,7 +18,6 @@ import {
   runInvestigation,
 } from "@/lib/agent/investigation";
 import { type AgentModel, PLAN_NO_REASONING_EFFORT } from "@/lib/agent/model-adapter";
-import { resolveAgentProviderAdapter } from "@/lib/agent/provider-registry";
 import * as providerRegistry from "@/lib/agent/provider-registry";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService, AgentRunServiceError } from "@/lib/agent/run-service";
@@ -44,7 +43,15 @@ import type {
   IndexSchema,
   QueryResult,
 } from "@/lib/types";
-import type { EngineConnection } from "@/lib/db/server-catalog";
+import {
+  type EngineConnection,
+  forgetServerCatalog,
+  installServerCatalog,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
+import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
+import { packageEngineSessions } from "../helpers/planted-sql-overlay";
+import { asExecuteAnswer } from "./fixtures/agent-eval-package";
 import {
   type Turn,
   answersProse,
@@ -70,11 +77,10 @@ import {
   responsesTextStream,
   responsesToolCallStream,
 } from "./fixtures/agent-transport";
-import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
 import { BUNDLED_FENCE_TAGS } from "../helpers/bundled-fence-tags";
 import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { AGENT_WORKFLOW_VARIANTS, workflowAvailability } from "../helpers/bundled-agent-registry";
+import { workflowAvailability } from "../helpers/bundled-agent-registry";
 
 /**
  * The investigation workflow (#329 T7b): the loop that turns one objective into a
@@ -104,6 +110,11 @@ import { AGENT_WORKFLOW_VARIANTS, workflowAvailability } from "../helpers/bundle
 // A run that takes a curated reading reaches its provider through the host core's monitoring calls.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+// PostgreSQL is served from its provider package (#3177): a run on it reads the package's record and runs its agent
+// functions (its catalog composers and capture builder), over sessions stood in for by fake session entries whose one
+// execute is the spy `queryReadOnly` (`packageEngineSessions`), since the package's own open would dial a database.
+beforeAll(async () => installServerCatalog(await servingCommittedPackagesWithFunctions("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const ACTOR: AgentRunActor = { sessionId: "sess_1", role: "admin" };
 
@@ -244,11 +255,38 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
       })),
     }),
   } as unknown as DatabaseProvider;
-  const acquireProvider = mock(async (_connection: EngineConnection, profile: string) => {
+  // The provider carries the type of the connection it is acquired for, as a real one does: a case that runs on a
+  // legacy engine hands the run a connection of that engine.
+  const acquireProvider = mock(async (connection: EngineConnection, profile: string) => {
     const failure = options.acquireFails?.(profile);
     if (failure) throw failure;
-    return provider;
+    return { ...provider, type: connection.type } as DatabaseProvider;
   });
+  // A run on PostgreSQL's package opens these in place of an acquisition: each open asks `acquireFails` under the
+  // profile its session is opened with, the metadata session's agent-operations and the statement session's
+  // agent-read-only, and its execute is the same spy. Like the stub provider, which holds no panel member, the
+  // metadata session offers no monitoring panel, and its health read is refused.
+  const engine = servedEngineRecord(CONNECTION.type);
+  const declaredPanels = engine.source.package?.session.panels;
+  if (declaredPanels === undefined) throw new Error("PostgreSQL's package declares no monitoring panels");
+  const stoodIn = packageEngineSessions(engine, {
+    connection: { id: CONNECTION.id, name: CONNECTION.name, createdAt: CONNECTION.createdAt },
+    answer: async (request) => asExecuteAnswer(await queryReadOnly(request.statement)),
+    monitoring: {
+      panels: Object.freeze(
+        Object.fromEntries(Object.keys(declaredPanels).map((panel) => [panel, "not-offered"])),
+      ) as unknown as typeof declaredPanels,
+      panel: () => Promise.reject(new Error("the stood-in session offers no monitoring panel")),
+      health: () => Promise.reject(new QueryError("this database reports no health reading")),
+    },
+  }).sessions;
+  const opening =
+    <T>(profile: string, open: () => Promise<T>) =>
+    async (): Promise<T> => {
+      const failure = options.acquireFails?.(profile);
+      if (failure) throw failure;
+      return open();
+    };
 
   const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
   const tracker = new ExecutionBudgetTracker();
@@ -279,7 +317,12 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
       artifacts,
       deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.investigation.runDeadlineMs, deadlineClock),
       repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
+      sessions: {
+        metadataTree: opening("agent-operations", stoodIn.metadataTree),
+        monitoring: opening("agent-operations", stoodIn.monitoring),
+        readOnlyStatements: opening("agent-read-only", stoodIn.readOnlyStatements),
+        composedStatements: opening("agent-operations", stoodIn.composedStatements),
+      },
       acquireProvider,
     },
     queryReadOnly,
@@ -5264,11 +5307,13 @@ describe("the run reads its schema context through the catalog tool", () => {
     });
 
     // Server-composed, every one of them: nothing here takes a statement from a
-    // model, and each went through the same acquisition seam as any tool call.
+    // model, and each went through the package's read-only statement session, as any tool call does, with no
+    // provider acquired.
     expect(catalogStatements(b)[0]).toContain("information_schema.columns");
     expect(catalogStatements(b)[1]).toContain("pg_constraint");
     expect(catalogStatements(b)[2]).toContain("pg_index");
-    expect(b.acquireProvider).toHaveBeenCalledTimes(CONTEXT_READS);
+    expect(b.queryReadOnly).toHaveBeenCalledTimes(CONTEXT_READS);
+    expect(b.acquireProvider).not.toHaveBeenCalled();
     /*
       "Before the first turn" as an ORDER rather than an index. This read `kinds[1]`, which said
       the same thing only for as long as exactly one event preceded it — and the day another
@@ -5662,14 +5707,10 @@ describe("a run whose grounding the execution profile refuses", () => {
     expect(b.acquireProvider.mock.calls.map((call) => call[1])).toEqual(["agent-read-only"]);
   });
 
-  test("a PostgreSQL run ends the same way: the drive decides it, never the engine", async () => {
-    // A superuser on PostgreSQL is refused at the composed catalog read, which acquires the read-only profile like
-    // every statement does. Before #1614 it spent a paid turn and drafted a statement first.
-    const b = boot(freshDataDir(), { acquireFails: () => tooBroad() });
-    const run = await startRun(b, "agent");
-
-    await expectEndedBeforeAnyTurn(b, run, b.resources);
-  });
+  // The PostgreSQL case left with its legacy provider (#3177): a provider package engine whose package refuses its
+  // read-only session under a deny code ends before its first model turn, in tests/isolated/agent-package-engine-drive.test.ts
+  // ("an agent-mode run whose package refuses its read-only session under a deny code ends before its first model turn
+  // ...").
 
   test.each([
     ["planning", "investigation"],

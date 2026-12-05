@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { parseConnectionString } from "@/lib/connection-string-parser";
+import { parsePaste } from "@/lib/connection-string-parser";
+import { servedPasteRows } from "@/lib/db/connection-string";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { type BackendFactory, createHandlers } from "../../../src/backend/handlers";
 import { TEST_PASSWORD } from "../../fakes/credentials";
-import { PACKAGE_ENGINE, PACKAGE_FORM, plantedPackageCatalog } from "../../fakes/package-catalog";
+import {
+  committedPackageCatalog,
+  PACKAGE_ENGINE,
+  PACKAGE_FORM,
+  plantedPackageCatalog,
+} from "../../fakes/package-catalog";
 
 const unused = async (): Promise<never> => {
   throw new Error("connection/parse touches no factory function");
@@ -25,14 +31,22 @@ const json = (value: unknown) => JSON.parse(JSON.stringify(value));
 const answerOf = (text: string) => json(createHandlers(FACTORY, RUNTIME).parsePastedConnection({ text }));
 
 describe("connection/parse", () => {
+  // PostgreSQL's URL form is its provider package's (#3177), read over the paste rows of its committed catalog,
+  // installed while the case reads it.
   const cases: [string, string, string][] = [
     [`postgresql://app:${TEST_PASSWORD}@db.example:6543/shop?sslmode=require`, "postgres", "PostgreSQL"],
   ];
   for (const [text, type, label] of cases) {
-    it(`answers the parser's own reading of ${text}, with its type's label`, () => {
-      const parsed = parseConnectionString(text);
-      assert.equal(parsed?.type, type);
-      assert.deepEqual(answerOf(text), json({ parsed, label }));
+    it(`answers the served paste reading of ${text}, with its type's label`, () => {
+      const catalog = committedPackageCatalog("provider-postgres");
+      installServerCatalog(catalog);
+      try {
+        const parsed = parsePaste(text, servedPasteRows(catalog.engines.values()));
+        assert.equal(parsed?.type, type);
+        assert.deepEqual(answerOf(text), json({ parsed, label }));
+      } finally {
+        forgetServerCatalog();
+      }
     });
   }
 

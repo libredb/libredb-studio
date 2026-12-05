@@ -62,8 +62,10 @@ describe("the budget sentences every provider shares (D367)", () => {
     expect(writers).toEqual([SHARED]);
   });
 
-  test("some legacy engines build a budget refusal, so the walk below reads a populated set", () => {
-    expect(SHARED_USERS.length).toBeGreaterThan(0);
+  // The walk below has no legacy engine to read since PostgreSQL's and DuckDB's budget refusals left with their moves
+  // into their provider packages (#3177), each raising its package's own copy of the sentences (backlog PP398).
+  test("no legacy engine builds a budget refusal", () => {
+    expect(SHARED_USERS).toEqual([]);
   });
 
   test.each(SHARED_USERS)("%s builds its budget refusal with the shared constructor in %s", (_provider, file) => {

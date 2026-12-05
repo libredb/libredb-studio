@@ -3,7 +3,6 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { connectionFingerprint } from "@/lib/db/connection-fingerprint";
-import { providerConnection } from "@/lib/db/provider-connection";
 import { TUNNEL_FAR_END, TUNNEL_ROUTE } from "@/lib/types";
 import type { DatabaseConnection, DatabaseType, SSHTunnelConfig, WithTunnelFarEnd, WithTunnelRoute } from "@/lib/types";
 import { providerTriad } from "../../../helpers/provider-layout";
@@ -127,8 +126,9 @@ describe("connectionFingerprint", () => {
     //
     // The factory now carries the FORWARD'S far end under `TUNNEL_FAR_END` and this walk frames
     // it - the record's pre-rewrite endpoint whenever the two agree, and the forward's when they
-    // do not (D86). Driven end to end through the factory in `tests/isolated/factory.test.ts` and against a
-    // real bastion in `tests/live/ssh-tunnel-edit-plan.ts`; what is RUN here is the arithmetic.
+    // do not (D86). Its case through the factory's cache left `tests/isolated/factory.test.ts` when PostgreSQL moved
+    // into its provider package, since no legacy engine left takes a tunnel (backlog PP398); it is driven against a
+    // real bastion in `tests/live/ssh-tunnel-edit-plan.ts`, and what is RUN here is the arithmetic.
     const record = vary({ sshTunnel: BASTION });
     const asTheProviderSeesIt: DatabaseConnection & WithTunnelFarEnd = {
       ...record,
@@ -436,27 +436,10 @@ describe("the seal answers the digest main answered for a tunnel that is on, off
     );
   });
 
-  test("the connection a provider is built from answers the digest main answered, for a tunnel that is on and opened, off and absent", async () => {
-    const opened: DatabaseConnection & WithTunnelFarEnd = {
-      ...GOLDEN_BASE,
-      sshTunnel: { ...GOLDEN_TUNNEL, password: crypto.randomUUID() },
-      host: "127.0.0.1",
-      port: 40000,
-      [TUNNEL_FAR_END]: { host: "db.internal", port: 5432 },
-    };
-    expect(await connectionFingerprint(providerConnection(opened), [])).toBe(
-      "c38eb156db750aba03eef3f457eb93bb2be1d68e8341c43eeedde4ee66a46194",
-    );
-    expect(
-      await connectionFingerprint(
-        providerConnection({ ...GOLDEN_BASE, sshTunnel: { ...GOLDEN_TUNNEL, enabled: false } }),
-        [],
-      ),
-    ).toBe("a56aedd6841c87b1e66be46ce88ab71dff6ad77f0901dd01ff69d6011bc190a2");
-    expect(await connectionFingerprint(providerConnection(GOLDEN_BASE), [])).toBe(
-      "0a6ad0c796153f04028d037f3008e2192fc193c18225f1ff4bd3d82ecb754568",
-    );
-  });
+  // The digest the connection a provider is built from answered, pinned for a PostgreSQL record main sealed, left with
+  // PostgreSQL's move into its provider package (#3177): a package engine's session is handed its declared fields, not
+  // the legacy projection, and the seal of the projection on the legacy stand-in is held in
+  // tests/unit/lib/db/provider-connection.test.ts.
 
   test("a route marker naming another bastion is another digest", async () => {
     const elsewhere: DatabaseConnection & WithTunnelRoute = {
@@ -489,8 +472,9 @@ describe("a legacy provider framing its own config", () => {
   );
 
   test("a legacy provider that frames its own config belongs to an engine that declares no fingerprint field", () => {
-    // Non-vacuous: some legacy provider frames its own config.
-    expect(callers.length).toBeGreaterThan(0);
+    // No legacy provider frames its own config since PostgreSQL's, the last, moved into its provider package (#3177):
+    // the scan names none, and the check of the engines that declare a fingerprint field below still reads every one.
+    expect(callers).toEqual([]);
     const root = join(import.meta.dir, "../../../..");
     for (const file of callers) {
       // The legacy engines whose provider code holds the caller: at least one, and none declares a fingerprint field.

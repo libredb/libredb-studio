@@ -65,7 +65,10 @@ describe("hasResultOrder", () => {
       facts.hash = "comment";
     });
     expect(hasResultOrder("SELECT * FROM t # ORDER BY id", hashComment)).toBe(false);
-    expect(hasResultOrder("SELECT * FROM t # ORDER BY id", resolveSqlGrammar("postgres"))).toBe(true);
+    const hashCode = plantedSqlGrammar((facts) => {
+      facts.hash = "code";
+    });
+    expect(hasResultOrder("SELECT * FROM t # ORDER BY id", hashCode)).toBe(true);
   });
 
   test("reads a bracketed identifier as an identifier under a grammar that quotes names in brackets", () => {

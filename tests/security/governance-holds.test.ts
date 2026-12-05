@@ -130,14 +130,18 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** A run_read_query call on the seeded database, the MCP request that builds a provider when it runs. */
+/**
+ * A run_libredb_read call on the seeded database, the MCP request that builds a provider when it runs: the statement
+ * tool of the legacy stand-in's engine, LibreDB, whose provider the fake is mounted on, since run_read_query serves no
+ * legacy engine left on the legacy path after PostgreSQL's move into its provider package (#3177).
+ */
 function runReadQuery(token: string): Request {
   return legacyPost(
     {
       jsonrpc: "2.0",
       id: 1,
       method: "tools/call",
-      params: { name: "run_read_query", arguments: { connection_id: "seed:shop", sql: "SELECT id FROM users" } },
+      params: { name: "run_libredb_read", arguments: { connection_id: "seed:shop", statement: "get users:1" } },
     },
     { token },
   );

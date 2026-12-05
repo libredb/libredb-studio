@@ -156,7 +156,7 @@ function isFormKey(type: string): type is DatabaseType {
  */
 export function renderPickerGolden(): string {
   try {
-    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog: bundledClientCatalog() });
     const lines = Array.from(
       screen.getByRole("dialog").querySelectorAll("label, input, textarea, select, button, p.text-xs"),
     ).map(describeElement);

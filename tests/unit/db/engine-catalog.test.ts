@@ -163,6 +163,8 @@ import {
 } from "../../helpers/package-catalog";
 import { committedPackageEngineDeclaration } from "../../helpers/committed-package-catalog";
 import { fixtureEngineDeclaration } from "../../helpers/fixture-engine-declaration";
+import { publishedClientCatalog } from "../../helpers/planted-client-catalog";
+import { plantedSqlAgent } from "../../helpers/planted-sql-agent";
 import { providerTriad } from "../../helpers/provider-layout";
 import { packageEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 
@@ -184,8 +186,8 @@ function keywordMarker(): string {
 }
 
 /**
- * DuckDB's declaration as its provider package states it (packages/provider-duckdb): a real third engine's declaration
- * beside the two Studio still admits, since Studio no longer ships DuckDB's.
+ * DuckDB's declaration as its provider package states it (packages/provider-duckdb): a real second engine's declaration
+ * beside the one Studio still admits, LibreDB's, since Studio ships neither DuckDB's nor PostgreSQL's (#3177).
  */
 const DUCKDB = committedPackageEngineDeclaration("provider-duckdb", "duckdb") as unknown as BundledDeclaration;
 
@@ -495,13 +497,12 @@ function editDb2Declaration(
 
 describe("the engine catalog, projected from the admitted declarations", () => {
   test("the catalog holds one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const catalog = projectCatalog([admitted("postgres"), admitted("libredb"), DUCKDB]);
+    const catalog = projectCatalog([admitted("libredb"), DUCKDB]);
 
-    expect(Object.keys(catalog)).toEqual(["duckdb", "libredb", "postgres"]);
+    expect(Object.keys(catalog)).toEqual(["duckdb", "libredb"]);
     expect(catalog).toEqual({
       duckdb: { location: "external", connectBudgetMs: null },
       libredb: { location: "embedded", connectBudgetMs: null },
-      postgres: { location: "external", connectBudgetMs: null },
     });
     expect(Object.isFrozen(catalog)).toBe(true);
     expect(Object.values(catalog).every((entry) => Object.isFrozen(entry))).toBe(true);
@@ -510,31 +511,32 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("two declarations of one engine id are refused by name", () => {
-    const twice = [admitted("postgres"), admitted("libredb"), admitted("postgres")];
+    const twice = [admitted("libredb"), DUCKDB, admitted("libredb")];
 
-    expect(() => projectCatalog(twice)).toThrow('The engine id "postgres" is declared twice.');
-    expect(() => projectConnectionTables(twice)).toThrow('The engine id "postgres" is declared twice.');
-    expect(() => projectConnectionForms(twice)).toThrow('The engine id "postgres" is declared twice.');
-    expect(() => projectConnectionStrings(twice)).toThrow('The engine id "postgres" is declared twice.');
-    expect(() => projectEditorFacts(twice)).toThrow('The engine id "postgres" is declared twice.');
-    expect(() => projectQueryEditorFacts(twice)).toThrow('The engine id "postgres" is declared twice.');
-    expect(() => projectSqlText(twice)).toThrow('The engine id "postgres" is declared twice.');
-    expect(() => projectSqlWriting(twice)).toThrow('The engine id "postgres" is declared twice.');
-    expect(() => projectMigrationDdl(twice)).toThrow('The engine id "postgres" is declared twice.');
-    expect(() => projectSqlGenerators(twice)).toThrow('The engine id "postgres" is declared twice.');
-    expect(() => projectClaimRequests(twice)).toThrow('The engine id "postgres" is declared twice.');
+    expect(() => projectCatalog(twice)).toThrow('The engine id "libredb" is declared twice.');
+    expect(() => projectConnectionTables(twice)).toThrow('The engine id "libredb" is declared twice.');
+    expect(() => projectConnectionForms(twice)).toThrow('The engine id "libredb" is declared twice.');
+    expect(() => projectConnectionStrings(twice)).toThrow('The engine id "libredb" is declared twice.');
+    expect(() => projectEditorFacts(twice)).toThrow('The engine id "libredb" is declared twice.');
+    expect(() => projectQueryEditorFacts(twice)).toThrow('The engine id "libredb" is declared twice.');
+    expect(() => projectSqlText(twice)).toThrow('The engine id "libredb" is declared twice.');
+    expect(() => projectSqlWriting(twice)).toThrow('The engine id "libredb" is declared twice.');
+    expect(() => projectMigrationDdl(twice)).toThrow('The engine id "libredb" is declared twice.');
+    expect(() => projectSqlGenerators(twice)).toThrow('The engine id "libredb" is declared twice.');
+    expect(() => projectClaimRequests(twice)).toThrow('The engine id "libredb" is declared twice.');
   });
 
   test("the catalog reads only the members a declaration authors", () => {
-    // Every member but the authored ones replaced with postgres's: the catalog the generator writes first, before the
+    // Every member but the authored ones replaced with the embedded store's: the catalog the generator writes first, before the
     // declaration generator rewrites those members, is therefore already the final one (D-2's premise).
-    const postgres = admitted("postgres");
+    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    const donor = DUCKDB;
     const replaced = ADMITTED.map(
       (d): BundledDeclaration => ({
-        ...postgres,
+        ...donor,
         id: d.id,
         location: d.location,
-        connection: { ...postgres.connection, connectBudgetMs: d.connection.connectBudgetMs },
+        connection: { ...donor.connection, connectBudgetMs: d.connection.connectBudgetMs },
       }),
     );
 
@@ -544,8 +546,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection tables hold one row per declaration, keyed in ascending id order whatever order they come in", () => {
-    const tables = projectConnectionTables([admitted("postgres"), admitted("libredb"), DUCKDB]);
-    const ids = ["duckdb", "libredb", "postgres"];
+    const tables = projectConnectionTables([admitted("libredb"), DUCKDB]);
+    const ids = ["duckdb", "libredb"];
 
     for (const table of Object.values(tables)) {
       expect(Object.keys(table)).toEqual(table === tables.credentialWarnings ? [] : ids);
@@ -553,13 +555,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(tables.fields).toEqual({
       duckdb: DUCKDB.connection.fields,
       libredb: ["database"],
-      postgres: admitted("postgres").connection.fields,
     });
-    expect(tables.seedOnly).toEqual({ duckdb: null, libredb: null, postgres: null });
-    expect(tables.refused).toEqual({ duckdb: {}, libredb: {}, postgres: {} });
-    expect(tables.readsTrustMaterial).toEqual({ duckdb: false, libredb: false, postgres: false });
-    expect(tables.connectionStringAccepted).toEqual({ duckdb: false, libredb: false, postgres: true });
-    expect(tables.dialogOffersUri).toEqual({ duckdb: false, libredb: false, postgres: false });
+    expect(tables.seedOnly).toEqual({ duckdb: null, libredb: null });
+    expect(tables.refused).toEqual({ duckdb: {}, libredb: {} });
+    expect(tables.readsTrustMaterial).toEqual({ duckdb: false, libredb: false });
+    // No committed declaration accepts a connection string since PostgreSQL's moved into its provider package (#3177).
+    expect(tables.connectionStringAccepted).toEqual({ duckdb: false, libredb: false });
+    expect(tables.dialogOffersUri).toEqual({ duckdb: false, libredb: false });
     // An id sorts after the id it begins with, given in either order.
     const prefixed = projectConnectionTables(prefixPair());
     expect(Object.keys(prefixed.fields)).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
@@ -626,22 +628,23 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection tables read only the members a declaration authors", () => {
-    // Every member but the authored ones replaced with postgres's: the tables the generator writes first, before the
+    // Every member but the authored ones replaced with the embedded store's: the tables the generator writes first, before the
     // declaration generator rewrites those members, are therefore already the final ones.
-    const postgres = admitted("postgres");
+    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    const donor = DUCKDB;
     const replaced = ADMITTED.map(
       (d): BundledDeclaration => ({
-        ...postgres,
+        ...donor,
         id: d.id,
         location: d.location,
         connection: {
-          ...postgres.connection,
+          ...donor.connection,
           fields: d.connection.fields,
           declaredFields: d.connection.declaredFields,
           seedOnly: d.connection.seedOnly,
           refused: d.connection.refused,
           connectionString: {
-            ...postgres.connection.connectionString,
+            ...donor.connection.connectionString,
             accepted: d.connection.connectionString.accepted,
             dialogOffersUri: d.connection.connectionString.dialogOffersUri,
           },
@@ -656,16 +659,16 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // Vacuity: the replacement changed connection members the tables would read if they read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
       replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
-    // Every legacy declaration states PostgreSQL's TLS modes since Snowflake's move, so TLS changes nothing here (PP392).
-    expect(differs((d) => d.connection.agentCredential)).toBeGreaterThan(0);
-    expect(differs((d) => d.connection.connectionString.scheme)).toBeGreaterThan(0);
+    // Every legacy declaration states the same TLS modes since Snowflake's move, so TLS changes nothing here (PP392), and
+    // the two left since PostgreSQL's move into its provider package (#3177) differ in their tunnel among these members.
+    expect(differs((d) => d.connection.sshTunnel)).toBeGreaterThan(0);
   });
 
   test("the connection forms hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const given = [DUCKDB, admitted("libredb"), admitted("postgres")];
+    const given = [admitted("libredb"), DUCKDB];
     const forms = projectConnectionForms(given);
 
-    expect(Object.keys(forms)).toEqual(["duckdb", "libredb", "postgres"]);
+    expect(Object.keys(forms)).toEqual(["duckdb", "libredb"]);
     // Each entry holds the nine form members in one order, each as the declaration states it.
     const entryOf = ({ displayName, connection }: BundledDeclaration): ConnectionFormEntry => ({
       displayName,
@@ -708,16 +711,17 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection forms read only the members a declaration authors", () => {
-    // Every member but the authored ones replaced with postgres's: the forms the generator writes first, before the
+    // Every member but the authored ones replaced with the embedded store's: the forms the generator writes first, before the
     // declaration generator rewrites those members, are therefore already the final ones.
-    const postgres = admitted("postgres");
+    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    const donor = DUCKDB;
     const replaced = ADMITTED.map(
       (d): BundledDeclaration => ({
-        ...postgres,
+        ...donor,
         id: d.id,
         displayName: d.displayName,
         connection: {
-          ...postgres.connection,
+          ...donor.connection,
           defaults: d.connection.defaults,
           tls: d.connection.tls,
           dialog: d.connection.dialog,
@@ -734,17 +738,30 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // Vacuity: the replacement changed members the forms would read if they read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
       replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
-    expect(differs((d) => d.connection.fields)).toBeGreaterThan(0);
+    // The two legacy declarations left since PostgreSQL's move into its provider package (#3177) state one scheme, none,
+    // and the replacement keeps each one's fields, so the tunnel and the location are the members read here.
     expect(differs((d) => d.connection.sshTunnel)).toBeGreaterThan(0);
-    expect(differs((d) => d.connection.connectionString.scheme)).toBeGreaterThan(0);
     expect(differs((d) => d.location)).toBeGreaterThan(0);
   });
 
   test("the connection strings hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const given = [admitted("libredb"), admitted("postgres"), DUCKDB];
-    const strings = projectConnectionStrings(given);
+    // A planted declaration stating a scheme, a URL TLS reader and a paste, since no committed declaration states one
+    // once PostgreSQL's moved into its provider package (#3177).
+    const pasting = planted("acmepastes", (engine) => {
+      engine.connection.connectionString = {
+        accepted: true,
+        dialogOffersUri: false,
+        scheme: "acmepastes",
+        urlTls: "urlTls",
+        paste: { reader: "pasteReader", catchAll: false, formats: ["acmepastes://"] },
+        seedCheck: null,
+      };
+    });
+    const strings = projectConnectionStrings([admitted("libredb"), pasting, DUCKDB]);
+    const declarationOf = (id: string): BundledDeclaration =>
+      id === pasting.id ? pasting : id === DUCKDB.id ? DUCKDB : admitted(id);
 
-    expect(Object.keys(strings)).toEqual(["duckdb", "libredb", "postgres"]);
+    expect(Object.keys(strings)).toEqual(["acmepastes", "duckdb", "libredb"]);
     // Each entry holds the four connection string members a declaration authors, in one order, as it states them.
     const entryOf = ({ connection: { connectionString } }: BundledDeclaration): ConnectionStringEntry => ({
       scheme: connectionString.scheme,
@@ -753,20 +770,18 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       seedCheck: connectionString.seedCheck,
     });
     for (const id of Object.keys(strings)) {
-      const declaration = given.find((candidate) => candidate.id === id);
-      if (declaration === undefined) throw new Error(`no declaration of ${id} was given`);
-      expect(strings[id]).toEqual(entryOf(declaration));
+      expect(strings[id]).toEqual(entryOf(declarationOf(id)));
       expect(Object.keys(strings[id] ?? {})).toEqual(["scheme", "urlTls", "paste", "seedCheck"]);
     }
     expect(strings.duckdb).toEqual({ scheme: null, urlTls: null, paste: null, seedCheck: null });
     // Functions stay names, and a paste keeps its reader's name, its catch-all flag and its formats in order.
-    expect(strings.postgres).toEqual({
-      scheme: "postgres",
+    expect(strings.acmepastes).toEqual({
+      scheme: "acmepastes",
       urlTls: "urlTls",
-      paste: { reader: "pasteReader", catchAll: false, formats: ["postgres://"] },
+      paste: { reader: "pasteReader", catchAll: false, formats: ["acmepastes://"] },
       seedCheck: null,
     });
-    expect(Object.keys(strings.postgres?.paste ?? {})).toEqual(["reader", "catchAll", "formats"]);
+    expect(Object.keys(strings.acmepastes?.paste ?? {})).toEqual(["reader", "catchAll", "formats"]);
     // An id sorts after the id it begins with, given in either order.
     expect(Object.keys(projectConnectionStrings(prefixPair()))).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
 
@@ -774,8 +789,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(strings)).toBe(true);
-    expect(strings.postgres?.paste).not.toBe(admitted("postgres").connection.connectionString.paste);
-    expect(strings.postgres?.paste?.formats).not.toBe(admitted("postgres").connection.connectionString.paste?.formats);
+    expect(strings.acmepastes?.paste).not.toBe(pasting.connection.connectionString.paste);
+    expect(strings.acmepastes?.paste?.formats).not.toBe(pasting.connection.connectionString.paste?.formats);
   });
 
   test("the execution UI holds one entry per declaration and the fence aliases one per alias, keyed in ascending id order whatever order they come in", () => {
@@ -791,13 +806,18 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       };
     });
     // The fixture engine commits with a keyword of its own and states one fence alias of its own.
-    const fixture = fixtureEngineDeclaration(admitted("postgres"));
-    const given = [fixture, stated, admitted("postgres"), DUCKDB];
+    const fixture = fixtureEngineDeclaration(admitted("libredb"));
+    // A planted engine stating several aliases, since no committed declaration states any once PostgreSQL's moved into
+    // its provider package (#3177).
+    const aliased = planted("acmealiased", (engine) => {
+      engine.editor = { ...engine.editor, fenceAliases: ["acmealiasone", "acmealiastwo", "acmealiasthree"] };
+    });
+    const given = [fixture, stated, aliased, DUCKDB];
     const declarationOf = (id: string) => given.find((d) => d.id === id) ?? admitted(id);
     const facts = projectEditorFacts(given);
 
     expect(Object.keys(facts)).toEqual(["executionUi", "fenceAliases"]);
-    expect(Object.keys(facts.executionUi)).toEqual(["acmeeditorfacts", "acmefoo", "duckdb", "postgres"]);
+    expect(Object.keys(facts.executionUi)).toEqual(["acmealiased", "acmeeditorfacts", "acmefoo", "duckdb"]);
     // Each entry holds the two execution UI members a declaration authors, in one order, as it states them.
     for (const id of Object.keys(facts.executionUi)) {
       const { editor } = declarationOf(id);
@@ -813,17 +833,16 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(Object.keys(facts.executionUi.acmeeditorfacts?.consentDeadline ?? {})).toEqual(["chip", "sentence"]);
     // One alias entry per declared alias, mapped to its engine: in ascending id order, then each declaration's order.
     expect(facts.fenceAliases).toEqual({
+      acmealiasone: "acmealiased",
+      acmealiastwo: "acmealiased",
+      acmealiasthree: "acmealiased",
       acmeeditor: "acmeeditorfacts",
       acmefooql: "acmefoo",
-      postgresql: "postgres",
-      pgsql: "postgres",
-      psql: "postgres",
-      plpgsql: "postgres",
     });
     expect(Object.keys(facts.fenceAliases)).toEqual([
+      ...aliased.editor.fenceAliases,
       ...stated.editor.fenceAliases,
       ...fixture.editor.fenceAliases,
-      ...admitted("postgres").editor.fenceAliases,
     ]);
     // An id sorts after the id it begins with, given in either order.
     expect(Object.keys(projectEditorFacts(prefixPair()).executionUi)).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
@@ -836,15 +855,16 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the execution UI and the fence aliases read only the members a declaration authors", () => {
-    // Every member but the authored ones replaced with postgres's: the editor facts the generator writes first, before
+    // Every member but the authored ones replaced with the embedded store's: the editor facts the generator writes first, before
     // the declaration generator rewrites those members, are therefore already the final ones.
-    const postgres = admitted("postgres");
+    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    const donor = DUCKDB;
     const replaced = ADMITTED.map(
       (d): BundledDeclaration => ({
-        ...postgres,
+        ...donor,
         id: d.id,
         editor: {
-          ...postgres.editor,
+          ...donor.editor,
           commitKeyword: d.editor.commitKeyword,
           consentDeadline: d.editor.consentDeadline,
           fenceAliases: d.editor.fenceAliases,
@@ -865,42 +885,42 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
   test("an alias two declarations state, or one equal to another admitted engine id, is refused by name", () => {
     const withAliases = (id: string, fenceAliases: readonly string[]): BundledDeclaration => {
-      const declaration = admitted(id);
+      const declaration = id === DUCKDB.id ? DUCKDB : admitted(id);
       return { ...declaration, editor: { ...declaration.editor, fenceAliases } };
     };
-    // LibreDB stating the alias Oracle stated before its move into its provider package.
-    const standIn = withAliases("libredb", ["plsql"]);
+    // DuckDB's package declaration stating the alias Oracle stated before its move into its provider package: LibreDB's
+    // is the one admitted declaration left since PostgreSQL's and DuckDB's moves (#3177), so DuckDB's stands beside it.
+    const standIn = withAliases("duckdb", ["plsql"]);
 
     // Two declarations state one alias: both engines are named, in id order, whatever order they come in.
     for (const set of [
-      [standIn, withAliases("postgres", [...admitted("postgres").editor.fenceAliases, "plsql"])],
-      [withAliases("postgres", ["plsql"]), standIn],
+      [standIn, withAliases("libredb", [...admitted("libredb").editor.fenceAliases, "plsql"])],
+      [withAliases("libredb", ["plsql"]), standIn],
     ]) {
-      expect(() => projectEditorFacts(set)).toThrow(
-        'The fence alias "plsql" is declared by both libredb and postgres.',
-      );
+      expect(() => projectEditorFacts(set)).toThrow('The fence alias "plsql" is declared by both duckdb and libredb.');
     }
     // One declaration states one alias twice: the engine and the alias are named, and the repetition is said as such.
-    expect(() => projectEditorFacts([standIn, withAliases("postgres", ["postgresql", "pgsql", "postgresql"])])).toThrow(
-      'The fence alias "postgresql" of postgres is stated twice by its declaration.',
+    expect(() => projectEditorFacts([standIn, withAliases("libredb", ["acmekv", "acmekvql", "acmekv"])])).toThrow(
+      'The fence alias "acmekv" of libredb is stated twice by its declaration.',
     );
     // An alias that is another admitted declaration's engine id.
-    expect(() => projectEditorFacts([standIn, withAliases("postgres", ["libredb"])])).toThrow(
-      'The fence alias "libredb" of postgres is the engine id of another admitted declaration.',
+    expect(() => projectEditorFacts([standIn, withAliases("libredb", ["duckdb"])])).toThrow(
+      'The fence alias "duckdb" of libredb is the engine id of another admitted declaration.',
     );
-    expect(() => projectEditorFacts([withAliases("libredb", ["postgres"]), admitted("postgres")])).toThrow(
-      'The fence alias "postgres" of libredb is the engine id of another admitted declaration.',
+    expect(() => projectEditorFacts([withAliases("duckdb", ["libredb"]), admitted("libredb")])).toThrow(
+      'The fence alias "libredb" of duckdb is the engine id of another admitted declaration.',
     );
     // An alias equal to the declaration's own id, and a generic fence tag, are the validator's, per declaration.
-    expect(() => projectEditorFacts([withAliases("postgres", ["postgres"])])).not.toThrow();
-    expect(() => projectEditorFacts([withAliases("postgres", ["sql"])])).not.toThrow();
+    expect(() => projectEditorFacts([withAliases("libredb", ["libredb"])])).not.toThrow();
+    expect(() => projectEditorFacts([withAliases("libredb", ["sql"])])).not.toThrow();
     // An alias of an id outside the set names no admitted engine, and none of the committed declarations is refused.
-    expect(() => projectEditorFacts([withAliases("postgres", ["libredb"])])).not.toThrow();
+    expect(() => projectEditorFacts([withAliases("libredb", ["duckdb"])])).not.toThrow();
     expect(() => projectEditorFacts(ADMITTED)).not.toThrow();
   });
 
   test("the query dialects, the tab type editors and the editor languages hold one entry per stated key, keyed in ascending order whatever order the declarations come in", () => {
-    const set = [admitted("postgres"), plantedDialectless(), plantedJsonDocument(), plantedMaskedDialect()];
+    // DuckDB's declaration states the sql tab type alone since PostgreSQL's moved into its provider package (#3177).
+    const set = [plantedDialectless(), plantedJsonDocument(), plantedMaskedDialect()];
     set.splice(2, 0, plantedConsoleDialect());
     set.push(plantedDialect(), DUCKDB);
     const facts = projectQueryEditorFacts(set);
@@ -982,7 +1002,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     );
     // The same answer for the set reversed and shuffled.
     expect(projectQueryEditorFacts([...set].reverse())).toEqual(facts);
-    const shuffled = [set[3], set[0], set[6], set[1], set[5], set[2], set[4]];
+    const shuffled = [set[3], set[0], set[5], set[1], set[2], set[4]];
     expect(JSON.stringify(projectQueryEditorFacts(shuffled))).toBe(JSON.stringify(facts));
     expect(JSON.stringify(projectQueryEditorFacts([...ADMITTED].reverse()))).toBe(
       JSON.stringify(projectQueryEditorFacts(ADMITTED)),
@@ -1007,16 +1027,17 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the query editor facts read only the members a declaration authors", () => {
-    // Every member but the authored ones replaced with postgres's: the query editor facts the generator writes first,
+    // Every member but the authored ones replaced with the embedded store's: the query editor facts the generator writes first,
     // before the declaration generator rewrites those members, are therefore already the final ones.
-    const postgres = admitted("postgres");
-    // The fixture engine joins the admitted ones: its commit keyword is one postgres's replacement changes.
-    const given = [...ADMITTED, fixtureEngineDeclaration(postgres)];
+    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    const donor = DUCKDB;
+    // The fixture engine joins the admitted ones: its commit keyword is one the embedded store's replacement changes.
+    const given = [...ADMITTED, fixtureEngineDeclaration(donor)];
     const replaced = given.map(
       (d): BundledDeclaration => ({
-        ...postgres,
+        ...donor,
         id: d.id,
-        editor: { ...postgres.editor, dialect: d.editor.dialect, language: d.editor.language },
+        editor: { ...donor.editor, dialect: d.editor.dialect, language: d.editor.language },
       }),
     );
 
@@ -1111,10 +1132,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlText answers each declaration's SQL text but its redaction, frozen, in ascending id order", () => {
-    const set = [admitted("postgres"), DUCKDB, admitted("libredb")];
+    // The two committed declarations left since PostgreSQL's moved into its provider package (#3177).
+    const set = [admitted("libredb"), DUCKDB];
     const texts = projectSqlText(set);
 
-    expect(Object.keys(texts)).toEqual(["duckdb", "libredb", "postgres"]);
+    expect(Object.keys(texts)).toEqual(["duckdb", "libredb"]);
     for (const declaration of set) {
       const { readsSqlText, grammar, updateTarget, completion } = declaration.sqlText;
       expect(texts[declaration.id]).toEqual({ readsSqlText, grammar, updateTarget, completion });
@@ -1135,28 +1157,30 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(texts)).toBe(true);
-    const postgres = structuredClone(admitted("postgres"));
-    const copied = projectSqlText([postgres]);
-    (postgres.sqlText.grammar.nonNumericRowBounds as string[]).push("NONE");
-    expect(copied.postgres?.grammar.nonNumericRowBounds).toEqual(["ALL"]);
+    const libredb = structuredClone(admitted("libredb"));
+    const bounds = [...libredb.sqlText.grammar.nonNumericRowBounds];
+    const copied = projectSqlText([libredb]);
+    (libredb.sqlText.grammar.nonNumericRowBounds as string[]).push("NONE");
+    expect(copied.libredb?.grammar.nonNumericRowBounds).toEqual(bounds);
     // Two declarations of one id are refused by name.
-    expect(() => projectSqlText([admitted("postgres"), admitted("postgres")])).toThrow(
-      'The engine id "postgres" is declared twice.',
+    expect(() => projectSqlText([admitted("libredb"), admitted("libredb")])).toThrow(
+      'The engine id "libredb" is declared twice.',
     );
   });
 
   test("the SQL text reads only the members a declaration authors", () => {
-    // Every member but the authored ones replaced with postgres's, its redaction included: the SQL text the generator
+    // Every member but the authored ones replaced with the embedded store's, its redaction included: the SQL text the generator
     // writes first, before the declaration generator rewrites those members, is therefore already the final one.
-    const postgres = admitted("postgres");
+    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    const donor = DUCKDB;
     const replaced = ADMITTED.map(
       (d): BundledDeclaration => ({
-        ...postgres,
+        ...donor,
         id: d.id,
         sqlText: {
           readsSqlText: d.sqlText.readsSqlText,
           grammar: d.sqlText.grammar,
-          redaction: postgres.sqlText.redaction,
+          redaction: donor.sqlText.redaction,
           updateTarget: d.sqlText.updateTarget,
           completion: d.sqlText.completion,
         },
@@ -1174,21 +1198,22 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlWriting answers each declaration's SQL writing, frozen, in ascending id order", () => {
-    const set = [admitted("postgres"), DUCKDB, admitted("libredb")];
+    // The two committed declarations left since PostgreSQL's moved into its provider package (#3177).
+    const set = [admitted("libredb"), DUCKDB];
     const writings = projectSqlWriting(set);
 
-    expect(Object.keys(writings)).toEqual(["duckdb", "libredb", "postgres"]);
+    expect(Object.keys(writings)).toEqual(["duckdb", "libredb"]);
     for (const declaration of set) {
       expect(writings[declaration.id]).toEqual(declaration.sqlWriting);
       // Each member in the declaration's order, at every level.
       expect(JSON.stringify(writings[declaration.id])).toBe(JSON.stringify(declaration.sqlWriting));
     }
     // A pattern as its source and flags, and a function as its name.
-    expect(writings.postgres?.export.typeVocabulary.numericWrapper).toEqual({
+    expect(writings.libredb?.export.typeVocabulary.numericWrapper).toEqual({
       source: String.raw`^\s*(?:Nullable|LowCardinality)\((.*)\)\s*$`,
       flags: "",
     });
-    expect(writings.postgres?.escapeLiteral).toBe("literalStandard");
+    expect(writings.libredb?.escapeLiteral).toBe("literalStandard");
     // The same answer for the set reversed, and for every committed declaration in any order.
     expect(JSON.stringify(projectSqlWriting([...set].reverse()))).toBe(JSON.stringify(writings));
     expect(JSON.stringify(projectSqlWriting([...ADMITTED].reverse()))).toBe(
@@ -1198,17 +1223,18 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(writings)).toBe(true);
-    const postgres = structuredClone(admitted("postgres"));
-    const copied = projectSqlWriting([postgres]);
-    (postgres.sqlWriting.export.standsAlone as string[]).push("smallmoney");
-    expect(copied.postgres?.export.standsAlone).not.toContain("smallmoney");
+    const libredb = structuredClone(admitted("libredb"));
+    const copied = projectSqlWriting([libredb]);
+    (libredb.sqlWriting.export.standsAlone as string[]).push("smallmoney");
+    expect(copied.libredb?.export.standsAlone).not.toContain("smallmoney");
   });
 
   test("the SQL writing reads only the members a declaration authors", () => {
-    // Every member but the authored SQL writing replaced with postgres's: the SQL writing the generator writes first,
+    // Every member but the authored SQL writing replaced with the embedded store's: the SQL writing the generator writes first,
     // before the declaration generator rewrites those members, is therefore already the final one.
-    const postgres = admitted("postgres");
-    const replaced = ADMITTED.map((d): BundledDeclaration => ({ ...postgres, id: d.id, sqlWriting: d.sqlWriting }));
+    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    const donor = DUCKDB;
+    const replaced = ADMITTED.map((d): BundledDeclaration => ({ ...donor, id: d.id, sqlWriting: d.sqlWriting }));
 
     expect(projectSqlWriting(replaced)).toEqual(projectSqlWriting(ADMITTED));
     // Vacuity: the replacement changed members the SQL writing would read if it read them.
@@ -1221,10 +1247,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectMigrationDdl answers each declaration's migration DDL, frozen, in ascending id order", () => {
-    const set = [admitted("postgres"), plantedRefusedDdl(), DUCKDB];
+    // The committed declaration that writes table DDL beside a planted refused one: PostgreSQL's, the other that did,
+    // moved into its provider package (#3177).
+    const set = [plantedRefusedDdl(), DUCKDB];
     const ddls = projectMigrationDdl(set);
 
-    expect(Object.keys(ddls)).toEqual(["acmeddl", "duckdb", "postgres"]);
+    expect(Object.keys(ddls)).toEqual(["acmeddl", "duckdb"]);
     for (const declaration of set) {
       expect(ddls[declaration.id]).toEqual(declaration.migrationDdl);
       // Each member in the declaration's order, at every level.
@@ -1236,7 +1264,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       begin: "BEGIN;",
       commit: "COMMIT;",
     });
-    expect(ddls.postgres?.tableDdl === "written" && ddls.postgres.dropIndex).toBe("dropIndexStandard");
+    expect(ddls.duckdb?.tableDdl === "written" && ddls.duckdb.dropIndex).toBe("dropIndexStandard");
     // The same answer for the set reversed, and for every committed declaration in any order.
     expect(JSON.stringify(projectMigrationDdl([...set].reverse()))).toBe(JSON.stringify(ddls));
     expect(JSON.stringify(projectMigrationDdl([...ADMITTED].reverse()))).toBe(
@@ -1253,10 +1281,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the migration DDL reads only the members a declaration authors", () => {
-    // Every member but the authored migration DDL replaced with postgres's: the migration DDL the generator writes
+    // Every member but the authored migration DDL replaced with the embedded store's: the migration DDL the generator writes
     // first, before the declaration generator rewrites those members, is therefore already the final one.
-    const postgres = admitted("postgres");
-    const replaced = ADMITTED.map((d): BundledDeclaration => ({ ...postgres, id: d.id, migrationDdl: d.migrationDdl }));
+    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    const donor = DUCKDB;
+    const replaced = ADMITTED.map((d): BundledDeclaration => ({ ...donor, id: d.id, migrationDdl: d.migrationDdl }));
 
     expect(projectMigrationDdl(replaced)).toEqual(projectMigrationDdl(ADMITTED));
     // Vacuity: the replacement changed members the migration DDL would read if it read them.
@@ -1320,7 +1349,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       withApiKeyPair(engine);
       engine.connection.agentCredential = { form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] };
     });
-    const set = [claims, keyed, command, admitted("postgres"), DUCKDB];
+    // The two committed declarations left since PostgreSQL's moved into its provider package (#3177); the planted
+    // command engine stands for the networked SQL engine PostgreSQL's declaration was here.
+    const set = [claims, keyed, command, ...[admitted("libredb"), DUCKDB]];
     const requests = projectClaimRequests(set);
     const expected = (declaration: BundledDeclaration) => ({
       policy: declaration.policy,
@@ -1339,7 +1370,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       },
     });
 
-    expect(Object.keys(requests)).toEqual(["acmeclaimkey", "acmeclaims", "acmecommand", "duckdb", "postgres"]);
+    expect(Object.keys(requests)).toEqual(["acmeclaimkey", "acmeclaims", "acmecommand", "duckdb", "libredb"]);
     for (const declaration of set) {
       expect(requests[declaration.id]).toEqual(expected(declaration));
       // Each member in the declaration's order, every key its own property.
@@ -1348,18 +1379,18 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     }
     // The agent mode claims as the declaration states them: a statement language or null, whether its catalog read is
     // a command, false where the declaration states no overlay, and the curated readings, the empty list included.
-    expect(requests.postgres?.agent).toEqual({ statementLanguage: "sql", catalogReadCommandShaped: false });
+    expect(requests.libredb?.agent).toEqual({ statementLanguage: "libredbkv", catalogReadCommandShaped: false });
     expect(requests.acmecommand?.agent).toEqual({ statementLanguage: "sql", catalogReadCommandShaped: true });
     // No legacy declaration requests no language since Snowflake's move into its package (backlog PP392).
-    expect(requests.postgres?.facets.agentReadings).toEqual(admitted("postgres").facets.agentReadings);
+    expect(requests.libredb?.facets.agentReadings).toEqual(admitted("libredb").facets.agentReadings);
     expect(requests.acmeclaims?.facets).toEqual({ agentReadings: [] });
     // The connection claims in the declaration's vocabulary: a tunnel offered or refused with its sentence, the host
     // path fields, and a seed agent credential with its superseding fields, or null.
     expect(requests.acmeclaims?.connection.sshTunnel).toEqual({ offered: false, refusal: refusals.tunnel });
-    expect(requests.postgres?.connection.sshTunnel).toEqual({ offered: true });
+    expect(requests.acmecommand?.connection.sshTunnel).toEqual({ offered: true });
     expect(requests.acmeclaims?.connection.hostPathFields).toEqual([...PLANTED_HOST_PATH_FIELDS]);
     expect(requests.acmeclaims?.connection.opensLocalFile).toBe(true);
-    expect(requests.postgres?.connection.serverLevelWithoutDatabase).toBe(true);
+    expect(requests.acmecommand?.connection.serverLevelWithoutDatabase).toBe(true);
     expect(requests.acmecommand?.connection.agentCredential).toEqual({
       form: "pair",
       supersededBy: ["apiKeyId", "apiKeySecret"],
@@ -1367,12 +1398,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(requests.acmeclaims?.connection.agentCredential).toBeNull();
     // The declaration's vocabulary: a pair agent credential is `pair`, a refusal its sentence, an exemption its
     // pattern and reason.
-    expect(requests.postgres?.policy.agentCredentialForm).toBe("pair");
+    expect(requests.acmecommand?.policy.agentCredentialForm).toBe("pair");
     expect(requests.acmeclaims?.policy.writeReach).toBe("guarded");
     expect(requests.acmeclaims?.policy.deniedFileAccessRefusal).toBe(refusals.file);
     expect(requests.acmeclaims?.policy.maskingExemptColumns).toEqual(exemption);
     expect(requests.acmeclaimkey?.mcp.agentCredentialRequired).toBe(true);
-    expect(requests.postgres?.mcp.agentCredentialRequired).toBe(false);
+    expect(requests.libredb?.mcp.agentCredentialRequired).toBe(false);
     // The same answer for the set reversed, and for every committed declaration in any order.
     expect(JSON.stringify(projectClaimRequests([...set].reverse()))).toBe(JSON.stringify(requests));
     expect(JSON.stringify(projectClaimRequests([...ADMITTED].reverse()))).toBe(
@@ -1396,23 +1427,24 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
   test("the claim requests read only the members a declaration authors", () => {
     // Every member but the authored policy and MCP segments, connection claims, agent readings, statement language and
-    // agent overlay, whose one claim the requests read, replaced with postgres's, the rest of the facets included: the
+    // agent overlay, whose one claim the requests read, replaced with the embedded store's, the rest of the facets included: the
     // requests the generator writes first, before the declaration generator rewrites the other members, are therefore
     // already the final ones, and the authored safeguards, which no gate reads, are not read either.
-    const postgres = admitted("postgres");
+    // DuckDB's package declaration is the donor: LibreDB's is the one admitted declaration left (#3177; backlog PP398).
+    const donor = DUCKDB;
     const replaced = ADMITTED.map(
       (d): BundledDeclaration => ({
-        ...postgres,
+        ...donor,
         id: d.id,
         connection: {
-          ...postgres.connection,
+          ...donor.connection,
           sshTunnel: d.connection.sshTunnel,
           hostPathFields: d.connection.hostPathFields,
           opensLocalFile: d.connection.opensLocalFile,
           serverLevelWithoutDatabase: d.connection.serverLevelWithoutDatabase,
           agentCredential: d.connection.agentCredential,
         },
-        facets: { ...postgres.facets, agentReadings: d.facets.agentReadings },
+        facets: { ...donor.facets, agentReadings: d.facets.agentReadings },
         agent: { statementLanguage: d.agent.statementLanguage, overlay: d.agent.overlay },
         policy: d.policy,
         mcp: d.mcp,
@@ -1423,11 +1455,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // Vacuity: the replacement changed members the claim requests would read if they read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
       replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
-    // No legacy declaration's safeguards differ from PostgreSQL's since Db2's, which refused its LOB columns inline,
-    // moved into its provider package, so the safeguards are compared above without one that differs.
+    // No legacy declaration's safeguards differ from another's since Db2's, which refused its LOB columns inline, moved
+    // into its provider package, so the safeguards are compared above without one that differs; the two legacy
+    // declarations left since PostgreSQL's move (#3177) differ in their connection only in its tunnel, a member read.
     expect(differs((d) => d.facets.monitoring)).toBeGreaterThan(0);
     expect(differs((d) => d.facets.maintenance)).toBeGreaterThan(0);
-    expect(differs((d) => d.connection)).toBeGreaterThan(0);
   });
 
   test("every committed declaration is admitted through the SDK's digest-checked validator before it is projected", () => {
@@ -1594,23 +1626,24 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const scratch = scratchDirectory();
     try {
       const { directory } = scratch;
-      const standIn = admitted("postgres");
-      const fields: string[] = [...standIn.connection.fields.filter((field) => field !== "serviceName"), "authSource"];
+      // LibreDB's declaration, the one admitted declaration left since PostgreSQL's and DuckDB's moves (#3177).
+      const standIn = admitted("libredb");
+      const fields: string[] = [...standIn.connection.fields, "authSource"];
       writeFileSync(
-        path.join(directory, "postgres.json"),
+        path.join(directory, "libredb.json"),
         JSON.stringify({ ...standIn, connection: { ...standIn.connection, fields } }),
       );
 
-      // The declaration's dialog, authored for the previous fields, still places serviceName and leaves authSource
-      // unplaced, so the validator refuses the file while --write still projects its authored members.
+      // The declaration's dialog, authored for the previous fields, leaves authSource unplaced, so the validator refuses
+      // the file while --write still projects its authored members.
       expect(() => admittedDeclarations(directory)).toThrow(
-        /^postgres\.json is refused by the provider manifest schema: .*has no placement in the engine's connection dialog\.$/,
+        /^libredb\.json is refused by the provider manifest schema: .*has no placement in the engine's connection dialog\.$/,
       );
       const authored = authoredDeclarations(directory);
       expect(authored.map((d) => d.id)).toEqual(ADMITTED.map((d) => d.id));
-      expect(projectConnectionTables(authored).fields.postgres).toEqual(fields);
+      expect(projectConnectionTables(authored).fields.libredb).toEqual(fields);
       // The authored members of an unedited file are the admitted declaration's, so both modes project one set alike.
-      writeFileSync(path.join(directory, "postgres.json"), JSON.stringify(standIn));
+      writeFileSync(path.join(directory, "libredb.json"), JSON.stringify(standIn));
       expect(projectConnectionTables(authoredDeclarations(directory))).toEqual(projectConnectionTables(ADMITTED));
       expect(projectCatalog(authoredDeclarations(directory))).toEqual(projectCatalog(ADMITTED));
       expect(projectConnectionForms(authoredDeclarations(directory))).toEqual(projectConnectionForms(ADMITTED));
@@ -1791,13 +1824,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     type TabTypes = Value<typeof BUNDLED_QUERY_DIALECTS>["tabType"];
     // Neither is widened to string, which every name would satisfy.
     const literal: [string extends MonacoIds ? false : true, string extends TabTypes ? false : true] = [true, true];
-    const stray = Object.freeze({ ...BUNDLED_DIALECT_EDITORS, sql: Object.freeze({ monacoId: "exampleeditor" }) });
+    const stray = Object.freeze({ ...BUNDLED_DIALECT_EDITORS, libredb: Object.freeze({ monacoId: "exampleeditor" }) });
     // @ts-expect-error A Monaco id Studio holds no code for fails the typecheck at the reader's annotation.
     const typed: Readonly<Record<BundledTabType, DialectEditor>> = stray;
 
     expect(literal).toEqual([true, true]);
-    expect<string>(typed.sql.monacoId).toBe("exampleeditor");
-    expect(DIALECT_EDITORS.sql.monacoId).toBe("sql");
+    expect<string>(typed.libredb.monacoId).toBe("exampleeditor");
+    expect(DIALECT_EDITORS.libredb.monacoId).toBe("libredb");
   });
 
   test("the committed SQL text module is what the generator renders from the admitted declarations", () => {
@@ -1809,8 +1842,17 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(Object.keys(BUNDLED_SQL_TEXT)).toEqual([...SHIPPED_DATABASE_TYPES]);
     expect(committed).toContain("bun run engines:generate");
     expect([...committed.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual(["BUNDLED_SQL_TEXT"]);
-    // A clause's source is written in the formatter's quotes, its backslashes doubled.
-    expect(committed).toContain(String.raw`source: "\\s+AS\\s+OF\\s+(?:AT\\s+LEAST\\s+)?(?:\\d+|'[^']*')\\s*$"`);
+    // A clause's source is written in the formatter's quotes, its backslashes doubled: a planted clause, since no
+    // committed declaration states one once PostgreSQL's moved into its provider package (#3177).
+    const libredb = admitted("libredb");
+    const clause = { source: String.raw`\s+AS\s+OF\s+(?:\d+|'[^']*')\s*$`, flags: "i" as const };
+    const clauseStated: BundledDeclaration = {
+      ...libredb,
+      sqlText: { ...libredb.sqlText, grammar: { ...libredb.sqlText.grammar, trailingLimitClauses: [clause] } },
+    };
+    expect(renderSqlText(projectSqlText([clauseStated]))).toContain(
+      String.raw`source: "\\s+AS\\s+OF\\s+(?:\\d+|'[^']*')\\s*$"`,
+    );
     // Type imports only, so a reader of the module loads no other module through it.
     const imports = [...committed.matchAll(/^import .*$/gm)].map((match) => match[0]);
     expect(imports.length).toBeGreaterThan(0);
@@ -1855,19 +1897,25 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect([...committed.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual([
       "BUNDLED_MIGRATION_DDL",
     ]);
-    // A wrapper as its two statements, a refusal line as its text, and each function as its name.
-    expect(committed).toContain('transactionWrapper: Object.freeze({ begin: "BEGIN;", commit: "COMMIT;" }),');
+    // A wrapper as its two statements, a refusal line as its text, and each function as its name. No committed
+    // declaration writes table DDL since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so the
+    // wrapper is read on a declaration stating the written entry PostgreSQL's provider package serves.
+    const written = publishedClientCatalog().engines.find(({ id }) => id === "postgres")?.client.migrationDdl;
+    if (written === undefined || written === null || written.tableDdl !== "written") {
+      throw new Error("the published catalog serves no written PostgreSQL migration DDL");
+    }
+    expect(renderMigrationDdl(projectMigrationDdl([{ ...admitted("libredb"), migrationDdl: written }]))).toContain(
+      'transactionWrapper: Object.freeze({ begin: "BEGIN;", commit: "COMMIT;" }),',
+    );
     expect(renderMigrationDdl(projectMigrationDdl([plantedRefusedDdl()]))).toContain(
       JSON.stringify(PLANTED_DDL_REFUSAL),
     );
     // No committed declaration refuses its CREATE TABLE since Apache Cassandra's move into its provider package, so a
-    // declaration stating the refused form is rendered.
-    const postgres = admitted("postgres");
-    if (postgres.migrationDdl.tableDdl !== "written") throw new Error("postgres's migration DDL writes no table DDL");
+    // declaration stating the refused form is rendered over that written entry.
     const refusedCreateTable: BundledDeclaration = {
-      ...postgres,
+      ...admitted("libredb"),
       migrationDdl: {
-        ...postgres.migrationDdl,
+        ...written,
         createTable: { kind: "refused", createTableRefusal: "createTableRefusal" },
       },
     };
@@ -1897,7 +1945,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     ]);
     // An engine that writes the shared forms as null; no legacy declaration states forms of its own since MySQL's and
     // Oracle's moves into their provider packages (backlog PP395).
-    expect(committed).toContain("  postgres: null,");
+    expect(committed).toContain("  libredb: null,");
     // Type imports only, so a reader of the module loads no other module through it.
     const imports = [...committed.matchAll(/^import .*$/gm)].map((match) => match[0]);
     expect(imports.length).toBeGreaterThan(0);
@@ -1919,9 +1967,18 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect([...committed.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual([
       "BUNDLED_CLAIM_REQUESTS",
     ]);
-    // Each engine's request as its declaration words it: a pair agent credential as `pair`, and each write reach a
-    // declaration requests by its word, a guarded one held on a planted declaration's rendered request.
-    expect(committed).toContain('agentCredentialForm: "pair"');
+    // Each engine's request as its declaration words it: a pair agent credential as `pair`, held on a planted declaration's
+    // rendered request since PostgreSQL's, the last committed one stating it, moved into its provider package (#3177), and
+    // each write reach a declaration requests by its word, a guarded one held on a planted declaration's rendered request.
+    const paired = renderClaimRequests(
+      projectClaimRequests([
+        planted("acmepaired", (engine) => {
+          (engine.policy as Record<string, unknown>).agentCredentialForm = "pair";
+          engine.connection.agentCredential = { form: "pair", supersededBy: [] };
+        }),
+      ]),
+    );
+    expect(paired).toContain('agentCredentialForm: "pair"');
     const reaches = [...new Set(ADMITTED.map((declaration) => declaration.policy.writeReach))];
     expect(reaches.length).toBeGreaterThan(0);
     for (const reach of reaches) expect(committed).toContain(`writeReach: "${reach}",`);
@@ -1989,7 +2046,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // The same answer for the declarations in any order.
     expect(JSON.stringify(projectStatementLanguageData([...ADMITTED].reverse()))).toBe(JSON.stringify(data));
     expect(committed).toContain("bun run engines:generate");
-    expect(committed).toContain("  postgres: null,");
+    expect(committed).toContain("  libredb: null,");
     expect([...committed.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual([
       "BUNDLED_STATEMENT_LANGUAGE_DATA",
     ]);
@@ -2066,10 +2123,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
   test("the renderer writes a line feed and every other control character as an escape, and refuses a character it does not quote", () => {
     const writings = projectSqlWriting(ADMITTED);
-    const postgres = writings.postgres as NonNullable<(typeof writings)["postgres"]>;
+    const libredb = writings.libredb as NonNullable<(typeof writings)["libredb"]>;
     const note = (text: string) => ({
       ...writings,
-      postgres: { ...postgres, export: { ...postgres.export, createTableKey: { note: text, clause: "c" } } },
+      libredb: { ...libredb, export: { ...libredb.export, createTableKey: { note: text, clause: "c" } } },
     });
 
     expect(renderSqlWriting(note("-- one\n-- two\n"))).toContain(String.raw`note: "-- one\n-- two\n",`);
@@ -2081,7 +2138,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       );
     }
     // A value it cannot write is refused naming the module it renders.
-    const planted = { ...writings, postgres: { ...postgres, export: { ...postgres.export, insertForm: 1.5 } } };
+    const planted = { ...writings, libredb: { ...libredb, export: { ...libredb.export, insertForm: 1.5 } } };
     expect(() => renderSqlWriting(planted as unknown as typeof writings)).toThrow(
       `The generated module ${ENGINE_SQL_WRITING_MODULE} cannot write 1.5`,
     );
@@ -2126,7 +2183,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     );
     // No legacy paste format holds a backslash since Apache Spark's move took the last; the loop holds any that returns.
     for (const source of backslashed) expect(rendered).toContain(JSON.stringify(source));
-    expect(rendered).toContain("defaults: Object.freeze({ port: 5432 }),");
+    // Every port the set states: the planted engine's, since no committed declaration states one once PostgreSQL's moved
+    // into its provider package (#3177).
+    const ports = Object.values(forms).flatMap((entry) =>
+      typeof entry?.defaults.port === "number" ? [entry.defaults.port] : [],
+    );
+    expect(ports.length).toBeGreaterThan(0);
+    for (const port of ports) expect(rendered).toContain(`defaults: Object.freeze({ port: ${port} }),`);
   });
 
   /** The renderer's refusal of `text` in a refused-field sentence, the one it gives every character it does not quote. */
@@ -2291,7 +2354,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       );
 
       writeFileSync(connection, text);
-      writeFileSync(flags, readFileSync(flags, "utf8").replace("postgres: true", "postgres: false"));
+      writeFileSync(flags, readFileSync(flags, "utf8").replace("libredb: false", "libredb: true"));
       const staleFlags = run("--check", "--out", dir);
       expect(staleFlags.exitCode).toBe(1);
       expect(staleFlags.stderr.toString()).toBe(
@@ -2669,7 +2732,10 @@ describe("the legacy module index, projected from the declarations and the provi
       expect(loaded.own).not.toContain(subject);
       expect(loaded.open).toBe("function");
       expect(loaded.providers).toEqual(remaining);
-      expect(loaded.build).toBe("function");
+      // The subject is LibreDB, the last legacy engine left since PostgreSQL's and DuckDB's moves into their provider
+      // packages (#3177), so the index loads with no provider to build (backlog PP398).
+      expect(remaining).toEqual([]);
+      expect(loaded.build).toBeNull();
       const regenerated = readFileSync(path.join(copy.root, LEGACY_PROVIDERS_MODULE), "utf8");
       expect(regenerated.includes(`"${entry.specifier}"`)).toBe(sharedEntry);
       for (const file of [
@@ -2866,15 +2932,18 @@ describe("the legacy agent overlay index, projected from the declarations and th
   });
 
   test("the agent overlay index names each legacy declaration with an agent leg in ascending id order, with its server overlay export and its client row projected from its declared dialect", () => {
-    const postgres = admitted("postgres").agent.overlay;
-    if (postgres === null || postgres.dialect === null) throw new Error("postgres's declaration states no dialect");
+    // The planted SQL engine's dialect, with a catalog capture: no committed declaration states a dialect since
+    // PostgreSQL's moved into its provider package (#3177).
+    const planted = plantedSqlAgent(null, "A planted limit note.", { kinds: ["columns"], kindWords: [] }).overlay as {
+      readonly dialect: NonNullable<NonNullable<BundledDeclaration["agent"]["overlay"]>["dialect"]>;
+    };
     const files = [
       "src/lib/agent/languages/acmeql/engines/acmezed.ts",
       "src/lib/agent/languages/sql/engines/acmealpha.ts",
       "src/lib/agent/languages/sql/engines/acmealpha-ddl.ts",
     ];
     const zed = plantedAgent("acmezed", { dialect: null, grounding: null });
-    const alpha = plantedAgent("acmealpha", { dialect: { ...postgres.dialect, planEstimate: null }, grounding: null });
+    const alpha = plantedAgent("acmealpha", { dialect: { ...planted.dialect, planEstimate: null }, grounding: null });
     // An engine with no agent leg and no overlay has no row.
     const none = plantedAgent("acmenone", null);
     const index = projectLegacyAgentOverlays([zed, none, alpha], files);
@@ -2962,6 +3031,14 @@ describe("the legacy agent overlay index, projected from the declarations and th
     try {
       rmSync(path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, `${subject}.json`));
       for (const file of new Set([...providerModules, leg])) rmSync(path.join(copy.root, file));
+      // A switch deletes the modules of a statement language only its engine requests too, as MongoDB's did: LibreDB's
+      // language is its own, and it is the subject since PostgreSQL's and DuckDB's moves (#3177).
+      const language = admitted(subject).agent.statementLanguage;
+      const shared = ADMITTED.some(({ id, agent }) => id !== subject && agent.statementLanguage === language);
+      const languageDirectory = path.join(copy.root, "src/lib/agent/languages", language ?? "");
+      if (language !== null && !shared && existsSync(languageDirectory)) {
+        rmSync(languageDirectory, { recursive: true });
+      }
       const generated = Bun.spawnSync([process.execPath, "scripts/generate-engine-catalog.ts", "--write"], {
         cwd: copy.root,
         env: { ...process.env, SEED_CONFIG_PATH: "" },

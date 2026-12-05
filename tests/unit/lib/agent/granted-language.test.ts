@@ -1,9 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { grantedAgentLanguage } from "@/lib/agent/granted-language";
-import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
+import { craftedCatalog } from "../../../helpers/package-catalog";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest, and a crafted catalog is a crafted record of it.
+const served = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(served()));
+afterAll(forgetServerCatalog);
 
 describe("grantedAgentLanguage", () => {
-  test("a legacy engine is read in the statement language its engine record grants", () => {
+  test("an engine is read in the statement language its engine record grants", () => {
     expect(grantedAgentLanguage("postgres")).toBe("sql");
   });
 
@@ -11,8 +19,10 @@ describe("grantedAgentLanguage", () => {
   // package (backlog PP392).
 
   test("the installed record is what is read, not Studio's tables", async () => {
-    const language = await withCatalog(craftedCatalog({ postgres: { statementLanguage: "libredbkv" } }), () =>
-      grantedAgentLanguage("postgres"),
+    const language = await withCatalogInPlaceOf(
+      served,
+      craftedCatalog({ postgres: { statementLanguage: "libredbkv" } }, {}, served()),
+      () => grantedAgentLanguage("postgres"),
     );
 
     expect(language).toBe("libredbkv");
@@ -20,8 +30,10 @@ describe("grantedAgentLanguage", () => {
   });
 
   test("a granted language agent mode holds no pack for is refused by name, naming the engine and the language", async () => {
-    const read = withCatalog(craftedCatalog({ postgres: { statementLanguage: "acmeql" } }), () =>
-      grantedAgentLanguage("postgres"),
+    const read = withCatalogInPlaceOf(
+      served,
+      craftedCatalog({ postgres: { statementLanguage: "acmeql" } }, {}, served()),
+      () => grantedAgentLanguage("postgres"),
     );
 
     await expect(read).rejects.toThrow(

@@ -7,6 +7,13 @@ import * as capabilityGate from "@/lib/agent/capability-gate";
 import * as workflowClassifier from "@/lib/agent/workflow-classifier";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { ALL_ROUTES, CONNECTION_ROUTES } from "../../security/helpers/provider-routes";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 /**
  * A seed entry whose type names no provider this Studio has (FND-1) is listed, and refused by name wherever it is
@@ -143,7 +150,9 @@ describe("a seed whose type names no provider, on every connection route", () =>
   test("the file's other seed still resolves", async () => {
     const { result, built } = await counted(() => answer("db/provider-meta", { connectionId: "seed:pg" }));
     expect(result.status).toBe(200);
-    expect(built).toBe(1);
+    // PostgreSQL's provider package (#3177) answers its declarations from its record, so nothing is built; the counter's
+    // control, a legacy record that is built, is tests/api/db/inline-connection-record.test.ts's.
+    expect(built).toBe(0);
   });
 
   test("a fleet-health item naming it reports the refusal", async () => {

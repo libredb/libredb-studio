@@ -40,9 +40,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import ts from "typescript";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { GRPC_SEAM_HOLDINGS, type GrpcSeamHolding, heldByARow } from "../../../helpers/grpc-seam-holdings";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
+import { publishedClientCatalog } from "../../../helpers/planted-client-catalog";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const SDK_SOURCE = "packages/provider-sdk/src";
@@ -349,11 +349,19 @@ const g3NoProviderImport: Rule = (root, env) =>
   );
 
 /**
+ * The external engines the published catalog serves, a provider package's included: the legacy list
+ * (`EXTERNAL_DATABASE_TYPES`) holds none since PostgreSQL's and DuckDB's moves into their packages (#3177).
+ */
+const EXTERNAL_ENGINE_IDS: readonly string[] = publishedClientCatalog()
+  .engines.filter(({ client }) => client.location === "external")
+  .map(({ id }) => id);
+
+/**
  * G4: the whole text of each file of the transport and the binding, comments included, names no engine. A word right
  * after `@` is a package scope, as in `@libredb/provider-sdk/grpc`, the specifier the binding re-exports, and not an
  * engine's name.
  */
-const ENGINE_NAME = new RegExp(`(?<!@)\\b(?:${[...EXTERNAL_DATABASE_TYPES, "libredb"].join("|")})\\b`, "gi");
+const ENGINE_NAME = new RegExp(`(?<!@)\\b(?:${[...EXTERNAL_ENGINE_IDS, "libredb"].join("|")})\\b`, "gi");
 const g4NoEngineName: Rule = (root, env) =>
   transportFiles(root, env).flatMap(({ path, text }) =>
     text
@@ -822,15 +830,15 @@ describe("planted violations: each rule fails by name", () => {
   test(
     "G4: a comment naming an engine fails, in any case; a word that only holds one passes",
     () => {
-      // The example is read from the external engines this build ships, so a move out of core changes no row here.
-      const example = EXTERNAL_DATABASE_TYPES.find((name) => /^[a-z]+$/.test(name));
+      // The example is read from the external engines the published catalog serves, so a move out of core changes no row
+      // here.
+      const example = EXTERNAL_ENGINE_IDS.find((name) => /^[a-z]+$/.test(name));
       if (example === undefined)
         throw new Error("G4's planted comment needs an external engine id of letters, and none is left");
       const capitalised = `${example[0]?.toUpperCase()}${example.slice(1)}`;
       expect(planted({ [TLS]: `// as ${capitalised}'s server does\nexport {};\n` }, g4NoEngineName)).toEqual([
         `no engine name: ${TLS}:1 names ${example}`,
       ]);
-      // Upper case on a later line beside the embedded store: one external id of letters is left since DuckDB's move.
       expect(
         planted({ [TLS]: `export {};\n/** The ${example.toUpperCase()} and libredb rule. */\n` }, g4NoEngineName),
       ).toEqual([`no engine name: ${TLS}:2 names ${example}`, `no engine name: ${TLS}:2 names libredb`]);
@@ -847,9 +855,8 @@ describe("planted violations: each rule fails by name", () => {
   test(
     "the engine names G4 refuses are the external engines and the embedded store",
     () => {
-      // PostgreSQL alone since DuckDB's move into its provider package.
-      expect(EXTERNAL_DATABASE_TYPES.length).toBeGreaterThan(0);
-      for (const name of [...EXTERNAL_DATABASE_TYPES, "libredb"]) {
+      expect(EXTERNAL_ENGINE_IDS.length).toBeGreaterThan(1);
+      for (const name of [...EXTERNAL_ENGINE_IDS, "libredb"]) {
         expect(planted({ [TLS]: `// ${name}\n` }, g4NoEngineName)).toEqual([`no engine name: ${TLS}:1 names ${name}`]);
       }
     },

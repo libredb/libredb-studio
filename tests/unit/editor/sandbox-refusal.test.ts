@@ -3,8 +3,6 @@ import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
-import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
 
 /**
@@ -13,29 +11,17 @@ import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
  * `CREATE TABLE` left the table behind under "Changes auto-rolled back. No data was modified."
  */
 
-function connection(type: DatabaseType, extra: Partial<DatabaseConnection> = {}): DatabaseConnection {
-  return {
-    id: `sandbox-refusal-${type}`,
-    name: type,
-    type,
-    host: "localhost",
-    port: 1,
-    database: "db",
-    createdAt: new Date(0),
-    ...extra,
-  } as DatabaseConnection;
-}
-
-// The providers' own declarations, not copies, so this pins what the editor will read: MySQL's and Db2's from the record
-// their provider package's committed manifest is served as, the capabilities `POST /api/db/provider-meta` answers the browser
-// from.
+// The providers' own declarations, not copies, so this pins what the editor will read: MySQL's, PostgreSQL's and Db2's
+// from the record each provider package's committed manifest is served as, the capabilities `POST /api/db/provider-meta`
+// answers the browser from.
 const mysqlRecord = publishedServerCatalog().engines.get("mysql") as EngineRecord;
 const mysqlCaps = recordCapabilities(
   mysqlRecord,
   declaredSessionModel(mysqlRecord),
   servedPackage(mysqlRecord).session,
 );
-const pgCaps = new PostgresProvider(connection("postgres")).getCapabilities();
+const pgRecord = publishedServerCatalog().engines.get("postgres") as EngineRecord;
+const pgCaps = recordCapabilities(pgRecord, declaredSessionModel(pgRecord), servedPackage(pgRecord).session);
 const db2Record = publishedServerCatalog().engines.get("db2") as EngineRecord;
 const db2Caps = recordCapabilities(db2Record, declaredSessionModel(db2Record), servedPackage(db2Record).session);
 
@@ -47,7 +33,7 @@ const onMysql = (sql: string) =>
     mysqlCaps.implicitCommitExceptions,
   );
 const onPostgres = (sql: string) =>
-  sandboxRefusal(sql, resolveSqlGrammar("postgres"), pgCaps.implicitCommitStatements, pgCaps.implicitCommitExceptions);
+  sandboxRefusal(sql, pgRecord.statementGrammar, pgCaps.implicitCommitStatements, pgCaps.implicitCommitExceptions);
 const onDb2 = (sql: string) =>
   sandboxRefusal(sql, db2Record.statementGrammar, db2Caps.implicitCommitStatements, db2Caps.implicitCommitExceptions);
 
@@ -88,7 +74,8 @@ describe("sandboxRefusal", () => {
     expect(onPostgres("ABORT")).toContain("cannot run ABORT");
   });
 
-  test("refuses PostgreSQL's END and PREPARE TRANSACTION, but not a prepared statement", () => {
+  test("refuses PostgreSQL's END and PREPARE TRANSACTION, but not a prepared statement, as its served record declares", () => {
+    expect(pgRecord.source.package).not.toBeNull();
     expect(onPostgres("INSERT INTO t VALUES (1); END")).toContain("cannot run END");
     expect(onPostgres("PREPARE TRANSACTION 'gid1'")).toContain("cannot run PREPARE TRANSACTION");
     expect(onPostgres("PREPARE q AS SELECT 1")).toBeUndefined();

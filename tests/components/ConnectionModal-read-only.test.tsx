@@ -2,7 +2,11 @@ import "../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import {
+  bundledClientCatalog,
+  defaultClientCatalog,
+  renderWithEngineCatalog as render,
+} from "../helpers/engine-catalog";
 import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal as AppConnectionModal } from "@/components/ConnectionModal";
@@ -88,8 +92,8 @@ test("the package exports the app's dialog inside the library's catalog, so both
 describe.each(SURFACES)("the read-only control in %s", (_surface, Modal) => {
   // One engine per test: each engine switch re-renders the whole form, about 25 ms here and 200 ms on one busy core,
   // so a loop over a reach's population spent seconds of one test's 5000 ms default on re-renders.
-  test("the engines whose reach is open include postgres", () => {
-    expect(byReach("open")).toContain("postgres");
+  test("the legacy engines whose reach is open are a population, so the cases below draw some", () => {
+    expect(byReach("open").length).toBeGreaterThan(0);
   });
 
   test.each(byReach("open"))("%s, whose reach is open, draws neither", (type) => {
@@ -100,6 +104,20 @@ describe.each(SURFACES)("the read-only control in %s", (_surface, Modal) => {
       box: document.getElementById("readOnly"),
       label: document.getElementById("readOnly-label"),
     }).toEqual({ type, box: null, label: null });
+  });
+});
+
+/**
+ * PostgreSQL, served by its provider package with an open write reach, in the app's dialog, which renders the published
+ * catalog; the packaged dialog draws the library's catalog, which a checkout composes with no package engine.
+ */
+test("the app's dialog draws neither for postgres, whose package is granted an open reach", () => {
+  render(<AppConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
+  expect(defaultClientCatalog().engines.find(({ id }) => id === "postgres")?.grants.writeReach).toBe("open");
+  fireEvent.click(screen.getByRole("button", { name: "PostgreSQL" }));
+  expect({ box: document.getElementById("readOnly"), label: document.getElementById("readOnly-label") }).toEqual({
+    box: null,
+    label: null,
   });
 });
 

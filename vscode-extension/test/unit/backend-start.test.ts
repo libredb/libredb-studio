@@ -329,10 +329,16 @@ describe("the backend's admission", () => {
     connection.dispose();
   });
 
-  it("with no bundled directory set, the backend serves the legacy catalog and enables its channel's engines", async () => {
-    assert.equal(await admitChannelEngines(), true);
+  // PostgreSQL, the last external legacy engine the channel enabled, moved into its provider package (#3177): the
+  // legacy catalog holds no engine the channel enables, so a backend with no bundled directory refuses its empty enabled
+  // set by name rather than start with no engine to open.
+  it("with no bundled directory set, the backend serves the legacy catalog, enables none of its engines, and says so", async () => {
+    assert.deepEqual(channelEnabledEngines(LEGACY_ENGINES), []);
+    await assert.rejects(
+      admitChannelEngines(),
+      new Error("The enabled providers set in process lists no engine, so no connection could open."),
+    );
     assert.deepEqual([...servedEngines().keys()], [...LEGACY_ENGINES.keys()]);
-    assert.deepEqual(readEnabledProviders(), { kind: "listed", types: channelEnabledEngines(LEGACY_ENGINES) });
   });
 
   it("an admission that throws exits 1 with a line naming the failure, and answers nothing before it", async () => {

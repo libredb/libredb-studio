@@ -432,7 +432,9 @@ describe("served client catalog", () => {
       wireCompatibleNames: WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
       showcase: loginShowcaseOf(servedEngines().values(), SHOWCASE_ORDER),
     });
-    expect(bundled.databaseEngines).toBeGreaterThan(0);
+    // No bundled external engine is left since PostgreSQL's and DuckDB's moves into their provider packages (#3177); the
+    // package engine below is counted on top of none (backlog PP398).
+    expect(bundled.databaseEngines).toBe(0);
     expect(bundled.agentExecutionEngines).toBeGreaterThan(0);
     expect(Object.isFrozen(bundled)).toBe(true);
     expect(Object.isFrozen(bundled.wireCompatibleNames)).toBe(true);

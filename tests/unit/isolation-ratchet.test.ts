@@ -2651,7 +2651,6 @@ describe("the command line", () => {
     const files: Files = {
       ...SDK_ONLY,
       "src/lib/db/engine-declarations/libredb.json": "{}\n",
-      "src/lib/db/engine-declarations/postgres.json": "{}\n",
     };
     for (const entry of EXCEPTIONS) {
       files[entry.file] = `${files[entry.file] ?? ""}${entry.line}\n`;

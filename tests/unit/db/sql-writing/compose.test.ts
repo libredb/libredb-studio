@@ -206,24 +206,25 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     }
     expect(SQL_WRITING.libredb.temporalLiteral).toBeNull();
     // Every hook stated by name is there, bound. No committed declaration states the declared type rewrite or the
-    // CREATE TABLE key, so postgres's entry states both, each bound from a function table holding postgres's own.
+    // CREATE TABLE key, so LibreDB's entry states both, each bound from a function table holding LibreDB's own: the one
+    // legacy declaration left since PostgreSQL's and DuckDB's moves into their provider packages (#3177).
     const rewriteDeclared = (declared: string) => `frozen<${declared}>`;
     const createTableKeyClause = (quotedColumns: readonly string[]) => `PRIMARY KEY (${quotedColumns[0]})`;
-    const postgresEntry = BUNDLED_SQL_WRITING.postgres;
+    const libredbEntry = BUNDLED_SQL_WRITING.libredb;
     const hooked = composeSqlWriting(
-      "postgres",
+      "libredb",
       {
-        ...postgresEntry,
+        ...libredbEntry,
         export: {
-          ...postgresEntry.export,
+          ...libredbEntry.export,
           rewriteDeclared: "rewriteDeclared",
           createTableKey: { note: "-- keyed on the first column", clause: "createTableKeyClause" },
         },
       },
       {
         ...SQL_WRITING_FUNCTIONS,
-        rewriteDeclareds: { postgres: { rewriteDeclared } },
-        createTableKeyClauses: { postgres: { createTableKeyClause } },
+        rewriteDeclareds: { libredb: { rewriteDeclared } },
+        createTableKeyClauses: { libredb: { createTableKeyClause } },
       },
     );
     expect(Object.keys(hooked.export)).toEqual([
@@ -235,7 +236,6 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       "nonFinite",
       "insertForm",
       "rewriteDeclared",
-      "typedLiteral",
       "createTableKey",
     ]);
     expect(hooked.export.rewriteDeclared).toBe(rewriteDeclared);
@@ -245,12 +245,12 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     });
     // A composition of an entry stating every hook null leaves every hook out.
     const bare = composeSqlWriting(
-      "postgres",
+      "libredb",
       {
-        ...BUNDLED_SQL_WRITING.postgres,
+        ...BUNDLED_SQL_WRITING.libredb,
         temporalLiteral: null,
-        inlineEdit: { ...BUNDLED_SQL_WRITING.postgres.inlineEdit, boundEdit: null },
-        export: { ...BUNDLED_SQL_WRITING.postgres.export, columnWriters: null, typedLiteral: null },
+        inlineEdit: { ...BUNDLED_SQL_WRITING.libredb.inlineEdit, boundEdit: null },
+        export: { ...BUNDLED_SQL_WRITING.libredb.export, columnWriters: null, typedLiteral: null },
       },
       SQL_WRITING_FUNCTIONS,
     );
@@ -283,10 +283,10 @@ describe("Studio's SQL writing, composed from the declarations", () => {
   });
 
   test("every declared bare type name is its own entry of the bare type families, `__proto__` included", () => {
-    const declared = BUNDLED_SQL_WRITING.postgres;
+    const declared = BUNDLED_SQL_WRITING.libredb;
     const vocabulary = declared.export.typeVocabulary;
     const composed = composeSqlWriting(
-      "postgres",
+      "libredb",
       {
         ...declared,
         export: {
@@ -311,7 +311,7 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       expect({ id, frozen: frozenThrough(SQL_WRITING[id]) }).toEqual({ id, frozen: true });
     }
     // A type pattern is a RegExp, left unfrozen: its lastIndex is the engine's to write.
-    expect(Object.isFrozen(SQL_WRITING.postgres.export.typeVocabulary.floatType)).toBe(false);
+    expect(Object.isFrozen(SQL_WRITING.libredb.export.typeVocabulary.floatType)).toBe(false);
   });
 
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
@@ -323,28 +323,27 @@ describe("Studio's SQL writing, composed from the declarations", () => {
         SQL_WRITING_FUNCTIONS,
       ),
     ).toThrow('libredb names the function "typedLiteral", which Studio holds no function for.');
-    const postgres = BUNDLED_SQL_WRITING.postgres;
     expect(() =>
-      composeSqlWriting("postgres", { ...postgres, escapeLiteral: "binaryLiteral" }, SQL_WRITING_FUNCTIONS),
-    ).toThrow('postgres names the function "binaryLiteral", which Studio holds no function for.');
+      composeSqlWriting("libredb", { ...libredb, escapeLiteral: "binaryLiteral" }, SQL_WRITING_FUNCTIONS),
+    ).toThrow('libredb names the function "binaryLiteral", which Studio holds no function for.');
     // A shared function's vocabulary name at another slot than its own binds nothing there.
     expect(() =>
-      composeSqlWriting("postgres", { ...postgres, escapeLiteral: "binaryStandardHex" }, SQL_WRITING_FUNCTIONS),
-    ).toThrow('postgres names the function "binaryStandardHex", which Studio holds no function for.');
-    // A slot's own name binds only an engine's own function there, which postgres holds none of at escapeLiteral.
+      composeSqlWriting("libredb", { ...libredb, escapeLiteral: "binaryStandardHex" }, SQL_WRITING_FUNCTIONS),
+    ).toThrow('libredb names the function "binaryStandardHex", which Studio holds no function for.');
+    // A slot's own name binds only an engine's own function there, which libredb holds none of at escapeLiteral.
     expect(() =>
-      composeSqlWriting("postgres", { ...postgres, escapeLiteral: "escapeLiteral" }, SQL_WRITING_FUNCTIONS),
-    ).toThrow('postgres names the function "escapeLiteral", which Studio holds no function for.');
+      composeSqlWriting("libredb", { ...libredb, escapeLiteral: "escapeLiteral" }, SQL_WRITING_FUNCTIONS),
+    ).toThrow('libredb names the function "escapeLiteral", which Studio holds no function for.');
     expect(() =>
-      composeSqlWriting("postgres", { ...postgres, quoteIdentifier: "toString" }, SQL_WRITING_FUNCTIONS),
-    ).toThrow('postgres names the function "toString", which Studio holds no function for.');
+      composeSqlWriting("libredb", { ...libredb, quoteIdentifier: "toString" }, SQL_WRITING_FUNCTIONS),
+    ).toThrow('libredb names the function "toString", which Studio holds no function for.');
     expect(() =>
       composeSqlWriting(
-        "postgres",
-        { ...postgres, export: { ...postgres.export, createTableKey: { note: "", clause: "typedLiteral" } } },
+        "libredb",
+        { ...libredb, export: { ...libredb.export, createTableKey: { note: "", clause: "typedLiteral" } } },
         SQL_WRITING_FUNCTIONS,
       ),
-    ).toThrow('postgres names the function "typedLiteral", which Studio holds no function for.');
+    ).toThrow('libredb names the function "typedLiteral", which Studio holds no function for.');
   });
 
   test("a shared function is bound by its vocabulary name, never by an engine", () => {
@@ -391,13 +390,13 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       }
     }
     expect(bound).toBe(23);
-    // A legacy engine whose own table holds functions binds a vocabulary name too.
-    const postgres = composeSqlWriting(
-      "postgres",
-      { ...BUNDLED_SQL_WRITING.postgres, escapeLiteral: "literalUnicode" },
+    // A legacy engine binds a vocabulary name too.
+    const legacy = composeSqlWriting(
+      "libredb",
+      { ...BUNDLED_SQL_WRITING.libredb, escapeLiteral: "literalUnicode" },
       SQL_WRITING_FUNCTIONS,
     );
-    expect(postgres.escapeLiteral).toBe(shared.literalUnicode);
+    expect(legacy.escapeLiteral).toBe(shared.literalUnicode);
 
     // Any other name is refused naming the engine, the name and the slot: a slot's own name, another slot's vocabulary
     // name, a name no table holds and an inherited member of an object.
@@ -441,9 +440,10 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       }
     }
     expect(unbound).toEqual([]);
-    // Vacuity: the declarations bind both shared blocks and engine-own functions.
+    // Vacuity: the declarations bind shared blocks. No committed declaration names an engine-own function since
+    // PostgreSQL's typed literal left with its move into its provider package (#3177), after DuckDB's (backlog PP398).
     expect(named.filter((binding) => binding.startsWith("shared ")).length).toBeGreaterThan(0);
-    expect(named.filter((binding) => binding.startsWith("own ")).length).toBeGreaterThan(0);
+    expect(named.filter((binding) => binding.startsWith("own "))).toEqual([]);
   });
 
   test("Studio's SQL writing function table holds exactly the functions the committed declarations name, each at its own slot", () => {
@@ -468,10 +468,11 @@ describe("Studio's SQL writing, composed from the declarations", () => {
         });
       }
     }
-    // Some bindings, each an engine's own function and held to exactly the declared names above; the shared functions
+    // The bindings, each an engine's own function and held to exactly the declared names above; the shared functions
     // are bound by name in `shared` alone.
     const bindings = (Object.keys(SLOT_NAMES) as OwnKind[]).flatMap((kind) => Object.keys(SQL_WRITING_FUNCTIONS[kind]));
-    expect(bindings.length).toBeGreaterThan(0);
+    // None since PostgreSQL's typed literal, the last engine-own function, left with its move (#3177; backlog PP398).
+    expect(bindings).toEqual([]);
     // No bundled engine binds a declaration from a sample since the last that did moved into its package.
     expect(SQL_WRITING_FUNCTIONS.declareFromSamples).toEqual({});
     // No vocabulary name is a slot's own name, so an engine's own name is never read as a shared one.

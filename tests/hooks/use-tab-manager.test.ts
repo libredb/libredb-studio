@@ -2,7 +2,7 @@ import "../setup-dom";
 
 import { describe, test, expect, mock, beforeEach } from "bun:test";
 import { act, waitFor } from "@testing-library/react";
-import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import {
   craftedCatalog,
   engineIn,
@@ -2438,12 +2438,12 @@ describe("the tab type from the engine catalog", () => {
     act(() => result.current.addTab());
     expect(result.current.tabs[1]?.type).toBe(planted.engine.client.editor.tabType as QueryTabType);
 
-    // Each place a tab is opened reads the entry: a crafted bundled entry whose tab type is another engine's, under a
-    // connection whose capabilities declare SQL.
-    const bundled = bundledClientCatalog();
-    const other = bundled.engines.find((engine) => engine.client.editor.tabType !== "sql");
-    if (other === undefined) throw new Error("every bundled engine opens sql tabs");
-    const crafted = craftedCatalog(bundled, (copy) => {
+    // Each place a tab is opened reads the entry: a crafted PostgreSQL entry of the published catalog whose tab type is
+    // another engine's, under a connection whose capabilities declare SQL.
+    const published = defaultClientCatalog();
+    const other = published.engines.find((engine) => engine.client.editor.tabType !== "sql");
+    if (other === undefined) throw new Error("every published engine opens sql tabs");
+    const crafted = craftedCatalog(published, (copy) => {
       engineIn(copy, "postgres").client.editor.tabType = other.client.editor.tabType;
     });
     const metadata: ProviderMetadata = {

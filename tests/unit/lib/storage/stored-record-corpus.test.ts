@@ -218,6 +218,12 @@ function opcuaFunctions(id: string): { readonly functions?: ProviderFunctions } 
   return { functions };
 }
 
+/**
+ * Installs the catalog of the bundled packages these cases read, PostgreSQL's among them since its move into its
+ * provider package (#3177): a PostgreSQL record read with nothing installed is now an unserved engine's, so its cases,
+ * which read it with nothing installed and with the packages installed while it was a legacy engine, read it once,
+ * installed, as a distribution serves it.
+ */
 function installBundledPackages(): void {
   const admitted = [
     "clickhouse",
@@ -230,6 +236,7 @@ function installBundledPackages(): void {
     "netconf",
     "opcua",
     "oxia",
+    "postgres",
     "rabbitmq",
     "snmp",
     "sparkplug",
@@ -370,6 +377,21 @@ const undeclaredModeSentence = (id: string) =>
   `Seed connection "${id}": securityMode is refused: it is not one of the choices the opcua engine declares for this field. Write one of the choices its connection dialog offers, or remove securityMode from this connection.`;
 
 /**
+ * The refusal of a seed of PostgreSQL, served from its provider package since #3177, at the base's path: the same field
+ * refused, in the words the seed schema gives a field a package does not declare, where the base gave the engine that
+ * reads the field its own sentence (the parity ledger's postgres/seedForeignFieldWords answer change).
+ */
+const packageFieldRefusal =
+  (id: string) =>
+  ({ path }: { readonly path: string; readonly message: string }) => {
+    const field = path.split(".").at(-1) as string;
+    return {
+      path,
+      message: `Seed connection "${id}": ${field} is refused: the postgres engine's provider package declares no such connection field, so its provider would never read it. Remove ${field} from this connection.`,
+    };
+  };
+
+/**
  * The OPC UA seed entries whose refusal keeps the base's path in today's sentence: a mode outside the three choices OPC
  * UA declares, or a reference, refused by the declared choice check; a mode that is not text, refused as a declared
  * field is; and a PostgreSQL seed's mode outside the three, refused with OPC UA's seed-only sentence.
@@ -378,8 +400,9 @@ const OPCUA_RESENTENCED_SEEDS: Readonly<Record<string, (id: string) => string>> 
   "plant-mode-unknown": (id) => undeclaredModeSentence(id),
   "plant-mode-reference": (id) => undeclaredModeSentence(id),
   "plant-mode-number": () => "Invalid input: expected string, received number",
-  "pg-mode-unknown": () =>
-    "securityMode is OPC UA only: no other engine's provider reads it, so this connection would be listed as carrying it and would not. Remove securityMode from this connection.",
+  // PostgreSQL's seed in the words of a field its provider package does not declare since #3177 (the parity ledger's
+  // postgres/seedForeignFieldWords answer change).
+  "pg-mode-unknown": (id) => packageFieldRefusal(id)({ path: "connections.0.securityMode", message: "" }).message,
 };
 
 /**
@@ -420,7 +443,7 @@ function expectSeedCopiesOfTheBase(ids: readonly string[]): void {
         expect<unknown>({
           id,
           issues: parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
-        }).toEqual({ id, issues });
+        }).toEqual({ id, issues: base.type === "postgres" ? issues.map(packageFieldRefusal(id as string)) : issues });
         continue;
       }
       const resolved = (parsed.data?.connections ?? []).map((connection) =>
@@ -473,12 +496,10 @@ const READ_ROOTS_RESENTENCED_SEEDS: Readonly<
     },
   ],
   "pg-roots": (id) => [{ path: "connections.0.agentReadRoots", message: unreadRootsSentence(id, "postgres") }],
+  // The API key pair on PostgreSQL's seed is refused in the words of a field its provider package does not declare
+  // since #3177 (the parity ledger's postgres/seedForeignFieldWords answer change).
   "pg-roots-and-api-key": (id) => [
-    {
-      path: "connections.0.apiKeyId",
-      message:
-        "apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password.",
-    },
+    packageFieldRefusal(id)({ path: "connections.0.apiKeyId", message: "" }),
     { path: "connections.0.agentReadRoots", message: unreadRootsSentence(id, "postgres") },
   ],
   "kafka-roots": (id) => [{ path: "connections.0.agentReadRoots", message: unreadRootsSentence(id, "kafka") }],
@@ -555,6 +576,7 @@ describe("the stored-record corpus of the base", () => {
   );
 
   test("a stray text field on a served engine's record is sealed and its unsealed value is omitted as mixed, the one answer the corpus expects to change", () => {
+    installBundledPackages();
     const stray = CORPUS.records.find((record) => record.stored.id === STRAY_ID);
     if (stray === undefined) throw new Error("the corpus holds no stray record");
     expect(stray.keysOutsideTheRecordType).toEqual(["strayNote"]);
@@ -694,96 +716,85 @@ describe("the stored-record corpus of the base", () => {
     const record = corpusRecord(MECHANISM_ID);
     // On the base the mechanism was a member of every record; the capture lists none outside the record type.
     expect(record.keysOutsideTheRecordType).toEqual([]);
-    for (const install of [() => undefined, installBundledPackages]) {
-      install();
-      const answer = readBack(record);
-      // The mechanism is a stray text key of a postgres record now, read as secret: out of the identity projection, so
-      // the digest every sealed value was bound to moves and the password no longer opens.
-      expect(answer.digest).not.toBe(record.digest);
-      expect(JSON.parse(answer.identity)).toEqual(
-        Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "saslMechanism")),
-      );
-      expect(answer.omitted).toEqual([
-        { id: MECHANISM_ID, path: "password", reason: "unopenable" },
-        // Unsealed where a sealed value belongs, in a store that reads version 1 and unsealed values as retired.
-        { id: MECHANISM_ID, path: "saslMechanism", reason: "retired" },
-      ]);
-      // Nothing sealed is sent in clear, and the unsealed mechanism is not read.
-      expect(answer.openedSecrets).toEqual({});
-      expect(Object.hasOwn(answer.readable, "password")).toBe(false);
-      expect(Object.hasOwn(answer.readable, "saslMechanism")).toBe(false);
-      forgetServerCatalog();
-    }
+    installBundledPackages();
+    const answer = readBack(record);
+    // The mechanism is a stray text key of a postgres record now, read as secret: out of the identity projection, so
+    // the digest every sealed value was bound to moves and the password no longer opens.
+    expect(answer.digest).not.toBe(record.digest);
+    expect(JSON.parse(answer.identity)).toEqual(
+      Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "saslMechanism")),
+    );
+    expect(answer.omitted).toEqual([
+      { id: MECHANISM_ID, path: "password", reason: "unopenable" },
+      // Unsealed where a sealed value belongs, in a store that reads version 1 and unsealed values as retired.
+      { id: MECHANISM_ID, path: "saslMechanism", reason: "retired" },
+    ]);
+    // Nothing sealed is sent in clear, and the unsealed mechanism is not read.
+    expect(answer.openedSecrets).toEqual({});
+    expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+    expect(Object.hasOwn(answer.readable, "saslMechanism")).toBe(false);
   });
 
   test("a record of another engine that holds an AMQP port no longer opens its sealed values, the third answer the corpus expects to change", () => {
     const record = corpusRecord(AMQP_PORT_ID);
     expect(record.keysOutsideTheRecordType).toEqual([]);
-    for (const install of [() => undefined, installBundledPackages]) {
-      install();
-      const answer = readBack(record);
-      // The port is a stray text key of a postgres record now, read as secret: out of the identity projection, so the
-      // digest every sealed value was bound to moves and the password no longer opens.
-      expect(answer.digest).not.toBe(record.digest);
-      expect(JSON.parse(answer.identity)).toEqual(
-        Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "amqpPort")),
-      );
-      expect(answer.omitted).toEqual([
-        { id: AMQP_PORT_ID, path: "password", reason: "unopenable" },
-        { id: AMQP_PORT_ID, path: "amqpPort", reason: "retired" },
-      ]);
-      expect(answer.openedSecrets).toEqual({});
-      expect(Object.hasOwn(answer.readable, "password")).toBe(false);
-      expect(Object.hasOwn(answer.readable, "amqpPort")).toBe(false);
-      forgetServerCatalog();
-    }
+    installBundledPackages();
+    const answer = readBack(record);
+    // The port is a stray text key of a postgres record now, read as secret: out of the identity projection, so the
+    // digest every sealed value was bound to moves and the password no longer opens.
+    expect(answer.digest).not.toBe(record.digest);
+    expect(JSON.parse(answer.identity)).toEqual(
+      Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "amqpPort")),
+    );
+    expect(answer.omitted).toEqual([
+      { id: AMQP_PORT_ID, path: "password", reason: "unopenable" },
+      { id: AMQP_PORT_ID, path: "amqpPort", reason: "retired" },
+    ]);
+    expect(answer.openedSecrets).toEqual({});
+    expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+    expect(Object.hasOwn(answer.readable, "amqpPort")).toBe(false);
   });
 
   test("a record of another engine that holds a host key pin no longer opens its sealed values, the fifth answer the corpus expects to change", () => {
     const record = corpusRecord(HOST_KEY_PIN_ID);
     expect(record.keysOutsideTheRecordType).toEqual([]);
-    for (const install of [() => undefined, installBundledPackages]) {
-      install();
-      const answer = readBack(record);
-      // The pin is a stray text key of a postgres record now, read as secret: out of the identity projection, so the
-      // digest every sealed value was bound to moves and the password no longer opens.
-      expect(answer.digest).not.toBe(record.digest);
-      expect(JSON.parse(answer.identity)).toEqual(
-        Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "hostKeyFingerprint")),
-      );
-      expect(answer.omitted).toEqual([
-        { id: HOST_KEY_PIN_ID, path: "password", reason: "unopenable" },
-        { id: HOST_KEY_PIN_ID, path: "hostKeyFingerprint", reason: "retired" },
-      ]);
-      expect(answer.openedSecrets).toEqual({});
-      expect(Object.hasOwn(answer.readable, "password")).toBe(false);
-      expect(Object.hasOwn(answer.readable, "hostKeyFingerprint")).toBe(false);
-      forgetServerCatalog();
-    }
+    installBundledPackages();
+    const answer = readBack(record);
+    // The pin is a stray text key of a postgres record now, read as secret: out of the identity projection, so the
+    // digest every sealed value was bound to moves and the password no longer opens.
+    expect(answer.digest).not.toBe(record.digest);
+    expect(JSON.parse(answer.identity)).toEqual(
+      Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "hostKeyFingerprint")),
+    );
+    expect(answer.omitted).toEqual([
+      { id: HOST_KEY_PIN_ID, path: "password", reason: "unopenable" },
+      { id: HOST_KEY_PIN_ID, path: "hostKeyFingerprint", reason: "retired" },
+    ]);
+    expect(answer.openedSecrets).toEqual({});
+    expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+    expect(Object.hasOwn(answer.readable, "hostKeyFingerprint")).toBe(false);
   });
 
   test("a record of another engine that holds a security mode or a server certificate pin no longer opens its sealed values, the sixth and seventh answers the corpus expects to change", () => {
     for (const [id, field] of OPCUA_FIELD_RECORDS) {
       const record = corpusRecord(id);
       expect({ id, outside: record.keysOutsideTheRecordType }).toEqual({ id, outside: [] });
-      for (const install of [() => undefined, installBundledPackages]) {
-        install();
-        const answer = readBack(record);
-        // The field is a stray text key of a postgres record now, read as secret: out of the identity projection, so
-        // the digest every sealed value was bound to moves and the password no longer opens.
-        expect({ id, moved: answer.digest !== record.digest }).toEqual({ id, moved: true });
-        expect(JSON.parse(answer.identity)).toEqual(
-          Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== field)),
-        );
-        expect(answer.omitted).toEqual([
-          { id, path: "password", reason: "unopenable" },
-          { id, path: field, reason: "retired" },
-        ]);
-        expect(answer.openedSecrets).toEqual({});
-        expect(Object.hasOwn(answer.readable, "password")).toBe(false);
-        expect(Object.hasOwn(answer.readable, field)).toBe(false);
-        forgetServerCatalog();
-      }
+      installBundledPackages();
+      const answer = readBack(record);
+      // The field is a stray text key of a postgres record now, read as secret: out of the identity projection, so
+      // the digest every sealed value was bound to moves and the password no longer opens.
+      expect({ id, moved: answer.digest !== record.digest }).toEqual({ id, moved: true });
+      expect(JSON.parse(answer.identity)).toEqual(
+        Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== field)),
+      );
+      expect(answer.omitted).toEqual([
+        { id, path: "password", reason: "unopenable" },
+        { id, path: field, reason: "retired" },
+      ]);
+      expect(answer.openedSecrets).toEqual({});
+      expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+      expect(Object.hasOwn(answer.readable, field)).toBe(false);
+      forgetServerCatalog();
     }
   });
 
@@ -791,64 +802,56 @@ describe("the stored-record corpus of the base", () => {
     for (const [id, field] of OPCUA_OPERATOR_ONLY_RECORDS) {
       const record = corpusRecord(id);
       expect({ id, outside: record.keysOutsideTheRecordType }).toEqual({ id, outside: [] });
-      for (const install of [() => undefined, installBundledPackages]) {
-        install();
-        const answer = readBack(record);
-        // The field is a stray text key of a postgres record now, read as secret: out of the identity projection, so
-        // the digest every sealed value was bound to moves and the password no longer opens.
-        expect({ id, moved: answer.digest !== record.digest }).toEqual({ id, moved: true });
-        expect(JSON.parse(answer.identity)).toEqual(
-          Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== field)),
-        );
-        expect(answer.omitted).toEqual([
-          { id, path: "password", reason: "unopenable" },
-          { id, path: field, reason: "retired" },
-        ]);
-        expect(answer.openedSecrets).toEqual({});
-        expect(Object.hasOwn(answer.readable, "password")).toBe(false);
-        expect(Object.hasOwn(answer.readable, field)).toBe(false);
-        forgetServerCatalog();
-      }
+      installBundledPackages();
+      const answer = readBack(record);
+      // The field is a stray text key of a postgres record now, read as secret: out of the identity projection, so
+      // the digest every sealed value was bound to moves and the password no longer opens.
+      expect({ id, moved: answer.digest !== record.digest }).toEqual({ id, moved: true });
+      expect(JSON.parse(answer.identity)).toEqual(
+        Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== field)),
+      );
+      expect(answer.omitted).toEqual([
+        { id, path: "password", reason: "unopenable" },
+        { id, path: field, reason: "retired" },
+      ]);
+      expect(answer.openedSecrets).toEqual({});
+      expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+      expect(Object.hasOwn(answer.readable, field)).toBe(false);
+      forgetServerCatalog();
     }
   });
 
   test("a record of another engine that holds data servers no longer opens its sealed values, the eleventh answer the corpus expects to change", () => {
     const record = corpusRecord(DATA_SERVERS_ID);
     expect(record.keysOutsideTheRecordType).toEqual([]);
-    for (const install of [() => undefined, installBundledPackages]) {
-      install();
-      const answer = readBack(record);
-      // The list is a stray text key of a postgres record now, read as secret: out of the identity projection, so the
-      // digest every sealed value was bound to moves and the password no longer opens.
-      expect(answer.digest).not.toBe(record.digest);
-      expect(JSON.parse(answer.identity)).toEqual(
-        Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "dataServers")),
-      );
-      expect(answer.omitted).toEqual([
-        { id: DATA_SERVERS_ID, path: "password", reason: "unopenable" },
-        { id: DATA_SERVERS_ID, path: "dataServers", reason: "retired" },
-      ]);
-      expect(answer.openedSecrets).toEqual({});
-      expect(Object.hasOwn(answer.readable, "password")).toBe(false);
-      expect(Object.hasOwn(answer.readable, "dataServers")).toBe(false);
-      forgetServerCatalog();
-    }
+    installBundledPackages();
+    const answer = readBack(record);
+    // The list is a stray text key of a postgres record now, read as secret: out of the identity projection, so the
+    // digest every sealed value was bound to moves and the password no longer opens.
+    expect(answer.digest).not.toBe(record.digest);
+    expect(JSON.parse(answer.identity)).toEqual(
+      Object.fromEntries(Object.entries(JSON.parse(record.identity)).filter(([key]) => key !== "dataServers")),
+    );
+    expect(answer.omitted).toEqual([
+      { id: DATA_SERVERS_ID, path: "password", reason: "unopenable" },
+      { id: DATA_SERVERS_ID, path: "dataServers", reason: "retired" },
+    ]);
+    expect(answer.openedSecrets).toEqual({});
+    expect(Object.hasOwn(answer.readable, "password")).toBe(false);
+    expect(Object.hasOwn(answer.readable, "dataServers")).toBe(false);
   });
 
   test("a record of another engine that holds a register map has it omitted, the fourth answer the corpus expects to change", () => {
     const record = corpusRecord(REGISTER_MAP_ID);
     expect(record.keysOutsideTheRecordType).toEqual([]);
-    for (const install of [() => undefined, installBundledPackages]) {
-      install();
-      const answer = readBack(record);
-      // The map was readable and never an identity field: the digest is the base's and the password opens, and the map,
-      // a stray text key now, unsealed beside a sealed value, is omitted as mixed.
-      expect([answer.identity, answer.digest]).toEqual([record.identity, record.digest]);
-      expect(answer.omitted).toEqual([{ id: REGISTER_MAP_ID, path: "registerMap", reason: "mixed" }]);
-      expect(answer.openedSecrets).toEqual(record.plaintextSha256);
-      expect(Object.hasOwn(answer.readable, "registerMap")).toBe(false);
-      forgetServerCatalog();
-    }
+    installBundledPackages();
+    const answer = readBack(record);
+    // The map was readable and never an identity field: the digest is the base's and the password opens, and the map,
+    // a stray text key now, unsealed beside a sealed value, is omitted as mixed.
+    expect([answer.identity, answer.digest]).toEqual([record.identity, record.digest]);
+    expect(answer.omitted).toEqual([{ id: REGISTER_MAP_ID, path: "registerMap", reason: "mixed" }]);
+    expect(answer.openedSecrets).toEqual(record.plaintextSha256);
+    expect(Object.hasOwn(answer.readable, "registerMap")).toBe(false);
   });
 
   test("each Kafka record's fingerprint and agent identity are the base's, and its provider cache key keeps the base's partition", async () => {
@@ -960,27 +963,24 @@ describe("the stored-record corpus of the base", () => {
       "opcua-roots",
     ]);
     // OPC UA is served by its package alone, so its records are read with the bundled packages admitted.
-    for (const install of [installBundledPackages]) {
-      install();
-      for (const record of OPCUA_RECORDS) {
-        const { opened } = readBack(record);
-        const id = record.stored.id;
-        expect({ id, ...(await frameRolesOf(opened)) }).toEqual({
-          id,
-          ...framesOf(record, "fingerprint", "agentIdentity"),
-        });
-        // OPC UA's declaration frames each field it declares in the key wherever one is set, so a record holding one
-        // answers a key of its own and a cached provider opened under an earlier value is never handed to it; a record
-        // holding none, or each as the empty text, keeps the base's key.
-        const key = await providerCacheKey(opened);
-        const base = framesOf(record, "providerKey");
-        const holds = OPCUA_DECLARED_FIELDS.some(
-          (field) => typeof record.stored[field] === "string" && record.stored[field] !== "",
-        );
-        if (holds) expect({ id, key }).not.toEqual({ id, key: base.providerKey });
-        else expect({ id, key }).toEqual({ id, key: base.providerKey });
-      }
-      forgetServerCatalog();
+    installBundledPackages();
+    for (const record of OPCUA_RECORDS) {
+      const { opened } = readBack(record);
+      const id = record.stored.id;
+      expect({ id, ...(await frameRolesOf(opened)) }).toEqual({
+        id,
+        ...framesOf(record, "fingerprint", "agentIdentity"),
+      });
+      // OPC UA's declaration frames each field it declares in the key wherever one is set, so a record holding one
+      // answers a key of its own and a cached provider opened under an earlier value is never handed to it; a record
+      // holding none, or each as the empty text, keeps the base's key.
+      const key = await providerCacheKey(opened);
+      const base = framesOf(record, "providerKey");
+      const holds = OPCUA_DECLARED_FIELDS.some(
+        (field) => typeof record.stored[field] === "string" && record.stored[field] !== "",
+      );
+      if (holds) expect({ id, key }).not.toEqual({ id, key: base.providerKey });
+      else expect({ id, key }).toEqual({ id, key: base.providerKey });
     }
   });
 
@@ -1028,7 +1028,9 @@ describe("the stored-record corpus of the base", () => {
     expectSeedCopiesOfTheBase(OXIA_SEED_IDS);
   });
 
-  test("a PostgreSQL seed carrying data servers has them stripped, as text or as a number, where the base copied or refused them", () => {
+  test("a PostgreSQL seed carrying data servers is refused at the field, as text or as a number, where the base copied or refused them", () => {
+    // A seed file is read once boot admission has installed the catalog, so PostgreSQL's package is served here (#3177).
+    installBundledPackages();
     const copies = CORPUS.seedCopies.filter(({ entry }) =>
       DATA_SERVERS_STRIPPED_SEED_IDS.includes(entry.id as (typeof DATA_SERVERS_STRIPPED_SEED_IDS)[number]),
     );
@@ -1038,18 +1040,15 @@ describe("the stored-record corpus of the base", () => {
     const [text, number] = copies;
     expect(text?.listed?.dataServers).toBe(text?.entry.dataServers);
     expect(number?.issues?.map(({ path }) => path)).toEqual(["connections.0.dataServers"]);
-    for (const { entry, listed } of copies) {
-      const id = entry.id;
+    // Today both are refused at the field, in the words of a field PostgreSQL's provider package does not declare (the
+    // parity ledger's postgres/seedForeignFieldWords answer change): the text the base copied is refused too.
+    for (const { entry } of copies) {
+      const id = entry.id as string;
       const parsed = SeedConfigSchema.safeParse({ version: "1", connections: [entry] });
-      expect({ id, issues: parsed.error?.issues }).toEqual({ id, issues: undefined });
-      const [managed] = filterByRoles(parsed.data?.connections ?? [], ["admin"]);
-      const copy = JSON.parse(
-        JSON.stringify(Object.fromEntries(Object.entries(managed).filter(([key]) => key !== "createdAt"))),
-      );
-      // Today's copy is the base's without the list, for the entry the base listed and for the one it refused.
-      const base = listed ?? { ...text?.listed, id: `seed:${id}`, seedId: id };
-      const expected = Object.fromEntries(Object.entries(base).filter(([key]) => key !== "dataServers"));
-      expect({ id, copy }).toEqual({ id, copy: expected });
+      expect({
+        id,
+        issues: parsed.error?.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+      }).toEqual({ id, issues: [packageFieldRefusal(id)({ path: "connections.0.dataServers", message: "" })] });
     }
   });
 
@@ -1059,38 +1058,32 @@ describe("the stored-record corpus of the base", () => {
     const [a, b] = ["nsu=urn:corpus:plant;s=LineA", "nsu=urn:corpus:plant;s=LineB"];
     expect(variants.map((variant) => variant.roots)).toEqual([undefined, [], [a], [b], [a, b], [b, a], [`${a},${b}`]]);
     // OPC UA is served by its package alone, so its records are read with the bundled packages admitted.
-    for (const install of [installBundledPackages]) {
-      install();
-      const { opened } = readBack(record);
-      const keys: string[] = [];
-      for (const { roots, ...base } of variants) {
-        const { agentReadRoots: _roots, ...without } = opened;
-        const variant: DatabaseConnection = roots === undefined ? without : { ...without, agentReadRoots: roots };
-        const [providerKey, roles] = await Promise.all([providerCacheKey(variant), frameRolesOf(variant)]);
-        keys.push(providerKey);
-        // The roots change neither the server nor the agent principal, and frame the provider's key in their own place.
-        expect({ roots, ...roles, providerKey }).toEqual({ roots, ...base });
-        expect({ roots, ...roles }).toEqual({ roots, ...framesOf(record, "fingerprint", "agentIdentity") });
-      }
-      expect(new Set(keys).size).toBe(variants.length);
-      forgetServerCatalog();
+    installBundledPackages();
+    const { opened } = readBack(record);
+    const keys: string[] = [];
+    for (const { roots, ...base } of variants) {
+      const { agentReadRoots: _roots, ...without } = opened;
+      const variant: DatabaseConnection = roots === undefined ? without : { ...without, agentReadRoots: roots };
+      const [providerKey, roles] = await Promise.all([providerCacheKey(variant), frameRolesOf(variant)]);
+      keys.push(providerKey);
+      // The roots change neither the server nor the agent principal, and frame the provider's key in their own place.
+      expect({ roots, ...roles, providerKey }).toEqual({ roots, ...base });
+      expect({ roots, ...roles }).toEqual({ roots, ...framesOf(record, "fingerprint", "agentIdentity") });
     }
+    expect(new Set(keys).size).toBe(variants.length);
   });
 
   test("a record of another engine that holds read roots opens its sealed values as on the base", () => {
     const record = corpusRecord("postgres-roots");
     expect(record.keysOutsideTheRecordType).toEqual([]);
-    for (const install of [() => undefined, installBundledPackages]) {
-      install();
-      const answer = readBack(record);
-      // The roots are a public member of every record, out of the identity projection: the digest is the base's, the
-      // password opens, and the roots read as stored.
-      expect([answer.identity, answer.digest]).toEqual([record.identity, record.digest]);
-      expect(answer.omitted).toEqual([]);
-      expect(answer.openedSecrets).toEqual(record.plaintextSha256);
-      expect(answer.readable.agentReadRoots).toEqual(record.stored.agentReadRoots as string[]);
-      forgetServerCatalog();
-    }
+    installBundledPackages();
+    const answer = readBack(record);
+    // The roots are a public member of every record, out of the identity projection: the digest is the base's, the
+    // password opens, and the roots read as stored.
+    expect([answer.identity, answer.digest]).toEqual([record.identity, record.digest]);
+    expect(answer.omitted).toEqual([]);
+    expect(answer.openedSecrets).toEqual(record.plaintextSha256);
+    expect(answer.readable.agentReadRoots).toEqual(record.stored.agentReadRoots as string[]);
   });
 
   test("each seed copy of a seed that carries read roots is the base's, and each refusal keeps its path", () => {

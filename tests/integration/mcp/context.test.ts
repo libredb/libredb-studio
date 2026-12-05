@@ -27,7 +27,11 @@ import { clearProviderCache, getOrCreateProvider } from "@/lib/db/factory";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
+import {
+  servingCommittedPackageOver,
+  servingCommittedPackages,
+  stoppedOpenImpl,
+} from "../../helpers/committed-package-catalog";
 import { logger } from "@/lib/logger";
 import {
   assertAgentCredentialWhereRequired,
@@ -340,11 +344,37 @@ describe("acquire", () => {
   });
 });
 
+/**
+ * PostgreSQL is served from its provider package (#3177), over an implementation whose open is stopped where a case
+ * reads what it was handed (`stoppedOpenImpl`): a package engine's MCP reads open its read-only statement session
+ * (`statementTarget`) and its read-only metadata session (`metadataTarget`), where a legacy engine's acquired a provider
+ * under each agent profile. `stopping` sets what the open records, installed with a host core around each describe.
+ */
+let stopping: (ctx: OpenContext) => Error = () => new Error("no case stated what the open records: a test defect");
+
+function servingStoppedPostgres(): void {
+  beforeAll(async () => {
+    installHostCore(createHostCore(), "test");
+    installServerCatalog(
+      await servingCommittedPackageOver(
+        "provider-postgres",
+        stoppedOpenImpl((ctx) => stopping(ctx)),
+      ),
+    );
+  });
+  afterAll(() => {
+    forgetServerCatalog();
+    forgetHostCore();
+  });
+}
+
 describe("a seed's Vault reference", () => {
   const REFERENCE = "${vault:secret/data/mcp/warehouse#password}";
   const VAULT_ADDR = "http://127.0.0.1:8200";
   const realFetch = globalThis.fetch;
   let vaultCalls: string[] = [];
+
+  servingStoppedPostgres();
 
   beforeEach(() => {
     vaultCalls = [];
@@ -374,16 +404,14 @@ describe("a seed's Vault reference", () => {
     ]);
   }
 
-  /** The password each Postgres provider was opened with, and the open stopped there, before any socket. */
+  /** The password each open of PostgreSQL's package was handed, and the open stopped there, before any socket. */
   function capturePasswords(): { readonly passwords: unknown[]; restore(): void } {
     const passwords: unknown[] = [];
-    const connect = spyOn(PostgresProvider.prototype, "connect").mockImplementation(async function (
-      this: PostgresProvider,
-    ) {
-      passwords.push(this.config.password);
-      throw new Error("stopped after the open read its password");
-    });
-    return { passwords, restore: () => connect.mockRestore() };
+    stopping = (ctx) => {
+      passwords.push(ctx.connection.password);
+      return new Error("stopped after the open read its password");
+    };
+    return { passwords, restore: () => undefined };
   }
 
   async function warehouse(context: McpConnectionContext) {
@@ -410,8 +438,8 @@ describe("a seed's Vault reference", () => {
     expect(vaultCalls).toEqual([]);
     const captured = capturePasswords();
     try {
-      await expect(context.acquire(connection, "agent-read-only", noWait())).rejects.toThrow("stopped after the open");
-      await expect(context.acquire(connection, "agent-operations", noWait())).rejects.toThrow("stopped after the open");
+      await expect(context.statementTarget(connection, noWait())).rejects.toThrow("stopped after the open");
+      await expect(context.metadataTarget(connection, noWait())).rejects.toThrow("stopped after the open");
     } finally {
       captured.restore();
     }
@@ -430,7 +458,7 @@ describe("a seed's Vault reference", () => {
     let refusal: unknown;
     let logged: unknown[][] = [];
     try {
-      refusal = await context.acquire(connection, "agent-read-only", noWait()).catch((error: unknown) => error);
+      refusal = await context.statementTarget(connection, noWait()).catch((error: unknown) => error);
       logged = [...errors.mock.calls];
     } finally {
       captured.restore();
@@ -461,9 +489,7 @@ describe("a seed's Vault reference", () => {
     const errors = spyOn(logger, "error").mockImplementation(() => {});
     let refusal: unknown;
     try {
-      refusal = await context
-        .acquire(await warehouse(context), "agent-read-only", noWait())
-        .catch((error: unknown) => error);
+      refusal = await context.statementTarget(await warehouse(context), noWait()).catch((error: unknown) => error);
     } finally {
       errors.mockRestore();
     }
@@ -487,7 +513,7 @@ describe("a seed's Vault reference", () => {
     let refusal: unknown;
     let logged: unknown[][] = [];
     try {
-      refusal = await context.acquire(connection, "agent-read-only", noWait()).catch((error: unknown) => error);
+      refusal = await context.statementTarget(connection, noWait()).catch((error: unknown) => error);
       logged = [...errors.mock.calls];
     } finally {
       captured.restore();
@@ -508,7 +534,7 @@ describe("a seed's Vault reference", () => {
     const context = new McpConnectionContext(alice);
     const captured = capturePasswords();
     try {
-      await expect(context.acquire(await warehouse(context), "agent-read-only", noWait())).rejects.toThrow(
+      await expect(context.statementTarget(await warehouse(context), noWait())).rejects.toThrow(
         "stopped after the open",
       );
     } finally {
@@ -524,6 +550,8 @@ describe("a seed's agent credential", () => {
   const VAULT_ADDR = "http://127.0.0.1:8200";
   const realFetch = globalThis.fetch;
 
+  servingStoppedPostgres();
+
   afterEach(() => {
     globalThis.fetch = realFetch;
     delete process.env.VAULT_ADDR;
@@ -532,16 +560,14 @@ describe("a seed's agent credential", () => {
     resetVaultCache();
   });
 
-  /** The user and password each Postgres provider was opened with, and the open stopped there, before any socket. */
+  /** The user and password each open of PostgreSQL's package was handed, and the open stopped there, before any socket. */
   function captureLogins(): { readonly logins: unknown[][]; restore(): void } {
     const logins: unknown[][] = [];
-    const connect = spyOn(PostgresProvider.prototype, "connect").mockImplementation(async function (
-      this: PostgresProvider,
-    ) {
-      logins.push([this.config.user, this.config.password]);
-      throw new Error("stopped after the open read its login");
-    });
-    return { logins, restore: () => connect.mockRestore() };
+    stopping = (ctx) => {
+      logins.push([ctx.connection.user, ctx.connection.password]);
+      return new Error("stopped after the open read its login");
+    };
+    return { logins, restore: () => undefined };
   }
 
   test("is what MCP signs in with, its references resolved, and never the seed's own login", async () => {
@@ -571,11 +597,10 @@ describe("a seed's agent credential", () => {
       throw new Error("seed:warehouse did not resolve");
     const captured = captureLogins();
     try {
-      await Promise.all(
-        (["agent-read-only", "agent-operations"] as const).map((profile) =>
-          expect(context.acquire(connection, profile, noWait())).rejects.toThrow("stopped after the open"),
-        ),
-      );
+      await Promise.all([
+        expect(context.statementTarget(connection, noWait())).rejects.toThrow("stopped after the open"),
+        expect(context.metadataTarget(connection, noWait())).rejects.toThrow("stopped after the open"),
+      ]);
     } finally {
       captured.restore();
     }
@@ -588,11 +613,13 @@ describe("a seed's agent credential", () => {
 });
 
 /**
- * The engine is PostgreSQL's record, crafted (`ROOTED`) to require read roots, installed with `withCatalog` around each
- * case that reads it; outside it the same engine is Studio's own record, which the registry does not name.
+ * The engine is PostgreSQL's record, served from its provider package (#3177) and crafted (`ROOTED`) to require read
+ * roots, installed with `withCatalog` around each case that reads it; outside it the same engine is its package's own
+ * record (`SERVED`), which grants none.
  */
 describe("an engine MCP reads only beneath read roots", () => {
-  const ROOTED = craftedCatalog({ postgres: { readRootsRequired: true } });
+  const SERVED = servingCommittedPackages("provider-postgres");
+  const ROOTED = craftedCatalog({ postgres: { readRootsRequired: true } }, {}, SERVED);
   const listed = (fields: Record<string, unknown> = {}): ManagedConnection => ({
     id: "seed:plant",
     name: "plant",
@@ -624,7 +651,9 @@ describe("an engine MCP reads only beneath read roots", () => {
     await withCatalog(ROOTED, () => {
       expect(() => assertReadRootsWhereRequired(listed({ agentReadRoots: roots }))).not.toThrow();
     });
-    expect(() => assertReadRootsWhereRequired(listed())).not.toThrow();
+    await withCatalog(SERVED, () => {
+      expect(() => assertReadRootsWhereRequired(listed())).not.toThrow();
+    });
   });
 
   test("an acquisition refuses it before anything is resolved or opened", async () => {
@@ -653,6 +682,10 @@ describe("an engine MCP reads only under an agent credential", () => {
   const required = (type: DatabaseType) => ({
     agentCredentialRequired: type === "postgres" || agentCredentialRequired[type],
   });
+
+  // PostgreSQL is served from its provider package (#3177): a check that reads its record reads the package's.
+  beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+  afterAll(forgetServerCatalog);
 
   test("refuses a connection with no agent credential in Studio's words, naming the connection", () => {
     let refusal: unknown;
@@ -922,7 +955,7 @@ describe("a connection of an engine an admitted provider package serves", () => 
 
   test("the metadata target of a legacy engine's connection is a host defect: MCP reads it under the operations profile", async () => {
     const refusal = await new McpConnectionContext(alice)
-      .metadataTarget(listed("postgres"), noWait())
+      .metadataTarget(listed("libredb"), noWait())
       .catch((error: unknown) => error);
     expect((refusal as Error).message).toBe(
       "MCP reads a legacy engine's schema under the agent-operations profile (`acquire`), never on its metadata session: a host defect.",
@@ -931,7 +964,7 @@ describe("a connection of an engine an admitted provider package serves", () => 
 
   test("the statement target of a legacy engine's connection is a host defect: MCP sends its statements under the read-only profile", async () => {
     const refusal = await new McpConnectionContext(alice)
-      .statementTarget(listed("postgres"), noWait())
+      .statementTarget(listed("libredb"), noWait())
       .catch((error: unknown) => error);
     expect(refusal).not.toBeInstanceOf(StudioProfileRefusal);
     expect((refusal as Error).message).toBe(

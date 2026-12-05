@@ -140,14 +140,16 @@ describe("client modules reach no server module", () => {
   test("the walker follows value edges into the factory and a driver, the control", () => {
     const reached = walk("src/lib/db/factory.ts");
     expect(reached).toContain("src/lib/db/factory.ts");
-    expect(reached).toContain("pg");
+    // A legacy engine's driver: `pg` until PostgreSQL moved into its provider package (#3177).
+    expect(reached.filter((specifier) => DRIVERS.includes(specifier)).length).toBeGreaterThan(0);
   });
 
   test("an engine's server overlay is a server module and its client overlay is not, the control", () => {
     const reached = walk("src/lib/agent/table-profile.ts");
-    expect(reached).toContain("src/lib/agent/languages/sql/engines/postgres.ts");
+    // LibreDB's overlay, since PostgreSQL's, the control until then, moved into its provider package (#3177).
+    expect(reached).toContain("src/lib/agent/languages/libredbkv/engines/libredb.ts");
     const server = (file: string) => SERVER.some((pattern) => pattern.test(file));
-    expect(server("src/lib/agent/languages/sql/engines/postgres.ts")).toBe(true);
+    expect(server("src/lib/agent/languages/libredbkv/engines/libredb.ts")).toBe(true);
     expect(server("src/lib/agent/languages/engines/server.ts")).toBe(true);
     expect(server("src/lib/agent/languages/engines/index.ts")).toBe(true);
     expect(server("src/lib/agent/languages/engines/legacy-client-overlays.generated.ts")).toBe(false);

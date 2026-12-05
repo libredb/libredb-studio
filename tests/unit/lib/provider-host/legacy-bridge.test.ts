@@ -412,23 +412,24 @@ describe("bridgedConsole", () => {
   });
 
   test("a bridged session's panels are its engine's row", () => {
-    for (const type of ["postgres", "libredb"] as const) {
+    // LibreDB's alone, whose row offers some panels and not others, since PostgreSQL, whose row offered every panel,
+    // moved into its provider package (#3177).
+    for (const type of ["libredb"] as const) {
       const { session } = bridgedConsole(createMockProvider({ type }), {});
       expect(session.panels).toBe(engineFacetsFor(type).monitoring);
     }
-    expect(Object.values(engineFacetsFor("postgres").monitoring).every((offer) => offer === "offered")).toBe(true);
     expect(
       Object.values(engineFacetsFor("libredb").monitoring).filter((offer) => offer === "not-offered"),
     ).toHaveLength(4);
   });
 
   test("a panel whose member the legacy provider does not hold is not offered on its session, and a provider holding every member keeps its engine's row", async () => {
-    const row = engineFacetsFor("postgres").monitoring;
-    const holding = createMockProvider({ type: "postgres" });
+    const row = engineFacetsFor("libredb").monitoring;
+    const holding = createMockProvider({ type: "libredb" });
     const getStorageStats = mock(async () => []);
-    const lacking = Object.assign(createMockProvider({ type: "postgres" }), { getStorageStats: undefined });
+    const lacking = Object.assign(createMockProvider({ type: "libredb" }), { getStorageStats: undefined });
     const inherited = Object.setPrototypeOf(
-      Object.assign(createMockProvider({ type: "postgres" }), { getStorageStats: undefined }),
+      Object.assign(createMockProvider({ type: "libredb" }), { getStorageStats: undefined }),
       { getStorageStats },
     ) as DatabaseProvider;
     delete (inherited as Partial<DatabaseProvider>).getStorageStats;
@@ -1239,7 +1240,7 @@ describe("bridgedConsole", () => {
         options: {},
         signal: new AbortController().signal,
         route: "test",
-        scrub: providerTextScrub({ id: "c", name: "c", type: "postgres", createdAt: new Date(0) }, "any"),
+        scrub: providerTextScrub({ id: "c", name: "c", type: "libredb", createdAt: new Date(0) }, "any"),
       },
     );
     expect(JSON.stringify(body.rows)).toBe(JSON.stringify([row, clean]));
@@ -1488,7 +1489,7 @@ describe("bridgedReadOnlyStatements", () => {
     });
     const { provider, queryReadOnly } = readOnlyFake(result);
     const readAllowance = new RunReadAllowance(5);
-    const open = { type: "postgres" as const, statementTimeoutMs: 1_234, readAllowance };
+    const open = { type: "libredb" as const, statementTimeoutMs: 1_234, readAllowance };
     const bridged = bridgedReadOnlyStatements(provider, open);
     const statement = `SELECT ${marker()}`;
 
@@ -1521,7 +1522,7 @@ describe("bridgedReadOnlyStatements", () => {
     expect(bridged.answered()).toBe(result);
 
     const executing = readOnlyFake(resultOf([]));
-    const withoutAllowance = bridgedReadOnlyStatements(executing.provider, { type: "postgres", statementTimeoutMs: 9 });
+    const withoutAllowance = bridgedReadOnlyStatements(executing.provider, { type: "libredb", statementTimeoutMs: 9 });
     const empty = await withoutAllowance.session.execute(
       readOnlyRequest({ budget: { maxRows: 1, maxBytes: 2 } }),
       contextOf(),
@@ -1558,7 +1559,7 @@ describe("bridgedReadOnlyStatements", () => {
 
   test("the bridge's console session is no read-only statement session, and the read-only one offers nothing but execute", async () => {
     const { provider, queryReadOnly } = readOnlyFake(resultOf([]));
-    const bridged = bridgedReadOnlyStatements(provider, { type: "postgres", statementTimeoutMs: 10 });
+    const bridged = bridgedReadOnlyStatements(provider, { type: "libredb", statementTimeoutMs: 10 });
 
     expect(bridgedConsole(provider, {}).session.readOnlyStatements).toBe(false);
     expect(bridged.session.readOnlyStatements).toBe(true);
@@ -1589,7 +1590,7 @@ describe("bridgedReadOnlyStatements", () => {
     const rejection = new Error(marker());
     const rejecting = readOnlyFake(rejection);
     const failed = await failure(() =>
-      bridgedReadOnlyStatements(rejecting.provider, { type: "postgres", statementTimeoutMs: 10 }).session.execute(
+      bridgedReadOnlyStatements(rejecting.provider, { type: "libredb", statementTimeoutMs: 10 }).session.execute(
         readOnlyRequest({ budget: { maxRows: 1, maxBytes: 1 } }),
         contextOf(),
       ),
@@ -1837,7 +1838,7 @@ function unitRequest(statement: string, over: Partial<ExecuteRequest> = {}): Exe
 
 describe("bridgedScriptUnit", () => {
   test("a script unit session sends an earlier unit as written, with the run id only where the provider cancels and the request's scope, and never prepares or probes it", async () => {
-    const [unit] = unitsOf("SELECT * FROM t", "postgres");
+    const [unit] = unitsOf("SELECT * FROM t", "libredb");
     const scope = marker();
     const runId = marker();
     const cancelling = fake(resultOf(rowsOf(2)), {
@@ -1868,26 +1869,26 @@ describe("bridgedScriptUnit", () => {
       return { query: callsOf(provider.query)[0]?.[0], prepared: callsOf(provider.prepareQuery) };
     };
 
-    const read = await sent("SELECT * FROM t", "postgres");
+    const read = await sent("SELECT * FROM t", "libredb");
     expect(read.query).toBe("SELECT * FROM t LIMIT 50 OFFSET 0");
     expect(read.prepared).toEqual([["SELECT * FROM t", { limit: 50 }]]);
     expect(read.prepared[0]?.[1]).not.toBe(options);
 
-    const batch = await sent("INSERT INTO t VALUES (1); SELECT * FROM t", "postgres", batchUnitsOf);
+    const batch = await sent("INSERT INTO t VALUES (1); SELECT * FROM t", "libredb", batchUnitsOf);
     expect(batch.query).toBe("INSERT INTO t VALUES (1); SELECT * FROM t LIMIT 50 OFFSET 0");
     expect(batch.prepared).toEqual([["SELECT * FROM t", { limit: 50 }]]);
 
-    const moduleBody = await sent("CREATE PROCEDURE p AS SELECT 1; SELECT * FROM t", "postgres", batchUnitsOf);
+    const moduleBody = await sent("CREATE PROCEDURE p AS SELECT 1; SELECT * FROM t", "libredb", batchUnitsOf);
     expect(moduleBody.query).toBe("CREATE PROCEDURE p AS SELECT 1; SELECT * FROM t");
     expect(moduleBody.prepared).toEqual([]);
 
-    const write = await sent("INSERT INTO t VALUES (1)", "postgres");
+    const write = await sent("INSERT INTO t VALUES (1)", "libredb");
     expect(write.query).toBe("INSERT INTO t VALUES (1)");
     expect(write.prepared).toEqual([]);
   });
 
   test("a script unit session offers execute honouring offset, and cancel and endScope as the console session offers them, and nothing else", async () => {
-    const [unit] = unitsOf("SELECT 1", "postgres");
+    const [unit] = unitsOf("SELECT 1", "libredb");
     const cancelQuery = mock<(runId: string) => Promise<boolean>>(async () => true);
     const endOpenQueryTransaction = mock<(scope: string) => Promise<string>>(async () => "rolled-back");
     const both = bridgedScriptUnit(fake(resultOf([]), { cancelQuery, endOpenQueryTransaction }), { unit });
@@ -1928,12 +1929,12 @@ describe("bridgedScriptUnit", () => {
   });
 
   test("a script unit's failure that names the bound Studio added says so, and passes by reference", async () => {
-    const [last] = unitsOf("SELECT * FROM t", "postgres");
+    const [last] = unitsOf("SELECT * FROM t", "libredb");
     const bounded = new Error('syntax error at or near "LIMIT"');
     const caught = await failure(() =>
       bridgedScriptUnit(fake(bounded), {
         unit: last,
-        tailBound: { dialect: "postgres", options: { limit: 50 } },
+        tailBound: { dialect: "libredb", options: { limit: 50 } },
       }).session.execute(unitRequest(last.sql), contextOf()),
     );
     expect(caught).toBe(bounded);
@@ -1949,18 +1950,18 @@ describe("bridgedScriptUnit", () => {
   });
 
   test("a script unit answers one source per result set, its page applied exactly when the prepare bounded it, and its page's row limit is every row it returned", async () => {
-    const [read] = unitsOf("SELECT n FROM t", "postgres");
+    const [read] = unitsOf("SELECT n FROM t", "libredb");
     const result = resultOf(rowsOf(3), {
       resultSets: [
         { rows: rowsOf(3), fields: ["n"] },
         { rows: [{ m: 9 }], fields: ["m"] },
       ],
     });
-    const bounded = bridgedScriptUnit(fake(result), { unit: read, tailBound: { dialect: "postgres", options: {} } });
+    const bounded = bridgedScriptUnit(fake(result), { unit: read, tailBound: { dialect: "libredb", options: {} } });
     const earlier = bridgedScriptUnit(fake(resultOf(rowsOf(7))), { unit: read });
     const own = bridgedScriptUnit(fake(resultOf([])), {
-      unit: unitsOf("SELECT n FROM t LIMIT 9", "postgres")[0] as ExecutionUnit,
-      tailBound: { dialect: "postgres", options: {} },
+      unit: unitsOf("SELECT n FROM t LIMIT 9", "libredb")[0] as ExecutionUnit,
+      tailBound: { dialect: "libredb", options: {} },
     });
 
     expect(() => bounded.answered()).toThrow(
@@ -1985,10 +1986,10 @@ describe("bridgedScriptUnit", () => {
   });
 
   test("a script unit session sent a statement other than its unit's text is a host defect, named, and calls nothing", async () => {
-    const [unit] = unitsOf("SELECT * FROM t", "postgres");
+    const [unit] = unitsOf("SELECT * FROM t", "libredb");
     const provider = fake(resultOf([]));
     const caught = await failure(() =>
-      bridgedScriptUnit(provider, { unit, tailBound: { dialect: "postgres", options: {} } }).session.execute(
+      bridgedScriptUnit(provider, { unit, tailBound: { dialect: "libredb", options: {} } }).session.execute(
         unitRequest(`SELECT ${marker()}`),
         contextOf(),
       ),
@@ -2009,7 +2010,7 @@ function transactionUnitRequest(statement: string, over: Partial<ExecuteRequest>
 
 describe("bridgedTransactionScriptUnit", () => {
   test("a unit of a script inside a transaction is sent as written through queryInTransaction alone, and answers the session state read after it", async () => {
-    const [unit] = unitsOf("UPDATE t SET a = 1", "postgres");
+    const [unit] = unitsOf("UPDATE t SET a = 1", "libredb");
     const cancelQuery = mock(async () => true);
     const endOpenQueryTransaction = mock(async () => "none");
     const fx = transactionalFake(undefined, { cancelQuery, endOpenQueryTransaction });
@@ -2038,7 +2039,7 @@ describe("bridgedTransactionScriptUnit", () => {
   test("the last unit of a script inside a transaction is prepared whole when it is one statement and sent as written otherwise, never probed", async () => {
     const options: QueryPrepareOptions = { limit: 50 };
     const single = transactionalFake();
-    const [read] = unitsOf("SELECT * FROM t", "postgres");
+    const [read] = unitsOf("SELECT * FROM t", "libredb");
 
     const readAnswer = await bridgedTransactionScriptUnit(single.provider, {
       unit: read,
@@ -2050,7 +2051,7 @@ describe("bridgedTransactionScriptUnit", () => {
     expect(callsOf(single.provider.queryInTransaction)).toEqual([["SELECT * FROM t LIMIT 50 OFFSET 0"]]);
     expect(readAnswer.pageApplied).toBe(true);
 
-    const batch = transactionalFake(undefined, { type: "postgres" });
+    const batch = transactionalFake(undefined, { type: "libredb" });
     const [both] = batchUnitsOf("INSERT INTO t VALUES (1); SELECT * FROM t");
     expect(both.statements).toHaveLength(2);
 
@@ -2065,7 +2066,7 @@ describe("bridgedTransactionScriptUnit", () => {
   });
 
   test("a transaction script unit's failure that names the bound Studio added says so, passes by reference, and reads no state after it", async () => {
-    const [last] = unitsOf("SELECT * FROM t", "postgres");
+    const [last] = unitsOf("SELECT * FROM t", "libredb");
     const bounded = new Error('syntax error at or near "LIMIT"');
     const fx = transactionalFake();
     fx.provider.queryInTransaction.mockImplementation(async () => {
@@ -2115,7 +2116,7 @@ describe("bridgedTransactionScriptUnit", () => {
   });
 
   test("a transaction script unit session offers execute honouring offset and the transaction facet, and nothing else", async () => {
-    const [unit] = unitsOf("SELECT 1", "postgres");
+    const [unit] = unitsOf("SELECT 1", "libredb");
     const fx = transactionalFake(undefined, {
       cancelQuery: mock(async () => true),
       endOpenQueryTransaction: mock(async () => "rolled-back"),
@@ -2145,7 +2146,7 @@ describe("bridgedTransactionScriptUnit", () => {
   });
 
   test("a transaction script unit session sent another statement or a statement outside the transaction is a host defect, named, and calls nothing", async () => {
-    const [unit] = unitsOf("SELECT * FROM t", "postgres");
+    const [unit] = unitsOf("SELECT * FROM t", "libredb");
     const fx = transactionalFake();
     const session = () => bridgedTransactionScriptUnit(fx.provider, { unit, lastUnitOptions: {} }).session;
 
@@ -2165,7 +2166,7 @@ describe("bridgedTransactionScriptUnit", () => {
   });
 
   test("a transaction script unit answers one source per result set, and its page's row limit is every row it returned", async () => {
-    const [read] = unitsOf("SELECT n FROM t", "postgres");
+    const [read] = unitsOf("SELECT n FROM t", "libredb");
     const result = resultOf(rowsOf(3), {
       resultSets: [
         { rows: rowsOf(3), fields: ["n"] },

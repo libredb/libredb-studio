@@ -6,12 +6,19 @@
  * This file keeps the real factory and stands in for the SSH tunnel module alone, so `createSSHTunnel`'s call count is
  * the bastion dial an end user's Test click causes.
  */
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { craftedCatalog } from "../../helpers/package-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177): core decides its tunnel from the package's record before
+// any dial, as it decides a legacy engine's.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 const mockGetSession = mock(async () => ({ role: "admin", username: "admin" }));
 
@@ -93,7 +100,11 @@ describe("POST /api/db/test-connection with an SSH tunnel core refuses (FND-2 sl
       },
     });
 
-    const res = await withCatalog(craftedCatalog({ postgres: { sshTunnel: sentence } }), () => POST(req as never));
+    const res = await withCatalogInPlaceOf(
+      fileCatalog,
+      craftedCatalog({ postgres: { sshTunnel: sentence } }, {}, fileCatalog()),
+      () => POST(req as never),
+    );
     const body = await parseResponseJSON<{ error: string; code: string }>(res);
 
     expect(res.status).toBe(400);

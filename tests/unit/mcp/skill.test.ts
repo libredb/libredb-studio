@@ -19,7 +19,7 @@
  * parked outside the repository until M18b (owner, 2026-12-04), so the plugin's homepage is this repository, its
  * documentation is its own README, and no file of the plugin links a Studio document the repository does not hold.
  */
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -36,6 +36,13 @@ import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
 import { registeredMcpToolNames } from "../../helpers/mcp-tool-names";
 import { namedLabels, trackedFiles } from "../../helpers/repo-text-scope";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 pinMcpTestEnvironment();
 

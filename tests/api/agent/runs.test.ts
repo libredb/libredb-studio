@@ -7,7 +7,7 @@
  * flag is off.
  */
 
-import { describe, test, expect, mock, spyOn, beforeEach, afterEach } from "bun:test";
+import { describe, test, expect, mock, spyOn, beforeEach, afterEach, beforeAll, afterAll } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
@@ -23,19 +23,14 @@ import * as realDb from "@/lib/db";
 import * as realManifest from "@/lib/agent/agent-manifest";
 import type { AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
-import { ConnectionError, DatabaseConfigError } from "@/lib/db/errors";
-import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
-import { secretForms } from "@/lib/db/utils/server-text";
 import { LLMConfigError } from "@/lib/llm/types";
 import { AgentRunStoreError, AgentRunUnavailableError } from "@/lib/agent/run-store";
 import { agentPosture, noAdapterSentence } from "@/lib/agent/posture";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { AGENT_WORKFLOW_SENDS_STATEMENTS, type AgentRunWorkflowType } from "@/lib/agent/types";
-import { getDBConfig } from "@/lib/db-ui-config";
-import { createDatabaseProvider } from "@/lib/db/factory";
-import type { DatabaseProvider } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
+import type { DatabaseType } from "@/lib/types";
+import { craftedCatalog } from "../../helpers/package-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 import { servedResolveOver } from "../../helpers/served-resolve";
 import {
   AGENT_PACKAGE_ENGINES,
@@ -45,7 +40,7 @@ import {
   type AgentPackageLanguageOptions,
   offByOneByte,
 } from "../../helpers/agent-package-catalog";
-import { servedEngineRecord, servedEngines, serverCatalogInstalled } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { BUNDLED_CLIENT_PACKS } from "../../helpers/bundled-agent-registry";
 
 /** The display names of the served engines whose records grant agent execution, in the catalog's order. */
@@ -56,6 +51,12 @@ function servedExecutingNames(): string[] {
 }
 
 const { SeedConnectionError } = realSeed;
+
+// PostgreSQL is served from its provider package (#3177), so every case resolves its record from the committed package's
+// catalog, and a case that crafts a grant crafts it on that catalog.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 // ─── Session ────────────────────────────────────────────────────────────────
 
@@ -781,8 +782,10 @@ describe("POST /api/agent/runs", () => {
     // PostgreSQL's record, crafted to offer agent mode no reading.
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type: "postgres" });
 
-    const res = await withCatalog(craftedCatalog({ postgres: { agentReadings: [] } }), () =>
-      POST(startRequest({ ...VALID_BODY, workflowType: "operations" })),
+    const res = await withCatalogInPlaceOf(
+      fileCatalog,
+      craftedCatalog({ postgres: { agentReadings: [] } }, {}, fileCatalog()),
+      () => POST(startRequest({ ...VALID_BODY, workflowType: "operations" })),
     );
     const body = await parseResponseJSON<{ error: string; refused?: string }>(res);
 
@@ -803,8 +806,10 @@ describe("POST /api/agent/runs", () => {
   test("refuses a run that sends statements on a connection without read roots where the engine record requires them", async () => {
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:sales", name: "Sales", type: "postgres" });
 
-    const res = await withCatalog(craftedCatalog({ postgres: { readRootsRequired: true } }), () =>
-      POST(startRequest({ ...VALID_BODY, workflowType: "investigation" })),
+    const res = await withCatalogInPlaceOf(
+      fileCatalog,
+      craftedCatalog({ postgres: { readRootsRequired: true } }, {}, fileCatalog()),
+      () => POST(startRequest({ ...VALID_BODY, workflowType: "investigation" })),
     );
     const body = await parseResponseJSON<{ error: string; refused?: string }>(res);
 
@@ -815,7 +820,6 @@ describe("POST /api/agent/runs", () => {
     expect(body.refused).toBe("read-roots-required");
     expect(mockStart).not.toHaveBeenCalled();
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
-    expect(serverCatalogInstalled()).toBe(false);
   });
 
   test("the refusal is the registry's engine-neutral sentence: the shared route imports nothing of a provider", () => {
@@ -829,18 +833,22 @@ describe("POST /api/agent/runs", () => {
   test("plan mode opens on a connection without read roots where the engine record requires them, and roots open the investigation", async () => {
     // PostgreSQL's record, crafted to require read roots and to offer agent mode no reading.
     const rootless = { id: "seed:sales", name: "Sales", type: "postgres" };
-    await withCatalog(craftedCatalog({ postgres: { readRootsRequired: true, agentReadings: [] } }), async () => {
-      mockResolveConnection.mockResolvedValueOnce(rootless);
-      expect((await POST(startRequest({ ...VALID_BODY, mode: "planning" }))).status).toBe(202);
-      // The operations workflow is not opened here at all: the record offers agent mode no curated reading, roots or not.
-      mockResolveConnection.mockResolvedValueOnce(rootless);
-      expect((await POST(startRequest({ ...VALID_BODY, workflowType: "operations" }))).status).toBe(400);
-      mockResolveConnection.mockResolvedValueOnce({
-        ...rootless,
-        agentReadRoots: [`root-${crypto.randomUUID()}`],
-      } as never);
-      expect((await POST(startRequest({ ...VALID_BODY, workflowType: "investigation" }))).status).toBe(202);
-    });
+    await withCatalogInPlaceOf(
+      fileCatalog,
+      craftedCatalog({ postgres: { readRootsRequired: true, agentReadings: [] } }, {}, fileCatalog()),
+      async () => {
+        mockResolveConnection.mockResolvedValueOnce(rootless);
+        expect((await POST(startRequest({ ...VALID_BODY, mode: "planning" }))).status).toBe(202);
+        // The operations workflow is not opened here at all: the record offers agent mode no curated reading, roots or not.
+        mockResolveConnection.mockResolvedValueOnce(rootless);
+        expect((await POST(startRequest({ ...VALID_BODY, workflowType: "operations" }))).status).toBe(400);
+        mockResolveConnection.mockResolvedValueOnce({
+          ...rootless,
+          agentReadRoots: [`root-${crypto.randomUUID()}`],
+        } as never);
+        expect((await POST(startRequest({ ...VALID_BODY, workflowType: "investigation" }))).status).toBe(202);
+      },
+    );
     expect(mockStart).toHaveBeenCalledTimes(2);
   });
 
@@ -910,7 +918,7 @@ describe("POST /api/agent/runs", () => {
     const body = await parseResponseJSON<{ error: string; refused?: string }>(res);
 
     expect(res.status).toBe(400);
-    expect(body.error).toBe(realManifest.notReviewedSentence(getDBConfig("postgres").label, true));
+    expect(body.error).toBe(realManifest.notReviewedSentence(servedEngineRecord("postgres").displayName, true));
     expect(body.refused).toBe("engine-unsupported");
     expect(mockStart).not.toHaveBeenCalled();
     expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
@@ -1633,244 +1641,10 @@ describe("GET /api/agent/runs/[runId]/stream", () => {
 });
 
 // ─── Server-level connections (#1530) ───────────────────────────────────────
-describe("POST /api/agent/runs on a server-level connection (#1530)", () => {
-  const SERVER = { id: "seed:sales", name: "Sales", type: "postgres", host: "db.internal", database: "" };
-  const defaultConnection = async (body: { connectionId?: string }) => ({
-    id: body.connectionId ?? "seed:sales",
-    name: "Sales",
-    type: "postgres",
-  });
-
-  beforeEach(() => {
-    mockResolveConnection.mockImplementation(async () => SERVER);
-    mockForCatalog.mockImplementation(async () => ({}));
-    mockForCatalog.mockClear();
-    mockStart.mockClear();
-  });
-
-  afterEach(() => {
-    mockResolveConnection.mockImplementation(defaultConnection);
-  });
-
-  /** A catalog open that never settles: only the request's own wait ends it, as `openOnce` ends a caller's wait. */
-  function catalogOpenNeverSettles(reached: () => void) {
-    mockGetOrCreateProvider.mockImplementationOnce((async (...args: unknown[]) => {
-      const wait = args[3] as { readonly signal: AbortSignal } | undefined;
-      reached();
-      return new Promise((_resolve, reject) => {
-        wait?.signal.addEventListener("abort", () => reject(wait.signal.reason), { once: true });
-      });
-    }) as never);
-  }
-
-  test("a run whose client leaves while its catalog opens answers 499 and opens no run", async () => {
-    const opening = Promise.withResolvers<void>();
-    catalogOpenNeverSettles(opening.resolve);
-    const controller = new AbortController();
-    const answer = POST(
-      new Request("http://localhost:3000/api/agent/runs", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...VALID_BODY, catalog: "shop" }),
-        signal: controller.signal,
-      }),
-    );
-    await opening.promise;
-    controller.abort();
-
-    const res = await answer;
-    const body = await parseResponseJSON<Record<string, unknown>>(res);
-
-    expect(res.status).toBe(499);
-    expect(body).toMatchObject({ code: "QUERY_CANCELLED", kind: "cancelled", outcome: "not-sent" });
-    const opened = mockGetOrCreateProvider.mock.calls.at(-1) as unknown[] | undefined;
-    expect(opened?.[3]).toMatchObject({ signal: expect.any(AbortSignal) });
-    expect(mockForCatalog).not.toHaveBeenCalled();
-    expect(mockStart).not.toHaveBeenCalled();
-  });
-
-  test("a run whose catalog open outlasts its engine's connect budget answers 504 studio-timeout-refusal not-sent", async () => {
-    budgetOverride = 40;
-    catalogOpenNeverSettles(() => {});
-
-    const res = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-    const body = await parseResponseJSON<Record<string, unknown>>(res);
-
-    expect(res.status).toBe(504);
-    expect(body).toMatchObject({
-      error: "The connection did not open within 0.1 seconds, so Studio stopped waiting for it and sent nothing.",
-      kind: "studio-timeout-refusal",
-      outcome: "not-sent",
-    });
-    expect(mockStart).not.toHaveBeenCalled();
-  });
-
-  test("a run reads the database it names, which is part of its identity and echoed back", async () => {
-    const res = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-    expect(res.status).toBe(202);
-    expect((await parseResponseJSON<{ catalog?: string }>(res)).catalog).toBe("shop");
-    const shop = mockStart.mock.calls.at(-1)?.[0];
-    expect(shop?.catalog).toBe("shop");
-    await POST(startRequest({ ...VALID_BODY, catalog: "analytics" }));
-    expect(mockStart.mock.calls.at(-1)?.[0].connectionIdentity).not.toBe(shop?.connectionIdentity);
-  });
-
-  test("a tunnelled server-level connection reaches its whole server, read without opening its tunnel (FND-2 slice 5)", async () => {
-    mockResolveConnection.mockImplementation(async () => ({
-      ...SERVER,
-      port: 5432,
-      sshTunnel: { enabled: true, host: "bastion", port: 22, username: "jump", authMethod: "password" },
-    }));
-
-    const res = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-
-    expect(res.status).toBe(202);
-    expect(mockStart.mock.calls.at(-1)?.[0].catalog).toBe("shop");
-  });
-
-  test("no database, one the role cannot open, a malformed one, or one on a pinned connection is refused", async () => {
-    expect((await POST(startRequest(VALID_BODY))).status).toBe(400);
-    expect((await POST(startRequest({ ...VALID_BODY, catalog: 5 }))).status).toBe(400);
-    mockForCatalog.mockImplementation(async () => {
-      throw new DatabaseConfigError('"payroll" is not a database this PostgreSQL connection can open', "postgres");
-    });
-    expect((await POST(startRequest({ ...VALID_BODY, catalog: "payroll" }))).status).toBe(400);
-    mockResolveConnection.mockImplementation(async () => ({ ...SERVER, database: "sales" }));
-    expect((await POST(startRequest({ ...VALID_BODY, catalog: "shop" }))).status).toBe(400);
-    expect(mockStart).not.toHaveBeenCalled();
-  });
-
-  /** The postgres provider's own `getCapabilities`, spied to declare catalog sessions on every connection. */
-  async function declaringCatalogSessions(connection: DatabaseConnection): Promise<{ mockRestore(): void }> {
-    const prototype = Object.getPrototypeOf(await createDatabaseProvider(connection)) as DatabaseProvider;
-    const original = prototype.getCapabilities;
-    return spyOn(prototype, "getCapabilities").mockImplementation(function (this: DatabaseProvider) {
-      return { ...original.call(this), catalogSessions: true };
-    });
-  }
-
-  test("a provider that declares catalog sessions on a connection naming a database is not read: a catalog is refused by name, and a run without one starts", async () => {
-    const naming = { ...SERVER, database: "sales" } as DatabaseConnection;
-    mockResolveConnection.mockImplementation(async () => naming);
-    const capabilities = await declaringCatalogSessions(naming);
-    try {
-      const refused = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-      expect(refused.status).toBe(400);
-      expect((await parseResponseJSON<{ error: string }>(refused)).error).toBe(
-        "catalog names a database only on a connection that reaches a whole server, and Studio does not read this one as one: it names its own database, so Studio honours no session per database its provider declares",
-      );
-      expect(mockForCatalog).not.toHaveBeenCalled();
-      expect(mockStart).not.toHaveBeenCalled();
-
-      expect((await POST(startRequest(VALID_BODY))).status).toBe(202);
-    } finally {
-      capabilities.mockRestore();
-    }
-  });
-
-  test("a provider that declares catalog sessions on an engine Studio's record does not hold is not read: a catalog is refused by name", async () => {
-    // The route reads a provider's declaration only on a record that offers a catalog, which a package record never
-    // does, so the legacy stand-in carries the case on a crafted record of it that holds no catalog sessions.
-    const server = SERVER as DatabaseConnection;
-    mockResolveConnection.mockImplementation(async () => server);
-    const capabilities = await declaringCatalogSessions(server);
-    try {
-      const refused = await withCatalog(craftedCatalog({ postgres: { serverLevelAtCatalogChoice: false } }), () =>
-        POST(startRequest({ ...VALID_BODY, catalog: "shop" })),
-      );
-      expect(refused.status).toBe(400);
-      expect((await parseResponseJSON<{ error: string }>(refused)).error).toBe(
-        "catalog names a database only on a connection that reaches a whole server, and Studio does not read this one as one: its provider declares a session per database, which Studio grants no postgres connection",
-      );
-      expect(mockForCatalog).not.toHaveBeenCalled();
-      expect(mockStart).not.toHaveBeenCalled();
-    } finally {
-      capabilities.mockRestore();
-    }
-  });
-
-  test("a configuration error of Studio's own keeps its answer when the credential occurs only in a frame line of its stack", async () => {
-    const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
-    mockResolveConnection.mockImplementation(async () => ({ ...SERVER, password }));
-    const message = "No API key is configured for the model";
-    mockAdmitAgentModel.mockImplementation(async () => {
-      const error = new LLMConfigError(message, "openai");
-      error.stack = `LLMConfigError: ${message}\n    at admit (/srv/${password}/.next/server/chunk.js:1:2)`;
-      throw error;
-    });
-    const res = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-    const body = await parseResponseJSON<{ error: string; code: string }>(res);
-    expect(res.status).toBe(503);
-    expect(body.error).toBe(message);
-  });
-
-  test("a start whose editor provider fails with the connection's credential in its text answers its status, code and kind without it, and logs without it", async () => {
-    const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
-    mockResolveConnection.mockImplementation(async () => ({ ...SERVER, password }));
-    mockForCatalog.mockImplementation(async () => {
-      throw new ConnectionError(`could not open shop as ${password}`, "postgres");
-    });
-    const logged = [spyOn(logger, "error"), spyOn(logger, "warn"), spyOn(logger, "info")].map((spy) =>
-      spy.mockImplementation(() => {}),
-    );
-    try {
-      const res = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-      const answer = await parseResponseJSON<Record<string, unknown>>(res);
-      const body = JSON.stringify(answer);
-
-      expect(res.status).toBe(503);
-      expect(answer).toMatchObject({ code: "CONNECTION_ERROR", retryable: true, kind: "connection" });
-      expect(answer.error).toBe(withheldErrorMessage("ConnectionError"));
-      const calls = JSON.stringify(
-        logged.flatMap((spy) => spy.mock.calls),
-        (_key, value: unknown) => (value instanceof Error ? { message: value.message, stack: value.stack } : value),
-      );
-      for (const form of secretForms([password])) {
-        expect(body).not.toContain(form);
-        expect(calls).not.toContain(form);
-      }
-      expect(mockStart).not.toHaveBeenCalled();
-    } finally {
-      for (const spy of logged) spy.mockRestore();
-    }
-  });
-
-  test("under an agent credential, a start whose editor provider echoes the connection's own password answers its status, code and kind and logs without it, since that provider is built from it", async () => {
-    const password = `${crypto.randomUUID()}/${crypto.randomUUID().slice(0, 8)}`;
-    mockResolveConnection.mockImplementation(async () => ({
-      ...SERVER,
-      password,
-      agentUser: "agent_reader",
-      agentPassword: crypto.randomUUID(),
-    }));
-    mockForCatalog.mockImplementation(async () => {
-      throw new ConnectionError(`could not open shop as ${password}`, "postgres");
-    });
-    const logged = [spyOn(logger, "error"), spyOn(logger, "warn"), spyOn(logger, "info")].map((spy) =>
-      spy.mockImplementation(() => {}),
-    );
-    try {
-      const res = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
-      const answer = await parseResponseJSON<Record<string, unknown>>(res);
-      const body = JSON.stringify(answer);
-
-      expect(res.status).toBe(503);
-      expect(answer).toMatchObject({ code: "CONNECTION_ERROR", retryable: true, kind: "connection" });
-      expect(answer.error).toBe(withheldErrorMessage("ConnectionError"));
-      const calls = JSON.stringify(
-        logged.flatMap((spy) => spy.mock.calls),
-        (_key, value: unknown) => (value instanceof Error ? { message: value.message, stack: value.stack } : value),
-      );
-      for (const form of secretForms([password])) {
-        expect(body).not.toContain(form);
-        expect(calls).not.toContain(form);
-      }
-      expect(mockStart).not.toHaveBeenCalled();
-    } finally {
-      for (const spy of logged) spy.mockRestore();
-    }
-  });
-});
+// The server-level cases (a run naming its database, its catalog open's waits and failures) left with PostgreSQL's
+// legacy provider (#3177): no legacy engine left opens a server-level connection, and the host serves a provider
+// package no catalog session, so a catalog on a package engine's connection is refused, as the package describe below
+// pins.
 
 /*
   A connection of an engine an admitted provider package serves, resolved through the served resolve and read by its
@@ -1883,7 +1657,7 @@ describe("POST /api/agent/runs on a provider package's engine", () => {
 
   /** The status and body of a start on a connection of `type`, and the served executing engines, with the package catalog installed. */
   async function startOn(type: string, body: Record<string, unknown>) {
-    return withCatalog(agentPackageCatalog(), async () => {
+    return withCatalogInPlaceOf(fileCatalog, agentPackageCatalog(), async () => {
       mockResolveConnection.mockResolvedValueOnce({ id: "seed:acme", name: "Acme", type });
       const res = await POST(startRequest({ ...VALID_BODY, connectionId: "seed:acme", ...body }));
       return {
@@ -1924,7 +1698,7 @@ describe("POST /api/agent/runs on a provider package's engine", () => {
   });
 
   test("a package engine granted agent execution is refused by name at start where its package takes no read-only execute, its row reviewing no grammar", async () => {
-    const record = await withCatalog(agentPackageCatalog(), () => servedEngineRecord(EXECUTING));
+    const record = await withCatalogInPlaceOf(fileCatalog, agentPackageCatalog(), () => servedEngineRecord(EXECUTING));
     // Vacuity: the row grants the language and agent execution and reviews no grammar.
     expect(record.grants).toMatchObject({ statementLanguage: "sql", agentExecution: true, reviewedGrammar: false });
     expect(record.offers.readOnlyStatements).toBe(false);
@@ -1977,7 +1751,7 @@ describe("POST /api/agent/runs on a provider package's engine", () => {
    * installed, and the availability the start route reads of `body`'s workflow in agent mode under that catalog.
    */
   const startSpoken = (body: Record<string, unknown>, options: AgentPackageLanguageOptions = {}) =>
-    withCatalog(agentPackageLanguageCatalog(options), async () => {
+    withCatalogInPlaceOf(fileCatalog, agentPackageLanguageCatalog(options), async () => {
       mockStart.mockClear();
       mockResolveConnection.mockResolvedValueOnce({ id: "seed:acme", name: "Acme", type: AGENT_PACKAGE_LANGUAGE });
       const res = await POST(startRequest({ ...VALID_BODY, connectionId: "seed:acme", ...body }));

@@ -139,7 +139,9 @@ const mockStatus = mock(async (runId: string) => {
   return record === undefined ? null : { record, cancellationRequested: false };
 });
 
-const SEED_CONNECTION = { id: "seed:sales", name: "Sales", type: "postgres" };
+// The legacy acquisition is stood in for, so the connection is a legacy engine's: LibreDB's, the legacy engine left that grants
+// agent execution since PostgreSQL moved into its provider package (#3177).
+const SEED_CONNECTION = { id: "seed:sales", name: "Sales", type: "libredb" };
 
 type ProfiledProvider = { queryReadOnly?: typeof mockQueryReadOnly; query: typeof mockQuery };
 
@@ -530,18 +532,18 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
   test("refuses to replay on an engine the review record does not list, naming it, and never calls queryReadOnly", async () => {
     // Whatever acquirer hands the provider over: the refusal is core's, keyed on the resolved connection's type, in
     // the read path every replay passes, not the factory's alone.
-    // Every legacy engine is on the review record since Snowflake's move, so PostgreSQL's record is crafted off it.
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:sales", name: "Sales", type: "postgres" });
+    // Every legacy engine is on the review record, so LibreDB's record is crafted off it.
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:sales", name: "Sales", type: "libredb" });
     const errorLog = spyOn(logger, "error").mockImplementation(() => {});
     try {
-      const res = await withCatalog(craftedCatalog({ postgres: { agentExecution: false } }), () =>
+      const res = await withCatalog(craftedCatalog({ libredb: { agentExecution: false } }), () =>
         POST(request(), params()),
       );
       const body = await parseResponseJSON<{ error: string }>(res);
 
       expect(res.status).toBe(500);
       expect(body.error).toBe(
-        'Provider type "postgres" is not on the review record of engines that run agent and MCP statements, so no statement is sent on it, whatever its provider implements',
+        'Provider type "libredb" is not on the review record of engines that run agent and MCP statements, so no statement is sent on it, whatever its provider implements',
       );
       expect(mockQueryReadOnly).not.toHaveBeenCalled();
       expect(mockQuery).not.toHaveBeenCalled();

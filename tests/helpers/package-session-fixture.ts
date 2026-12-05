@@ -30,6 +30,7 @@ import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "@/lib/provider-host/
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { type EngineRecord, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import type { CommittedPackages } from "./committed-package-catalog";
 import { type EditableEngine, generatedDigest, packageRow, rawManifest, VALIDATOR } from "./package-catalog";
 import { FIXTURE_ENTRY, lockEntryOf, writeArtifact, writeLock } from "./provider-artifacts";
 
@@ -227,6 +228,9 @@ export function composedSessionPackage(
  * installs the server catalog they compose; answers each package's engine as the catalog holds it. `rows` grants an
  * engine a register row (`packageRow`), keyed by its written lock entry's name, version and digest; the catalog is
  * composed against a register of those rows alone, or against Studio's own register where `rows` names no engine.
+ * `beside` serves committed repository packages in the same catalog, with the rows their manifests state
+ * (tests/helpers/committed-package-catalog.ts `committedPackagesWithFunctions`), for a file whose cases run on a
+ * written package and on a committed one.
  *
  * @throws {Error} When the lock is refused or a package is not admitted, naming it.
  */
@@ -234,6 +238,7 @@ export async function admitSessionPackages(
   providers: string,
   packages: readonly SessionPackage[],
   rows: Readonly<Record<string, Partial<RegisterGrants>>> = {},
+  beside?: CommittedPackages,
 ): Promise<Map<string, EngineRecord>> {
   const entries = packages.map((pkg) => {
     const fixture = {
@@ -263,7 +268,11 @@ export async function admitSessionPackages(
   if (answer.refused.length > 0) {
     throw new Error(`fixture packages refused: ${answer.refused.map((pkg) => `${pkg.name} ${pkg.code}`).join(", ")}`);
   }
-  installServerCatalog(composeServerCatalog(answer.admitted, answer.refused, register));
+  installServerCatalog(
+    beside === undefined
+      ? composeServerCatalog(answer.admitted, answer.refused, register)
+      : composeServerCatalog([...answer.admitted, ...beside.admitted], answer.refused, beside.withRows(register)),
+  );
   const engines = new Map<string, EngineRecord>();
   for (const pkg of packages) {
     const engine = serverEngine(pkg.engine);

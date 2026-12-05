@@ -21,10 +21,12 @@ const COLUMN_GRAMMAR: readonly (readonly [DatabaseType, readonly [string, string
 );
 
 describe("migration dialect regressions (#284)", () => {
-  test("some, not all, of the legacy engines write column DDL, so both arms below are read", () => {
+  test("no legacy engine writes column DDL, so only the refusing arm below is read", () => {
+    // LibreDB, the one legacy engine left since PostgreSQL's and DuckDB's moves (#3177), writes none; PostgreSQL's
+    // package's ADD COLUMN and DROP COLUMN are read in tests/unit/schema-diff/migration-generator.test.ts (backlog PP398).
     const writing = COLUMN_GRAMMAR.filter(([, grammar]) => grammar !== null);
-    expect(writing.length).toBeGreaterThan(0);
-    expect(writing.length).toBeLessThan(COLUMN_GRAMMAR.length);
+    expect(writing).toEqual([]);
+    expect(COLUMN_GRAMMAR.length).toBeGreaterThan(0);
   });
 
   for (const [dialect, grammar] of COLUMN_GRAMMAR) {

@@ -247,16 +247,8 @@ describe("src/lib/db/connection-form.ts", () => {
     expect(refusalThrownBy(() => offersSslPanel(value as DatabaseType))).toEqual(refusalOf(value));
   });
 
-  test("the v0 rows still bundled hold the values part 2's table derives", () => {
-    expect(CONNECTION_FORM.postgres).toMatchObject({ label: "PostgreSQL", defaultPort: "5432" });
-    for (const type of ["postgres"] as const) {
-      expect({ type, defaultHost: CONNECTION_FORM[type].defaultHost, ssl: offersSslPanel(type) }).toEqual({
-        type,
-        defaultHost: undefined,
-        ssl: true,
-      });
-    }
-  });
+  // PostgreSQL's row, the last v0 row bundled, left with its move into its provider package (#3177), whose manifest
+  // test holds its form.
 });
 
 describe("CONNECTION_FORM, composed from each engine's declaration and Studio's function table", () => {
@@ -356,7 +348,7 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
   });
 
   test("a declaration naming a function Studio holds none for is refused by name when its form is composed", () => {
-    const postgres = declared("postgres");
+    const postgres = declared("libredb");
     const fixture = fixtureEngineDeclaration(postgres);
     const naming = { ...fixture, connection: { ...fixture.connection, hostHint: "hostHint" } };
     const fixtureForm = projectConnectionForms([naming]).acmefoo as ConnectionFormEntry;
@@ -394,23 +386,23 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
   });
 
   test("a bundled engine's static form takes its declared names and holds no descriptor or class of them", () => {
-    const postgres = formOf("postgres");
+    const postgres = formOf("libredb");
     const labelled: ConnectionFormEntry = {
       ...postgres,
       dialog: { ...postgres.dialog, labels: [...postgres.dialog.labels, { field: "brokerLane", text: "Broker lane" }] },
     };
     // A label naming a field the engine does not declare is refused as a field the dialog does not draw.
-    expect(() => composeConnectionForm("postgres", labelled, CONNECTION_FORM_FUNCTIONS, [])).toThrow("brokerLane");
+    expect(() => composeConnectionForm("libredb", labelled, CONNECTION_FORM_FUNCTIONS, [])).toThrow("brokerLane");
     // Declared, it composes: the label reaches the form, and no descriptor and no class of the field does, since the
     // static entry reaches the browser and holds no grant.
-    const spec = composeConnectionForm("postgres", labelled, CONNECTION_FORM_FUNCTIONS, ["brokerLane"]);
+    const spec = composeConnectionForm("libredb", labelled, CONNECTION_FORM_FUNCTIONS, ["brokerLane"]);
     expect(spec.fieldLabels?.brokerLane).toBe("Broker lane");
     expect(Object.hasOwn(spec, "declaredFields")).toBe(false);
     expect(Object.hasOwn(spec, "fieldClasses")).toBe(false);
   });
 
   test("a composed form offers the SSL / TLS panel exactly where its engine lists any TLS mode, one or several", () => {
-    const fixture = fixtureEngineDeclaration(declared("postgres"));
+    const fixture = fixtureEngineDeclaration(declared("libredb"));
     const panelOf = (modes: readonly TlsMode[]) => {
       const listing = { ...fixture, connection: { ...fixture.connection, tls: { modes } } };
       const entry = projectConnectionForms([listing]).acmefoo as ConnectionFormEntry;

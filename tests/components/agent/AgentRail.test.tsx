@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, waitFor, act, type RenderResult } from "@testing-library/react";
 import {
-  bundledClientCatalog,
+  defaultClientCatalog,
   renderHookWithEngineCatalog as renderHook,
   renderWithEngineCatalog as render,
 } from "../../helpers/engine-catalog";
@@ -65,9 +65,9 @@ import { WORKSPACE_OWNER_KEY } from "@/lib/storage/local-storage";
 
 /**
  * A planted provider package SQL engine whose row grants the SQL language and agent execution, and whose editor
- * declares a consent deadline, its chip and sentence generated at run time; with the browser's copy of the catalog
- * serving it beside Studio's engines, read from the catalog route's own body. The server catalog is installed only
- * while that body is read.
+ * declares a consent deadline, its chip and sentence generated at run time; with the browser's copy of a catalog
+ * serving it beside the published catalog's engines, its entry read from the catalog route's own body. The server
+ * catalog is installed only while that body is read.
  */
 function deadlineEngine() {
   const deadline = { chip: `chip-${randomUUID()}`, sentence: `sentence-${randomUUID()}` };
@@ -78,7 +78,13 @@ function deadlineEngine() {
   });
   installServerCatalog(planted.catalog);
   try {
-    const catalog = JSON.parse(servedClientCatalog().text) as ClientCatalog;
+    const served = JSON.parse(servedClientCatalog().text) as ClientCatalog;
+    const entry = served.engines.find(({ id }) => id === planted.record.id);
+    if (entry === undefined) throw new Error(`the served catalog holds no entry of ${planted.record.id}`);
+    // The planted entry beside the published catalog's engines, so a PostgreSQL connection, served by its package and
+    // stating no deadline, is one the catalog serves.
+    const published = defaultClientCatalog();
+    const catalog: ClientCatalog = { engines: [...published.engines, entry], unavailable: published.unavailable };
     return { record: planted.record, catalog, deadline };
   } finally {
     forgetServerCatalog();
@@ -6338,7 +6344,7 @@ describe("AgentRail", () => {
         expect(granted.queryByTestId("agent-engine-unsupported-notice")).toBeNull();
         cleanup();
 
-        const catalog = withGrants(bundledClientCatalog(), "postgres", { statementLanguage: null });
+        const catalog = withGrants(defaultClientCatalog(), "postgres", { statementLanguage: null });
         const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" />, { catalog });
         fireEvent.click(view.getByTestId("agent-mode-agent"));
 

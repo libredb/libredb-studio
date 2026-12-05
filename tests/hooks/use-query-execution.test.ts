@@ -5,7 +5,7 @@ import "../helpers/mock-navigation";
 import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:test";
 import { act, waitFor } from "@testing-library/react";
 import { randomUUID } from "node:crypto";
-import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { craftedCatalog, engineIn, plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
 import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-vocabulary";
@@ -38,13 +38,22 @@ import { readingOfEngine, statementAsks } from "@/lib/sql/dangerous-query";
 import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
 import { DATABEND_EXPLAIN_DECLINES } from "@/lib/explain/databend-text";
 import { SNOWFLAKE_EXPLAIN_GATED_DECLINE } from "@/lib/explain/snowflake-json";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { isMultiStatement } from "@/lib/sql/statement-splitter";
 import type { DatabaseConnection, QueryTab } from "@/lib/types";
 import type { TypedConfirmation } from "@/lib/editor/statement-analysis";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import * as explainModule from "@/lib/explain";
 import type { ExplainStrategy } from "@/lib/explain";
+
+/** The SQL grammar the entry of `type` in the catalog the hook renders in (the published one) composes. */
+function sqlGrammarOfType(type: string): SqlGrammar {
+  const row = sqlTextOf(servedEngine(defaultClientCatalog(), type));
+  if (row === null) throw new Error(`${type}'s entry serves no SQL text`);
+  return row.grammar;
+}
 
 /** What the hook says when the server did not confirm a cancel (#1364). */
 const CANCEL_NOT_CONFIRMED_TEXT =
@@ -1716,7 +1725,7 @@ describe("useQueryExecution", () => {
     });
     const buffer = '{"topic": "orders", "from": "latest"};\n{"topic": "payments", "from": "latest"}';
     // The premise: the splitter the hook asks does read this buffer as two statements.
-    expect(isMultiStatement(buffer, resolveSqlGrammar(mockConnection.type))).toBe(true);
+    expect(isMultiStatement(buffer, sqlGrammarOfType(mockConnection.type))).toBe(true);
     const params = createDefaultParams({
       metadata: {
         ...mockMetadata,
@@ -1758,7 +1767,7 @@ describe("useQueryExecution", () => {
     });
     const buffer = "# write it; one command per run\nput /cfg/a b";
     // The premise: the splitter the hook asks does read this buffer as two statements.
-    expect(isMultiStatement(buffer, resolveSqlGrammar(mockConnection.type))).toBe(true);
+    expect(isMultiStatement(buffer, sqlGrammarOfType(mockConnection.type))).toBe(true);
     const params = createDefaultParams({
       metadata: {
         ...mockMetadata,
@@ -2444,7 +2453,7 @@ describe("useQueryExecution", () => {
   test("the rolled-back notice names the commit keyword its engine's catalog entry states", async () => {
     // The keyword is read from the active engine's entry in the page's catalog, so a crafted entry's marker is named.
     const keyword = `K${randomUUID().replaceAll("-", "")}`.slice(0, 32);
-    const catalog = craftedCatalog(bundledClientCatalog(), (copy) => {
+    const catalog = craftedCatalog(defaultClientCatalog(), (copy) => {
       engineIn(copy, mockConnection.type).client.editor.executionUi.commitKeyword = keyword;
     });
     mockGlobalFetch({
@@ -2466,7 +2475,7 @@ describe("useQueryExecution", () => {
     // which repeats it, are both stored without the flag's value.
     const flag = `--acme-${randomUUID()}`;
     const value = randomUUID();
-    const catalog = craftedCatalog(bundledClientCatalog(), (copy) => {
+    const catalog = craftedCatalog(defaultClientCatalog(), (copy) => {
       const editor = engineIn(copy, mockConnection.type).client.editor;
       const row = copy.engines.find((engine) => engine.client.editor.dialect !== null)?.client.editor.dialect;
       if (row === undefined || row === null) throw new Error("the bundled catalog states no dialect row");

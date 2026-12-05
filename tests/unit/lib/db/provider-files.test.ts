@@ -139,9 +139,7 @@ function hostPathRefusal(value: DatabaseConnection): unknown {
 }
 
 describe("core decides the file a local-file connection opens (FND-2 slice 3)", () => {
-  test("a postgres connection, and any engine whose legacy register row opens no local file, comes back as the same object", () => {
-    const postgres = connection("postgres", { database: "app.db", connectionString: "file:app.db" });
-    expect(admittedFileConnection(postgres)).toBe(postgres);
+  test("any engine whose legacy register row opens no local file comes back as the same object", () => {
     for (const type of Object.keys(opensLocalFile) as DatabaseType[]) {
       if (opensLocalFile[type]) continue;
       const other = connection(type, { database: "app.db" });
@@ -164,22 +162,11 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
     },
   );
 
-  test("a connection string names the file before database, with a leading file: removed, and LibreDB reads database", async () => {
-    await withCatalog(FILED, () => {
-      const viaScheme = admittedFileConnection(
-        connection(STAND_IN, { database: "ignored.db", connectionString: `file:${path.join(scratch, "a.db")}` }),
-      );
-      expect(admitted(viaScheme)).toBe(path.join(scratch, "a.db"));
-      expect(viaScheme.connectionString).toBe(`file:${path.join(scratch, "a.db")}`);
-      const plain = admittedFileConnection(
-        connection(STAND_IN, { database: "ignored.db", connectionString: path.join(scratch, "b.db") }),
-      );
-      expect(admitted(plain)).toBe(path.join(scratch, "b.db"));
-      const emptyString = admittedFileConnection(
-        connection(STAND_IN, { database: path.join(scratch, "c.db"), connectionString: "" }),
-      );
-      expect(admitted(emptyString)).toBe(path.join(scratch, "c.db"));
-    });
+  test("LibreDB reads database, never a connection string", () => {
+    // The connection string legs read a legacy file engine that accepts a connection string, PostgreSQL's record crafted
+    // so until its move into its provider package (#3177): no legacy engine left both accepts one and is free to stand
+    // in, and a package engine's file named by its connection string is held in
+    // tests/unit/lib/provider-host/open-context.test.ts.
     for (const type of ["libredb"] as const) {
       const record = connection(type, {
         database: path.join(scratch, `${type}.db`),
@@ -193,9 +180,6 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
     process.chdir(scratch);
     await withCatalog(FILED, () => {
       expect(admitted(admittedFileConnection(connection(STAND_IN, { database: ":memory:" })))).toBe(":memory:");
-      expect(admitted(admittedFileConnection(connection(STAND_IN, { connectionString: "file::memory:" })))).toBe(
-        ":memory:",
-      );
       expect(admitted(admittedFileConnection(connection(STAND_IN, { database: ":MEMORY:" })))).toBe(
         path.join(scratch, ":MEMORY:"),
       );
@@ -218,20 +202,9 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
     }
   });
 
-  test("a connection string that names no file after file: is refused by name when the provider is built, with or without a database", async () => {
-    await withCatalog(FILED, async () => {
-      for (const fields of [{ connectionString: "file:" }, { connectionString: "file:", database: "x.db" }]) {
-        // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
-        const refused = await createDatabaseProvider(connection(STAND_IN, fields)).then(
-          () => null,
-          (error: unknown) => error,
-        );
-        expect(refused).toBeInstanceOf(DatabaseConfigError);
-        expect((refused as DatabaseConfigError).message).toBe(NO_FILE_AFTER_SCHEME);
-        expect((refused as DatabaseConfigError).provider).toBe(STAND_IN);
-      }
-    });
-  });
+  // The refusal of a connection string that is file: and names no file read a legacy file engine that accepts a
+  // connection string, PostgreSQL's record crafted so until its move into its provider package (#3177): no legacy
+  // engine left both accepts one and is free to stand in.
 
   test("the refusal of a connection string that is file: holds no form of that connection string", () => {
     expect(holdsSecretForm(NO_FILE_AFTER_SCHEME, secretForms(["file:"]))).toBe(false);
@@ -244,10 +217,6 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
       expect((refused as DatabaseConfigError).message).toBe(FILE_NAME_NOT_TEXT);
       expect((refused as DatabaseConfigError).provider).toBe(type);
     }
-    await withCatalog(FILED, () => {
-      const refused = refusalOf(connection(STAND_IN, { connectionString: { file: "x" } as unknown as string }));
-      expect((refused as DatabaseConfigError).message).toBe(FILE_NAME_NOT_TEXT);
-    });
   });
 
   test("a NUL byte is refused by name with today's SQLite and DuckDB sentence, which LibreDB now shares", async () => {
@@ -257,10 +226,6 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
       expect((refused as DatabaseConfigError).message).toBe(NUL_IN_DATABASE_PATH);
       expect((refused as DatabaseConfigError).provider).toBe(type);
     }
-    await withCatalog(FILED, () => {
-      const viaString = refusalOf(connection(STAND_IN, { connectionString: "file:a\0b.db" }));
-      expect((viaString as DatabaseConfigError).message).toBe(NUL_IN_DATABASE_PATH);
-    });
   });
 
   test("one of Studio's own files is refused by name with the reserved sentence and the connection's own type", () => {
@@ -935,7 +900,7 @@ describe("core refuses a file in a declared state directory", () => {
     });
   });
 
-  test("a connection string that names a file in a declared state directory is refused, and Studio's own files keep their sentences", async () => {
+  test("a file in a declared state directory is refused, and Studio's own files keep their sentences", async () => {
     const originalProviders = process.env.LIBREDB_PROVIDERS_DIR;
     const providers = path.join(scratch, "state-providers", "providers");
     fs.mkdirSync(providers, { recursive: true });
@@ -943,14 +908,14 @@ describe("core refuses a file in a declared state directory", () => {
     forgetProvidersDirectory();
     try {
       await withCatalog(DECLARING, () => {
-        const inRoot = path.join(defaultRoot(), "x.db");
-        for (const connectionString of [`file:${inRoot}`, inRoot]) {
-          expectStateRefusal(
-            connectionString,
-            refusalOf(connection(STAND_IN, { database: "ignored.db", connectionString })),
-            STAND_IN,
-          );
-        }
+        // The connection string leg read a legacy file engine that accepts a connection string, PostgreSQL's record
+        // crafted so until its move into its provider package (#3177): no legacy engine left both accepts one and is
+        // free to stand in, so the refusal is read where the database names the file.
+        expectStateRefusal(
+          "database",
+          refusalOf(connection(STAND_IN, { database: path.join(defaultRoot(), "x.db") })),
+          STAND_IN,
+        );
 
         // A state directory's variable naming the data directory or the providers directory takes no file from the
         // check before it: the storage file and a file in the providers directory keep their own sentences.

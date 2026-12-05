@@ -11,7 +11,7 @@ import type { SeedConnection } from "@/lib/seed/types";
 const baseConn: SeedConnection = {
   id: "test",
   name: "Test",
-  type: "postgres",
+  type: "libredb",
   host: "localhost",
   roles: ["*"],
 };

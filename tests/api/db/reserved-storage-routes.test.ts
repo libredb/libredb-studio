@@ -9,7 +9,7 @@ import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { forgetStorageLocation } from "@/lib/data-dir";
 import { resetCache as resetSeedCache } from "@/lib/seed";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { NO_FILE_AFTER_SCHEME, PATH_NOT_CHECKED, RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
+import { PATH_NOT_CHECKED, RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { fakeLegacyModule, LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 import {
@@ -220,27 +220,9 @@ describe("the routes answer a connection whose file Studio cannot check or that 
     },
   );
 
-  test("Test Connection answers a connection string that names no file after file: with that sentence", async () => {
-    const bareScheme = {
-      id: "inline-bare-scheme",
-      name: "Bare scheme",
-      type: LEGACY_STAND_IN.type,
-      connectionString: "file:",
-    };
-    const response = await withCatalog(POSTURED, () =>
-      testConnectionPost(
-        createMockRequest("/api/db/test-connection", { method: "POST", body: { connection: bareScheme } }) as never,
-      ),
-    );
-    expect(response.status).toBe(400);
-    expect(await parseResponseJSON<Record<string, unknown>>(response)).toEqual({
-      error: NO_FILE_AFTER_SCHEME,
-      code: "CONFIG_ERROR",
-      statusCode: 400,
-      kind: "config",
-      outcome: "not-sent",
-    });
-  });
+  // The case of a connection string that names no file after file: left with PostgreSQL's move into its provider
+  // package (#3177): its legacy record, the stand-in until then, received a connection string, and the legacy engine
+  // standing in now receives none.
 });
 
 /** The filesystem reads the reserved check makes, each spied on to see which paths Studio read. */

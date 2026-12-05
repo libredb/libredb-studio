@@ -41,7 +41,9 @@ describe("driver error classification", () => {
       const row = censusOf(id).driverErrorRow;
       return row === null ? [] : [row];
     });
-    expect(stated.length).toBeGreaterThan(0);
+    // No legacy engine states a driver error row since PostgreSQL's moved into its provider package (#3177), so the
+    // list is empty until the legacy declarations leave in M18a (PP398).
+    expect(stated).toEqual([]);
     expect(new Set(stated.map((row) => row.rank)).size).toBe(stated.length);
     expect(DRIVER_ERROR_CLASSIFIERS.map((row) => row.driver)).toEqual(
       [...stated].sort((a, b) => a.rank - b.rank).map((row) => row.driver),

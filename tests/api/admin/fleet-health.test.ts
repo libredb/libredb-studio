@@ -50,7 +50,9 @@ const declarationsOf = (provider: ReturnType<typeof createMockProvider>) => ({
 const mockReadProviderDeclarations = mock<(conn: { id: string }) => Promise<ReturnType<typeof declarationsOf>>>(
   async () => declarationsOf(mockProvider),
 );
-const { readProviderDeclarations: realReadProviderDeclarations } = await import("@/lib/db/factory");
+// The real factory is evaluated before its mock below replaces it: a module the route loads imports members of it the
+// mock does not list, and they bind to the real module's.
+await import("@/lib/db/factory");
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
 );
@@ -126,7 +128,7 @@ const connections = [
   {
     id: "conn-1",
     name: "Production DB",
-    type: "postgres",
+    type: "libredb",
     host: "prod.example.com",
     port: 5432,
     database: "prod",
@@ -244,7 +246,7 @@ describe("POST /api/admin/fleet-health", () => {
   });
 
   test("a session that does not offer the overview panel is never asked for it, and its row carries no byte figure", async () => {
-    const provider = withoutOverview("postgres");
+    const provider = withoutOverview("libredb");
     mockGetOrCreateMetadataProvider.mockImplementation(async () => provider);
     const panelCall = spyOn(hostCore(), "panelCall");
 
@@ -459,7 +461,7 @@ describe("POST /api/admin/fleet-health billed compute", () => {
   const billed = {
     id: "conn-billed",
     name: "Cloud Warehouse",
-    type: "postgres",
+    type: "libredb",
     host: "warehouse.example.com",
     port: 443,
     database: "default",
@@ -499,7 +501,7 @@ describe("POST /api/admin/fleet-health billed compute", () => {
     expect(data.results[0]).toEqual({
       connectionId: "conn-billed",
       connectionName: "Cloud Warehouse",
-      type: "postgres",
+      type: "libredb",
       environment: "production",
       status: "not-checked",
       latencyMs: 0,
@@ -562,24 +564,8 @@ describe("POST /api/admin/fleet-health billed compute", () => {
     expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
   });
 
-  test("a tunnelled connection's declarations are read without opening its tunnel (FND-2 slice 5)", async () => {
-    mockReadProviderDeclarations.mockImplementationOnce(realReadProviderDeclarations as never);
-    const tunnelled = {
-      ...connections[0],
-      id: "conn-tunnelled",
-      sshTunnel: { enabled: true, host: "bastion", port: 22, username: "jump", authMethod: "password" },
-    };
-
-    const res = await POST(
-      createMockRequest("/api/admin/fleet-health", { method: "POST", body: { connections: [tunnelled] } }),
-    );
-    const data = await parseResponseJSON<{ results: { connectionId: string; status: string }[] }>(res);
-
-    expect(res.status).toBe(200);
-    expect(data.results).toMatchObject([{ connectionId: "conn-tunnelled", status: "healthy" }]);
-    expect(mockReadProviderDeclarations).toHaveBeenCalledTimes(1);
-    expect(mockGetOrCreateMetadataProvider).toHaveBeenCalledTimes(1);
-  });
+  // The tunnelled connection's case left with PostgreSQL's legacy provider (#3177): no legacy engine left takes a tunnel,
+  // and LibreDB, the stand-in here, refuses one.
 
   test("other connections are checked as before", async () => {
     const req = createMockRequest("/api/admin/fleet-health", {
@@ -606,7 +592,7 @@ describe("POST /api/admin/fleet-health fan-out cap", () => {
     return Array.from({ length: count }, (_, i) => ({
       id: `conn-${i}`,
       name: `DB ${i}`,
-      type: "postgres",
+      type: "libredb",
       host: "localhost",
       port: 5432,
       database: "db",
@@ -740,7 +726,7 @@ describe("what fleet health answers today, which the host core keeps", () => {
     expect(row).toEqual({
       connectionId: "conn-1",
       connectionName: "Production DB",
-      type: "postgres",
+      type: "libredb",
       status: "healthy",
       latencyMs: 12,
       activeConnections: 7,
@@ -760,7 +746,7 @@ describe("what fleet health answers today, which the host core keeps", () => {
     expect(row).toEqual({
       connectionId: "conn-1",
       connectionName: "Production DB",
-      type: "postgres",
+      type: "libredb",
       status: "error",
       latencyMs: 1234,
       error: sentence,
@@ -808,19 +794,20 @@ describe("fleet health on the host core", () => {
 
   /**
    * The rows fleet health answers for `items`, each served by a mock provider of its own type, the request's signal
-   * `signal`; a type in `overviewless` is served by a provider without the overview panel's member.
+   * `signal`; a connection whose id is in `overviewless` is served by a provider without the overview panel's member.
+   * The providers are keyed by connection id: both rows are LibreDB's, the one legacy engine left (#3177).
    */
   async function rowsOf(
-    items: readonly { readonly type: string }[],
+    items: readonly { readonly id: string; readonly type: string }[],
     signal?: AbortSignal,
     overviewless: ReadonlySet<string> = new Set(),
   ): Promise<{ rows: Record<string, unknown>[]; providers: Map<string, ReturnType<typeof createMockProvider>> }> {
     const providers = new Map<string, ReturnType<typeof createMockProvider>>();
-    mockGetOrCreateMetadataProvider.mockImplementation((async (connection: { type: string }) => {
-      const provider = overviewless.has(connection.type)
+    mockGetOrCreateMetadataProvider.mockImplementation((async (connection: { id: string; type: string }) => {
+      const provider = overviewless.has(connection.id)
         ? withoutOverview(connection.type as never)
         : createMockProvider({ type: connection.type as never });
-      providers.set(connection.type, provider);
+      providers.set(connection.id, provider);
       return provider;
     }) as never);
     const res = await POST(
@@ -851,7 +838,7 @@ describe("fleet health on the host core", () => {
           return real.panelCall(session, request, ctx, ports);
         },
       }),
-      () => rowsOf(connections, undefined, new Set(["libredb"])),
+      () => rowsOf(connections, undefined, new Set(["conn-2"])),
     );
 
     expect(health).toHaveLength(2);
@@ -859,10 +846,10 @@ describe("fleet health on the host core", () => {
     expect(rows.map((row) => row.status)).toEqual(["healthy", "healthy"]);
     expect(rows[0]?.databaseSizeBytes).toBe(268435456);
     expect("databaseSizeBytes" in (rows[1] as object)).toBe(false);
-    const postgres = providers.get("postgres");
-    const overviewless = providers.get("libredb");
-    if (postgres === undefined || overviewless === undefined) throw new Error("A provider per row was expected.");
-    expect((postgres.getOverview as Mocked).mock.calls).toEqual([[]]);
+    const offering = providers.get("conn-1");
+    const overviewless = providers.get("conn-2");
+    if (offering === undefined || overviewless === undefined) throw new Error("A provider per row was expected.");
+    expect((offering.getOverview as Mocked).mock.calls).toEqual([[]]);
     expect((overviewless.getHealth as Mocked).mock.calls).toEqual([[]]);
   });
 
@@ -879,21 +866,21 @@ describe("fleet health on the host core", () => {
           };
         },
       }),
-      () => rowsOf([connections[0] as { type: string }]),
+      () => rowsOf([connections[0] as { id: string; type: string }]),
     );
 
     expect(rows).toEqual([
       {
         connectionId: "conn-1",
         connectionName: "Production DB",
-        type: "postgres",
+        type: "libredb",
         status: "error",
         latencyMs: 70_000,
         error:
           "The health read did not answer within the statement timeout of 60 seconds and 10 seconds more for the engine's own answer, so Studio stopped waiting for it.",
       },
     ]);
-    expect(providers.get("postgres")?.getOverview).not.toHaveBeenCalled();
+    expect(providers.get("conn-1")?.getOverview).not.toHaveBeenCalled();
   });
 
   test("a row whose overview read the host stopped stays healthy and carries no byte figure", async () => {
@@ -906,7 +893,7 @@ describe("fleet health on the host core", () => {
           settled: Promise.resolve(),
         }),
       }),
-      () => rowsOf([connections[0] as { type: string }]),
+      () => rowsOf([connections[0] as { id: string; type: string }]),
     );
 
     expect(rows[0]?.status).toBe("healthy");

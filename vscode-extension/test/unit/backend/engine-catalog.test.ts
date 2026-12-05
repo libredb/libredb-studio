@@ -36,8 +36,13 @@ import {
 } from "../../fakes/package-catalog";
 
 const V0: readonly DatabaseType[] = ["postgres", "mssql", "mysql", "mongodb"];
-/** The legacy records with SQL Server and MongoDB, two of the four v0 engines, served from their packages as boot does. */
-const SERVED = committedPackageCatalog("provider-mssql", "provider-mongodb", "provider-mysql").engines;
+/** The legacy records with the four v0 engines' packages, PostgreSQL's among them, served as boot serves them. */
+const SERVED = committedPackageCatalog(
+  "provider-postgres",
+  "provider-mssql",
+  "provider-mongodb",
+  "provider-mysql",
+).engines;
 const plain = (name: string) => ({
   name,
   label: null,
@@ -52,6 +57,13 @@ const ADDRESS = ["host", "port", "user", "password", "database"].map(plain);
 function legacy(id: DatabaseType): EngineRecord {
   const record = LEGACY_ENGINES.get(id);
   if (record === undefined) throw new Error(`no legacy record of ${id}`);
+  return record;
+}
+
+/** The served record of `id` in `SERVED`, the record of a v0 engine its package serves. */
+function served(id: string): EngineRecord {
+  const record = SERVED.get(id);
+  if (record === undefined) throw new Error(`the served catalog holds no ${id}`);
   return record;
 }
 
@@ -278,7 +290,7 @@ describe("engines/list's projection", () => {
   });
 
   it("refuses a field the connection dialog does not draw, naming the engine and the field", () => {
-    const postgres = legacy("postgres");
+    const postgres = served("postgres");
     const record: EngineRecord = Object.freeze({
       ...postgres,
       client: Object.freeze({
@@ -298,7 +310,7 @@ describe("engines/list's projection", () => {
   });
 
   it("refuses a placeable field the engine declares no placement for, as the web dialog does", () => {
-    const postgres = legacy("postgres");
+    const postgres = served("postgres");
     const record: EngineRecord = Object.freeze({
       ...postgres,
       client: Object.freeze({
@@ -325,11 +337,11 @@ describe("engines/list's projection", () => {
   });
 
   it("names the formats the paste box reads, the web box's own list, whatever engines are enabled", () => {
-    const formats = pasteFormatsText(LEGACY_ENGINES.values());
-    assert.equal(engineCatalog(LEGACY_ENGINES, V0).pasteFormats, formats);
-    assert.equal(engineCatalog(LEGACY_ENGINES, null).pasteFormats, formats);
+    const formats = pasteFormatsText(SERVED.values());
+    assert.equal(engineCatalog(SERVED, V0).pasteFormats, formats);
+    assert.equal(engineCatalog(SERVED, null).pasteFormats, formats);
     // The list starts with the formats of the first engine in the picker's order that names any.
-    const first = inPickerOrder(LEGACY_ENGINES.values())
+    const first = inPickerOrder(SERVED.values())
       .map((record) => record.client.connectionString.paste?.formats ?? [])
       .find((named) => named.length > 0);
     assert.ok(first !== undefined, "no engine of the picker names a paste format");
@@ -359,7 +371,8 @@ describe("engines/list's projection", () => {
   });
 
   it("projects PostgreSQL", () => {
-    assert.deepEqual(engineForm(legacy("postgres")), {
+    // Its package's record, whose fields end with the connection string it accepts, which the dialog does not keep.
+    assert.deepEqual(engineForm(served("postgres")), {
       type: "postgres",
       label: "PostgreSQL",
       defaultHost: null,
@@ -367,7 +380,7 @@ describe("engines/list's projection", () => {
       pasteScheme: "postgres",
       keepsPastedString: false,
       offersSsl: true,
-      fields: ADDRESS,
+      fields: [...ADDRESS, plain("connectionString")],
     });
   });
 

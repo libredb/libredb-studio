@@ -7,7 +7,7 @@
  * (tests/helpers/planted-declared-sample.ts), as the boot hook hands a declared sample; the planted sample's asset is
  * read from its own artifact directory, so a case about the seed assets directory reads the row alone.
  */
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -51,6 +51,13 @@ import {
   plantDeclaredSample,
   type PlantedDeclaredSample,
 } from "../../helpers/planted-declared-sample";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const deniedFileAccessRefusal = legacyRegisterTable("deniedFileAccessRefusal");
 

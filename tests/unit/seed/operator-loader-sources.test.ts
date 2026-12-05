@@ -67,7 +67,7 @@ function entry(id: string, origin: string, extra: Partial<SeedConnection> = {}, 
   const connection: SeedConnection = {
     id,
     name: `Name ${id}`,
-    type: "postgres",
+    type: "libredb",
     host: `${id}.internal`,
     roles: ["admin"],
     ...extra,
@@ -156,8 +156,8 @@ describe("operator-loader with several sources", () => {
         checkedAt: expect.any(String),
         error: null,
         connected: [
-          { id: "a", name: "Name a", type: "postgres" },
-          { id: "b", name: "Name b", type: "postgres" },
+          { id: "a", name: "Name a", type: "libredb" },
+          { id: "b", name: "Name b", type: "libredb" },
         ],
         skipped: [],
         notes: [],
@@ -169,7 +169,7 @@ describe("operator-loader with several sources", () => {
         state: "ok",
         checkedAt: expect.any(String),
         error: null,
-        connected: [{ id: "c", name: "Name c", type: "postgres" }],
+        connected: [{ id: "c", name: "Name c", type: "libredb" }],
         skipped: [],
         notes: [{ kind: "ignored-variable", name: "SEED_CONNECTION_C_PORT" }],
         unavailable: [],
@@ -394,7 +394,7 @@ describe("operator-loader with several sources", () => {
   });
 
   it("records an error other than an undefined variable during resolution on its source", async () => {
-    const connection = { id: "g", name: "Getter", type: "postgres", roles: ["admin"] } as SeedConnection;
+    const connection = { id: "g", name: "Getter", type: "libredb", roles: ["admin"] } as SeedConnection;
     Object.defineProperty(connection, "password", {
       enumerable: true,
       get() {

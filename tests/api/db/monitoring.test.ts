@@ -140,7 +140,6 @@ mock.module("@/lib/db/factory", () => ({
 
 // ─── Import route handler AFTER mocking ─────────────────────────────────────
 const { POST } = await import("@/app/api/db/monitoring/route");
-const { editorProvider } = await import("@/lib/api/editor-provider");
 
 // The route reads every panel through the process's host core (src/lib/provider-host/instance.ts), so this file
 // composes its own.
@@ -160,16 +159,8 @@ const PANEL_MEMBERS = [
   "getStorageStats",
 ] as const;
 
-/** The panels in the dashboard's order, each read by the member at the same place in `PANEL_MEMBERS`. */
-const MONITORING_ORDER = [
-  "overview",
-  "performance",
-  "slowQueries",
-  "activeSessions",
-  "tables",
-  "indexes",
-  "storage",
-] as const;
+/** The members of the panels LibreDB's engine facets row offers, the overview, the tables and the storage. */
+const OFFERED_MEMBERS = ["getOverview", "getTableStats", "getStorageStats"] as const;
 
 /** Every panel member of `provider` rejects once with `error`, as a provider whose every read fails. */
 function failEveryOnce(provider: DatabaseProvider, error: unknown): void {
@@ -177,10 +168,17 @@ function failEveryOnce(provider: DatabaseProvider, error: unknown): void {
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
+/**
+ * The engine of the connection: the route's legacy arm reads a provider double's panels through the legacy bridge, so
+ * it is a legacy engine, LibreDB, which offers the overview, tables and storage panels (its engine facets row).
+ * PostgreSQL, which offered all seven, moved into its provider package (#3177), whose panels
+ * tests/api/db/monitoring-package-engine.test.ts reads.
+ */
+const LEGACY_TYPE = "libredb";
 const validConnection = {
   id: "test-1",
   name: "Test DB",
-  type: "postgres",
+  type: LEGACY_TYPE,
   host: "localhost",
   port: 5432,
   database: "testdb",
@@ -232,18 +230,18 @@ describe("POST /api/db/monitoring", () => {
     const data = await parseResponseJSON<{
       timestamp: string;
       overview: { version: string; activeConnections: number };
-      performance: { cacheHitRatio: number };
-      slowQueries: unknown[];
-      activeSessions: unknown[];
+      tables: unknown[];
+      storage: unknown[];
+      notOffered: string[];
     }>(res);
 
     expect(res.status).toBe(200);
     expect(data.overview).toBeDefined();
     expect(data.overview.version).toBe("PostgreSQL 16.1");
-    expect(data.performance).toBeDefined();
-    expect(data.performance.cacheHitRatio).toBe(99.2);
-    expect(data.slowQueries).toBeDefined();
-    expect(data.activeSessions).toBeDefined();
+    expect(data.tables).toEqual([]);
+    expect(data.storage).toEqual([]);
+    // The panels LibreDB's engine facets row does not offer are named, never read.
+    expect(data.notOffered).toEqual(["performance", "slowQueries", "activeSessions", "indexes"]);
   });
 
   // #1387: provider-meta never connects, so the maintenance a CONNECTED server accepts reaches the
@@ -344,7 +342,7 @@ describe("POST /api/db/monitoring", () => {
       indexCount: 30,
     };
     (mockProvider.getOverview as Mocked).mockResolvedValueOnce(overview);
-    (mockProvider.getSlowQueries as Mocked).mockRejectedValueOnce(new Error(`permission denied for ${password}`));
+    (mockProvider.getStorageStats as Mocked).mockRejectedValueOnce(new Error(`permission denied for ${password}`));
     (mockProvider.getTableStats as Mocked).mockRejectedValueOnce(
       new Error("relation pg_stat_user_tables is not readable"),
     );
@@ -352,8 +350,8 @@ describe("POST /api/db/monitoring", () => {
     const body = await parseResponseJSON<Record<string, unknown>>(res);
     expect(res.status).toBe(200);
     expect(body.errors).toEqual({
-      slowQueries: PROVIDER_TEXT_WITHHELD,
       tables: "relation pg_stat_user_tables is not readable",
+      storage: PROVIDER_TEXT_WITHHELD,
     });
     expect(body.overview).toEqual(overview);
     expect(JSON.stringify(body)).not.toContain(password);
@@ -373,29 +371,23 @@ describe("POST /api/db/monitoring", () => {
       indexCount: 30,
     };
     const clean = `counted from ${crypto.randomUUID()}`;
-    const dashboard = async (sampledFrom: string, cacheHitAdvice: string) => {
+    // The overview's sentence alone: the performance panel, whose cache advice is the other sentence a legacy provider
+    // writes, is one LibreDB does not offer, and PostgreSQL's provider, which offered it, moved into its package (#3177).
+    const dashboard = async (sampledFrom: string) => {
       (mockProvider.getOverview as Mocked).mockResolvedValueOnce({ ...overview, tableCountSampledFrom: sampledFrom });
-      (mockProvider.getPerformanceMetrics as Mocked).mockResolvedValueOnce({ cacheHitRatio: 70, cacheHitAdvice });
       const res = await POST(
         createMockRequest("/api/db/monitoring", { method: "POST", body: { connection } }) as never,
       );
       expect(res.status).toBe(200);
-      return await parseResponseJSON<{ overview: unknown; performance: unknown }>(res);
+      return await parseResponseJSON<{ overview: unknown }>(res);
     };
 
-    const sampledHolding = await dashboard(`sampled by ${password}`, clean);
-    expect([sampledHolding.overview, sampledHolding.performance]).toEqual([
-      { ...overview, tableCountSampledFrom: PROVIDER_TEXT_WITHHELD },
-      { cacheHitRatio: 70, cacheHitAdvice: clean },
-    ]);
+    const sampledHolding = await dashboard(`sampled by ${password}`);
+    expect(sampledHolding.overview).toEqual({ ...overview, tableCountSampledFrom: PROVIDER_TEXT_WITHHELD });
     expect(JSON.stringify(sampledHolding)).not.toContain(password);
 
-    const adviceHolding = await dashboard(clean, `set the cache for ${password}`);
-    expect([adviceHolding.overview, adviceHolding.performance]).toEqual([
-      { ...overview, tableCountSampledFrom: clean },
-      { cacheHitRatio: 70, cacheHitAdvice: PROVIDER_TEXT_WITHHELD },
-    ]);
-    expect(JSON.stringify(adviceHolding)).not.toContain(password);
+    const cleanAnswer = await dashboard(clean);
+    expect(cleanAnswer.overview).toEqual({ ...overview, tableCountSampledFrom: clean });
   });
 
   test("returns 401 when no session exists", async () => {
@@ -704,9 +696,12 @@ describe("what the monitoring route answers today, which the host core keeps", (
   });
 
   test("each panel the engine offers and the request asks is read once from its own member with the request's limits and schema, and a panel it does not offer is never read", async () => {
+    // LibreDB's row declares the performance, the slow queries, the sessions and the indexes not offered, so the slow
+    // query and session limits reach no panel of a legacy engine: PostgreSQL's legacy provider, which offered all
+    // seven, moved into its provider package (#3177), whose panels tests/api/db/monitoring-package-engine.test.ts reads.
     const schema = `schema_${crypto.randomUUID()}`;
-    const provider = panelProvider("postgres");
-    const asked = await send(provider, "postgres", {
+    const provider = panelProvider(LEGACY_TYPE);
+    const asked = await send(provider, LEGACY_TYPE, {
       slowQueryLimit: 7,
       sessionLimit: 13,
       schemaFilter: schema,
@@ -714,38 +709,23 @@ describe("what the monitoring route answers today, which the host core keeps", (
     });
 
     expect(asked.status).toBe(200);
-    for (const member of ["getOverview", "getPerformanceMetrics"] as const) {
-      expect((provider[member] as Mocked).mock.calls).toEqual([[]]);
-    }
-    expect((provider.getSlowQueries as Mocked).mock.calls).toEqual([[{ limit: 7 }]]);
-    expect((provider.getActiveSessions as Mocked).mock.calls).toEqual([[{ limit: 13 }]]);
+    expect((provider.getOverview as Mocked).mock.calls).toEqual([[]]);
     expect((provider.getTableStats as Mocked).mock.calls).toEqual([[{ schema }]]);
-    expect((provider.getIndexStats as Mocked).mock.calls).toEqual([[{ schema }]]);
     expect(provider.getStorageStats).not.toHaveBeenCalled();
 
-    // With no options: the limits 10 and 50, and a schema key that is present and undefined, every user schema.
-    const defaults = panelProvider("postgres");
-    expect((await send(defaults, "postgres")).status).toBe(200);
-    expect((defaults.getSlowQueries as Mocked).mock.calls).toEqual([[{ limit: 10 }]]);
-    expect((defaults.getActiveSessions as Mocked).mock.calls).toEqual([[{ limit: 50 }]]);
-    for (const member of ["getTableStats", "getIndexStats"] as const) {
-      const [[argument]] = (defaults[member] as Mocked).mock.calls as [[Record<string, unknown>]];
-      expect(Object.keys(argument)).toEqual(["schema"]);
-      expect(argument.schema).toBeUndefined();
-    }
-    expect((defaults.getStorageStats as Mocked).mock.calls).toEqual([[]]);
-
-    // LibreDB's row declares the performance, the slow queries, the sessions and the indexes not offered.
-    const db2 = panelProvider("libredb");
-    const narrow = await send(db2, "libredb");
+    // With no options: a schema key that is present and undefined, every user schema, and the storage read.
+    const defaults = panelProvider(LEGACY_TYPE);
+    const narrow = await send(defaults, LEGACY_TYPE);
     const body = await parseResponseJSON<Record<string, unknown>>(narrow);
     expect(narrow.status).toBe(200);
-    for (const member of ["getPerformanceMetrics", "getSlowQueries", "getActiveSessions", "getIndexStats"] as const) {
-      expect(db2[member]).not.toHaveBeenCalled();
+    for (const offered of [provider, defaults]) {
+      for (const member of ["getPerformanceMetrics", "getSlowQueries", "getActiveSessions", "getIndexStats"] as const) {
+        expect(offered[member]).not.toHaveBeenCalled();
+      }
     }
-    expect((db2.getStorageStats as Mocked).mock.calls).toEqual([[]]);
-    expect((db2.getOverview as Mocked).mock.calls).toEqual([[]]);
-    const [[tablesArgument]] = (db2.getTableStats as Mocked).mock.calls as [[Record<string, unknown>]];
+    expect((defaults.getStorageStats as Mocked).mock.calls).toEqual([[]]);
+    expect((defaults.getOverview as Mocked).mock.calls).toEqual([[]]);
+    const [[tablesArgument]] = (defaults.getTableStats as Mocked).mock.calls as [[Record<string, unknown>]];
     expect(Object.keys(tablesArgument)).toEqual(["schema"]);
     expect(tablesArgument.schema).toBeUndefined();
     expect(body.notOffered).toEqual(["performance", "slowQueries", "activeSessions", "indexes"]);
@@ -760,7 +740,7 @@ describe("what the monitoring route answers today, which the host core keeps", (
   });
 
   test("the payload is the panels' answers, the engine's sentence for a failed panel, the panels not offered and the connected provider's maintenance", async () => {
-    const provider = panelProvider("postgres");
+    const provider = panelProvider(LEGACY_TYPE);
     const sentence = `relation ${crypto.randomUUID()} is not readable`;
     const answers = {
       overview: {
@@ -772,48 +752,17 @@ describe("what the monitoring route answers today, which the host core keeps", (
         tableCount: 2,
         indexCount: 1,
       },
-      performance: { cacheHitRatio: 99.5, cacheHitAdvice: crypto.randomUUID() },
-      slowQueries: [{ query: crypto.randomUUID(), calls: 3, totalTime: 30, avgTime: 10, rows: 3 }],
-      activeSessions: [
-        {
-          pid: 4711,
-          user: "app",
-          database: "orders",
-          state: "active",
-          activity: "active",
-          query: crypto.randomUUID(),
-          queryStart: new Date(1_700_000_001_000),
-          duration: "1s",
-          durationMs: 1000,
-        },
-      ],
-      indexes: [
-        {
-          schemaName: "public",
-          tableName: "orders",
-          indexName: "orders_pkey",
-          columns: ["id"],
-          isUnique: true,
-          isPrimary: true,
-          indexSize: "8 kB",
-          scans: 3,
-        },
-      ],
       storage: [{ name: "pg_default", size: "8 MB", sizeBytes: 8_388_608 }],
     };
     (provider.getOverview as Mocked).mockImplementation(async () => answers.overview);
-    (provider.getPerformanceMetrics as Mocked).mockImplementation(async () => answers.performance);
-    (provider.getSlowQueries as Mocked).mockImplementation(async () => answers.slowQueries);
-    (provider.getActiveSessions as Mocked).mockImplementation(async () => answers.activeSessions);
     (provider.getTableStats as Mocked).mockImplementation(async () => Promise.reject(new Error(sentence)));
-    (provider.getIndexStats as Mocked).mockImplementation(async () => answers.indexes);
     (provider.getStorageStats as Mocked).mockImplementation(async () => answers.storage);
     (provider.getCapabilities as Mocked).mockImplementation(() => ({
       maintenanceOperations: ["vacuum"],
       maintenanceOperationSpecs: { vacuum: { label: "Vacuum", perEntity: true, global: true } },
     }));
 
-    const res = await send(provider, "postgres");
+    const res = await send(provider, LEGACY_TYPE);
     const body = await parseResponseJSON<Record<string, unknown>>(res);
     const { timestamp, ...rest } = body;
 
@@ -823,7 +772,8 @@ describe("what the monitoring route answers today, which the host core keeps", (
     expect(rest).toEqual({
       ...JSON.parse(JSON.stringify(answers)),
       errors: { tables: sentence },
-      notOffered: [],
+      // LibreDB's engine facets row offers the overview, the tables and the storage.
+      notOffered: ["performance", "slowQueries", "activeSessions", "indexes"],
       maintenance: {
         maintenanceOperations: ["vacuum"],
         maintenanceOperationSpecs: { vacuum: { label: "Vacuum", perEntity: true, global: true } },
@@ -836,9 +786,9 @@ describe("what the monitoring route answers today, which the host core keeps", (
 
   test("a dashboard whose every panel fails answers the first panel's error by its class, and several sentences answer one database error naming each", async () => {
     const sentence = `connection to ${crypto.randomUUID()} refused`;
-    const connectionFailure = panelProvider("postgres");
+    const connectionFailure = panelProvider(LEGACY_TYPE);
     failEvery(connectionFailure, new ConnectionError(sentence, "postgres", "localhost", 5432));
-    const one = await send(connectionFailure, "postgres");
+    const one = await send(connectionFailure, LEGACY_TYPE);
 
     expect(one.status).toBe(503);
     expect(await parseResponseJSON(one)).toEqual({
@@ -851,10 +801,10 @@ describe("what the monitoring route answers today, which the host core keeps", (
     });
 
     const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
-    const several = panelProvider("postgres");
+    const several = panelProvider(LEGACY_TYPE);
     failEvery(several, new Error(first));
     (several.getStorageStats as Mocked).mockImplementation(async () => Promise.reject(new Error(second)));
-    const joined = await send(several, "postgres");
+    const joined = await send(several, LEGACY_TYPE);
 
     expect(joined.status).toBe(500);
     expect(await parseResponseJSON(joined)).toEqual({
@@ -898,10 +848,10 @@ describe("what the monitoring route answers today, which the host core keeps", (
     ];
 
     for (const [error, status, expected] of cases) {
-      const provider = panelProvider("postgres");
+      const provider = panelProvider(LEGACY_TYPE);
       failEvery(provider, error);
       // oxlint-disable-next-line no-await-in-loop -- one request at a time, so each answer is its own error's.
-      const res = await send(provider, "postgres");
+      const res = await send(provider, LEGACY_TYPE);
       expect([error.name, res.status]).toEqual([error.name, status]);
       // oxlint-disable-next-line no-await-in-loop -- the answer of the request above.
       expect(await parseResponseJSON(res)).toEqual({ ...expected, statusCode: status, outcome: "unknown" });
@@ -915,10 +865,10 @@ describe("what the monitoring route answers today, which the host core keeps", (
     const byCode = Object.assign(new Error(crypto.randomUUID()), { code: "ECONNRESET" });
 
     for (const error of [byMessage, byName, byCode]) {
-      const provider = panelProvider("postgres");
+      const provider = panelProvider(LEGACY_TYPE);
       failEvery(provider, error);
       // oxlint-disable-next-line no-await-in-loop -- one request at a time, so each answer is its own error's.
-      const res = await send(provider, "postgres");
+      const res = await send(provider, LEGACY_TYPE);
       expect([error.message, res.status]).toEqual([error.message, 500]);
       // oxlint-disable-next-line no-await-in-loop -- the answer of the request above.
       const body = await parseResponseJSON<Record<string, unknown>>(res);
@@ -1007,9 +957,12 @@ describe("the monitoring route on the host core", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(panels).toEqual([...PANEL_MEMBERS.keys()].map((at) => MONITORING_ORDER[at]));
+    expect(panels).toEqual(["overview", "tables", "storage"]);
     expect(provider.getMonitoringData).not.toHaveBeenCalled();
-    for (const member of PANEL_MEMBERS) expect((provider[member] as Mocked).mock.calls).toHaveLength(1);
+    for (const member of PANEL_MEMBERS) {
+      const reads = (OFFERED_MEMBERS as readonly string[]).includes(member) ? 1 : 0;
+      expect([member, (provider[member] as Mocked).mock.calls.length]).toEqual([member, reads]);
+    }
   });
 
   test("a dashboard whose request leaves while its panels are read answers 499 at once, outcome unknown", async () => {
@@ -1021,7 +974,7 @@ describe("the monitoring route on the host core", () => {
     for (const member of PANEL_MEMBERS) {
       (provider[member] as Mocked).mockImplementation(() => {
         calls += 1;
-        if (calls === PANEL_MEMBERS.length) reached.resolve();
+        if (calls === OFFERED_MEMBERS.length) reached.resolve();
         return pending.promise;
       });
     }
@@ -1127,7 +1080,7 @@ describe("the monitoring route on the host core", () => {
       tables:
         "The tables panel read answered a form other than the tables panel's, which is a defect of the session that answered it.",
     });
-    expect(body.indexes).toEqual([]);
+    expect(body.storage).toBeDefined();
     expect(body.tables).toBeUndefined();
   });
 });
@@ -1173,8 +1126,10 @@ describe("the monitoring route on the metadata session", () => {
     expect(mockGetOrCreateMetadataProvider.mock.calls).toEqual([
       [validConnection, {}, { allowExternalFileAccess: true }],
     ]);
-    for (const member of PANEL_MEMBERS) {
+    for (const member of OFFERED_MEMBERS) {
       expect([member, (metadata[member] as Mocked).mock.calls.length]).toEqual([member, 1]);
+    }
+    for (const member of PANEL_MEMBERS) {
       expect([member, (editor[member] as Mocked).mock.calls.length]).toEqual([member, 0]);
     }
     expect(data.maintenance).toEqual({
@@ -1211,40 +1166,7 @@ describe("the monitoring route on the metadata session", () => {
     for (const member of PANEL_MEMBERS) expect(editor[member]).not.toHaveBeenCalled();
   });
 
-  test("a dashboard's catalog reads on that database's session of the metadata session, and a catalog the connection cannot honour is refused in the editor's provider's words with no panel read", async () => {
-    const serverLevel = { ...validConnection, database: "" };
-    const shop = createMockProvider();
-    const root = Object.assign(
-      createMockProvider({ config: serverLevel as never, capabilities: { catalogSessions: true } }),
-      { forCatalog: mock(async (catalog: string) => (catalog === "shop" ? shop : undefined)) },
-    );
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => root as never);
-
-    const inShop = await monitor(serverLevel, "shop");
-
-    expect(inShop.status).toBe(200);
-    expect(root.forCatalog.mock.calls).toEqual([["shop"]]);
-    for (const member of PANEL_MEMBERS) {
-      expect([member, (shop[member] as Mocked).mock.calls.length]).toEqual([member, 1]);
-      expect([member, (root[member] as Mocked).mock.calls.length]).toEqual([member, 0]);
-    }
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-
-    // A connection that names its database honours no catalog, on the metadata session as on the editor's.
-    const named = createMockProvider({ config: validConnection as never, capabilities: { catalogSessions: true } });
-    mockGetOrCreateMetadataProvider.mockImplementation(async () => named as never);
-    mockGetOrCreateProvider.mockImplementation(async () => named as never);
-    const refused = await monitor(validConnection, "shop");
-    const body = await parseResponseJSON<{ error: string }>(refused);
-    for (const member of PANEL_MEMBERS) expect(named[member]).not.toHaveBeenCalled();
-    expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
-
-    const editorRefusal = await editorProvider({ role: "admin" }, validConnection as never, "shop").then(
-      () => "no refusal",
-      (error: Error) => error.message,
-    );
-    expect(refused.status).toBe(400);
-    expect(body.error).toBe(editorRefusal);
-    expect(editorRefusal).toContain('cannot run one in "shop"');
-  });
+  // A catalog session was a legacy provider's declaration, which PostgreSQL's provider made; PostgreSQL moved into
+  // its provider package (#3177), whose record offers none, and no legacy engine left declares one, so the case of a
+  // dashboard in a catalog's session left with it.
 });

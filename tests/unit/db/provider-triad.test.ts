@@ -577,6 +577,32 @@ test("mysql lives in the package layout with its overlay in the package", () => 
   );
 });
 
+test("postgres lives in the package layout with its overlay in the package", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-postgres", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly {
+      readonly id: string;
+      readonly agent: { readonly statementLanguage: string | null };
+      readonly statementLanguageData?: { name: string } | null;
+    }[];
+  };
+
+  expect(
+    manifest.engines.map((engine) => [engine.id, engine.agent.statementLanguage, engine.statementLanguageData ?? null]),
+  ).toEqual([["postgres", "sql", null]]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("postgres");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["postgres"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "postgres")).toMatchObject({
+    type: "postgres",
+    layout: "package",
+    agent: null,
+  });
+  expect(
+    existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines", "postgres.ts")),
+  ).toBe(false);
+});
+
 test("mongodb lives in the package layout with its language as data", () => {
   const manifest = JSON.parse(
     readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-mongodb", "libredb-provider.json"), "utf8"),

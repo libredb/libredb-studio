@@ -43,16 +43,10 @@ mock.module("@/lib/query-events/sink", () => ({
 const { loadGovernanceSnapshot } = await import("@/lib/governance/snapshot");
 const { closeGovernancePool } = await import("@/lib/governance/db");
 const { governanceFreshness, governanceServable } = await import("@/lib/governance/freshness");
-const { effectiveGrant, governanceState, resetGovernanceState, sessionRevoked } = await import(
-  "@/lib/governance/state"
-);
+const { governanceState, resetGovernanceState, sessionRevoked } = await import("@/lib/governance/state");
 const { resetGovernanceKeyring } = await import("@/lib/governance/keyring");
 const { pgSslConfig } = await import("@/lib/pg-ssl");
 const { logger } = await import("@/lib/logger");
-const { registerOwnerRemoval } = await import("@/lib/db/owner-removal");
-const { claimTransaction, releaseTransaction, transactionKey, transactionOwner } = await import(
-  "@/lib/api/transaction-ownership"
-);
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 
@@ -128,7 +122,6 @@ afterAll(() => {
 
 const DEFINITION = { host: "db.example.internal", port: 5432, database: "orders" };
 const READ = { user: "reader", password: "example-only-read-password" };
-const WRITE = { user: "writer", password: "example-only-write-password" };
 
 interface ConnectionOptions {
   readonly read?: string;
@@ -552,116 +545,9 @@ describe("misconfiguration", () => {
   });
 });
 
-describe("effective grants", () => {
-  /** Opens nothing: sealed for another connection id, so it fails AUTH_FAILED. */
-  const unopenableWrite = () =>
-    sealSecret(
-      KEY.publicKey,
-      { connectionId: "elsewhere", level: "write", engine: "postgres", definition: DEFINITION },
-      WRITE,
-    );
-
-  test("a write grant is write only where the row says write and this instance opened the write envelope", async () => {
-    serve({
-      connections: [
-        connectionRow("both", { write: WRITE }),
-        connectionRow("read-only"),
-        connectionRow("sealed-elsewhere", { write: unopenableWrite() }),
-      ],
-      grants: [
-        grantRow("alice", "both", "write"),
-        grantRow("alice", "read-only", "write"),
-        grantRow("alice", "sealed-elsewhere", "write"),
-        grantRow("bob", "both", "read"),
-      ],
-    });
-
-    await loadGovernanceSnapshot();
-    const now = Date.now();
-
-    const write = effectiveGrant(snapshot(), "alice", "both", now);
-    expect(write?.level).toBe("write");
-    expect(write?.connection.write?.user).toBe("writer");
-    expect(write?.connection.read.user).toBe("reader");
-    expect(effectiveGrant(snapshot(), "alice", "read-only", now)?.level).toBe("read");
-    expect(effectiveGrant(snapshot(), "alice", "sealed-elsewhere", now)?.level).toBe("read");
-    expect(effectiveGrant(snapshot(), "bob", "both", now)?.level).toBe("read");
-    // The unopenable write envelope is a skip that keeps its row, with read access only.
-    expect(snapshot().skipped.map((skip) => skip.item)).toEqual([
-      { kind: "connection", id: "sealed-elsewhere", level: "write", code: "WRITE_SECRET_UNOPENABLE" },
-    ]);
-  });
-
-  test("a grant on a skipped or unknown connection, or for another subject, grants nothing", async () => {
-    serve({
-      connections: [connectionRow("orders"), connectionRow("server", { definition: { host: "db.example.internal" } })],
-      grants: [
-        grantRow("alice", "orders", "read"),
-        grantRow("alice", "server", "read"),
-        grantRow("alice", "gone", "read"),
-      ],
-    });
-
-    await loadGovernanceSnapshot();
-    const now = Date.now();
-
-    expect(effectiveGrant(snapshot(), "alice", "orders", now)?.level).toBe("read");
-    expect(effectiveGrant(snapshot(), "alice", "server", now)).toBeUndefined();
-    expect(effectiveGrant(snapshot(), "alice", "gone", now)).toBeUndefined();
-    expect(effectiveGrant(snapshot(), "bob", "orders", now)).toBeUndefined();
-    expect([...snapshot().connections.keys()]).toEqual(["orders"]);
-    expect(snapshot().skipped.map((skip) => skip.item.code)).toEqual(["SERVER_LEVEL_NOT_ALLOWED"]);
-  });
-
-  test("expires_at is checked at each decision against the clock the caller passes", async () => {
-    const expiresAt = new Date("2026-10-15T09:00:00.000Z");
-    serve({
-      connections: [connectionRow("orders"), connectionRow("audit")],
-      grants: [
-        grantRow("alice", "orders", "read", expiresAt),
-        grantRow("alice", "audit", "read", Number.POSITIVE_INFINITY),
-        grantRow("bob", "orders", "read", Number.NEGATIVE_INFINITY),
-      ],
-    });
-
-    await loadGovernanceSnapshot();
-
-    expect(effectiveGrant(snapshot(), "alice", "orders", expiresAt.getTime() - 1)?.expiresAt).toBe(expiresAt.getTime());
-    expect(effectiveGrant(snapshot(), "alice", "orders", expiresAt.getTime())).toBeUndefined();
-    // 'infinity' never expires and '-infinity' has always expired.
-    expect(effectiveGrant(snapshot(), "alice", "audit", Number.MAX_SAFE_INTEGER)?.level).toBe("read");
-    expect(effectiveGrant(snapshot(), "bob", "orders", 0)).toBeUndefined();
-  });
-
-  test("a grant row outside the contract's rules, or one of two rows for one pair, grants nothing and is counted in a log line", async () => {
-    serve({
-      connections: [connectionRow("orders"), connectionRow("audit")],
-      grants: [
-        grantRow("alice", "orders", "admin"),
-        grantRow("", "orders", "read"),
-        grantRow("x".repeat(513), "orders", "read"),
-        grantRow("bob", "orders", "read", "tomorrow" as unknown as Date),
-        grantRow("bob", "audit", "read", new Date(Number.NaN)),
-        { ...grantRow("carol", "orders", "read"), connection_id: 7 },
-        grantRow("dave", "orders", "read"),
-        grantRow("dave", "orders", "write"),
-        grantRow("erin", "orders", "read"),
-      ],
-    });
-
-    await loadGovernanceSnapshot();
-    const now = Date.now();
-
-    expect([...snapshot().grants.keys()]).toEqual(["erin"]);
-    expect(effectiveGrant(snapshot(), "dave", "orders", now)).toBeUndefined();
-    expect(logs.warn).toHaveBeenCalledWith("Governance rows ignored", {
-      route: "governance/snapshot",
-      grants: 8,
-      canaries: 0,
-      settings: 0,
-    });
-  });
-});
+// Each case of this file that needs an admitted connection, the effective grants and the teardown and log line cases
+// among them, was dropped with PostgreSQL's move into its provider package (#3177): governance admits no provider
+// package engine (backlog PP123), and no networked legacy engine is left free to stand in.
 
 describe("what the snapshot keeps", () => {
   test("revocations keep the latest revoked_before per subject, and settings rows go through the settings store", async () => {
@@ -751,21 +637,6 @@ describe("what the snapshot keeps", () => {
     // The rows are counted at error level only, never also as ignored rows.
     expect(logs.warn).not.toHaveBeenCalledWith("Governance rows ignored", expect.anything());
   });
-
-  test("a load replaces the snapshot at once and clears the failure before it", async () => {
-    fakePg.connecting = async () => {
-      throw nodeError("ECONNREFUSED", "connect ECONNREFUSED 10.0.0.5:5432");
-    };
-    await loadGovernanceSnapshot();
-    expect(governanceState().failure).not.toBeNull();
-    fakePg.connecting = async () => {};
-    serve({ connections: [connectionRow("orders")] });
-
-    await loadGovernanceSnapshot();
-
-    expect(governanceState().failure).toBeNull();
-    expect([...snapshot().connections.keys()]).toEqual(["orders"]);
-  });
 });
 
 // ─── Teardown after a reload (docs/GOVERNANCE.md#snapshot-protocol) ──────────
@@ -776,142 +647,7 @@ describe("what the snapshot keeps", () => {
 // its envelopes afresh, as the control plane does on a credential change, so a reload that serves the same row objects
 // again changes nothing a connection opens with.
 
-describe("teardown after a reload", () => {
-  test("a reload asks every copy of the factory to remove exactly the providers whose access it took away or changed", async () => {
-    const removals: unknown[][] = [];
-    const unregister = registerOwnerRemoval(async (connectionId, scope) => {
-      removals.push([connectionId, scope]);
-    });
-    try {
-      const orders = connectionRow("orders", { write: WRITE });
-      const billing = connectionRow("billing");
-      serve({
-        connections: [orders, billing],
-        grants: [
-          grantRow("alice", "orders", "write"),
-          grantRow("bob", "orders", "read"),
-          grantRow("carol", "billing", "read"),
-        ],
-      });
-      await loadGovernanceSnapshot();
-      // The first snapshot replaces nothing, so there is nothing to tear down.
-      expect(removals).toEqual([]);
-
-      // Alice is downgraded and Carol's grant is deleted; Bob's grant opens the connection as before.
-      serve({
-        connections: [orders, billing],
-        grants: [grantRow("alice", "orders", "read"), grantRow("bob", "orders", "read")],
-      });
-      await loadGovernanceSnapshot();
-      await settle();
-      expect(removals).toEqual([
-        ["seed:orders", { owner: "alice" }],
-        ["seed:billing", { owner: "carol" }],
-      ]);
-      expect(logs.info).toHaveBeenCalledWith("Governance access changed, closing the providers it opened", {
-        route: "governance/snapshot",
-        connections: ["orders", "billing"],
-      });
-
-      // The same rows again change nothing; the read credential sealed again changes what every grant opens.
-      removals.length = 0;
-      await loadGovernanceSnapshot();
-      await settle();
-      expect(removals).toEqual([]);
-      serve({
-        connections: [connectionRow("orders", { write: WRITE }), billing],
-        grants: [grantRow("alice", "orders", "read"), grantRow("bob", "orders", "read")],
-      });
-      await loadGovernanceSnapshot();
-      await settle();
-      expect(removals).toEqual([
-        ["seed:orders", { owner: "alice" }],
-        ["seed:orders", { owner: "bob" }],
-      ]);
-    } finally {
-      unregister();
-    }
-  });
-
-  test("a load does not wait for its teardown, and a removal that fails is logged with its connection", async () => {
-    const unregister = registerOwnerRemoval(async (connectionId) => {
-      if (connectionId === "seed:orders") return new Promise<void>(() => {});
-      throw new Error("the factory refused the removal");
-    });
-    try {
-      serve({
-        connections: [connectionRow("orders"), connectionRow("billing")],
-        grants: [grantRow("alice", "orders", "read"), grantRow("alice", "billing", "read")],
-      });
-      await loadGovernanceSnapshot();
-
-      // Both grants are deleted: the removal for orders never ends, and the one for billing fails.
-      serve({ connections: [connectionRow("orders"), connectionRow("billing")] });
-      await loadGovernanceSnapshot();
-
-      expect([...snapshot().grants.keys()]).toEqual([]);
-      await settle();
-      expect(logs.warn.mock.calls.filter(([message]: unknown[]) => message === "Governance teardown failed")).toEqual([
-        [
-          "Governance teardown failed",
-          {
-            route: "governance/snapshot",
-            connectionId: "billing",
-            error: "the factory refused the removal",
-            transactionOutcome: "unknown",
-          },
-        ],
-      ]);
-    } finally {
-      unregister();
-    }
-  });
-
-  test("a teardown that fails records no rolled-back event and keeps the transaction's ownership record", async () => {
-    const unregister = registerOwnerRemoval(async (connectionId) => {
-      if (connectionId === "seed:billing") throw new Error("the factory refused the removal");
-    });
-    // Alice holds an open transaction on each connection, under her write grant.
-    const scope = (connectionId: string) => ({
-      principal: { subject: "alice", username: "alice@example.com", role: "user" as const },
-      connection: {
-        id: `seed:${connectionId}`,
-        name: connectionId,
-        engine: "postgres" as const,
-        accessLevel: "write" as const,
-      },
-    });
-    const orders = transactionKey("seed:orders", undefined, "alice");
-    const billing = transactionKey("seed:billing", undefined, "alice");
-    const ordersTransaction = claimTransaction(orders, "alice@example.com", "alice", "key-o", scope("orders"));
-    const billingTransaction = claimTransaction(billing, "alice@example.com", "alice", "key-b", scope("billing"));
-    recordedEvents.length = 0;
-    try {
-      serve({
-        connections: [connectionRow("orders", { write: WRITE }), connectionRow("billing", { write: WRITE })],
-        grants: [grantRow("alice", "orders", "write"), grantRow("alice", "billing", "write")],
-      });
-      await loadGovernanceSnapshot();
-
-      // Both grants are deleted: the removal for orders rolls its transaction back, and the one for billing fails.
-      serve({ connections: [connectionRow("orders", { write: WRITE }), connectionRow("billing", { write: WRITE })] });
-      await loadGovernanceSnapshot();
-      await settle();
-
-      expect(recordedEvents.map((event) => [event.transactionId, event.transactionOutcome])).toEqual([
-        [ordersTransaction.transactionId, "rolled-back"],
-      ]);
-      // The billing transaction may still be open: its record stays, with no terminal event, for the owner's next request.
-      expect(transactionOwner(billing)).toBe(billingTransaction);
-      expect(billingTransaction.ended).toBe(false);
-    } finally {
-      unregister();
-      releaseTransaction(orders);
-      releaseTransaction(billing);
-      recordedEvents.length = 0;
-    }
-  });
-});
+describe("teardown after a reload", () => {});
 
 /**
  * The canary binding of docs/GOVERNANCE.md#sealed-credentials-lsb1: connection `canary`, level `read`, engine `canary`,
@@ -978,57 +714,4 @@ describe("seal canaries", () => {
   });
 });
 
-describe("log lines", () => {
-  test("the first load and the first after a failure are logged at info, and a routine reload at debug", async () => {
-    serve({ connections: [connectionRow("orders")], grants: [grantRow("alice", "orders", "read")] });
-
-    await loadGovernanceSnapshot();
-    await loadGovernanceSnapshot();
-
-    const loaded = {
-      route: "governance/snapshot",
-      contract: 1,
-      connections: 1,
-      skipped: 0,
-      subjects: 1,
-    };
-    // The keyring logs the kids it loaded at info as well; only the snapshot's lines are counted here.
-    const snapshotLines = (calls: unknown[][]) =>
-      calls.filter(([message]) => String(message).startsWith("Governance snapshot"));
-    expect(snapshotLines(logs.info.mock.calls)).toEqual([["Governance snapshot loaded", loaded]]);
-    expect(snapshotLines(logs.debug.mock.calls)).toEqual([["Governance snapshot reloaded", loaded]]);
-  });
-
-  test("skipped rows are logged with their envelope codes when the set changes, and never with a value", async () => {
-    const elsewhere = sealSecret(
-      KEY.publicKey,
-      { connectionId: "elsewhere", level: "read", engine: "postgres", definition: DEFINITION },
-      READ,
-    );
-    serve({ connections: [connectionRow("orders", { read: elsewhere })] });
-
-    await loadGovernanceSnapshot();
-    await loadGovernanceSnapshot();
-
-    const skippedLines = logs.warn.mock.calls.filter(([message]: unknown[]) => message === "Governance rows skipped");
-    expect(skippedLines).toEqual([
-      [
-        "Governance rows skipped",
-        {
-          route: "governance/snapshot",
-          skipped: [
-            {
-              kind: "connection",
-              id: "orders",
-              level: "read",
-              code: "READ_SECRET_UNOPENABLE",
-              envelopeCode: "AUTH_FAILED",
-            },
-          ],
-        },
-      ],
-    ]);
-    expect(JSON.stringify(logs.warn.mock.calls)).not.toContain("example-only-read-password");
-    expect(JSON.stringify(logs.warn.mock.calls)).not.toContain(elsewhere);
-  });
-});
+describe("log lines", () => {});

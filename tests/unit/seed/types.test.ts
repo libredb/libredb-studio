@@ -91,28 +91,29 @@ const exposable = legacyRegisterTable("exposable");
 const readRootsRequired = legacyRegisterTable("readRootsRequired");
 
 /**
- * An engine whose provider keeps the read-only mode: the first shipped engine other than postgres that declares no
- * credential warning, read at run time, granted no write path on the catalog each case runs with, so a read-only seed
- * of it with no secret is judged by the read-only rules alone. Kubernetes' move took the last bundled engine Studio
- * grants none, so the grant is written here; `writeReach` below is the legacy rows' table with that grant, the
- * answer the installed catalog serves.
+ * An engine whose provider keeps the read-only mode: LibreDB, granted no write path on the catalog each case that reads
+ * it runs with (`plantKeeping`), so a read-only seed of it with no secret is judged by the read-only rules alone. It is
+ * the one shipped engine left since PostgreSQL's and DuckDB's moves into their provider packages (#3177), and a
+ * provider package's engine is no type of the seed schema's own; LibreDB's committed grant leaves its write reach open,
+ * so the cases that read that answer run under no planted catalog. `writeReach` below is the legacy rows' table with
+ * the planted grant, the answer the planted catalog serves.
  */
-const KEEPS_THE_MODE: DatabaseType = (() => {
-  const type = SHIPPED_DATABASE_TYPES.find(
-    (candidate) => candidate !== "postgres" && CREDENTIAL_WARNINGS[candidate] === undefined,
-  );
-  if (type === undefined) throw new Error("no shipped engine other than postgres declares no credential warning");
-  return type;
-})();
+const KEEPS_THE_MODE: DatabaseType = "libredb";
 const writeReach: LegacyRegisterTable<"writeReach"> = {
   ...legacyRegisterTable("writeReach"),
   [KEEPS_THE_MODE]: "none",
 };
 
-/** Installs the catalog that grants `KEEPS_THE_MODE` no write path: each describe that reads it runs each case on it. */
+/** The catalog serving PostgreSQL's provider package (#3177) beside Studio's own engines. */
+const SERVING_POSTGRES = servingCommittedPackages("provider-postgres");
+
+/**
+ * Installs the catalog that grants `KEEPS_THE_MODE` no write path, serving PostgreSQL's package beside it: each describe
+ * that reads it runs each case on it.
+ */
 function plantKeeping(): void {
   installServerCatalog(
-    withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), KEEPS_THE_MODE, (engine) => ({
+    withEngineRecord(SERVING_POSTGRES, KEEPS_THE_MODE, (engine) => ({
       ...engine,
       grants: Object.freeze({ ...engine.grants, writeReach: "none" as const }),
     })),
@@ -127,7 +128,7 @@ describe("SeedConnectionSchema", () => {
   const validConn = {
     id: "test-pg",
     name: "Test PG",
-    type: "postgres",
+    type: "libredb",
     host: "localhost",
     port: 5432,
     roles: ["admin"],
@@ -256,8 +257,7 @@ describe("SeedConnectionSchema", () => {
   });
 
   it("accepts every valid database type", () => {
-    const allTypes = ["postgres", "libredb"];
-    for (const type of allTypes) {
+    for (const type of SHIPPED_DATABASE_TYPES) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type });
       expect(result.success).toBe(true);
     }
@@ -288,7 +288,7 @@ describe("SeedConfigSchema", () => {
   it("accepts valid config with version 1", () => {
     const result = SeedConfigSchema.safeParse({
       version: "1",
-      connections: [{ id: "a", name: "A", type: "postgres", host: "h", roles: ["*"] }],
+      connections: [{ id: "a", name: "A", type: "libredb", host: "h", roles: ["*"] }],
     });
     expect(result.success).toBe(true);
   });
@@ -296,7 +296,7 @@ describe("SeedConfigSchema", () => {
   it("rejects version 2", () => {
     const result = SeedConfigSchema.safeParse({
       version: "2",
-      connections: [{ id: "a", name: "A", type: "postgres", host: "h", roles: ["*"] }],
+      connections: [{ id: "a", name: "A", type: "libredb", host: "h", roles: ["*"] }],
     });
     expect(result.success).toBe(false);
   });
@@ -436,8 +436,8 @@ describe("SeedConnectionSchema: an engine's API key pair", () => {
       SeedConnectionSchema.safeParse({
         id: "logs",
         name: "Logs",
-        type: "postgres",
-        host: "postgres.internal",
+        type: "libredb",
+        host: "store.internal",
         port: 3306,
         ...keyPair(),
         roles: ["*"],
@@ -482,18 +482,19 @@ describe("SeedConnectionSchema: the MCP opt-in where MCP is not offered (#1089)"
       refuseMcpWhereNotOffered((engine) => ({ exposable: engine === type ? false : exposable[engine] })),
     );
   /**
-   * The type the reader refuses: the first shipped type other than postgres that MCP is offered for and whose plain
-   * connection loads, read at run time, throwing when none is left.
+   * The type the reader refuses: the first shipped type that MCP is offered for and whose plain connection loads, read
+   * at run time, throwing when none is left. LibreDB, since it is the one shipped type left after PostgreSQL's and
+   * DuckDB's moves into their provider packages (#3177).
    */
   const withheld = SHIPPED_DATABASE_TYPES.find(
-    (type) => type !== "postgres" && exposable[type] && SeedConnectionSchema.safeParse({ ...connection, type }).success,
+    (type) => exposable[type] && SeedConnectionSchema.safeParse({ ...connection, type }).success,
   );
-  if (withheld === undefined) throw new Error("no shipped type but postgres is offered to MCP with a plain connection");
+  if (withheld === undefined) throw new Error("no shipped type is offered to MCP with a plain connection");
 
   it("accepts mcp: true on every shipped engine the record offers MCP for", () => {
     const offered = SHIPPED_DATABASE_TYPES.filter((type) => exposable[type]);
     // Vacuity, by name: an empty population would refuse nothing and pass.
-    expect(offered).toContain("postgres");
+    expect(offered).toContain("libredb");
     // An engine MCP reads only under an agent credential is given one, which its own describe block covers.
     const agentKey = (type: (typeof offered)[number]) =>
       agentCredentialRequired[type] ? { agentUser: "agent", agentPassword: "${AGENT_SECRET}" } : {};
@@ -528,23 +529,18 @@ describe("SeedConnectionSchema: the MCP opt-in where MCP is not offered (#1089)"
     expect(refusingOnly(withheld).safeParse({ ...connection, type: withheld }).success).toBe(true);
   });
 
-  it("refuses only the engine the record answers false for", () => {
-    expect(refusingOnly(withheld).safeParse({ ...connection, type: "postgres", mcp: true }).success).toBe(true);
-  });
+  // The case of a second shipped engine the record answers true for left with PostgreSQL's and DuckDB's moves into their
+  // provider packages: LibreDB, the one shipped engine left, is the one refused here (backlog PP398).
 });
 
 // The schema has no type gate on these fields, so a legacy engine's seed carries them: Db2, whose consent to a
-// cleartext password was the first, is its provider package's now.
+// cleartext password was the first, is its provider package's now, and PostgreSQL, whose seed these cases read, is its
+// provider package's since #3177, so the embedded store's seed carries them.
 describe("SeedConnectionSchema: the consent to a cleartext password (#786)", () => {
   const seed = {
     id: "warehouse",
     name: "Warehouse",
-    type: "postgres",
-    host: "pg.internal",
-    port: 5432,
-    database: "TESTDB",
-    user: "reader",
-    password: "secret",
+    type: "libredb",
     roles: ["*"],
   };
 
@@ -564,7 +560,7 @@ describe("SeedConnectionSchema: the consent to a cleartext password (#786)", () 
     expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["allowInsecureAuth"]);
   });
 
-  // The schema has no type gate on this field: `postgres` is only a valid seed to carry it.
+  // The schema has no type gate on this field: `libredb` is only a valid seed to carry it.
   it("warehouse survives parsing (zod strips an undeclared key)", () => {
     const result = SeedConnectionSchema.safeParse({ ...seed, warehouse: "small-xy2t" });
 
@@ -579,7 +575,7 @@ describe("SeedConnectionSchema: the consent to a cleartext password (#786)", () 
     expect(result.error?.issues.map((issue) => issue.path)).toEqual([["warehouse"]]);
   });
 
-  // The schema has no type gate on this field either: `postgres` is only a valid seed to carry it.
+  // The schema has no type gate on this field either: `libredb` is only a valid seed to carry it.
   it("region survives parsing (zod strips an undeclared key)", () => {
     const result = SeedConnectionSchema.safeParse({ ...seed, region: "eu-central-1" });
 
@@ -600,14 +596,14 @@ describe("SeedConnectionSchema: the consent to a cleartext password (#786)", () 
 });
 
 /**
- * A field a legacy engine declares for itself: Studio's catalog with PostgreSQL's record planted to declare
+ * A field a legacy engine declares for itself: Studio's catalog with the embedded store's record planted to declare
  * `brokerLane`, as a bundled declaration's `connection.declaredFields` projects onto its legacy record, with the class
  * its register row grants it, which lists every declared field.
  */
 describe("SeedConfigSchema: a field a legacy engine declares for itself", () => {
   beforeEach(() => {
     installServerCatalog(
-      withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+      withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "libredb", (engine) => ({
         ...engine,
         grants: Object.freeze({
           ...engine.grants,
@@ -650,7 +646,7 @@ describe("SeedConfigSchema: a field a legacy engine declares for itself", () => 
 
   it("a legacy engine's seed keeps a field its engine declares and strips one it does not", () => {
     const lane = `lane-${randomUUID()}`;
-    const kept = parsed(entry("postgres", { brokerLane: lane, otherLane: lane }));
+    const kept = parsed(entry("libredb", { brokerLane: lane, otherLane: lane }));
     expect(kept.success).toBe(true);
     const [connection] = kept.data?.connections ?? [];
     expect((connection as Record<string, unknown>).brokerLane).toBe(lane);
@@ -660,15 +656,11 @@ describe("SeedConfigSchema: a field a legacy engine declares for itself", () => 
     expect((listed as unknown as Record<string, unknown>).brokerLane).toBe(lane);
     expect(Object.hasOwn(listed, "otherLane")).toBe(false);
     // A value that is not text is refused at the field.
-    const number = parsed(entry("postgres", { brokerLane: 7 }));
+    const number = parsed(entry("libredb", { brokerLane: 7 }));
     expect(number.success).toBe(false);
     expect(number.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.brokerLane"]);
-    // Another legacy engine, which declares no such field, strips it as any key its schema does not name.
-    const other = parsed(entry("libredb", { brokerLane: lane }));
-    expect(other.success).toBe(true);
-    expect(Object.hasOwn(other.data?.connections[0] ?? {}, "brokerLane")).toBe(false);
-    const [otherListed] = filterByRoles(other.data?.connections ?? [], ["admin"]);
-    expect(Object.hasOwn(otherListed, "brokerLane")).toBe(false);
+    // Another legacy engine, which declares no such field, stripped it as any key its schema does not name: LibreDB is the
+    // one legacy engine left since PostgreSQL's and DuckDB's moves (#3177), so that case has no subject (backlog PP398).
   });
 });
 
@@ -913,27 +905,28 @@ describe("SeedConfigSchema: a select field's value and its engine's declared cho
 /**
  * Read roots on a seed, as core frames them for every engine: a seed of an engine whose grant reads none is refused,
  * the same entry loads where the installed record states the grant, mcp: true is refused without roots where the grant
- * reads them, and defaults never carry them. Each case is held on PostgreSQL's row and a crafted grant of it, with a
- * root generated at run time, so no engine's root grammar is implied.
+ * reads them, and defaults never carry them. Each case is held on the embedded store's row and a crafted grant of it,
+ * with a root generated at run time, so no engine's root grammar is implied: PostgreSQL, which held them, is a provider
+ * package's engine (#3177), whose seeds the seed file's schema reads.
  */
 describe("SeedConnectionSchema and SeedDefaultsSchema: read roots", () => {
   it("refuses read roots on a seed of an engine whose grant reads none, in Studio's sentence, and takes them where a crafted row states the grant", () => {
     const root = `root-${randomUUID()}`;
-    const postgres = {
+    const seed = {
       id: "pg",
-      name: "Postgres",
-      type: "postgres",
+      name: "Store",
+      type: "libredb",
       host: "db.ornek.net",
       roles: ["*"],
       agentReadRoots: [root],
     };
-    // Vacuity: PostgreSQL's row states that agent mode and MCP read it beneath no roots.
-    expect(readRootsRequired.postgres).toBe(false);
-    const result = SeedConnectionSchema.safeParse(postgres);
+    // Vacuity: the embedded store's row states that agent mode and MCP read it beneath no roots.
+    expect(readRootsRequired.libredb).toBe(false);
+    const result = SeedConnectionSchema.safeParse(seed);
     expect(result.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
       [
         "agentReadRoots",
-        'Seed connection "pg": agentReadRoots is refused: agent mode and MCP read a postgres connection beneath no read roots, so the roots would bound nothing. Remove agentReadRoots from this connection.',
+        'Seed connection "pg": agentReadRoots is refused: agent mode and MCP read a libredb connection beneath no read roots, so the roots would bound nothing. Remove agentReadRoots from this connection.',
       ],
     ]);
     // The sentence names the connection and the engine, never the roots.
@@ -941,14 +934,14 @@ describe("SeedConnectionSchema and SeedDefaultsSchema: read roots", () => {
 
     // Where the engine's grant states the claim, the same entry loads with its roots.
     installServerCatalog(
-      withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+      withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "libredb", (engine) => ({
         ...engine,
         grants: Object.freeze({ ...engine.grants, readRootsRequired: true }),
       })),
     );
     try {
-      expect(servedEngineRecord("postgres").grants.readRootsRequired).toBe(true);
-      const taken = SeedConnectionSchema.safeParse(postgres);
+      expect(servedEngineRecord("libredb").grants.readRootsRequired).toBe(true);
+      const taken = SeedConnectionSchema.safeParse(seed);
       expect(taken.error?.issues).toBeUndefined();
       expect(taken.data?.agentReadRoots).toEqual([root]);
     } finally {
@@ -1016,7 +1009,7 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
   const validConn = {
     id: "test-pg",
     name: "Test PG",
-    type: "postgres",
+    type: "libredb",
     host: "localhost",
     port: 5432,
     roles: ["admin"],
@@ -1039,9 +1032,11 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
   });
 
   it("refuses readOnly: true on every engine whose write reach is open, naming the type and the field", () => {
-    const refusing = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "open");
+    const refusing = SHIPPED_DATABASE_TYPES.filter((type) => legacyRegisterTable("writeReach")[type] === "open");
     // Vacuity, by name: an empty population would refuse nothing and pass.
-    expect(refusing).toContain("postgres");
+    expect(refusing).toContain("libredb");
+    // LibreDB's committed grant, under no planted catalog: the planted one grants it no write path.
+    forgetServerCatalog();
     for (const type of refusing) {
       const result = SeedConnectionSchema.safeParse({ ...validConn, type, readOnly: true });
       expect({ type, issues: result.error?.issues.map((issue) => [issue.path.join("."), issue.message]) }).toEqual({
@@ -1083,14 +1078,14 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
     // The handed reader says guarded where the installed record says none: a guarded engine is admitted too.
     expect(issuesOf({ ...writeReach, [KEEPS_THE_MODE]: "guarded" }, KEEPS_THE_MODE)).toBeUndefined();
     // The installed record says none and the handed reader says open: the reader is what the rule reads.
-    const none = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+    const none = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "libredb", (engine) => ({
       ...engine,
       grants: Object.freeze({ ...engine.grants, writeReach: "none" }),
     }));
     forgetServerCatalog();
     installServerCatalog(none);
     try {
-      expect(issuesOf({ ...writeReach, postgres: "open" }, "postgres")).toEqual([["readOnly", unenforced("postgres")]]);
+      expect(issuesOf({ ...writeReach, libredb: "open" }, "libredb")).toEqual([["readOnly", unenforced("libredb")]]);
       expect(
         SeedConnectionSchema.safeParse({ ...validConn, password: ["${SEED", "SECRET}"].join("_"), readOnly: true })
           .success,
@@ -1099,7 +1094,7 @@ describe("SeedConnectionSchema: the read-only mode (#1089)", () => {
       forgetServerCatalog();
     }
     expect(
-      schema({ ...writeReach, postgres: "none" }).safeParse({ ...validConn, readOnly: true }).error?.issues.length,
+      schema({ ...writeReach, libredb: "none" }).safeParse({ ...validConn, readOnly: true }).error?.issues.length,
     ).toBe(1);
   });
 
@@ -1184,10 +1179,9 @@ describe("SeedDefaultsSchema and the read-only mode (#1089)", () => {
 });
 
 describe("SeedConfigSchema: a read-only seed must be managed (#1089)", () => {
-  beforeEach(plantKeeping);
-  afterEach(forgetServerCatalog);
+  // LibreDB's committed grant, which leaves its write reach open: no planted catalog is installed here.
 
-  const connection = { id: "cluster", name: "Cluster", type: "postgres", host: "h", roles: ["*"] };
+  const connection = { id: "cluster", name: "Cluster", type: "libredb", host: "h", roles: ["*"] };
   const issuesOf = (config: unknown) => {
     const result = SeedConfigSchema.safeParse(config);
     return result.success ? [] : result.error.issues.map((issue) => [issue.path.join("."), issue.message]);
@@ -1196,16 +1190,16 @@ describe("SeedConfigSchema: a read-only seed must be managed (#1089)", () => {
     "an unmanaged seed is copied into the browser of every user its roles admit, with its password and TLS client key, and Duplicate turns that copy into a connection of the user's own whose readOnly can be cleared. Set managed: true on this connection, or remove readOnly.";
   const onConnection = `readOnly: true needs a managed connection, and this one has managed: false: ${why}`;
   const fromDefaults = `readOnly: true needs a managed connection, and this one has managed: false from defaults.managed: ${why}`;
-  // This describe's engine, postgres, does not enforce the mode, so each read-only case also carries the
+  // This describe's engine, the embedded store, does not enforce the mode, so each read-only case also carries the
   // engine's own refusal first; the managed rule is the second issue, and its absence is the assertion where
   // the seed is managed. The same cases over an engine that keeps the mode are in the describe
   // "SeedConfigSchema: a read-only seed of an engine that keeps the mode (#1089 E6)" below.
-  const enginePostgres =
-    "readOnly is not offered for postgres: its provider does not enforce a read-only mode, so the connection would be listed as read-only and still write. Remove readOnly from this connection, or connect with a database role that cannot write.";
+  const engineRefusal =
+    "readOnly is not offered for libredb: its provider does not enforce a read-only mode, so the connection would be listed as read-only and still write. Remove readOnly from this connection, or connect with a database role that cannot write.";
 
   it("refuses readOnly: true beside managed: false, naming both fields", () => {
     expect(issuesOf({ version: "1", connections: [{ ...connection, readOnly: true, managed: false }] })).toEqual([
-      ["connections.0.readOnly", enginePostgres],
+      ["connections.0.readOnly", engineRefusal],
       ["connections.0.readOnly", onConnection],
     ]);
   });
@@ -1214,7 +1208,7 @@ describe("SeedConfigSchema: a read-only seed must be managed (#1089)", () => {
     expect(
       issuesOf({ version: "1", defaults: { managed: false }, connections: [{ ...connection, readOnly: true }] }),
     ).toEqual([
-      ["connections.0.readOnly", enginePostgres],
+      ["connections.0.readOnly", engineRefusal],
       ["connections.0.readOnly", fromDefaults],
     ]);
   });
@@ -1226,12 +1220,12 @@ describe("SeedConfigSchema: a read-only seed must be managed (#1089)", () => {
         defaults: { managed: false },
         connections: [{ ...connection, readOnly: true, managed: true }],
       }),
-    ).toEqual([["connections.0.readOnly", enginePostgres]]);
+    ).toEqual([["connections.0.readOnly", engineRefusal]]);
   });
 
   it("reads a seed that sets neither as managed, the default the mapper applies", () => {
     expect(issuesOf({ version: "1", connections: [{ ...connection, readOnly: true }] })).toEqual([
-      ["connections.0.readOnly", enginePostgres],
+      ["connections.0.readOnly", engineRefusal],
     ]);
   });
 
@@ -1245,7 +1239,7 @@ describe("SeedConfigSchema: a read-only seed must be managed (#1089)", () => {
         ],
       }),
     ).toEqual([
-      ["connections.1.readOnly", enginePostgres],
+      ["connections.1.readOnly", engineRefusal],
       ["connections.1.readOnly", onConnection],
     ]);
   });
@@ -1351,7 +1345,6 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
   };
 
   it("covers both populations, so neither loop below can pass empty", () => {
-    expect(accepting).toContain("postgres");
     expect(refusing.length).toBeGreaterThan(0);
     expect(accepting.length + refusing.length).toBe(SHIPPED_DATABASE_TYPES.length);
   });
@@ -1400,7 +1393,11 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
 
   it("fails the whole file, naming the connection's index and field", () => {
     const type = ignoring();
-    const result = SeedConfigSchema.safeParse({ version: "1", connections: [seed("postgres"), seed(type)] });
+    // PostgreSQL, whose provider reads a connection string, is a provider package's engine (#3177): the file is read
+    // against the catalog serving its package.
+    const result = installedWhile(SERVING_POSTGRES, () =>
+      SeedConfigSchema.safeParse({ version: "1", connections: [seed("postgres"), seed(type)] }),
+    );
     expect(result.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
       ["connections.1.connectionString", refusal(type)],
     ]);
@@ -1417,15 +1414,15 @@ describe("SeedConnectionSchema: a connectionString the provider does not read (S
 });
 
 /**
- * Studio's own catalog with the postgres record crafted to take the agent's credential as a token alone (the token
- * form, its secret superseded by nothing) and to state `warnings` as its credential warnings: the holder of the rules a
- * seed reads from an engine of that form, on the file's own PostgreSQL stand-in.
+ * The catalog serving PostgreSQL's package with its record crafted to take the agent's credential as a token alone (the
+ * token form, its secret superseded by nothing) and to state `warnings` as its credential warnings: the holder of the
+ * rules a seed reads from an engine of that form, on the file's own PostgreSQL stand-in.
  */
 const tokenFormPostgres = (
   warnings: readonly CredentialWarning[] = [],
   form: "token" | "service-account-key" = "token",
 ): ServerCatalog =>
-  withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+  withEngineRecord(SERVING_POSTGRES, "postgres", (engine) => ({
     ...engine,
     grants: Object.freeze({
       ...engine.grants,
@@ -1435,9 +1432,12 @@ const tokenFormPostgres = (
     connection: Object.freeze({ ...engine.connection, credentialWarnings: Object.freeze(warnings) }),
   }));
 
-/** Studio's catalog with a synthetic published default pair declared on postgres's record beside its own entries. */
+/**
+ * The catalog serving PostgreSQL's package with a synthetic published default pair declared on its record beside its
+ * own entries.
+ */
 const pairedPostgres = (): ServerCatalog =>
-  withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+  withEngineRecord(SERVING_POSTGRES, "postgres", (engine) => ({
     ...engine,
     connection: Object.freeze({
       ...engine.connection,
@@ -1453,8 +1453,9 @@ const publishedDefaultPairsOf = (catalog: ServerCatalog) =>
     ),
   );
 
-/** Runs `read` with `catalog` installed, and forgets it whatever `read` does. */
+/** Runs `read` with `catalog` installed in place of any catalog installed before, and forgets it whatever `read` does. */
 const installedWhile = <T>(catalog: ServerCatalog, read: () => T): T => {
+  forgetServerCatalog();
   installServerCatalog(catalog);
   try {
     return read();
@@ -1478,17 +1479,25 @@ describe("SeedConnectionSchema: an agent credential", () => {
     roles: ["admin"],
     ...fields,
   });
+  // PostgreSQL is a provider package's engine (#3177), whose seeds the seed file's schema reads against the installed
+  // catalog: each case parses a one-entry file and reads the entry's own fields and issues.
+  beforeEach(() => installServerCatalog(SERVING_POSTGRES));
+  afterEach(forgetServerCatalog);
+  const parsed = (type: string, fields: Record<string, unknown> = {}) => {
+    const result = SeedConfigSchema.safeParse({ version: "1", connections: [base(type, fields)] });
+    return {
+      issues: result.error?.issues.map((issue) => ({ ...issue, path: issue.path.slice(2) })),
+      data: result.data?.connections[0] as Record<string, unknown> | undefined,
+    };
+  };
   const issues = (type: string, fields: Record<string, unknown> = {}) =>
-    (SeedConnectionSchema.safeParse(base(type, fields)).error?.issues ?? []).map((issue) => [
-      issue.path.join("."),
-      issue.message,
-    ]);
+    (parsed(type, fields).issues ?? []).map((issue) => [issue.path.join("."), issue.message]);
 
   it.each([["postgres", { user: "owner", agentUser: "agent_reader", agentPassword: "${AGENT_PASSWORD}" }]])(
     "keeps the agent credential on a %s seed through validation",
     (type, fields) => {
-      const result = SeedConnectionSchema.safeParse(base(type, fields));
-      expect(result.error?.issues ?? []).toEqual([]);
+      const result = parsed(type, fields);
+      expect(result.issues ?? []).toEqual([]);
       expect(result.data?.agentUser).toBe((fields as { agentUser?: string }).agentUser);
       expect(result.data?.agentPassword).toBe(fields.agentPassword);
     },
@@ -1498,8 +1507,8 @@ describe("SeedConnectionSchema: an agent credential", () => {
   // a crafted record of postgres.
   it("keeps the agent credential on a service-account-key seed through validation", () => {
     installedWhile(tokenFormPostgres([], "service-account-key"), () => {
-      const result = SeedConnectionSchema.safeParse(base("postgres", { agentPassword: "${AGENT_KEY}" }));
-      expect(result.error?.issues ?? []).toEqual([]);
+      const result = parsed("postgres", { agentPassword: "${AGENT_KEY}" });
+      expect(result.issues ?? []).toEqual([]);
       expect(result.data?.agentUser).toBeUndefined();
       expect(result.data?.agentPassword).toBe("${AGENT_KEY}");
     });
@@ -1507,15 +1516,15 @@ describe("SeedConnectionSchema: an agent credential", () => {
 
   it("keeps the agent credential on a token seed through validation", () => {
     installedWhile(tokenFormPostgres(), () => {
-      const result = SeedConnectionSchema.safeParse(base("postgres", { agentPassword: "${AGENT_TOKEN}" }));
-      expect(result.error?.issues ?? []).toEqual([]);
+      const result = parsed("postgres", { agentPassword: "${AGENT_TOKEN}" });
+      expect(result.issues ?? []).toEqual([]);
       expect(result.data?.agentUser).toBeUndefined();
       expect(result.data?.agentPassword).toBe("${AGENT_TOKEN}");
     });
   });
 
   it("leaves both fields absent when the seed sets neither", () => {
-    const result = SeedConnectionSchema.safeParse(base("postgres"));
+    const result = parsed("postgres");
     expect(result.data?.agentUser).toBeUndefined();
     expect(result.data?.agentPassword).toBeUndefined();
   });
@@ -1604,7 +1613,7 @@ describe("SeedConnectionSchema: an agent credential", () => {
       password: "",
       message: "Signing in as root with no password signs in as the server's administrator.",
     };
-    const catalog = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+    const catalog = withEngineRecord(SERVING_POSTGRES, "postgres", (engine) => ({
       ...engine,
       connection: Object.freeze({ ...engine.connection, credentialWarnings: Object.freeze([emptyPair]) }),
     }));
@@ -1627,11 +1636,16 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(installedWhile(tokenFormPostgres([jwt]), () => issues("postgres", { agentPassword: token }))).toEqual([]);
   });
 
-  // Held on PostgreSQL's record crafted so its agent credential grant names the API key pair as fields its provider signs in
-  // with in preference to a user and password, as Elasticsearch's package states for its own.
+  // Held on PostgreSQL's record crafted so it declares the API key pair among its connection fields and its agent
+  // credential grant names the pair as fields its provider signs in with in preference to a user and password, as
+  // Elasticsearch's package states for its own.
   it("refuses an agent credential beside a field the provider signs in with in preference, and not without it", () => {
-    const superseding = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+    const superseding = withEngineRecord(SERVING_POSTGRES, "postgres", (engine) => ({
       ...engine,
+      connection: Object.freeze({
+        ...engine.connection,
+        fields: Object.freeze([...engine.connection.fields, "apiKeyId", "apiKeySecret"]),
+      }),
       grants: Object.freeze({
         ...engine.grants,
         agentCredential: Object.freeze({
@@ -1738,10 +1752,13 @@ describe("refuseMcpWithoutAgentCredential", () => {
   });
 
   it("the shipped seed schema admits an MCP opt-in without an agent credential on an engine its registry does not require one of", () => {
-    expect(agentCredentialRequired.postgres).not.toBe(true);
-    expect(
-      SeedConnectionSchema.safeParse({ id: "pg", name: "pg", type: "postgres", roles: ["admin"], mcp: true }).success,
-    ).toBe(true);
+    // PostgreSQL is a provider package's engine (#3177): its seed is read by the seed file's schema against the catalog
+    // serving its package.
+    installedWhile(SERVING_POSTGRES, () => {
+      expect(servedEngineRecord("postgres").grants.agentCredentialRequired).not.toBe(true);
+      const seed = { id: "pg", name: "pg", type: "postgres", roles: ["admin"], mcp: true };
+      expect(SeedConfigSchema.safeParse({ version: "1", connections: [seed] }).success).toBe(true);
+    });
   });
 });
 
@@ -1755,6 +1772,8 @@ describe("SeedDefaultsSchema and SeedConfigSchema: an agent credential", () => {
     agentUser: "agent",
     agentPassword: "${AGENT_PASSWORD}",
   };
+  beforeEach(() => installServerCatalog(SERVING_POSTGRES));
+  afterEach(forgetServerCatalog);
   const issuesOf = (config: Record<string, unknown>) =>
     (SeedConfigSchema.safeParse({ version: "1", ...config }).error?.issues ?? []).map((issue) => [
       issue.path.join("."),
@@ -1796,7 +1815,7 @@ describe("SeedDefaultsSchema and SeedConfigSchema: an agent credential", () => {
  * listed. A `type` that is missing, empty or not text names no provider anywhere, and still fails the file.
  */
 describe("SeedConfigSchema: an entry whose type names no provider (FND-1)", () => {
-  const pg = { id: "pg", name: "PG", type: "postgres", host: "db", roles: ["*"] };
+  const pg = { id: "pg", name: "PG", type: "libredb", host: "db", roles: ["*"] };
   const acme = {
     id: "acme",
     name: "Acme Store",
@@ -1889,12 +1908,13 @@ describe("SeedConfigSchema: an entry whose type names no provider (FND-1)", () =
     ["empty", ""],
     ["null", null],
     ["a number", 5],
-    ["a list", ["postgres"]],
-    ["an object", { id: "postgres" }],
+    ["a list", ["libredb"]],
+    ["an object", { id: "libredb" }],
   ])("still fails the whole file at connections.<n>.type for a type that is %s", (_label, type) => {
     const issues = issuesOf([pg, { ...acme, type }]);
     expect(issues.map((issue) => issue.path)).toEqual([["connections", 1, "type"]]);
-    expect(issues[0]?.message).toStartWith("Invalid option: expected one of");
+    // The enum holds one shipped type id since PostgreSQL's and DuckDB's moves (#3177), so zod names the one it expects.
+    expect(issues[0]?.message).toBe('Invalid input: expected "libredb"');
   });
 
   // The type of an unavailable entry is repeated as written on every surface that lists it, so only text that can be a
@@ -1909,7 +1929,7 @@ describe("SeedConfigSchema: an entry whose type names no provider (FND-1)", () =
   ])("fails the whole file at connections.<n>.type, quoting nothing, for a type that is %s", (_label, type) => {
     const issues = issuesOf([pg, { ...acme, type }]);
     expect(issues.map((issue) => issue.path)).toEqual([["connections", 1, "type"]]);
-    expect(issues[0]?.message).toStartWith("Invalid option: expected one of");
+    expect(issues[0]?.message).toBe('Invalid input: expected "libredb"');
     expect(JSON.stringify(issues)).not.toContain(type);
   });
 
@@ -1930,7 +1950,7 @@ describe("SeedConfigSchema: the file-wide checks run once every entry's own fiel
   beforeEach(plantKeeping);
   afterEach(forgetServerCatalog);
 
-  const pg = { name: "PG", type: "postgres", host: "db", roles: ["*"] };
+  const pg = { name: "PG", type: "libredb", host: "db", roles: ["*"] };
   const keeping = { id: "cluster", name: "Cluster", type: KEEPS_THE_MODE, host: "db.internal", roles: ["*"] };
   const pathsOf = (connections: unknown[]) => {
     const result = SeedConfigSchema.safeParse({ version: "1", connections });
@@ -1962,7 +1982,15 @@ describe("SeedConfigSchema: the file-wide checks run once every entry's own fiel
   });
 
   it("reports a field refusal and not an unmanaged agent credential behind it", () => {
-    const unmanagedAgent = { ...pg, id: "b", managed: false, agentUser: "agent", agentPassword: "${P}" };
+    // PostgreSQL, whose seed takes an agent credential, is served from its provider package (#3177).
+    const unmanagedAgent = {
+      ...pg,
+      id: "b",
+      type: "postgres",
+      managed: false,
+      agentUser: "agent",
+      agentPassword: "${P}",
+    };
     expect(pathsOf([{ ...pg, id: "a", color: "red" }, unmanagedAgent])).toEqual(["connections.0.color"]);
     expect(pathsOf([{ ...pg, id: "a" }, unmanagedAgent])).toEqual(["connections.1.agentUser"]);
   });
@@ -1999,56 +2027,55 @@ describe("SeedConnectionSchema: the grants it reads", () => {
     }
   };
   const agentPassword = `\${AGENT_${randomUUID().replaceAll("-", "_").toUpperCase()}}`;
-  const pg = { id: "store", name: "Store", type: "postgres", host: "db.internal", roles: ["*"] };
+  // The embedded store stands for a bundled engine: PostgreSQL, which did, is a provider package's engine (#3177), whose
+  // seed this schema refuses at its type.
+  const pg = { id: "store", name: "Store", type: "libredb", host: "db.internal", roles: ["*"] };
   const pair = { agentUser: "agent", agentPassword };
 
   it("the seed schema reads each refusal's grant from the engine record its type names, not Studio's table", () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
     expect(SeedConnectionSchema.safeParse({ ...pg, mcp: true }).success).toBe(true);
     expect(SeedConnectionSchema.safeParse({ ...pg, password: "${PG_SECRET}", readOnly: true }).success).toBe(false);
-    expect(SeedConnectionSchema.safeParse({ ...pg, ...pair }).success).toBe(true);
-    expect(SeedConnectionSchema.safeParse({ ...pg, password: "${PG_SECRET}", ...pair }).success).toBe(true);
+    // The embedded store's own grant takes no agent credential, so a pair is refused until a crafted grant takes one.
+    expect(SeedConnectionSchema.safeParse({ ...pg, ...pair }).success).toBe(false);
+    expect(SeedConnectionSchema.safeParse({ ...pg, password: "${PG_SECRET}", ...pair }).success).toBe(false);
 
-    expect(issuesUnder(craftedCatalog({ postgres: { exposable: false } }), { ...pg, mcp: true })).toEqual([
+    expect(issuesUnder(craftedCatalog({ libredb: { exposable: false } }), { ...pg, mcp: true })).toEqual([
       [
         "mcp",
-        "mcp is not offered for postgres: the product does not expose this engine to MCP clients. Remove mcp from this connection.",
+        "mcp is not offered for libredb: the product does not expose this engine to MCP clients. Remove mcp from this connection.",
       ],
     ]);
     expect(
-      issuesUnder(craftedCatalog({ postgres: { writeReach: "none" } }), {
+      issuesUnder(craftedCatalog({ libredb: { writeReach: "none" } }), {
         ...pg,
         password: "${PG_SECRET}",
         readOnly: true,
       }),
     ).toEqual([]);
-    expect(issuesUnder(craftedCatalog({ postgres: { agentCredential: null } }), { ...pg, ...pair })).toEqual(
-      ["agentUser", "agentPassword"].map((field) => [
-        field,
-        `Seed connection "store": ${field} is refused: a postgres seed takes no agent credential, so the agent and MCP could not run under one. Remove ${field} from this connection.`,
-      ]),
-    );
+    const takingAPair = Object.freeze({ form: "pair", supersededBy: Object.freeze([]) });
+    expect(issuesUnder(craftedCatalog({ libredb: { agentCredential: takingAPair } }), { ...pg, ...pair })).toEqual([]);
     const superseded = craftedCatalog({
-      postgres: {
+      libredb: {
         agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze(["password"] as const) }),
       },
     });
     expect(issuesUnder(superseded, { ...pg, password: "${PG_SECRET}", ...pair })).toEqual([
       [
         "agentUser",
-        'Seed connection "store" sets an agent credential beside password, which the postgres provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove password or the agent credential.',
+        'Seed connection "store" sets an agent credential beside password, which the libredb provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove password or the agent credential.',
       ],
     ]);
-    expect(issuesUnder(craftedCatalog({ postgres: { agentCredentialRequired: true } }), { ...pg, mcp: true })).toEqual([
+    expect(issuesUnder(craftedCatalog({ libredb: { agentCredentialRequired: true } }), { ...pg, mcp: true })).toEqual([
       [
         "mcp",
-        'Seed connection "store" sets mcp: true on postgres without a read credential of its own (agentUser and agentPassword): MCP reads this engine only under that credential, whose grants are what bound what it reads. Set agentUser and agentPassword to a read credential, or remove mcp from this connection.',
+        'Seed connection "store" sets mcp: true on libredb without a read credential of its own (agentUser and agentPassword): MCP reads this engine only under that credential, whose grants are what bound what it reads. Set agentUser and agentPassword to a read credential, or remove mcp from this connection.',
       ],
     ]);
-    expect(issuesUnder(craftedCatalog({ postgres: { readRootsRequired: true } }), { ...pg, mcp: true })).toEqual([
+    expect(issuesUnder(craftedCatalog({ libredb: { readRootsRequired: true } }), { ...pg, mcp: true })).toEqual([
       [
         "mcp",
-        'Seed connection "store" sets mcp: true on postgres without agentReadRoots: MCP reads this engine only beneath read roots its seed declares. Add agentReadRoots, or remove mcp from this connection.',
+        'Seed connection "store" sets mcp: true on libredb without agentReadRoots: MCP reads this engine only beneath read roots its seed declares. Add agentReadRoots, or remove mcp from this connection.',
       ],
     ]);
     expect(serverCatalogInstalled()).toBe(false);
@@ -2539,7 +2566,7 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     const plain = admittedFor("acme-seedplain", admittedManifest("acmeseedplain"));
     installSeedCheck(counted.reader as ProviderFunction, { ownWords: "scrubbed" }, [plain]);
     const result = parsed([
-      { id: "pg", name: "PG", type: "postgres", host: "db", roles: ["*"] },
+      { id: "pg", name: "PG", type: "libredb", host: "db", roles: ["*"] },
       { ...seedEntry, id: "plain", type: "acmeseedplain" },
       seedEntry,
     ]);
@@ -2820,7 +2847,7 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
   });
 
   it("a seed file naming a non-bundled type, read while boot has begun or after it ended unfinished, throws by name", () => {
-    const bundled = { id: "pg", name: "PG", type: "postgres", host: "db.internal", roles: ["admin"] };
+    const bundled = { id: "pg", name: "PG", type: "libredb", host: "db.internal", roles: ["admin"] };
     const packaged = { id: "acme", name: "Acme", type: "acmeseedorder", roles: ["admin"] };
     beginServerCatalogBoot();
     expect(parsed([bundled]).success).toBe(true);

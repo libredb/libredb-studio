@@ -27,6 +27,7 @@ import { MCP_READ_ONLY_ANNOTATIONS } from "@/lib/mcp/output";
 import { metadataReadAnnotations } from "@/lib/mcp/tools/annotations";
 import { mcpStatementEngines } from "@/lib/mcp/tools/served-engines";
 import { mcpStatementToolFor, mcpWithholdsDatabase } from "@/lib/mcp/tools/statement-arms";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
@@ -115,19 +116,27 @@ afterEach(() => {
 
 describe("the MCP readers of a grant", () => {
   test("each MCP reader answers the engine record's installed grant, not Studio's table", async () => {
-    // Studio's grants, read with nothing installed: what each crafted grant below differs from.
+    // Studio's grants, read with nothing installed, and PostgreSQL's, served from its provider package since #3177:
+    // what each crafted grant below differs from.
+    const servingPostgres = servingCommittedPackages("provider-postgres");
     expect(mcpConnectionUnavailable(USER, userCopy("libredb"))).toBeNull();
-    expect(thrownBy(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBeNull();
-    expect(thrownBy(() => assertReadRootsWhereRequired(listed("postgres")))).toBeNull();
-    expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
-    expect(mcpStatementEngines("sql").map((engine): string => engine.id)).toContain("postgres");
+    await withCatalog(servingPostgres, () => {
+      expect(thrownBy(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBeNull();
+      expect(thrownBy(() => assertReadRootsWhereRequired(listed("postgres")))).toBeNull();
+      expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
+      expect(mcpStatementEngines("sql").map((engine): string => engine.id)).toContain("postgres");
+    });
     expect(mcpStatementToolFor("libredb")).toBe("run_libredb_read");
     expect(mcpWithholdsDatabase("libredb")).toBe(false);
 
-    const catalog = craftedCatalog({
-      postgres: { agentCredentialRequired: true, readRootsRequired: true, metadataReadChangesState: true },
-      libredb: { statementLanguage: null, deniedFileAccessRefusal: `A refusal ${randomUUID()}.` },
-    });
+    const catalog = craftedCatalog(
+      {
+        postgres: { agentCredentialRequired: true, readRootsRequired: true, metadataReadChangesState: true },
+        libredb: { statementLanguage: null, deniedFileAccessRefusal: `A refusal ${randomUUID()}.` },
+      },
+      {},
+      servingPostgres,
+    );
     await withCatalog(catalog, () => {
       expect(mcpConnectionUnavailable(USER, userCopy("libredb"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
       expect(denyCode(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBe("AGENT_CREDENTIAL_REQUIRED");

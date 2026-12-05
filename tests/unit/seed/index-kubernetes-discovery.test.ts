@@ -98,8 +98,9 @@ function writeSeedFile(connections: Record<string, unknown>[]): void {
 
 describe("seed/index with the Kubernetes discovery source", () => {
   beforeEach(() => {
-    // The MongoDB Community row's engine is served by the MongoDB provider package, as a deployment bundles it.
-    installServerCatalog(servingCommittedPackages("provider-mongodb"));
+    // The MongoDB Community and CloudNativePG rows' engines are served by their provider packages, as a deployment
+    // bundles them.
+    installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
     scratch = mkdtempSync(path.join(tmpdir(), "seed-index-kubernetes-"));
     resetCache();
     resetDiscoveryCache();

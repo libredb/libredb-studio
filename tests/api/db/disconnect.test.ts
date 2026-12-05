@@ -1,6 +1,6 @@
-import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { beforeAll, afterAll, describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
-import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
+import { craftedCatalog } from "../../helpers/package-catalog";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import {
   QueryError,
@@ -21,6 +21,13 @@ import { providerCacheKey, providerOwner } from "@/lib/db/provider-cache-key";
 import type { EditorExecutionContext } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { CUSTOM_CONNECTIONS_DISABLED_MESSAGE } from "@/lib/config/custom-connections";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 // Typed with the factory's arguments, so a test can remove only the entries a scope names.
 const mockRemoveProvider = mock<(...args: unknown[]) => Promise<void>>(async () => {});
@@ -301,7 +308,8 @@ describe("POST /api/db/disconnect without governance", () => {
       database: "/data/local.libredb",
       createdAt: new Date("2026-10-15T00:00:00Z"),
     };
-    await withCatalog(craftedCatalog({ libredb: { readsFileAccessPosture: true } }), async () => {
+    const fileCatalog = () => servingCommittedPackages("provider-postgres");
+    await withCatalogInPlaceOf(fileCatalog, craftedCatalog({ libredb: { readsFileAccessPosture: true } }), async () => {
       const adminKey = await keyOf(local, ADMIN);
       expect(adminKey).not.toBe(await keyOf(local, ALICE));
       const providers = providersByKey([{ connectionId: local.id, key: adminKey }]);

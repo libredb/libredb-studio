@@ -359,17 +359,19 @@ describe("engine facets registry census", () => {
         facetRowDifferences(id, ENGINE_FACETS[id], committedDeclaration(id).facets),
       ),
     ).toEqual([]);
-    // Vacuity: a row with one panel flipped, and one with an operation dropped, each fails by name.
-    const postgres = ENGINE_FACETS.postgres;
-    const flipped = { ...postgres, monitoring: { ...postgres.monitoring, performance: "not-offered" as const } };
-    const dropped = { ...postgres, maintenance: postgres.maintenance.filter((operation) => operation !== "kill") };
-    const declaration = committedDeclaration("postgres").facets;
-    expect(facetRowDifferences("postgres", flipped, declaration)).toEqual(["postgres monitoring"]);
-    expect(facetRowDifferences("postgres", dropped, declaration)).toEqual(["postgres maintenance"]);
+    // Vacuity: a row with one panel flipped, and one with an operation added, each fails by name. LibreDB's row, since
+    // PostgreSQL, whose row these cases flipped, moved into its provider package (#3177).
+    const libredb = ENGINE_FACETS.libredb;
+    const performance = libredb.monitoring.performance === "offered" ? "not-offered" : "offered";
+    const flipped = { ...libredb, monitoring: { ...libredb.monitoring, performance } } as typeof libredb;
+    const added = { ...libredb, maintenance: [...libredb.maintenance, "acme-operation"] } as typeof libredb;
+    const declaration = committedDeclaration("libredb").facets;
+    expect(facetRowDifferences("libredb", flipped, declaration)).toEqual(["libredb monitoring"]);
+    expect(facetRowDifferences("libredb", added, declaration)).toEqual(["libredb maintenance"]);
     // A declaration stating every panel but out of `MONITORING_PANELS` order differs too.
     const { overview, ...rest } = declaration.monitoring;
     const reordered = { ...declaration, monitoring: { ...rest, overview } };
-    expect(facetRowDifferences("postgres", postgres, reordered)).toEqual(["postgres monitoring"]);
+    expect(facetRowDifferences("libredb", libredb, reordered)).toEqual(["libredb monitoring"]);
   });
 
   test("each provider's editor binding equals its declaration's query language, dialect and explain format", () => {
@@ -382,16 +384,18 @@ describe("engine facets registry census", () => {
       SHIPPED_DATABASE_TYPES.map((id) => [id, ["queryLanguage", "queryDialect", "explainFormat"]]),
     );
     // Vacuity: a row with one fact changed fails by name, each fact on its own.
-    const postgres = ENGINE_FACETS.postgres.editor;
-    const declaration = committedDeclaration("postgres").editor;
-    expect(editorBindingDifferences("postgres", { ...postgres, queryLanguage: "json" }, declaration)).toEqual([
-      "postgres queryLanguage",
+    const libredb = ENGINE_FACETS.libredb.editor;
+    const declaration = committedDeclaration("libredb").editor;
+    const queryLanguage = libredb.queryLanguage === "json" ? "sql" : "json";
+    expect(editorBindingDifferences("libredb", { ...libredb, queryLanguage }, declaration)).toEqual([
+      "libredb queryLanguage",
     ]);
-    expect(editorBindingDifferences("postgres", { ...postgres, queryDialect: "redis" }, declaration)).toEqual([
-      "postgres queryDialect",
+    expect(editorBindingDifferences("libredb", { ...libredb, queryDialect: "redis" }, declaration)).toEqual([
+      "libredb queryDialect",
     ]);
-    expect(editorBindingDifferences("postgres", { ...postgres, explainFormat: null }, declaration)).toEqual([
-      "postgres explainFormat",
+    const explainFormat = libredb.explainFormat === null ? "postgres-json" : null;
+    expect(editorBindingDifferences("libredb", { ...libredb, explainFormat }, declaration)).toEqual([
+      "libredb explainFormat",
     ]);
   });
 

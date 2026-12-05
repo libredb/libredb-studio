@@ -482,10 +482,10 @@ describe("a provider package's read-only statement session", () => {
     const label = (id: string) => engineOf(id).displayName;
 
     // A legacy record's statements go through the execution-profile acquisition: a host defect here.
-    const legacy = servedEngineRecord("postgres");
+    const legacy = servedEngineRecord("libredb");
     const defect = await rejection(
       getOrCreateReadOnlyStatementSession(
-        { id: "conn-legacy", name: "L", type: "postgres", host: "h" } as EngineConnection,
+        { id: "conn-legacy", name: "L", type: "libredb", host: "h" } as EngineConnection,
         legacy,
         ADMIN,
       ),
@@ -867,8 +867,8 @@ describe("a provider package's read-only metadata session", () => {
     // A legacy record's agent and MCP reads go through the execution-profile acquisition: a host defect here.
     const defect = await rejection(
       getOrCreateReadOnlyMetadataSession(
-        { id: "conn-legacy", name: "L", type: "postgres", host: "h" } as EngineConnection,
-        servedEngineRecord("postgres"),
+        { id: "conn-legacy", name: "L", type: "libredb", host: "h" } as EngineConnection,
+        servedEngineRecord("libredb"),
         ADMIN,
       ),
     );

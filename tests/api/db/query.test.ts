@@ -45,11 +45,17 @@ import {
 import { INVALID_RUN_CONFIRMATION_SETTING } from "@/lib/config/run-confirmation";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 
 // The editor query reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
+// PostgreSQL, the connection type of most cases here, is served by its provider package (#3177): the file installs the
+// catalog serving it, and a case that installs a catalog of its own installs this one again after.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 // ─── Mock provider ──────────────────────────────────────────────────────────
 const mockProvider = createMockProvider();
@@ -71,7 +77,6 @@ const mockReadProviderDeclarations = mock(async (_connection: unknown) => ({
   supportsQueryCancel: false,
 }));
 const realFactory = { ...(await import("@/lib/db/factory")) };
-const { readProviderDeclarations: realReadProviderDeclarations } = realFactory;
 
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
@@ -182,7 +187,6 @@ const { POST } = await import("@/app/api/db/query/route");
 // `@/lib/db`, the route's own import, and not `@/lib/db/open-check`, so the test below can run the real refusal inside
 // the replaced factory.
 const { assertReadOnlyHonoured } = await import("@/lib/db/open-check");
-const { legacyProviderEngine } = await import("@/lib/db/server-catalog");
 const { LEGACY_STAND_IN } = await import("../../helpers/fake-legacy-provider");
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
@@ -575,7 +579,7 @@ describe("POST /api/db/query", () => {
     mockReadProviderDeclarations.mockClear();
     mockGetOrCreateEditorSession.mockImplementationOnce(async (...args: unknown[]) => {
       const connection = args[0] as DatabaseConnection;
-      assertReadOnlyHonoured(legacyProviderEngine(connection.type), connection);
+      assertReadOnlyHonoured(servedEngineRecord(connection.type), connection);
       return editorEntryOf(mockProvider);
     });
 
@@ -589,7 +593,7 @@ describe("POST /api/db/query", () => {
     expect(res.status).toBe(400);
     expect(data.code).toBe("CONFIG_ERROR");
     expect(data.error).toBe(
-      "readOnly: true is refused for postgres: its provider does not enforce a read-only mode, so the connection would open able to write. Remove readOnly from the connection, or connect with a database role that cannot write.",
+      "readOnly: true is refused for postgres: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, so the connection would open able to write. Remove readOnly from the connection, or connect with a database role that cannot write.",
     );
     expect(mockGetOrCreateEditorSession).toHaveBeenCalledTimes(1);
     expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
@@ -1788,8 +1792,8 @@ describe("POST /api/db/query — the database a run reads", () => {
   });
 
   test("refuses a database on an engine that declares no key-space walk, without connecting", async () => {
-    (mockProvider.getCapabilities as ReturnType<typeof mock>).mockReturnValueOnce({});
-
+    // PostgreSQL is served by its provider package (#3177), whose record offers no database field: refused from the
+    // record before any declaration is read or any session opened.
     const res = await POST(
       createMockRequest("/api/db/query", {
         method: "POST",
@@ -1799,10 +1803,12 @@ describe("POST /api/db/query — the database a run reads", () => {
     const data = await parseResponseJSON<{ error: string }>(res);
 
     expect(res.status).toBe(400);
-    expect(data.error).toContain("declares no key-space walk");
-    // Refused from the declaration alone: an unreachable Postgres answered 503 here while the gate
-    // ran after the connect, which reported a network fault for a request that was never valid.
-    expect(mockReadProviderDeclarations).toHaveBeenCalledTimes(1);
+    expect(data.error).toBe(
+      "This connection's engine does not offer the request field database in this LibreDB Studio, so Studio opened nothing.",
+    );
+    // Refused before the connect: an unreachable Postgres answered 503 here while the gate ran after
+    // the connect, which reported a network fault for a request that was never valid.
+    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
     expect(openedConnections()).toHaveLength(0);
   });
 
@@ -1874,13 +1880,13 @@ describe("POST /api/db/query — the database a run reads", () => {
   });
 
   test("reads a tunnelled record's declaration without opening its tunnel (FND-2 slice 5)", async () => {
-    mockReadProviderDeclarations.mockImplementationOnce(realReadProviderDeclarations as never);
-    // The legacy stand-in's real declaration, read with no socket: it declares no key-space walk, so the run's database
-    // is refused from the declaration alone, and the tunnel the record names is never opened for it.
+    // PostgreSQL's record, read with no socket: its package offers no database field, so the run's database is refused
+    // from the record alone, and the tunnel the record names is never opened for it. No networked engine is left on the
+    // legacy path since PostgreSQL moved into its package (#3177), so the declaration read is a package record's.
     const tunnelled = {
       id: "walk-tunnelled",
       name: "walk-tunnelled",
-      type: LEGACY_STAND_IN.type,
+      type: "postgres",
       host: "walk.internal",
       port: 6379,
       sshTunnel: { enabled: true, host: "bastion", port: 22, username: "jump", authMethod: "password" },
@@ -1894,8 +1900,10 @@ describe("POST /api/db/query — the database a run reads", () => {
     );
 
     expect(res.status).toBe(400);
-    expect((await parseResponseJSON<{ error: string }>(res)).error).toContain("declares no key-space walk");
-    expect(mockReadProviderDeclarations).toHaveBeenCalledTimes(1);
+    expect((await parseResponseJSON<{ error: string }>(res)).error).toContain(
+      "does not offer the request field database",
+    );
+    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
     expect(openedConnections()).toHaveLength(0);
   });
 
@@ -1932,12 +1940,14 @@ describe("POST /api/db/query: a declared console text bound", () => {
     mockGetOrCreateEditorSession.mockClear();
     (mockProvider.prepareQuery as ReturnType<typeof mock>).mockClear();
     (mockProvider.query as ReturnType<typeof mock>).mockClear();
+    forgetServerCatalog();
     remove = installStandInRecord({ maxTextBytes: LIMIT });
   });
 
   afterEach(() => {
     remove();
     remove = () => {};
+    installServerCatalog(fileCatalog());
   });
 
   async function post(body: Record<string, unknown>) {
@@ -1985,8 +1995,10 @@ describe("POST /api/db/query: a declared console text bound", () => {
 
   test("an engine that declares no bound runs a 9 MiB statement as before", async () => {
     const sql = `SELECT 1 -- ${"x".repeat(9 * 1024 * 1024)}`;
-    // The stand-in is PostgreSQL's record, so the unbounded engine here is LibreDB.
-    const { res } = await post({ connection: { ...validConnection, type: "libredb" }, sql });
+    // The stand-in's record installed with no bound: LibreDB, the stand-in, is the one legacy engine left (#3177).
+    remove();
+    remove = installStandInRecord({});
+    const { res } = await post({ connection: standIn, sql });
     expect(res.status).toBe(200);
     expect((mockProvider.prepareQuery as ReturnType<typeof mock>).mock.calls[0][0]).toHaveLength(sql.length);
   });
@@ -2002,61 +2014,10 @@ describe("POST /api/db/query on a server-level connection (#1530)", () => {
     (mockProvider.query as ReturnType<typeof mock>).mockClear();
   });
 
-  test("runs the statement in the session of the database the request names", async () => {
-    const session = createMockProvider();
-    const capabilities = mockProvider.getCapabilities as ReturnType<typeof mock>;
-    const defaults = mockProvider.getCapabilities();
-    capabilities.mockImplementation(() => ({ ...defaults, catalogSessions: true }));
-    const server = mockProvider as typeof mockProvider & { forCatalog?: unknown; config: DatabaseConnection };
-    const forCatalog = mock(async (_catalog: string) => session);
-    server.forCatalog = forCatalog;
-    // The provider stands for the server-level connection, which `catalogChoice` reads (M-57).
-    const config = server.config;
-    server.config = serverConnection as DatabaseConnection;
-    try {
-      const res = await POST(
-        createMockRequest("/api/db/query", {
-          method: "POST",
-          body: { connection: serverConnection, sql: "SELECT current_database()", catalog: "shop" },
-        }) as never,
-      );
-      expect(res.status).toBe(200);
-      expect(forCatalog.mock.calls).toEqual([["shop"]]);
-      expect(session.query).toHaveBeenCalledTimes(1);
-      expect(mockProvider.query).not.toHaveBeenCalled();
-    } finally {
-      capabilities.mockImplementation(() => defaults);
-      delete server.forCatalog;
-      server.config = config;
-    }
-  });
-
-  test("a provider that declares catalog sessions on a connection naming its database runs nothing in another: the catalog is refused by name", async () => {
-    const capabilities = mockProvider.getCapabilities as ReturnType<typeof mock>;
-    const defaults = mockProvider.getCapabilities();
-    capabilities.mockImplementation(() => ({ ...defaults, catalogSessions: true }));
-    const server = mockProvider as typeof mockProvider & { forCatalog?: unknown };
-    const forCatalog = mock(async () => createMockProvider());
-    server.forCatalog = forCatalog;
-    try {
-      const res = await POST(
-        createMockRequest("/api/db/query", {
-          method: "POST",
-          body: { connection: validConnection, sql: "SELECT 1", catalog: "shop" },
-        }) as never,
-      );
-      expect(res.status).toBe(400);
-      expect((await parseResponseJSON<{ error: string }>(res)).error).toBe(
-        'This postgres connection runs every request in its own database and cannot run one in "shop": it names its own database, so Studio honours no session per database its provider declares',
-      );
-      expect(forCatalog).not.toHaveBeenCalled();
-      expect(mockProvider.query).not.toHaveBeenCalled();
-    } finally {
-      capabilities.mockImplementation(() => defaults);
-      delete server.forCatalog;
-    }
-  });
-
+  // A catalog session was a legacy provider's declaration (`catalogSessions` and `forCatalog`), which PostgreSQL's
+  // provider made; it moved into its provider package (#3177), whose record offers none, and no legacy engine left
+  // declares one, so the cases of a run in the session of the named database and of a declared catalog refused on a
+  // pinned connection left with it. The refusal below holds for every engine whose record offers no catalog session.
   test("refuses a catalog on a connection pinned to its database", async () => {
     const res = await POST(
       createMockRequest("/api/db/query", {
@@ -2065,7 +2026,9 @@ describe("POST /api/db/query on a server-level connection (#1530)", () => {
       }) as never,
     );
     expect(res.status).toBe(400);
-    expect((await parseResponseJSON<{ error: string }>(res)).error).toContain('cannot run one in "shop"');
+    expect((await parseResponseJSON<{ error: string }>(res)).error).toBe(
+      "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
+    );
     expect(mockProvider.query).not.toHaveBeenCalled();
   });
 

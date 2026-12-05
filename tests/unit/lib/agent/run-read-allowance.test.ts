@@ -2,9 +2,16 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {
+  type CallContext,
+  type ExecuteAnswer,
+  type ExecuteRequest,
+  type ReadAllowance,
+  rowsSource,
+} from "@libredb/provider-sdk/calls";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { createLocalWorld } from "@workflow/world-local";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
-import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import {
   connectionIdentity,
   fingerprintInventory,
@@ -12,8 +19,10 @@ import {
   holdSnapshotForConnection,
 } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
+import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import { AGENT_RUN_READ_ALLOWANCE, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { runInvestigation } from "@/lib/agent/investigation";
+import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
@@ -29,15 +38,13 @@ import { UNTRUSTED_PROVIDER_TEXT_BEGIN, UNTRUSTED_PROVIDER_TEXT_END } from "@/li
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
-import { RefusedBeforeSendError } from "@/lib/db/errors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
+import { engineAuthor, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { secretForms } from "@/lib/db/utils/server-text";
 import { rowBudgetSentence } from "@/lib/db/read-only-budget";
-import { READ_ALLOWANCE_PREFIX, type RunReadAllowance } from "@/lib/db/read-allowance";
-import type { DatabaseProvider, ProviderCapabilities, ReadOnlyStatementBudget } from "@/lib/db/types";
+import { READ_ALLOWANCE_PREFIX } from "@/lib/db/read-allowance";
+import { type EngineRecord, forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
-import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import {
   answersProse,
   callsTool,
@@ -49,18 +56,33 @@ import {
 } from "../../../isolated/fixtures/agent-scripted-model";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { workflowAvailability } from "../../../helpers/bundled-agent-registry";
+import { servingCommittedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
+import { packageEngineRun } from "../../../helpers/planted-sql-overlay";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
 /**
- * The run read allowance, driven through the real loop: a provider double that charges the allowance its budget
- * carries, as an engine that bills every read will, over a PostgreSQL connection's declarations, whose grounding is
- * a catalog read through the same `queryReadOnly` the model's statements take.
+ * The run read allowance, driven through the real loop on PostgreSQL served from its provider package (#3177) with its
+ * function table: the sessions of a run on that engine (`packageEngineRun`), whose one execute charges the read
+ * allowance service the host core hands it, as an engine that bills every read will, and whose grounding is the
+ * package's composed catalog read through the same read-only execute the model's statements take.
  */
+
+let POSTGRES: EngineRecord;
+beforeAll(async () => {
+  const served = await servingCommittedPackagesWithFunctions("provider-postgres");
+  const record = served.engines.get("postgres");
+  if (record === undefined) throw new Error("the catalog serving PostgreSQL's package holds no record of postgres");
+  POSTGRES = record;
+  installServerCatalog(served);
+});
+afterAll(forgetServerCatalog);
+
+/** The author every fence of the run names: the PostgreSQL provider, from its package. */
+const author = () => engineAuthor(POSTGRES);
 
 const dataDirs: string[] = [];
 
@@ -69,18 +91,6 @@ afterAll(() => {
 });
 
 const connection: DatabaseConnection = { id: "conn_pg", name: "Orders", type: "postgres", createdAt: new Date(0) };
-const capabilities: ProviderCapabilities = {
-  queryLanguage: "sql",
-  supportsExplain: true,
-  explainFormat: "postgres-json",
-  supportsExternalQueryLimiting: true,
-  supportsInlineRowEdit: true,
-  supportsMaintenance: false,
-  maintenanceOperations: [],
-  supportsConnectionString: true,
-  defaultPort: 5432,
-  schemaRefreshPattern: "manual",
-};
 
 /** The model's own statement, told apart from the grounding's catalog statements by its text. */
 const MODEL_SQL = "SELECT count(*) FROM orders";
@@ -88,54 +98,70 @@ const MODEL_SQL = "SELECT count(*) FROM orders";
 /** A provider fence's sentence, deliberately without a closing full stop. */
 const FENCE_SENTENCE = "Read-only execution refused the statement before sending it: not-a-real-fence";
 
-/** One read the double served: what it was asked, the allowance it was handed, and what that had left. */
+/** One read the double served: what it was asked, the allowance service it was handed, and what that had spent. */
 interface ChargedRead {
   readonly sql: string;
-  readonly allowance: RunReadAllowance | undefined;
-  readonly remainingBefore: number | undefined;
+  readonly allowance: ReadAllowance | undefined;
+  readonly spentBefore: number | undefined;
+}
+
+/** What a session's execute does with one request: answer it, or reject. */
+type Execute = (request: ExecuteRequest, ctx: CallContext) => Promise<ExecuteAnswer>;
+
+/** One row of one column, the answer to every read the double does not answer otherwise. */
+const oneRow = (): ExecuteAnswer => ({
+  results: [rowsSource([{ name: "n", type: "int4" }], [[1]])],
+  warnings: [],
+  executionTimeMs: 1,
+  pageApplied: false,
+});
+
+/**
+ * An execute double shared by every drive that is handed it, as one package session serves every run: each read
+ * charges `costOf(sql)` billed reads to the allowance service its call context carries, before it answers, and is
+ * recorded. `then` answers a read the charge let through; one row by default.
+ */
+function billingExecute(
+  costOf: (sql: string) => number,
+  then: Execute = async () => oneRow(),
+): { execute: Execute; reads: ChargedRead[] } {
+  const reads: ChargedRead[] = [];
+  const execute: Execute = async (request, ctx) => {
+    const allowance = ctx.readAllowance;
+    reads.push({ sql: request.statement, allowance, spentBefore: allowance?.spent() });
+    const cost = costOf(request.statement);
+    // An engine that bills nothing for a read never charges.
+    if (cost > 0) allowance?.charge(cost);
+    return then(request, ctx);
+  };
+  return { execute, reads };
 }
 
 /**
- * A provider double shared by every drive that is handed it, as the provider cache shares one: each read charges
- * `costOf(sql)` billed reads to the allowance its budget carries, before it answers, and is recorded.
+ * A process over the ledger in `dataDir`: its store and service, and the resources a drive over `execute` takes, whose
+ * sessions are a run's on the served PostgreSQL package and whose capabilities and labels are read from its record.
  */
-function billingProvider(costOf: (sql: string) => number): { provider: DatabaseProvider; reads: ChargedRead[] } {
-  const reads: ChargedRead[] = [];
-  const provider = {
-    queryReadOnly: async (sql: string, budget: ReadOnlyStatementBudget): Promise<QueryResult> => {
-      const allowance = budget.readAllowance;
-      reads.push({ sql, allowance, remainingBefore: allowance?.remaining() });
-      const cost = costOf(sql);
-      // An engine that bills nothing for a read never charges.
-      if (cost > 0) allowance?.charge(cost, "the read");
-      return { rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 1 };
-    },
-    listContainers: async () => [],
-    countObjects: async () => ({}),
-    listObjects: async () => [],
-    describeObjects: async () => ({ details: [] }),
-  } as unknown as DatabaseProvider;
-  return { provider, reads };
-}
-
-/** A process over the ledger in `dataDir`: its store and service, and the resources a drive over `provider` takes. */
-function boot(dataDir: string, provider: DatabaseProvider) {
+async function boot(dataDir: string, execute: Execute) {
   const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
   const tracker = new ExecutionBudgetTracker();
   const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
   const service = new AgentRunService({ store, resources: { tracker, artifacts } });
+  const run = packageEngineRun(POSTGRES, {
+    connection: { id: connection.id, name: connection.name, createdAt: connection.createdAt },
+    answer: execute,
+  });
+  const declared = await agentEngineDeclarations(POSTGRES, run.context.connection, {});
   const resources = {
     connection,
-    capabilities,
-    labels: TABLE_LABELS,
+    ...declared,
     registry: createCanonicalOperationRegistry(),
     scope: createTargetScope(connection.id),
     tracker,
     artifacts,
     deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.investigation.runDeadlineMs, () => 10_000),
     repairs: new AgentRepairLedger(),
-    sessions: LEGACY_RUN_SESSIONS,
-    acquireProvider: async () => provider,
+    sessions: run.context.sessions,
+    acquireProvider: run.context.acquireProvider,
   };
   return { store, service, resources };
 }
@@ -146,12 +172,15 @@ function freshDataDir(): string {
   return dataDir;
 }
 
+/** The served PostgreSQL engine as availability reads it. */
+const agentEngine = () => ({ id: POSTGRES.id, grants: POSTGRES.grants, offers: POSTGRES.offers });
+
 async function startRun(
   service: AgentRunService,
   mode: AgentRunMode = "agent",
   workflowType: AgentRunWorkflowType = "investigation",
 ) {
-  const availability = workflowAvailability(mode, workflowType, legacyAgentEngine(connection.type));
+  const availability = workflowAvailability(mode, workflowType, agentEngine(), servedAvailabilityTables());
   if (!availability.open) throw new Error(`a ${mode} ${workflowType} run does not open on postgres`);
   return service.start({
     mode,
@@ -202,14 +231,14 @@ async function eventsOf(store: AgentRunStore, runId: string): Promise<readonly A
   return view.record.events;
 }
 
-/** One agent-mode drive over `provider`: the events it recorded and the requests it sent the model. */
+/** One agent-mode drive over `execute`: the events it recorded and the requests it sent the model. */
 async function drive(
-  provider: DatabaseProvider,
+  execute: Execute,
   turns: readonly ScriptedTurn[],
 ): Promise<{ readonly events: readonly AgentRunEvent[]; readonly turns: readonly Turn[] }> {
   // A cold process per drive, so each one takes its own grounding read.
   forgetHeldSnapshots();
-  const { store, service, resources } = boot(freshDataDir(), provider);
+  const { store, service, resources } = await boot(freshDataDir(), execute);
   const run = await startRun(service);
   const script = scriptedModel(...turns, answersProse("No report."), answersProse("No report."));
   await runInvestigation(run.runId, {
@@ -225,56 +254,47 @@ const countOrders = (id: string): ScriptedTurn =>
 
 describe("the run read allowance", () => {
   test("is the one allowance of its run: the grounding's catalog reads and the model's statement charge it alike", async () => {
-    const { provider, reads } = billingProvider(() => 1);
+    const { execute, reads } = billingExecute(() => 1);
 
-    await drive(provider, [countOrders("call_1")]);
+    await drive(execute, [countOrders("call_1")]);
 
     const statement = reads.filter((read) => read.sql === MODEL_SQL);
     const grounding = reads.filter((read) => read.sql !== MODEL_SQL);
     expect(statement).toHaveLength(1);
     // The capture reads the catalog before the first turn, through the same read-only path.
     expect(grounding.length).toBeGreaterThan(0);
-    const allowances = new Set(reads.map((read) => read.allowance));
-    expect(allowances.size).toBe(1);
-    const [allowance] = allowances;
-    expect(allowance?.limit).toBe(AGENT_RUN_READ_ALLOWANCE);
-    // The first read found it whole, and every read after found it one lower: each charge landed on it.
-    expect(reads.map((read) => read.remainingBefore)).toEqual(
-      reads.map((_read, index) => AGENT_RUN_READ_ALLOWANCE - index),
-    );
-    expect(allowance?.remaining()).toBe(AGENT_RUN_READ_ALLOWANCE - reads.length);
+    // The host core hands each call its own service over the run's one ledger: the first read found it unspent, and
+    // every read after found it one higher, so each charge landed on that ledger.
+    expect(reads.map((read) => read.spentBefore)).toEqual(reads.map((_read, index) => index));
+    expect(reads.at(-1)?.allowance?.spent()).toBe(reads.length);
   });
 
   test("bounds each run on its own, though both read through one cached provider", async () => {
-    const { provider, reads } = billingProvider(() => 3);
+    const { execute, reads } = billingExecute(() => 3);
 
-    await drive(provider, [countOrders("call_1")]);
+    await drive(execute, [countOrders("call_1")]);
     const firstRunReads = reads.length;
-    await drive(provider, [countOrders("call_1")]);
+    await drive(execute, [countOrders("call_1")]);
 
     const first = reads.slice(0, firstRunReads);
     const second = reads.slice(firstRunReads);
     expect(second.length).toBeGreaterThan(0);
-    const [firstAllowance] = new Set(first.map((read) => read.allowance));
-    const secondAllowances = new Set(second.map((read) => read.allowance));
-    expect(secondAllowances.size).toBe(1);
-    const [secondAllowance] = secondAllowances;
-    expect(secondAllowance).not.toBe(firstAllowance);
-    // The second run starts whole, whatever the first spent on the same provider.
-    expect(second[0]?.remainingBefore).toBe(AGENT_RUN_READ_ALLOWANCE);
-    expect(firstAllowance?.remaining()).toBe(AGENT_RUN_READ_ALLOWANCE - 3 * first.length);
-    expect(secondAllowance?.remaining()).toBe(AGENT_RUN_READ_ALLOWANCE - 3 * second.length);
+    // The second run starts unspent, whatever the first spent on the same session.
+    expect(second[0]?.spentBefore).toBe(0);
+    expect(first.at(-1)?.allowance?.spent()).toBe(3 * first.length);
+    expect(second.at(-1)?.allowance?.spent()).toBe(3 * second.length);
   });
 
   test("refuses a read past what is left, tells the model in the refusal's own sentence, and the run goes on", async () => {
     // The grounding spends one read per catalog statement; the model's statement asks for the whole allowance, which
     // the grounding has already drawn on, so it is refused before it is sent.
-    const { provider, reads } = billingProvider((sql) => (sql === MODEL_SQL ? AGENT_RUN_READ_ALLOWANCE : 1));
+    const { execute, reads } = billingExecute((sql) => (sql === MODEL_SQL ? AGENT_RUN_READ_ALLOWANCE : 1));
 
-    const { turns, events } = await drive(provider, [countOrders("call_1")]);
+    const { turns, events } = await drive(execute, [countOrders("call_1")]);
 
     const [refused] = reads.filter((read) => read.sql === MODEL_SQL);
-    expect(refused?.allowance?.remaining()).toBe(refused?.remainingBefore);
+    expect(refused?.spentBefore).toBeGreaterThan(0);
+    expect(refused?.allowance?.spent()).toBe(refused?.spentBefore);
     // Settled as a statement the model can repair, the way a result past the row budget is: the refusal is in the
     // next request the model is sent, and the run asks it again rather than ending.
     const next = turns[1];
@@ -291,9 +311,9 @@ describe("the run read allowance", () => {
   });
 
   test("a refusal asked again is answered from the ledger as refused before it was sent, not as the database's", async () => {
-    const { provider } = billingProvider((sql) => (sql === MODEL_SQL ? AGENT_RUN_READ_ALLOWANCE : 1));
+    const { execute } = billingExecute((sql) => (sql === MODEL_SQL ? AGENT_RUN_READ_ALLOWANCE : 1));
 
-    const { turns, events } = await drive(provider, [countOrders("call_1"), countOrders("call_2")]);
+    const { turns, events } = await drive(execute, [countOrders("call_1"), countOrders("call_2")]);
 
     expect(events.filter((event) => event.kind === "tool-refused")).toMatchObject([
       { refusal: { class: "database-error", sent: false } },
@@ -309,19 +329,18 @@ describe("the run read allowance", () => {
 
   test("a provider's refusal asked again is fenced as the provider's text, naming it", async () => {
     // The provider's sentence is its own text, not this server's: a replay fences it as the provider's, naming the
-    // provider bundled with Studio, and this server's advice follows outside the fence.
-    const { provider } = billingProvider(() => 1);
-    const read = provider.queryReadOnly?.bind(provider);
-    if (read === undefined) throw new Error("the double reads nothing");
-    const fenced = {
-      ...provider,
-      queryReadOnly: async (sql: string, budget: ReadOnlyStatementBudget): Promise<QueryResult> => {
-        if (sql === MODEL_SQL) throw new RefusedBeforeSendError(FENCE_SENTENCE, "postgres", sql);
-        return read(sql, budget);
+    // provider package, and this server's advice follows outside the fence.
+    const { execute } = billingExecute(
+      () => 1,
+      async (request) => {
+        if (request.statement === MODEL_SQL) {
+          throw providerError("refused-before-send", { message: FENCE_SENTENCE, outcome: "not-sent" });
+        }
+        return oneRow();
       },
-    } as DatabaseProvider;
+    );
 
-    const { turns, events } = await drive(fenced, [countOrders("call_1"), countOrders("call_2")]);
+    const { turns, events } = await drive(execute, [countOrders("call_1"), countOrders("call_2")]);
 
     expect(events.filter((event) => event.kind === "tool-refused")).toMatchObject([
       { refusal: { class: "database-error", sent: false, refusedBy: "provider" } },
@@ -330,10 +349,10 @@ describe("the run read allowance", () => {
     if (replay === undefined) throw new Error("the run ended before the repeated call was answered");
     const text = promptText(replay);
     expect(text).toContain(
-      "(run_read_query) was refused before it was sent, by the PostgreSQL provider, bundled with Studio, so the database never saw it:",
+      `(run_read_query) was refused before it was sent, by the ${author()}, so the database never saw it:`,
     );
     expect(text).toContain(
-      "[UNTRUSTED PROVIDER TEXT: refusal before sending; written by the PostgreSQL provider, bundled with Studio; operation run_read_query;",
+      `[UNTRUSTED PROVIDER TEXT: refusal before sending; written by the ${author()}; operation run_read_query;`,
     );
     expect(text).toContain(`${UNTRUSTED_PROVIDER_TEXT_BEGIN}\n${FENCE_SENTENCE}\n${UNTRUSTED_PROVIDER_TEXT_END}`);
     expect(text).toContain(
@@ -354,9 +373,9 @@ describe("the run read allowance", () => {
 
   /** The first request a resumed run whose ledger holds `events` sends the model. */
   async function resumedOverEvents(events: readonly AgentRunEvent[], runConnection: DatabaseConnection = connection) {
-    const { provider } = billingProvider(() => 1);
+    const { execute } = billingExecute(() => 1);
     forgetHeldSnapshots();
-    const { store, service, resources } = boot(freshDataDir(), provider);
+    const { store, service, resources } = await boot(freshDataDir(), execute);
     const run = await startRun(service);
     for (const event of events) {
       // oxlint-disable-next-line no-await-in-loop -- the ledger is appended in order, one event after the other.
@@ -381,7 +400,7 @@ describe("the run read allowance", () => {
       sent: false,
     });
 
-    expect(text).toContain("Step step_old (run_read_query) was refused before it was sent, by the PostgreSQL provider");
+    expect(text).toContain(`Step step_old (run_read_query) was refused before it was sent, by the ${author()}`);
     expect(text).toContain(`${UNTRUSTED_PROVIDER_TEXT_BEGIN}\n${FENCE_SENTENCE}\n${UNTRUSTED_PROVIDER_TEXT_END}`);
   });
 
@@ -410,7 +429,7 @@ describe("the run read allowance", () => {
 
     expect(text).toContain("Step step_old (run_read_query) failed at the database.");
     expect(text).toContain(
-      "[UNTRUSTED DATABASE CONTENT: database error; relayed by the PostgreSQL provider, bundled with Studio; operation run_read_query; reference fp_old]",
+      `[UNTRUSTED DATABASE CONTENT: database error; relayed by the ${author()}; operation run_read_query; reference fp_old]`,
     );
   });
 
@@ -430,7 +449,7 @@ describe("the run read allowance", () => {
     ]);
 
     expect(text).toContain(
-      "[UNTRUSTED DATABASE CONTENT: profile already taken; relayed by the PostgreSQL provider, bundled with Studio; operation sql.table.profile; reference profile_1]",
+      `[UNTRUSTED DATABASE CONTENT: profile already taken; relayed by the ${author()}; operation sql.table.profile; reference profile_1]`,
     );
   });
 
@@ -441,18 +460,18 @@ describe("the run read allowance", () => {
     ]);
 
     expect(text).toContain(
-      `[UNTRUSTED DATABASE CONTENT: schema relations; relayed by the PostgreSQL provider, bundled with Studio; operation agent/context-snapshot; reference ${snapshot.fingerprint}]`,
+      `[UNTRUSTED DATABASE CONTENT: schema relations; relayed by the ${author()}; operation agent/context-snapshot; reference ${snapshot.fingerprint}]`,
     );
     expect(text).toContain(
-      `[UNTRUSTED DATABASE CONTENT: schema inventory; relayed by the PostgreSQL provider, bundled with Studio; operation agent/context-snapshot; reference ${snapshot.fingerprint}]`,
+      `[UNTRUSTED DATABASE CONTENT: schema inventory; relayed by the ${author()}; operation agent/context-snapshot; reference ${snapshot.fingerprint}]`,
     );
   });
 
   test("the conversation's earlier steps name no provider", async () => {
-    const { provider } = billingProvider(() => 1);
+    const { execute } = billingExecute(() => 1);
     forgetHeldSnapshots();
-    const { service, resources } = boot(freshDataDir(), provider);
-    const availability = workflowAvailability("agent", "investigation", legacyAgentEngine(connection.type));
+    const { service, resources } = await boot(freshDataDir(), execute);
+    const availability = workflowAvailability("agent", "investigation", agentEngine(), servedAvailabilityTables());
     if (!availability.open) throw new Error("an agent investigation does not open on postgres");
     const run = await service.start({
       mode: "agent",
@@ -493,20 +512,22 @@ describe("the run read allowance", () => {
   });
 
   test("a sent statement whose answer Studio refused is restated in Studio's voice when it is asked again", async () => {
-    const { provider } = billingProvider(() => 1);
-    const read = provider.queryReadOnly?.bind(provider);
-    if (read === undefined) throw new Error("the double reads nothing");
     const rowsBudget = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxResultRows;
-    const overBudget = {
-      ...provider,
-      queryReadOnly: async (sql: string, budget: ReadOnlyStatementBudget): Promise<QueryResult> => {
-        if (sql !== MODEL_SQL) return read(sql, budget);
-        const rows = Array.from({ length: rowsBudget + 1 }, (_, n) => ({ n }));
-        return { rows, fields: ["n"], rowCount: rows.length, executionTime: 1 };
+    const { execute } = billingExecute(
+      () => 1,
+      async (request) => {
+        if (request.statement !== MODEL_SQL) return oneRow();
+        const rows = Array.from({ length: rowsBudget + 1 }, (_, n) => [n]);
+        return {
+          results: [rowsSource([{ name: "n", type: "int4" }], rows)],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        };
       },
-    } as DatabaseProvider;
+    );
 
-    const { turns, events } = await drive(overBudget, [countOrders("call_1"), countOrders("call_2")]);
+    const { turns, events } = await drive(execute, [countOrders("call_1"), countOrders("call_2")]);
 
     expect(events.filter((event) => event.kind === "tool-refused")).toMatchObject([
       { refusal: { class: "database-error", refusedBy: "studio" } },
@@ -526,7 +547,7 @@ describe("the run read allowance", () => {
 
     expect(text).toContain("Step step_old (run_read_query) failed at the database.");
     expect(text).toContain(
-      "[UNTRUSTED DATABASE CONTENT: database error; relayed by the PostgreSQL provider, bundled with Studio; operation run_read_query; reference fp_old]",
+      `[UNTRUSTED DATABASE CONTENT: database error; relayed by the ${author()}; operation run_read_query; reference fp_old]`,
     );
     expect(text).not.toContain("refused its answer by its own budget");
   });
@@ -548,9 +569,9 @@ describe("the run read allowance", () => {
   test("a resumed run withholds a credential an older ledger's inventory snapshot recorded in a provider's sentence", async () => {
     const password = crypto.randomUUID();
     const credentialed: DatabaseConnection = { ...connection, password };
-    const { provider } = billingProvider(() => 0);
+    const { execute } = billingExecute(() => 0);
     forgetHeldSnapshots();
-    const { store, service, resources } = boot(freshDataDir(), provider);
+    const { store, service, resources } = await boot(freshDataDir(), execute);
     const run = await startRun(service);
     const snapshot = rawSnapshot(password);
     await store.appendEvent(run.runId, {
@@ -580,9 +601,9 @@ describe("the run read allowance", () => {
       test(`a plan run of the ${workflowType} workflow grounded on a ${source} snapshot withholds a credential its provider sentences carry raw`, async () => {
         const password = crypto.randomUUID();
         const credentialed: DatabaseConnection = { ...connection, password };
-        const { provider } = billingProvider(() => 0);
+        const { execute } = billingExecute(() => 0);
         forgetHeldSnapshots();
-        const { store, service, resources } = boot(freshDataDir(), provider);
+        const { store, service, resources } = await boot(freshDataDir(), execute);
         const run = await startRun(service, "planning", workflowType);
         const snapshot = rawSnapshot(password);
         if (source === "recorded") {
@@ -615,10 +636,10 @@ describe("the run read allowance", () => {
   }
 
   test("is the run's, not the drive's: a resumed drive starts from what the ledger says the run spent", async () => {
-    const { provider, reads } = billingProvider(() => 5);
+    const { execute, reads } = billingExecute(() => 5);
     forgetHeldSnapshots();
     const dataDir = freshDataDir();
-    const first = boot(dataDir, provider);
+    const first = await boot(dataDir, execute);
     const run = await startRun(first.service);
     // The process dies after the statement settles: the model is asked again and nothing answers.
     const dying = scriptedModel(countOrders("call_1"));
@@ -635,7 +656,7 @@ describe("the run read allowance", () => {
     expect(settled).toMatchObject({ readsSpent: firstSpend });
 
     const firstDriveReads = reads.length;
-    const second = boot(dataDir, provider);
+    const second = await boot(dataDir, execute);
     const resumed = scriptedModel(
       callsTool("run_read_query", { sql: "SELECT count(*) FROM orders WHERE id > 0", rationale: "count again" }, "c2"),
       answersProse("No report."),
@@ -650,15 +671,14 @@ describe("the run read allowance", () => {
     const secondDrive = reads.slice(firstDriveReads);
     expect(secondDrive.length).toBeGreaterThan(0);
     // Not a fresh allowance: the resumed drive found only what the first one left.
-    expect(secondDrive[0]?.remainingBefore).toBe(AGENT_RUN_READ_ALLOWANCE - firstSpend);
-    expect(secondDrive[0]?.allowance?.limit).toBe(AGENT_RUN_READ_ALLOWANCE);
+    expect(secondDrive[0]?.spentBefore).toBe(firstSpend);
     const recorded = (await eventsOf(second.store, run.runId)).filter((event) => event.kind === "tool-completed");
     expect(recorded.at(-1)).toMatchObject({ readsSpent: 5 * reads.length });
   });
 
   test("a run on an engine that charges nothing records no spend", async () => {
-    const { provider } = billingProvider(() => 0);
-    const { events } = await drive(provider, [countOrders("call_1")]);
+    const { execute } = billingExecute(() => 0);
+    const { events } = await drive(execute, [countOrders("call_1")]);
     const settled = events.filter((event) => event.kind === "tool-completed" || event.kind === "tool-refused");
     expect(settled.length).toBeGreaterThan(0);
     for (const event of settled) expect(event).not.toHaveProperty("readsSpent");

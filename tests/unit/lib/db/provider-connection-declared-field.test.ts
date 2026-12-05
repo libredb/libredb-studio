@@ -47,7 +47,7 @@ type DatabaseConnection = import("@/lib/db/types").DatabaseConnection;
 
 describe("providerConnection, the connection a provider is built from (FND-2)", () => {
   test("hands a provider only its engine's received fields and core's markers", () => {
-    // Beside PostgreSQL, which declares no field of its own, the first legacy engine whose connection fields hold one it
+    // Beside LibreDB, which declares no field of its own, the first legacy engine whose connection fields hold one it
     // declares for itself, read at run time by that property: the bundled tables `providerFields` reads.
     const declaring = legacyEngineIds().find((id) =>
       BUNDLED_DECLARED_FIELDS[id].some(({ name }) => (CONNECTION_FIELDS[id] as readonly string[]).includes(name)),
@@ -56,7 +56,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     if (declaring === undefined) {
       throw new Error("no legacy engine's connection fields hold a field it declares for itself");
     }
-    for (const type of ["postgres", declaring] as const) {
+    for (const type of ["libredb", declaring] as const) {
       const given: Record<string | symbol, unknown> = {
         ...CENSUS_CONNECTION[type],
         [PLANTED_FIELD]: "eu-west",

@@ -14,7 +14,7 @@ import type { AgentRunEvent } from "@/lib/agent/types";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { EditorLanguage } from "@/lib/editor/tab-language";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { craftedCatalog, plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 /**
@@ -89,19 +89,20 @@ const finished = (status: "succeeded" | "failed" | "cancelled", reason?: "model-
 const STATEMENT = "SELECT count(*) FROM orders";
 
 /**
- * The served engine of the bundled catalog whose entry states `queryLanguage` and, where given, the dialect
+ * The served engine of the catalog the cards render in (the published one, since no bundled engine speaks SQL after
+ * PostgreSQL's and DuckDB's moves, #3177) whose entry states `queryLanguage` and, where given, the dialect
  * `queryDialect` (its tab type), or no dialect where not: the first one in the catalog's order.
  */
 const engineFor = (
   queryLanguage: ProviderCapabilities["queryLanguage"],
   queryDialect?: ProviderCapabilities["queryDialect"],
 ): ClientEngine => {
-  const engine = bundledClientCatalog().engines.find(
+  const engine = defaultClientCatalog().engines.find(
     ({ client: { editor } }) =>
       editor.queryLanguage === queryLanguage &&
       (queryDialect === undefined ? editor.dialect === null : editor.tabType === queryDialect),
   );
-  if (engine === undefined) throw new Error(`no bundled engine states ${queryLanguage} ${queryDialect ?? ""}`);
+  if (engine === undefined) throw new Error(`no served engine states ${queryLanguage} ${queryDialect ?? ""}`);
   return engine;
 };
 

@@ -29,7 +29,12 @@ import { type MaintenanceTarget, providerMaintenanceTarget } from "@/lib/api/ses
 import { errorCode, errorOutcome } from "@/lib/db/error-record";
 import { QueryCancelledError, StudioTimeoutRefusal, waitedSeconds } from "@/lib/db/errors";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
-import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import {
+  type EngineRecord,
+  servedEngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+} from "@/lib/db/server-catalog";
 import type { DatabaseProvider, MaintenanceDeclaration, MaintenanceResult } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { HOST_DEFECT_PREFIX } from "@/lib/provider-host/access";
@@ -38,6 +43,12 @@ import type { MaintenancePreviewRecord, MaintenanceRunRecord } from "@/lib/provi
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseConnection } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);

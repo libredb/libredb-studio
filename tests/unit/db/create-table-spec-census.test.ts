@@ -45,9 +45,10 @@ describe("createTable census (#1822)", () => {
     });
   });
 
-  test("some legacy engines declare a grammar and some do not, so the census reads both sides", () => {
-    expect(DECLARING_TYPES.length).toBeGreaterThan(0);
-    expect(DECLARING_TYPES.length).toBeLessThan(ALL_TYPES.length);
+  test("no legacy engine declares a grammar, so the census reads the side that does not", () => {
+    // PostgreSQL's and DuckDB's grammars left with their moves into their provider packages (#3177) (backlog PP398).
+    expect(DECLARING_TYPES).toEqual([]);
+    expect(ALL_TYPES.length).toBeGreaterThan(0);
   });
 
   test.each(DECLARING_TYPES)("%s returns its own module's constant, the same object", async (type) => {

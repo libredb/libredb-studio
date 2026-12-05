@@ -10,7 +10,9 @@
  * the legacy records, which holds only while this file is the first in its bun process to evaluate them. The grant
  * module is the real one with `legacyEngineGrants` answering a planted copy of four shipped engines' grants, so every
  * gate below answers differently from its engine's declaration and register row, and only the grant can be what it
- * read. The factory reads only the real exports captured before the mock. The withdrawn decides-alone claim needed a
+ * read. The redaction half has no subject left (below): no legacy row grants a SQL redaction a plant could withdraw
+ * since DuckDB's and PostgreSQL's moves into their provider packages. The factory reads only the real exports
+ * captured before the mock. The withdrawn decides-alone claim needed a
  * legacy row granting it with a text that is not SQL; Kubernetes' move took the last one (backlog PP380 plants one).
  */
 import { describe, expect, mock, test } from "bun:test";
@@ -29,7 +31,6 @@ const planted = (id: string, edit: Partial<EngineGrants>): EngineGrants =>
   Object.freeze({ ...legacyEngineGrants(id), ...edit });
 const PLANTED: Readonly<Record<string, EngineGrants>> = Object.freeze({
   libredb: planted("libredb", { reviewedGrammar: false }),
-  postgres: planted("postgres", { redaction: Object.freeze({ kind: "none" }) }),
 });
 mock.module("@/lib/db/claim-grants", () => ({
   ...realGrants,
@@ -37,24 +38,19 @@ mock.module("@/lib/db/claim-grants", () => ({
 }));
 
 const { BUNDLED_SQL_TEXT } = await import("@/lib/db/engine-catalog/sql-text.generated");
-const { redactStatement } = await import("@/lib/query-events/redact");
 const { hasUnreadableRun, isDangerousQuery } = await import("../helpers/browser-gate-by-type");
 
 describe("the SQL text gates", () => {
   test("each SQL text gate answers Studio's grant of its claim from the register, not the record or the declaration", () => {
     // The declarations and the register rows hold the values the planted grants differ from.
     expect(rowOf("libredb")?.grants.grammarSha256).not.toBeNull();
-    expect(rowOf("postgres")?.grants.redaction).toEqual({ kind: "sql", nameQuote: '"' });
 
     // The planted text-not-SQL row is gone: MongoDB's move took the last legacy row granted text-not-SQL, as
     // Firestore's took the control that read the same text elsewhere (backlog PP380 plants both).
-    // A LibreDB statement asks when its row is granted as reviewing no grammar; postgres's row reviewed its grammar, so
-    // the same statement does not ask there.
+    // A LibreDB statement asks when its row is granted as reviewing no grammar.
     expect(isDangerousQuery("SELECT 1", "libredb")).toBe(true);
-    expect(isDangerousQuery("SELECT 1", "postgres")).toBe(false);
-    // The query event log keeps nothing of a postgres statement granted none. The legacy engine whose row granted the
-    // SQL redaction this plant differs from left with DuckDB's move into its provider package, and LibreDB's row grants
-    // none, so the case of an unplanted SQL grant has no subject here (backlog PP398).
-    expect(redactStatement("SELECT 'x' FROM t", "postgres").statement).toBe("?");
+    // The control on a second legacy engine whose row reviewed its grammar, and the query event log's case of a
+    // statement kept as "?" beside a row granting a SQL redaction, left with PostgreSQL's and DuckDB's moves into their
+    // provider packages: LibreDB is the one legacy engine left (backlog PP398).
   });
 });

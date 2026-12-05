@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, mock, setSystemTime } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, mock, setSystemTime } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -43,11 +43,16 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 import {
+  servingCommittedPackages,
+  servingCommittedPackagesBeside,
+  withCatalogInPlaceOf,
+} from "../../helpers/committed-package-catalog";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import {
   admittedFor,
   admittedManifest,
   packageRow,
   withApiKeyPair,
-  withCatalog,
   withEngineRecord,
   withOperatorOnlyFields,
 } from "../../helpers/package-catalog";
@@ -60,6 +65,12 @@ import {
   its reason while the listing still answers, which is what the test below holds.
 */
 const UNCHECKABLE_PATH_REASON = process.platform === "win32" ? "copy-failed" : "target-unreadable";
+
+// PostgreSQL is served from its provider package (#3177), so its seeds are read against the catalog serving it, and a case
+// that installs a catalog of its own installs this one again after.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 
 describe("GET /api/connections/managed", () => {
   beforeEach(() => {
@@ -123,7 +134,8 @@ describe("GET /api/connections/managed", () => {
     process.env.SEED_CONFIG_PATH = file;
     resetCache();
     try {
-      const res = await withCatalog(
+      const res = await withCatalogInPlaceOf(
+        fileCatalog,
         withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), LEGACY_STAND_IN.type, (engine) => ({
           ...engine,
           grants: Object.freeze({ ...engine.grants, readRootsRequired: true }),
@@ -181,7 +193,7 @@ describe("GET /api/connections/managed", () => {
     process.env.SEED_CONFIG_PATH = file;
     resetCache();
     try {
-      const res = await withCatalog(catalog, () => GET());
+      const res = await withCatalogInPlaceOf(fileCatalog, catalog, () => GET());
       expect(res.status).toBe(200);
       const data = await res.json();
       expect(data.connections.map((conn: { seedId: string }) => conn.seedId)).toEqual(["plant-a", "plant-b"]);
@@ -274,7 +286,7 @@ describe("GET /api/connections/managed", () => {
   /** A catalog serving `acmekeypair`, the planted engine the fixture's API key seeds name (`withApiKeyPair`). */
   const keyPairCatalog = () => {
     const pkg = admittedFor("acmekeypair-pkg", admittedManifest("acmekeypair", withApiKeyPair));
-    return composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmekeypair")]));
+    return servingCommittedPackagesBeside([pkg], [packageRow(pkg, "acmekeypair")], "provider-postgres");
   };
 
   // A managed connection is opened by id (`buildConnectionPayload` sends `seed:<id>`), so the
@@ -292,7 +304,7 @@ describe("GET /api/connections/managed", () => {
     resetCache();
 
     try {
-      const res = await withCatalog(keyPairCatalog(), () => GET());
+      const res = await withCatalogInPlaceOf(fileCatalog, keyPairCatalog(), () => GET());
       expect(res.status).toBe(200);
       const data = await res.json();
       const keys = data.connections.find((c: { seedId: string }) => c.seedId === "managed-keys");
@@ -349,7 +361,7 @@ describe("GET /api/connections/managed", () => {
     resetCache();
 
     try {
-      const res = await withCatalog(keyPairCatalog(), () => GET());
+      const res = await withCatalogInPlaceOf(fileCatalog, keyPairCatalog(), () => GET());
       const data = await res.json();
       const editable = data.connections.find((c: { seedId: string }) => c.seedId === "editable-keys");
 

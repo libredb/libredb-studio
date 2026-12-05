@@ -31,7 +31,7 @@ const sorted = (list: readonly string[]) => [...list].sort();
 
 describe("composing a connection string", () => {
   test("a declaration naming a function Studio holds none for is refused by name when its connection string is composed", () => {
-    const fixture = fixtureEngineDeclaration(ADMITTED.find((d) => d.id === "postgres") as BundledDeclaration);
+    const fixture = fixtureEngineDeclaration(ADMITTED.find((d) => d.id === "libredb") as BundledDeclaration);
     const naming = {
       ...fixture,
       connection: {
@@ -53,10 +53,11 @@ describe("composing a connection string", () => {
       validateSeed: null,
     });
 
-    // PostgreSQL's URL TLS reader renamed: no default, no skipped slot.
-    const renamed: ConnectionStringEntry = { ...entryOf("postgres"), urlTls: "urlTlsV2" };
-    expect(() => composeConnectionString("postgres", renamed, CONNECTION_STRING_FUNCTIONS)).toThrow(
-      'postgres names the function "urlTlsV2", which Studio holds no function for.',
+    // A URL TLS reader under a name Studio holds none for: no default, no skipped slot. LibreDB's entry, since
+    // PostgreSQL, whose reader this renamed, moved into its provider package (#3177).
+    const renamed: ConnectionStringEntry = { ...entryOf("libredb"), urlTls: "urlTlsV2" };
+    expect(() => composeConnectionString("libredb", renamed, CONNECTION_STRING_FUNCTIONS)).toThrow(
+      'libredb names the function "urlTlsV2", which Studio holds no function for.',
     );
     // A name on an engine the table holds nothing for.
     const libredb: ConnectionStringEntry = { ...entryOf("libredb"), seedCheck: "seedCheck" };
@@ -82,18 +83,21 @@ describe("composing a connection string", () => {
     const namingAFunction = Object.entries(STRINGS)
       .filter(([, entry]) => entry.urlTls !== null || entry.paste !== null || entry.seedCheck !== null)
       .map(([type]) => type);
-    expect(namingAFunction.length).toBeGreaterThan(0);
+    // No bundled declaration names a function since PostgreSQL's moved into its provider package (#3177), so every
+    // admitted entry composes until the legacy declarations leave in M18a (PP398); the slot refusals are held below.
     expect(refused).toEqual(namingAFunction);
     expect(composed.length).toBe(ADMITTED.length - namingAFunction.length);
   });
 
   test("a name Studio holds only for another slot is refused by name", () => {
-    const postgres = entryOf("postgres");
+    // LibreDB's entry, which Studio holds no function for at any slot, since PostgreSQL, whose own functions these
+    // names bound at their slots, moved into its provider package (#3177).
+    const libredb = entryOf("libredb");
 
     for (const [type, entry, name] of [
-      ["postgres", { ...postgres, urlTls: "pasteReader" }, "pasteReader"],
-      ["postgres", { ...postgres, seedCheck: "urlTls" }, "urlTls"],
-      ["postgres", { ...postgres, paste: { reader: "urlTls", catchAll: false, formats: ["postgres://"] } }, "urlTls"],
+      ["libredb", { ...libredb, urlTls: "pasteReader" }, "pasteReader"],
+      ["libredb", { ...libredb, seedCheck: "urlTls" }, "urlTls"],
+      ["libredb", { ...libredb, paste: { reader: "urlTls", catchAll: false, formats: ["acme://"] } }, "urlTls"],
     ] as const satisfies readonly (readonly [DatabaseType, ConnectionStringEntry, string])[]) {
       expect(() => composeConnectionString(type, entry, CONNECTION_STRING_FUNCTIONS)).toThrow(
         `${type} names the function "${name}", which Studio holds no function for.`,

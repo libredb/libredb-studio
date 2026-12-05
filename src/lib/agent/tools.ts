@@ -1521,7 +1521,7 @@ function auditDeadlineRefusal(
  *   phase for the same reason a `TimeoutError` is: narrowing the read is a rewrite
  *   the model can make. Since #1145 a PostgreSQL `statement_timeout` — the budget
  *   this layer itself installs via the `SET LOCAL statement_timeout` in
- *   `PostgresProvider.queryReadOnly()` (`src/lib/db/providers/sql/postgres.ts`)
+ *   `PostgresSession.queryReadOnly()` (packages/provider-postgres/src/session.ts)
  *   — no longer arrives here: `mapDatabaseError` now recognises `canceling statement
  *   due to statement timeout` BEFORE its cancellation branch and returns a
  *   `TimeoutError` (`errors.ts`), which is also repairable at this phase, so the
@@ -1611,7 +1611,7 @@ function isStatementFailure(error: unknown): error is DatabaseError {
  * the acquisition's own refusal, so reaching it means the injected acquirer is not the profile
  * seam, a server fault that propagates and is never a model-visible outcome. The sibling fault,
  * a provider that has `queryReadOnly` but was not opened under the profile, is detected inside
- * the provider (`postgres.ts` throws when the read-only execution context is absent, as SQLite's
+ * the provider (`packages/provider-postgres/src/session.ts` throws when the read-only execution context is absent, as SQLite's
  * legacy provider did), which lands at the query phase and becomes a repairable database error; it is
  * unreachable through `acquireExecutionProfileProvider`, which sets that context for the
  * profile it was asked for.
@@ -3625,8 +3625,9 @@ async function readCatalog(
   };
   let outcome = await executeAgentOperation(context, request);
 
-  // The engine's one retry, when it declares one: PostgreSQL's drops the ownership
-  // tests on an engine without the catalogs they join against (`languages/sql/engines/postgres.ts`).
+  // The engine's one retry, when it declares one. No engine declares one now: PostgreSQL's legacy overlay was the last,
+  // and its package's manifest states none, since Studio binds no function at the retry slots (gap
+  // postgres/agentCatalogRetry; the ported retry is packages/provider-postgres/src/overlay.ts).
   if (
     retry !== undefined &&
     outcome.kind === "refused" &&
@@ -4098,7 +4099,7 @@ async function runCuratedRead(
   // `<label>, <rowCount> row(s)` with nothing in it saying rows were dropped — a cap read
   // as a count, which is that same defect one reading over (#513). So an unnarrowed reading that
   // overflows is refused the way the byte bound refuses below and the way the read path
-  // refuses a row overflow (`postgres.ts`, SQLite's provider package), while a reading the model asked to
+  // refuses a row overflow (`packages/provider-postgres/src/session.ts`, SQLite's provider package), while a reading the model asked to
   // cut is delivered cut, because ten rows asked for and ten delivered is a complete
   // answer to what was asked.
   if (modelLimit === undefined && narrowed.length > budget.maxResultRows) {

@@ -250,10 +250,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { render as renderBare, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
 import { QueryEditor } from "@/components/QueryEditor";
-import { QueryEditor as PublishedQueryEditor } from "@/exports/components";
 import { ProviderUnavailableError } from "@/lib/db/errors";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
-import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import {
+  bundledClientCatalog,
+  defaultClientCatalog,
+  renderWithEngineCatalog as render,
+} from "../helpers/engine-catalog";
+import { plantedClientCatalog, publishedLibraryPackageEngines } from "../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { PLANTED_COMPLETION_MODEL, statementCompletion, statementTokenizer } from "../helpers/planted-completions";
 import { formatConsole } from "@/lib/db/console/format";
@@ -272,6 +275,14 @@ import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, shapeOfRefusal } from "../helpers/outside-the-union";
 import { censusOf } from "../helpers/engine-census";
 import { legacyEngineIds } from "../helpers/shipped-engines";
+
+// The library's build carries the packages the distribution lists, PostgreSQL's among them, so `LIBRARY_CATALOG` serves
+// their engines; the published component is imported after the mock and dynamically, for the reason
+// tests/components/studio/embedded-object-tree.test.tsx gives.
+mock.module("@/workspace/library-package-engines", () => ({
+  LIBRARY_PACKAGE_ENGINES: Object.freeze(publishedLibraryPackageEngines()),
+}));
+const { QueryEditor: PublishedQueryEditor } = await import("@/exports/components");
 
 /** The SDK's tokenizer fixture: a command language's tokenizer stated as data. */
 const TOKENIZER_FIXTURE_FILE = path.join(
@@ -1955,7 +1966,11 @@ describe("QueryEditor", () => {
 
   // -----------------------------------------------------------------------
   test("registers the console languages after the custom languages, before the editor mounts (vector-family spec 3.8)", () => {
-    render(React.createElement(QueryEditor, createDefaultProps({ language: "sql", value: "SELECT 1" })));
+    // Rendered in the bundled catalog, whose engines state no console as data, so the languages registered are the rows
+    // the legacy census states.
+    render(React.createElement(QueryEditor, createDefaultProps({ language: "sql", value: "SELECT 1" })), {
+      catalog: bundledClientCatalog(),
+    });
 
     // registerEditorLanguages runs on every mount: each language an engine's census states is registered once, and the
     // rows whose census states a console language come after every other.
@@ -2994,7 +3009,7 @@ describe("QueryEditor completion dialect", () => {
       mockUseMonacoReturn = { Range: class {} };
       mockRegisterSQLCompletionProvider.mockClear();
       // The row each engine's entry of the rendered catalog composes.
-      const catalog = bundledClientCatalog();
+      const catalog = defaultClientCatalog();
       const rowOf = (id: string) => sqlTextOf(servedEngine(catalog, id));
       const { rerender, unmount } = render(
         React.createElement(QueryEditor, createDefaultProps({ databaseType: "postgres" })),
@@ -3396,7 +3411,7 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
     const warn = spyOn(logger, "warn");
     try {
       mockSqlFormat.mockClear();
-      const catalog = bundledClientCatalog();
+      const catalog = defaultClientCatalog();
       const { rerender, queryByTestId, queryByText } = render(
         editorUnder({ databaseType: "postgres", value: "select 1" }),
         { catalog },
@@ -3447,7 +3462,7 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
   });
 
   test("a served engine renders the editor", () => {
-    const catalog = bundledClientCatalog();
+    const catalog = defaultClientCatalog();
     const { queryByTestId } = render(editorUnder({ databaseType: "postgres" }), { catalog });
     expect(caught).toHaveLength(0);
     expect(queryByTestId("mock-monaco-editor")).not.toBeNull();

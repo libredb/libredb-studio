@@ -3,9 +3,9 @@
  * a bundled engine as the browser holds it, and planted package engines whose SQL generator forms are their own. The
  * result export's and the SQL writing's tests read the same served engine (`ResultExportSource.engine`, `sqlWritingOf`).
  *
- * `generatorEngine` reads the browser's copy of the bundled catalog, the composed catalog's canonical text parsed back
- * as `fetch` hands the page the body of GET /api/engines, once per test file, so a generator test reads the forms the
- * browser reads. `plantedSqlEngines` composes two package engines speaking SQL with no dialect through the server's
+ * `bundledGeneratorCatalog` is the browser's copy of the bundled catalog, the composed catalog's canonical text parsed
+ * back as `fetch` hands the page the body of GET /api/engines, once per test file, and `generatorEngine` reads the
+ * published catalog's copy the same way, so a generator test reads the forms the browser reads. `plantedSqlEngines` composes two package engines speaking SQL with no dialect through the server's
  * composer (./package-catalog): one stating the SDK's minimal manifest's forms, which name functions Studio holds none
  * for under a package's id, and one stating none. Ids are generated at run time; no engine id, driver or dialect name of
  * Studio's is written here.
@@ -24,6 +24,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { admittedFor, admittedManifest } from "./package-catalog";
+import { publishedClientCatalog } from "./planted-client-catalog";
 
 let bundled: ClientCatalog | undefined;
 
@@ -38,14 +39,19 @@ export function bundledGeneratorCatalog(): ClientCatalog {
   return bundled as ClientCatalog;
 }
 
+let published: ClientCatalog | undefined;
+
 /**
- * The served engine of bundled id `id` in the browser's copy of the bundled catalog.
+ * The served engine `id` in the browser's copy of the published catalog: the bundled engines and each provider package
+ * the distribution lists, as GET /api/engines answers once boot admits them (`publishedClientCatalog`), so an engine
+ * served from its package, such as PostgreSQL since #3177, is read as the browser reads it.
  *
- * @throws {Error} Naming `id`, where the bundled catalog serves no such engine.
+ * @throws {Error} Naming `id`, where the published catalog serves no such engine.
  */
 export function generatorEngine(id: string): ClientEngine {
-  const engine = bundledGeneratorCatalog().engines.find((candidate) => candidate.id === id);
-  if (engine === undefined) throw new Error(`the bundled catalog serves no ${JSON.stringify(id)}`);
+  published ??= publishedClientCatalog();
+  const engine = published.engines.find((candidate) => candidate.id === id);
+  if (engine === undefined) throw new Error(`the published catalog serves no ${JSON.stringify(id)}`);
   return engine;
 }
 

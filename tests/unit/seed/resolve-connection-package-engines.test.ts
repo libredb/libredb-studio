@@ -97,8 +97,8 @@ describe("a package engine on a connection route", () => {
       "acme-served",
     ]);
 
-    const bundled = await resolveServedConnection({ connection: inline("postgres") }, ADMIN);
-    expect([bundled.connection.type, bundled.engine.source.name]).toEqual(["postgres", "@libredb/studio"]);
+    const bundled = await resolveServedConnection({ connection: inline("libredb") }, ADMIN);
+    expect([bundled.connection.type, bundled.engine.source.name]).toEqual(["libredb", "@libredb/studio"]);
   });
 
   test("resolveServedConnection answers a package engine's connection with the record the server catalog answers, by reference", async () => {
@@ -111,9 +111,9 @@ describe("a package engine on a connection route", () => {
     expect([seedAnswer.connection.id, seedAnswer.connection.type]).toEqual(["seed:served", "acmeserved"]);
     expect(seedAnswer.engine).toBe(served.engine);
 
-    const legacy = serverEngine("postgres");
+    const legacy = serverEngine("libredb");
     if (legacy.kind !== "served") throw new Error(`postgres is ${legacy.kind}`);
-    const bundled = await resolveServedConnection({ connection: inline("postgres") }, ADMIN);
+    const bundled = await resolveServedConnection({ connection: inline("libredb") }, ADMIN);
     expect(bundled.engine).toBe(legacy.engine);
     expect(bundled.engine.offers.legacyProvider).toBe(true);
   });

@@ -382,7 +382,7 @@ const { SOURCE_BILLED_COMPUTE_HOLD } = await import("@/components/object-source/
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { craftedCatalog, engineIn, plantedEditorEngine } from "../../helpers/planted-editor-engine";
 import { mockToastError } from "../../helpers/mock-sonner";
 import type { DatabaseObject } from "@/lib/db/types";
@@ -1183,7 +1183,7 @@ describe("a key activated in the key browser on an engine whose package writes i
   test("asks the shell's route for the key's text and the tree's, the first saying the path names one key", async () => {
     const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
       .dialect;
-    const catalog = craftedCatalog(bundledClientCatalog(), (crafted) => {
+    const catalog = craftedCatalog(defaultClientCatalog(), (crafted) => {
       engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
     });
     capabilitiesOverride = { objectKinds: KINDS, keyScan: ETCD_SCAN };
@@ -1208,7 +1208,7 @@ describe("a row action on an engine whose package writes its requests", () => {
      */
     const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
       .dialect;
-    const catalog = craftedCatalog(bundledClientCatalog(), (crafted) => {
+    const catalog = craftedCatalog(defaultClientCatalog(), (crafted) => {
       engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
     });
     capabilitiesOverride = {
@@ -1986,7 +1986,7 @@ describe("the new-tab shortcut cannot unmount an apply that is in flight", () =>
      */
     const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
       .dialect;
-    const catalog = craftedCatalog(bundledClientCatalog(), (crafted) => {
+    const catalog = craftedCatalog(defaultClientCatalog(), (crafted) => {
       engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
     });
     sourceAnswer = { status: 200, body: EDITABLE_DOCUMENT };
@@ -2029,7 +2029,7 @@ describe("the new-tab shortcut cannot unmount an apply that is in flight", () =>
      */
     const dialect = plantedEditorEngine({ requests: { table: () => null, select: () => null } }).engine.client.editor
       .dialect;
-    const catalog = craftedCatalog(bundledClientCatalog(), (crafted) => {
+    const catalog = craftedCatalog(defaultClientCatalog(), (crafted) => {
       engineIn(crafted, "postgres").client.editor.dialect = dialect as never;
     });
     capabilitiesOverride = {

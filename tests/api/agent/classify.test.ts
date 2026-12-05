@@ -10,7 +10,7 @@
  * answers.
  */
 
-import { describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
+import { beforeAll, afterAll, describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
@@ -22,20 +22,34 @@ import * as realSeed from "@/lib/seed/resolve-connection";
 import { notReviewedSentence } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../helpers/legacy-agent-engine";
 import { noAdapterSentence } from "@/lib/agent/posture";
-import { servedEngineRecord, servedEngines, serverCatalogInstalled } from "@/lib/db/server-catalog";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  servedEngineRecord,
+  servedEngines,
+  serverCatalogInstalled,
+} from "@/lib/db/server-catalog";
 import {
   AGENT_PACKAGE_ENGINES,
   AGENT_PACKAGE_LANGUAGE,
   agentPackageCatalog,
   agentPackageLanguageCatalog,
 } from "../../helpers/agent-package-catalog";
-import { withCatalog, withEngineRecord } from "../../helpers/package-catalog";
+import { withEngineRecord } from "../../helpers/package-catalog";
 import { servedResolveOver } from "../../helpers/served-resolve";
 import { openWorkflows } from "../../helpers/bundled-agent-registry";
+import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { shippedEngines } from "../../helpers/shipped-engines";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 
 /** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
+
+// PostgreSQL, the connection type the cases here name, is served by its provider package (#3177), so the file installs
+// the catalog serving it, and a case that installs a catalog of its own installs it again after.
+const fileCatalog = () => servingCommittedPackages("provider-postgres");
+beforeAll(() => installServerCatalog(fileCatalog()));
+afterAll(forgetServerCatalog);
 const WITHOUT_READINGS = shippedEngines()
   .filter(({ layout, grants }) => layout === "legacy" && grants.agentReadings.length === 0)
   .map(({ id }) => id as BundledEngineId);
@@ -215,7 +229,7 @@ describe("POST /api/agent/classify", () => {
     }));
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:acme", name: "Acme", type: AGENT_PACKAGE_LANGUAGE });
 
-    const res = await withCatalog(catalog, () =>
+    const res = await withCatalogInPlaceOf(fileCatalog, catalog, () =>
       POST(classifyRequest({ objective: "what is slow", connectionId: "seed:acme", mode: "agent" })),
     );
 
@@ -226,7 +240,8 @@ describe("POST /api/agent/classify", () => {
       statementLanguage: "sql",
       workflows: ["operations"],
     });
-    expect(serverCatalogInstalled()).toBe(false);
+    // The file's catalog, installed again after the case's own.
+    expect(serverCatalogInstalled()).toBe(true);
   });
 
   test("an SQL connection is classified in SQL's terms", async () => {
@@ -237,7 +252,8 @@ describe("POST /api/agent/classify", () => {
     expect(res.status).toBe(200);
     expect(mockClassify).toHaveBeenCalledWith("why is checkout slow", {
       statementLanguage: "sql",
-      workflows: openWorkflows("agent", legacyAgentEngine("postgres")),
+      // PostgreSQL's record is its provider package's (#3177), read over the served availability tables.
+      workflows: openWorkflows("agent", servedEngineRecord("postgres"), servedAvailabilityTables()),
     });
   });
 
@@ -297,7 +313,7 @@ describe("POST /api/agent/classify", () => {
 
   test("classify answers a package engine's connection", async () => {
     const { BARE, REQUESTING, READING } = AGENT_PACKAGE_ENGINES;
-    await withCatalog(agentPackageCatalog(), async () => {
+    await withCatalogInPlaceOf(fileCatalog, agentPackageCatalog(), async () => {
       const post = async (type: string, mode: string) => {
         mockResolveConnection.mockResolvedValueOnce({ id: "seed:acme", name: "Acme", type });
         const res = await POST(classifyRequest({ objective: "what is slow", connectionId: "seed:acme", mode }));
@@ -341,7 +357,7 @@ describe("POST /api/agent/classify", () => {
   });
 
   test("classify answers a package engine granted its own declared language in that language", async () => {
-    await withCatalog(agentPackageLanguageCatalog(), async () => {
+    await withCatalogInPlaceOf(fileCatalog, agentPackageLanguageCatalog(), async () => {
       const post = async (mode: string) => {
         mockResolveConnection.mockResolvedValueOnce({ id: "seed:acme", name: "Acme", type: AGENT_PACKAGE_LANGUAGE });
         const res = await POST(classifyRequest({ objective: "what is slow", connectionId: "seed:acme", mode }));

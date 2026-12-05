@@ -62,10 +62,12 @@ function censusPath(capabilities: ProviderCapabilities): string[] {
 }
 
 describe("editable count queries (#702)", () => {
-  test("some, not all, of the legacy engines are written a count, so both arms of the walk below are read", () => {
+  test("no legacy engine is written a count, and the written arm is read on a served package's entry below", () => {
+    // LibreDB, the one legacy engine left since PostgreSQL's and DuckDB's moves (#3177), is written none; the written
+    // arm is held by "a count is written only where the engine's entry offers it" on PostgreSQL's entry (backlog PP398).
     const counted = TYPES.filter((type) => censusOf(type).tableCount !== null);
-    expect(counted.length).toBeGreaterThan(0);
-    expect(counted.length).toBeLessThan(TYPES.length);
+    expect(counted).toEqual([]);
+    expect(TYPES.length).toBeGreaterThan(0);
   });
 
   test.each([...TYPES])("%s writes the count its own capabilities call for, with no result limit", async (type) => {
@@ -87,12 +89,15 @@ describe("editable count queries (#702)", () => {
     expect(generators.generateCountQuery(["user:*"], generatorEngine("postgres"), derived)).toBeNull();
   });
 
-  test("a count is written only where the engine's entry offers it", async () => {
-    // PostgreSQL's entry, which states no dialect row and is written a count, and a crafted copy of its entry whose
-    // dialect row withholds the count: the copy is written no count, beside the same capabilities.
+  test("a count is written only where the engine's entry offers it", () => {
+    // PostgreSQL's entry, served from its provider package (#3177), which states no dialect row and is written a count,
+    // and a crafted copy of its entry whose dialect row withholds the count: the copy is written no count, beside the
+    // same capabilities, a SQL engine's with one container level.
     const offering = generatorEngine("postgres");
     expect(offering.client.editor.dialect).toBeNull();
-    const capabilities = await censusCapabilities("postgres");
+    const capabilities = caps({
+      containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
+    });
     const path = censusPath(capabilities);
     expect(generators.generateCountQuery(path, offering, capabilities)).not.toBeNull();
     const crafted = structuredClone(offering) as { client: { editor: { dialect: DialectOffers | null } } };

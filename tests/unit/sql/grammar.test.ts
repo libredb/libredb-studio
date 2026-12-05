@@ -5,8 +5,10 @@ import {
   type BracketGrammar,
   DEFAULT_SQL_GRAMMAR,
   hashRunIsAmbiguous,
+  type SqlGrammar,
 } from "@libredb/provider-sdk/sql";
 import type { DatabaseType } from "@/lib/types";
+import { committedPackageGrammar } from "../../helpers/committed-package-catalog";
 import { censusOf } from "../../helpers/engine-census";
 import { refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
 import { plantedSqlGrammar, withProceduralScript } from "../../helpers/planted-sql-grammar";
@@ -21,18 +23,22 @@ import { legacyEngineIds } from "../../helpers/shipped-engines";
  * neighbouring dialect. Both halves are asserted, because "which dialects were
  * left undecided" is part of the answer this milestone owes its readers.
  */
+/**
+ * PostgreSQL's grammar as its provider package's catalog entry composes it (#3177): its facts below are read from the
+ * package's declaration, beside the legacy rows `resolveSqlGrammar` reads.
+ */
+const POSTGRES = committedPackageGrammar("provider-postgres", "postgres");
+
 describe("resolveSqlGrammar", () => {
   // ── `#`: established readings ────────────────────────────────────────────
   //
-  // - PostgreSQL: the only comment forms are `--` and `/* */`; `#` is an operator
-  //   character (`#>`, `#-`, `##`, integer XOR).
 
-  test.each<[DatabaseType, "comment" | "code"]>([
-    ["postgres", "code"],
+  test.each<[string, SqlGrammar, "comment" | "code"]>([
+    ["postgres", POSTGRES, "code"],
     // DuckDB's five facts, each taken against the engine, moved with its grammar into its provider package
     // (packages/provider-duckdb/tests/unit/grammar.test.ts).
-  ])("%s reads `#` as %s", (type, hash) => {
-    expect(resolveSqlGrammar(type).hash).toBe(hash);
+  ])("%s reads `#` as %s", (_type, grammar, hash) => {
+    expect(grammar.hash).toBe(hash);
   });
 
   // ── Dialects deliberately left undecided ────────────────────────────────
@@ -80,9 +86,12 @@ describe("resolveSqlGrammar", () => {
     expect(plantedSqlGrammar(withProceduralScript).alternateQuoting).toBe(true);
   });
 
-  test.each<DatabaseType>(["postgres"])("%s does not read `q'…'` as a literal", (type) => {
-    expect(resolveSqlGrammar(type).alternateQuoting).toBe(false);
-  });
+  test.each<[string, SqlGrammar]>([["postgres", POSTGRES]])(
+    "%s does not read `q'…'` as a literal",
+    (_type, grammar) => {
+      expect(grammar.alternateQuoting).toBe(false);
+    },
+  );
 
   test("a call that names no dialect does not read the form either", () => {
     // The compatibility default: before the channel existed no reader here had a
@@ -98,9 +107,12 @@ describe("resolveSqlGrammar", () => {
   //   (4.2.12 Array Constructors). Identifiers there are quoted with double quotes
   //   (4.1.1), so `[` is never a name quote and the subscript reading is the only
   //   one the dialect has.
-  test.each<[DatabaseType, BracketGrammar]>([["postgres", "subscript"]])("%s reads `[…]` as %s", (type, bracket) => {
-    expect(resolveSqlGrammar(type).bracket).toBe(bracket);
-  });
+  test.each<[string, SqlGrammar, BracketGrammar]>([["postgres", POSTGRES, "subscript"]])(
+    "%s reads `[…]` as %s",
+    (_type, grammar, bracket) => {
+      expect(grammar.bracket).toBe(bracket);
+    },
+  );
 
   // A dialect established for ONE character can be undecided about another, so the default is per fact rather than
   // per dialect. No legacy engine is left at the compatibility default for `[…]` since MySQL's and Oracle's moves into
@@ -120,13 +132,11 @@ describe("resolveSqlGrammar", () => {
   // of the comment (so the run continues past the next `*/`) or it is nothing at
   // all (so the run ends there and everything after it is the statement's code).
   //
-  // - PostgreSQL: block comments nest, "as specified in the SQL standard but
-  //   unlike C" (PostgreSQL manual, 4.1.5 Comments).
 
-  test.each<[DatabaseType, BlockCommentGrammar]>([["postgres", "nesting"]])(
+  test.each<[string, SqlGrammar, BlockCommentGrammar]>([["postgres", POSTGRES, "nesting"]])(
     "%s closes a block comment the %s way",
-    (type, blockComment) => {
-      expect(resolveSqlGrammar(type).blockComment).toBe(blockComment);
+    (_type, grammar, blockComment) => {
+      expect(grammar.blockComment).toBe(blockComment);
     },
   );
 
@@ -155,10 +165,10 @@ describe("resolveSqlGrammar", () => {
   //  - `postgres` (18): `SELECT 1 // 2` is "operator does not exist: integer //
   //    integer", so `//` is an OPERATOR NAME there, and `SELECT 1 AS a // note` is
   //    "syntax error at or near \"//\"".
-  test.each<[DatabaseType, boolean]>([["postgres", false]])(
+  test.each<[string, SqlGrammar, boolean]>([["postgres", POSTGRES, false]])(
     "%s reads `//` as a line comment: %s",
-    (type, doubleSlashComment) => {
-      expect(resolveSqlGrammar(type).doubleSlashComment).toBe(doubleSlashComment);
+    (_type, grammar, doubleSlashComment) => {
+      expect(grammar.doubleSlashComment).toBe(doubleSlashComment);
     },
   );
 
@@ -179,7 +189,7 @@ describe("the grammar module", () => {
 describe("hashRunIsAmbiguous", () => {
   test("is true only where the reading is the undecided one", () => {
     expect(hashRunIsAmbiguous(DEFAULT_SQL_GRAMMAR)).toBe(true);
-    expect(hashRunIsAmbiguous(resolveSqlGrammar("postgres"))).toBe(false);
+    expect(hashRunIsAmbiguous(POSTGRES)).toBe(false);
   });
 });
 
@@ -226,8 +236,11 @@ describe("script", () => {
     });
   });
 
-  test.each<DatabaseType>(["postgres"])("%s keeps the default: every code `;` ends a statement", (type) => {
-    expect(resolveSqlGrammar(type).script).toEqual(DEFAULT_SQL_GRAMMAR.script);
+  test.each<[string, SqlGrammar]>([
+    ["libredb", resolveSqlGrammar("libredb")],
+    ["postgres", POSTGRES],
+  ])("%s keeps the default: every code `;` ends a statement", (_type, grammar) => {
+    expect(grammar.script).toEqual(DEFAULT_SQL_GRAMMAR.script);
   });
 });
 
@@ -285,10 +298,12 @@ describe("the reader facts of raw strings, hints and line comments", () => {
 });
 
 describe("every database type has a recorded grammar decision", () => {
-  test("some legacy engines have an established grammar and some keep the default", () => {
+  test("no legacy engine has an established grammar, and the one left keeps the default", () => {
+    // PostgreSQL's and DuckDB's established grammars moved into their provider packages (#3177), whose declarations
+    // state them; LibreDB, the one legacy engine left, keeps the default (backlog PP398).
     const established = LEGACY_TYPES.filter((type) => censusOf(type).grammarCoverage === "established");
-    expect(established.length).toBeGreaterThan(0);
-    expect(established.length).toBeLessThan(LEGACY_TYPES.length);
+    expect(established).toEqual([]);
+    expect(LEGACY_TYPES.length).toBeGreaterThan(0);
   });
 
   test.each(LEGACY_TYPES.map((type) => [type, censusOf(type).grammarCoverage] as const))(

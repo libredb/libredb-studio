@@ -14,10 +14,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import { getServerAuditBuffer } from "@/lib/audit";
-import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
 import { logger } from "@/lib/logger";
 import { MCP_CONNECTION_UNAVAILABLE_TEXT } from "@/lib/mcp/availability";
-import { MCP_CONNECTIONS_UNREADABLE_TEXT, McpConnectionContext } from "@/lib/mcp/context";
+import { MCP_CONNECTIONS_UNREADABLE_TEXT } from "@/lib/mcp/context";
 import {
   beginServerCatalogBoot,
   forgetServerCatalog,
@@ -40,13 +39,7 @@ import { resetVaultCache } from "@/lib/seed/vault-client";
 import type { DatabaseType } from "@/lib/types";
 import { postgresService, writeDiscoveryExport } from "../../helpers/discovery-fixture";
 import { writeKubernetesDiscoveryExport } from "../../helpers/kubernetes-discovery-fixture";
-import {
-  countMethod,
-  pinMcpTestEnvironment,
-  resetMcpTestState,
-  type SeedEntry,
-  writeSeedFile,
-} from "../../helpers/mcp-fixtures";
+import { pinMcpTestEnvironment, resetMcpTestState, type SeedEntry, writeSeedFile } from "../../helpers/mcp-fixtures";
 import {
   connectClient,
   handlerServe,
@@ -57,12 +50,12 @@ import {
   type ServeRequest,
 } from "../../helpers/mcp-harness";
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
-import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { mintTestToken, useMcpChannel } from "../../helpers/mcp-token";
 import { listedMcpToolNames, registeredMcpToolNames } from "../../helpers/mcp-tool-names";
 import { type PlantedMcpSqlSeeds, plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
+import { setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -280,26 +273,30 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
         headers: { "content-type": "application/json" },
       });
     }) as unknown as typeof fetch;
-    const acquire = spyOn(McpConnectionContext.prototype, "acquire");
-    const builds = countMethod(PostgresProvider.prototype, "validate");
-    const connect = spyOn(PostgresProvider.prototype, "connect").mockImplementation(async () => {
-      throw new Error("stopped before any socket");
+    // The planted SQL engine's package, opened by a call and stopped there: a networked engine's seed, PostgreSQL's
+    // until it moved into its provider package (#3177).
+    let opens = 0;
+    setHooks(planted.sql.id, {
+      open: () => {
+        opens += 1;
+        return Promise.reject(new Error("stopped before any socket"));
+      },
+      close: () => Promise.resolve(),
     });
     try {
       writeSeedFile(dir, [
         {
           id: "warehouse",
-          type: "postgres",
+          type: planted.sql.id,
           host: "127.0.0.1",
           port: 5432,
           user: "reader",
           password: "${vault:secret/data/mcp/warehouse#password}",
         },
       ]);
-      expect(await names(alice, era)).toEqual(listedMcpToolNames(reach("postgres")));
+      expect(await names(alice, era)).toEqual(listedMcpToolNames(reach(planted.sql.id)));
       expect(vaultCalls).toEqual([]);
-      expect(acquire).toHaveBeenCalledTimes(0);
-      expect(builds.calls).toBe(0);
+      expect(opens).toBe(0);
       // The control: a call that opens the connection reads the reference.
       const session = await connectClient(handlerServe(auth(alice)), { negotiation: era });
       try {
@@ -308,12 +305,8 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
         await session.close();
       }
       expect(vaultCalls).toHaveLength(1);
-      expect(acquire).toHaveBeenCalledTimes(1);
-      expect(builds.calls).toBe(1);
+      expect(opens).toBe(1);
     } finally {
-      connect.mockRestore();
-      builds.restore();
-      acquire.mockRestore();
       globalThis.fetch = realFetch;
       resetVaultCache();
     }
@@ -508,59 +501,10 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
   });
 });
 
-// The route module and every MCP module loaded at the top of this file, before the catalog below is installed: what
-// tools/list answers is composed from the catalog installed when it is answered, never from the one at module load.
-test("tools/list after the catalog's install lists the statement tools the installed catalog serves, whenever the MCP modules loaded", async () => {
-  const bundled = mcpStatementSurface();
-  // A statement tool whose served set holds one engine, and run_read_query's engine, both read at run time. A second
-  // engine of run_read_query's to drop from its description left with DuckDB's move into its provider package
-  // (backlog PP398).
-  const lone = servingStatementArms(bundled.arms).find(
-    (arm) => arm.types.length === 1 && arm.tool !== "run_read_query",
-  );
-  const sql = bundled.arms.sql;
-  if (lone === undefined || sql === null || sql.types.length < 1) throw new Error("no arm serves one engine alone");
-  const [loneEngine] = lone.types;
-  const [kept] = sql.types;
-  const seeds = servedEngineSeeds(dir).filter((seed) => [loneEngine, kept].some((id) => id === seed.type));
-  expect(seeds.map((seed) => seed.type).sort()).toEqual([loneEngine, kept].map(String).sort());
-  writeSeedFile(dir, seeds);
-  const keptName = servedEngineRecord(kept).displayName;
-
-  const listedTools = async () =>
-    (await listed(alice, "legacy")) as ReadonlyArray<ListedTool & { readonly description?: string }>;
-  const before = await listedTools();
-  expect(before.map((tool) => tool.name)).toContain(lone.tool);
-  expect(before.find((tool) => tool.name === "run_read_query")?.description).toContain(keptName);
-
-  const catalog = craftedCatalog({ [loneEngine]: { statementRead: false } });
-  await withCatalog(catalog, async () => {
-    // A token's tools/list.
-    const after = await listedTools();
-    expect(after.map((tool) => tool.name)).not.toContain(lone.tool);
-    const description = after.find((tool) => tool.name === "run_read_query")?.description;
-    // Vacuity: the engine the catalog leaves as it is is still named.
-    expect(description).toContain(keptName);
-    // The full handler, which every other request reaches: the dropped tool is registered nowhere, so the SDK answers
-    // the call with its own unknown-tool error.
-    const session = await connectClient(handlerServe(auth(alice)), { negotiation: "legacy" });
-    let thrown: unknown;
-    try {
-      await session.client.callTool({
-        name: lone.tool,
-        arguments: { connection_id: `seed:served-${loneEngine}`, [lone.argument]: "x" },
-      });
-    } catch (error) {
-      thrown = error;
-    } finally {
-      await session.close();
-    }
-    expect((thrown as Error | undefined)?.message).toBe(`Tool ${lone.tool} not found`);
-  });
-
-  // Forgotten, as a new process would: the bundled set again.
-  expect((await listedTools()).map((tool) => tool.name)).toContain(lone.tool);
-});
+// The case of tools/list after a crafted catalog's install, which dropped a statement tool serving one engine alone
+// beside run_read_query's bundled engine, left with PostgreSQL's and DuckDB's moves into their provider packages
+// (#3177): no engine of run_read_query's is left in the bundled set (backlog PP398). That tools/list is composed from
+// the catalog installed when it is answered, never from the one at module load, is held by the case below.
 
 // The route module and every MCP module loaded at the top of this file; the catalog naming the package is installed
 // after them, and a boot begun before its install is the named defect, never a list composed from the bundled set.

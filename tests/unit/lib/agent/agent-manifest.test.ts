@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { parseGrantRegister } from "@libredb/grant-register";
 import {
   AGENT_REQUIREMENT_ENGINES,
+  type AgentAvailabilityTables,
   type AgentDeclaredLanguageId,
   type AgentEngine,
   type AgentStatementArgument,
@@ -38,6 +39,7 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { acmereadText } from "../../../helpers/declared-agent-language";
 import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "../../../helpers/package-catalog";
 import {
@@ -49,6 +51,7 @@ import {
   AGENT_LANGUAGE_COPY,
   AGENT_PLAN_ESTIMATE_OPERATION,
   AGENT_WORKFLOW_VARIANTS,
+  BUNDLED_AVAILABILITY_TABLES,
   BUNDLED_CLIENT_PACKS,
   openWorkflows,
   workflowAvailability,
@@ -118,7 +121,9 @@ describe("the requirement mirrors", () => {
       const dialect = censusOf(type).agentDialect;
       return dialect !== null && dialect.planEstimate !== "unsupported";
     });
-    expect(stated.length).toBeGreaterThan(0);
+    // No legacy census states a plan estimate since PostgreSQL's and DuckDB's moves into their provider packages
+    // (#3177), so both sides are empty until the legacy census leaves in M18a (backlog PP398).
+    expect(stated).toEqual([]);
     expect([...AGENT_REQUIREMENT_ENGINES["sql-composers"]].sort()).toEqual([...stated].sort());
     expect(Object.isFrozen(AGENT_REQUIREMENT_ENGINES["sql-composers"])).toBe(true);
   });
@@ -284,6 +289,29 @@ describe("the SQL variants", () => {
   });
 });
 
+/** The catalog serving PostgreSQL's provider package (#3177) beside Studio's own engines, as boot admits it. */
+const SERVING_POSTGRES = servingCommittedPackages("provider-postgres");
+
+/** PostgreSQL's engine as availability reads it: its id, grants and offers from its record in `SERVING_POSTGRES`. */
+function servedPostgres(): AgentEngine {
+  const record = SERVING_POSTGRES.engines.get("postgres");
+  if (record === undefined) throw new Error("the catalog serving PostgreSQL's package holds no record of postgres");
+  return Object.freeze({ id: record.id, grants: record.grants, offers: record.offers });
+}
+
+/**
+ * The availability tables the server reads with `SERVING_POSTGRES` installed: a package engine's requirements are read
+ * from its record, so the bundled tables list none of them.
+ */
+function servedTables(): AgentAvailabilityTables {
+  installServerCatalog(SERVING_POSTGRES);
+  try {
+    return servedAvailabilityTables();
+  } finally {
+    forgetServerCatalog();
+  }
+}
+
 describe("workflowAvailability", () => {
   const statementWorkflows = ["investigation", "query-optimization", "database-assessment", "data-analysis"] as const;
 
@@ -323,12 +351,15 @@ describe("workflowAvailability", () => {
     }
   });
 
-  test.each(["postgres"] as const)("%s opens every workflow in both modes", (type) => {
-    for (const workflow of [...statementWorkflows, "operations"] as const) {
-      expect(workflowAvailability("agent", workflow, legacyAgentEngine(type)).open).toBe(true);
-      expect(workflowAvailability("planning", workflow, legacyAgentEngine(type)).open).toBe(true);
-    }
-  });
+  test.each([["postgres", servedPostgres(), servedTables()]] as const)(
+    "%s opens every workflow in both modes",
+    (_type, engine, tables) => {
+      for (const workflow of [...statementWorkflows, "operations"] as const) {
+        expect(workflowAvailability("agent", workflow, engine, tables).open).toBe(true);
+        expect(workflowAvailability("planning", workflow, engine, tables).open).toBe(true);
+      }
+    },
+  );
 
   test("the closed engine opens operations and planning, and refuses a statement workflow in agent mode", () => {
     const closed = closedAgentEngine();
@@ -340,7 +371,7 @@ describe("workflowAvailability", () => {
   });
 
   test("an SQL run opens under its SQL variant and its language", () => {
-    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("postgres"))).toEqual({
+    expect(workflowAvailability("agent", "data-analysis", servedPostgres(), servedTables())).toEqual({
       open: true,
       statementLanguage: "sql",
       variant: requiredVariant("sql", "data-analysis", BUNDLED_CLIENT_PACKS),
@@ -564,7 +595,7 @@ describe("workflowAvailability", () => {
   test.each(["investigation", "database-assessment", "data-analysis"] as const)(
     "%s opens on an engine that composes a catalog read and no estimating plan",
     (workflow) => {
-      expect(workflowAvailability("agent", workflow, legacyAgentEngine("postgres"), catalogOnly)).toEqual({
+      expect(workflowAvailability("agent", workflow, servedPostgres(), catalogOnly)).toEqual({
         open: true,
         statementLanguage: "sql",
         variant: requiredVariant("sql", workflow, BUNDLED_CLIENT_PACKS),
@@ -573,7 +604,7 @@ describe("workflowAvailability", () => {
   );
 
   test("query-optimization stays refused there, with the sentence that says it needs an estimating plan", () => {
-    expect(workflowAvailability("agent", "query-optimization", legacyAgentEngine("postgres"), catalogOnly)).toEqual({
+    expect(workflowAvailability("agent", "query-optimization", servedPostgres(), catalogOnly)).toEqual({
       open: false,
       cause: "requirement-unmet",
       sentence:
@@ -586,7 +617,7 @@ describe("workflowAvailability", () => {
 
   test("a statement workflow on an engine that composes no catalog read names what it lacks", () => {
     const neither = { ...catalogOnly, requirementEngines: { ...catalogOnly.requirementEngines, "sql-catalog": [] } };
-    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("postgres"), neither)).toEqual({
+    expect(workflowAvailability("agent", "investigation", servedPostgres(), neither)).toEqual({
       open: false,
       cause: "requirement-unmet",
       sentence:
@@ -596,9 +627,9 @@ describe("workflowAvailability", () => {
 
   /*
     An engine whose language would open a statement workflow but whose grants hold no agent execution: driven through
-    PostgreSQL's legacy grants with agent execution taken away, since no shipped engine has a language and no review.
+    PostgreSQL's served grants with agent execution taken away, since no shipped engine has a language and no review.
   */
-  const postgres = legacyAgentEngine("postgres");
+  const postgres = servedPostgres();
   const unreviewedPostgres = {
     id: postgres.id,
     grants: { ...postgres.grants, agentExecution: false },
@@ -628,7 +659,7 @@ describe("workflowAvailability", () => {
   });
 
   test("an SQL run persists only its engine, since sql and the SQL verifier are what absence reads as", () => {
-    const open = workflowAvailability("agent", "query-optimization", legacyAgentEngine("postgres"));
+    const open = workflowAvailability("agent", "query-optimization", servedPostgres(), servedTables());
     if (!open.open) throw new Error("refused");
     expect(persistedRunFacts("agent", "query-optimization", "postgres", open)).toEqual({ engine: "postgres" });
   });

@@ -4,8 +4,9 @@
  *
  * WHY THIS EXISTS, AND WHY IT CANNOT BE A UNIT TEST. The defect was an equality between two
  * digests computed on two sides of an HTTP request, and the thing that moved one of them was a
- * real SSH forward's ephemeral local port. A mock tunnel proves the wiring - that is what
- * `tests/isolated/factory.test.ts` does, and it is the test that runs in CI - but it cannot tell
+ * real SSH forward's ephemeral local port. A mock tunnel proves the wiring - that is what the
+ * one-shot case of `tests/isolated/factory.test.ts` and the arithmetic of
+ * `tests/unit/lib/db/connection-fingerprint.test.ts` do, and they run in CI - but they cannot tell
  * you that a real forward, a real pool dialling loopback and a real `CREATE OR REPLACE FUNCTION`
  * arriving on the far side all compose. This does that, once, by hand.
  *

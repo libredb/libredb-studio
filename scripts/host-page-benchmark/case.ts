@@ -208,7 +208,9 @@ export function generateRows(shape: Shape, count: RowCount | number): Record<str
 
 // ---- the two paths over one fake legacy provider ----
 
-const CONNECTION = { id: "bench", name: "Bench", type: "postgres", createdAt: new Date(0) } as DatabaseConnection;
+// The embedded store's type id, a legacy engine's: the fake stands for a legacy provider, and PostgreSQL, which stood
+// here, is served from its provider package since #3177.
+const CONNECTION = { id: "bench", name: "Bench", type: "libredb", createdAt: new Date(0) } as DatabaseConnection;
 const SCRUB = providerTextScrub(CONNECTION, "any");
 const STATEMENT = "SELECT * FROM bench";
 const OPTIONS: QueryPrepareOptions = {};

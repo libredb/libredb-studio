@@ -4,9 +4,8 @@
  * reader is built from it alone: it compiles no pattern from a declaration and loads no package code, which is why a
  * provider package's engine can read a pasted URL in the browser and in the VS Code extension's backend.
  *
- * It does not go through `parseGenericURL` (./shared), which decodes the URL's user unconditionally: a form that reads
- * no user must not refuse a paste whose user holds a broken percent escape, so this reader decodes only the parts the
- * form reads. Leaf module: it imports `./types`, `./shared` and the SDK's generated type only.
+ * It decodes only the parts the form reads: a form that reads no user must not refuse a paste whose user holds a broken
+ * percent escape. Leaf module: it imports `./types`, `./shared` and the SDK's generated type only.
  */
 import type { ConnectionStringUrlForm } from "@libredb/provider-sdk/manifest";
 import { safeDecodeURIComponent } from "./shared";

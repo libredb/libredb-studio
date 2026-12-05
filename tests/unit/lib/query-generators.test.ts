@@ -1095,10 +1095,10 @@ describe("generateRowActionQuery", () => {
   });
 
   test("raises for a declaration that names no dialect, by its query language", () => {
-    const plain = bundledGeneratorCatalog().engines.find(
-      ({ client }) => client.editor.queryLanguage === "sql" && client.editor.dialect === null,
-    );
-    if (plain === undefined) throw new Error("no bundled engine speaks sql with no dialect");
+    // PostgreSQL's entry, served from its provider package: no bundled engine speaks SQL since its and DuckDB's moves
+    // (#3177).
+    const plain = generatorEngine("postgres");
+    expect([plain.client.editor.queryLanguage, plain.client.editor.dialect]).toEqual(["sql", null]);
     const dialect = templated().client.editor.queryDialect as string;
     expect(() =>
       generateRowActionQuery(["orders"], "describe", plain, makeCaps(), { kind: "table" }, { [dialect]: writing }),

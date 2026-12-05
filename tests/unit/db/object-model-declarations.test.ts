@@ -18,9 +18,7 @@
  * not open, is not one it serves, and is left out; any other failure fails the census. Which engines' models differ
  * between variants, and which engines each variant skips, are pinned in each legacy engine's census module
  * (`objectModelVariants`, tests/helpers/engine-census/), so a variant that drops out of reach fails by name rather than
- * silently. Two variants are measured only at connect, so no census reaches them: the
- * routine kinds' source edits postgres grants once its routine guard is measured, and the two kinds mysql adds once a
- * server is measured as MariaDB; each is a flag or a kind of the shapes the reached variants already state.
+ * silently.
  *
  * It needs the real factory, which every file under `tests/api/` mocks; the runner gives each test file a process of
  * its own.
@@ -196,15 +194,17 @@ describe("the object model of every shipped engine", () => {
       ...SHIPPED_DATABASE_TYPES,
     ]);
     expect(SHIPPED_DATABASE_TYPES.length).toBeGreaterThan(0);
-    // Vacuity: the variants reach a model the census connection does not answer, so they are read, not repeated, and
-    // every variant is built by some engine.
-    expect(differing.length).toBeGreaterThan(0);
+    // Vacuity: every variant is built by some engine. No legacy engine's variant reaches a model the census connection
+    // does not answer since PostgreSQL's server-level catalog level left with its move into its provider package
+    // (#3177; gap postgres/serverLevelCatalogs), so the variants are read and pinned equal.
+    expect(differing).toEqual([]);
     for (const variant of VARIANT_NAMES) expect(projections.some((p) => p.variant === variant)).toBe(true);
-    // Vacuity: the shipped models state no container level, one level and two, each list admitted.
+    // The shipped models state no container level: no legacy engine states one level since PostgreSQL's move into its
+    // provider package, nor two since DuckDB's (#3177), so the level lists are read at none (backlog PP398).
     const levelLists = new Set(
       projections.map(({ model }) => model.containerLevels.map((level) => level.id).join(",")),
     );
-    expect([...levelLists].sort()).toEqual(["", "catalog,schema", "schema"]);
+    expect([...levelLists].sort()).toEqual([""]);
   });
 
   test("the variants reach exactly the engines whose model depends on the connection, and skip exactly the engines that refuse a variant's connection", () => {
@@ -243,12 +243,9 @@ describe("the object model of every shipped engine", () => {
     expect(Object.keys(planted)).toEqual([...VARIANT_NAMES, "planted"]);
   });
 
-  test("the census modules state a variant model that differs and one that is the same, so the pins read every side", () => {
-    // No legacy census module states a refused variant since DuckDB's, which refused one, moved into its provider
-    // package (backlog PP398).
-    const states = legacyEngineIds().flatMap((type) => Object.values(censusOf(type).objectModelVariants));
-    expect(new Set(states)).toEqual(new Set<ObjectModelVariantReach>(["same", "differs"]));
-  });
+  // The census modules stated a variant model that differs (PostgreSQL's) and one that is refused (DuckDB's) until
+  // both moved into their provider packages; LibreDB, the one legacy engine left, states the same model under every
+  // variant, so the pins have no differing or refused side to read (backlog PP398).
 
   test("each shipped provider's bridged session states the projection of its capabilities' object model, under each connection variant", () => {
     const differing = projections.filter(({ provider, model }) => {
@@ -270,8 +267,9 @@ describe("the object model of every shipped engine", () => {
     });
 
     expect(differing.map(({ type, variant }) => `${type} ${variant}`)).toEqual([]);
-    // Vacuity: the census reaches providers on both sides of the offer.
-    expect(projections.some(({ provider }) => typeof provider.readObjectSource === "function")).toBe(true);
+    // The census reaches providers on the side that does not offer source: the ones that did left with PostgreSQL's and
+    // DuckDB's moves into their provider packages (#3177; backlog PP398).
+    expect(projections.some(({ provider }) => typeof provider.readObjectSource === "function")).toBe(false);
     expect(projections.some(({ provider }) => provider.readObjectSource === undefined)).toBe(true);
   });
 
@@ -283,7 +281,8 @@ describe("the object model of every shipped engine", () => {
     expect(differing.map(({ type, variant }) => `${type} ${variant}`)).toEqual([]);
     // Vacuity: the readers met kinds, levels and row actions across the census.
     expect(projections.some(({ model }) => model.objectKinds.length > 0)).toBe(true);
-    expect(projections.some(({ model }) => model.containerLevels.length === 2)).toBe(true);
+    // No legacy model states a container level since PostgreSQL's and DuckDB's moves (#3177; backlog PP398).
+    expect(projections.some(({ model }) => model.containerLevels.length > 0)).toBe(false);
     // Row actions are held on a planted package engine whose model states them, in its capability form as provider-meta
     // answers it, so the readers meet them whichever shipped engine states any.
     const planted = packageEngineCapabilities(PLANTED_CAPABILITY_ENGINES.modelled);
@@ -315,19 +314,17 @@ describe("the object model of every shipped engine", () => {
   });
 
   test("a planted projection fails each object model rule by name at its pointer", () => {
-    // An engine whose maintenance names no object kind: a manifest left without the model refuses each kind its
-    // maintenance names as well, beside the missing model.
-    const planted = projections.find(
-      ({ type, variant, model }) =>
-        variant === "census" &&
-        model.containerLevels.length === 1 &&
-        model.objectKinds.length > 0 &&
-        (declarationOf(type).facets.maintenanceSpecs ?? []).every((spec) => (spec.kinds ?? null) === null),
-    );
-    if (planted === undefined) {
-      throw new Error("no shipped engine states one container level and an object kind, and no maintenance kind");
-    }
-    const { type, model } = planted;
+    // An engine of one container level and an object kind: a shipped engine of object kinds, a schema level planted, since
+    // PostgreSQL's and DuckDB's moves into their provider packages (#3177) left no legacy engine of a container level.
+    // Its maintenance may name kinds: a manifest left without the model refuses each kind its maintenance names as well,
+    // beside the missing model, which the last case reads with toContain.
+    const shipped = projections.find(({ variant, model }) => variant === "census" && model.objectKinds.length > 0);
+    if (shipped === undefined) throw new Error("no shipped engine states an object kind");
+    const { type } = shipped;
+    const model = copy(shipped.model);
+    model.containerLevels = [
+      { id: "schema", label: "Schema", labelPlural: "Schemas" },
+    ] as unknown as ObjectModel["containerLevels"];
     const kinds = model.objectKinds.length;
     const stated = new Set(model.objectKinds.map((kind) => kind.id));
     const unstated = ["unstated", "unstated-kind", "unstated-object-kind"].find((id) => !stated.has(id));

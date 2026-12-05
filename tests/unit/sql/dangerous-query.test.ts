@@ -55,21 +55,21 @@ const GATE_CORPUS: readonly string[] = [
  */
 describe("hasUnreadableRun", () => {
   test("a literal that never closes is unreadable", () => {
-    expect(hasUnreadableRun("SELECT 'abc", "postgres")).toBe(true);
+    expect(hasUnreadableRun("SELECT 'abc", "libredb")).toBe(true);
   });
 
   test("a lone carriage return in a line comment is unreadable", () => {
-    expect(hasUnreadableRun("SELECT 1 -- note\rDELETE FROM t", "postgres")).toBe(true);
+    expect(hasUnreadableRun("SELECT 1 -- note\rDELETE FROM t", "libredb")).toBe(true);
   });
 
   test("a statement whose runs all close is readable", () => {
-    expect(hasUnreadableRun("SELECT 1", "postgres")).toBe(false);
-    expect(hasUnreadableRun("SELECT 1 -- note\r\nFROM t", "postgres")).toBe(false);
+    expect(hasUnreadableRun("SELECT 1", "libredb")).toBe(false);
+    expect(hasUnreadableRun("SELECT 1 -- note\r\nFROM t", "libredb")).toBe(false);
   });
 
   test("read as SQL, an escaped quote is a literal that never closes", () => {
     // The case of the same text on an engine whose text is not SQL left: MongoDB's move took the last legacy engine whose text is not SQL (backlog PP383 plants one).
-    expect(hasUnreadableRun('MATCH (n {msg: "say \\"hi\\""}) RETURN n', "postgres")).toBe(true);
+    expect(hasUnreadableRun('MATCH (n {msg: "say \\"hi\\""}) RETURN n', "libredb")).toBe(true);
   });
 
   test("no type at all reads the text as SQL", () => {
@@ -80,9 +80,9 @@ describe("hasUnreadableRun", () => {
 
   test("the gate asks about an unreadable run before it reads a keyword", () => {
     // Neither text names a write the gate could read, so only the unreadable run makes it ask.
-    expect(isDangerousQuery("SELECT 'abc", "postgres")).toBe(true);
-    expect(isDangerousQuery("SELECT 1 -- note\rFROM t", "postgres")).toBe(true);
-    expect(isDangerousQuery("SELECT 1", "postgres")).toBe(false);
+    expect(isDangerousQuery("SELECT 'abc", "libredb")).toBe(true);
+    expect(isDangerousQuery("SELECT 1 -- note\rFROM t", "libredb")).toBe(true);
+    expect(isDangerousQuery("SELECT 1", "libredb")).toBe(false);
   });
 });
 
@@ -90,8 +90,15 @@ describe("isDangerousQuery at the analyze route's bound of 1,000,000 units", () 
   test("follows an EXPLAIN chain to the statement it executes", () => {
     // Read one call deeper per EXPLAIN, V8 ran out of stack a few thousand in. Bun's engine does not show that, so the
     // VS Code extension's query/target suite, which runs under Node, pins it too.
-    expect(isDangerousQuery(`${"EXPLAIN ANALYZE ".repeat(62_500)}DELETE FROM t`, "postgres")).toBe(true);
-    expect(isDangerousQuery(`${"EXPLAIN ANALYZE ".repeat(62_500)}SELECT 1`, "postgres")).toBe(false);
+    // A planted engine whose reviewed grammar states that EXPLAIN ANALYZE executes the statement it explains.
+    const analyzing = plantedSqlEngine({
+      reviewed: true,
+      edit: (engine) => {
+        (engine.sqlText as { grammar: Record<string, unknown> }).grammar.explainExecutesWithAnalyze = true;
+      },
+    }).engine;
+    expect(entryIsDangerousQuery(`${"EXPLAIN ANALYZE ".repeat(62_500)}DELETE FROM t`, analyzing)).toBe(true);
+    expect(entryIsDangerousQuery(`${"EXPLAIN ANALYZE ".repeat(62_500)}SELECT 1`, analyzing)).toBe(false);
   });
 });
 
@@ -209,12 +216,12 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
   const NESTED: readonly [string, DatabaseType | ClientEngine, number, (copies: number) => string][] = [
     [
       "CTE bodies nested in CTE bodies",
-      "postgres",
+      "libredb",
       180,
       (k) => `SELECT 1 FROM t ${"AS (WITH a ".repeat(k)}SELECT 1${")".repeat(k)}`,
     ],
-    ["CTE bodies nested and never closed", "postgres", 180, (k) => `SELECT 1 FROM t ${"AS (WITH a ".repeat(k)}`],
-    ["expression elements nested in CTE bodies", "postgres", 180, (k) => `SELECT 1 FROM t ${"AS (WITH (".repeat(k)}`],
+    ["CTE bodies nested and never closed", "libredb", 180, (k) => `SELECT 1 FROM t ${"AS (WITH a ".repeat(k)}`],
+    ["expression elements nested in CTE bodies", "libredb", 180, (k) => `SELECT 1 FROM t ${"AS (WITH (".repeat(k)}`],
     ["column lists nested in CTE bodies", duckdb, 180, (k) => `SELECT 1 FROM t ${"AS (WITH a (".repeat(k)}`],
     [
       "WITH statements nested in CTE bodies",

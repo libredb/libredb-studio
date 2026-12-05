@@ -44,10 +44,10 @@ import type { DatabaseType, QueryResult } from "@/lib/types";
  * the build export the legacy provider index loads (`<ID>_LEGACY_PROVIDER`).
  */
 export const LEGACY_STAND_IN = Object.freeze({
-  type: "postgres" as DatabaseType,
-  module: "@/lib/db/providers/sql/postgres",
-  exportName: "PostgresProvider",
-  buildName: "POSTGRES_LEGACY_PROVIDER",
+  type: "libredb" as DatabaseType,
+  module: "@/lib/db/providers/embedded/libredb",
+  exportName: "LibreDBProvider",
+  buildName: "LIBREDB_LEGACY_PROVIDER",
 });
 
 /**

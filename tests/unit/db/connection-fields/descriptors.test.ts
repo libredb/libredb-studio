@@ -22,7 +22,10 @@ import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.gene
 import { engineConnectionForm } from "@/lib/db-ui-config";
 import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
 import { DECLARING_ENGINE, declaredFieldsCatalog } from "../../../helpers/planted-declared-fields";
-import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
+import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
+
+/** PostgreSQL's connection form, as the browser composes it from its provider package's catalog entry (#3177). */
+const POSTGRES_FORM = engineConnectionForm(publishedClientCatalog(), "postgres");
 
 /**
  * Every core field a published engine takes: the bundled declarations' and the listed provider packages' manifests',
@@ -157,7 +160,11 @@ describe("what a field's descriptor says about its value", () => {
 
 describe("the connection form layout", () => {
   test("draws a networked engine's address row, then its login row, then the rest in its own order", () => {
-    expect(bodyOf("postgres")).toEqual(["address", "login(user,password)", "database"]);
+    expect(connectionFormLayout(POSTGRES_FORM, {}).body.map(word)).toEqual([
+      "address",
+      "login(user,password)",
+      "database",
+    ]);
     // An engine that takes no user and fields of its own after its database, as a field list states them.
     const own = spec(["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"]);
     expect(connectionFormLayout(own, {}).body.map(word)).toEqual([
@@ -295,11 +302,11 @@ describe("the connection form layout", () => {
       fieldPlacement: { localDataCenter: "advanced" },
     });
     expect(connectionFormLayout(placedAdvanced, {}).advanced).toEqual(["localDataCenter"]);
-    expect(connectionFormLayout(CONNECTION_FORM.postgres, {}).advanced).toEqual([]);
+    expect(connectionFormLayout(POSTGRES_FORM, {}).advanced).toEqual([]);
   });
 
   test("says whether the address row has a port and whether the cleartext consent is offered", () => {
-    expect(connectionFormLayout(CONNECTION_FORM.postgres, {})).toMatchObject({
+    expect(connectionFormLayout(POSTGRES_FORM, {})).toMatchObject({
       takesPort: true,
       takesInsecureAuthConsent: false,
     });

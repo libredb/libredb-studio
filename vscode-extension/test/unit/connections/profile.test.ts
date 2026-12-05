@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { EngineRecord } from "@/lib/db/server-catalog";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE } from "@/lib/db/type-id-sentences";
 import { HELD_BACK } from "../../../src/backend/channel";
 import { engineForm } from "../../../src/backend/engine-catalog";
@@ -295,7 +294,9 @@ describe("a connection of an engine that declares fields of its own", () => {
       { field: "viewNote", class: "public" },
       { field: "planNote", class: "secret" },
     ]);
-    assert.deepEqual(classesOf(engineForm(LEGACY_ENGINES.get("postgres") as EngineRecord)), []);
+    // PostgreSQL's form, served by its provider package, declares no field of its own.
+    const postgres = committedPackageCatalog("provider-postgres").engines.get("postgres") as EngineRecord;
+    assert.deepEqual(classesOf(engineForm(postgres)), []);
   });
 
   it("the split reads a declared field at its granted class", () => {

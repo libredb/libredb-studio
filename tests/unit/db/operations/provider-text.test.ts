@@ -1362,8 +1362,8 @@ describe("the success sentences of a provider's answers", () => {
 });
 
 describe("providerAuthor", () => {
-  test("names the PostgreSQL provider as bundled with Studio", () => {
-    expect(providerAuthor("postgres")).toBe("PostgreSQL provider, bundled with Studio");
+  test("names the LibreDB provider as bundled with Studio", () => {
+    expect(providerAuthor("libredb")).toBe("LibreDB provider, bundled with Studio");
   });
 
   test("names every engine by its form label", () => {

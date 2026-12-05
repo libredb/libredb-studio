@@ -18,7 +18,7 @@
  *    instead. The asymmetry is real and documented on the tool: PostgreSQL yields
  *    a structured column inventory, SQLite yields each object's own DDL text.
  * 2. **The profiled providers bind nothing.** `queryReadOnly(sql, budget)` takes no
- *    parameters (`postgres.ts`, as SQLite's legacy provider did), so a selector cannot be bound and has
+ *    parameters (`packages/provider-postgres/src/session.ts`, as SQLite's legacy provider did), so a selector cannot be bound and has
  *    to be quoted with the shared `quoteLiteral`. Selectors are therefore validated
  *    here as well as quoted — see `assertSelector` in `composed-sql-primitives.ts`
  *    for the one character that is refused rather than quoted, and why.

@@ -9,6 +9,8 @@
  * provider that starts or stops running its checkout through `checkoutPhase` changes this list on purpose.
  * MySQL left the list with its move into its provider package, which cannot import Studio's errors module: its
  * session takes a connection through its own `checkout` (packages/provider-mysql/src/session.ts), which its suite holds.
+ * PostgreSQL, the last caller, left it the same way with its move (#3177; packages/provider-postgres/src/session.ts), so
+ * the list is empty and the planted texts below are what hold the scan.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -21,7 +23,7 @@ import { providerTriad } from "../../helpers/provider-layout";
 const ROOT = path.resolve(import.meta.dir, "../../..");
 
 /** The type-ids whose provider code runs a checkout through `checkoutPhase`. */
-const CLAIMING: readonly DatabaseType[] = ["postgres"];
+const CLAIMING: readonly DatabaseType[] = [];
 
 interface SourceText {
   readonly path: string;
@@ -62,7 +64,7 @@ function claims(type: DatabaseType): boolean {
 }
 
 describe("the providers that run a checkout through checkoutPhase", () => {
-  test("the one type-id whose provider code calls checkoutPhase is postgres", () => {
+  test("no type-id's provider code calls checkoutPhase", () => {
     const claiming = SHIPPED_DATABASE_TYPES.filter((type) => claims(type));
     expect<readonly string[]>(claiming.toSorted()).toEqual([...CLAIMING].toSorted());
   });

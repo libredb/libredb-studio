@@ -11,23 +11,4 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
     transactionWrapper: null,
     reasons: Object.freeze(["The embedded engine speaks a JSON command grammar, not SQL DDL."] as const),
   }),
-  postgres: Object.freeze({
-    tableDdl: "written",
-    transactionWrapper: Object.freeze({ begin: "BEGIN;", commit: "COMMIT;" }),
-    createTable: Object.freeze({
-      kind: "written",
-      primaryKey: "createTablePrimaryKeyStandard",
-      foreignKey: "createTableForeignKeyStandard",
-    }),
-    columnDef: "columnDefStandard",
-    createIndex: "createIndexStandard",
-    dropIndex: "dropIndexStandard",
-    addForeignKey: "addForeignKeyStandard",
-    dropForeignKey: "dropForeignKeyStandard",
-    addColumn: "addColumnStandard",
-    dropColumn: "dropColumnStandard",
-    modifyColumn: "modifyColumnStandard",
-    dropTable: "dropTableStandard",
-    reasons: Object.freeze([] as const),
-  }),
 });

@@ -67,8 +67,9 @@ async function ids(): Promise<string[]> {
 
 describe("kubernetes-discovery-loader", () => {
   beforeEach(() => {
-    // The MongoDB Community row's engine is served by the MongoDB provider package, as a deployment bundles it.
-    installServerCatalog(servingCommittedPackages("provider-mongodb"));
+    // The MongoDB Community and CloudNativePG rows' engines are served by their provider packages, as a deployment
+    // bundles them.
+    installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
     resetKubernetesDiscoveryCache();
     resetCache();
     for (const logger of [debug, info, warn, error]) logger.mockClear();

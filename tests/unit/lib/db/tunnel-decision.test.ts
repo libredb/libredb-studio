@@ -33,7 +33,7 @@ const UNOPENABLE =
   "This connection's SSH tunnel is on, but the connection names no Host and Port for the tunnel to forward to, so no tunnel was opened and nothing was sent. Fill in Host and Port, or turn the tunnel off.";
 
 /** A record of `type` whose tunnel is on and well formed, with a host and a port to forward to. */
-function tunnelled(type: DatabaseType = "postgres", tunnel: Record<string, unknown> = {}): DatabaseConnection {
+function tunnelled(type: DatabaseType = "libredb", tunnel: Record<string, unknown> = {}): DatabaseConnection {
   return {
     id: "fnd2-s5",
     name: "fnd2-s5",
@@ -79,11 +79,18 @@ function refusalOf(connection: DatabaseConnection, record?: EngineRecord): Datab
   throw new Error("decideTunnel answered instead of refusing");
 }
 
-/** postgres's legacy record with its tunnel grant replaced by `sentence`, frozen: a crafted record whose row refuses. */
+/**
+ * The embedded store's legacy record with its tunnel grant replaced by `sentence`, frozen: a crafted record whose row
+ * refuses, or, with null, one granted a tunnel, the legacy stand-in since PostgreSQL's move into its provider package
+ * (#3177), as no networked legacy engine is left free to stand in.
+ */
 function refusing(sentence: string | null): EngineRecord {
-  const record = LEGACY_ENGINES.get("postgres") as EngineRecord;
+  const record = LEGACY_ENGINES.get("libredb") as EngineRecord;
   return Object.freeze({ ...record, grants: Object.freeze({ ...record.grants, sshTunnel: sentence }) });
 }
+
+/** A legacy record granted a tunnel: the embedded store's, crafted so. */
+const OFFERING = refusing(null);
 
 describe("decideTunnel, the one decision core takes about a record's SSH tunnel (FND-2 slice 5)", () => {
   test("answers none for a connection without a tunnel object", () => {
@@ -103,22 +110,22 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
 
   test("answers open for a well-formed tunnel that is on, with a host and a port", () => {
     const connection = tunnelled();
-    expect(decide(connection)).toEqual({
+    expect(decide(connection, OFFERING)).toEqual({
       open: true,
       tunnel: connection.sshTunnel!,
       host: "db.internal",
       port: 5432,
     });
     // The record's own tunnel, secrets included, is what core dials with.
-    expect((decide(connection) as { tunnel: unknown }).tunnel).toBe(connection.sshTunnel);
-    expect(decideTunnel(tunnelled("postgres", { authMethod: "privateKey", port: 65535 }))).toBe("open");
-    expect(decideTunnel(tunnelled("postgres", { port: 1 }))).toBe("open");
+    expect((decide(connection, OFFERING) as { tunnel: unknown }).tunnel).toBe(connection.sshTunnel);
+    expect(decideTunnel(tunnelled("libredb", { authMethod: "privateKey", port: 65535 }), OFFERING)).toBe("open");
+    expect(decideTunnel(tunnelled("libredb", { port: 1 }), OFFERING)).toBe("open");
   });
 
   test.each([["yes"], [1], [{}], [0], ["true"]])("refuses an enabled of %p by name", (enabled) => {
-    const refusal = refusalOf(tunnelled("postgres", { enabled }));
+    const refusal = refusalOf(tunnelled("libredb", { enabled }));
     expect(refusal.message).toBe("The connection's sshTunnel.enabled must be true or false; nothing was sent.");
-    expect(refusal.provider).toBe("postgres");
+    expect(refusal.provider).toBe("libredb");
   });
 
   test.each([
@@ -172,25 +179,25 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
       "The connection's sshTunnel.authMethod must be password or privateKey; nothing was sent.",
     ],
   ])("refuses a tunnel whose %s is malformed (%p) by name", (_field, tunnel, sentence) => {
-    expect(refusalOf(tunnelled("postgres", tunnel)).message).toBe(sentence);
+    expect(refusalOf(tunnelled("libredb", tunnel)).message).toBe(sentence);
   });
 
   test("a tunnel that is off is not checked past the fields its route frames", () => {
-    expect(decideTunnel(tunnelled("postgres", { enabled: false, port: "22", authMethod: "key" }))).toBe("none");
-    expect(decideTunnel(tunnelled("postgres", { enabled: false, host: "" }))).toBe("none");
+    expect(decideTunnel(tunnelled("libredb", { enabled: false, port: "22", authMethod: "key" }))).toBe("none");
+    expect(decideTunnel(tunnelled("libredb", { enabled: false, host: "" }))).toBe("none");
   });
 
   test("dials the bastion's 22 when the tunnel names no port", () => {
-    expect(decideTunnel(tunnelled("postgres", { port: undefined }))).toBe("open");
+    expect(decideTunnel(tunnelled("libredb", { port: undefined }), OFFERING)).toBe("open");
   });
 
   test("refuses a tunnel that is on and names no host or port to forward to", () => {
-    expect(refusalOf({ ...tunnelled(), port: undefined }).message).toBe(UNOPENABLE);
-    expect(refusalOf({ ...tunnelled(), host: undefined }).message).toBe(UNOPENABLE);
-    expect(refusalOf({ ...tunnelled(), host: "" }).message).toBe(UNOPENABLE);
-    const fromString = { ...tunnelled("postgres"), host: undefined, port: undefined, connectionString: "postgres://x" };
-    expect(refusalOf(fromString).message).toBe(UNOPENABLE);
-    expect(refusalOf(fromString).provider).toBe("postgres");
+    expect(refusalOf({ ...tunnelled(), port: undefined }, OFFERING).message).toBe(UNOPENABLE);
+    expect(refusalOf({ ...tunnelled(), host: undefined }, OFFERING).message).toBe(UNOPENABLE);
+    expect(refusalOf({ ...tunnelled(), host: "" }, OFFERING).message).toBe(UNOPENABLE);
+    const fromString = { ...tunnelled("libredb"), host: undefined, port: undefined, connectionString: "acme://x" };
+    expect(refusalOf(fromString, OFFERING).message).toBe(UNOPENABLE);
+    expect(refusalOf(fromString, OFFERING).provider).toBe("libredb");
   });
 
   test("refuses a tunnel that is not plain data first, as slice 1 does", () => {
@@ -203,10 +210,10 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
 
   test("a malformed tunnel is refused before the engine's row, and the row before an unopenable record", () => {
     const sentence = `acme tunnel refusal ${crypto.randomUUID()}`;
-    expect(refusalOf(tunnelled("postgres", { enabled: "yes" }), refusing(sentence)).message).toBe(
+    expect(refusalOf(tunnelled("libredb", { enabled: "yes" }), refusing(sentence)).message).toBe(
       "The connection's sshTunnel.enabled must be true or false; nothing was sent.",
     );
-    expect(refusalOf({ ...tunnelled("postgres"), host: undefined, port: undefined }, refusing(sentence)).message).toBe(
+    expect(refusalOf({ ...tunnelled("libredb"), host: undefined, port: undefined }, refusing(sentence)).message).toBe(
       sentence,
     );
   });
@@ -244,12 +251,12 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
   test("no refusal quotes a value", () => {
     const marker = () => `marker-${crypto.randomUUID()}`;
     const cases: [DatabaseConnection, EngineRecord?][] = [
-      [tunnelled("postgres", { enabled: marker() })],
-      [tunnelled("postgres", { port: marker(), host: marker(), username: marker(), password: marker() })],
-      [tunnelled("postgres", { authMethod: marker(), privateKey: marker(), passphrase: marker() })],
-      [{ ...tunnelled("postgres", { host: marker(), username: marker() }), port: undefined }],
+      [tunnelled("libredb", { enabled: marker() })],
+      [tunnelled("libredb", { port: marker(), host: marker(), username: marker(), password: marker() })],
+      [tunnelled("libredb", { authMethod: marker(), privateKey: marker(), passphrase: marker() })],
+      [{ ...tunnelled("libredb", { host: marker(), username: marker() }), port: undefined }],
       [
-        tunnelled("postgres", { host: marker(), username: marker(), password: marker() }),
+        tunnelled("libredb", { host: marker(), username: marker(), password: marker() }),
         refusing(`acme tunnel refusal ${crypto.randomUUID()}`),
       ],
     ];
@@ -266,9 +273,9 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
   test("never writes to the record", () => {
     const connection = tunnelled();
     const frozen = Object.freeze({ ...connection, sshTunnel: Object.freeze({ ...connection.sshTunnel }) });
-    expect(decideTunnel(frozen as DatabaseConnection)).toBe("open");
+    expect(decideTunnel(frozen as DatabaseConnection, OFFERING)).toBe("open");
     const before = JSON.stringify(connection);
-    decideTunnel(connection);
+    decideTunnel(connection, OFFERING);
     expect(JSON.stringify(connection)).toBe(before);
   });
 });
@@ -291,7 +298,7 @@ describe("decideTunnel for a package engine whose host is an endpoint URL", () =
   const BARE = catalog.engines.get("acmebare") as EngineRecord;
   /** A connection of `type` whose tunnel is on, with `fields` in place of the host and port `tunnelled` writes. */
   const on = (type: string, fields: Record<string, unknown>, tunnel: Record<string, unknown> = {}) => {
-    const connection: Record<string, unknown> = { ...tunnelled("postgres", tunnel), type };
+    const connection: Record<string, unknown> = { ...tunnelled("libredb", tunnel), type };
     delete connection.host;
     delete connection.port;
     return { ...connection, ...fields } as unknown as DatabaseConnection;
@@ -370,11 +377,15 @@ describe("a tunnel's far end meets the egress policy's always-on rules before it
   const PACKAGE = catalog.engines.get("acmefarend") as EngineRecord;
   const ENDPOINT = catalog.engines.get("acmefarendpoint") as EngineRecord;
 
-  /** Every legacy record granted a tunnel, read from the records, with the provider its refusals name. */
-  const GRANTED_LEGACY: readonly (readonly [EngineRecord, DatabaseType | undefined])[] = legacyEngineIds()
-    .map((id) => LEGACY_ENGINES.get(id) as EngineRecord)
-    .filter((record) => record.grants.sshTunnel === null)
-    .map((record) => [record, record.id as DatabaseType] as const);
+  /**
+   * A legacy record granted a tunnel, with the provider its refusals name: LibreDB's, crafted to be granted one, since no
+   * legacy engine granted a tunnel is left once PostgreSQL moved into its provider package (#3177). The far end check
+   * reads the record's grant, so the crafted one is what it answers from.
+   */
+  const LIBREDB = LEGACY_ENGINES.get("libredb") as EngineRecord;
+  const GRANTED_LEGACY: readonly (readonly [EngineRecord, DatabaseType | undefined])[] = [
+    [Object.freeze({ ...LIBREDB, grants: Object.freeze({ ...LIBREDB.grants, sshTunnel: null }) }), "libredb"],
+  ];
   /** Each record below granted a tunnel: every legacy one, and a planted package's, whose refusals name no provider. */
   const GRANTED: readonly (readonly [EngineRecord, DatabaseType | undefined])[] = [
     ...GRANTED_LEGACY,
@@ -383,7 +394,7 @@ describe("a tunnel's far end meets the egress policy's always-on rules before it
 
   /** A connection of `record`'s engine whose tunnel is on, forwarding to `host` at 5432. */
   const toFarEnd = (record: EngineRecord, host: string, tunnel: Record<string, unknown> = {}): DatabaseConnection =>
-    ({ ...tunnelled("postgres", tunnel), type: record.id, host }) as unknown as DatabaseConnection;
+    ({ ...tunnelled("libredb", tunnel), type: record.id, host }) as unknown as DatabaseConnection;
 
   const LINK_LOCAL_LITERALS = [
     "169.254.169.254",
@@ -398,7 +409,7 @@ describe("a tunnel's far end meets the egress policy's always-on rules before it
   ] as const;
 
   test("refuses a far end that is a link-local or metadata literal on every engine granted a tunnel, in the direct dial's sentence", () => {
-    // Vacuity: legacy engines granted a tunnel exist, and the planted package is one more.
+    // Vacuity: a legacy record granted a tunnel is read, and the planted package is one more.
     expect(GRANTED_LEGACY.length).toBeGreaterThan(0);
     for (const [record, provider] of GRANTED) {
       for (const host of LINK_LOCAL_LITERALS) {
@@ -456,7 +467,7 @@ describe("a tunnel's far end meets the egress policy's always-on rules before it
 
   test("reads an endpoint URL's host by the same rule", () => {
     const at = (host: string) =>
-      ({ ...tunnelled("postgres"), type: ENDPOINT.id, host, port: undefined }) as unknown as DatabaseConnection;
+      ({ ...tunnelled("libredb"), type: ENDPOINT.id, host, port: undefined }) as unknown as DatabaseConnection;
     for (const host of [
       "acme.tcp://169.254.169.254:4841/milo",
       "acme.tcp://[fe80::1]/milo",

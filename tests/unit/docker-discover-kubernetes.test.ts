@@ -152,8 +152,9 @@ function limitsWith(overrides: Partial<Record<keyof typeof LIMITS, number>>): ty
 }
 
 beforeAll(async () => {
-  // The MongoDB Community row's engine is served by the MongoDB provider package, as a deployment bundles it.
-  installServerCatalog(servingCommittedPackages("provider-mongodb"));
+  // The MongoDB Community and the PostgreSQL rows' engines are served by their provider packages, as a deployment bundles
+  // them.
+  installServerCatalog(servingCommittedPackages("provider-mongodb", "provider-postgres"));
   api = await startFakeDiscoveryApi();
 });
 

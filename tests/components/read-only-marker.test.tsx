@@ -4,7 +4,7 @@ import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../helpers/outside-the-union";
 import { legacyRegisterTable } from "../helpers/legacy-register";
-import { bundledClientCatalog } from "../helpers/engine-catalog";
+import { bundledClientCatalog, defaultClientCatalog } from "../helpers/engine-catalog";
 import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 
 const writeReach = legacyRegisterTable("writeReach");
@@ -27,8 +27,9 @@ describe("showsReadOnlyMarker", () => {
     expect(showsReadOnlyMarker(none, { type: "acmestoreone" as DatabaseType, readOnly: undefined })).toBe(true);
     expect(showsReadOnlyMarker(none, { type: "acmestoreone" as DatabaseType, readOnly: false })).toBe(true);
 
-    // A bundled engine reads its own entry, never a table: postgres granted none in the catalog carries the marker.
-    const postgresNone = withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" });
+    // A served engine reads its own entry, never a table: PostgreSQL, served by its package, granted none in the
+    // published catalog carries the marker.
+    const postgresNone = withGrants(defaultClientCatalog(), "postgres", { writeReach: "none" });
     expect(showsReadOnlyMarker(postgresNone, { type: "postgres", readOnly: undefined })).toBe(true);
   });
 

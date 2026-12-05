@@ -182,7 +182,8 @@ describe("the engine connection string modules", () => {
   test("the registry index imports the module of exactly the engines whose declaration names a connection string function, each once", () => {
     expect(MODULES.map(({ id }) => id).sort()).toEqual([...NAMING]);
     expect(new Set(MODULES.map(({ specifier }) => specifier)).size).toBe(NAMING.length);
-    expect(NAMING.length).toBeGreaterThan(0);
+    // No bundled declaration names a connection string function since PostgreSQL's moved into its provider package
+    // (#3177), so both lists are empty until the legacy declarations leave in M18a (PP398).
   });
 
   test.each(MODULES.map(({ id, path }) => [id, path] as const))("%s imports only the registry's leaves", (id, path) => {
@@ -190,13 +191,12 @@ describe("the engine connection string modules", () => {
   });
 
   test("an engine module that imports another engine's module fails by name", () => {
-    // PostgreSQL's flat module stands in for the flat modules Oracle's and MySQL's moves into their provider packages
-    // took with them.
-    const flat = MODULES.find(({ id }) => id === "postgres");
-    if (flat === undefined) throw new Error("no postgres module");
+    // A planted flat module stands in for the flat modules the moves into provider packages took with them, the last
+    // PostgreSQL's (#3177); the seam reads only its path and the text handed to it.
+    const flat = join(PROVIDERS, "sql", "acmeflat.ts");
     const planted = 'import { x } from "@/lib/db/providers/sql/duckdb/client";\n';
-    expect(engineFindings("postgres", flat.path, planted)).toEqual([
-      `postgres: ${relative(ROOT, flat.path)} imports @/lib/db/providers/sql/duckdb/client`,
+    expect(engineFindings("acmeflat", flat, planted)).toEqual([
+      `acmeflat: ${relative(ROOT, flat)} imports @/lib/db/providers/sql/duckdb/client`,
     ]);
     for (const forbidden of [
       "@/lib/connection-string-parser",
@@ -205,12 +205,12 @@ describe("the engine connection string modules", () => {
       "@/lib/db/connection-string/index",
       "@/lib/db/connection-string",
     ]) {
-      expect(engineFindings("postgres", flat.path, `import { x } from "${forbidden}";\n`)).toHaveLength(1);
+      expect(engineFindings("acmeflat", flat, `import { x } from "${forbidden}";\n`)).toHaveLength(1);
     }
-    expect(engineFindings("postgres", flat.path, `import { x } from "${DUCKDB_OWN}";\n`)).toHaveLength(1);
+    expect(engineFindings("acmeflat", flat, `import { x } from "${DUCKDB_OWN}";\n`)).toHaveLength(1);
     // No engine's connection string module sits in a directory of its own since Db2's moved into its provider package.
-    expect(engineFindings("postgres", flat.path, 'import { SSL } from "@/lib/types";\n')).toHaveLength(1);
-    expect(engineFindings("postgres", flat.path, 'import type { SSLMode } from "@/lib/types";\n')).toEqual([]);
+    expect(engineFindings("acmeflat", flat, 'import { SSL } from "@/lib/types";\n')).toHaveLength(1);
+    expect(engineFindings("acmeflat", flat, 'import type { SSLMode } from "@/lib/types";\n')).toEqual([]);
   });
 
   test.each(MODULES.map(({ id, path }) => [id, path] as const))(

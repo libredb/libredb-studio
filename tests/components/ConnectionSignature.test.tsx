@@ -4,7 +4,6 @@ import { ConnectionSignature, signatureUris } from "@/components/login/connectio
 import { loginCatalogFacts } from "@/lib/catalog/served-client-catalog";
 import { ENGINE_URI_SCHEMES, parsePaste } from "@/lib/connection-string-parser";
 import { servedPasteRows } from "@/lib/db/connection-string";
-import { getDBConfig } from "@/lib/db-ui-config";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { withUrlForm } from "../helpers/package-catalog";
 import { plantedClientCatalog, publishedServerCatalog } from "../helpers/planted-client-catalog";
@@ -88,23 +87,14 @@ describe("ConnectionSignature", () => {
   });
 
   test("the signature cycles the showcase engines that state a scheme, each with its catalog form's default port", () => {
-    // The engines in the showcase's order that state a scheme in the parser's own table, each URI as the bundled tables
-    // wrote it before the showcase was composed from the served records: the scheme and the default port of each
-    // bundled engine. An engine whose scheme comes from its package's entry is the planted case below.
-    const bundled = SHOWCASE.filter(
-      ({ id }) => ENGINE_URI_SCHEMES[id as keyof typeof ENGINE_URI_SCHEMES] !== undefined,
-    );
-    expect(bundled.length).toBeGreaterThan(0);
-    const tabled = SIGNATURE_URIS.filter(
-      ({ type }) => ENGINE_URI_SCHEMES[type as keyof typeof ENGINE_URI_SCHEMES] !== undefined,
-    );
-    expect(tabled).toEqual(
-      bundled.map(({ id }) => ({
-        type: id,
-        scheme: `${ENGINE_URI_SCHEMES[id as keyof typeof ENGINE_URI_SCHEMES]}://`,
-        rest: `user@db.internal:${getDBConfig(id as Parameters<typeof getDBConfig>[0]).defaultPort}/app`,
-      })),
-    );
+    // No bundled engine states a scheme in the parser's own table since PostgreSQL's move into its provider package, so
+    // the rotation is composed from the served packages' entries: PostgreSQL's carries the scheme and the default port
+    // its manifest states.
+    expect(SIGNATURE_URIS).toContainEqual({
+      type: "postgres",
+      scheme: "postgres://",
+      rest: "user@db.internal:5432/app",
+    });
     // A planted entry that states a scheme joins the rotation in its place, its port read from its own entry.
     const planted = { ...SHOWCASE[0], id: "acmesig", scheme: "acmesig", port: 7001 };
     expect(signatureUris([planted, ...SHOWCASE])[0]).toEqual({

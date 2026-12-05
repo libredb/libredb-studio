@@ -97,7 +97,6 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
     // Vacuity: most bundled engines state no generator forms, a share that holds as engines move into packages.
     expect(none.length).toBeGreaterThan(IDS.length / 2);
     expect(none.filter((id) => rowOf(id) !== undefined)).toEqual([]);
-    expect(rowOf("postgres")).toBeUndefined();
   });
 
   test("a form the declaration states as null is left out, and the count expression is the declared one", () => {

@@ -82,7 +82,7 @@ const DECLARED: Required<MaintenanceDeclaration> = {
 /** A mock PostgreSQL provider whose statement timeout is `queryTimeout`, connected as `DECLARED`. */
 function providerOf(queryTimeout?: number): DatabaseProvider {
   return createMockProvider({
-    config: { id: "c1", name: "Prod", type: "postgres", host: "db.internal", queryTimeout } as DatabaseConnection,
+    config: { id: "c1", name: "Prod", type: "libredb", host: "db.internal", queryTimeout } as DatabaseConnection,
     capabilities: { supportsMaintenance: true, ...DECLARED },
   });
 }
@@ -197,7 +197,7 @@ describe("the agent reading target of a cache entry", () => {
     } as unknown as CachedSession;
     const connection = { id: "r", name: "r", type: "acmereading", queryTimeout: 4321 } as unknown as EngineConnection;
     const scrub = providerTextScrub(
-      { id: "r", name: "r", type: "postgres", host: "db.internal", password: randomUUID() } as DatabaseConnection,
+      { id: "r", name: "r", type: "libredb", host: "db.internal", password: randomUUID() } as DatabaseConnection,
       "any",
     );
 
@@ -465,7 +465,7 @@ describe("the console target's run forms", () => {
   const core = createHostCore();
   const ROUTE = "session-target-test";
   const scrub = providerTextScrub(
-    { id: "c1", name: "Prod", type: "postgres", host: "db.internal" } as DatabaseConnection,
+    { id: "c1", name: "Prod", type: "libredb", host: "db.internal" } as DatabaseConnection,
     "any",
   );
   /** A context an hour out on a signal no one aborts, with no environment. */
@@ -655,7 +655,7 @@ describe("the console target's run forms", () => {
   });
 
   test("a provider's transaction script unit is the bridge's where the provider holds a transaction session, and its bridged console, which offers no transaction, where it does not", async () => {
-    const [unit] = splitExecutionUnits("SELECT n FROM t", resolveSqlGrammar("postgres"));
+    const [unit] = splitExecutionUnits("SELECT n FROM t", resolveSqlGrammar("libredb"));
     if (unit === undefined) throw new Error("the splitter answered no unit");
     const result = resultOf([{ n: 1 }]);
     const queryInTransaction = mock(async (_sql: string) => result);
@@ -699,7 +699,7 @@ describe("the console target's run forms", () => {
   });
 
   test("a package entry's transaction script unit is its session, every row for a unit but the last and the request's limit for the last, its result the page's rows keyed by column name in a legacy provider's row form", async () => {
-    const [unit] = splitExecutionUnits("SELECT n, label FROM t", resolveSqlGrammar("postgres"));
+    const [unit] = splitExecutionUnits("SELECT n, label FROM t", resolveSqlGrammar("libredb"));
     if (unit === undefined) throw new Error("the splitter answered no unit");
     const { target, session, requests } = packageEntryOf(() => ({
       results: [
@@ -767,7 +767,7 @@ describe("the console target's run forms", () => {
 
   test("a package transaction script unit whose page the host cut by bytes is the unit's StudioByteBudgetRefusal, never a shorter result", () => {
     const value = randomUUID();
-    const [unit] = splitExecutionUnits("SELECT n FROM t", resolveSqlGrammar("postgres"));
+    const [unit] = splitExecutionUnits("SELECT n FROM t", resolveSqlGrammar("libredb"));
     if (unit === undefined) throw new Error("the splitter answered no unit");
     const { target } = packageEntryOf(() => {
       throw new Error("the form's answer reads the page record alone");
@@ -845,7 +845,7 @@ describe("the console target's run forms", () => {
       warnings: [],
       release: () => undefined,
     } as PageRecord;
-    const [unit] = splitExecutionUnits("find", resolveSqlGrammar("postgres"));
+    const [unit] = splitExecutionUnits("find", resolveSqlGrammar("libredb"));
     if (unit === undefined) throw new Error("the splitter answered no unit");
     const unitForm = target.transactionScriptUnit({ unit });
     unitForm.pumpLimits({ results: [rowsSource(columns, [])], warnings: [], executionTimeMs: 0, pageApplied: false });
@@ -860,7 +860,7 @@ describe("the console target's run forms", () => {
   });
 
   test("a package entry's script unit and read-only page answer each cell as a legacy provider's row holds it", () => {
-    const [unit] = splitExecutionUnits("SELECT * FROM t", resolveSqlGrammar("postgres"));
+    const [unit] = splitExecutionUnits("SELECT * FROM t", resolveSqlGrammar("libredb"));
     if (unit === undefined) throw new Error("the splitter answered no unit");
     const { target } = packageEntryOf(() => {
       throw new Error("the form's answer reads the page record alone");
@@ -898,7 +898,7 @@ describe("the console target's run forms", () => {
   });
 
   test("a package entry's script unit, transaction unit, sample read and composed read answer its vector columns", () => {
-    const [unit] = splitExecutionUnits("SELECT * FROM t", resolveSqlGrammar("postgres"));
+    const [unit] = splitExecutionUnits("SELECT * FROM t", resolveSqlGrammar("libredb"));
     if (unit === undefined) throw new Error("the splitter answered no unit");
     const { target } = packageEntryOf(() => {
       throw new Error("the form's answer reads the page record alone");
@@ -967,7 +967,7 @@ describe("the console target's run forms", () => {
 
   describe("the console target's script forms", () => {
     test("a provider's console target runs each unit of a script on the bridge's script unit session, its last unit bounded under the provider's type with the request's page options", async () => {
-      const [unit] = splitExecutionUnits("SELECT n FROM t", resolveSqlGrammar("postgres"));
+      const [unit] = splitExecutionUnits("SELECT n FROM t", resolveSqlGrammar("libredb"));
       if (unit === undefined) throw new Error("the splitter answered no unit");
       const result = resultOf([{ n: 1 }]);
       const query = mock(async (_sql: string) => result);
@@ -1009,7 +1009,7 @@ describe("the console target's run forms", () => {
     });
 
     test("a package entry's console target runs each unit of a script on its session, every row for a unit but the last and the request's limit for the last, its warnings answered by the record's grant of its own words", async () => {
-      const [unit] = splitExecutionUnits("SELECT n, label FROM t", resolveSqlGrammar("postgres"));
+      const [unit] = splitExecutionUnits("SELECT n, label FROM t", resolveSqlGrammar("libredb"));
       if (unit === undefined) throw new Error("the splitter answered no unit");
       const said = `notice ${randomUUID()}`;
       let warned = true;

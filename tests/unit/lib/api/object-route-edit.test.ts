@@ -331,28 +331,30 @@ type CitedSite = {
   anchor: string;
 };
 
-const SRC_POSTGRES = "src/lib/db/providers/sql/postgres.ts";
+// The day-one producer of `edit` is PostgreSQL's provider package since its move (#3177): the docblock cites its
+// session's source by its repository path, read here as text, never imported.
+const SRC_POSTGRES = "packages/provider-postgres/src/session.ts";
 const SRC_EDIT_PLAN = "src/app/api/db/objects/edit-plan/route.ts";
 const SRC_EDIT_APPLY = "src/app/api/db/objects/edit-apply/route.ts";
 const SRC_SOURCE = "src/app/api/db/objects/source/route.ts";
 
 const CITED_SITES: CitedSite[] = [
-  // The day-one producers of `edit` in core.
-  { as: "providers/sql/postgres.ts", file: SRC_POSTGRES, anchor: "PostgresProvider.readObjectSource" },
+  // The day-one producer of `edit`.
+  { as: "packages/provider-postgres/src/session.ts", file: SRC_POSTGRES, anchor: "PostgresSession.readObjectSource" },
   // The write path, THE KIND and THE SUBMITTED BOUND: asked on both edit routes.
   { as: "src/app/api/db/objects/edit-plan/route.ts", file: SRC_EDIT_PLAN, anchor: "POST" },
   { as: "src/app/api/db/objects/edit-apply/route.ts", file: SRC_EDIT_APPLY, anchor: "POST" },
   { as: "edit-plan/route.ts", file: SRC_EDIT_PLAN, anchor: "POST" },
   // The write path, THE READ BOUND, in the builders the docblock names.
-  { as: "providers/sql/postgres.ts", file: SRC_POSTGRES, anchor: "PostgresProvider.buildObjectEdit" },
+  { as: "packages/provider-postgres/src/session.ts", file: SRC_POSTGRES, anchor: "PostgresSession.buildObjectEdit" },
   // The one caller of `offeredSourceEdits`, which hands it only the document the host core checked and cut.
   { as: "src/app/api/db/objects/source/route.ts", file: SRC_SOURCE, anchor: "POST" },
 ];
 
 /** The facts each named site rests on, read from the file that holds it. */
 const SITE_FACTS: Record<string, readonly string[]> = {
-  "PostgresProvider.readObjectSource": ["edit: routineEditAffordance("],
-  "PostgresProvider.buildObjectEdit": ["if (definition.length > EDIT_CHARACTER_LIMIT) {"],
+  "PostgresSession.readObjectSource": ["edit: routineEditAffordance("],
+  "PostgresSession.buildObjectEdit": ["if (definition.length > EDIT_CHARACTER_LIMIT) {"],
 };
 
 describe("the source sites object-route.ts cites in its docblocks", () => {

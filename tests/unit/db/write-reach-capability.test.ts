@@ -92,7 +92,7 @@ describe("the legacy rows' write reach against each provider's own declaration",
       SHIPPED_DATABASE_TYPES.map((type) => [type, legacyEngineGrants(type).readOnlyEnforced]),
     );
     expect(enforced).toEqual(READ_ONLY_ENFORCED_BEFORE);
-    expect(Object.isFrozen(legacyEngineGrants("postgres"))).toBe(true);
+    expect(Object.isFrozen(legacyEngineGrants("libredb"))).toBe(true);
   });
 
   test.each([...SHIPPED_DATABASE_TYPES])(

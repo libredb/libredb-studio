@@ -15,12 +15,34 @@ import { TABLE_LABELS } from "../fixtures/provider-labels";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
-import { withCatalog } from "../helpers/package-catalog";
-import { plantedOverlayRun, plantedSqlOverlay } from "../helpers/planted-sql-overlay";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  servedEngineRecord,
+  type ServerCatalog,
+} from "@/lib/db/server-catalog";
+import { servingCommittedPackagesWithFunctions, withCatalogInPlaceOf } from "../helpers/committed-package-catalog";
+import { packageEngineSessions, plantedOverlayRun, plantedSqlOverlay } from "../helpers/planted-sql-overlay";
+import { asExecuteAnswer } from "../isolated/fixtures/agent-eval-package";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
+
+/**
+ * PostgreSQL is served from its provider package (#3177): a run on it reads the package's record and runs its agent
+ * functions, over sessions stood in for by fake session entries whose one execute answers what a case states
+ * (`packageEngineSessions`), since the package's own open would dial a database.
+ */
+let served: ServerCatalog | undefined;
+const fileCatalog = (): ServerCatalog => {
+  if (served === undefined) throw new Error("the file's catalog is not composed: its beforeAll did not run");
+  return served;
+};
+beforeAll(async () => {
+  served = await servingCommittedPackagesWithFunctions("provider-postgres");
+  installServerCatalog(served);
+});
+afterAll(forgetServerCatalog);
 afterAll(forgetHostCore);
 
 /**
@@ -79,6 +101,10 @@ function context(
   }),
 ): AgentToolContext {
   const provider = { queryReadOnly: mock(run) } as unknown as DatabaseProvider;
+  const { sessions } = packageEngineSessions(servedEngineRecord(connection.type), {
+    connection: { id: connection.id, name: connection.name, createdAt: connection.createdAt },
+    answer: async () => asExecuteAnswer(await run()),
+  });
   return {
     runId: "run-1",
     modelId: "unmeasured-model-for-tests",
@@ -95,7 +121,7 @@ function context(
     // Two readings past a 1ms total: construction takes the first, `admit` the next.
     deadline: new AgentRunDeadline(1, stubClock(0, 5_000)),
     repairs: new AgentRepairLedger(),
-    sessions: LEGACY_RUN_SESSIONS,
+    sessions,
     acquireProvider: mock(async () => provider),
     clock: stubClock(1_000, 1_010),
     ...overrides,
@@ -237,7 +263,7 @@ describe("a plan run's statistics read is audited under the profile it grounds u
     // statistics reading there since SQL Server moved into its package, so the engine is a planted one, whose
     // statistics table is named by the sentinel.
     const planted = plantedSqlOverlay({ functions: { catalogStatistics: () => `SELECT name FROM ${SQL_SENTINEL}` } });
-    await withCatalog(planted.catalog, async () => {
+    await withCatalogInPlaceOf(fileCatalog, planted.catalog, async () => {
       const run = plantedOverlayRun(planted);
       const statistics = await readSchemaStatistics({
         ...run.context,

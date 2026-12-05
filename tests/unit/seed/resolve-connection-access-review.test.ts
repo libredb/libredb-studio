@@ -21,6 +21,13 @@ import { resetAccessReviewDecisions } from "@/lib/kubernetes-access/decisions";
 import { recordGroups, resetGroupRecords } from "@/lib/kubernetes-access/groups";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { logger } from "@/lib/logger";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
 
 const FIXTURES = path.resolve(import.meta.dir, "../../fixtures/seed-connections");
 const ISSUER = "https://rancher.example.com/oidc";

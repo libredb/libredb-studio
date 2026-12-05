@@ -62,12 +62,12 @@ describe("an engine's migration DDL from its catalog entry", () => {
     for (const engine of engines) {
       expectSameRow(migrationDdlOf(engine), MIGRATION_DDL[engine.id as BundledEngineId], engine.id);
     }
-    // Vacuity: the census reads a written CREATE TABLE and a refused form. No bundled row refuses its CREATE TABLE since
-    // Apache Cassandra's move into its provider package.
+    // Vacuity: the census reads a refused form. No bundled row refuses its CREATE TABLE since Apache Cassandra's move into
+    // its provider package, and none writes one since PostgreSQL's and DuckDB's (#3177): the package case below reads a
+    // written row (backlog PP398).
     const rows = engines.map((engine) => migrationDdlOf(engine));
     expect(rows.some((row) => row?.tableDdl === "refused")).toBe(true);
-    expect(rows.some((row) => row?.tableDdl === "written" && row.createTable.kind === "refused")).toBe(false);
-    expect(rows.some((row) => row?.tableDdl === "written" && row.createTable.kind === "written")).toBe(true);
+    expect(rows.some((row) => row?.tableDdl === "written")).toBe(false);
   });
 
   test("a package engine's migration DDL in shared names and declined changes is composed from its entry", () => {

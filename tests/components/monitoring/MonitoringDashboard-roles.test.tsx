@@ -7,21 +7,14 @@ import React from "react";
 import { act, cleanup, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import userEvent from "@testing-library/user-event";
-import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
+import { publishedEngine } from "../../helpers/planted-client-catalog";
 
 // /monitoring rendered with the REAL Sessions and Tables tabs, so what a signed-in user is offered is read off the
 // page itself rather than off the props the dashboard hands down (#1424). The other five tabs are
 // stubbed: none of them offers a maintenance or Terminate control, and the default Overview tab draws charts.
 
-const postgresCaps = new PostgresProvider({
-  id: "c1",
-  name: "PG Dev",
-  type: "postgres",
-  host: "localhost",
-  port: 5432,
-  database: "dev",
-  createdAt: new Date(0),
-}).getCapabilities();
+// The capabilities provider-meta answers for PostgreSQL's served record.
+const postgresCaps = publishedEngine("postgres").capabilities;
 
 let currentRole = "admin";
 

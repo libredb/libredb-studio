@@ -39,7 +39,12 @@ const GOLDEN_DIR = join(import.meta.dir, "golden");
 const FIXTURES = join(import.meta.dir, "fixtures.ts");
 const GENERATED = join(ROOT, "src", "lib", "db", "engine-catalog", "sql-writing.generated.ts");
 const IDS = Object.keys(SQL_WRITING);
-const GROUPS = separatingGroups(IDS);
+/**
+ * The groups each child replaces. `separatingGroups` of one engine is no group at all, and LibreDB is the one legacy
+ * engine left since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so it is replaced alone and
+ * the no-connection key is the output held real (backlog PP398).
+ */
+const GROUPS = IDS.length === 1 ? [[...IDS]] : separatingGroups(IDS);
 
 const keyOf = (key: string): string | undefined => (key === "no-connection" ? undefined : key);
 
@@ -62,7 +67,7 @@ const SENTINEL_ENTRY = `(entry) => ({
   },
 })`;
 
-function scriptFor(group: readonly string[], outFile: string): string {
+function scriptFor(group: readonly string[], output: string): string {
   return `
 import { mock } from "bun:test";
 const real = await import(${JSON.stringify(GENERATED)});
@@ -74,9 +79,10 @@ const { GOLDEN_KEYS, renderGolden } = await import(${JSON.stringify(FIXTURES)});
 const keyOf = ${keyOf.toString()};
 const out = {};
 for (const key of GOLDEN_KEYS) out[key] = await renderGolden(keyOf(key));
-// Written to a file rather than the pipe: on the gate of #3176, half a megabyte through the child's stdout came back
-// with a second copy of its start spliced into the middle, and a file holds what was written.
-await Bun.write(${JSON.stringify(outFile)}, JSON.stringify(out));
+// Into a file, not the pipe: console.log of this much output is cut at 64 KiB when the process exits, and
+// Bun.write(Bun.stdout) of about 200 KiB was measured writing a first part, then the whole text again after it, so the
+// parent read two copies run together.
+await Bun.write(${JSON.stringify(output)}, JSON.stringify(out));
 `;
 }
 
@@ -103,18 +109,14 @@ let dir = "";
  */
 async function render(group: readonly string[], index: number): Promise<Run> {
   const script = join(dir, `group-${index}.ts`);
-  const outFile = join(dir, `group-${index}.json`);
-  writeFileSync(script, scriptFor(group, outFile));
-  const child = Bun.spawn(["bun", script], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
+  const output = join(dir, `group-${index}.json`);
+  writeFileSync(script, scriptFor(group, output));
+  const child = Bun.spawn(["bun", script], { cwd: ROOT, stdout: "ignore", stderr: "pipe" });
+  const [stderr, exitCode] = await Promise.all([new Response(child.stderr).text(), child.exited]);
   return {
     exitCode,
-    stderr: `${stderr}${stdout}`,
-    rendered: exitCode === 0 ? (JSON.parse(readFileSync(outFile, "utf8")) as Record<string, string>) : {},
+    stderr,
+    rendered: exitCode === 0 ? (JSON.parse(readFileSync(output, "utf8")) as Record<string, string>) : {},
   };
 }
 
