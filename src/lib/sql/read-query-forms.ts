@@ -29,11 +29,13 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
  * runs a `SELECT` that reads at most one index expression, and pages it with `LIMIT n OFFSET m`, while the path's
  * statement check refuses a comment, a subquery, a `WITH`, a `JOIN` and a double-quoted name before they are sent, and
  * the plugin refuses `WITH`, `VALUES`, `TABLE` and `EXPLAIN`, each a statement that must start with SELECT, DELETE,
- * SHOW or DESCRIBE. Measured on 2026-11-02: Oracle AI Database 26ai Free 23.26.3, through the agent read-only path,
- * runs a `SELECT` and a `WITH`, answers a bare `VALUES` and `TABLE` with ORA-00900 and `EXPLAIN` with ORA-02000,
- * refuses `EXPLAIN PLAN`, which writes its rows into PLAN_TABLE, inside the read-only transaction (ORA-01456), and
- * pages with `OFFSET m ROWS FETCH NEXT n ROWS ONLY`; it has no `LIMIT` (ORA-03047), so its row refusals name its own
- * row limiting clause.
+ * SHOW or DESCRIBE; the manifest of packages/provider-elasticsearch states both engines' forms as their
+ * `sqlText.readQueryForms`, and Elasticsearch's LIMIT-only page clause as its `sqlText.paging`.
+ * Measured on 2026-11-02: Oracle AI Database 26ai Free 23.26.3, through the agent read-only path, runs a `SELECT`
+ * and a `WITH`, answers a bare `VALUES` and `TABLE` with ORA-00900 and `EXPLAIN` with ORA-02000, refuses
+ * `EXPLAIN PLAN`, which writes its rows into PLAN_TABLE, inside the read-only transaction (ORA-01456), and pages with
+ * `OFFSET m ROWS FETCH NEXT n ROWS ONLY`; it has no `LIMIT` (ORA-03047), so its row refusals name its own row limiting
+ * clause.
  * Measured on 2026-11-02: Apache Cassandra 5.0.9, as a role holding only SELECT
  * on its keyspace, runs a `SELECT` (`JSON` and `DISTINCT` too) and answers `WITH`, `VALUES`, `TABLE`, `EXPLAIN` and
  * `OFFSET` with a syntax error; the agent path sends a `SELECT` of one table of the connection's keyspace or of
@@ -120,23 +122,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
       "LIMIT n, and for the next page add WHERE token(the partition key) > token(the last one read), or, within one partition, WHERE the clustering column > the last value read",
     pagesWithOffset: false,
   },
-  // The agent path's statement check refuses a comment, a subquery, a WITH and a JOIN before they are sent; VALUES,
-  // TABLE and EXPLAIN ANALYZE are grammar refusals; and there is no OFFSET (a parsing_exception), so the next page is
-  // asked for by key.
-  elasticsearch: {
-    statements:
-      "a SELECT that reads at most one index expression, with no comment, subquery, WITH or JOIN, or an EXPLAIN of such a SELECT",
-    paging: "ORDER BY a unique field, and for the next page add WHERE that field > the last value read",
-    pagesWithOffset: false,
-  },
-  // The agent path's statement check refuses a comment, a subquery, a WITH, a JOIN and a double quote before they are
-  // sent, and the plugin refuses WITH, VALUES, TABLE and EXPLAIN; OFFSET pages (measured on 3.8.0).
-  opensearch: {
-    statements:
-      "a SELECT that reads at most one index expression, with no comment, subquery, WITH, JOIN or double quote (quote a name in backticks)",
-    paging: LIMIT_OFFSET,
-    pagesWithOffset: true,
-  },
   databend: null,
   libredb: null,
 } satisfies Record<BundledEngineId, ReadQueryForms | null>);
@@ -154,15 +139,20 @@ function frozenRows<T extends Record<string, ReadQueryForms | null>>(rows: T): R
 /**
  * The paging words of each clause a package engine's declared paging may state (`sqlText.paging.clause`): an exhaustive
  * Record over the schema's clause values, so a clause the schema adds fails the typecheck until it has words. Each names
- * the order the host's page writer writes for that clause (`prepareHostPage`), limit-offset's being the words a legacy
- * row of the same clause holds, so a package engine's forms agree with its declared paging by construction and state
- * no paging words of their own.
+ * the order the host's page writer writes for that clause (`prepareHostPage`), so a package engine's forms agree with
+ * its declared paging by construction and state no paging words of their own: `limit-offset` pages with the words every
+ * legacy row that pages with `LIMIT n OFFSET m` holds, and `limit`, under which Studio writes no page past offset 0,
+ * names no next offset and pages by key.
  */
 const CLAUSE_PAGING_WORDS: Readonly<
   Record<DeclaredHostPaging["clause"], Pick<ReadQueryForms, "paging" | "pagesWithOffset">>
 > = Object.freeze({
   "limit-offset": Object.freeze({ paging: LIMIT_OFFSET, pagesWithOffset: true }),
   "offset-limit": Object.freeze({ paging: OFFSET_LIMIT, pagesWithOffset: true }),
+  limit: Object.freeze({
+    paging: "ORDER BY a unique field, and for the next page add WHERE that field > the last value read",
+    pagesWithOffset: false,
+  }),
 });
 
 /**

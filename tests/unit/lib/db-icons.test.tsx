@@ -7,8 +7,6 @@ import {
   MySQLIcon,
   OracleIcon,
   LibreDBIcon,
-  ElasticsearchIcon,
-  OpenSearchIcon,
   CassandraIcon,
   Db2Icon,
   DatabendIcon,
@@ -22,8 +20,6 @@ describe("db-icons", () => {
     { name: "LibreDBIcon", Component: LibreDBIcon },
     // This list is hand-written and NOT enforced by any type, so a new provider's
     // icon is only covered because its name was added here (#424 Phase 1).
-    { name: "ElasticsearchIcon", Component: ElasticsearchIcon },
-    { name: "OpenSearchIcon", Component: OpenSearchIcon },
     { name: "CassandraIcon", Component: CassandraIcon },
     { name: "Db2Icon", Component: Db2Icon },
     // Databend's published icon rather than a drawn mark: fixed fills, no stroke (see its own test below).

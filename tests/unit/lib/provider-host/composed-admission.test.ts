@@ -369,7 +369,7 @@ const BOUND_NAMES = [
 ] as const;
 
 /**
- * `manifest`'s one engine as an SQL engine naming eight of the nine overlay functions Studio binds, its column and
+ * `manifest`'s one engine as an SQL engine naming eight of the ten overlay functions Studio binds, its column and
  * relation composers one function under one name, changed by `change` on the dialect.
  */
 function withSqlOverlay(
@@ -571,15 +571,6 @@ describe("the composed admission's function table", () => {
           }),
         `${DIALECT_AT}/catalogRead/retry/matches`,
         1,
-      ],
-      [
-        "mapRows",
-        (manifest) =>
-          withSqlOverlay(manifest, (dialect) => {
-            (dialect.catalogRead as Record<string, unknown>).mapRows = "mapRows";
-          }),
-        `${DIALECT_AT}/catalogRead/mapRows`,
-        0,
       ],
       [
         "grounding",

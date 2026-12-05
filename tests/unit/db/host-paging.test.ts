@@ -30,9 +30,12 @@ const PLANTED_GRAMMAR = grammarFromFacts(
 /** Both conditions of the host paging an engine's grants hold. */
 const REVIEWED = Object.freeze({ reviewedGrammar: true, readsSqlText: true });
 
-/** The planted engine's host paging, with the planted ending. */
-function plantedPaging(endings: DeclaredHostPaging["unpagedEndings"] = [KEEP_ENDING]): HostPaging {
-  const paging = composeHostPaging({ clause: "limit-offset", unpagedEndings: endings }, PLANTED_GRAMMAR, REVIEWED);
+/** The planted engine's host paging, with the planted ending, by the clause `clause`. */
+function plantedPaging(
+  endings: DeclaredHostPaging["unpagedEndings"] = [KEEP_ENDING],
+  clause: DeclaredHostPaging["clause"] = "limit-offset",
+): HostPaging {
+  const paging = composeHostPaging({ clause, unpagedEndings: endings }, PLANTED_GRAMMAR, REVIEWED);
   if (paging === null) throw new Error("a reviewed planted engine is host-paged");
   return paging;
 }
@@ -81,6 +84,30 @@ describe("the host's page writer", () => {
     }
     // A limit or offset that is no row bound is the limiter's refusal, for a SELECT.
     expect(() => written("SELECT * FROM t", { limit: -1 })).toThrow(QueryError);
+    expect(() => written("SELECT * FROM t", { limit: 10, offset: 1.5 })).toThrow(QueryError);
+  });
+
+  test("a limit clause writes LIMIT n at offset 0 and leaves a later page unwritten", () => {
+    const paging = plantedPaging([KEEP_ENDING], "limit");
+    const written = (statement: string, options: QueryPrepareOptions = {}) =>
+      prepareHostPage(paging, statement, options);
+
+    expect(written("SELECT * FROM t", { limit: 20 })).toEqual({
+      query: "SELECT * FROM t LIMIT 20",
+      wasLimited: true,
+      limit: 20,
+      offset: 0,
+    });
+    expect(written("SELECT * FROM t;", { unlimited: true }).query).toBe("SELECT * FROM t LIMIT 100000;");
+    // A page past offset 0 is no page the clause writes, so the statement is answered as written and the host refuses
+    // its offset before sending it (`unwrittenOffsetRefusal`).
+    expect(written("SELECT * FROM t", { limit: 20, offset: 40 })).toEqual({
+      query: "SELECT * FROM t",
+      wasLimited: false,
+      limit: 20,
+      offset: 40,
+    });
+    // A page option that is no row bound is still the limiter's refusal.
     expect(() => written("SELECT * FROM t", { limit: 10, offset: 1.5 })).toThrow(QueryError);
   });
 

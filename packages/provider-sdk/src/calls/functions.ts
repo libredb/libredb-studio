@@ -15,12 +15,13 @@
  *
  * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,
  * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
- * container (a statistics read's estimates, a catalog capture's tables, a seed check's refusals, a connection import's
- * entries, a card check's refusals). It reads every value
+ * container (a statistics read's estimates, a catalog capture's tables, a row mapper's catalog rows, a seed check's
+ * refusals, a connection import's entries, a card check's refusals). It reads every value
  * by its own property descriptors, so a getter is never called but refused, and no refusal carries a value of the
  * answer.
  */
 import type { CapturedTable } from "../agent/catalog-rows";
+import type { AgentCatalogRows } from "../agent/composed-sql";
 import { MAX_CATALOG_SELECTOR_LENGTH } from "../agent/composed-sql";
 import type { AgentColumnEstimate, AgentTableEstimate } from "../agent/types";
 import { ANSWER_LIST_MAX } from "./answers";
@@ -561,7 +562,8 @@ const CARD_FIELD_PATH = /^[a-z][A-Za-z0-9]{0,31}(\.[a-z][A-Za-z0-9]{0,31}){0,2}$
 
 /**
  * The answer form of each slot whose answer the SDK states: a composed statement, a shape test's fragment, a schema
- * name, the estimates of a statistics read, the tables of a catalog capture, a request reading, a dialect's request
+ * name, the catalog rows a row mapper turns a catalog read's rows into, the estimates of a statistics read, the tables
+ * of a catalog capture, a request reading, a dialect's request
  * (a tree click's, Generate Query's or a row action's), a text or null where the function writes no request for the
  * object it was handed, a seed check's refusals, the text the query event log keeps of a statement, a confirmation
  * reading, a connection import's entries, or a card check.
@@ -572,6 +574,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/indexes": "statement",
   "/agent/overlay/dialect/catalogRead/compose/statistics": "statement",
   "/agent/overlay/dialect/catalogRead/declaredSchema": "schema",
+  "/agent/overlay/dialect/catalogRead/mapRows": "catalog-rows",
   "/agent/overlay/dialect/profileComposition/shapeTests/email": "fragment",
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": "fragment",
   "/agent/overlay/dialect/statistics/build": "estimates",
@@ -595,6 +598,7 @@ interface AnswerForms {
   readonly statement: string;
   readonly fragment: string;
   readonly schema: string;
+  readonly "catalog-rows": AgentCatalogRows;
   readonly estimates: ReadonlyMap<string, AgentTableEstimate>;
   readonly tables: ReadonlyMap<string, CapturedTable>;
   readonly "request-reading": RequestReading;
@@ -739,6 +743,52 @@ function estimatesOf(
     copy.set(name, Object.freeze({ estimatedRows: estimatedRows.value, columns: Object.freeze(read) }));
   }
   return { map: copy };
+}
+
+/** A catalog row's cell a row mapper answers: a text, a finite number, a boolean or null. */
+function isCatalogCell(value: unknown): boolean {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value))
+  );
+}
+
+/** One catalog row as Studio's own frozen plain object, or undefined where it is not of the form. */
+function catalogRow(value: unknown, fields: ReadonlySet<string>): Readonly<Record<string, unknown>> | undefined {
+  if (!isPlainRecord(value)) return undefined;
+  const copy: Record<string, unknown> = {};
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string" || !fields.has(key)) return undefined;
+    const cell = readOwn(value, key);
+    if (cell.kind !== "data" || !isCatalogCell(cell.value)) return undefined;
+    copy[key] = cell.value;
+  }
+  return Object.freeze(copy);
+}
+
+/**
+ * The catalog rows a row mapper answered for `rows` rows, copied into Studio's own frozen plain object: a plain record
+ * of `fields`, a list of at most `ANSWER_LIST_MAX.columns` distinct non-empty texts, and `rows`, a list of at most
+ * `rows` plain records, since a mapper keeps no row it was not given, each keyed only by names of `fields` and each cell
+ * a text, a finite number, a boolean or null. A field a row leaves out is absent from its copy, and members besides
+ * these two are not copied.
+ */
+function catalogRowsOf(answer: unknown, rows: number): AgentCatalogRows | FunctionAnswerRefusal {
+  if (!isPlainRecord(answer)) return "wrong-form";
+  const fields = captureList(answer, "fields", ANSWER_LIST_MAX.columns, (value) =>
+    typeof value === "string" && value.length > 0 ? { value } : "wrong-form",
+  );
+  if (typeof fields === "string") return fields;
+  const named = new Set(fields.value);
+  if (named.size !== fields.value.length) return "wrong-form";
+  const read = captureList(answer, "rows", rows, (value) => {
+    const row = catalogRow(value, named);
+    return row === undefined ? "wrong-form" : { value: row };
+  });
+  if (typeof read === "string") return read;
+  return Object.freeze({ fields: fields.value, rows: read.value });
 }
 
 /** A value read where a capture answers a member, or why it is refused. */
@@ -1343,6 +1393,12 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
     const estimates = estimatesOf(answer, Array.isArray(rows) ? rows.length : 0);
     if (typeof estimates === "string") return { kind: "refused", refusal: estimates };
     return { kind: "read", answer: estimates.map as FunctionAnswer<Slot> };
+  }
+  if (form === "catalog-rows") {
+    const [, rows] = args;
+    const read = catalogRowsOf(answer, Array.isArray(rows) ? rows.length : 0);
+    if (typeof read === "string") return { kind: "refused", refusal: read };
+    return { kind: "read", answer: read as FunctionAnswer<Slot> };
   }
   if (form === "tables") {
     const tables = tablesOf(answer, rowCount(args[0]));

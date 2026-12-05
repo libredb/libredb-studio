@@ -26,6 +26,7 @@ import {
   withOperatorOnlyFields,
   SASL_MECHANISM_GRANTS,
   withSaslMechanismField,
+  withApiKeyPair,
 } from "../../helpers/package-catalog";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
@@ -162,42 +163,46 @@ describe("filterByRoles: engine-specific fields", () => {
     expect(managed.localDataCenter).toBe("datacenter1");
   });
 
-  it("carries an Elasticsearch connection's API key pair through to the managed connection", () => {
-    // The silent-loss shape of Cassandra's data centre above (#708). Deleting either half from
+  // Held on a planted package engine that takes the API key pair (`withApiKeyPair`), the field set Elasticsearch's
+  // package states.
+  it("carries an engine's API key pair through to the managed connection", async () => {
+    // Same silent-loss shape as authSource above (#708). Deleting either half from
     // the mapper left every suite green: the seed validated, the connection listed,
     // and the transport fell back to user/password on a key that works.
-    const [managed] = filterByRoles(
-      [
-        {
-          ...baseConn,
-          type: "elasticsearch",
-          port: 9200,
-          apiKeyId: "seed-key-id",
-          apiKeySecret: "seed-key-secret",
-        },
-      ],
-      ["user"],
+    const pkg = admittedFor("acmekeypair-pkg", admittedManifest("acmekeypair", withApiKeyPair));
+    const catalog = composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmekeypair")]),
     );
-
-    expect(managed.apiKeyId).toBe("seed-key-id");
-    expect(managed.apiKeySecret).toBe("seed-key-secret");
-  });
-
-  it("refuses an API key pair on OpenSearch rather than projecting it", () => {
-    expect(() =>
+    const apiKeyId = `key-id-${randomUUID()}`;
+    const apiKeySecret = randomUUID();
+    const [managed] = await withCatalog(catalog, () =>
       filterByRoles(
-        [
-          {
-            ...baseConn,
-            type: "opensearch",
-            port: 9200,
-            apiKeyId: "seed-key-id",
-            apiKeySecret: "seed-key-secret",
-          },
-        ],
+        [{ ...baseConn, type: "acmekeypair" as BundledEngineId, port: 9200, apiKeyId, apiKeySecret }],
         ["user"],
       ),
-    ).toThrow(/Elasticsearch-only/);
+    );
+
+    expect(managed.apiKeyId).toBe(apiKeyId);
+    expect(managed.apiKeySecret).toBe(apiKeySecret);
+  });
+
+  it("refuses an API key pair on an engine that does not take it rather than projecting it", async () => {
+    const pkg = admittedFor("acmekeypair-pkg", admittedManifest("acmekeypair", withApiKeyPair));
+    const catalog = composeServerCatalog(
+      [pkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmekeypair")]),
+    );
+    await withCatalog(catalog, () => {
+      expect(() =>
+        filterByRoles(
+          [{ ...baseConn, type: "mysql", port: 3306, apiKeyId: `key-id-${randomUUID()}`, apiKeySecret: randomUUID() }],
+          ["user"],
+        ),
+      ).toThrow('Seed connection "test" of type "mysql" carries an Acme Key API key pair.');
+    });
   });
   it("carries a Snowflake connection's schema through to the managed connection", () => {
     const [managed] = filterByRoles(
@@ -461,14 +466,6 @@ describe("filterByRoles: the agent credential", () => {
       );
     },
   );
-
-  it("refuses an Elasticsearch seed built in memory with an agent credential beside its API key", () => {
-    const elastic = { ...baseConn, type: "elasticsearch" as const, apiKeyId: "${ELASTIC_API_KEY_ID}", ...pair };
-    expect(() => projectSeedConnection(elastic, ["admin"])).toThrow(
-      'Seed connection "test" carries an agent credential beside apiKeyId, which the elasticsearch provider signs in with in preference to a user and password.',
-    );
-    expect(projectSeedConnection({ ...elastic, apiKeyId: undefined }, ["admin"]).agentUser).toBe("agent_reader");
-  });
 });
 
 /**
@@ -571,7 +568,6 @@ describe("projectSeedConnection", () => {
     [{ ...baseConn, roles: ["*", "team-secret"] }, ["user"]],
     [{ ...baseConn, skipObjectScan: true, mcp: true, readOnly: true, ssl: { mode: "require" } }, ["admin"]],
     [{ ...baseConn, type: "cassandra", localDataCenter: "dc1" }, ["admin"]],
-    [{ ...baseConn, type: "elasticsearch", apiKeyId: "seed-key-id", apiKeySecret: "seed-key-secret" }, ["admin"]],
   ];
 
   it("is filterByRoles' projection, field for field, for every row the filter selects", () => {
@@ -590,12 +586,17 @@ describe("projectSeedConnection", () => {
     expect(() => projectSeedConnection({ ...baseConn, readOnly: true, managed: false }, ["admin"])).toThrow(
       'Seed connection "test" sets readOnly: true with managed: false.',
     );
-    expect(() =>
-      projectSeedConnection(
-        { ...baseConn, type: "opensearch", apiKeyId: "seed-key-id", apiKeySecret: "seed-key-secret" },
-        ["admin"],
-      ),
-    ).toThrow(/Elasticsearch-only/);
+    const pkg = admittedFor("acmekeypair-pkg", admittedManifest("acmekeypair", withApiKeyPair));
+    installServerCatalog(
+      composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmekeypair")])),
+    );
+    try {
+      expect(() =>
+        projectSeedConnection({ ...baseConn, type: "mysql", apiKeyId: `key-id-${randomUUID()}` }, ["admin"]),
+      ).toThrow('Seed connection "test" of type "mysql" carries an Acme Key API key pair.');
+    } finally {
+      forgetServerCatalog();
+    }
   });
 });
 

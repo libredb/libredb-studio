@@ -70,9 +70,11 @@ const unservedOffers = (type: DatabaseType): readonly AgentToolName[] => censusO
 /**
  * The engines whose catalog read maps the engine's own rows into the catalog rows the core reads, exactly: an engine
  * whose catalog statement answers under column names no SELECT can rename. Held both ways, so an engine that gains a
- * mapper is named here and held to the mapper contract below.
+ * mapper is named here and held to the mapper contract below. None does since Elasticsearch and OpenSearch, the two that
+ * did, moved into their provider package, whose overlay's mapper Studio binds from the package (the package's overlay
+ * test holds it).
  */
-const MAPPED_CATALOG_READS: readonly DatabaseType[] = ["elasticsearch", "opensearch"];
+const MAPPED_CATALOG_READS: readonly DatabaseType[] = [];
 
 const CATALOG_KINDS: readonly AgentCatalogKind[] = ["columns", "relations", "indexes", "statistics"];
 
@@ -156,9 +158,11 @@ test("the mapped catalog reads name only engines that speak a language", () => {
 
 /**
  * The engines whose catalog read is a command rather than a SELECT (`AgentCatalogRead.commandShaped`), exactly. Held
- * both ways, so an engine that declares it is named here and held to the composer contract below.
+ * both ways, so an engine that declares it is named here and held to the composer contract below. None does since
+ * Elasticsearch and OpenSearch, the two that did, moved into their provider package, whose overlay test holds its
+ * composers.
  */
-const COMMAND_CATALOG_READS: readonly DatabaseType[] = ["elasticsearch", "opensearch"];
+const COMMAND_CATALOG_READS: readonly DatabaseType[] = [];
 
 /** A name no composer writes on its own, so where it shows in a composed statement, a selector put it there. */
 const SENTINEL_NAME = "zq_sentinel_name";

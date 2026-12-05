@@ -6396,6 +6396,375 @@
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so S3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
     },
     {
+      "id": "elasticsearch/governance",
+      "engine": "elasticsearch",
+      "surface": "governance",
+      "openedBy": "#3159",
+      "legacy": "Governance mode admitted no Elasticsearch row by default: elasticsearch was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@fd6431523), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming elasticsearch in GOVERNANCE_ALLOWED_ENGINES skips a governed Elasticsearch row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Elasticsearch leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "elasticsearch/enginesCatalog",
+      "engine": "elasticsearch",
+      "surface": "enginesCatalog",
+      "openedBy": "#3159",
+      "legacy": "Elasticsearch's row of GET /api/engines from src/lib/db/engine-declarations/elasticsearch.json@fd6431523, which declares no object model, no paging, no presentation, no SQL statements and no schema refresh pattern, so the row's objectModel, paging, presentation, sqlStatements and schemaRefreshPattern were null, its explainReading was declared, its connection field rules listed host, port, user, password, apiKeyId and apiKeySecret, and its offers of catalog, connection declarations, database, execution profiles, explain, host files, key scan, legacy provider, object edit and test cautions were true, a legacy record's.",
+      "now": "The row carries the object model the package declares (no container level, the index kinds), limit paging over the manifest's grammar, the presentation (hue-teal-alt, the package's icon and its labels), sqlStatements with double identifier quoting, no terminator and the writtenIn words, the schema refresh pattern \\b(DELETE)\\b, explainReading either, no connection field rules and each of those offers false, a package record's: the connection dialog, the tree, the editor and the engine list.",
+      "why": "The package states each as manifest data; its consumers are the browser's served catalog (the tree reads the object model, the editor the paging, the statements and the refresh pattern, the engine list the presentation)."
+    },
+    {
+      "id": "elasticsearch/engineListOrder",
+      "engine": "elasticsearch",
+      "surface": "engineListOrder",
+      "openedBy": "#3159",
+      "legacy": "Elasticsearch was listed in the bundled catalog's order, after DuckDB and before Firestore, from src/lib/db/engine-declarations/elasticsearch.json@fd6431523 among the bundled declarations: GET /api/engines, run_read_query's description and refusals and the posture's executing engines (agentExecutionEngineNames in src/lib/agent/posture.ts@fd6431523).",
+      "now": "Elasticsearch is listed among the provider package engines, after every bundled engine: after Couchbase and before OpenSearch in GET /api/engines, and after the bundled engines in run_read_query's description and refusals and the posture's executing engines: the connection dialog's engine list, agent mode's posture and MCP clients.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order (distribution/bundled-providers.json), each package's engines in its manifest's order."
+    },
+    {
+      "id": "elasticsearch/providerMetaCapabilities",
+      "engine": "elasticsearch",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3159",
+      "legacy": "ElasticsearchProvider.getCapabilities and getLabels in src/lib/db/providers/sql/search/index.ts@fd6431523: supportsExternalQueryLimiting true, supportsInlineRowEdit and supportsTestDataGeneration false, supportsResultPagination false, containerLevels [] and the statementLanguage label (Elasticsearch SQL ... NOT ES|QL), answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: supportsExternalQueryLimiting false, supportsInlineRowEdit, supportsTestDataGeneration, supportsResultPagination, and containerLevels left out, and the labels carry no statementLanguage, whose words are now the record's sqlStatements.writtenIn; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls declared.",
+      "why": "No Studio code reads supportsExternalQueryLimiting, every reader of the left-out members asks === true or reads the record, the object model is the record's, which the browser reads from GET /api/engines, and the agent reads what an SQL engine's statements are written in from sqlStatements.writtenIn."
+    },
+    {
+      "id": "elasticsearch/providerMetaDefaultPort",
+      "engine": "elasticsearch",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#3159",
+      "legacy": "ElasticsearchProvider.getCapabilities defaultPort 9200 in src/lib/db/providers/sql/search/index.ts@fd6431523, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 9200, not from provider-meta."
+    },
+    {
+      "id": "elasticsearch/mcpProvenance",
+      "engine": "elasticsearch",
+      "surface": "mcpProvenance",
+      "openedBy": "#3159",
+      "legacy": "MCP's untrusted-data notice named the Elasticsearch provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@fd6431523 for the legacy provider.",
+      "now": "The notice names the Elasticsearch provider, from the provider package @libredb/provider-elasticsearch and its version: run_read_query and inspect_schema on Elasticsearch.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "elasticsearch/grantReasonDocPath",
+      "engine": "elasticsearch",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#3159",
+      "legacy": "The statementRead reason of Elasticsearch's register row (packages/grant-register/src/register.json@fd6431523) ended (docs/providers/elasticsearch.md section 5.9), and its agentCredential reason named src/lib/db/providers/sql/search/http-transport.ts.",
+      "now": "The statementRead reason ends (packages/provider-elasticsearch/src/provider.ts and src/elasticsearch-agent-index-fence.ts), says OpenSearch is served by the same package where it said the same provider directory, and the agentCredential reason names packages/provider-elasticsearch/src/http-transport.ts; every other reason and every grant is unchanged: the grant register reader.",
+      "why": "A package's grants and reasons are its manifest's, and name only the package; the Studio documents are parked until M18b."
+    },
+    {
+      "id": "elasticsearch/hostTypedOptions",
+      "engine": "elasticsearch",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3159",
+      "legacy": "The transport read the host and port through httpOrigin, validateHost and validatePort in src/lib/db/http/endpoint.ts@fd6431523 as it was built at connect (src/lib/db/providers/sql/search/http-transport.ts@fd6431523), so a string port of digits connected and a field of another type reached the transport, and a host written as a URL or as host:port was refused only when the transport was built.",
+      "now": "A field of the wrong type is refused by name before any request (The Elasticsearch connection's port is not a number, and for host, user, password, apiKeyId and apiKeySecret The Elasticsearch connection's <field> is not text), and a host written as a URL or as host:port is refused by core's open check, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, before the package is called: API callers, stored or seeded records.",
+      "why": "Core holds a package engine's host and port to its own form rules (the open check's host and port step), and the package reads each connection field by its type (resolveConnection in the package's connection.ts); the connection form always sends a number."
+    },
+    {
+      "id": "elasticsearch/emptyHostSentence",
+      "engine": "elasticsearch",
+      "surface": "emptyHostSentence",
+      "openedBy": "#3159",
+      "legacy": "A connection whose host was empty text was refused at connect by the provider's validate, Elasticsearch requires a host (src/lib/db/providers/sql/search/index.ts@fd6431523), a DatabaseConfigError.",
+      "now": "Empty text is refused by core's open check, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, before the package is called; a connection that sets no host at all is still refused by the package in the legacy words, Elasticsearch requires a host: Test Connection and API callers.",
+      "why": "Core holds a package engine's host to its own rule before the package is called, as the hostTypedOptions row records for the other host forms."
+    },
+    {
+      "id": "elasticsearch/proxyEnvironment",
+      "engine": "elasticsearch",
+      "surface": "proxyEnvironment",
+      "openedBy": "#3159",
+      "legacy": "SearchHttpTransport in src/lib/db/providers/sql/search/http-transport.ts@fd6431523 sent each request with no TLS identity of its own (every plaintext request) through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch, so a server under Bun sent it to the proxy HTTP_PROXY or HTTPS_PROXY names, as ClickHouse's legacy transport did (row clickhouse/proxyEnvironment).",
+      "now": "The package dials every request itself through the SDK's text transport on an agent of its own, so no request reaches a proxy the environment names, under any runtime.",
+      "why": "A provider package reads no proxy variable and never uses the runtime's fetch or global agent: the destination is the connection's host, checked by the egress service."
+    },
+    {
+      "id": "elasticsearch/egressLiteral",
+      "engine": "elasticsearch",
+      "surface": "egressLiteral",
+      "openedBy": "#3159",
+      "legacy": "A private address literal was refused by the legacy egress guard as the origin was built (httpOrigin's assertPublicLiteralHost under the provider's EgressDecision, src/lib/db/providers/sql/search/http-transport.ts@fd6431523), with Studio's DatabaseConfigError BLOCKED_HOST.",
+      "now": "An address literal is refused by the call's egress service at the dial, as that service raises it, before any socket: every surface.",
+      "why": "Every socket dials through core's socket egress service, which the host hands each call."
+    },
+    {
+      "id": "elasticsearch/egressLinkLocal",
+      "engine": "elasticsearch",
+      "surface": "egressLinkLocal",
+      "openedBy": "#3159",
+      "legacy": "SearchHttpTransport in src/lib/db/providers/sql/search/http-transport.ts@fd6431523 sent each plaintext request through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch with no address check, so a host that is or resolves to a link-local or instance metadata address was reached.",
+      "now": "Such a host is refused before any request, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says, by the call's egress service.",
+      "why": "The package dials through the socket egress service, core's socket rule with link-local and metadata addresses always refused (packageSocketEgress in src/lib/provider-host/open-context.ts)."
+    },
+    {
+      "id": "elasticsearch/editorDeadline",
+      "engine": "elasticsearch",
+      "surface": "editorDeadline",
+      "openedBy": "#3159",
+      "legacy": "An editor statement, a tree read or a monitoring read was abandoned at the provider's own query timeout, one AbortSignal.timeout(queryTimeout) per operation (the deadline method in src/lib/db/providers/sql/search/index.ts@fd6431523).",
+      "now": "Each operation waits on the call's signal, which ends it at the call's deadline or its cancel: a deadline answers kind timeout, a cancel kind cancelled, in the legacy sentences (The <product> request ran past its deadline and was abandoned, The <product> request was cancelled): the editor, the tree and the monitoring panel.",
+      "why": "The SDK hands a package the call's deadline and signal, never Studio's statement timeout."
+    },
+    {
+      "id": "elasticsearch/timeBudgetWording",
+      "engine": "elasticsearch",
+      "surface": "timeBudgetWording",
+      "openedBy": "#3159",
+      "legacy": "ElasticsearchProvider's read-only path in src/lib/db/providers/sql/search/index.ts@fd6431523 bounded an agent or MCP read by the budget's statement time and refused one that did not answer in time with it: Read-only execution exceeded the time budget: no answer within <statementTimeoutMs>ms.",
+      "now": "The read is bounded by the time the call has left when the statement is sent, and the refusal names that figure; its kind, a time budget refusal, is unchanged: agent mode and run_read_query.",
+      "why": "A package's call is handed its deadline, not the budget, so the time it can name is its own (agentBudgetFailure in the package's agent-read.ts)."
+    },
+    {
+      "id": "elasticsearch/byteBudgetWording",
+      "engine": "elasticsearch",
+      "surface": "byteBudgetWording",
+      "openedBy": "#3159",
+      "legacy": "An agent or MCP read whose page passed the wire cap was refused with the bytes the transport had read when it stopped (readCappedText's bytesRead in src/lib/db/providers/sql/search/http-transport.ts@fd6431523): Read-only execution exceeded the byte budget: <bytes read> bytes > <budget> allowed.",
+      "now": "The same refusal names one byte past the wire cap, <cap + 1> bytes, not the bytes read; its kind, a byte budget refusal, and the allowed figure are unchanged: agent mode and run_read_query.",
+      "why": "The SDK's request stops reading at the cap and counts no further, so the cap is the one count the package holds (the package's http-transport.ts)."
+    },
+    {
+      "id": "elasticsearch/editorAnswerBound",
+      "engine": "elasticsearch",
+      "surface": "editorAnswerBound",
+      "openedBy": "#3159",
+      "legacy": "SearchHttpTransport in src/lib/db/providers/sql/search/http-transport.ts@fd6431523 read every answer outside a bounded agent page whole, with no bound below the runtime's memory.",
+      "now": "Such an answer is read up to 268435456 bytes (256 MiB, ANSWER_MAX_BYTES in the package's http-transport.ts); past it the read stops and the call fails with kind engine, Elasticsearch answered more than this request reads, followed by the SDK's sentence.",
+      "why": "The package reads every answer through the SDK's text transport, which counts a body as it streams and stops at a cap, so an answer no editor page could hold is never pulled into memory."
+    },
+    {
+      "id": "elasticsearch/executeParams",
+      "engine": "elasticsearch",
+      "surface": "executeParams",
+      "openedBy": "#3159",
+      "legacy": "A console execute with bound params was refused by the provider with a QueryError, Elasticsearch binds statement parameters through a request field this provider does not send, so positional parameters cannot be used (src/lib/db/providers/sql/search/index.ts@fd6431523).",
+      "now": "The SDK refuses an execute request carrying params before the package is called, under request-field-not-honoured, since the manifest honours only readOnly; Studio's editor sends none.",
+      "why": "A package states the request fields it honours; the SDK holds every other field."
+    },
+    {
+      "id": "elasticsearch/connectionErrorFields",
+      "engine": "elasticsearch",
+      "surface": "connectionErrorFields",
+      "openedBy": "#3159",
+      "legacy": "ConnectionError raised by ElasticsearchProvider's error mapping (mapSearchError and describeConnectFailure in src/lib/db/providers/sql/search/index.ts@fd6431523) carried the connection's host and port as fields.",
+      "now": "The package's connection error kind carries its sentence alone.",
+      "why": "A provider error record states a kind and a sentence, not engine fields."
+    },
+    {
+      "id": "elasticsearch/refusalLogLevel",
+      "engine": "elasticsearch",
+      "surface": "refusalLogLevel",
+      "openedBy": "#3159",
+      "legacy": "A Elasticsearch statement the cluster refused was a QueryError, logged at WARN as Query error by the QueryError arm in src/lib/api/error-body.ts@fd6431523.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "elasticsearch/libraryMaintenanceRefusal",
+      "engine": "elasticsearch",
+      "surface": "libraryMaintenanceRefusal",
+      "openedBy": "#3159",
+      "legacy": "ElasticsearchProvider.runMaintenance in src/lib/db/providers/sql/search/index.ts@fd6431523 refused every maintenance type, called through the library's provider, with a QueryError: Elasticsearch has no SQL-reachable maintenance operation, so \"<type>\" cannot run here, followed by why.",
+      "now": "The library's provider refuses it with a FacetNotOfferedError (FACET_NOT_OFFERED), not-sent, before any maintenance session is asked for, naming the operations the engine's record offers, none. POST /api/db/maintenance refused it before as now, since the declaration offered no operation.",
+      "why": "The session-backed provider refuses an operation the engine's record does not list, as POST /api/db/maintenance does (assertMaintenanceOffered in src/lib/db/engine-facets/maintenance.ts)."
+    },
+    {
+      "id": "elasticsearch/unwrittenOffset",
+      "engine": "elasticsearch",
+      "surface": "unwrittenOffset",
+      "openedBy": "#3159",
+      "legacy": "ElasticsearchProvider.prepareQuery in src/lib/db/providers/sql/search/index.ts@fd6431523 refused a page past the first of a statement it had bounded with an OffsetUnsupportedError: Elasticsearch SQL has no OFFSET clause, so results after the first page cannot be requested here. Narrow the statement with a WHERE clause, or raise the row limit, instead of paging.",
+      "now": "Studio writes LIMIT alone into an Elasticsearch page, so a non-zero offset finds a statement Studio wrote no page into and is refused before anything is sent, 400 studio-offset-refusal, not-sent: Studio did not write a page into this statement, so it did not send it at offset <n>: its first rows would have been answered as the page that offset names. The editor never asks it, since the first page answers hasMore false; run_read_query's offset refusal is unchanged.",
+      "why": "The manifest states the paging clause limit, and unwrittenOffsetRefusal in src/lib/db/host-paging.ts refuses an offset a package engine's statement would not honour."
+    },
+    {
+      "id": "opensearch/governance",
+      "engine": "opensearch",
+      "surface": "governance",
+      "openedBy": "#3159",
+      "legacy": "Governance mode admitted no OpenSearch row by default: opensearch was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@fd6431523), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming opensearch in GOVERNANCE_ALLOWED_ENGINES skips a governed OpenSearch row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so OpenSearch leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "opensearch/enginesCatalog",
+      "engine": "opensearch",
+      "surface": "enginesCatalog",
+      "openedBy": "#3159",
+      "legacy": "OpenSearch's row of GET /api/engines from src/lib/db/engine-declarations/opensearch.json@fd6431523, which declares no object model, no paging, no presentation, no SQL statements and no schema refresh pattern, so the row's objectModel, paging, presentation, sqlStatements and schemaRefreshPattern were null, its explainReading was declared, its connection field rules listed host, port, user and password, and its offers of catalog, connection declarations, database, execution profiles, explain, host files, key scan, legacy provider, object edit and test cautions were true, a legacy record's.",
+      "now": "The row carries the object model the package declares (no container level, the index kinds), limit-offset paging over the manifest's grammar, the presentation (hue-indigo, the package's icon and its labels), sqlStatements with backtick identifier quoting, no terminator and the writtenIn words, the schema refresh pattern \\b(DELETE)\\b, explainReading either, no connection field rules and each of those offers false, a package record's: the connection dialog, the tree, the editor and the engine list.",
+      "why": "The package states each as manifest data; its consumers are the browser's served catalog (the tree reads the object model, the editor the paging, the statements and the refresh pattern, the engine list the presentation)."
+    },
+    {
+      "id": "opensearch/engineListOrder",
+      "engine": "opensearch",
+      "surface": "engineListOrder",
+      "openedBy": "#3159",
+      "legacy": "OpenSearch was listed in the bundled catalog's order, after Neo4j and before Oracle, from src/lib/db/engine-declarations/opensearch.json@fd6431523 among the bundled declarations: GET /api/engines, run_read_query's description and refusals and the posture's executing engines (agentExecutionEngineNames in src/lib/agent/posture.ts@fd6431523).",
+      "now": "OpenSearch is listed among the provider package engines, after every bundled engine: after Elasticsearch and before etcd in GET /api/engines, and after the bundled engines in run_read_query's description and refusals and the posture's executing engines: the connection dialog's engine list, agent mode's posture and MCP clients.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order (distribution/bundled-providers.json), each package's engines in its manifest's order."
+    },
+    {
+      "id": "opensearch/providerMetaCapabilities",
+      "engine": "opensearch",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3159",
+      "legacy": "OpenSearchProvider.getCapabilities and getLabels in src/lib/db/providers/sql/search/index.ts@fd6431523: supportsExternalQueryLimiting true, supportsInlineRowEdit and supportsTestDataGeneration false, containerLevels [] and the statementLanguage label (OpenSearch SQL ... NOT PPL), answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: supportsExternalQueryLimiting false, supportsInlineRowEdit, supportsTestDataGeneration, and containerLevels left out, and the labels carry no statementLanguage, whose words are now the record's sqlStatements.writtenIn; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls declared.",
+      "why": "No Studio code reads supportsExternalQueryLimiting, every reader of the left-out members asks === true or reads the record, the object model is the record's, which the browser reads from GET /api/engines, and the agent reads what an SQL engine's statements are written in from sqlStatements.writtenIn."
+    },
+    {
+      "id": "opensearch/providerMetaDefaultPort",
+      "engine": "opensearch",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#3159",
+      "legacy": "OpenSearchProvider.getCapabilities defaultPort 9200 in src/lib/db/providers/sql/search/index.ts@fd6431523, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 9200, not from provider-meta."
+    },
+    {
+      "id": "opensearch/mcpProvenance",
+      "engine": "opensearch",
+      "surface": "mcpProvenance",
+      "openedBy": "#3159",
+      "legacy": "MCP's untrusted-data notice named the OpenSearch provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@fd6431523 for the legacy provider.",
+      "now": "The notice names the OpenSearch provider, from the provider package @libredb/provider-elasticsearch and its version: run_read_query and inspect_schema on OpenSearch.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "opensearch/grantReasonDocPath",
+      "engine": "opensearch",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#3159",
+      "legacy": "The statementRead reason of OpenSearch's register row (packages/grant-register/src/register.json@fd6431523) ended (docs/providers/opensearch.md section 5.9).",
+      "now": "The statementRead reason ends (packages/provider-elasticsearch/src/provider.ts and src/opensearch-agent-index-fence.ts); every other reason and every grant is unchanged: the grant register reader.",
+      "why": "A package's grants and reasons are its manifest's, and name only the package; the Studio documents are parked until M18b."
+    },
+    {
+      "id": "opensearch/hostTypedOptions",
+      "engine": "opensearch",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3159",
+      "legacy": "The transport read the host and port through httpOrigin, validateHost and validatePort in src/lib/db/http/endpoint.ts@fd6431523 as it was built at connect (src/lib/db/providers/sql/search/http-transport.ts@fd6431523), so a string port of digits connected and a field of another type reached the transport, and a host written as a URL or as host:port was refused only when the transport was built.",
+      "now": "A field of the wrong type is refused by name before any request (The OpenSearch connection's port is not a number, and for host, user and password The OpenSearch connection's <field> is not text), and a host written as a URL or as host:port is refused by core's open check, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, before the package is called: API callers, stored or seeded records.",
+      "why": "Core holds a package engine's host and port to its own form rules (the open check's host and port step), and the package reads each connection field by its type (resolveConnection in the package's connection.ts); the connection form always sends a number."
+    },
+    {
+      "id": "opensearch/emptyHostSentence",
+      "engine": "opensearch",
+      "surface": "emptyHostSentence",
+      "openedBy": "#3159",
+      "legacy": "A connection whose host was empty text was refused at connect by the provider's validate, OpenSearch requires a host (src/lib/db/providers/sql/search/index.ts@fd6431523), a DatabaseConfigError.",
+      "now": "Empty text is refused by core's open check, Invalid host: expected a hostname, an IPv4 address or an IPv6 address, before the package is called; a connection that sets no host at all is still refused by the package in the legacy words, OpenSearch requires a host: Test Connection and API callers.",
+      "why": "Core holds a package engine's host to its own rule before the package is called, as the hostTypedOptions row records for the other host forms."
+    },
+    {
+      "id": "opensearch/proxyEnvironment",
+      "engine": "opensearch",
+      "surface": "proxyEnvironment",
+      "openedBy": "#3159",
+      "legacy": "SearchHttpTransport in src/lib/db/providers/sql/search/http-transport.ts@fd6431523 sent each request with no TLS identity of its own (every plaintext request) through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch, so a server under Bun sent it to the proxy HTTP_PROXY or HTTPS_PROXY names, as ClickHouse's legacy transport did (row clickhouse/proxyEnvironment).",
+      "now": "The package dials every request itself through the SDK's text transport on an agent of its own, so no request reaches a proxy the environment names, under any runtime.",
+      "why": "A provider package reads no proxy variable and never uses the runtime's fetch or global agent: the destination is the connection's host, checked by the egress service."
+    },
+    {
+      "id": "opensearch/egressLiteral",
+      "engine": "opensearch",
+      "surface": "egressLiteral",
+      "openedBy": "#3159",
+      "legacy": "A private address literal was refused by the legacy egress guard as the origin was built (httpOrigin's assertPublicLiteralHost under the provider's EgressDecision, src/lib/db/providers/sql/search/http-transport.ts@fd6431523), with Studio's DatabaseConfigError BLOCKED_HOST.",
+      "now": "An address literal is refused by the call's egress service at the dial, as that service raises it, before any socket: every surface.",
+      "why": "Every socket dials through core's socket egress service, which the host hands each call."
+    },
+    {
+      "id": "opensearch/egressLinkLocal",
+      "engine": "opensearch",
+      "surface": "egressLinkLocal",
+      "openedBy": "#3159",
+      "legacy": "SearchHttpTransport in src/lib/db/providers/sql/search/http-transport.ts@fd6431523 sent each plaintext request through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch with no address check, so a host that is or resolves to a link-local or instance metadata address was reached.",
+      "now": "Such a host is refused before any request, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says, by the call's egress service.",
+      "why": "The package dials through the socket egress service, core's socket rule with link-local and metadata addresses always refused (packageSocketEgress in src/lib/provider-host/open-context.ts)."
+    },
+    {
+      "id": "opensearch/editorDeadline",
+      "engine": "opensearch",
+      "surface": "editorDeadline",
+      "openedBy": "#3159",
+      "legacy": "An editor statement, a tree read or a monitoring read was abandoned at the provider's own query timeout, one AbortSignal.timeout(queryTimeout) per operation (the deadline method in src/lib/db/providers/sql/search/index.ts@fd6431523).",
+      "now": "Each operation waits on the call's signal, which ends it at the call's deadline or its cancel: a deadline answers kind timeout, a cancel kind cancelled, in the legacy sentences (The <product> request ran past its deadline and was abandoned, The <product> request was cancelled): the editor, the tree and the monitoring panel.",
+      "why": "The SDK hands a package the call's deadline and signal, never Studio's statement timeout."
+    },
+    {
+      "id": "opensearch/timeBudgetWording",
+      "engine": "opensearch",
+      "surface": "timeBudgetWording",
+      "openedBy": "#3159",
+      "legacy": "OpenSearchProvider's read-only path in src/lib/db/providers/sql/search/index.ts@fd6431523 bounded an agent or MCP read by the budget's statement time and refused one that did not answer in time with it: Read-only execution exceeded the time budget: no answer within <statementTimeoutMs>ms.",
+      "now": "The read is bounded by the time the call has left when the statement is sent, and the refusal names that figure; its kind, a time budget refusal, is unchanged: agent mode and run_read_query.",
+      "why": "A package's call is handed its deadline, not the budget, so the time it can name is its own (agentBudgetFailure in the package's agent-read.ts)."
+    },
+    {
+      "id": "opensearch/byteBudgetWording",
+      "engine": "opensearch",
+      "surface": "byteBudgetWording",
+      "openedBy": "#3159",
+      "legacy": "An agent or MCP read whose page passed the wire cap was refused with the bytes the transport had read when it stopped (readCappedText's bytesRead in src/lib/db/providers/sql/search/http-transport.ts@fd6431523): Read-only execution exceeded the byte budget: <bytes read> bytes > <budget> allowed.",
+      "now": "The same refusal names one byte past the wire cap, <cap + 1> bytes, not the bytes read; its kind, a byte budget refusal, and the allowed figure are unchanged: agent mode and run_read_query.",
+      "why": "The SDK's request stops reading at the cap and counts no further, so the cap is the one count the package holds (the package's http-transport.ts)."
+    },
+    {
+      "id": "opensearch/editorAnswerBound",
+      "engine": "opensearch",
+      "surface": "editorAnswerBound",
+      "openedBy": "#3159",
+      "legacy": "SearchHttpTransport in src/lib/db/providers/sql/search/http-transport.ts@fd6431523 read every answer outside a bounded agent page whole, with no bound below the runtime's memory.",
+      "now": "Such an answer is read up to 268435456 bytes (256 MiB, ANSWER_MAX_BYTES in the package's http-transport.ts); past it the read stops and the call fails with kind engine, OpenSearch answered more than this request reads, followed by the SDK's sentence.",
+      "why": "The package reads every answer through the SDK's text transport, which counts a body as it streams and stops at a cap, so an answer no editor page could hold is never pulled into memory."
+    },
+    {
+      "id": "opensearch/executeParams",
+      "engine": "opensearch",
+      "surface": "executeParams",
+      "openedBy": "#3159",
+      "legacy": "A console execute with bound params was refused by the provider with a QueryError, OpenSearch binds statement parameters through a request field this provider does not send, so positional parameters cannot be used (src/lib/db/providers/sql/search/index.ts@fd6431523).",
+      "now": "The SDK refuses an execute request carrying params before the package is called, under request-field-not-honoured, since the manifest honours only readOnly; Studio's editor sends none.",
+      "why": "A package states the request fields it honours; the SDK holds every other field."
+    },
+    {
+      "id": "opensearch/connectionErrorFields",
+      "engine": "opensearch",
+      "surface": "connectionErrorFields",
+      "openedBy": "#3159",
+      "legacy": "ConnectionError raised by OpenSearchProvider's error mapping (mapSearchError and describeConnectFailure in src/lib/db/providers/sql/search/index.ts@fd6431523) carried the connection's host and port as fields.",
+      "now": "The package's connection error kind carries its sentence alone.",
+      "why": "A provider error record states a kind and a sentence, not engine fields."
+    },
+    {
+      "id": "opensearch/refusalLogLevel",
+      "engine": "opensearch",
+      "surface": "refusalLogLevel",
+      "openedBy": "#3159",
+      "legacy": "A OpenSearch statement the cluster refused was a QueryError, logged at WARN as Query error by the QueryError arm in src/lib/api/error-body.ts@fd6431523.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "opensearch/libraryMaintenanceRefusal",
+      "engine": "opensearch",
+      "surface": "libraryMaintenanceRefusal",
+      "openedBy": "#3159",
+      "legacy": "OpenSearchProvider.runMaintenance in src/lib/db/providers/sql/search/index.ts@fd6431523 refused every maintenance type, called through the library's provider, with a QueryError: OpenSearch has no SQL-reachable maintenance operation, so \"<type>\" cannot run here, followed by why.",
+      "now": "The library's provider refuses it with a FacetNotOfferedError (FACET_NOT_OFFERED), not-sent, before any maintenance session is asked for, naming the operations the engine's record offers, none. POST /api/db/maintenance refused it before as now, since the declaration offered no operation.",
+      "why": "The session-backed provider refuses an operation the engine's record does not list, as POST /api/db/maintenance does (assertMaintenanceOffered in src/lib/db/engine-facets/maintenance.ts)."
+    },
+    {
       "id": "spark/governance",
       "engine": "spark",
       "surface": "governance",

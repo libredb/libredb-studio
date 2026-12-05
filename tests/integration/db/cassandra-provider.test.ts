@@ -896,7 +896,7 @@ describe("query", () => {
     // Both routes detect support by the method's PRESENCE (`"cancelQuery" in
     // provider`), so declining to define it is what makes /api/db/cancel answer
     // "cancellation is not supported for this database type" instead of reporting a
-    // cancellation that silently failed. `search/index.ts` declined it the same way.
+    // cancellation that silently failed. The search provider package offers no cancel for the same reason.
     const { provider } = await connectedProvider();
 
     expect("cancelQuery" in provider).toBe(false);

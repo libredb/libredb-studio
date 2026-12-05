@@ -645,6 +645,29 @@ export function withOperatorOnlyFields(fields: readonly string[]): (engine: Edit
   };
 }
 
+/** The seed-only refusal `withApiKeyPair` states: a seed of another engine carrying either half is refused with it. */
+export const API_KEY_PAIR_REFUSAL =
+  "apiKeyId and apiKeySecret are Acme Key's only: no other engine's provider reads them.";
+
+/** The projection refusal `withApiKeyPair` states, with `{id}` and `{type}` for the connection's id and type. */
+export const API_KEY_PAIR_PROJECTION = 'Seed connection "{id}" of type "{type}" carries an Acme Key API key pair.';
+
+/**
+ * An engine edit that takes the API key pair, `apiKeyId` and `apiKeySecret`, after the fields it takes, and states the
+ * pair as its seed-only "set" row with a projection refusal, as a package whose provider alone reads a pair states it:
+ * a seed of another engine carrying either half is refused once for the pair, at load with `API_KEY_PAIR_REFUSAL` and
+ * at projection with `API_KEY_PAIR_PROJECTION`.
+ */
+export function withApiKeyPair(engine: EditableEngine): void {
+  engine.connection.fields = [...(engine.connection.fields as string[]), "apiKeyId", "apiKeySecret"];
+  engine.connection.seedOnly = {
+    fields: ["apiKeyId", "apiKeySecret"],
+    scope: "set",
+    refusal: API_KEY_PAIR_REFUSAL,
+    projectionRefusal: API_KEY_PAIR_PROJECTION,
+  };
+}
+
 /**
  * An engine edit that states the engine opens a local file (docs/providers/CONTRACT.md, clause M-53): its one field is
  * `database`, it accepts a connection string, and it offers no SSH tunnel, since a file has no address to forward to.

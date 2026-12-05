@@ -65,6 +65,16 @@ describe("composeReadQueryForms", () => {
       pagesWithOffset: true,
     });
   });
+
+  test("a limit clause pages by key and names no next offset", () => {
+    const statements = `planted ${randomUUID()}`;
+
+    expect(composeReadQueryForms({ statements }, { clause: "limit" })).toEqual({
+      statements,
+      paging: "ORDER BY a unique field, and for the next page add WHERE that field > the last value read",
+      pagesWithOffset: false,
+    });
+  });
 });
 
 describe("readQueryFormsOf", () => {

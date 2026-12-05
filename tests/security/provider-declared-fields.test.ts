@@ -234,7 +234,7 @@ describe("a field its engine refuses is refused by core, by name, before the pro
     const key = (entry: readonly unknown[]): string => `${String(entry[0])}.${String(entry[1])}`;
     const byKey = (entries: readonly (readonly unknown[])[]) =>
       [...entries].sort((left, right) => key(left).localeCompare(key(right))).map((entry) => entry.slice());
-    expect(REFUSED_SENTENCES.length).toBeGreaterThan(0);
+    // No legacy engine refuses a field since the search engines' move took the last; the census and the table still agree.
     expect(declared.length).toBe(REFUSED_SENTENCES.length);
     expect(byKey(declared)).toEqual(byKey(REFUSED_SENTENCES));
   });

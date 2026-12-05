@@ -9,11 +9,8 @@ export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<Le
   databend: () => import("@/lib/db/providers/sql/databend/index").then((loaded) => loaded.DATABEND_LEGACY_PROVIDER),
   db2: () => import("@/lib/db/providers/sql/db2/index").then((loaded) => loaded.DB2_LEGACY_PROVIDER),
   duckdb: () => import("@/lib/db/providers/sql/duckdb/index").then((loaded) => loaded.DUCKDB_LEGACY_PROVIDER),
-  elasticsearch: () =>
-    import("@/lib/db/providers/sql/search/index").then((loaded) => loaded.ELASTICSEARCH_LEGACY_PROVIDER),
   libredb: () => import("@/lib/db/providers/embedded/libredb").then((loaded) => loaded.LIBREDB_LEGACY_PROVIDER),
   mysql: () => import("@/lib/db/providers/sql/mysql").then((loaded) => loaded.MYSQL_LEGACY_PROVIDER),
-  opensearch: () => import("@/lib/db/providers/sql/search/index").then((loaded) => loaded.OPENSEARCH_LEGACY_PROVIDER),
   oracle: () => import("@/lib/db/providers/sql/oracle/index").then((loaded) => loaded.ORACLE_LEGACY_PROVIDER),
   postgres: () => import("@/lib/db/providers/sql/postgres").then((loaded) => loaded.POSTGRES_LEGACY_PROVIDER),
   snowflake: () => import("@/lib/db/providers/sql/snowflake/index").then((loaded) => loaded.SNOWFLAKE_LEGACY_PROVIDER),

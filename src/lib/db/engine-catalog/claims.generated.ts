@@ -128,35 +128,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
     }),
     agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: false }),
   }),
-  elasticsearch: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "open",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({ offered: true }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: Object.freeze({
-        form: "pair",
-        supersededBy: Object.freeze(["apiKeyId", "apiKeySecret"] as const),
-      }),
-    }),
-    facets: Object.freeze({ agentReadings: Object.freeze(["table-stats", "storage", "health"] as const) }),
-    agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: true }),
-  }),
   libredb: Object.freeze({
     policy: Object.freeze({
       writeReach: "open",
@@ -221,32 +192,6 @@ export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
       ] as const),
     }),
     agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: false }),
-  }),
-  opensearch: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "open",
-      readsFileAccessPosture: false,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: false,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({ offered: true }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: false,
-      serverLevelWithoutDatabase: false,
-      agentCredential: Object.freeze({ form: "pair", supersededBy: Object.freeze([] as const) }),
-    }),
-    facets: Object.freeze({ agentReadings: Object.freeze(["table-stats", "storage", "health"] as const) }),
-    agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: true }),
   }),
   oracle: Object.freeze({
     policy: Object.freeze({

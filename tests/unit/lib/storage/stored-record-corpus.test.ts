@@ -221,6 +221,7 @@ function opcuaFunctions(id: string): { readonly functions?: ProviderFunctions } 
 function installBundledPackages(): void {
   const admitted = [
     "clickhouse",
+    "elasticsearch",
     "kafka",
     "libsql",
     "modbus",
@@ -1092,7 +1093,8 @@ describe("the stored-record corpus of the base", () => {
   });
 
   test("each seed copy of a seed that carries read roots is the base's, and each refusal keeps its path", () => {
-    // A seed file is read once boot admission has installed the catalog, so Kafka's package is served here.
+    // A seed file is read once boot admission has installed the catalog, so Kafka's package is served here, and
+    // Elasticsearch's package states the API key pair one of these seeds carries on another engine.
     installBundledPackages();
     expectSeedCopiesOfTheBase(
       READ_ROOTS_SEED_IDS.filter((id) => !Object.hasOwn(READ_ROOTS_RESENTENCED_SEEDS, id) && id !== MCP_WITHOUT_ROOTS),
@@ -1133,7 +1135,7 @@ describe("the stored-record corpus of the base", () => {
 
   test("each seed copy of a NETCONF seed is the base's", () => {
     // A seed file is read once boot admission has installed the catalog, so NETCONF's package is served here, and
-    // OPC UA's package states the seed-only fields two of these seeds carry on another engine.
+    // OPC UA's and Elasticsearch's packages state the seed-only fields two of these seeds carry on another engine.
     installBundledPackages();
     expectSeedCopiesOfTheBase(["router-literal", "router-reference", "router-none", "pg-pin", "mysql-pin-mode-key"]);
   });

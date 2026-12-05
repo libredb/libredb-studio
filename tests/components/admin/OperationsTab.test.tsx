@@ -3408,9 +3408,9 @@ describe("OperationsTab", () => {
   });
 
   test("draws no Sessions card where the engine does not offer sessions", async () => {
-    expect(ENGINE_FACETS.elasticsearch.monitoring.activeSessions).toBe("not-offered");
-    expect(ENGINE_FACETS.elasticsearch.monitoring.tables).toBe("offered");
-    mockConnectionsList = [connectionOfType("elasticsearch")];
+    expect(ENGINE_FACETS.db2.monitoring.activeSessions).toBe("not-offered");
+    expect(ENGINE_FACETS.db2.monitoring.tables).toBe("offered");
+    mockConnectionsList = [connectionOfType("db2")];
     mockActiveConnectionId = "c-facets";
     let view: ReturnType<typeof render>;
     await act(async () => {
@@ -3484,9 +3484,9 @@ describe("OperationsTab", () => {
   });
 
   test("draws the Tables card and no sentence for an engine that offers table statistics on addressable rows", async () => {
-    expect(ENGINE_FACETS.elasticsearch.monitoring.tables).toBe("offered");
-    expect(ENGINE_FACETS.elasticsearch.monitoring.activeSessions).toBe("not-offered");
-    mockConnectionsList = [connectionOfType("elasticsearch")];
+    expect(ENGINE_FACETS.db2.monitoring.tables).toBe("offered");
+    expect(ENGINE_FACETS.db2.monitoring.activeSessions).toBe("not-offered");
+    mockConnectionsList = [connectionOfType("db2")];
     mockActiveConnectionId = "c-facets";
     mockMetadata = {
       capabilities: { supportsMaintenance: false, maintenanceOperations: [], tablesAreDerivedGroupings: false },

@@ -366,7 +366,7 @@ describe("the installed editor's language ids", () => {
           censusOf(type).sourceDeclarations.map((declaration) => declaration.slice(declaration.indexOf("/") + 1)),
         ),
       );
-      expect(statedLanguages).toContain("json");
+      // No legacy engine states a json source declaration since the search engines' move took the last.
       expect([...new Set(declared.map((entry) => entry.language))].sort()).toEqual([...statedLanguages].sort());
     });
   });

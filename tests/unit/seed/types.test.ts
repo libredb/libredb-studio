@@ -53,6 +53,7 @@ import {
 import {
   admittedFor,
   admittedManifest,
+  API_KEY_PAIR_REFUSAL,
   opensLocalFile,
   packageRow,
   plantedAgentCredential,
@@ -63,6 +64,7 @@ import {
   withLoosestClaims,
   withOperatorOnlyFields,
   withSaslMechanismField,
+  withApiKeyPair,
   SASL_MECHANISMS,
   SASL_MECHANISM_GRANTS,
 } from "../../helpers/package-catalog";
@@ -404,39 +406,51 @@ describe("SeedConnectionSchema: Cassandra's localDataCenter", () => {
   });
 });
 
-describe("SeedConnectionSchema: Elasticsearch's API key pair", () => {
-  it("accepts a seeded Elasticsearch connection that carries the pair", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "logs",
-      name: "Logs",
-      type: "elasticsearch",
-      host: "es.internal",
-      port: 9200,
-      apiKeyId: "seed-key-id",
-      apiKeySecret: "seed-key-secret",
-      roles: ["*"],
-    });
+/**
+ * An engine that takes the API key pair keeps it through validation, and a seed of another engine carrying it is refused
+ * rather than stripped. Held on a planted package engine that takes the pair (`withApiKeyPair`), the field set
+ * Elasticsearch's package states.
+ */
+describe("SeedConnectionSchema: an engine's API key pair", () => {
+  const keyPairCatalog = (): ServerCatalog => {
+    const pkg = admittedFor("acmekeypair-pkg", admittedManifest("acmekeypair", withApiKeyPair));
+    return composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmekeypair")]));
+  };
+  const keyPair = () => ({ apiKeyId: `key-id-${randomUUID()}`, apiKeySecret: randomUUID() });
 
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.apiKeyId).toBe("seed-key-id");
-      expect(result.data.apiKeySecret).toBe("seed-key-secret");
-    }
+  it("accepts a seeded connection of the engine that takes the pair", () => {
+    const pair = keyPair();
+    // A package engine's entry is read by the seed file's schema, which hands it to its engine's own.
+    const result = installedWhile(keyPairCatalog(), () =>
+      SeedConfigSchema.safeParse({
+        version: "1",
+        connections: [
+          { id: "logs", name: "Logs", type: "acmekeypair", host: "keys.internal", port: 9200, ...pair, roles: ["*"] },
+        ],
+      }),
+    );
+
+    expect(result.error?.issues ?? []).toEqual([]);
+    const [entry] = (result.data?.connections ?? []) as readonly Record<string, unknown>[];
+    expect([entry?.apiKeyId, entry?.apiKeySecret]).toEqual([pair.apiKeyId, pair.apiKeySecret]);
   });
 
-  it("rejects the pair on OpenSearch rather than stripping it", () => {
-    const result = SeedConnectionSchema.safeParse({
-      id: "logs",
-      name: "Logs",
-      type: "opensearch",
-      host: "os.internal",
-      port: 9200,
-      apiKeyId: "seed-key-id",
-      apiKeySecret: "seed-key-secret",
-      roles: ["*"],
-    });
+  it("rejects the pair on another engine rather than stripping it", () => {
+    const result = installedWhile(keyPairCatalog(), () =>
+      SeedConnectionSchema.safeParse({
+        id: "logs",
+        name: "Logs",
+        type: "mysql",
+        host: "mysql.internal",
+        port: 3306,
+        ...keyPair(),
+        roles: ["*"],
+      }),
+    );
 
-    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
+      ["apiKeyId", API_KEY_PAIR_REFUSAL],
+    ]);
   });
 });
 
@@ -1758,18 +1772,32 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(installedWhile(tokenFormPostgres([jwt]), () => issues("postgres", { agentPassword: token }))).toEqual([]);
   });
 
+  // Held on MySQL's record crafted so its agent credential grant names the API key pair as fields its provider signs in
+  // with in preference to a user and password, as Elasticsearch's package states for its own.
   it("refuses an agent credential beside a field the provider signs in with in preference, and not without it", () => {
-    const pair = { agentUser: "agent", agentPassword: "${ELASTIC_AGENT_PASSWORD}" };
-    expect(issues("elasticsearch", { ...pair, apiKeyId: "${ELASTIC_API_KEY_ID}" })).toEqual([
-      [
-        "agentUser",
-        'Seed connection "store" sets an agent credential beside apiKeyId, which the elasticsearch provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove apiKeyId or the agent credential.',
-      ],
-    ]);
-    expect(issues("elasticsearch", { ...pair, apiKeySecret: "${ELASTIC_API_KEY_SECRET}" })[0]?.[1]).toContain(
-      "beside apiKeySecret,",
-    );
-    expect(issues("elasticsearch", pair)).toEqual([]);
+    const superseding = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "mysql", (engine) => ({
+      ...engine,
+      grants: Object.freeze({
+        ...engine.grants,
+        agentCredential: Object.freeze({
+          form: "pair",
+          supersededBy: Object.freeze(["apiKeyId", "apiKeySecret"] as const),
+        }),
+      }),
+    })) as ServerCatalog;
+    const pair = { agentUser: "agent", agentPassword: "${MYSQL_AGENT_PASSWORD}" };
+    installedWhile(superseding, () => {
+      expect(issues("mysql", { ...pair, apiKeyId: "${MYSQL_API_KEY_ID}" })).toEqual([
+        [
+          "agentUser",
+          'Seed connection "store" sets an agent credential beside apiKeyId, which the mysql provider signs in with in preference to a user and password, so the agent and MCP would run under the connection\'s own credential. Remove apiKeyId or the agent credential.',
+        ],
+      ]);
+      expect(issues("mysql", { ...pair, apiKeySecret: "${MYSQL_API_KEY_SECRET}" })[0]?.[1]).toContain(
+        "beside apiKeySecret,",
+      );
+      expect(issues("mysql", pair)).toEqual([]);
+    });
   });
 
   it("never quotes a value in any refusal", () => {

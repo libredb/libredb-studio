@@ -241,18 +241,19 @@ describe("the legacy rows' agent overlay claim", () => {
     const rows = legacyRows();
 
     expect(rows.flatMap(catalogReadCommandProblems)).toEqual([]);
-    expect(rows.filter((row) => row.grants.catalogReadCommandShaped).map((row) => row.engine)).toEqual([
-      "elasticsearch",
-      "opensearch",
+    // No legacy row grants it since Elasticsearch and OpenSearch, the two that did, moved into their provider package,
+    // whose manifest requests it and whose register row reviews it.
+    expect(rows.filter((row) => row.grants.catalogReadCommandShaped).map((row) => row.engine)).toEqual([]);
+    // Vacuity: a planted row granting the claim with no note, and one with a note but no grant, fail by name, each
+    // crafted from the first legacy row.
+    const [first] = rows;
+    const granted = { ...first, grants: { ...first.grants, catalogReadCommandShaped: true }, reasons: {} };
+    expect(catalogReadCommandProblems(granted)).toEqual([
+      `${first.engine}: catalogReadCommandShaped has no one-sentence review note`,
     ]);
-    // Vacuity: a planted row granting the claim with no note, and one with a note but no grant, fail by name.
-    const elasticsearch = rows.find((row) => row.engine === "elasticsearch") as RegisterRow;
-    expect(catalogReadCommandProblems({ ...elasticsearch, reasons: {} })).toEqual([
-      "elasticsearch: catalogReadCommandShaped has no one-sentence review note",
-    ]);
-    const ungranted = { ...elasticsearch, grants: { ...elasticsearch.grants, catalogReadCommandShaped: false } };
-    expect(catalogReadCommandProblems(ungranted)).toEqual([
-      "elasticsearch: catalogReadCommandShaped has a note but no grant",
+    const noted = { ...first, reasons: { ...first.reasons, catalogReadCommandShaped: "Reviewed: planted." } };
+    expect(catalogReadCommandProblems(noted)).toEqual([
+      `${first.engine}: catalogReadCommandShaped has a note but no grant`,
     ]);
   });
 });

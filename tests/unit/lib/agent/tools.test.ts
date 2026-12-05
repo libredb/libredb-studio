@@ -105,7 +105,7 @@ import { typeIdRefusal, unknownTypeSentence } from "@/lib/db/type-id";
 import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
-import type { ExecuteRequest, MonitoringPanelRequest } from "@libredb/provider-sdk/calls";
+import { type ExecuteRequest, type MonitoringPanelRequest, rowsSource } from "@libredb/provider-sdk/calls";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
@@ -7808,22 +7808,38 @@ describe("a provider that answers past the run's budget", () => {
   });
 
   test("a catalog read past the budget is refused before its rows are mapped", async () => {
-    // Elasticsearch's catalog rows are mapped to the column kind's fields, which drops the provider's REMARKS. The
-    // provider's rows are over the byte budget and the mapped ones are not, so only a check of the provider's own
-    // answer refuses it.
-    const rows = [{ TABLE_NAME: "logs", COLUMN_NAME: "message", REMARKS: "r".repeat(maxResultBytes) }];
-    const h = harness({ connection: { ...connection, type: "elasticsearch" } }, async () =>
-      queryResult({ rows, fields: Object.keys(rows[0]), rowCount: 1 }),
-    );
-
-    const outcome = await readCatalogForGrounding(h.context, { kind: "columns" });
-
-    if (outcome.kind !== "refused") throw new Error(`expected refused, got ${outcome.kind}`);
-    expect(outcome.refusal).toMatchObject({
-      class: "database-error",
-      message: byteBudgetSentence(measureRowBytes(rows[0]), maxResultBytes),
+    // A planted package engine's catalog rows are mapped to the column kind's fields, which drops the provider's
+    // REMARKS. The provider's rows are over the byte budget and the mapped ones are not, so only a check of the
+    // provider's own answer refuses it.
+    const mapped = plantedSqlOverlay({
+      mapRows: (_kind, given) => ({
+        fields: ["table_name", "column_name"],
+        rows: given.map((row) => ({ table_name: row.TABLE_NAME ?? null, column_name: row.COLUMN_NAME ?? null })),
+      }),
     });
-    expect(h.artifacts.size).toBe(0);
+    const row = { TABLE_NAME: "logs", COLUMN_NAME: "message", REMARKS: "r".repeat(maxResultBytes) };
+    const columns = Object.keys(row).map((name) => ({ name, type: "text" }));
+    await withCatalog(mapped.catalog, async () => {
+      const run = plantedOverlayRun(mapped, {
+        mode: "agent",
+        answer: async () => ({
+          results: [rowsSource(columns, [Object.values(row)])],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+      });
+
+      const outcome = await readCatalogForGrounding(run.context, { kind: "columns" });
+
+      if (outcome.kind !== "refused") throw new Error(`expected refused, got ${outcome.kind}`);
+      expect(outcome.refusal).toMatchObject({
+        class: "database-error",
+        message: byteBudgetSentence(measureRowBytes(row), maxResultBytes),
+      });
+      expect(run.context.artifacts.size).toBe(0);
+      expect(mapped.calls.filter(({ name }) => name === "mapRows")).toEqual([]);
+    });
   });
 
   test("an answer that does not arrive within the statement timeout is refused as a statement failure", async () => {

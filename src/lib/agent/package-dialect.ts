@@ -10,7 +10,8 @@
  * (`callPackageFunction` in src/lib/provider-host/package-functions.ts), by the slot it fills, never by a name, and
  * answers what that entry answers: a composer is handed the selector and the literal writer the engine's SQL writing names
  * (`EngineRecord.sqlWriting`, `escapeLiteral`), by reference, which a dialect is stated only beside (clause M-68); the
- * schema fold, the two shape tests and the statistics builder their own arguments; and the capture builder the rows of
+ * schema fold, the row mapper, the two shape tests and the statistics builder their own arguments, the row mapper's
+ * answer Studio's frozen copy of the catalog rows; and the capture builder the rows of
  * each kind its capture read and a resolver of the declared kind words, through `callCaptureBuilder`. Every other member
  * is the declared data: the estimating plan as stated, the profile's type patterns compiled here once, the statistics
  * probe and limit note, data of the exact bytes the engine's register row grants the language under, said where a
@@ -28,6 +29,7 @@ import type {
   AgentCatalogCapture,
   AgentCatalogKind,
   AgentCatalogRead,
+  AgentCatalogRows,
   AgentCatalogSelector,
   AgentPlanEstimate,
   AgentProfileComposition,
@@ -107,6 +109,10 @@ function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>
           ...(declared.catalogRead.declaredSchema !== null && {
             declaredSchema: (schema: string) =>
               callPackageFunction(engine, "/agent/overlay/dialect/catalogRead/declaredSchema", [schema]),
+          }),
+          ...(declared.catalogRead.mapRows !== null && {
+            mapRows: (kind: AgentCatalogKind, rows: readonly Record<string, unknown>[]): AgentCatalogRows =>
+              callPackageFunction(engine, "/agent/overlay/dialect/catalogRead/mapRows", [kind, rows]),
           }),
         });
 

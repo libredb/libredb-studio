@@ -16,7 +16,7 @@
  * agree with any declaration whatsoever. When the two disagree, exactly one of them is wrong,
  * and the repair is to the DECLARATION or to the design, never to this expectation.
  *
- * THREE PROPERTIES OF THE POPULATION, each of which has been got wrong at least once:
+ * TWO PROPERTIES OF THE POPULATION, each of which has been got wrong at least once:
  *
  * 1. The type-id list is DRIVEN from `EXTERNAL_DATABASE_TYPES` plus the embedded store, never
  *    typed here, so a new engine is censused the day it lands rather than being silently
@@ -28,9 +28,6 @@
  *    structurally excludes MariaDB's `package` and `sequence`, which the design flags as the
  *    two riskiest declarations in the phase. A census that read only unconnected providers
  *    could not see them at all, so the MariaDB branch is driven separately below.
- * 3. `elasticsearch` and `opensearch` share ONE declaration constant (`SEARCH_OBJECT_KINDS` in
- *    `src/lib/db/providers/sql/search/index.ts`), so a mutation on one of their kinds fails two
- *    rows of the census at once. That is one kill, not two, and nobody should read it as two.
  *
  * AND ONE HOLE THIS FILE CLOSES, found while the last providers landed. `assertObjectSurface`
  * filters the fleet's source assertions on `hasSource === true`, so a kind carrying a

@@ -349,11 +349,7 @@ describe("the SQL arm", () => {
       "The statement was refused before it reached the database (",
     );
     expect(RUN_READ_QUERY_ARM.tooLarge("SELECT 1", "postgres")).toEqual({});
-    // Elasticsearch SQL has no OFFSET, so its row refusal does not tell the client to page with offset.
-    expect(RUN_READ_QUERY_ARM.tooLarge("SELECT k FROM probe_buckets LIMIT 2000", "elasticsearch")).toEqual({
-      rows: "The result has more than 1000 rows, the most this server reads for one call. Add a LIMIT of 1000 or less, and page it in SQL: ORDER BY a unique field, and for the next page add WHERE that field > the last value read.",
-    });
-    // Nor does CQL's, which has no OFFSET either.
+    // CQL has no OFFSET, so its row refusal does not tell the client to page with offset.
     expect(RUN_READ_QUERY_ARM.tooLarge("SELECT id FROM probe.customers LIMIT 2000", "cassandra")).toEqual({
       rows: "The result has more than 1000 rows, the most this server reads for one call. Add a LIMIT of 1000 or less, and page it in SQL: LIMIT n, and for the next page add WHERE token(the partition key) > token(the last one read), or, within one partition, WHERE the clustering column > the last value read.",
     });

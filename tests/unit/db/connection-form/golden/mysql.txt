@@ -32,7 +32,7 @@ button "Establish Connection"
 == build
 {"color":"#6b7280","database":"","environment":"other","host":"localhost","name":"mysql-connection","password":"","port":3306,"type":"mysql","user":""}
 == seed foreign fields
-[{"path":["apiKeyId"],"message":"apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password."}]
-[{"path":["apiKeySecret"],"message":"apiKeyId and apiKeySecret are Elasticsearch-only. OpenSearch (and every other engine) refuses the pair: nothing here has measured whether OpenSearch's security plugin accepts Authorization: ApiKey, so a seed that carries it is rejected rather than listed as a connection that silently falls back to user/password."}]
-throws "Seed connection \"test-pg\" of type \"mysql\" carries an Elasticsearch API key pair. The pair is Elasticsearch-only; OpenSearch's security plugin has not been measured to accept Authorization: ApiKey, so the seed is refused rather than projected as a connection that silently falls back to user/password."
+[]
+[]
+ok
 ok

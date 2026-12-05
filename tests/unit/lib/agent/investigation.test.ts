@@ -25,7 +25,6 @@ import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
 import { MySQLProvider } from "@/lib/db/providers/sql/mysql";
-import { ElasticsearchProvider, OpenSearchProvider } from "@/lib/db/providers/sql/search";
 import type { DatabaseProvider, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { editorLanguageForTabType } from "@/lib/editor/tab-language";
@@ -570,56 +569,6 @@ describe("a plan run's statistics follow the profile it grounds under", () => {
 
     expect(drive.status).toBe("succeeded");
     expect(drive.requested).not.toContain("agent-read-only");
-    expect(drive.statements).toHaveLength(0);
-    expect(drive.opening).toContain("No estimated table statistics are available");
-  });
-
-  test("Elasticsearch: a plan run grounds under the operations profile, sends no statement and never asks for the read-only one", async () => {
-    // Its dialect declares no grounding capture and reads no statistics, so grounding is the provider's object surface alone.
-    const connection: DatabaseConnection = {
-      id: "conn_elasticsearch",
-      name: "Elasticsearch",
-      type: "elasticsearch",
-      host: "127.0.0.1",
-      port: 9200,
-      createdAt: new Date(0),
-    };
-    const engine = new ElasticsearchProvider(connection);
-
-    const drive = await planDriveRefusingReadOnly(
-      connection,
-      { capabilities: engine.getCapabilities(), labels: engine.getLabels() },
-      [],
-    );
-
-    expect(drive.status).toBe("succeeded");
-    expect(drive.requested).not.toContain("agent-read-only");
-    expect(drive.events.some((event) => event.kind === "context-captured")).toBe(true);
-    expect(drive.statements).toHaveLength(0);
-    expect(drive.opening).toContain("No estimated table statistics are available");
-  });
-
-  test("OpenSearch: a plan run grounds under the operations profile, sends no statement and never asks for the read-only one", async () => {
-    // Its dialect declares no grounding capture and reads no statistics, so grounding is the provider's object surface alone.
-    const connection: DatabaseConnection = {
-      id: "conn_opensearch",
-      name: "OpenSearch",
-      type: "opensearch",
-      host: "127.0.0.1",
-      port: 9200,
-      createdAt: new Date(0),
-    };
-    const engine = new OpenSearchProvider(connection);
-
-    const drive = await planDriveRefusingReadOnly(
-      connection,
-      { capabilities: engine.getCapabilities(), labels: engine.getLabels() },
-      [],
-    );
-
-    expect(drive.status).toBe("succeeded");
-    expect(drive.requested).not.toContain("agent-read-only");
-    expect(drive.events.some((event) => event.kind === "context-captured")).toBe(true);
     expect(drive.statements).toHaveLength(0);
     expect(drive.opening).toContain("No estimated table statistics are available");
   });

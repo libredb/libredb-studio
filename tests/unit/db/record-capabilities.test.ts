@@ -906,6 +906,20 @@ describe("record capabilities", () => {
     expect(Object.values(CENSUS).some((caps) => caps.supportsResultPagination !== true)).toBe(true);
   });
 
+  test("a limit clause offers no next page", () => {
+    const limited = plantedSqlEngine({
+      edit: (engine) => {
+        engine.sqlText.paging = { clause: "limit", unpagedEndings: [] };
+      },
+    });
+    const unpaged = plantedSqlEngine();
+
+    expect(limited.record.paging?.clause).toBe("limit");
+    // Studio writes only the first page, so the grid offers no Load More: every member is the unpaged engine's.
+    expect(Object.hasOwn(limited.capabilities, "supportsResultPagination")).toBe(false);
+    expect(limited.capabilities).toStrictEqual(unpaged.capabilities);
+  });
+
   test("a package record whose console execute honours offset offers Load More though it states no paging, since its session applies the page and the route offers the next one", () => {
     // An engine whose execute honours `honours`, composed as the server composes it.
     const honouring = (honours: readonly string[]) => {

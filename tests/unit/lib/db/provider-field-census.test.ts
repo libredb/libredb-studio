@@ -17,10 +17,9 @@
  *
  * WHICH ENGINE A MODULE SERVES. A module is attributed to every type-id whose entry module, the one the generated
  * legacy provider index loads the type-id's build from (tests/helpers/legacy-provider-builds.ts reads it), reaches it by
- * value import, dynamic imports included, except that the two provider directories serving two
- * type-ids are split by `PROVIDER_DIRECTORY_MAP` (tests/helpers/provider-directory-map.ts). A module reached from
- * several type-ids is held to the union of their received fields: it cannot tell which engine it serves without a type
- * branch, and a field it reads for one engine answers undefined for another, as for a record that never set it.
+ * value import, dynamic imports included. A module reached from several type-ids is held to the union of their
+ * received fields: it cannot tell which engine it serves without a type branch, and a field it reads for one engine
+ * answers undefined for another, as for a record that never set it.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -35,7 +34,6 @@ import { BaseDatabaseProvider } from "@/lib/db/base-provider";
 import { UnknownProviderError } from "@/lib/db/errors";
 import { PROVIDER_CORE_FIELDS, providerFields } from "@/lib/db/provider-connection";
 import type { DatabaseType } from "@/lib/types";
-import { typeIdsOfProviderFile } from "../../../helpers/provider-directory-map";
 import { legacyProviderRows } from "../../../helpers/legacy-provider-builds";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
@@ -113,11 +111,7 @@ function layerClosures(entries: Map<DatabaseType, string[]>): Map<DatabaseType, 
   const closures = new Map<DatabaseType, string[]>();
   for (const [type, roots] of entries) {
     const reached = new Set(roots.flatMap((root) => valueImportClosure(root).modules));
-    const modules = [...reached].sort().filter((modulePath) => {
-      if (!inProviderLayer(modulePath)) return false;
-      const served = typeIdsOfProviderFile(join(ROOT, modulePath));
-      return served === null || served.includes(type);
-    });
+    const modules = [...reached].sort().filter(inProviderLayer);
     closures.set(type, modules);
   }
   return closures;

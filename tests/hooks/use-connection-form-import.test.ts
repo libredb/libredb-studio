@@ -1,6 +1,7 @@
 import "../setup-dom";
 
 import { describe, expect, mock, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { act } from "@testing-library/react";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { type EditableEngine, SASL_MECHANISMS } from "../helpers/package-catalog";
@@ -74,6 +75,18 @@ function authDbCatalog(): ClientCatalog {
         ...(engine.connection.dialog as Record<string, unknown>),
         placement: [{ field: "authSource", where: "open" }],
       };
+    },
+  }).client;
+}
+
+/** A planted package engine that takes the API key pair. */
+const KEY_PAIR_ENGINE = "acmeimportkeypair";
+
+/** The bundled catalog beside {@link KEY_PAIR_ENGINE}, as the browser reads it. */
+function keyPairCatalog(): ClientCatalog {
+  return plantedClientCatalog([KEY_PAIR_ENGINE], [], {
+    [KEY_PAIR_ENGINE]: (engine) => {
+      engine.connection.fields = ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"];
     },
   }).client;
 }
@@ -235,7 +248,6 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
   test.each([
     ["oracle", { serviceName: "ORCLPDB1" }, "serviceName", "ORCLPDB1"],
     ["cassandra", { localDataCenter: "dc1" }, "localDataCenter", "dc1"],
-    ["elasticsearch", { apiKeyId: "id", apiKeySecret: "secret" }, "apiKeySecret", "secret"],
     ["databend", { warehouse: "wh" }, "warehouse", "wh"],
     ["snowflake", { schema: "public" }, "schema", "public"],
   ] as const)("%s takes %p", (type, fields, read, value) => {
@@ -251,6 +263,15 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     act(() => result.current.setType(AUTH_DB_ENGINE as DatabaseType));
     act(() => result.current.applyImported(entry({ fields: { authSource: "admin" } })));
     expect(result.current.authSource).toBe("admin");
+    expect(result.current.testResult?.tone).toBe("success");
+  });
+
+  test("an engine that takes the API key pair takes {apiKeyId, apiKeySecret}", () => {
+    const apiKeySecret = randomUUID();
+    const { result } = renderForm(null, keyPairCatalog());
+    act(() => result.current.setType(KEY_PAIR_ENGINE as DatabaseType));
+    act(() => result.current.applyImported(entry({ fields: { apiKeyId: "id", apiKeySecret } })));
+    expect(result.current.apiKeySecret).toBe(apiKeySecret);
     expect(result.current.testResult?.tone).toBe("success");
   });
 

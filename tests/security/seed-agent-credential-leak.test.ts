@@ -51,7 +51,7 @@ const { legacyRegisterTable } = await import("../helpers/legacy-register");
 const { STUDIO_GRANT_REGISTER } = await import("@/lib/db/claim-grants");
 const { forgetServerCatalog, installServerCatalog } = await import("@/lib/db/server-catalog");
 const { composeServerCatalog } = await import("@/lib/db/server-catalog-compose");
-const { admittedFor, admittedManifest, packageRow, plantedAgentCredential } = await import(
+const { admittedFor, admittedManifest, packageRow, plantedAgentCredential, withApiKeyPair } = await import(
   "../helpers/package-catalog"
 );
 const { admitSessionPackages, setHooks } = await import("../helpers/package-session-fixture");
@@ -76,6 +76,12 @@ const PLANTED_PAIR_ENGINE = "acmedefaultpair";
 /** A planted package engine that takes no agent credential: its manifest declares none and its row requires none. */
 const PLANTED_NO_AGENT_ENGINE = "acmenoagent";
 
+/**
+ * A planted package engine that takes the API key pair (`withApiKeyPair`) and signs in with it in preference to a user
+ * and password, so its agent credential is a pair the API key pair supersedes.
+ */
+const PLANTED_KEY_PAIR_ENGINE = "acmekeypairagent";
+
 /** The published default pair {@link PLANTED_PAIR_ENGINE} warns about, its password generated at run time. */
 const PLANTED_DEFAULT_PAIR = {
   kind: "pair",
@@ -86,8 +92,9 @@ const PLANTED_DEFAULT_PAIR = {
 
 /**
  * Installs Studio's catalog with {@link PLANTED_FORM_ENGINE} served, its register row granting the secret form, and
- * {@link PLANTED_PAIR_ENGINE} beside it, its register row granting the pair form, and {@link PLANTED_NO_AGENT_ENGINE},
- * whose manifest declares no agent credential and whose register row requires none.
+ * {@link PLANTED_PAIR_ENGINE} beside it, its register row granting the pair form, {@link PLANTED_NO_AGENT_ENGINE},
+ * whose manifest declares no agent credential and whose register row requires none, and
+ * {@link PLANTED_KEY_PAIR_ENGINE}, whose register row grants the pair form the API key pair supersedes.
  */
 function installSecretBesideUser(): void {
   const secret = { form: "secret", supersededBy: [] } as const;
@@ -110,11 +117,20 @@ function installSecretBesideUser(): void {
   const pairRow = packageRow(pairPkg, PLANTED_PAIR_ENGINE, pair.row);
   const noAgentPkg = admittedFor(`acme-${PLANTED_NO_AGENT_ENGINE}`, admittedManifest(PLANTED_NO_AGENT_ENGINE));
   const noAgentRow = packageRow(noAgentPkg, PLANTED_NO_AGENT_ENGINE, { agentCredentialRequired: false });
+  const superseded = { form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] } as const;
+  const keyPairPkg = admittedFor(
+    `acme-${PLANTED_KEY_PAIR_ENGINE}`,
+    admittedManifest(PLANTED_KEY_PAIR_ENGINE, (engine) => {
+      withApiKeyPair(engine);
+      engine.connection.agentCredential = { form: superseded.form, supersededBy: [...superseded.supersededBy] };
+    }),
+  );
+  const keyPairRow = packageRow(keyPairPkg, PLANTED_KEY_PAIR_ENGINE, { agentCredential: superseded });
   installServerCatalog(
     composeServerCatalog(
-      [pkg, pairPkg, noAgentPkg],
+      [pkg, pairPkg, noAgentPkg, keyPairPkg],
       [],
-      STUDIO_GRANT_REGISTER.withPackageRows([row, pairRow, noAgentRow]),
+      STUDIO_GRANT_REGISTER.withPackageRows([row, pairRow, noAgentRow, keyPairRow]),
     ),
   );
 }
@@ -258,7 +274,7 @@ describe("a seed's agent secret", () => {
         user: MARKER,
       },
       { ...AGENT_SEED, managed: false },
-      { ...AGENT_SEED, type: "elasticsearch", apiKeyId: "${LEAK_TEST_KEY_ID}" },
+      { ...AGENT_SEED, type: PLANTED_KEY_PAIR_ENGINE, apiKeyId: "${LEAK_TEST_KEY_ID}" },
       { ...AGENT_SEED, type: PLANTED_FORM_ENGINE, agentUser: undefined, user: "owner" },
     ];
     for (const entry of refused) {

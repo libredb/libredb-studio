@@ -3,8 +3,8 @@
  * `providerFields` reads, and nothing of the record its engine does not receive (FND-2, docs/SECURITY.md control 3.41).
  *
  * No shipped legacy engine declares a field of its own since NETCONF and OPC UA moved into their provider packages, so
- * the field is planted on Elasticsearch, as a declaration states one: its name appended to the engine's connection fields
- * and declared in its declared fields. The generated module is mocked before anything that reads it is imported, because
+ * the field is planted on MySQL, as a declaration states one: its name appended to the engine's connection fields and
+ * declared in its declared fields. The generated module is mocked before anything that reads it is imported, because
  * the connection field tables and the legacy records are composed from it when they load, so this file imports only
  * `bun:test` statically.
  */
@@ -17,11 +17,11 @@ mock.module("@/lib/db/engine-catalog/connection.generated", () => ({
   ...generated,
   BUNDLED_CONNECTION_FIELDS: {
     ...generated.BUNDLED_CONNECTION_FIELDS,
-    elasticsearch: [...generated.BUNDLED_CONNECTION_FIELDS.elasticsearch, PLANTED_FIELD],
+    mysql: [...generated.BUNDLED_CONNECTION_FIELDS.mysql, PLANTED_FIELD],
   },
   BUNDLED_DECLARED_FIELDS: {
     ...generated.BUNDLED_DECLARED_FIELDS,
-    elasticsearch: [
+    mysql: [
       {
         name: PLANTED_FIELD,
         class: "public",
@@ -52,7 +52,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     const declaring = legacyEngineIds().find((id) =>
       BUNDLED_DECLARED_FIELDS[id].some(({ name }) => (CONNECTION_FIELDS[id] as readonly string[]).includes(name)),
     );
-    expect(declaring).toBe("elasticsearch");
+    expect(declaring).toBe("mysql");
     if (declaring === undefined) {
       throw new Error("no legacy engine's connection fields hold a field it declares for itself");
     }

@@ -167,20 +167,6 @@ describe("mcpStatementEngines", () => {
     );
   });
 
-  // One provider directory serves Elasticsearch and OpenSearch, and each opened by a row of its own: the two rows are
-  // separate, so opening OpenSearch moved Elasticsearch's membership nowhere.
-  test("OpenSearch is served by run_read_query alone, through its own row, beside Elasticsearch's", () => {
-    expect(statementRead.opensearch).toBe(true);
-    expect(exposable.opensearch).toBe(true);
-    expect(agentExecution).toContain("opensearch");
-    expect(statementLanguage.opensearch).toBe("sql");
-    expect(RUN_READ_QUERY_TYPES).toContain("opensearch");
-    expect(RUN_READ_QUERY_TYPES).toContain("elasticsearch");
-    expect(servedIds("sql", withRow("statementRead", "opensearch", false))).toEqual(
-      RUN_READ_QUERY_TYPES.filter((type) => type !== "opensearch"),
-    );
-  });
-
   test("an engine MCP is not offered for is not served, whatever its MCP read row says", () => {
     expect(servedIds("sql", withRow("exposable", "mysql", false))).not.toContain("mysql");
   });

@@ -244,20 +244,6 @@ describe("resolveSqlGrammar", () => {
     expect(resolveSqlGrammar(type).doubleSlashComment).toBe(doubleSlashComment);
   });
 
-  // Neither search engine is reachable from this run, so neither row was
-  // established - and grammar.ts's rule 2 forbids reading one dialect's rule off
-  // another's behaviour, which
-  // here would mean copying five refusals onto a sixth grammar. They keep the
-  // compatibility default, and the direction that costs is stated rather than
-  // implied: if `//` DOES open a comment in one of them, its splitter over-splits
-  // exactly as `cassandra`'s did.
-  test.each<DatabaseType>(["elasticsearch", "opensearch"])(
-    "%s is left at the compatibility default for `//`",
-    (type) => {
-      expect(resolveSqlGrammar(type).doubleSlashComment).toBe(DEFAULT_SQL_GRAMMAR.doubleSlashComment);
-    },
-  );
-
   test("the compatibility default does not read `//` as a comment", () => {
     // Today's reading once more: no reader in this folder had a `//` branch before
     // this fact existed, so keeping it out is what leaves every dialect-less
@@ -443,21 +429,11 @@ describe("dollarTags and doubleQuoteBackslashEscapes", () => {
     expect(resolveSqlGrammar(type).doubleQuoteBackslashEscapes).toBe(false);
   });
 
-  // Elasticsearch's lexer reads a backslash as an ordinary character in both quotes (measured on 9.1.4).
-  test("elasticsearch declares a backslash ordinary in both quotes, and keeps tagged runs", () => {
-    expect(resolveSqlGrammar("elasticsearch").dollarTags).toBeUndefined();
-    expect(resolveSqlGrammar("elasticsearch").doubleQuoteBackslashEscapes).toBe(false);
-    expect(resolveSqlGrammar("elasticsearch").singleQuoteBackslashEscapes).toBe(false);
+  test.each(LEGACY_TYPES.filter((type) => type !== "snowflake" && type !== "druid"))("%s declares neither", (type) => {
+    expect(resolveSqlGrammar(type).dollarTags).toBeUndefined();
+    expect(resolveSqlGrammar(type).doubleQuoteBackslashEscapes).toBeUndefined();
+    expect(resolveSqlGrammar(type).singleQuoteBackslashEscapes).toBeUndefined();
   });
-
-  test.each(LEGACY_TYPES.filter((type) => type !== "snowflake" && type !== "elasticsearch"))(
-    "%s declares neither",
-    (type) => {
-      expect(resolveSqlGrammar(type).dollarTags).toBeUndefined();
-      expect(resolveSqlGrammar(type).doubleQuoteBackslashEscapes).toBeUndefined();
-      expect(resolveSqlGrammar(type).singleQuoteBackslashEscapes).toBeUndefined();
-    },
-  );
 
   test("the compatibility default declares no single-quote reading", () => {
     expect(DEFAULT_SQL_GRAMMAR.singleQuoteBackslashEscapes).toBeUndefined();

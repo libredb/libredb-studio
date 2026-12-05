@@ -33,7 +33,7 @@
  * answers the card's generic refusal, logged once by engine, slot and kind.
  *
  * Engines are planted (`acme<case>` ids), built from the SDK's minimal manifest with an SQL overlay naming eight of the
- * nine overlay functions, and the capture builder where a case states one, or with a text language read by its
+ * ten overlay functions, and the capture builder where a case states one, or with a text language read by its
  * package's reader (tests/helpers/declared-agent-language.ts, `acmetextData`) and granted under its digest, served
  * through Studio's server catalog composer; every marker is generated at run time.
  */
@@ -84,7 +84,7 @@ const BUILD = "/agent/overlay/dialect/statistics/build";
 const CAPTURE = "/agent/overlay/dialect/catalogCapture/build";
 
 /**
- * The engine's agent overlay: an SQL dialect naming eight of the nine overlay functions, two composers under one name,
+ * The engine's agent overlay: an SQL dialect naming eight of the ten overlay functions, two composers under one name,
  * and the capture builder `captureBuild` where `capture` is true.
  */
 function withSqlOverlay(engine: EditableEngine, capture = false): void {

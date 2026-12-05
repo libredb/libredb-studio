@@ -167,6 +167,14 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-elasticsearch": {
+      "name": "@libredb/provider-elasticsearch",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-etcd": {
       "name": "@libredb/provider-etcd",
       "version": "0.1.0",
@@ -829,6 +837,8 @@
     "@libredb/provider-couchbase": ["@libredb/provider-couchbase@workspace:packages/provider-couchbase"],
 
     "@libredb/provider-druid": ["@libredb/provider-druid@workspace:packages/provider-druid"],
+
+    "@libredb/provider-elasticsearch": ["@libredb/provider-elasticsearch@workspace:packages/provider-elasticsearch"],
 
     "@libredb/provider-etcd": ["@libredb/provider-etcd@workspace:packages/provider-etcd"],
 

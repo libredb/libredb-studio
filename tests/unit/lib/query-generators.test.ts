@@ -171,10 +171,11 @@ describe("generateTableQuery", () => {
   // generator's own `SELECT * FROM orders LIMIT 50;` answered
   // `line 1:30: extraneous input ';' expecting <EOF>`, so the FIRST click on an
   // index in the schema tree failed. OpenSearch tolerates the `;`, and omitting it
-  // runs on both, so one answer serves both products.
+  // runs on both, so one answer serves both products. Both moved into their provider package, so the rule is held on a
+  // planted engine that writes Studio's shared forms.
   test("a dialect that declares no terminator gets no trailing semicolon", () => {
     const caps = makeCaps({ defaultPort: 9200, statementTerminator: "none" });
-    expect(generateTableQuery(["orders"], generatorEngine("elasticsearch"), caps)).toBe("SELECT * FROM orders");
+    expect(generateTableQuery(["orders"], plantedSqlEngines().shared.engine, caps)).toBe("SELECT * FROM orders");
   });
 
   test('LibreDB dialect: a ":*" prefix group scans with prefix', () => {
@@ -230,10 +231,11 @@ describe("generateTableQuery", () => {
 describe("generateSelectQuery — no statement terminator", () => {
   // The twin of the generateTableQuery case above: "Generate Query" emits the
   // multi-column shape, and on Elasticsearch its `LIMIT 100;` answered
-  // `line 6:10: extraneous input ';' expecting <EOF>` (measured 2026-08-19).
+  // `line 6:10: extraneous input ';' expecting <EOF>` (measured 2026-08-19). Held on a planted engine that writes
+  // Studio's shared forms, as the case above.
   test("omits the trailing semicolon the other dialects carry", () => {
     const caps = makeCaps({ defaultPort: 9200, statementTerminator: "none" });
-    const out = generateSelectQuery(["orders"], sampleColumns, generatorEngine("elasticsearch"), caps);
+    const out = generateSelectQuery(["orders"], sampleColumns, plantedSqlEngines().shared.engine, caps);
     expect(out.endsWith("LIMIT 100")).toBe(true);
     expect(out).not.toContain(";");
   });
@@ -398,7 +400,10 @@ describe("generateSelectQuery", () => {
     expect(result).toContain("name");
   });
 
-  // Issue #1459: Elasticsearch / OpenSearch unprojectable types
+  // Issue #1459: Elasticsearch / OpenSearch unprojectable types, held on a planted engine that writes Studio's shared
+  // forms since both moved into their provider package.
+  const SHARED_FORMS = plantedSqlEngines().shared.engine;
+
   test("SQL leaves out columns with projectable: false (e.g. search flattened / flat_object, #1459)", () => {
     const searchCaps = makeCaps({ defaultPort: 9200, statementTerminator: "none" });
     const colsWithFlattened: ColumnSchema[] = [
@@ -406,7 +411,7 @@ describe("generateSelectQuery", () => {
       { name: "blob", type: "flattened", nullable: true, isPrimary: false, projectable: false },
       { name: "name", type: "text", nullable: true, isPrimary: false },
     ];
-    const result = generateSelectQuery(["orders"], colsWithFlattened, generatorEngine("elasticsearch"), searchCaps);
+    const result = generateSelectQuery(["orders"], colsWithFlattened, SHARED_FORMS, searchCaps);
     expect(result).toBe("SELECT\n  id,\n  name\nFROM orders\nWHERE 1=1\nLIMIT 100");
     expect(result).not.toContain("blob");
   });
@@ -420,12 +425,7 @@ describe("generateSelectQuery", () => {
       { name: "ver", type: "version", nullable: true, isPrimary: false, projectable: false },
       { name: "title", type: "text", nullable: true, isPrimary: false },
     ];
-    const result = generateSelectQuery(
-      ["orders"],
-      colsWithOpenSearchTypes,
-      generatorEngine("elasticsearch"),
-      searchCaps,
-    );
+    const result = generateSelectQuery(["orders"], colsWithOpenSearchTypes, SHARED_FORMS, searchCaps);
     expect(result).toBe("SELECT\n  id,\n  title\nFROM orders\nWHERE 1=1\nLIMIT 100");
     expect(result).not.toContain("meta");
     expect(result).not.toContain("counter");
@@ -437,7 +437,7 @@ describe("generateSelectQuery", () => {
     const allUnprojectable: ColumnSchema[] = [
       { name: "blob", type: "flattened", nullable: true, isPrimary: false, projectable: false },
     ];
-    const result = generateSelectQuery(["orders"], allUnprojectable, generatorEngine("elasticsearch"), searchCaps);
+    const result = generateSelectQuery(["orders"], allUnprojectable, SHARED_FORMS, searchCaps);
     expect(result).toBe("SELECT\n  *\nFROM orders\nWHERE 1=1\nLIMIT 100");
   });
 
@@ -447,7 +447,7 @@ describe("generateSelectQuery", () => {
       { name: "id", type: "keyword", nullable: false, isPrimary: false },
       { name: "title", type: "text", nullable: true, isPrimary: false },
     ];
-    const result = generateSelectQuery(["orders"], regularCols, generatorEngine("elasticsearch"), searchCaps);
+    const result = generateSelectQuery(["orders"], regularCols, SHARED_FORMS, searchCaps);
     expect(result).toBe("SELECT\n  id,\n  title\nFROM orders\nWHERE 1=1\nLIMIT 100");
   });
 });

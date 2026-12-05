@@ -125,17 +125,6 @@ describe("the legacy layout", () => {
     );
   });
 
-  test("a directory PROVIDER_DIRECTORY_MAP maps to two type-ids", () => {
-    const search = path.join(REPOSITORY_ROOT, ...PROVIDERS, "sql", "search");
-    expect({
-      elasticsearch: providerTriad(REPOSITORY_ROOT, "elasticsearch").code,
-      opensearch: providerTriad(REPOSITORY_ROOT, "opensearch").code,
-    }).toEqual({
-      elasticsearch: search,
-      opensearch: search,
-    });
-  });
-
   test("the integration test and the agent leg", () => {
     const engines = path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "sql", "engines");
     expect(providerTriad(REPOSITORY_ROOT, "postgres")).toEqual({
@@ -250,7 +239,6 @@ describe("missing legs", () => {
         "has no code",
         "src/lib/db/providers/<family>/snowflake.ts",
         "src/lib/db/providers/<family>/snowflake/index.ts",
-        "tests/helpers/provider-directory-map.ts",
       ],
     },
     {
@@ -369,13 +357,13 @@ describe("a package serves each type-id its manifest declares", () => {
   test("a stray doc file in a package claims no type-id", () => {
     const made = root({
       ...providerPackage("elasticsearch"),
-      "packages/provider-elasticsearch/docs/opensearch.md": DOC,
-      ...legacyTriad("opensearch", "src/lib/db/providers/sql/search/index.ts"),
-      ...declaration("opensearch", null),
-      ...agentLeg("opensearch", "sql"),
+      "packages/provider-elasticsearch/docs/cassandra.md": DOC,
+      ...legacyTriad("cassandra", "src/lib/db/providers/sql/cassandra/index.ts"),
+      ...declaration("cassandra", null),
+      ...agentLeg("cassandra", "sql"),
     });
 
-    expect(providerTriad(made, "opensearch").layout).toBe("legacy");
+    expect(providerTriad(made, "cassandra").layout).toBe("legacy");
   });
 
   test("refuses a package named for no type-id that holds a type-id's integration test", () => {

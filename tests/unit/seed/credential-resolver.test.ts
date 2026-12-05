@@ -37,8 +37,8 @@ describe("credential-resolver", () => {
     delete process.env.MY_USER;
     delete process.env.MY_DB;
     delete process.env.MY_CONN_STR;
-    delete process.env.ELASTIC_API_KEY_ID;
-    delete process.env.ELASTIC_API_KEY_SECRET;
+    delete process.env.SEED_API_KEY_ID;
+    delete process.env.SEED_API_KEY_SECRET;
     delete process.env.DATABEND_WAREHOUSE;
     delete process.env.S3_REGION;
     delete process.env.AGENT_USER;
@@ -91,14 +91,13 @@ describe("credential-resolver", () => {
     expect(resolved.database).toBe("mydb");
   });
 
-  it("resolves ${VAR} in both halves of an Elasticsearch API key pair", () => {
-    process.env.ELASTIC_API_KEY_ID = "seed-key-id";
-    process.env.ELASTIC_API_KEY_SECRET = "seed-key-secret";
+  it("resolves ${VAR} in both halves of an API key pair", () => {
+    process.env.SEED_API_KEY_ID = "seed-key-id";
+    process.env.SEED_API_KEY_SECRET = "seed-key-secret";
     const conn: SeedConnection = {
       ...baseConn,
-      type: "elasticsearch",
-      apiKeyId: "${ELASTIC_API_KEY_ID}",
-      apiKeySecret: "${ELASTIC_API_KEY_SECRET}",
+      apiKeyId: "${SEED_API_KEY_ID}",
+      apiKeySecret: "${SEED_API_KEY_SECRET}",
     };
     const resolved = resolveConnectionCredentials(conn, []);
     expect(resolved.apiKeyId).toBe("seed-key-id");

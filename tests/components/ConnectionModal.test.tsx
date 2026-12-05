@@ -1925,8 +1925,8 @@ describe("ConnectionModal", () => {
       // certify nothing. So the derivation is held to the committed legacy declarations, read independently, and to
       // two names it must contain, and the derivation to the fields it exists for, the ones an engine declares for
       // itself, so its declared descriptor draws them. No bundled engine declares one since NETCONF and OPC UA moved
-      // into their provider packages, so that rule is held on a planted one: Elasticsearch's row with a field declared
-      // for itself, as a declaration states one.
+      // into their provider packages, so that rule is held on a planted one: MySQL's row with a field declared for
+      // itself, as a declaration states one.
       // The legacy declarations, read from their committed files rather than through the projected table.
       const legacy = shippedEngines()
         .filter(({ layout }) => layout === "legacy")
@@ -1951,9 +1951,9 @@ describe("ConnectionModal", () => {
       const planted = "plantedRegion";
       const plantedTable: FieldTable = {
         ...CONNECTION_FIELDS,
-        elasticsearch: [...CONNECTION_FIELDS.elasticsearch, planted],
+        mysql: [...CONNECTION_FIELDS.mysql, planted],
       };
-      const plantedDeclared: DeclaredTable = { ...BUNDLED_DECLARED_FIELDS, elasticsearch: [{ name: planted }] };
+      const plantedDeclared: DeclaredTable = { ...BUNDLED_DECLARED_FIELDS, mysql: [{ name: planted }] };
       expect(undeclaredFieldsOf(plantedTable, plantedDeclared)).not.toContain(planted);
       expect(engineFieldsOf(plantedTable)).toContain(planted);
       expect(undeclaredFieldsOf(plantedTable, BUNDLED_DECLARED_FIELDS)).toContain(planted);
@@ -2054,14 +2054,6 @@ describe("ConnectionModal", () => {
       ],
       ["druid", "druid", {}, CREDENTIALS_ONLY, {}],
       [
-        "elasticsearch",
-        "elasticsearch",
-        {},
-        { ...CREDENTIALS_ONLY, apiKeyId: "API Key ID", apiKeySecret: "API Key Secret" },
-        {},
-      ],
-      ["opensearch", "opensearch", {}, CREDENTIALS_ONLY, {}],
-      [
         "prometheus",
         "prometheus",
         {},
@@ -2148,13 +2140,6 @@ describe("ConnectionModal", () => {
         ["host", "port", "user", "password", "database", "localDataCenter"],
       ],
       ["libsql", "libsql", {}, labelsFor("host", "port", "user", "password"), ["host", "port", "user", "password"]],
-      [
-        "elasticsearch",
-        "elasticsearch",
-        {},
-        labelsFor("host", "port", "user", "password", "apiKeyId", "apiKeySecret"),
-        ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"],
-      ],
       ["etcd", "etcd", {}, labelsFor("host", "port", "user", "password"), ["host", "port", "user", "password"]],
       ["sqlite", "sqlite", {}, labelsFor("database"), ["database"]],
     ];

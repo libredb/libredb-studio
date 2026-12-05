@@ -490,7 +490,7 @@ describe("Studio's grant of each policy and MCP claim", () => {
     expect(granted.maskingExemptColumns).not.toBe(row);
     expect(Object.isFrozen(granted.maskingExemptColumns)).toBe(true);
     // Each engine's grants are frozen to their leaves, with a row and with none.
-    expect(frozen(grantOf("elasticsearch", BUNDLED_CLAIM_REQUESTS.elasticsearch))).toBe(true);
+    expect(frozen(grantOf("postgres", BUNDLED_CLAIM_REQUESTS.postgres))).toBe(true);
     expect(frozen(grantOf(UNRECORDED, request()))).toBe(true);
   });
 });
@@ -539,12 +539,6 @@ describe("Studio's grant of each connection claim", () => {
     ] as const;
 
     expect(tables.flatMap(([granted, record]) => differing(granted, record))).toEqual([]);
-    // Against an oracle the grant reader builds no part of: elasticsearch's register row, whose superseding fields are
-    // both text fields a connection form draws, so narrowing keeps them.
-    expect(legacyEngineGrants("elasticsearch").agentCredential).toEqual({
-      form: "pair",
-      supersededBy: ["apiKeyId", "apiKeySecret"],
-    });
     // Vacuity over every shipped engine's grants: each claim holds rows that differ from its restrictive value, and
     // none holds it everywhere.
     const granted = shippedEngines().map(({ grants }) => grants);
@@ -819,20 +813,23 @@ describe("Studio's grant of each connection claim", () => {
   });
 
   test("a seed agent credential request equal to the record's row is granted as that row, and any other, or one with no record, is read as null", () => {
-    const elasticsearch = legacyAgentCredentialTable().elasticsearch;
-    if (elasticsearch === null || elasticsearch === undefined)
-      throw new Error("elasticsearch takes no agent credential");
-    const of = (engine: string, agentCredential: ConnectionClaims["agentCredential"]) =>
-      grantOf(engine, request({}, {}, { agentCredential })).agentCredential;
+    // No legacy row names a superseding field since Elasticsearch moved into its provider package, so the row that
+    // names the API key pair is PostgreSQL's, crafted to.
+    const keyPair = { form: "pair" as const, supersededBy: ["apiKeyId", "apiKeySecret"] as const };
+    const keyed = rowWith("postgres", { agentCredential: keyPair });
+    const of = (
+      engine: string,
+      agentCredential: ConnectionClaims["agentCredential"],
+      row: RegisterRow | null = shippedRow(engine),
+    ) => grantOf(engine, request({}, {}, { agentCredential }), row).agentCredential;
     const pair = { form: "pair" as const, supersededBy: [] };
 
-    expect(elasticsearch.supersededBy).toEqual(["apiKeyId", "apiKeySecret"]);
-    expect(of("elasticsearch", { form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] })).toEqual(elasticsearch);
+    expect(of("postgres", keyPair, keyed)).toEqual(keyPair);
     expect(of("postgres", pair)).toEqual(legacyAgentCredentialTable().postgres);
     expect(of("postgres", { form: "secret", supersededBy: [] })).toBeNull();
-    expect(of("elasticsearch", pair)).toBeNull();
-    expect(of("elasticsearch", { form: "pair", supersededBy: ["apiKeySecret", "apiKeyId"] })).toBeNull();
-    expect(of("elasticsearch", { form: "pair", supersededBy: ["apiKeyId"] })).toBeNull();
+    expect(of("postgres", pair, keyed)).toBeNull();
+    expect(of("postgres", { form: "pair", supersededBy: ["apiKeySecret", "apiKeyId"] }, keyed)).toBeNull();
+    expect(of("postgres", { form: "pair", supersededBy: ["apiKeyId"] }, keyed)).toBeNull();
     expect(of("postgres", { form: "pair", supersededBy: ["apiKeyId"] })).toBeNull();
     // A field no row's narrowed credential may hold, a connection field the form draws but never as text, reads null.
     expect(of("postgres", { form: "pair", supersededBy: ["connectionString"] })).toBeNull();
@@ -1166,48 +1163,50 @@ describe("the register's legacy rows the grant reader reads", () => {
     );
   });
 
+  /** PostgreSQL's committed grants with its agent credential superseded by `fields`. */
+  function supersededBy(...fields: string[]): RegisterGrants {
+    const committed = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["postgres"]);
+    return { ...(committed.postgres as RegisterRow).grants, agentCredential: { form: "pair", supersededBy: fields } };
+  }
+
   test("legacyAgentCredentials answers each engine's agent credential of its legacy row, each superseding field found among the fields it is handed, frozen", () => {
-    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["elasticsearch", "postgres", "snowflake"]);
+    // No legacy row names a superseding field since Elasticsearch moved into its provider package, so PostgreSQL's row
+    // is crafted to name the API key pair, beside MySQL's and Snowflake's committed rows.
+    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["mysql", "snowflake"]);
     const credentials = legacyAgentCredentials(
-      Object.fromEntries(Object.entries(rows).map(([engine, row]) => [engine, row.grants])),
+      {
+        mysql: (rows.mysql as RegisterRow).grants,
+        postgres: supersededBy("apiKeyId", "apiKeySecret"),
+        snowflake: (rows.snowflake as RegisterRow).grants,
+      },
       BODY_CONNECTION_FIELDS,
     );
 
-    expect(Object.keys(credentials)).toEqual(["elasticsearch", "postgres", "snowflake"]);
-    expect(credentials.elasticsearch).toEqual({ form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] });
-    expect(credentials.postgres).toEqual({ form: "pair", supersededBy: [] });
+    expect(Object.keys(credentials)).toEqual(["mysql", "postgres", "snowflake"]);
+    expect(credentials.postgres).toEqual({ form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] });
+    expect(credentials.mysql).toEqual({ form: "pair", supersededBy: [] });
     expect(credentials.snowflake).toBeNull();
     expect(Object.isFrozen(credentials)).toBe(true);
-    expect(Object.isFrozen(credentials.elasticsearch)).toBe(true);
-    expect(Object.isFrozen(credentials.elasticsearch?.supersededBy)).toBe(true);
+    expect(Object.isFrozen(credentials.postgres)).toBe(true);
     expect(Object.isFrozen(credentials.postgres?.supersededBy)).toBe(true);
+    expect(Object.isFrozen(credentials.mysql?.supersededBy)).toBe(true);
   });
-
-  /** `engine`'s committed grants with its agent credential superseded by `field`. */
-  function supersededBy(engine: "elasticsearch" | "postgres", field: string): RegisterGrants {
-    const committed = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["elasticsearch", "postgres"]);
-    return { ...(committed[engine] as RegisterRow).grants, agentCredential: { form: "pair", supersededBy: [field] } };
-  }
 
   test("legacyAgentCredentials reads no engine's connection row: a drawn text field of another engine narrows, which the agent credential census refuses", () => {
     // The census in tests/unit/db/agent-credential-capability.test.ts holds every legacy row's superseding fields
     // among its engine's own connection fields; the load narrows against the vocabulary alone.
-    expect(legacyAgentCredentials({ postgres: supersededBy("postgres", "apiKeyId") }, BODY_CONNECTION_FIELDS)).toEqual({
+    expect(legacyAgentCredentials({ postgres: supersededBy("apiKeyId") }, BODY_CONNECTION_FIELDS)).toEqual({
       postgres: { form: "pair", supersededBy: ["apiKeyId"] },
     });
   });
 
   test("legacyAgentCredentials refuses by name a superseding field the fields it is handed do not hold", () => {
-    expect(() =>
-      legacyAgentCredentials({ elasticsearch: supersededBy("elasticsearch", "notAField") }, BODY_CONNECTION_FIELDS),
-    ).toThrow(
-      'the grant register\'s row for elasticsearch names "notAField" among the fields superseding its agent credential, which is not a text field a connection form draws',
+    expect(() => legacyAgentCredentials({ postgres: supersededBy("notAField") }, BODY_CONNECTION_FIELDS)).toThrow(
+      'the grant register\'s row for postgres names "notAField" among the fields superseding its agent credential, which is not a text field a connection form draws',
     );
     // A connection field the dialog's own layout draws, never a text field the renderer saves.
-    expect(() =>
-      legacyAgentCredentials({ elasticsearch: supersededBy("elasticsearch", "host") }, BODY_CONNECTION_FIELDS),
-    ).toThrow(
-      'the grant register\'s row for elasticsearch names "host" among the fields superseding its agent credential, which is not a text field a connection form draws',
+    expect(() => legacyAgentCredentials({ postgres: supersededBy("host") }, BODY_CONNECTION_FIELDS)).toThrow(
+      'the grant register\'s row for postgres names "host" among the fields superseding its agent credential, which is not a text field a connection form draws',
     );
   });
 
@@ -1672,8 +1671,9 @@ describe("Studio's grant of the agent overlay's command-shaped catalog read", ()
     expect(reviewed).toEqual(asked);
     // The declaration's request is its engine's server overlay's, which the declaration is generated from.
     expect(SHIPPED_DATABASE_TYPES.filter(overlayRequests)).toEqual(asked);
-    // Vacuity: the claim is granted on some shipped engines and not on others.
-    expect(granted).toEqual(["elasticsearch", "opensearch"]);
+    // No shipped legacy engine requests the claim since Elasticsearch and OpenSearch, the two that did, moved into
+    // their provider package; the case above holds the grant of a package's request against its register row.
+    expect(granted).toEqual([]);
     expect(BUNDLED_CLAIM_REQUESTS.postgres.agent.catalogReadCommandShaped).toBe(false);
   });
 });

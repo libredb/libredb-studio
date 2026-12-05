@@ -2,9 +2,8 @@
  * Where a type-id's provider triad lives (CLAUDE.md, the provider triad under "Rules & patterns"), in either of the
  * two layouts a provider can have.
  *
- * The legacy layout: code under `src/lib/db/providers/<family>/`, as the file `<type-id>.ts`, the directory
- * `<type-id>/` holding `index.ts`, or a directory `tests/helpers/provider-directory-map.ts` maps to the type-id; the
- * integration test `tests/integration/db/<type-id>-provider.test.ts`.
+ * The legacy layout: code under `src/lib/db/providers/<family>/`, as the file `<type-id>.ts` or the directory
+ * `<type-id>/` holding `index.ts`; the integration test `tests/integration/db/<type-id>-provider.test.ts`.
  * The package layout: the provider package `packages/provider-<name>/` whose provider manifest
  * (`libredb-provider.json`) declares the type-id among its `engines[].id`, with its code under `src/`, shared by every
  * type-id it serves, and the type-id's integration test `tests/integration/<type-id>-provider.test.ts`. A package
@@ -52,7 +51,6 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseType } from "@/lib/types";
 import { providerPackageDirectories, workspacePackageDirectories } from "../../scripts/workspace-packages.mjs";
-import { PROVIDER_DIRECTORY_MAP } from "./provider-directory-map";
 import { legacyStatementLanguageTable } from "./legacy-register";
 
 const statementLanguage = legacyStatementLanguageTable();
@@ -91,14 +89,10 @@ function isDirectory(root: string, segments: Segments): boolean {
   return existsSync(directory) && statSync(directory).isDirectory();
 }
 
-/** Every distinct place the legacy layout holds `type`'s code, by the three routes the module docblock names. */
+/** Every distinct place the legacy layout holds `type`'s code, by the two routes the module docblock names. */
 function legacyCode(root: string, type: DatabaseType): Segments[] {
   const found = new Map<string, Segments>();
   const add = (segments: Segments) => found.set(relative(segments), segments);
-  for (const [key, entry] of Object.entries(PROVIDER_DIRECTORY_MAP)) {
-    const directory = [...PROVIDERS, ...key.split("/")];
-    if (Object.values(entry.byPrefix).includes(type) && isDirectory(root, directory)) add(directory);
-  }
   const families = isDirectory(root, PROVIDERS)
     ? readdirSync(path.join(root, ...PROVIDERS)).filter((name) => isDirectory(root, [...PROVIDERS, name]))
     : [];
@@ -269,7 +263,7 @@ function resolve(root: string, type: DatabaseType): Resolution {
 
   if (code.length === 0) {
     problems.push(
-      `${type} has no code: none of ${relative([...PROVIDERS, "<family>", `${type}.ts`])}, ${relative([...PROVIDERS, "<family>", type, "index.ts"])} or a directory tests/helpers/provider-directory-map.ts maps to it exists.`,
+      `${type} has no code: neither ${relative([...PROVIDERS, "<family>", `${type}.ts`])} nor ${relative([...PROVIDERS, "<family>", type, "index.ts"])} exists.`,
     );
   }
   if (code.length > 1) problems.push(`${type} has code in more than one place: ${code.map(relative).join(", ")}.`);

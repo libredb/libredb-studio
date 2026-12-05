@@ -45,7 +45,7 @@
  *   its ABSENCE is what makes them answer "cancellation is not supported for this
  *   database type" - which is true - rather than reporting a cancellation that failed,
  *   and what makes the editor's control read "Stop waiting" here (#1364).
- *   `search/index.ts` declined the same method for the same reason (#424 Phase 1).
+ *   The search provider package offers no console cancel for the same reason (#424 Phase 1).
  *   The only bound on a running statement is the client-side `readTimeout`, after
  *   which this client stops WAITING and the coordinator carries on.
  * - THERE IS NO MAINTENANCE STATEMENT. Compaction, repair, flush and cleanup are
@@ -381,8 +381,8 @@ export class CassandraProvider extends SQLBaseProvider {
    *    a way that matters: sending the clause fails with an engine message about a
    *    keyword the user never typed, and dropping it silently returns page ONE while
    *    the editor appends it to what it already shows - duplicate rows presented as
-   *    new ones, which is a wrong ANSWER. `search/index.ts` refuses Elasticsearch's
-   *    identical gap the same way.
+   *    new ones, which is a wrong ANSWER. Elasticsearch's identical gap is refused the
+   *    same way, by Studio before anything is sent, under its package's `limit` page clause.
    * 2. `ALLOW FILTERING` - like ScyllaDB's `BYPASS CACHE` and `USING TIMEOUT` - is
    *    declared in the grammar as a clause that must FOLLOW the row bound, and the
    *    shared limiter places the bound before it (#1398). This provider used to

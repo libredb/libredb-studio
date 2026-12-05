@@ -4,10 +4,8 @@ import type { AgentEngineServerOverlays } from "@/lib/agent/languages/pack";
 import { CASSANDRA_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/cassandra";
 import { DB2_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/db2";
 import { DUCKDB_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/duckdb";
-import { ELASTICSEARCH_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/elasticsearch";
 import { LIBREDB_SERVER_OVERLAY } from "@/lib/agent/languages/libredbkv/engines/libredb";
 import { MYSQL_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/mysql";
-import { OPENSEARCH_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/opensearch";
 import { ORACLE_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/oracle";
 import { POSTGRES_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/postgres";
 
@@ -16,10 +14,8 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   cassandra: Object.freeze({ ...CASSANDRA_SERVER_OVERLAY }),
   db2: Object.freeze({ ...DB2_SERVER_OVERLAY }),
   duckdb: Object.freeze({ ...DUCKDB_SERVER_OVERLAY }),
-  elasticsearch: Object.freeze({ ...ELASTICSEARCH_SERVER_OVERLAY }),
   libredb: Object.freeze({ ...LIBREDB_SERVER_OVERLAY }),
   mysql: Object.freeze({ ...MYSQL_SERVER_OVERLAY }),
-  opensearch: Object.freeze({ ...OPENSEARCH_SERVER_OVERLAY }),
   oracle: Object.freeze({ ...ORACLE_SERVER_OVERLAY }),
   postgres: Object.freeze({ ...POSTGRES_SERVER_OVERLAY }),
 } satisfies AgentEngineServerOverlays);

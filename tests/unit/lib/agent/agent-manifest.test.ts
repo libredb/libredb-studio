@@ -598,14 +598,14 @@ describe("workflowAvailability", () => {
   });
 
   test("on a shipped engine with a catalog read and no estimating plan, the refusal claims no missing catalog", () => {
-    const refused = workflowAvailability("agent", "query-optimization", legacyAgentEngine("elasticsearch"));
+    const refused = workflowAvailability("agent", "query-optimization", legacyAgentEngine("db2"));
     expect(refused).toEqual({
       open: false,
       cause: "requirement-unmet",
       sentence:
         "This workflow needs both a catalog read and an estimating plan, and agent mode has no verified composition of both for this engine, so this workflow's tools could only refuse. Workflows that need less still run here, the operations workflow among them, and plan mode drafts here.",
     });
-    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("elasticsearch"))).toMatchObject({
+    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("db2"))).toMatchObject({
       open: true,
     });
   });

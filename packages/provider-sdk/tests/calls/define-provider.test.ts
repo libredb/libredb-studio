@@ -1319,7 +1319,7 @@ describe("checkProviderModule", () => {
 const DIALECT_AT = "/manifest/engines/0/agent/overlay/dialect";
 
 /**
- * The minimal manifest's one engine as an SQL engine naming eight of the nine overlay functions Studio binds, its
+ * The minimal manifest's one engine as an SQL engine naming eight of the ten overlay functions Studio binds, its
  * column and relation composers one function under one name, changed by `change`.
  */
 function sqlManifest(change: (draft: Json) => void = () => {}): Json {

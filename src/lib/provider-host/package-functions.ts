@@ -8,15 +8,16 @@
  * table are never reached). It runs on Studio's server only, in process.
  *
  * The call is synchronous, with `this` undefined, and hands frozen copies: a plain record argument (a selector) as a
- * frozen shallow copy, a list argument (a statistics read's rows) as a frozen list of frozen shallow copies of its plain
+ * frozen shallow copy, a list argument (a statistics read's rows, or a catalog read's rows a row mapper is handed with
+ * its kind) as a frozen list of frozen shallow copies of its plain
  * records, a map argument (a capture's rows by kind) as a new map of such lists, and anything else (a text, a number,
  * Studio's literal writer) as it is. So a function that writes into what it was handed fails or writes into its own
  * copy, and the run's own values are left as they were. A map's copy is not frozen, so a write into it succeeds in the
  * function's own copy; the answer's bound is read from Studio's own arguments, which that write never reaches.
  *
  * The answer is held to its slot's form and bound by the SDK's `checkFunctionAnswer`, after a Proxy answer is refused
- * before anything reads it, and the value answered is the check's: a statistics read's estimates and a catalog
- * capture's tables are Studio's own copy. Every slot's call runs through one private step, `invokePackageFunction`, so
+ * before anything reads it, and the value answered is the check's: a statistics read's estimates, a catalog
+ * capture's tables and a row mapper's catalog rows are Studio's own copy. Every slot's call runs through one private step, `invokePackageFunction`, so
  * the call, the answer's check and the failure log are written once.
  *
  * A catalog capture's builder is called through `callCaptureBuilder`, which hands it a resolver of its own that answers
@@ -103,6 +104,7 @@
 import { types } from "node:util";
 import {
   AGENT_COMPOSED_SQL_DENY_CODES,
+  type AgentCatalogKind,
   type AgentCatalogSelector,
   type AgentComposedSqlDenyCode,
   AgentComposedSqlError,
@@ -143,6 +145,10 @@ export interface PackageFunctionArguments {
   readonly "/agent/overlay/dialect/catalogRead/compose/indexes": PackageFunctionArguments["/agent/overlay/dialect/catalogRead/compose/columns"];
   readonly "/agent/overlay/dialect/catalogRead/compose/statistics": PackageFunctionArguments["/agent/overlay/dialect/catalogRead/compose/columns"];
   readonly "/agent/overlay/dialect/catalogRead/declaredSchema": readonly [schema: string];
+  readonly "/agent/overlay/dialect/catalogRead/mapRows": readonly [
+    kind: AgentCatalogKind,
+    rows: readonly Record<string, unknown>[],
+  ];
   readonly "/agent/overlay/dialect/profileComposition/shapeTests/email": readonly [
     quotedColumn: string,
     likePattern: string,
@@ -274,6 +280,7 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/agent/overlay/dialect/catalogRead/compose/indexes": "its catalog read of indexes",
   "/agent/overlay/dialect/catalogRead/compose/statistics": "its catalog read of statistics",
   "/agent/overlay/dialect/catalogRead/declaredSchema": "its schema fold",
+  "/agent/overlay/dialect/catalogRead/mapRows": "its catalog row mapper",
   "/agent/overlay/dialect/profileComposition/shapeTests/email": "its email shape test",
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": "its digit run shape test",
   "/agent/overlay/dialect/statistics/build": "its statistics builder",
@@ -314,6 +321,7 @@ const FAILURE_LINES: Readonly<Record<AnsweredFunctionSlot, string>> = Object.fre
   "/agent/overlay/dialect/catalogRead/compose/indexes": AGENT_FAILURE_LINE,
   "/agent/overlay/dialect/catalogRead/compose/statistics": AGENT_FAILURE_LINE,
   "/agent/overlay/dialect/catalogRead/declaredSchema": AGENT_FAILURE_LINE,
+  "/agent/overlay/dialect/catalogRead/mapRows": AGENT_FAILURE_LINE,
   "/agent/overlay/dialect/profileComposition/shapeTests/email": AGENT_FAILURE_LINE,
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": AGENT_FAILURE_LINE,
   "/agent/overlay/dialect/statistics/build": AGENT_FAILURE_LINE,
