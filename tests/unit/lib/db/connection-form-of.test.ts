@@ -341,10 +341,18 @@ describe("sslPanelOffered", () => {
 
 describe("connectionFieldStarts", () => {
   test("a select with no None choice starts at its declared absent value, before its first choice", () => {
-    expect(connectionFieldStarts(CONNECTION_FORM.snowflake)).toEqual({
-      ...initialFieldValues(),
-      authMethod: "keypair",
-    });
+    expect(
+      connectionFieldStarts({
+        connectionFields: ["host", "authMethod"],
+        fieldOptions: {
+          authMethod: [
+            { value: "keypair", label: "Key pair" },
+            { value: "pat", label: "Access token" },
+          ],
+        },
+        fieldDefaults: { authMethod: "keypair" },
+      }),
+    ).toEqual({ ...initialFieldValues(), authMethod: "keypair" });
     expect(
       connectionFieldStarts({
         connectionFields: ["authMethod"],

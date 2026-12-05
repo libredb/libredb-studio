@@ -835,8 +835,8 @@ describe("Studio's grant of each connection claim", () => {
     expect(of("postgres", { form: "pair", supersededBy: ["connectionString"] })).toBeNull();
     expect(of("postgres", null)).toBeNull();
     // A row that grants no agent credential reads any request as null.
-    expect(legacyAgentCredentialTable().snowflake).toBeNull();
-    expect(of("snowflake", pair)).toBeNull();
+    expect(legacyAgentCredentialTable().duckdb).toBeNull();
+    expect(of("duckdb", pair)).toBeNull();
     expect(of(UNRECORDED, pair)).toBeNull();
     expect(of(UNRECORDED, null)).toBeNull();
   });
@@ -1068,18 +1068,14 @@ describe("Studio's grant of each agent mode claim", () => {
 
   test("StatementLanguageRequest is a bundled engine's requested statement language as its literal type", () => {
     const postgres: StatementLanguageRequest<"postgres"> = "sql";
-    const snowflake: StatementLanguageRequest<"snowflake"> = null;
     // @ts-expect-error The request's literal type, never the claim's whole vocabulary.
     const postgresAsKubectl: StatementLanguageRequest<"postgres"> = "kubectl";
-    // @ts-expect-error An engine that requests no language reads null alone.
-    const snowflakeAsSql: StatementLanguageRequest<"snowflake"> = "sql";
 
-    expect([postgres, snowflake]).toEqual([
-      BUNDLED_CLAIM_REQUESTS.postgres.agent.statementLanguage,
-      BUNDLED_CLAIM_REQUESTS.snowflake.agent.statementLanguage,
-    ]);
-    // The two refused assignments hold whatever they were handed at run time; typecheck is what refuses them.
-    expect<unknown[]>([postgresAsKubectl, snowflakeAsSql]).toEqual(["kubectl", "sql"]);
+    // Every legacy engine requests a statement language since Snowflake, the last that requested none, moved into its
+    // package, so the null request has no bundled subject.
+    expect(postgres).toBe(BUNDLED_CLAIM_REQUESTS.postgres.agent.statementLanguage);
+    // The refused assignment holds whatever it was handed at run time; typecheck is what refuses it.
+    expect<unknown>(postgresAsKubectl).toBe("kubectl");
   });
 
   test("an agent mode claim value outside its vocabulary is refused by name, naming the claim and the engine", () => {
@@ -1171,21 +1167,21 @@ describe("the register's legacy rows the grant reader reads", () => {
 
   test("legacyAgentCredentials answers each engine's agent credential of its legacy row, each superseding field found among the fields it is handed, frozen", () => {
     // No legacy row names a superseding field since Elasticsearch moved into its provider package, so PostgreSQL's row
-    // is crafted to name the API key pair, beside MySQL's and Snowflake's committed rows.
-    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["mysql", "snowflake"]);
+    // is crafted to name the API key pair, beside MySQL's and DuckDB's committed rows.
+    const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), ["duckdb", "mysql"]);
     const credentials = legacyAgentCredentials(
       {
+        duckdb: (rows.duckdb as RegisterRow).grants,
         mysql: (rows.mysql as RegisterRow).grants,
         postgres: supersededBy("apiKeyId", "apiKeySecret"),
-        snowflake: (rows.snowflake as RegisterRow).grants,
       },
       BODY_CONNECTION_FIELDS,
     );
 
-    expect(Object.keys(credentials)).toEqual(["mysql", "postgres", "snowflake"]);
+    expect(Object.keys(credentials)).toEqual(["duckdb", "mysql", "postgres"]);
     expect(credentials.postgres).toEqual({ form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] });
     expect(credentials.mysql).toEqual({ form: "pair", supersededBy: [] });
-    expect(credentials.snowflake).toBeNull();
+    expect(credentials.duckdb).toBeNull();
     expect(Object.isFrozen(credentials)).toBe(true);
     expect(Object.isFrozen(credentials.postgres)).toBe(true);
     expect(Object.isFrozen(credentials.postgres?.supersededBy)).toBe(true);
@@ -1222,11 +1218,10 @@ describe("the register's legacy rows the grant reader reads", () => {
     expect(SHIPPED_DATABASE_TYPES.map((engine) => legacyEngineGrants(engine).servesOneSession)).toEqual(
       SHIPPED_DATABASE_TYPES.map((engine) => grantsOf(engine).servesOneSession),
     );
-    // Vacuity: each holds some shipped engines and leaves others out.
-    for (const list of [executing, oneSession]) {
-      expect(list.length).toBeGreaterThan(0);
-      expect(list.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
-    }
+    // Vacuity: each holds some shipped engines, and the one-session list leaves others out. Every legacy row grants
+    // agent execution since Snowflake, the last that granted none, moved into its provider package (backlog PP392).
+    for (const list of [executing, oneSession]) expect(list.length).toBeGreaterThan(0);
+    expect(oneSession.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
   });
 });
 
@@ -1703,9 +1698,7 @@ describe("the statement language an engine requests", () => {
     });
     expect(mismatched).toEqual([]);
     // Vacuity: some legacy engines request a language and some do not.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => !legacyEngineGrants(type).requestsStatementLanguage)).toEqual([
-      "snowflake",
-    ]);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => !legacyEngineGrants(type).requestsStatementLanguage)).toEqual([]);
   });
 });
 

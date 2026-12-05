@@ -27,7 +27,7 @@ export interface HeldNames {
    * own registration of such an id would win over the data, silently.
    */
   readonly editorOwnLanguages: readonly string[];
-  /** The sql-formatter languages Studio's own engines state. */
+  /** The languages Studio's SQL formatter formats. */
   readonly formatterLanguages: readonly string[];
 }
 

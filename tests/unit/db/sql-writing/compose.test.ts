@@ -18,7 +18,6 @@ import {
   ORACLE_COLUMN_WRITERS,
   ORACLE_TEMPORAL_LITERAL,
 } from "@/lib/db/providers/sql/oracle-sql-writing";
-import { SNOWFLAKE_DECLARE_FROM_SAMPLE } from "@/lib/db/providers/sql/snowflake/sql-writing";
 import { randomUUID } from "node:crypto";
 import { SHARED_SQL_WRITING_FUNCTIONS, type SqlWritingSlot } from "@libredb/provider-sdk/sql";
 import {
@@ -469,7 +468,8 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     expect(SQL_WRITING_FUNCTIONS.temporalLiterals.oracle?.temporalLiteral).toBe(ORACLE_TEMPORAL_LITERAL);
     expect(SQL_WRITING_FUNCTIONS.boundEdits.oracle?.boundEdit).toBe(ORACLE_BOUND_EDIT);
     expect(SQL_WRITING_FUNCTIONS.columnWriters.oracle?.columnWriters).toBe(ORACLE_COLUMN_WRITERS);
-    expect(SQL_WRITING_FUNCTIONS.declareFromSamples.snowflake?.declareFromSample).toBe(SNOWFLAKE_DECLARE_FROM_SAMPLE);
+    // No bundled engine binds a declaration from a sample since the last that did moved into its package.
+    expect(SQL_WRITING_FUNCTIONS.declareFromSamples).toEqual({});
     // No vocabulary name is a slot's own name, so an engine's own name is never read as a shared one.
     const slotNames = Object.values(KIND_SLOTS).map(({ slot }) => slot);
     expect(

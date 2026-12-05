@@ -32,14 +32,4 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["postgres://"] as const) }),
     seedCheck: null,
   }),
-  snowflake: Object.freeze({
-    scheme: null,
-    urlTls: null,
-    paste: Object.freeze({
-      reader: "pasteReader",
-      catchAll: false,
-      formats: Object.freeze(["jdbc:snowflake://", "snowflake://", "a Snowflake account URL or host"] as const),
-    }),
-    seedCheck: "seedCheck",
-  }),
 });

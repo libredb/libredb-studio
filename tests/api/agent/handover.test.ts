@@ -61,7 +61,7 @@ import {
   AGENT_PACKAGE_LANGUAGE,
   agentPackageCatalog,
 } from "../../helpers/agent-package-catalog";
-import { withCatalog } from "../../helpers/package-catalog";
+import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 
 // The replay's statement runs through the host core's read-only execute, so this file installs one for its requests.
@@ -530,15 +530,18 @@ describe("POST /api/agent/runs/[runId]/handover", () => {
   test("refuses to replay on an engine the review record does not list, naming it, and never calls queryReadOnly", async () => {
     // Whatever acquirer hands the provider over: the refusal is core's, keyed on the resolved connection's type, in
     // the read path every replay passes, not the factory's alone.
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:sales", name: "Sales", type: "snowflake" });
+    // Every legacy engine is on the review record since Snowflake's move, so PostgreSQL's record is crafted off it.
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:sales", name: "Sales", type: "postgres" });
     const errorLog = spyOn(logger, "error").mockImplementation(() => {});
     try {
-      const res = await POST(request(), params());
+      const res = await withCatalog(craftedCatalog({ postgres: { agentExecution: false } }), () =>
+        POST(request(), params()),
+      );
       const body = await parseResponseJSON<{ error: string }>(res);
 
       expect(res.status).toBe(500);
       expect(body.error).toBe(
-        'Provider type "snowflake" is not on the review record of engines that run agent and MCP statements, so no statement is sent on it, whatever its provider implements',
+        'Provider type "postgres" is not on the review record of engines that run agent and MCP statements, so no statement is sent on it, whatever its provider implements',
       );
       expect(mockQueryReadOnly).not.toHaveBeenCalled();
       expect(mockQuery).not.toHaveBeenCalled();

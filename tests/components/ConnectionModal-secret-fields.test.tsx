@@ -9,6 +9,7 @@ import { getDBConfig, isFileBased, offersSshTunnel, sslPanelOffered } from "@/li
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { pemArmour } from "../helpers/pem-armour";
 
 /**
  * Every field of the connection dialog that holds a secret or key material keeps the browser's spell checker and
@@ -115,31 +116,25 @@ describe("the connection dialog's secret fields turn spell checking, autocorrect
     expect(offending(found)).toEqual([]);
   });
 
-  test("on Snowflake's key-pair and access-token sign-in methods", () => {
-    // Each sign-in method draws its own credential, so each is walked on Snowflake's own form: the key and its
-    // passphrase for a key pair, the token in the password box for an access token. The Host box counts as well,
-    // since it takes a pasted account URL, and is added by id because its placeholder is the identifier alone.
-    renderDialog();
-    fireEvent.click(screen.getByRole("button", { name: getDBConfig("snowflake").label }));
-    const drawn: Record<string, string[]> = {};
+  test("on a planted engine whose form takes a private key, its passphrase and a token", () => {
+    // No bundled engine draws the key and passphrase boxes, so a planted package engine whose fields take them is
+    // walked: the key under its PEM placeholder, the passphrase and the token as masked boxes.
+    const catalog = plantedClientCatalog(["acmekeys"], [], {
+      acmekeys: (engine) => {
+        (engine as Record<string, unknown>).displayName = "Acme Keys";
+        const connection = engine.connection as Record<string, unknown>;
+        connection.fields = ["host", "port", "user", "privateKey", "privateKeyPassphrase", "password"];
+        (connection.dialog as Record<string, unknown>).placeholders = [
+          { field: "privateKey", text: pemArmour("BEGIN") },
+        ];
+      },
+    }).client;
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog });
+    fireEvent.click(screen.getByRole("button", { name: "Acme Keys" }));
     const found = new Map<string, Field>();
-    for (const method of ["keypair", "pat"]) {
-      fireEvent.change(document.getElementById("authMethod") as HTMLSelectElement, { target: { value: method } });
-      const fields = new Map<string, Field>();
-      collect(fields);
-      // Account takes a pasted account URL, which can carry a token, though its placeholder no longer shows one.
-      const account = document.getElementById("host") as Field;
-      fields.set(keyOf(account), account.cloneNode() as Field);
-      drawn[method] = [...fields.keys()].sort();
-      for (const [key, field] of fields) {
-        found.set(`${method}:${key}`, field);
-        reached.set(key, field);
-      }
-    }
-    expect(drawn).toEqual({
-      keypair: ["host", "privateKey", "privateKeyPassphrase"],
-      pat: ["host", "password"],
-    });
+    collect(found);
+    for (const [key, field] of found) reached.set(key, field);
+    expect([...found.keys()].sort()).toEqual(["password", "privateKey", "privateKeyPassphrase"]);
     expect(offending(found)).toEqual([]);
   });
 

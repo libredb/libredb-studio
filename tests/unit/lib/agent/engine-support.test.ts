@@ -130,11 +130,8 @@ describe("the agent execution review rows", () => {
     expect(measured.sort()).toEqual([...AGENT_EXECUTION].sort());
   });
 
-  test("snowflake still offers no read-only statement path, so agent mode does not execute on it", async () => {
-    expect(databaseTypes).toContain("snowflake");
-    expect(await hasReadOnlyPath("snowflake")).toBe(false);
-    expect(AGENT_EXECUTION).not.toContain("snowflake");
-  });
+  // Every legacy provider offers a read-only statement path since Snowflake, the last that offered none, moved into its
+  // provider package (backlog PP392).
 });
 
 /**

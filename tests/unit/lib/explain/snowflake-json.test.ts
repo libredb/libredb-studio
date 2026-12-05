@@ -252,14 +252,14 @@ describe("reading the plan", () => {
   });
 
   test("the plan the trial captured for M26 is drawn whole", () => {
-    // EXPLAIN USING JSON SELECT * FROM every_type, Snowflake 10.37.100, 2026-10-12: one row, the plan as its text.
-    const item = JSON.parse(
+    // EXPLAIN USING JSON SELECT * FROM every_type, Snowflake 10.37.100, 2026-10-12: one row, the plan as its text, kept
+    // here from the trial capture its provider package holds (the fixture's source names it).
+    const { content } = JSON.parse(
       readFileSync(
-        join(import.meta.dir, "..", "..", "..", "fixtures", "snowflake", "trial-2026-10-12-v10.37.100", "M26.json"),
+        join(import.meta.dir, "..", "..", "..", "fixtures", "explain", "snowflake-json-m26-plan.json"),
         "utf8",
       ),
-    ) as { exchanges: { response: { rows?: { firstRow: string[] } } }[] };
-    const content = item.exchanges[1].response.rows?.firstRow[0];
+    ) as { content: string };
     const plan = snowflakeJsonStrategy.extractPlan({ rows: [{ content }] });
     const model = snowflakeJsonStrategy.toRenderModel(plan);
     const root = model?.kind === "tree" ? model.root : null;

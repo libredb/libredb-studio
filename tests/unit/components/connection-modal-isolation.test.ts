@@ -61,20 +61,15 @@ const isBodyField = (text: string) => (BODY_CONNECTION_FIELDS as readonly string
 
 /**
  * The drawn fields the form hook still reads by name, each for logic of its own rather than for holding the value:
- * a pasted connection string fills these by name, the probe and the credential warning read the login, and the
- * sign-in method decides which credential a paste keeps. `privateKey` is spelled only as the SSH tunnel's sign-in
- * method, a word of the tunnel's own. Every other drawn field is held, reset, loaded, imported and saved through the
+ * a pasted connection string fills these by name, and the probe and the credential warning read the login.
+ * `privateKey` is spelled only as the SSH tunnel's sign-in method, a word of the tunnel's own. Every other drawn field is held, reset, loaded, imported and saved through the
  * descriptor registry, so a new one is a descriptor row and never an edit of the hook.
  */
 const NAMED_IN_FORM_HOOK: ReadonlySet<BodyConnectionField> = new Set<BodyConnectionField>([
   "user",
   "password",
   "database",
-  "schema",
   "warehouse",
-  "role",
-  "privateKeyPassphrase",
-  "authMethod",
   "privateKey",
 ]);
 

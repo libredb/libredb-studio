@@ -34,6 +34,12 @@ import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
+import {
+  CLOSED_ENGINE,
+  CLOSED_LABEL,
+  closedAgentEngine,
+  closedClientCatalog,
+} from "../../../helpers/closed-agent-engine";
 import { plantedClientCatalog, withAgentRail, withGrants } from "../../../helpers/planted-client-catalog";
 import {
   agentRailOfRecords,
@@ -81,7 +87,7 @@ const EXECUTION_ENGINE_NAMES = labelsOf(AGENT_EXECUTION);
 /** The same engines' display names, as the posture is handed them. */
 const EXECUTION_ENGINE_LABELS = AGENT_EXECUTION.map((type) => getDBConfig(type).label);
 /** The browser's copy of the bundled catalog, the one GET /api/engines answers with nothing installed. */
-const CATALOG = bundledClientCatalog();
+const CATALOG = closedClientCatalog();
 const WORKFLOW_TYPES = Object.keys(AGENT_WORKFLOW_BUDGETS) as AgentRunWorkflowType[];
 const STATEMENT_BUDGETS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
 
@@ -170,8 +176,8 @@ describe("agentPosture in plan mode", () => {
     const onSpark = agentPosture({
       catalog: CATALOG,
       mode: "planning",
-      engine: "snowflake",
-      engineLabel: getDBConfig("snowflake").label,
+      engine: CLOSED_ENGINE,
+      engineLabel: CLOSED_LABEL,
       handover: false,
     });
     const onPostgres = agentPosture({
@@ -279,51 +285,51 @@ describe("agentPosture in agent mode, where it cannot execute", () => {
     const posture = agentPosture({
       catalog: CATALOG,
       mode: "agent",
-      engine: "snowflake",
-      engineLabel: getDBConfig("snowflake").label,
+      engine: CLOSED_ENGINE,
+      engineLabel: CLOSED_LABEL,
       handover: false,
     });
 
     expect(posture.tone).toBe("blocked");
-    expect(posture.headline).toBe("Cannot execute on Snowflake");
+    expect(posture.headline).toBe("Cannot execute on Acme Store");
     expect(posture.qualifier).toBe("plan mode drafts here, and the operations workflow still runs");
-    expect(posture.title).toBe("Agent mode has no read-only statement path on Snowflake");
+    expect(posture.title).toBe("Agent mode has no read-only statement path on Acme Store");
     expect(posture.body).toBe(
-      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Snowflake a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine.`,
+      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine.`,
     );
   });
 
   test("the start refusal names the engine by its label and the operations workflow only where it opens, and the no-adapter sentence where it opens is the legacy posture's body", () => {
-    const snowflake = { ...legacyAgentEngine("snowflake"), displayName: "Snowflake" };
-    const unread = { ...snowflake, grants: { ...snowflake.grants, agentReadings: [] } };
+    const closed = { ...closedAgentEngine(), displayName: CLOSED_LABEL };
+    const unread = { ...closed, grants: { ...closed.grants, agentReadings: [] } };
     const noAdapter = { open: false, cause: "no-adapter" } as const;
-    expect(startRefusalSentence(noAdapter, snowflake, CATALOG)).toBe(
+    expect(startRefusalSentence(noAdapter, closed, CATALOG)).toBe(
       agentPosture({
         catalog: CATALOG,
         mode: "agent",
-        engine: "snowflake",
-        engineLabel: getDBConfig("snowflake").label,
+        engine: CLOSED_ENGINE,
+        engineLabel: CLOSED_LABEL,
         handover: false,
       }).body,
     );
-    expect(startRefusalSentence(noAdapter, snowflake, CATALOG)).toBe(
-      noAdapterSentence("Snowflake", true, EXECUTION_ENGINE_LABELS),
+    expect(startRefusalSentence(noAdapter, closed, CATALOG)).toBe(
+      noAdapterSentence("Acme Store", true, EXECUTION_ENGINE_LABELS),
     );
     expect(startRefusalSentence(noAdapter, unread, CATALOG)).toBe(
-      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Snowflake a run whose workflow sends a statement is refused when it is started, before a run is opened. Plan mode drafts on every engine.`,
+      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a run whose workflow sends a statement is refused when it is started, before a run is opened. Plan mode drafts on every engine.`,
     );
-    for (const engine of [snowflake, unread]) {
+    for (const engine of [closed, unread]) {
       const opens = manifest.operationsWorkflowOpens(engine);
       expect(startRefusalSentence({ open: false, cause: "not-reviewed" }, engine, CATALOG)).toBe(
-        manifest.notReviewedSentence("Snowflake", opens),
+        manifest.notReviewedSentence("Acme Store", opens),
       );
       expect(startRefusalSentence({ open: false, cause: "no-statement-session" }, engine, CATALOG)).toBe(
-        manifest.noStatementSessionSentence("Snowflake", opens),
+        manifest.noStatementSessionSentence("Acme Store", opens),
       );
     }
     for (const cause of ["no-variant", "requirement-unmet"] as const) {
       expect(
-        startRefusalSentence({ open: false, cause, sentence: "The manifest's own sentence." }, snowflake, CATALOG),
+        startRefusalSentence({ open: false, cause, sentence: "The manifest's own sentence." }, closed, CATALOG),
       ).toBe("The manifest's own sentence.");
     }
   });
@@ -332,14 +338,16 @@ describe("agentPosture in agent mode, where it cannot execute", () => {
     const posture = agentPosture({
       catalog: CATALOG,
       mode: "agent",
-      engine: "snowflake",
-      engineLabel: getDBConfig("snowflake").label,
+      engine: CLOSED_ENGINE,
+      engineLabel: CLOSED_LABEL,
       handover: true,
     });
 
     expect(posture.tone).toBe("blocked");
-    expect(posture.headline).toBe("Cannot execute on Snowflake");
-    expect(posture.body).toContain("On Snowflake a run whose workflow sends a statement is refused when it is started");
+    expect(posture.headline).toBe("Cannot execute on Acme Store");
+    expect(posture.body).toContain(
+      "On Acme Store a run whose workflow sends a statement is refused when it is started",
+    );
   });
 
   test("no resolved connection claims nothing about an engine it has not seen", () => {
@@ -633,8 +641,8 @@ describe("the agent rail's words of a language declared as data", () => {
       agentPosture({
         catalog: CATALOG,
         mode: "planning",
-        engine: "snowflake",
-        engineLabel: "Snowflake",
+        engine: CLOSED_ENGINE,
+        engineLabel: CLOSED_LABEL,
         handover: false,
       }),
     );
@@ -657,7 +665,7 @@ describe("the agent rail's words of a language declared as data", () => {
       ]);
     }
     // An engine granted no language reads none.
-    expect(railLanguageOf(CATALOG.engines.find(({ id }) => id === "snowflake") as never)).toBeNull();
+    expect(railLanguageOf(CATALOG.engines.find(({ id }) => id === CLOSED_ENGINE) as never)).toBeNull();
   });
 
   test("plan mode on an engine granted a declared language shows the plan posture its catalog entry carries", () => {
@@ -777,8 +785,8 @@ describe("the engine names follow the catalog", () => {
     const blocked = agentPosture({
       catalog: three,
       mode: "agent",
-      engine: "snowflake",
-      engineLabel: getDBConfig("snowflake").label,
+      engine: CLOSED_ENGINE,
+      engineLabel: CLOSED_LABEL,
       handover: false,
     });
     expect(blocked.body).toContain(`boundary it declares: ${namedList(names)}.`);
@@ -829,21 +837,21 @@ describe("the engine names follow the catalog", () => {
     expect(agentPosture({ ...base, catalog: read }).body).toBe(manifest.notReviewedSentence("Acme Store", true));
     // A value the catalog does not serve is refused by name before every arm, plan mode's included.
     for (const mode of ["agent", "planning"] as const) {
-      expect(() => agentPosture({ ...base, mode, catalog: CATALOG })).toThrow(UnknownProviderError);
+      expect(() => agentPosture({ ...base, mode, catalog: bundledClientCatalog() })).toThrow(UnknownProviderError);
     }
   });
 
   test("the start refusal names the executing engines of the catalog it is given", () => {
-    const snowflake = { ...legacyAgentEngine("snowflake"), displayName: "Snowflake" };
+    const closed = { ...closedAgentEngine(), displayName: CLOSED_LABEL };
     const noAdapter = { open: false, cause: "no-adapter" } as const;
     // With nothing installed, today's sentence, byte for byte.
-    expect(startRefusalSentence(noAdapter, snowflake, CATALOG)).toBe(
-      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Snowflake a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine.`,
+    expect(startRefusalSentence(noAdapter, closed, CATALOG)).toBe(
+      `Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: ${EXECUTION_ENGINE_NAMES}. On Acme Store a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine.`,
     );
     // An admitted package engine whose grants hold agent execution is named, in the catalog's order.
     const planted = withGrants(plantedClientCatalog(["acmestoreone"]).client, "acmestoreone", { agentExecution: true });
     const name = planted.engines.find((engine) => engine.id === "acmestoreone")?.client.displayName as string;
-    expect(startRefusalSentence(noAdapter, snowflake, planted)).toContain(
+    expect(startRefusalSentence(noAdapter, closed, planted)).toContain(
       `boundary it declares: ${namedList([...EXECUTION_ENGINE_LABELS, name])}.`,
     );
   });
@@ -862,8 +870,13 @@ describe("the engine names follow the catalog", () => {
 
   test("the list is read per call, so nothing in the copy is frozen at module load", () => {
     expect(
-      agentPosture({ catalog: CATALOG, mode: "agent", engine: "snowflake", engineLabel: "Snowflake", handover: false })
-        .body,
+      agentPosture({
+        catalog: CATALOG,
+        mode: "agent",
+        engine: CLOSED_ENGINE,
+        engineLabel: CLOSED_LABEL,
+        handover: false,
+      }).body,
     ).toContain(`boundary it declares: ${EXECUTION_ENGINE_NAMES}.`);
   });
 });
@@ -932,12 +945,12 @@ describe("a connection whose last run was refused for the connection itself", ()
       agentPosture({
         catalog: CATALOG,
         mode: "agent",
-        engine: "snowflake",
-        engineLabel: "Snowflake",
+        engine: CLOSED_ENGINE,
+        engineLabel: CLOSED_LABEL,
         handover: false,
         refusedHere: refusal,
       }).headline,
-    ).toContain("Snowflake");
+    ).toContain(CLOSED_LABEL);
   });
 });
 
@@ -1077,15 +1090,21 @@ describe("core decides the tone and the headline from the arm and the review rec
   });
 
   test("the unsupported arm on an engine that offers no reading names only plan mode as the way forward", () => {
-    const unread = withGrants(CATALOG, "snowflake", { agentReadings: [] });
+    const unread = withGrants(CATALOG, CLOSED_ENGINE, { agentReadings: [] });
     expect(
-      agentPosture({ catalog: unread, mode: "agent", engine: "snowflake", engineLabel: "Snowflake", handover: false }),
+      agentPosture({
+        catalog: unread,
+        mode: "agent",
+        engine: CLOSED_ENGINE,
+        engineLabel: CLOSED_LABEL,
+        handover: false,
+      }),
     ).toEqual({
       tone: "blocked",
-      headline: "Cannot execute on Snowflake",
+      headline: "Cannot execute on Acme Store",
       qualifier: "plan mode drafts here",
-      title: "Agent mode has no read-only statement path on Snowflake",
-      body: noAdapterSentence("Snowflake", false, EXECUTION_ENGINE_LABELS),
+      title: "Agent mode has no read-only statement path on Acme Store",
+      body: noAdapterSentence("Acme Store", false, EXECUTION_ENGINE_LABELS),
     });
   });
 

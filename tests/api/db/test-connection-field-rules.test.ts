@@ -144,9 +144,9 @@ describe("POST /api/db/test-connection and the connection dialog's field rules",
       }
     }
     expect(disagreements).toEqual([]);
-    // The control that the corpus holds refusals at all. Its size falls with each engine that moves into a package
-    // (391 after Apache Spark's move), so no share of the fleet is held.
-    expect(refused).toBeGreaterThan(0);
+    // The corpus holds no refusal since Snowflake, the last legacy engine with field rules, moved into its provider
+    // package, so the walk above compares nothing until another legacy engine states one (backlog PP392).
+    expect(refused).toBe(0);
   });
 
   test("every connection the dialog lets through reaches the tunnel and the build on Test Connection's route", async () => {

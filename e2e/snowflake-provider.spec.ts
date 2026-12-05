@@ -1,22 +1,21 @@
 import { expect, type Page, test } from "@playwright/test";
-import { DB_UI_CONFIG } from "../src/lib/db-ui-config";
-import { SNOWFLAKE_FIELD_SENTENCES, snowflakeHostHint } from "../src/lib/db/providers/sql/snowflake/account-host";
 import { pemArmour } from "../tests/helpers/pem-armour";
 import { openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * What a user sees in the connection dialog when choosing Snowflake.
  *
- * No assertion here reaches Snowflake: the paste is parsed in the browser, the form's own checks refuse before Test
- * Connection sends anything, which each refusal test proves by counting the requests to the test route, and the one
- * refusal that needs an answer (the key-pair refusal with its registration statement) is answered in the browser by
- * route interception. It runs on the second server (the chromium-snowflake project of playwright.config.ts): each test
- * signs in and opens the dialog, which spends the shared account's query budget. Every sentence it expects is imported
- * from the module that owns it.
+ * No assertion here reaches Snowflake: the form's own checks refuse before Test Connection sends anything, which each
+ * refusal test proves by counting the requests to the test route, and the one refusal that needs an answer (the
+ * key-pair refusal with its registration statement) is answered in the browser by route interception. It runs on the
+ * second server (the chromium-snowflake project of playwright.config.ts): each test signs in and opens the dialog,
+ * which spends the shared account's query budget. Snowflake is served from its provider package, which core imports
+ * nothing of, so every label, placeholder and sentence it expects is written out as the package's manifest states it
+ * (packages/provider-snowflake/libredb-provider.json).
  */
-const snowflake = DB_UI_CONFIG.snowflake;
-const JDBC_URL =
-  "jdbc:snowflake://myorg-myacct.snowflakecomputing.com/?user=studio_svc&warehouse=STUDIO_WH&role=STUDIO_RO&db=SALES";
+const ENGINE_LABEL = "Snowflake";
+const ACCOUNT_EMPTY = "Enter Account: an account identifier such as myorg-myaccount, or its URL. Nothing was sent.";
+const KEY_EMPTY = "Paste the private key for key-pair sign-in. Nothing was sent.";
 const PEM_LINES = [pemArmour("BEGIN"), "A".repeat(32), pemArmour("END")];
 
 async function openDialog(page: Page) {
@@ -35,7 +34,7 @@ async function openDialog(page: Page) {
 
 async function chooseSnowflake(page: Page) {
   const dialog = await openDialog(page);
-  await dialog.getByRole("button", { name: snowflake.label, exact: true }).click();
+  await dialog.getByRole("button", { name: ENGINE_LABEL, exact: true }).click();
   await expect(dialog.locator("#authMethod")).toBeVisible();
   return dialog;
 }
@@ -52,7 +51,8 @@ function countTestRequests(page: Page): () => number {
 test.describe("Snowflake in the connection dialog", () => {
   test("is offered as its own driver, with an Account box and no Port box", async ({ page }) => {
     const dialog = await chooseSnowflake(page);
-    await expect(dialog.locator('label[for="host"]')).toHaveText(snowflake.fieldLabels?.host ?? "");
+    await expect(dialog.locator('label[for="host"]')).toHaveText("Account");
+    await expect(dialog.locator("#host")).toHaveAttribute("placeholder", "myorg-myaccount");
     await expect(dialog.locator("#port")).toHaveCount(0);
     for (const id of [
       "host",
@@ -68,36 +68,6 @@ test.describe("Snowflake in the connection dialog", () => {
       // oxlint-disable-next-line no-await-in-loop -- one locator at a time, so a failure names its box.
       await expect(dialog.locator(`#${id}`)).toBeVisible();
     }
-  });
-
-  test("the Account placeholder, then the host Studio derives once the identifier reads", async ({ page }) => {
-    const dialog = await chooseSnowflake(page);
-    await expect(dialog.locator("#host")).toHaveAttribute("placeholder", snowflake.fieldPlaceholders?.host ?? "");
-    await dialog.locator("#host").fill("myorg-myacct");
-    await expect(dialog.getByTestId("host-hint")).toHaveText(snowflakeHostHint("myorg-myacct") ?? "");
-    await expect(dialog.getByTestId("host-hint")).toHaveText("Studio connects to myorg-myacct.snowflakecomputing.com.");
-  });
-
-  test("the Supports line of Paste URL names the Snowflake forms", async ({ page }) => {
-    const dialog = await openDialog(page);
-    await dialog.getByRole("button", { name: "Paste URL" }).click();
-    const supports = dialog.getByText(/^Supports:/);
-    await expect(supports).toContainText("jdbc:snowflake://");
-    await expect(supports).toContainText("snowflake://");
-    await expect(supports).toContainText("a Snowflake account URL");
-  });
-
-  test("a JDBC paste switches to Snowflake and fills Account, User, Warehouse, Database and Role", async ({ page }) => {
-    const dialog = await openDialog(page);
-    await dialog.getByRole("button", { name: "Paste URL" }).click();
-    await dialog.getByPlaceholder(/postgres:\/\//).fill(JDBC_URL);
-    await dialog.getByRole("button", { name: "Parse", exact: true }).click();
-    await expect(dialog.locator("#host")).toHaveValue("myorg-myacct.snowflakecomputing.com");
-    await expect(dialog.locator("#user")).toHaveValue("studio_svc");
-    await expect(dialog.locator("#warehouse")).toHaveValue("STUDIO_WH");
-    await expect(dialog.locator("#database")).toHaveValue("SALES");
-    await expect(dialog.locator("#role")).toHaveValue("STUDIO_RO");
-    await expect(dialog.getByTestId("host-hint")).toHaveText("Studio connects to myorg-myacct.snowflakecomputing.com.");
   });
 
   test("the private key box is a text area that keeps its line breaks", async ({ page }) => {
@@ -116,7 +86,7 @@ test.describe("Snowflake in the connection dialog", () => {
     await expect(dialog.locator("#password")).toHaveCount(0);
     await dialog.locator("#authMethod").selectOption("pat");
     await expect(dialog.locator("#password")).toBeVisible();
-    await expect(dialog.locator('label[for="password"]')).toHaveText(snowflake.fieldLabels?.password ?? "");
+    await expect(dialog.locator('label[for="password"]')).toHaveText("Access token");
     await expect(dialog.locator("#privateKey")).toHaveCount(0);
     await expect(dialog.locator("#privateKeyPassphrase")).toHaveCount(0);
     await dialog.locator("#authMethod").selectOption("keypair");
@@ -134,7 +104,7 @@ test.describe("Snowflake in the connection dialog", () => {
     await dialog.locator("#role").fill("STUDIO_RO");
     await dialog.locator("#privateKey").fill(PEM_LINES.join("\n"));
     await dialog.getByRole("button", { name: "Test Connection", exact: true }).click();
-    await expect(result).toContainText(SNOWFLAKE_FIELD_SENTENCES.accountEmpty);
+    await expect(result).toContainText(ACCOUNT_EMPTY);
     await dialog.locator("#host").fill("myorg-myacct");
     // Leaving the key box hides the key (SF-014): its text is no longer on the page.
     await expect(dialog.locator("#privateKey")).toHaveCount(0);
@@ -143,7 +113,7 @@ test.describe("Snowflake in the connection dialog", () => {
     await dialog.getByRole("button", { name: "Replace key", exact: true }).click();
     await expect(dialog.locator("#privateKey")).toHaveValue("");
     await dialog.getByRole("button", { name: "Test Connection", exact: true }).click();
-    await expect(result).toContainText(SNOWFLAKE_FIELD_SENTENCES.keyEmpty);
+    await expect(result).toContainText(KEY_EMPTY);
     expect(sent()).toBe(0);
   });
 

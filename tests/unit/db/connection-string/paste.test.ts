@@ -172,18 +172,16 @@ describe("the paste order", () => {
     expect(DECLARED.size).toBe(CONNECTION_STRING_PASTE_OVERLAPS.length);
   });
 
-  test("order decides a text two rows claim as their own, and nothing else", () => {
-    // A Snowflake host in a Server= keyword is Snowflake's, the one row that reads it since SQL Server's ADO.NET reader
-    // left with its provider package.
-    expect(parseConnectionString("Server=x.snowflakecomputing.com")?.type).toBe("snowflake");
-    expect(detectConnectionStringType("Server=x.snowflakecomputing.com")).toBe("snowflake");
+  test("no two bundled rows claim one text as their own, so the order decides nothing", () => {
+    // The last declared overlap, a bare account host read by a reader that moved into its package, left with it.
+    expect(CONNECTION_STRING_PASTE_OVERLAPS).toEqual([]);
   });
 });
 
 describe("each fixture text is claimed by exactly one row", () => {
   test("the fixtures were read", () => {
-    expect(PARSE_FIXTURES.length).toBeGreaterThan(90);
-    expect(DETECT_FIXTURES.length).toBeGreaterThan(15);
+    expect(PARSE_FIXTURES.length).toBeGreaterThan(60);
+    expect(DETECT_FIXTURES.length).toBeGreaterThan(10);
   });
 
   test("every pasted fixture has one claimant or a declared pair, and the first is the engine it parsed as", () => {
@@ -293,7 +291,7 @@ describe("the Paste URL box's declared formats", () => {
 
 /**
  * The type ids and schemes a source text spells as a string literal, import and export specifiers aside, and each type
- * id it spells as a name, such as a registry row read as `CONNECTION_STRING.snowflake`.
+ * id it spells as a name, such as a registry row read as `CONNECTION_STRING.postgres`.
  */
 function engineLiterals(path: string, text: string): string[] {
   const ids = new Set<string>(IDS);
@@ -329,7 +327,6 @@ const PARSER_IMPORTS: ReadonlySet<string> = new Set([
 const PARSER_REEXPORTS: Readonly<Record<string, readonly string[]>> = {
   "@/lib/db/connection-string": ["ENGINE_URI_SCHEMES"],
   "@/lib/db/connection-string/types": ["ParsedConnection"],
-  "@/lib/db/providers/sql/snowflake/paste": ["SNOWFLAKE_PASTE_SENTENCES"],
 };
 
 /** Each import or re-export in a source text outside the closed lists above, and each `import()` or `require()`. */
@@ -372,17 +369,16 @@ describe("the parser names no engine", () => {
 
   test("the module scan finds an engine import, an unlisted re-export, a dynamic import and a require", () => {
     const plantedText = [
-      'import { isSnowflakePaste } from "@/lib/db/providers/sql/snowflake/paste";',
+      'import { isAcmePaste } from "@/lib/db/providers/sql/acme/paste";',
       'import type { DatabaseType } from "@/lib/types";',
-      'export { parseSnowflakeURL } from "@/lib/db/providers/sql/snowflake/paste";',
-      'export { SNOWFLAKE_PASTE_SENTENCES } from "@/lib/db/providers/sql/snowflake/paste";',
+      'export { parseAcmeURL } from "@/lib/db/providers/sql/acme/paste";',
       'export * from "@/lib/db/connection-string";',
       'const m = await import("@/lib/db/providers/sql/snowflake/paste");',
       'const r = require("@/lib/db/providers/sql/snowflake/paste");',
     ].join("\n");
     expect(moduleFaults("planted.ts", plantedText)).toEqual([
-      "import @/lib/db/providers/sql/snowflake/paste",
-      "export parseSnowflakeURL from @/lib/db/providers/sql/snowflake/paste",
+      "import @/lib/db/providers/sql/acme/paste",
+      "export parseAcmeURL from @/lib/db/providers/sql/acme/paste",
       "export * from @/lib/db/connection-string",
       "import()",
       "require()",
@@ -396,9 +392,9 @@ describe("the parser names no engine", () => {
       'if (text.startsWith("rediss://")) return null;',
       "const b = `jdbc:sc://${host}`;",
       'const c = "keypair";',
-      "if (CONNECTION_STRING.snowflake.paste.claims(text)) return null;",
+      "if (CONNECTION_STRING.postgres.paste.claims(text)) return null;",
       "const { db2 } = CONNECTION_STRING;",
     ].join("\n");
-    expect(engineLiterals("planted.ts", planted)).toEqual(["mysql", "rediss://", "jdbc:sc://", "snowflake", "db2"]);
+    expect(engineLiterals("planted.ts", planted)).toEqual(["mysql", "rediss://", "jdbc:sc://", "postgres", "db2"]);
   });
 });

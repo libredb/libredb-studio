@@ -685,3 +685,26 @@ test("databend lives in the package layout with no agent leg", () => {
   });
   expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "databend"))).toBe(false);
 });
+
+test("snowflake lives in its package, with no statement language and no agent leg", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-snowflake", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name ?? null])).toEqual([
+    ["snowflake", null],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("snowflake");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["snowflake"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "snowflake")).toMatchObject({
+    type: "snowflake",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "snowflake"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", "snowflake.json"))).toBe(
+    false,
+  );
+});

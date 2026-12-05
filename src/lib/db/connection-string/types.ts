@@ -127,25 +127,16 @@ export interface ParsedConnection {
    */
   unsupportedServerProtocol?: string;
   /**
-   * The warehouse statements run on, for the form's Warehouse box: Snowflake's `warehouse=`, optional, the user's
-   * default warehouse when absent.
+   * The warehouse statements run on, for the form's Warehouse box, where the pasted text names one.
    */
   warehouse?: string;
-  /** Snowflake's `schema=` or SQLAlchemy path schema, for the form's Schema box. */
-  schema?: string;
-  /** Snowflake's `role=`, the role every statement runs as. */
-  role?: string;
-  /** Snowflake's sign-in, from `authenticator=` (`SNOWFLAKE_JWT` or `PROGRAMMATIC_ACCESS_TOKEN`) or a `token=`. */
-  authMethod?: "keypair" | "pat";
-  /** Snowflake's private key passphrase, from `private_key_pwd`, `private_key_file_pwd` or `private_key_passphrase`. */
-  privateKeyPassphrase?: string;
   /**
    * Why the paste was refused as a whole, in the sentence the form shows. When set, nothing but `type` and
    * `discardPaste` is, and the form applies nothing, its type included unless `discardPaste` is set.
    */
   refusal?: string;
   /**
-   * Set with a refusal whose text may hold a secret, a Snowflake token or key among them: the form clears the paste
+   * Set with a refusal whose text may hold a secret, a Spark Connect token among them: the form clears the paste
    * box rather than keep the text there to be corrected, and switches to `type`, filling nothing, so the box the
    * sentence names is in view.
    */

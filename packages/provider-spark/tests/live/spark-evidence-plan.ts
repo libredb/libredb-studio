@@ -1,6 +1,6 @@
 /**
  * The capture catalog of the Apache Spark evidence harness, its sample data and the session settings it sends, in the
- * role Studio's tests/live/snowflake-evidence-plan.ts plays for Snowflake.
+ * role packages/provider-snowflake/tests/live/snowflake-evidence-plan.ts plays for Snowflake.
  *
  * Every capture is one RPC exchange in a fresh session. A query flows over two ExecutePlan calls, the command step and
  * the relation step, and the integration replay needs both, so a relation-step capture names the capture of its command

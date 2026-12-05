@@ -419,6 +419,14 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-snowflake": {
+      "name": "@libredb/provider-snowflake",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-spark": {
       "name": "@libredb/provider-spark",
       "version": "0.1.0",
@@ -897,6 +905,8 @@
     "@libredb/provider-sdk": ["@libredb/provider-sdk@workspace:packages/provider-sdk"],
 
     "@libredb/provider-snmp": ["@libredb/provider-snmp@workspace:packages/provider-snmp"],
+
+    "@libredb/provider-snowflake": ["@libredb/provider-snowflake@workspace:packages/provider-snowflake"],
 
     "@libredb/provider-spark": ["@libredb/provider-spark@workspace:packages/provider-spark"],
 

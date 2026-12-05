@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "d261badd8e8f0245b297f5536b5544f0db7017a3cfb94d00c3b904423d51c93d";
+export const MANIFEST_SCHEMA_SHA256 = "9e705ffdfe8561228434aeadb8dcab01d7c3669fbd7545297081051050a7ba5a";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1466,6 +1466,8 @@ export interface Editor {
   readonly dialect: QueryDialectRow;
   readonly language: EditorLanguageFacts;
   readonly schemaRefresh?: SchemaRefreshPattern;
+  /** Present where the engine withholds Studio's column profile from its SQL tables, because a profile's full-column scans cost what a click should not; absent where its query language's rule decides. */
+  readonly withholdsColumnProfile?: true;
 }
 
 /** The chip and the sentence the agent's consent card shows for an engine whose long read ends differently from the others, or null where the engine has none. chip: the label in the card's bounds row. sentence: the paragraph under the card's box. */
@@ -1985,7 +1987,7 @@ export interface ConditionalForm {
   readonly when: SqlKeyword;
 }
 
-/** The sql-formatter language the editor's Format uses for the engine: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a formatter language its own engines state. postgresql where the engine declares none, the language every engine formatted with before an engine declared one. */
+/** The sql-formatter language the editor's Format uses for the engine: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a formatter language its SQL formatter formats. postgresql where the engine declares none, the language every engine formatted with before an engine declared one. */
 export type FormatterLanguage = string;
 
 /** The keywords and functions the editor's completion offers on the engine beside the shared lists, a function inserted as a call; both lists empty where the engine adds none. A keyword is upper-case words separated by one space. */

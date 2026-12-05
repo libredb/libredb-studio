@@ -89,17 +89,11 @@ describe("composing a connection string", () => {
 
   test("a name Studio holds only for another slot is refused by name", () => {
     const postgres = entryOf("postgres");
-    const snowflake = entryOf("snowflake");
 
     for (const [type, entry, name] of [
       ["postgres", { ...postgres, urlTls: "pasteReader" }, "pasteReader"],
       ["postgres", { ...postgres, seedCheck: "urlTls" }, "urlTls"],
-      ["snowflake", { ...snowflake, seedCheck: "pasteReader" }, "pasteReader"],
-      [
-        "snowflake",
-        { ...snowflake, paste: { reader: "seedCheck", catchAll: false, formats: ["snowflake://"] } },
-        "seedCheck",
-      ],
+      ["postgres", { ...postgres, paste: { reader: "urlTls", catchAll: false, formats: ["postgres://"] } }, "urlTls"],
     ] as const satisfies readonly (readonly [DatabaseType, ConnectionStringEntry, string])[]) {
       expect(() => composeConnectionString(type, entry, CONNECTION_STRING_FUNCTIONS)).toThrow(
         `${type} names the function "${name}", which Studio holds no function for.`,

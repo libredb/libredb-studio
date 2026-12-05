@@ -2199,9 +2199,28 @@ describe("query/target", () => {
   });
 
   it("reads a listed exempt form as exempt", async () => {
-    const snowflake = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: "snowflake" });
-    const session = "ALTER SESSION SET QUERY_TAG = 'x'";
-    assert.equal((await target(snowflake.handlers, session, 0)).confirmation, null);
+    // A planted record of postgres whose grammar states and whose grants list the session form as exempt.
+    const standIn = "postgres";
+    const exempt = [["ALTER", "SESSION", "SET"]];
+    const record = servedEngineRecord(standIn);
+    const studio = composeServerCatalog([], [], STUDIO_GRANT_REGISTER);
+    const engines = new Map(studio.engines);
+    engines.set(
+      standIn,
+      Object.freeze({
+        ...record,
+        statementGrammar: record.statementGrammar && { ...record.statementGrammar, confirmExemptForms: exempt },
+        grants: Object.freeze({ ...record.grants, confirmExemptForms: exempt }),
+      }),
+    );
+    installServerCatalog(Object.freeze({ engines, unavailable: studio.unavailable }));
+    try {
+      const listed = await openedOn(fakeProvider({ getCapabilities: () => SQL_CAPS }), { ...WIRE, type: standIn });
+      const session = "ALTER SESSION SET QUERY_TAG = 'x'";
+      assert.equal((await target(listed.handlers, session, 0)).confirmation, null);
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   it("answers runTarget's RangeError as InvalidParams with its sentence", async () => {

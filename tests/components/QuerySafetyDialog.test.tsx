@@ -2624,148 +2624,10 @@ describe("QuerySafetyDialog and a databaseType outside the union (FND-1)", () =>
   });
 });
 
-describe("Snowflake's confirmation forms", () => {
-  const FORMS = [
-    "CREATE OR REPLACE TABLE t AS SELECT 1",
-    "INSERT OVERWRITE INTO t SELECT 1",
-    "MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE",
-    "COPY INTO @s FROM t",
-    "REMOVE @s/a",
-    "RM @s/a",
-    "EXECUTE IMMEDIATE 'SELECT 1'",
-    "EXECUTE TASK t",
-    "CALL p()",
-    "CREATE WAREHOUSE w",
-    "CREATE TASK t AS SELECT 1",
-    "CREATE USER u",
-    "CREATE ROLE r",
-    "CREATE NETWORK POLICY n",
-    "CREATE OR ALTER TABLE t (a INT)",
-    "EXECUTE ALERT a",
-    "EXECUTE NOTEBOOK n()",
-    "EXECUTE JOB SERVICE IN COMPUTE POOL p FROM SPECIFICATION $$ spec: {} $$",
-    "EXECUTE DBT PROJECT p",
-    "CREATE COMPUTE POOL p MIN_NODES = 1 MAX_NODES = 1 INSTANCE_FAMILY = GPU_NV_L",
-    "CREATE SERVICE s IN COMPUTE POOL p FROM SPECIFICATION $$ spec: {} $$",
-    "CREATE DYNAMIC TABLE d TARGET_LAG = '1 minute' WAREHOUSE = w AS SELECT 1",
-    "CREATE TRANSIENT DYNAMIC TABLE d TARGET_LAG = '1 minute' WAREHOUSE = w AS SELECT 1",
-    "CREATE ALERT a WAREHOUSE = w SCHEDULE = '1 MINUTE' IF (EXISTS (SELECT 1)) THEN SELECT 1",
-    "CREATE MATERIALIZED VIEW mv AS SELECT 1",
-    "CREATE SECURE MATERIALIZED VIEW mv AS SELECT 1",
-    "CREATE PIPE p AUTO_INGEST = TRUE AS COPY INTO t FROM @s",
-    "CREATE EXTERNAL ACCESS INTEGRATION i ALLOWED_NETWORK_RULES = (r) ENABLED = TRUE",
-    "CREATE API INTEGRATION i API_PROVIDER = AWS_API_GATEWAY API_AWS_ROLE_ARN = 'arn:aws:iam::1:role/r' API_ALLOWED_PREFIXES = ('https://example.com') ENABLED = TRUE",
-    "CREATE NETWORK RULE r MODE = EGRESS TYPE = HOST_PORT VALUE_LIST = ('example.com')",
-    "CREATE REPLICATION GROUP g OBJECT_TYPES = DATABASES ALLOWED_DATABASES = d ALLOWED_ACCOUNTS = o.a",
-    "CREATE FAILOVER GROUP g OBJECT_TYPES = DATABASES ALLOWED_DATABASES = d ALLOWED_ACCOUNTS = o.a",
-    "CREATE CORTEX SEARCH SERVICE s ON c WAREHOUSE = w TARGET_LAG = '1 hour' AS SELECT c FROM t",
-    "CREATE DYNAMIC ICEBERG TABLE d TARGET_LAG = '1 minute' WAREHOUSE = w AS SELECT 1",
-    // SF-013: forms that change who can sign in, move data out of the account or create a billed account.
-    "CREATE SECURITY INTEGRATION D_GATE_SI TYPE = D_INVALID_NOPE",
-    "CREATE NOTIFICATION INTEGRATION n TYPE = QUEUE NOTIFICATION_PROVIDER = AWS_SNS ENABLED = TRUE",
-    "CREATE STORAGE INTEGRATION s TYPE = EXTERNAL_STAGE STORAGE_PROVIDER = 'S3' ENABLED = TRUE",
-    "CREATE ACCOUNT D_GATE_ACCT ADMIN_NAME = a ADMIN_PASSWORD = 'p' EMAIL = 'a@example.com' EDITION = STANDARD",
-    "CREATE MANAGED ACCOUNT r ADMIN_NAME = a, ADMIN_PASSWORD = 'p', TYPE = READER",
-    "CREATE SHARE sh",
-    "CREATE STAGE E_NO_STAGE_X URL = 's3://bucket/path/'",
-    "CREATE STAGE IF NOT EXISTS s STORAGE_INTEGRATION = i URL = 'azure://a.blob.core.windows.net/c'",
-    "CREATE TEMPORARY STAGE s URL = 'gcs://bucket/'",
-    "CREATE TEMP STAGE s /* external */ URL='s3://bucket/'",
-  ];
-
-  test.each(FORMS)("asks for %s, in any case and behind any comment", (sql) => {
-    for (const text of [sql, sql.toLowerCase()]) {
-      for (const lead of ["", "-- x\n", "// x\n", "/* x */ "]) {
-        expect(isDangerousQuery(`${lead}${text}`, "snowflake")).toBe(true);
-      }
-    }
-  });
-
-  test("a form's later words may sit behind comments and line breaks, and a cut-off form does not ask", () => {
-    expect(isDangerousQuery("CREATE /* x */ OR ALTER TABLE t (a INT)", "snowflake")).toBe(true);
-    expect(isDangerousQuery("CREATE -- x\nOR\n  ALTER TABLE t (a INT)", "snowflake")).toBe(true);
-    expect(isDangerousQuery("EXECUTE // x\n ALERT a", "snowflake")).toBe(true);
-    expect(isDangerousQuery("CREATE OR", "snowflake")).toBe(false);
-    expect(isDangerousQuery("CREATE OR /* x */", "snowflake")).toBe(false);
-    expect(isDangerousQuery("EXECUTE 'ALERT'", "snowflake")).toBe(false);
-  });
-
-  test("a form after a read, inside a block, behind a procedure definition or a SYSTEM$ call asks", () => {
-    expect(isDangerousQuery("SELECT 1; EXECUTE IMMEDIATE 'SELECT 2'", "snowflake")).toBe(true);
-    expect(isDangerousQuery("BEGIN CREATE OR REPLACE TABLE t AS SELECT 1; END", "snowflake")).toBe(true);
-    expect(isDangerousQuery("BEGIN COPY INTO @s FROM t; END", "snowflake")).toBe(true);
-    expect(isDangerousQuery("BEGIN CREATE OR ALTER TABLE t (a INT); END", "snowflake")).toBe(true);
-    expect(isDangerousQuery("SELECT 1; EXECUTE ALERT a", "snowflake")).toBe(true);
-    expect(isDangerousQuery("BEGIN CREATE API INTEGRATION i ENABLED = TRUE; END", "snowflake")).toBe(true);
-    expect(isDangerousQuery("BEGIN CREATE STAGE s URL = 's3://b/'; END", "snowflake")).toBe(true);
-    expect(isDangerousQuery("SELECT 1; CREATE SHARE sh", "snowflake")).toBe(true);
-    // ALTER SESSION does not ask, but a write beside it still does, and so does any other ALTER (SF-030).
-    expect(isDangerousQuery("ALTER SESSION SET QUERY_TAG = 'e'; DELETE FROM t", "snowflake")).toBe(true);
-    expect(isDangerousQuery("BEGIN ALTER SESSION SET QUERY_TAG = 'e'; DROP TABLE t; END", "snowflake")).toBe(true);
-    expect(isDangerousQuery("ALTER SESSIONS_T RENAME TO x", "snowflake")).toBe(true);
-    expect(isDangerousQuery("ALTER TABLE session SET COMMENT = 'x'", "snowflake")).toBe(true);
-    expect(isDangerousQuery("ALTER USER u SET DEFAULT_ROLE = r", "snowflake")).toBe(true);
-    // A session policy is an account object that outlives the statement, so altering one asks.
-    expect(isDangerousQuery("ALTER SESSION POLICY p SET SESSION_IDLE_TIMEOUT_MINS = 600", "snowflake")).toBe(true);
-    expect(isDangerousQuery("ALTER SESSION POLICY IF EXISTS p UNSET SESSION_IDLE_TIMEOUT_MINS", "snowflake")).toBe(
-      true,
-    );
-    expect(isDangerousQuery("ALTER /* x */ SESSION POLICY p RENAME TO q", "snowflake")).toBe(true);
-    expect(isDangerousQuery("BEGIN ALTER SESSION POLICY p SET SESSION_IDLE_TIMEOUT_MINS = 600; END", "snowflake")).toBe(
-      true,
-    );
-    expect(
-      isDangerousQuery(
-        "WITH p AS PROCEDURE () RETURNS INT LANGUAGE SQL AS $$ BEGIN RETURN 1; END $$ CALL p()",
-        "snowflake",
-      ),
-    ).toBe(true);
-    expect(isDangerousQuery("SELECT SYSTEM$CLUSTERING_INFORMATION('t')", "snowflake")).toBe(true);
-    expect(isDangerousQuery("select system$clustering_information('t')", "snowflake")).toBe(true);
-    // A quoted upper-case name resolves as the bare name does, so a quoted SYSTEM$ call asks too.
-    expect(isDangerousQuery('SELECT "SYSTEM$WAIT"(10)', "snowflake")).toBe(true);
-    expect(isDangerousQuery('SELECT "SYSTEM$WAIT" /* x */ (10)', "snowflake")).toBe(true);
-    expect(isDangerousQuery('SELECT SNOWFLAKE.."SYSTEM$WAIT"(10)', "snowflake")).toBe(true);
-  });
-
-  // `$` is a name character and `$$` the only dollar-quoted form (M64), and a backslash inside `"…"` is part of the
-  // name (M61), so neither hides the code written after it.
-  test("a `$` inside a name and a backslash inside a quoted name hide nothing written after them", () => {
-    expect(isDangerousQuery("SELECT 1 AS a$b$c; DELETE FROM t", "snowflake")).toBe(true);
-    expect(isDangerousQuery('SELECT 1 AS "a\\", SYSTEM$CANCEL_ALL_QUERIES(1) --"', "snowflake")).toBe(true);
-  });
-
-  test.each([
-    "SELECT 'MERGE INTO t'",
-    "SELECT 'SYSTEM$X'",
-    'SELECT "SYSTEM$X" FROM t',
-    'SELECT "system$wait"(10)',
-    'SELECT "SYSTEM$X" AS a, f(1) FROM t',
-    "SELECT 1 /* CALL p() */",
-    "SHOW TABLES",
-    "CREATE TABLE t2 CLONE t",
-    "UNDROP TABLE t",
-    "SELECT 1 AS a // note; DROP TABLE t",
-    "// MERGE INTO t\nSELECT 1",
-    "SELECT my_system$x FROM t",
-    "BEGIN SELECT 1; END",
-    // An internal stage keeps its files in the account, so only a stage with a URL asks (SF-013).
-    "CREATE STAGE s",
-    "CREATE TEMPORARY STAGE s FILE_FORMAT = (TYPE = CSV) COMMENT = 'URL = s3://not/a/url'",
-    "CREATE STAGE s -- URL = 's3://b/'",
-    "BEGIN CREATE STAGE s; END",
-    "SELECT url FROM t",
-    // Each Snowflake statement runs in its own session, so a session setting cannot outlive it (SF-030).
-    "ALTER SESSION SET QUERY_TAG = 'e'",
-    "alter session unset query_tag",
-    "-- tag\nALTER /* x */ SESSION SET TIMEZONE = 'UTC'",
-    "BEGIN ALTER SESSION SET QUERY_TAG = 'e'; END",
-  ])("does not ask for %s", (sql) => {
-    expect(isDangerousQuery(sql, "snowflake")).toBe(false);
-  });
-
-  // Today's answers on another engine, measured before the forms existed, so the forms reach no other dialect.
-  // MERGE asks on every engine, as shared vocabulary rather than a Snowflake form.
+// Engine forms a package's grammar states reach no bundled dialect: today's answers on other engines, measured before
+// those forms existed.
+describe("the bundled dialects' verdicts on another engine's forms", () => {
+  // MERGE asks on every engine, as shared vocabulary rather than an engine's form.
   test.each([["postgres", false]] as const)("%s keeps its verdicts", (type, expected) => {
     expect(isDangerousQuery("CREATE OR REPLACE VIEW v AS SELECT 1", type)).toBe(expected);
     expect(isDangerousQuery("MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", type)).toBe(true);
@@ -2775,8 +2637,8 @@ describe("Snowflake's confirmation forms", () => {
     expect(isDangerousQuery("MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET a = 1", type)).toBe(true);
   });
 
-  // Another engine's session can outlive the statement (a pooled Oracle session keeps it), so only Snowflake's row
-  // exempts ALTER SESSION (SF-030).
+  // A bundled engine's session can outlive the statement (a pooled Oracle session keeps it), so no bundled row exempts
+  // ALTER SESSION (SF-030).
   test.each(["postgres", "mysql", "oracle"] as const)("%s still asks for ALTER SESSION", (type) => {
     expect(isDangerousQuery("ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY'", type)).toBe(true);
   });
@@ -3074,7 +2936,6 @@ describe("MERGE asks on every SQL engine", () => {
     ["BEGIN MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN DELETE WHERE 1 = 1; END;", "oracle"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "db2"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "duckdb"],
-    ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "snowflake"],
     ["SELECT 1; MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "postgres"],
   ] as const)("%j on %s", (sql, type) => {
     expect(isDangerousQuery(sql, type)).toBe(true);

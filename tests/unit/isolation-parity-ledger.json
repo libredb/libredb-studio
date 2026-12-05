@@ -50,7 +50,11 @@
     "testDataGeneration": "Generate Test Data on a table or collection, which writes insert statements or documents for its columns; legacy: TestDataGenerator over the engine's sql-writing row.",
     "agentInventoryCheck": "The check agent mode makes of a statement's objects against the run's captured inventory before it is sent, and the identifiers a plan draft is grounded on; legacy: the statement language's inventory check under src/lib/agent/languages/<language>/.",
     "storedAgentRuns": "Whether a stored agent run of the engine is read back from the run ledger after an upgrade; legacy: the persisted workflow and language pairs of src/lib/agent/run-ledger-ids.ts.",
-    "pasteDsnParameters": "What a pasted connection string fills and says beyond host, port, user, password, database and its scheme's TLS mode: a named query parameter into its field, a TLS parameter's mode with its notice or caution, the engine's own refused spellings and the parameters it did not apply; legacy: the engine's paste reader, bound in src/lib/db/connection-string/index.ts."
+    "pasteDsnParameters": "What a pasted connection string fills and says beyond host, port, user, password, database and its scheme's TLS mode: a named query parameter into its field, a TLS parameter's mode with its notice or caution, the engine's own refused spellings and the parameters it did not apply; legacy: the engine's paste reader, bound in src/lib/db/connection-string/index.ts.",
+    "dialogFunctions": "The connection dialog's own reading of a field before anything is sent: its check of the host field, the hint it draws under that field and the host identity it derives from it; legacy: the engine's rows of CONNECTION_FORM_FUNCTIONS in src/lib/db/connection-form.ts, named by the declaration's connection.form.",
+    "pasteFormats": "The connection strings the dialog's Paste URL box reads into the engine's fields, and the forms it names; legacy: the engine's paste reader row of the connection string function table in src/lib/db/connection-string/index.ts, named by the declaration's connectionString.paste.",
+    "billedComputeHold": "The hold that reads nothing of a connection past its declaration until the person uses it and sends it no background health check, so Studio resumes no billed compute by itself, and the monitoring auto-refresh's billing note; legacy: the provider's getCapabilities resumesBilledCompute, answered by POST /api/db/provider-meta and read by src/hooks/use-connection-manager.ts, src/hooks/use-connection-pulse.ts, src/components/Studio.tsx, src/components/monitoring/MonitoringDashboard.tsx and the fleet health route.",
+    "fixStatement": "The statement Test Connection shows to copy beside a refusal that one statement fixes, such as an administrator's statement registering a key; legacy: the fixStatement of the provider's AuthenticationError, answered by the AuthenticationError arm of src/lib/api/error-body.ts and drawn by src/components/ConnectionModal.tsx."
   },
   "gaps": [
     {
@@ -1167,6 +1171,76 @@
       "foundIn": null,
       "legacy": "run_s3_read's answer cut short offered raising max_rows (at most 500) only where max_rows made the cut, and named a single row as 1 row (readPast in src/lib/agent/languages/s3api/mcp.ts@99045ca7a).",
       "now": "A cut answer carries one declared text for either cut, read past the rows returned, read one bucket you name with head-bucket, since an S3 read is never paged, or, where max_rows made the cut rather than the result's size, raise it (at most 500), and a single row reads 1 rows: MCP clients.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "snowflake/dialogFunctions",
+      "engine": "snowflake",
+      "surface": "dialogFunctions",
+      "kind": "switch",
+      "openedBy": "#3158",
+      "foundIn": null,
+      "legacy": "snowflakeAccountRefusal, snowflakeHostHint and snowflakeHostIdentity in src/lib/db/providers/sql/snowflake/account-host.ts@fd6431523, bound by the snowflake rows of CONNECTION_FORM_FUNCTIONS in src/lib/db/connection-form.ts@fd6431523: the dialog refused an Account it could not read as an account identifier or account URL in the account rule's own sentence before anything was sent, drew the host Studio connects to under the Account field, and keyed the saved connection by that host.",
+      "now": "Snowflake's manifest states the Account rule's required sentence with check null and hostHint and hostIdentity null, since Studio binds those names only for its own engines (catalogBinding in src/lib/db/connection-form.ts): the dialog sends an unreadable Account, which the package's open refuses in the same sentence (checkSnowflakeAccount in packages/provider-snowflake/src/account-host.ts) on Test Connection or the first use, and draws no host hint under the field: the connection dialog.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "snowflake/pasteFormats",
+      "engine": "snowflake",
+      "surface": "pasteFormats",
+      "kind": "switch",
+      "openedBy": "#3158",
+      "foundIn": null,
+      "legacy": "SNOWFLAKE_PASTE_READER in src/lib/db/providers/sql/snowflake/connection-string.ts@fd6431523 (isSnowflakePaste and parseSnowflakeURL in src/lib/db/providers/sql/snowflake/paste.ts@fd6431523), bound by the snowflake row of the connection string function table in src/lib/db/connection-string/index.ts@fd6431523: Paste URL read jdbc:snowflake:// and snowflake:// URLs and a Snowflake account URL or host into Account, User, Warehouse, Database, Schema, Role and the sign-in method, and named those three forms.",
+      "now": "Snowflake's manifest states connectionString.paste null, since no URL form states Snowflake's query parameters or a URL without a port: the dialog offers no Paste URL box for Snowflake, a jdbc:snowflake:// or snowflake:// text pasted under another engine is read by no reader, and the Account rule's sentence no longer sends such a URL to Paste URL (its clause was dropped with the box): the connection dialog.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "snowflake/billedComputeHold",
+      "engine": "snowflake",
+      "surface": "billedComputeHold",
+      "kind": "switch",
+      "openedBy": "#3158",
+      "foundIn": null,
+      "legacy": "SnowflakeProvider.getCapabilities in src/lib/db/providers/sql/snowflake/index.ts@fd6431523 answered resumesBilledCompute true, so a Snowflake connection Studio made active by itself read nothing past its declaration until it was used, the connection pulse sent it no background health check, the fleet health route answered it not-checked, and the monitoring dashboard drew the note Each refresh runs statements on this connection, which keeps its billed compute running beside auto-refresh (src/components/monitoring/MonitoringDashboard.tsx@fd6431523).",
+      "now": "No manifest member states resumesBilledCompute, so recordCapabilities answers none for Snowflake (measured on POST /api/db/provider-meta's capabilities over the composed record): a Snowflake connection is read and pulse-checked like any other, the fleet health route checks it, and auto-refresh draws no billing note. The tree, the inventory and health send SHOW statements only, and the panels that need a running warehouse read SHOW WAREHOUSES LIKE first and skip unless it is STARTED or RESIZING (packages/provider-snowflake/src/introspect.ts and monitoring.ts), so these reads resume no warehouse: the connection list, the pulse, fleet health and the monitoring dashboard.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "snowflake/exportTypedLiterals",
+      "engine": "snowflake",
+      "surface": "exportTypedLiterals",
+      "kind": "switch",
+      "openedBy": "#3158",
+      "foundIn": null,
+      "legacy": "snowflakeLiteral in src/lib/db/providers/sql/snowflake/typed-literals.ts@fd6431523 and SNOWFLAKE_DECLARE_FROM_SAMPLE in src/lib/db/providers/sql/snowflake/sql-writing.ts@fd6431523, bound by the snowflake rows of src/lib/db/sql-writing/index.ts@fd6431523: an export wrote a VARIANT or OBJECT cell as PARSE_JSON('...'), an ARRAY, MAP or VECTOR cell as PARSE_JSON('...')::<type>, a DATE, TIME or TIMESTAMP_* cell through TO_DATE, TO_TIME or TO_TIMESTAMP_* with its mask, skipped a cell it could not write with a sentence, and declared a sampled VECTOR column as VECTOR(FLOAT, n) or VECTOR(INT, n) (tests/unit/db/sql-writing/golden/snowflake.txt@fd6431523).",
+      "now": "Snowflake's manifest states typedLiteral and declareFromSample null, since Studio's shared writers list none for Snowflake's forms, so Studio's generic writer writes each such cell (measured over the export golden's inputs through the served entry): a Variant cell {\"k\":[1,null]} writes SELECT '{\"k\":[1,null]}', an array(double) cell writes SELECT '[\"NaN\",1.5]', a Date cell writes its text quoted, and a sampled VECTOR column is declared VECTOR with no element type or dimension, which Snowflake refuses: exports and INSERT scripts.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "snowflake/fixStatement",
+      "engine": "snowflake",
+      "surface": "fixStatement",
+      "kind": "switch",
+      "openedBy": "#3158",
+      "foundIn": null,
+      "legacy": "The refused key pair's SnowflakeError in src/lib/db/providers/sql/snowflake/errors.ts@fd6431523 became an AuthenticationError carrying fixStatement, the ALTER USER <name> ADD KEY PAIR statement with the connection's public key, which the AuthenticationError arm of src/lib/api/error-body.ts@fd6431523 answered and Test Connection drew to copy.",
+      "now": "The package's error keeps the statement only on its cause (toThrown in packages/provider-snowflake/src/errors.ts), and the host answers a package's authentication refusal as a fresh AuthenticationError of its message alone, so the body carries no fixStatement (measured through packageFailureAnswer and databaseErrorBody: AUTH_ERROR, 401, no fixStatement): Test Connection shows the refusal's sentence, whose clause promising the statement was dropped with it, and no statement: the connection dialog.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
@@ -6423,6 +6497,105 @@
       "legacy": "Governance mode admitted no S3 row by default: s3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming s3 in GOVERNANCE_ALLOWED_ENGINES skips a governed S3 row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so S3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "snowflake/migrationModifyColumn",
+      "engine": "snowflake",
+      "surface": "migrationModifyColumn",
+      "openedBy": "#3158",
+      "legacy": "SNOWFLAKE_MODIFY_COLUMN in src/lib/db/providers/sql/snowflake/migration-ddl.ts@fd6431523 wrote a column's type change as ALTER COLUMN <column> SET DATA TYPE <type> and declined a new default in one comment line, -- Snowflake: Cannot set the default of column \"<column>\". ALTER COLUMN sets a default only to a sequence's NEXTVAL; recreate the column with its default. (tests/unit/db/migration-ddl/golden/snowflake.txt@fd6431523).",
+      "now": "Snowflake's manifest states modifyColumn modifyColumnStandard, so the schema diff's migration writes ALTER COLUMN <column> TYPE <type>, which Snowflake reads as the same change, and a new default as ALTER COLUMN <column> SET DEFAULT <value>, which Snowflake refuses when the script runs unless the value is a sequence's NEXTVAL (measured over the migration golden's diff through the served entry); the index declines, the nullability and DROP DEFAULT lines are unchanged: the schema diff's migration view.",
+      "why": "Studio's shared migration functions hold no form of Snowflake's, and modifyColumnStandard is the one shared name for a column change; the declined default leaves the manifest's reasons with the index sentence alone."
+    },
+    {
+      "id": "snowflake/resultPagination",
+      "engine": "snowflake",
+      "surface": "resultPagination",
+      "openedBy": "#3158",
+      "legacy": "SQLBaseProvider's prepareQuery wrote Studio's LIMIT 500 into a Snowflake read under the same grammar, and SnowflakeProvider.getCapabilities in src/lib/db/providers/sql/snowflake/index.ts@fd6431523 answered supportsExternalQueryLimiting true and supportsResultPagination false, so the grid offered no Load More.",
+      "now": "Snowflake's manifest states sqlText.paging limit-offset with no unpaged endings, and its grammar is reviewed by the register row its manifest grants carry, so Studio writes its pages into a Snowflake read and POST /api/db/provider-meta answers supportsExternalQueryLimiting false and supportsResultPagination true (measured over the composed record): the grid offers Load More, and each page is a run on the warehouse: the console.",
+      "why": "A package SQL engine whose grammar a register row reviews is paged by Studio through its stated paging clause."
+    },
+    {
+      "id": "snowflake/userAgent",
+      "engine": "snowflake",
+      "surface": "userAgent",
+      "openedBy": "#3158",
+      "legacy": "SNOWFLAKE_USER_AGENT in src/lib/db/providers/sql/snowflake/transport.ts@fd6431523 sent LibreDB-Studio/<version> when the app's version was known.",
+      "now": "Every request sends the fixed LibreDB-Studio (SNOWFLAKE_USER_AGENT in packages/provider-snowflake/src/transport.ts, measured by its transport test): Snowflake's query history and login history.",
+      "why": "A provider package reads no version of Studio's; the fixed value is the one the legacy library build sent."
+    },
+    {
+      "id": "snowflake/cancelLog",
+      "engine": "snowflake",
+      "surface": "cancelLog",
+      "openedBy": "#3158",
+      "legacy": "sendCancel in src/lib/db/providers/sql/snowflake/statements.ts@fd6431523 logged a cancel Snowflake did not confirm, by its status alone, through Studio's logger.",
+      "now": "An unconfirmed cancel still ends the run cancelled and writes no line to Studio's log (measured by the package's statements-cancel test).",
+      "why": "A provider package has no logger of Studio's; what an operator needs travels in the answer or the error the host logs."
+    },
+    {
+      "id": "snowflake/hostTypedOptions",
+      "engine": "snowflake",
+      "surface": "hostTypedOptions",
+      "openedBy": "#3158",
+      "legacy": "SnowflakeProvider.query in src/lib/db/providers/sql/snowflake/index.ts@fd6431523 refused bound parameters in its own sentence, Snowflake's SQL API takes no bound parameters from Studio; write the value in the statement., as a QueryError.",
+      "now": "The manifest's console execute honours no optional field, so the provider host refuses bound parameters in its call refusal sentence before the package is called, nothing sent (measured by the package's title the served record refuses bound parameters before the package is called, since it honours none); a tree request naming a kind or a container path the object model does not state is the host's refusal too (measured by a container of the wrong shape and an unknown kind are refused by the host before the package is called): the console, the tree and API callers.",
+      "why": "The host checks each call against what the manifest states before the package is called."
+    },
+    {
+      "id": "snowflake/governance",
+      "engine": "snowflake",
+      "surface": "governance",
+      "openedBy": "#3158",
+      "legacy": "Governance mode admitted no Snowflake row by default: snowflake was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@fd6431523), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine: isDatabaseType no longer holds snowflake, so a governed Snowflake row is skipped as PROVIDER_UNKNOWN (admitRow in src/lib/governance/admission.ts), and an install naming snowflake in GOVERNANCE_ALLOWED_ENGINES is refused by governance preflight in the sentence No provider for the connection type \"snowflake\" is installed in this LibreDB Studio. (measured on typeIdRefusal): governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "snowflake/enginesCatalog",
+      "engine": "snowflake",
+      "surface": "enginesCatalog",
+      "openedBy": "#3158",
+      "legacy": "Snowflake's row of GET /api/engines from src/lib/db/engine-declarations/snowflake.json@fd6431523, which declares no object model and no presentation, carried objectModel and presentation null, a paste form naming the legacy pasteReader, named hostCheck, hostHint and hostIdentity functions, named typedLiteral and declareFromSample writers, named createIndex, dropIndex and modifyColumn migration functions and explainReading declared, a legacy record's.",
+      "now": "The row carries the object model the package declares (Database and Schema levels, the walk scope, the diff scope agent-walk, no foreign keys), the presentation (the icon and hue-mist), the SQL writing forms createTable null and inlineRowEdit and testData not-offered, the index declines as data and explainReading either, a package record's (measured on the served client catalog); the dialog functions, the paste and the writers are snowflake/dialogFunctions, snowflake/pasteFormats and snowflake/exportTypedLiterals, the column change snowflake/migrationModifyColumn.",
+      "why": "The package states each as manifest data; its consumers are the browser's served catalog (the tree reads the object model, the engine list the presentation, the dialog the form, the export and the schema diff the writers)."
+    },
+    {
+      "id": "snowflake/providerMetaCapabilities",
+      "engine": "snowflake",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3158",
+      "legacy": "SnowflakeProvider.getCapabilities in src/lib/db/providers/sql/snowflake/index.ts@fd6431523: resumesBilledCompute true, supportsExternalQueryLimiting true, supportsResultPagination false and containerPathShapes exact, answered by POST /api/db/provider-meta as its capabilities alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts (measured over the composed record): resumesBilledCompute left out (snowflake/billedComputeHold), supportsExternalQueryLimiting false and supportsResultPagination true (snowflake/resultPagination), containerPathShapes left out; POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls; the labels are equal.",
+      "why": "A package engine's capabilities are its record's, and the container facts are the body's objectModel."
+    },
+    {
+      "id": "snowflake/engineListOrder",
+      "engine": "snowflake",
+      "surface": "engineListOrder",
+      "openedBy": "#3158",
+      "legacy": "Snowflake was listed in the bundled catalog's order, after PostgreSQL and before Apache Spark, from src/lib/db/engine-declarations/snowflake.json@fd6431523 among the bundled declarations.",
+      "now": "Snowflake is listed among the provider package engines, 40th of 43 on this branch, after SNMP and before Sparkplug B (measured over the shipped engines list): the connection dialog's engine list and GET /api/engines' readers.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order (distribution/bundled-providers.json)."
+    },
+    {
+      "id": "snowflake/mcpProvenance",
+      "engine": "snowflake",
+      "surface": "mcpProvenance",
+      "openedBy": "#3158",
+      "legacy": "MCP's untrusted-data notice and agent mode's untrusted-content marker named the Snowflake provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@fd6431523 for the legacy provider.",
+      "now": "Both name the Snowflake provider, from the provider package @libredb/provider-snowflake 0.1.0 (measured on engineAuthor over the served record): MCP clients and the agent's model.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "snowflake/refusalLogLevel",
+      "engine": "snowflake",
+      "surface": "refusalLogLevel",
+      "openedBy": "#3158",
+      "legacy": "A Snowflake statement the server refused was a QueryError, logged at WARN as Query error, and a refused key pair an AuthenticationError logged at WARN as Database auth error, by the arms of src/lib/api/error-body.ts@fd6431523.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts, measured through packageFailureAnswer for an execute and an open).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
     },
     {
       "id": "databend/pasteFormats",

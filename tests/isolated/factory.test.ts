@@ -87,7 +87,6 @@ import { providerFields } from "@/lib/db/provider-connection";
 import { REFUSED_CONNECTION_FIELDS } from "@/lib/db/connection-fields";
 import { CassandraTransportError } from "@/lib/db/providers/sql/cassandra/transport";
 import { censusOf } from "../helpers/engine-census";
-import { legacyProviderBuild, legacyProviderRows } from "../helpers/legacy-provider-builds";
 import { legacyEngineIds } from "../helpers/shipped-engines";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../helpers/outside-the-union";
 import { markersReachableFrom } from "../helpers/reachable-markers";
@@ -597,8 +596,6 @@ describe("createDatabaseProvider", () => {
       clickhouse: { port: 8123, database: "demo" },
       cassandra: { port: 9042, database: "probe", localDataCenter: "datacenter1" } as Partial<DatabaseConnection>,
       libredb: { database: CENSUS_LIBREDB_FILE },
-      // The shared password is the access token: a key-pair connection with no key is refused before the build.
-      snowflake: { authMethod: "pat" },
     };
 
     const declaringTypes: string[] = [];
@@ -650,8 +647,6 @@ describe("createDatabaseProvider", () => {
       clickhouse: { port: 8123, database: "demo" },
       cassandra: { port: 9042, database: "probe", localDataCenter: "datacenter1" } as Partial<DatabaseConnection>,
       libredb: { database: CENSUS_LIBREDB_FILE },
-      // The shared password is the access token: a key-pair connection with no key is refused before the build.
-      snowflake: { authMethod: "pat" },
     };
 
     const cannotCancel: string[] = [];
@@ -3322,10 +3317,12 @@ describe("acquireExecutionProfileProvider", () => {
     // precondition for both profiles is held by the test "refuses %s on an engine on the
     // review record whose provider implements no read-only statement path, before connecting
     // it, and query() is never the fallback".
-    const refused: unknown = await acquireExecutionProfileProvider(
-      makeConnection("snowflake", { id: "snowflake-handover" }),
-      "agent-handover",
-    ).catch((e: unknown) => e);
+    // Every legacy engine is on the review record since Snowflake's move, so PostgreSQL's record is crafted off it.
+    const refused: unknown = await withCatalog(craftedCatalog({ postgres: { agentExecution: false } }), () =>
+      acquireExecutionProfileProvider(pgConn({ id: "pg-handover-unreviewed" }), "agent-handover").catch(
+        (e: unknown) => e,
+      ),
+    );
     expect(refused).toBeInstanceOf(ExecutionProfileError);
     expect((refused as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
 
@@ -6258,177 +6255,9 @@ describe("the SSH tunnel's secret fields stay in core (FND-2)", () => {
   });
 });
 
-// ─── Snowflake: the two-argument build, the role split and removal ─────────
-
 // Imported after the factory, which this file must evaluate first (the docblock above).
-const { SnowflakeProvider } = await import("@/lib/db/providers/sql/snowflake/index");
-const { SNOWFLAKE_FIELD_SENTENCES } = await import("@/lib/db/providers/sql/snowflake/account-host");
 const { testConnection } = await import("@/lib/api/test-connection");
 const { databaseErrorBody } = await import("@/lib/api/error-body");
-
-describe("the Snowflake provider in the factory", () => {
-  /**
-   * Generated once per run, so it is never a literal credential in test source, and shared by every connection below,
-   * so two of them differ only where a test makes them differ.
-   */
-  const token = crypto.randomUUID();
-  /** A Snowflake connection as a census builds one: nothing in it is read before connect(). */
-  const snowflake = (overrides: Partial<DatabaseConnection> = {}): DatabaseConnection =>
-    makeConnection("snowflake", {
-      host: "myorg-myaccount",
-      port: undefined,
-      user: "studio_svc",
-      role: "STUDIO_RO",
-      authMethod: "pat",
-      password: token,
-      warehouse: "STUDIO_WH",
-      ...overrides,
-    });
-
-  /** connect() stubbed to mark the provider connected and send nothing, as the file stubs other providers. */
-  function stubConnect() {
-    return spyOn(SnowflakeProvider.prototype, "connect").mockImplementation(async function (
-      this: InstanceType<typeof SnowflakeProvider>,
-    ) {
-      (this as unknown as { setConnected(connected: boolean): void }).setConnected(true);
-    });
-  }
-
-  test("builds SnowflakeProvider with three arguments, the third the build context, so no deps reach it from a connection", async () => {
-    // The build the legacy provider index loads for snowflake, as its entry module declares it.
-    const row = legacyProviderRows().find(({ id }) => id === "snowflake");
-    if (row === undefined) throw new Error("the legacy provider index holds no snowflake row");
-    expect(legacyProviderBuild(row)).toEqual({
-      className: "SnowflakeProvider",
-      args: ["connection", "options", "context"],
-    });
-
-    const provider = await createDatabaseProvider(snowflake());
-    expect(provider).toBeInstanceOf(SnowflakeProvider);
-    expect(provider.isConnected()).toBe(false);
-  });
-
-  test("two connections differing only in role are two cache entries, two instances, each with its own role", async () => {
-    const connect = stubConnect();
-    try {
-      const first = await getOrCreateProvider(snowflake({ id: "sf-roles", role: "ROLE_A" }));
-      const second = await getOrCreateProvider(snowflake({ id: "sf-roles", role: "ROLE_B" }));
-      expect(first).not.toBe(second);
-      expect(first.config.role).toBe("ROLE_A");
-      expect(second.config.role).toBe("ROLE_B");
-      expect(getProviderCacheStats()).toEqual({ size: 2, connections: ["sf-roles", "sf-roles"] });
-      expect(connect).toHaveBeenCalledTimes(2);
-      // The same role again is the first entry, not a third.
-      expect(await getOrCreateProvider(snowflake({ id: "sf-roles", role: "ROLE_A" }))).toBe(first);
-    } finally {
-      connect.mockRestore();
-    }
-  });
-
-  test("removeProvider calls disconnect() once per cached entry of the connection, shared and profiled", async () => {
-    const connect = stubConnect();
-    const disconnect = spyOn(SnowflakeProvider.prototype, "disconnect");
-    try {
-      const conn = snowflake({ id: "sf-remove" });
-      await getOrCreateProvider(conn);
-      await acquireExecutionProfileProvider(conn, "agent-operations");
-      expect(getProviderCacheStats().size).toBe(1);
-      expect(getExecutionProfileCacheStats().size).toBe(1);
-
-      await removeProvider(conn.id);
-
-      expect(disconnect).toHaveBeenCalledTimes(2);
-      expect(getProviderCacheStats().size).toBe(0);
-      expect(getExecutionProfileCacheStats().size).toBe(0);
-    } finally {
-      connect.mockRestore();
-      disconnect.mockRestore();
-    }
-  });
-
-  test("a key-pair connection with no key is refused by core before the provider is built, on every connect path", async () => {
-    const connect = stubConnect();
-    const log = spyOn(console, "log").mockImplementation(() => {});
-    try {
-      const record = snowflake({ id: "sf-no-key", authMethod: "keypair", password: undefined });
-      for (const attempt of [
-        () => createDatabaseProvider(record),
-        () => getOrCreateProvider(record),
-        () => acquireExecutionProfileProvider(record, "agent-operations"),
-        () =>
-          testConnection(record, legacyProviderEngine(record.type), {}, "/api/db/test-connection", {
-            logged: false,
-          }),
-      ]) {
-        // oxlint-disable-next-line no-await-in-loop -- each path is refused before the next is tried.
-        const error: unknown = await attempt().catch((e: unknown) => e);
-        expect(error).toBeInstanceOf(DatabaseConfigError);
-        expect((error as Error).message).toBe(SNOWFLAKE_FIELD_SENTENCES.keyEmpty);
-        // Nothing was sent, and the API answer says so: a client is never told to check its data after this refusal.
-        expect(databaseErrorBody(error)?.body.outcome).toBe("not-sent");
-      }
-      expect(log.mock.calls.some(([line]) => String(line).startsWith("[DB] Creating snowflake provider"))).toBe(false);
-      expect(getProviderCacheStats().size).toBe(0);
-      expect(getExecutionProfileCacheStats().size).toBe(0);
-      expect(connect).not.toHaveBeenCalled();
-    } finally {
-      log.mockRestore();
-      connect.mockRestore();
-    }
-  });
-
-  test("readProviderDeclarations answers for that connection", async () => {
-    const declarations = await readProviderDeclarations(
-      snowflake({ id: "sf-no-key-read", authMethod: undefined, password: undefined }),
-    );
-    // What the provider built with its token declares: reading declarations never connects, so it never refuses.
-    expect(declarations.capabilities).toEqual((await createDatabaseProvider(snowflake())).getCapabilities());
-  });
-
-  test.each(["agent-read-only", "agent-handover"] as const)(
-    "the %s profile is refused, since Snowflake is not on the review record, and nothing connects",
-    async (profile) => {
-      const connect = stubConnect();
-      try {
-        const error: unknown = await acquireExecutionProfileProvider(snowflake({ id: `sf-${profile}` }), profile).catch(
-          (e: unknown) => e,
-        );
-        expect(error).toBeInstanceOf(ExecutionProfileError);
-        expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
-        expect(connect).not.toHaveBeenCalled();
-        expect(getExecutionProfileCacheStats().size).toBe(0);
-      } finally {
-        connect.mockRestore();
-      }
-    },
-  );
-  test.each(["agent-read-only", "agent-handover"] as const)(
-    "the %s profile is refused on an engine the review record does not list, by name, even when its provider implements queryReadOnly, and nothing is built or connected",
-    async (profile) => {
-      const connect = stubConnect();
-      const planted = mock(async () => ({ rows: [], fields: [], rowCount: 0, executionTime: 0 }));
-      const prototype = SnowflakeProvider.prototype as unknown as { queryReadOnly?: unknown };
-      prototype.queryReadOnly = planted;
-      try {
-        // No tunnel: Snowflake takes none, and core refuses one before the review (FND-2 slice 5).
-        const record = snowflake({ id: `sf-planted-${profile}`, port: 443 });
-        const error: unknown = await acquireExecutionProfileProvider(record, profile).catch((e: unknown) => e);
-        expect(error).toBeInstanceOf(ExecutionProfileError);
-        expect((error as InstanceType<typeof ExecutionProfileError>).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
-        expect((error as Error).message).toBe(
-          'Provider type "snowflake" is not on the review record of engines that run agent and MCP statements, so no statement is sent on it, whatever its provider implements',
-        );
-        expect(connect).not.toHaveBeenCalled();
-        expect(planted).not.toHaveBeenCalled();
-        expect(mockCreateSSHTunnel).not.toHaveBeenCalled();
-        expect(getExecutionProfileCacheStats().size).toBe(0);
-      } finally {
-        delete prototype.queryReadOnly;
-        connect.mockRestore();
-      }
-    },
-  );
-});
 
 // ─── The egress decision comes before any cache, tunnel or provider (FND-2 slice 2a) ──
 
@@ -6883,17 +6712,6 @@ describe("every refusal raised while a provider is built answers outcome not-sen
       connection: () => new ClassConnection() as unknown as DatabaseConnection,
       declarations: true,
       says: "A connection must be a plain object",
-    },
-    "a blank required secret": {
-      connection: () =>
-        makeConnection("snowflake", {
-          host: "myorg-myaccount",
-          port: undefined,
-          authMethod: "keypair",
-          password: undefined,
-        }),
-      declarations: false,
-      says: "Paste the private key for key-pair sign-in.",
     },
     "a provider constructor's refusal": {
       connection: () => makeConnection("db2", { host: undefined }),

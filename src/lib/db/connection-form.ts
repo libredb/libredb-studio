@@ -58,11 +58,6 @@ import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated"
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import { BUNDLED_CONNECTION_FORMS } from "@/lib/db/engine-catalog/connection-form.generated";
 import type { ClientDeclaredField, ClientFactsEntry, ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
-import {
-  snowflakeAccountRefusal,
-  snowflakeHostHint,
-  snowflakeHostIdentity,
-} from "@/lib/db/providers/sql/snowflake/account-host";
 import { boundFunction, type FunctionTable, heldRowFunction } from "@/lib/db/function-table";
 import { typeIdRow } from "@/lib/db/type-id";
 import type { DatabaseType, SSLMode } from "@/lib/types";
@@ -151,8 +146,8 @@ export interface ConnectionFormSpec {
    */
   fieldPlacement?: Readonly<Partial<Record<PlaceableField, FieldPlacement>>>;
   /**
-   * The sentence under the Host box derived from what is typed in it, such as the host a Snowflake account
-   * identifier resolves to, or `undefined` while the text derives nothing. Drawn in place of the static `fieldHints`
+   * The sentence under the Host box derived from what is typed in it, such as the host an account identifier
+   * resolves to, or `undefined` while the text derives nothing. Drawn in place of the static `fieldHints`
    * entry for `host` while it answers; absent, the static hint is drawn as before.
    */
   hostHint?: (host: string) => string | undefined;
@@ -261,8 +256,8 @@ export interface ConnectionFieldRule {
   readonly charRange?: { readonly min: number; readonly max: number; readonly sentence: string };
   /**
    * A field that is not blank and passes the two above is read by this function, whose answer is the refusal, or
-   * undefined where it passes: for a check a pattern cannot state, such as Snowflake's Account, which the dialog reads
-   * with the very function `connect()` reads it with.
+   * undefined where it passes: for a check a pattern cannot state, which the dialog reads with the very function the
+   * provider reads the field with.
    */
   readonly check?: (value: string) => string | undefined;
 }
@@ -289,16 +284,16 @@ export interface ConnectionFormFunctions {
 
 /**
  * The functions the committed declarations name (docs/providers/CONTRACT.md, clause M-72), each the one Studio's source
- * holds for that engine at that slot: Snowflake's Account check, hint and identity, the very functions `connect()`
- * reads the account with (src/lib/db/providers/sql/snowflake/account-host.ts, a pure module with no import of its own,
- * so the dialog runs them in the browser). No importer: an import is read on the server by its package's importer
- * (`importers`). A function only a package would hold has no place here: no package function runs in a browser, and a name this table does not hold is refused when the form is composed.
+ * holds for that engine at that slot. No committed declaration names a field check, a host hint or a host identity,
+ * so those three tables are empty, and none names an importer: an import is read on the server by its package's
+ * importer (`importers`). A function only a package would hold has no place here: no package function runs in a
+ * browser, and a name this table does not hold is refused when the form is composed.
  * tests/unit/lib/db/connection-form.test.ts holds the table to exactly the names the committed declarations give.
  */
 export const CONNECTION_FORM_FUNCTIONS: ConnectionFormFunctions = Object.freeze({
-  checks: Object.freeze({ snowflake: Object.freeze({ hostCheck: snowflakeAccountRefusal }) }),
-  hostHints: Object.freeze({ snowflake: Object.freeze({ hostHint: snowflakeHostHint }) }),
-  hostIdentities: Object.freeze({ snowflake: Object.freeze({ hostIdentity: snowflakeHostIdentity }) }),
+  checks: Object.freeze({}),
+  hostHints: Object.freeze({}),
+  hostIdentities: Object.freeze({}),
   importers: Object.freeze({}),
 });
 
@@ -778,28 +773,6 @@ function declaredMember<Member extends "fieldHints" | "fieldRules">(
 }
 
 /**
- * The sentences the connection dialog draws under Snowflake's fields, as its declaration states them, exported so the
- * docs can be held to them. The Host hint is drawn while the Account text does not read yet; once it reads, the
- * derived "Studio connects to" hint replaces it.
- */
-export const SNOWFLAKE_FIELD_HINTS: Readonly<Partial<Record<ConnectionField, string>>> = declaredMember(
-  "snowflake",
-  "fieldHints",
-);
-
-/**
- * Snowflake's form checks, as its declaration states them: each sentence is the account module's own
- * (`SNOWFLAKE_FIELD_SENTENCES` in src/lib/db/providers/sql/snowflake/account-host.ts), which
- * tests/unit/lib/db-ui-config.test.ts holds the declared copy to, and the Account check is `connect()`'s own reading
- * of the text (SF-025), bound through Studio's function table, so the dialog refuses exactly what Test would, a padded
- * account passes, and the hint under the box appears only for a text both take. Each credential is required only
- * under its own sign-in method: `fieldShownWhen` hides the other one, and a hidden field's rules are not checked. Both
- * are secrets, so a key or token that is not text or holds only whitespace is blank, as connect() reads it, and core
- * refuses the one the Sign-in needs before the build.
- */
-export const SNOWFLAKE_FIELD_RULES: Readonly<Partial<Record<ConnectionField, ConnectionFieldRule>>> = declaredMember(
-  "snowflake",
-  "fieldRules",
 );
 
 /**

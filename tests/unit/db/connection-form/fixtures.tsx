@@ -20,7 +20,7 @@ import { seedBase, seedFileIssues, seedIssues } from "../connection-string/fixtu
 
 /**
  * Today's connection form per engine, with the real dialog, the real form hook and the real field declarations, as
- * `tests/components/ConnectionModal-snowflake.test.tsx` renders it: every label, box, button and hint line in document
+ * `tests/components/ConnectionModal-test-answer.test.tsx` renders it: every label, box, button and hint line in document
  * order, the Advanced accordion open and the connection-string mode where the engine draws them, the connection a
  * Test Connection sends, and, for each of Studio's own engines, the seed refusals of the fields another engine owns.
  * The dialog draws the form from the engine's entry in the catalog it is rendered in, the bundled catalog unless a
@@ -178,7 +178,7 @@ export async function renderFormGolden(
 ): Promise<string> {
   const { catalog = bundledClientCatalog() } = options;
   const engine = servedEngine(catalog, type);
-  // As in ConnectionModal-snowflake.test.tsx: without Element.animate motion drives its animations from its own frame
+  // As in ConnectionModal-test-answer.test.tsx: without Element.animate motion drives its animations from its own frame
   // loop rather than through happy-dom's Web Animations, so the Advanced accordion opens within the act below.
   const nativeAnimate = Element.prototype.animate;
   Reflect.deleteProperty(Element.prototype, "animate");

@@ -100,6 +100,7 @@ import { READ_QUERY_FORMS } from "@/lib/sql/read-query-forms";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import { readingOfEngine, readingOfRecord, statementAsks, unreadableRun } from "@/lib/sql/dangerous-query";
 import { servedEngine } from "@/lib/catalog/client-catalog";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { bundledClientCatalog } from "../../../helpers/bundled-client-catalog";
 import { CONSOLE_ROUTE_DATA } from "../../../helpers/console-route-engine";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
@@ -2606,11 +2607,15 @@ describe("the set rules", () => {
     const own = CONNECTION_STRING_PASTES.flatMap(({ paste }) => claimedSchemes(paste)).find((scheme) =>
       canonical.has(scheme),
     );
-    const alias = CONNECTION_STRING_PASTES.filter(({ paste }) => !paste.catchAll)
-      .flatMap(({ paste }) => claimedSchemes(paste))
-      .find((scheme) => !canonical.has(scheme));
+    // No bundled reader claims a scheme as an alias since Snowflake's moved into its package, so only an own scheme is
+    // planted (backlog PP392).
+    expect(
+      CONNECTION_STRING_PASTES.filter(({ paste }) => !paste.catchAll)
+        .flatMap(({ paste }) => claimedSchemes(paste))
+        .filter((scheme) => !canonical.has(scheme)),
+    ).toEqual([]);
     const quiet = admittedFor("acme-quiet", admittedManifest("acmequiet"));
-    for (const scheme of [own, alias]) {
+    for (const scheme of [own]) {
       expect(scheme).toBeDefined();
       const claimant = formPackage("acme-url-claimant", "acmeurlclaim", [`acmeurlclaim`, scheme as string]);
       expect(named([claimant, quiet])).toEqual(["acme-url-claimant 1.0.0 paste-scheme"]);
@@ -3672,7 +3677,7 @@ describe("a package engine's register row", () => {
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, servedRecord(id).offers.explain]).toEqual([id, true]);
   });
 
-  test("a package engine is offered the column profile exactly where it speaks SQL, its execute serves the editor's session and it states no SQL generator forms of its own", () => {
+  test("a package engine is offered the column profile exactly where it speaks SQL, its execute serves the editor's session, it states no SQL generator forms of its own and it withholds no profile", () => {
     // Studio writes the profile's names only with its own forms, so an engine whose forms name a function of its own
     // is offered none; the SDK's minimal manifest states such forms.
     const noForms = (engine: EditableEngine) => {
@@ -3732,6 +3737,33 @@ describe("a package engine's register row", () => {
     expect(Object.isFrozen(servedRecord("acmeprofileoffered").offers)).toBe(true);
     // Every legacy record offers it, as before.
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, profiled(id)]).toEqual([id, true]);
+  });
+
+  test("a package SQL engine that withholds the column profile is not offered it, and supportsColumnProfiling is false", () => {
+    // The engine would be offered the profile but for its stated withholding: SQL, an execute serving the editor's
+    // session and no SQL generator forms of its own.
+    const noForms = (engine: EditableEngine) => {
+      (engine as Record<string, unknown>).sqlGenerators = null;
+    };
+    const withholds = (engine: EditableEngine) => {
+      (engine.editor as Record<string, unknown>).withholdsColumnProfile = true;
+    };
+    const offered = planPackage("acme-profile-kept", "acmeprofilekept", [noForms]);
+    const withheld = planPackage("acme-profile-withheld", "acmeprofilewithheld", [noForms, withholds]);
+    installServerCatalog(composeServerCatalog([offered.pkg, withheld.pkg], [], STUDIO_GRANT_REGISTER));
+    const capabilities = (id: string) => {
+      const record = servedRecord(id);
+      return recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session);
+    };
+
+    expect(servedRecord("acmeprofilekept").offers.columnProfile).toBe(true);
+    expect(servedRecord("acmeprofilewithheld").offers.columnProfile).toBe(false);
+    expect(capabilities("acmeprofilewithheld").supportsColumnProfiling).toBe(false);
+    expect("supportsColumnProfiling" in capabilities("acmeprofilekept")).toBe(false);
+    // The profile is the only offer the withholding changes.
+    expect({ ...servedRecord("acmeprofilekept").offers, columnProfile: false }).toEqual(
+      servedRecord("acmeprofilewithheld").offers,
+    );
   });
 
   test("a format whose statement only its own bundled provider reads is offered to no package engine", () => {

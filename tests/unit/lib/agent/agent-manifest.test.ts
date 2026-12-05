@@ -18,6 +18,7 @@ import {
   requiredVariant,
 } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
+import { CLOSED_ENGINE, closedAgentEngine } from "../../../helpers/closed-agent-engine";
 import { composeDeclaredClientPack } from "@/lib/agent/languages/declared-client";
 import { servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languages/server";
 import { composesCatalogFor, composesEstimatingExplainFor } from "@/lib/agent/composed-sql";
@@ -341,19 +342,14 @@ describe("workflowAvailability", () => {
     }
   });
 
-  test.each(["snowflake"] as const)(
-    "%s opens operations and planning, and refuses a statement workflow in agent mode",
-    (type) => {
-      expect(workflowAvailability("agent", "operations", legacyAgentEngine(type)).open).toBe(true);
-      for (const workflow of statementWorkflows) {
-        expect(workflowAvailability("planning", workflow, legacyAgentEngine(type)).open).toBe(true);
-        expect(workflowAvailability("agent", workflow, legacyAgentEngine(type))).toEqual({
-          open: false,
-          cause: "no-adapter",
-        });
-      }
-    },
-  );
+  test("the closed engine opens operations and planning, and refuses a statement workflow in agent mode", () => {
+    const closed = closedAgentEngine();
+    expect(workflowAvailability("agent", "operations", closed).open).toBe(true);
+    for (const workflow of statementWorkflows) {
+      expect(workflowAvailability("planning", workflow, closed).open).toBe(true);
+      expect(workflowAvailability("agent", workflow, closed)).toEqual({ open: false, cause: "no-adapter" });
+    }
+  });
 
   test("an SQL run opens under its SQL variant and its language", () => {
     expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("postgres"))).toEqual({
@@ -364,7 +360,7 @@ describe("workflowAvailability", () => {
   });
 
   test("operations on an engine with no language opens under the one operations variant", () => {
-    expect(workflowAvailability("agent", "operations", legacyAgentEngine("snowflake"))).toEqual({
+    expect(workflowAvailability("agent", "operations", closedAgentEngine())).toEqual({
       open: true,
       statementLanguage: null,
       variant: requiredVariant("sql", "operations", BUNDLED_CLIENT_PACKS),
@@ -372,7 +368,7 @@ describe("workflowAvailability", () => {
   });
 
   test("a plan on an engine with no language opens under no variant", () => {
-    expect(workflowAvailability("planning", "investigation", legacyAgentEngine("snowflake"))).toEqual({
+    expect(workflowAvailability("planning", "investigation", closedAgentEngine())).toEqual({
       open: true,
       statementLanguage: null,
       variant: null,
@@ -426,23 +422,23 @@ describe("workflowAvailability", () => {
     },
   );
 
-  test.each(["snowflake"] as const)("operations still opens in agent mode on %s, which offers a reading", (type) => {
-    expect(workflowAvailability("agent", "operations", legacyAgentEngine(type))).toMatchObject({
+  test("operations still opens in agent mode on the closed engine, which offers a reading", () => {
+    expect(workflowAvailability("agent", "operations", closedAgentEngine())).toMatchObject({
       open: true,
       variant: { requires: ["agent-readings"] },
     });
   });
 
   test("the operations arm refuses an engine whose grants hold no agent reading", () => {
-    const snowflake = legacyAgentEngine("snowflake");
-    const unread = { id: snowflake.id, grants: { ...snowflake.grants, agentReadings: [] }, offers: snowflake.offers };
+    const closed = closedAgentEngine();
+    const unread = { id: closed.id, grants: { ...closed.grants, agentReadings: [] }, offers: closed.offers };
     expect(workflowAvailability("agent", "operations", unread)).toEqual({
       open: false,
       cause: "requirement-unmet",
       sentence: AGENT_READINGS_SENTENCE,
     });
     expect(workflowAvailability("planning", "operations", unread).open).toBe(true);
-    expect(workflowAvailability("agent", "operations", snowflake).open).toBe(true);
+    expect(workflowAvailability("agent", "operations", closed).open).toBe(true);
   });
 
   test("a workflow with no variant on an engine without a reading names only plan mode as the way forward", () => {
@@ -661,9 +657,9 @@ describe("workflowAvailability", () => {
 
   test("a run on an engine with no language persists only its engine", () => {
     for (const mode of ["agent", "planning"] as const) {
-      const open = workflowAvailability(mode, "operations", legacyAgentEngine("snowflake"));
+      const open = workflowAvailability(mode, "operations", closedAgentEngine());
       if (!open.open) throw new Error("refused");
-      expect(persistedRunFacts(mode, "operations", "snowflake", open), mode).toEqual({ engine: "snowflake" });
+      expect(persistedRunFacts(mode, "operations", CLOSED_ENGINE, open), mode).toEqual({ engine: CLOSED_ENGINE });
     }
   });
 

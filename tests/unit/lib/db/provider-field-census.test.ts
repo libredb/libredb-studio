@@ -430,8 +430,8 @@ describe("a provider module reads only the connection fields its engine declares
     });
 
     expect(differing).toEqual([]);
-    // Vacuity: the TLS term is not offered everywhere, nor the connection string term.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => !providerFields(type).includes("ssl")).length).toBeGreaterThan(0);
+    // Vacuity: the connection string term is not offered everywhere. Every legacy engine takes the TLS term since
+    // Snowflake's move (backlog PP392).
     expect(
       SHIPPED_DATABASE_TYPES.filter((type) => !providerFields(type).includes("connectionString")).length,
     ).toBeGreaterThan(0);
@@ -464,7 +464,7 @@ describe("a provider module reads only the connection fields its engine declares
     // Vacuity: the contract states five modes, and both kinds of list are committed.
     expect(contractModes).toHaveLength(5);
     expect(listed.filter(({ modes }) => modes.length > 0).length).toBeGreaterThan(0);
-    expect(listed.filter(({ modes }) => modes.length === 0).length).toBeGreaterThan(0);
+    // Every legacy engine lists modes since Snowflake, the last that listed none, moved (backlog PP392).
   });
 
   test("no engine receives a field its engine refuses", () => {

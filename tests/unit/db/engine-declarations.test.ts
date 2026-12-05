@@ -178,7 +178,6 @@ import type {
   SqlWritingSpec,
 } from "@/lib/db/sql-writing/types";
 import { type BundledQueryDialect, type DialectSpec, QUERY_DIALECTS, type QueryDialect } from "@/lib/db/query-dialects";
-import { snowflakeAccountRefusal } from "@/lib/db/providers/sql/snowflake/account-host";
 import {
   type AgentCredentialForm as ProviderAgentCredentialForm,
   declaredEntityOperations,
@@ -1175,65 +1174,65 @@ describe("the committed declarations", () => {
       "mcp",
       "safeguards",
     ]);
-    const snowflake = declared("snowflake");
-    expect(authored("snowflake")).toEqual({
-      id: "snowflake",
-      displayName: snowflake.displayName,
-      location: snowflake.location,
+    const oracle = declared("oracle");
+    expect(authored("oracle")).toEqual({
+      id: "oracle",
+      displayName: oracle.displayName,
+      location: oracle.location,
       connection: {
-        fields: snowflake.connection.fields,
-        declaredFields: snowflake.connection.declaredFields,
-        defaults: snowflake.connection.defaults,
-        seedOnly: snowflake.connection.seedOnly,
-        refused: snowflake.connection.refused,
-        connectionString: snowflake.connection.connectionString,
-        tls: snowflake.connection.tls,
-        readsTrustMaterial: snowflake.connection.readsTrustMaterial,
-        sshTunnel: snowflake.connection.sshTunnel,
-        hostPathFields: snowflake.connection.hostPathFields,
-        opensLocalFile: snowflake.connection.opensLocalFile,
-        serverLevelWithoutDatabase: snowflake.connection.serverLevelWithoutDatabase,
-        agentCredential: snowflake.connection.agentCredential,
-        dialog: snowflake.connection.dialog,
-        hostUriSchemes: snowflake.connection.hostUriSchemes,
-        credentialWarnings: snowflake.connection.credentialWarnings,
-        fieldRules: snowflake.connection.fieldRules,
-        hostHint: snowflake.connection.hostHint,
-        hostIdentity: snowflake.connection.hostIdentity,
-        import: snowflake.connection.import,
-        connectBudgetMs: snowflake.connection.connectBudgetMs,
+        fields: oracle.connection.fields,
+        declaredFields: oracle.connection.declaredFields,
+        defaults: oracle.connection.defaults,
+        seedOnly: oracle.connection.seedOnly,
+        refused: oracle.connection.refused,
+        connectionString: oracle.connection.connectionString,
+        tls: oracle.connection.tls,
+        readsTrustMaterial: oracle.connection.readsTrustMaterial,
+        sshTunnel: oracle.connection.sshTunnel,
+        hostPathFields: oracle.connection.hostPathFields,
+        opensLocalFile: oracle.connection.opensLocalFile,
+        serverLevelWithoutDatabase: oracle.connection.serverLevelWithoutDatabase,
+        agentCredential: oracle.connection.agentCredential,
+        dialog: oracle.connection.dialog,
+        hostUriSchemes: oracle.connection.hostUriSchemes,
+        credentialWarnings: oracle.connection.credentialWarnings,
+        fieldRules: oracle.connection.fieldRules,
+        hostHint: oracle.connection.hostHint,
+        hostIdentity: oracle.connection.hostIdentity,
+        import: oracle.connection.import,
+        connectBudgetMs: oracle.connection.connectBudgetMs,
       },
-      facets: snowflake.facets,
-      agent: snowflake.agent,
-      statementLanguageData: snowflake.statementLanguageData,
+      facets: oracle.facets,
+      agent: oracle.agent,
+      statementLanguageData: oracle.statementLanguageData,
       editor: {
-        commitKeyword: snowflake.editor.commitKeyword,
-        consentDeadline: snowflake.editor.consentDeadline,
-        fenceAliases: snowflake.editor.fenceAliases,
-        dialect: snowflake.editor.dialect,
-        language: snowflake.editor.language,
+        commitKeyword: oracle.editor.commitKeyword,
+        consentDeadline: oracle.editor.consentDeadline,
+        fenceAliases: oracle.editor.fenceAliases,
+        dialect: oracle.editor.dialect,
+        language: oracle.editor.language,
       },
       sqlText: {
-        readsSqlText: snowflake.sqlText.readsSqlText,
-        grammar: snowflake.sqlText.grammar,
-        redaction: snowflake.sqlText.redaction,
-        updateTarget: snowflake.sqlText.updateTarget,
-        completion: snowflake.sqlText.completion,
+        readsSqlText: oracle.sqlText.readsSqlText,
+        grammar: oracle.sqlText.grammar,
+        redaction: oracle.sqlText.redaction,
+        updateTarget: oracle.sqlText.updateTarget,
+        completion: oracle.sqlText.completion,
       },
-      sqlWriting: snowflake.sqlWriting,
-      migrationDdl: snowflake.migrationDdl,
-      sqlGenerators: snowflake.sqlGenerators,
+      sqlWriting: oracle.sqlWriting,
+      migrationDdl: oracle.migrationDdl,
+      sqlGenerators: oracle.sqlGenerators,
       policy: {
-        writeReach: snowflake.policy.writeReach,
-        readsFileAccessPosture: snowflake.policy.readsFileAccessPosture,
-        deniedFileAccessRefusal: snowflake.policy.deniedFileAccessRefusal,
-        singleWriterFile: snowflake.policy.singleWriterFile,
-        readRootsRequired: snowflake.policy.readRootsRequired,
-        agentCredentialForm: snowflake.policy.agentCredentialForm,
-        maskingExemptColumns: snowflake.policy.maskingExemptColumns,
+        writeReach: oracle.policy.writeReach,
+        readsFileAccessPosture: oracle.policy.readsFileAccessPosture,
+        deniedFileAccessRefusal: oracle.policy.deniedFileAccessRefusal,
+        singleWriterFile: oracle.policy.singleWriterFile,
+        readRootsRequired: oracle.policy.readRootsRequired,
+        agentCredentialForm: oracle.policy.agentCredentialForm,
+        maskingExemptColumns: oracle.policy.maskingExemptColumns,
       },
-      mcp: snowflake.mcp,
-      safeguards: snowflake.safeguards,
+      mcp: oracle.mcp,
+      safeguards: oracle.safeguards,
     });
     // The policy and MCP segments are claims an engine requests, authored with the safeguards, the evidence its write
     // reach request summarizes; every gate reads Studio's grant of each claim, never the request.
@@ -1245,7 +1244,7 @@ describe("the committed declarations", () => {
     expect(authoredMembersOf(credentialed, `${PLANTED}.json`).mcp.agentCredentialRequired).toBe(true);
     // The connection claims are requests an engine states in its declaration: every connection gate reads Studio's
     // grant of each, never the request.
-    expect(declared("snowflake").connection.sshTunnel.offered).toBe(false);
+    expect(declared("duckdb").connection.sshTunnel.offered).toBe(false);
     expect(authored("postgres").connection.sshTunnel).toEqual({ offered: true });
     expect(authored("postgres").connection.serverLevelWithoutDatabase).toBe(true);
     expect(plantedAuthored().connection.opensLocalFile).toBe(true);
@@ -1285,8 +1284,6 @@ describe("the committed declarations", () => {
       formatSegment: "formatSegment",
       readQuotedQualifier: "readQuotedQualifier",
     });
-    expect(authored("snowflake").connection.fieldRules).toEqual(declared("snowflake").connection.fieldRules);
-    expect(authored("snowflake").connection.hostHint).toBe("hostHint");
     // Every engine's host URI schemes are authored as they are declared. Databend was the last legacy engine that
     // declared one, so the list is empty on every declaration until another engine names a scheme.
     expect(
@@ -1312,9 +1309,6 @@ describe("the committed declarations", () => {
     ).toEqual([]);
     expect(authored("db2").connection.readsTrustMaterial).toBe(true);
     // The authored connection string of an engine whose dialog offers a URI left: MongoDB's move took the last legacy one.
-    expect(authored("snowflake").connection.connectionString).toEqual(
-      declared("snowflake").connection.connectionString,
-    );
     expect(authored("db2").connection.connectionString.urlTls).toBe("urlTls");
     for (const id of legacyEngineIds()) {
       expect({ id, commitKeyword: authored(id).editor.commitKeyword }).toEqual({
@@ -1525,19 +1519,19 @@ describe("the committed declarations", () => {
   });
 
   test("a committed declaration lacking an authored member, or naming another id than its file, is refused by name", () => {
-    const committed = declared("snowflake");
+    const committed = declared("oracle");
     const without = (value: object, member: string) =>
       Object.fromEntries(Object.entries(value).filter(([key]) => key !== member));
     const withoutLocation = without(committed, "location");
 
-    expect(() => authoredMembersOf({ ...committed, id: undefined }, "snowflake.json")).toThrow(
-      "snowflake.json lacks its authored member id",
+    expect(() => authoredMembersOf({ ...committed, id: undefined }, "oracle.json")).toThrow(
+      "oracle.json lacks its authored member id",
     );
-    expect(() => authoredMembersOf(withoutLocation, "snowflake.json")).toThrow(
-      "snowflake.json lacks its authored member location",
+    expect(() => authoredMembersOf(withoutLocation, "oracle.json")).toThrow(
+      "oracle.json lacks its authored member location",
     );
-    expect(() => authoredMembersOf(without(committed, "displayName"), "snowflake.json")).toThrow(
-      "snowflake.json lacks its authored member displayName",
+    expect(() => authoredMembersOf(without(committed, "displayName"), "oracle.json")).toThrow(
+      "oracle.json lacks its authored member displayName",
     );
     for (const member of [
       "fields",
@@ -1556,76 +1550,73 @@ describe("the committed declarations", () => {
       "connectBudgetMs",
     ] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, connection: without(committed.connection, member) }, "snowflake.json"),
-      ).toThrow(`snowflake.json lacks its authored member connection.${member}`);
+        authoredMembersOf({ ...committed, connection: without(committed.connection, member) }, "oracle.json"),
+      ).toThrow(`oracle.json lacks its authored member connection.${member}`);
     }
     for (const member of ["accepted", "dialogOffersUri", "scheme", "urlTls", "paste", "seedCheck"] as const) {
       const connectionString = without(committed.connection.connectionString, member);
       expect(() =>
-        authoredMembersOf(
-          { ...committed, connection: { ...committed.connection, connectionString } },
-          "snowflake.json",
-        ),
-      ).toThrow(`snowflake.json lacks its authored member connection.connectionString.${member}`);
+        authoredMembersOf({ ...committed, connection: { ...committed.connection, connectionString } }, "oracle.json"),
+      ).toThrow(`oracle.json lacks its authored member connection.connectionString.${member}`);
     }
     expect(() =>
       authoredMembersOf(
         { ...committed, connection: { ...committed.connection, connectionString: null } },
-        "snowflake.json",
+        "oracle.json",
       ),
-    ).toThrow("snowflake.json lacks its authored member connection.connectionString.accepted");
+    ).toThrow("oracle.json lacks its authored member connection.connectionString.accepted");
     for (const member of ["commitKeyword", "consentDeadline", "fenceAliases", "dialect", "language"] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, editor: without(committed.editor, member) }, "snowflake.json"),
-      ).toThrow(`snowflake.json lacks its authored member editor.${member}`);
+        authoredMembersOf({ ...committed, editor: without(committed.editor, member) }, "oracle.json"),
+      ).toThrow(`oracle.json lacks its authored member editor.${member}`);
     }
     for (const member of ["monitoring", "maintenance", "maintenanceSpecs", "agentReadings"] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, facets: without(committed.facets, member) }, "snowflake.json"),
-      ).toThrow(`snowflake.json lacks its authored member facets.${member}`);
+        authoredMembersOf({ ...committed, facets: without(committed.facets, member) }, "oracle.json"),
+      ).toThrow(`oracle.json lacks its authored member facets.${member}`);
     }
     expect(() =>
-      authoredMembersOf({ ...committed, agent: without(committed.agent, "statementLanguage") }, "snowflake.json"),
-    ).toThrow("snowflake.json lacks its authored member agent.statementLanguage");
-    // A statement language stated as null is stated: an engine that speaks none authors null.
-    expect(authoredMembersOf(committed, "snowflake.json").agent.statementLanguage).toBeNull();
-    expect(() => authoredMembersOf(without(committed, "statementLanguageData"), "snowflake.json")).toThrow(
-      "snowflake.json lacks its authored member statementLanguageData",
+      authoredMembersOf({ ...committed, agent: without(committed.agent, "statementLanguage") }, "oracle.json"),
+    ).toThrow("oracle.json lacks its authored member agent.statementLanguage");
+    // A statement language is authored as stated; no legacy engine speaks none since Snowflake's move (backlog PP392).
+    expect(authoredMembersOf(committed, "oracle.json").agent.statementLanguage).toBe("sql");
+    expect(() => authoredMembersOf(without(committed, "statementLanguageData"), "oracle.json")).toThrow(
+      "oracle.json lacks its authored member statementLanguageData",
     );
     // Statement language data stated as null is stated: an engine that speaks SQL or no language authors null.
-    expect(authoredMembersOf(committed, "snowflake.json").statementLanguageData).toBeNull();
-    expect(() => authoredMembersOf(without(committed, "editor"), "snowflake.json")).toThrow(
-      "snowflake.json lacks its authored member editor.commitKeyword",
+    expect(authoredMembersOf(committed, "oracle.json").statementLanguageData).toBeNull();
+    expect(() => authoredMembersOf(without(committed, "editor"), "oracle.json")).toThrow(
+      "oracle.json lacks its authored member editor.commitKeyword",
     );
     for (const member of ["readsSqlText", "grammar", "redaction", "updateTarget", "completion"] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, sqlText: without(committed.sqlText, member) }, "snowflake.json"),
-      ).toThrow(`snowflake.json lacks its authored member sqlText.${member}`);
+        authoredMembersOf({ ...committed, sqlText: without(committed.sqlText, member) }, "oracle.json"),
+      ).toThrow(`oracle.json lacks its authored member sqlText.${member}`);
     }
-    expect(() => authoredMembersOf(without(committed, "sqlWriting"), "snowflake.json")).toThrow(
-      "snowflake.json lacks its authored member sqlWriting",
+    expect(() => authoredMembersOf(without(committed, "sqlWriting"), "oracle.json")).toThrow(
+      "oracle.json lacks its authored member sqlWriting",
     );
-    expect(() => authoredMembersOf(without(committed, "migrationDdl"), "snowflake.json")).toThrow(
-      "snowflake.json lacks its authored member migrationDdl",
+    expect(() => authoredMembersOf(without(committed, "migrationDdl"), "oracle.json")).toThrow(
+      "oracle.json lacks its authored member migrationDdl",
     );
     expect(() => authoredMembersOf(without(declared("postgres"), "migrationDdl"), "postgres.json")).toThrow(
       "postgres.json lacks its authored member migrationDdl",
     );
-    expect(() => authoredMembersOf(without(committed, "sqlGenerators"), "snowflake.json")).toThrow(
-      "snowflake.json lacks its authored member sqlGenerators",
+    expect(() => authoredMembersOf(without(committed, "sqlGenerators"), "oracle.json")).toThrow(
+      "oracle.json lacks its authored member sqlGenerators",
     );
     for (const member of ["policy", "mcp", "safeguards"] as const) {
-      expect(() => authoredMembersOf(without(committed, member), "snowflake.json")).toThrow(
-        `snowflake.json lacks its authored member ${member}`,
+      expect(() => authoredMembersOf(without(committed, member), "oracle.json")).toThrow(
+        `oracle.json lacks its authored member ${member}`,
       );
     }
     // A segment stated as null is stated: an engine that writes the shared forms authors null.
     expect(authoredMembersOf(declared("postgres"), "postgres.json").sqlGenerators).toBeNull();
     for (const value of [null, [], "spark", { ...committed, connection: null }]) {
-      expect(() => authoredMembersOf(value, "snowflake.json")).toThrow("snowflake.json lacks its authored member");
+      expect(() => authoredMembersOf(value, "oracle.json")).toThrow("oracle.json lacks its authored member");
     }
     expect(() => authoredMembersOf(committed, "db2.json")).toThrow(
-      'db2.json names the engine id "snowflake", not its file name',
+      'db2.json names the engine id "oracle", not its file name',
     );
   });
 
@@ -1727,10 +1718,8 @@ describe("the committed declarations", () => {
       dialect: { ...dialectOf("postgres"), profileComposition: { ...profile, [member]: /text/g } },
     });
 
-    expect(buildAgentOverlay("snowflake", null)).toBeNull();
-    expect(() => buildAgentOverlay("snowflake", null, postgres)).toThrow(
-      "snowflake: the engine speaks no statement language, so its agent overlay has no place in the engine declaration",
-    );
+    // Every legacy engine speaks a language since Snowflake, the last that spoke none, moved into its provider package,
+    // so the refusal of an overlay on one has no subject the generator reads (backlog PP392).
     // The statement language is the declaration's: one authored as null on an engine whose overlay the registry holds
     // leaves that overlay no place, and the generator refuses it by name.
     expect(() => buildAgentOverlay("postgres", null)).toThrow(
@@ -2528,7 +2517,8 @@ describe("the census", () => {
     expect([...MODULE_AGENT_OVERLAYS.keys()]).toEqual(
       LANGUAGE_ENGINES.map(([type]) => type).filter((t) => declared(t).statementLanguageData === null),
     );
-    expect(SHIPPED_DATABASE_TYPES.length).toBeGreaterThan(LANGUAGE_ENGINES.length);
+    // Every shipped legacy engine speaks a language since Snowflake, the last that spoke none, moved (backlog PP392).
+    expect(SHIPPED_DATABASE_TYPES.length).toBe(LANGUAGE_ENGINES.length);
   });
 
   test("every data member of each declared dialect is what the server registry's dialect holds, null where it is unsupported", () => {
@@ -2671,7 +2661,9 @@ describe("the census", () => {
         .connection.dialog.placeholders.filter((entry) => entry.text === "")
         .map((entry) => `${type}.${entry.field}`),
     );
-    expect(emptyPlaceholders.length).toBeGreaterThan(0);
+    // No shipped declaration states an empty placeholder since the last that did moved into its package; one that
+    // states one again joins the walk above, and this list then names it.
+    expect(emptyPlaceholders).toEqual([]);
   });
 
   test("connection.dialog.placement is the form's fieldPlacement", () => {
@@ -2756,9 +2748,9 @@ describe("the census", () => {
     };
 
     expect(differing(matches)).toEqual([]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.dialog.shownWhen.length > 0)).toEqual([
-      "snowflake",
-    ]);
+    // No shipped declaration states a shown-when condition now, so the walk reads every form's fields shown alone; the
+    // condition's reader is held on planted entries in tests/unit/lib/db-ui-config.test.ts.
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.dialog.shownWhen.length > 0)).toEqual([]);
   });
 
   test("connection.hostUriSchemes is the form's hostAcceptsUri, in order", () => {
@@ -2833,7 +2825,7 @@ describe("the census", () => {
       "70000",
       "`sales data`",
       "myorg-myaccount",
-      "https://myorg-myaccount.snowflakecomputing.com",
+      "https://myorg-myaccount.example.com",
       "xy12345.privatelink",
       crypto.randomUUID(),
     ];
@@ -2930,13 +2922,6 @@ describe("the census", () => {
     });
 
     expect(checks).toEqual([]);
-    expect(
-      resolveNamed(
-        "snowflake",
-        declared("snowflake").connection.fieldRules.find((r) => r.field === "host")?.check ?? "",
-      ),
-    ).toBe(snowflakeAccountRefusal);
-    expect(CONNECTION_FORM.snowflake.fieldRules?.host?.check).toBe(snowflakeAccountRefusal);
   });
 
   test("every function the connection form holds is named by its engine's declaration, and the resolver names nothing else", () => {
@@ -2963,7 +2948,7 @@ describe("the census", () => {
     expect(unnamed).toEqual([]);
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) => namedSlotPaths(declared(type)).map((slot) => `${type}.${slot}`)),
-    ).toEqual(["snowflake.fieldRules.host.check", "snowflake.hostHint", "snowflake.hostIdentity"]);
+    ).toEqual([]);
   });
 
   test("connection.hostHint, hostIdentity and import are the form's, the import with its label", () => {
@@ -3057,7 +3042,8 @@ describe("the census", () => {
     };
     some((offer) => offer.paste !== null);
     some((offer) => offer.urlTls !== null);
-    some((offer) => offer.seedCheck !== null);
+    // No shipped declaration names a seed check since the last that did moved into its package.
+    expect(count((offer) => offer.seedCheck !== null)).toBe(0);
     some((offer) => offer.scheme === null && offer.urlTls === null && offer.paste === null && offer.seedCheck === null);
   });
 
@@ -3089,7 +3075,6 @@ describe("the census", () => {
     expect((resolveNamed("postgres", "pasteReader") as ConnectionStringPaste).parse).toBe(
       CONNECTION_STRING.postgres.paste?.parse as ConnectionStringPaste["parse"],
     );
-    expect(resolveNamed("snowflake", "seedCheck")).toBe(CONNECTION_STRING.snowflake.validateSeed);
   });
 
   test("every function a connection string row holds is named by its engine's declaration", () => {
@@ -3176,8 +3161,6 @@ describe("the census", () => {
       "Server=h;Database=d",
       "sc://h:15002",
       "jdbc:sc://h:15002",
-      "jdbc:snowflake://x.snowflakecomputing.com",
-      "x.snowflakecomputing.com",
       "a text with a space",
       "",
       crypto.randomUUID(),
@@ -3494,19 +3477,15 @@ describe("the census", () => {
     expect(differing((type, d) => sameValue(d.sqlText.grammar, declaredGrammar(SQL_GRAMMAR[type].grammar)))).toEqual(
       [],
     );
-    // Vacuity: some row states each nullable fact and some row leaves it out, some row turns tagged runs off, and some
-    // row declares more than one clause, whose order sameValue keeps. No row states confirmConfigKeys since Apache
+    // Vacuity: some row states each nullable fact and some row leaves it out, and some row declares more than one
+    // clause, whose order sameValue keeps. No row states confirmConfigKeys since Apache
     // Spark's provider, the one that did, moved into a package, so the fact is not held here. No legacy row states the
-    // single-quote reading since Elasticsearch, the one that did, moved into its provider package, so only its absence
-    // is read here.
+    // single-quote reading since Elasticsearch, the one that did, moved into its provider package, and none states the
+    // double-quote reading or turns tagged runs off since Snowflake's move (backlog PP392), so neither is read here.
     const facts = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.grammar);
     for (const member of ["doubleQuoteBackslashEscapes", "singleQuoteBackslashEscapes"] as const) {
       expect(facts.some((grammar) => grammar[member] === null)).toBe(true);
     }
-    for (const member of ["doubleQuoteBackslashEscapes"] as const) {
-      expect(facts.some((grammar) => grammar[member] !== null)).toBe(true);
-    }
-    expect(facts.some((grammar) => !grammar.dollarTags)).toBe(true);
     expect(facts.some((grammar) => grammar.trailingLimitClauses.length > 1)).toBe(true);
   });
 
@@ -3556,10 +3535,11 @@ describe("the census", () => {
     ).toEqual([]);
     expect(differing((type, d) => sameValue(d.sqlText.redaction, redactionRow[type]))).toEqual([]);
     expect(differing((type, d) => grammarSha256(d.sqlText.grammar) === grammarSha256Row[type])).toEqual([]);
-    // Vacuity: the rows hold both readings of the text and some exempt form.
-    // One reading of the text since MongoDB's move took the last legacy engine whose text is not SQL.
+    // Vacuity: one reading of the text since MongoDB's move took the last legacy engine whose text is not SQL, and no
+    // legacy row grants an exempt form since the last that did moved into its package, so the exempt forms compared
+    // above are every row's empty list.
     expect(new Set(Object.values(readsSqlTextRow)).size).toBe(1);
-    expect(Object.values(confirmExemptFormsRow).some((forms) => forms.length > 0)).toBe(true);
+    expect(Object.values(confirmExemptFormsRow).some((forms) => forms.length > 0)).toBe(false);
   });
 
   test("sqlText.updateTarget is the row's, each word set in its order", () => {
@@ -3764,12 +3744,12 @@ describe("the census", () => {
         );
       }),
     ).toEqual([]);
-    // Vacuity: some engine states a bare spelling, a standing-alone name, an INSERT written as a SELECT, a DDL type of
-    // its own and a non-finite literal other than NULL.
+    // Vacuity: some engine states a bare spelling, a standing-alone name, a DDL type of its own and a non-finite literal
+    // other than NULL. No shipped engine writes its INSERT as a SELECT since the last that did moved into its package.
     const facts = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlWriting.export);
     expect(facts.some((fact) => fact.bareSpelling.length > 1)).toBe(true);
     expect(facts.some((fact) => fact.standsAlone.length > 1)).toBe(true);
-    expect(facts.some((fact) => fact.insertForm === "select")).toBe(true);
+    expect(facts.some((fact) => fact.insertForm === "select")).toBe(false);
     expect(new Set(facts.map((fact) => fact.ddlTypes.numeric)).size).toBeGreaterThan(1);
     expect(facts.some((fact) => Object.values(fact.nonFinite).some((literal) => literal !== "NULL"))).toBe(true);
   });
@@ -3859,12 +3839,13 @@ describe("the census", () => {
   });
 
   /**
-   * The slots no shipped engine's declaration names and no row fills: the SQL generator table and select forms, which
-   * Studio binds only to its own engines' functions, and which no shipped declaration states since the last engine
-   * stating them moved into a package that states none (the parity ledger's open treeClickRequest gap). The census holds
-   * the list to exactly those slots, so it fails once a declaration names one again.
+   * The slots no shipped engine's declaration names and no row fills: the SQL generator table and select forms and the
+   * export's declaration from a sample, which Studio binds only to its own engines' functions, and which no shipped
+   * declaration states since the last engine stating each moved into a package that states none (the parity ledger's
+   * open treeClickRequest and exportTypedLiterals gaps). The census holds the list to exactly those slots, so it fails
+   * once a declaration names one again.
    */
-  const UNNAMED_SLOTS: readonly DeclaredSlotName[] = ["generatorTable", "generatorSelect"];
+  const UNNAMED_SLOTS: readonly DeclaredSlotName[] = ["declareFromSample", "generatorTable", "generatorSelect"];
 
   test("every slot of the census's slot table is filled by some shipped row of its table, or named only by package engines' declarations, but the slots no shipped declaration names", () => {
     const names = Object.keys(DECLARED_SLOTS) as DeclaredSlotName[];
@@ -4652,15 +4633,9 @@ describe("the census", () => {
     );
 
     expect(answers.filter(({ expected, served }) => expected !== served).map(({ key }) => key)).toEqual([]);
-    // Vacuity: some engine opens operations and no statement workflow, and some opens a statement workflow.
+    // Vacuity: some engine opens a statement workflow. None opens operations alone since Snowflake, the last that did,
+    // moved into its provider package (backlog PP392).
     const statementWorkflows = workflows.filter((workflow) => workflow !== "operations");
-    expect(
-      SHIPPED_DATABASE_TYPES.some(
-        (type) =>
-          expectedOpen(type, "agent", "operations") &&
-          !statementWorkflows.some((workflow) => expectedOpen(type, "agent", workflow)),
-      ),
-    ).toBe(true);
     expect(
       SHIPPED_DATABASE_TYPES.some((type) =>
         statementWorkflows.some((workflow) => expectedOpen(type, "agent", workflow)),

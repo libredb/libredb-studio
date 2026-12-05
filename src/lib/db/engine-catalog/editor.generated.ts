@@ -12,7 +12,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
   mysql: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   oracle: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   postgres: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  snowflake: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
 });
 
 /** Each fence alias, `editor.fenceAliases`, mapped to its engine, read by the legacy records and set rules (M-75). */

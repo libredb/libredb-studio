@@ -774,54 +774,8 @@ describe("POST /api/agent/runs", () => {
     connection. A blanket refusal would withhold a workflow over a claim that is not
     true of it (#411), which is exactly why the rail's amber card does not gate Start.
   */
-  const UNSUPPORTED_ENGINE = { id: "seed:lake", name: "Lake Snowflake", type: "snowflake" };
-
-  /** The sentence the rail's own pre-start card shows, read from the same module. */
-  const unsupportedSentence = agentPosture({
-    catalog: bundledClientCatalog(),
-    mode: "agent",
-    engine: "snowflake",
-    engineLabel: getDBConfig("snowflake").label,
-    handover: false,
-  }).body;
-
-  test("a statement-sending workflow is refused on an engine with no read-only statement path", async () => {
-    mockResolveConnection.mockResolvedValueOnce(UNSUPPORTED_ENGINE);
-
-    const res = await POST(startRequest(VALID_BODY));
-    const body = await parseResponseJSON<{ error: string; refused?: string }>(res);
-
-    expect(res.status).toBe(400);
-    // The rail's sentence, not a third phrasing of the same fact.
-    expect(body.error).toBe(unsupportedSentence);
-    // And a marker beside it, because the sentence is not the protocol: the rail is
-    // already showing this paragraph in a standing card and has to be able to tell THIS
-    // refusal from the route's other `400`s in order to say something else (#513). The
-    // string is `AgentRunFailureReason`'s own `engine-unsupported`, so no new wire
-    // vocabulary enters here.
-    expect(body.refused).toBe("engine-unsupported");
-    // No run id and no drive: the point of the entry is that neither is spent.
-    expect(mockStart).not.toHaveBeenCalled();
-    expect(mockDriveAgentRun).not.toHaveBeenCalled();
-    // And no model turn either - not even the capability probe, which is a model call
-    // of its own. The engine fact needs no model to establish, so it is answered first.
-    expect(mockAdmitAgentModel).not.toHaveBeenCalled();
-  });
-
-  test("every workflow is refused there exactly when AGENT_WORKFLOW_SENDS_STATEMENTS says it sends one", async () => {
-    // The route reads the record rather than a list of its own, so this loop is what
-    // keeps the two from drifting: a workflow that gained a statement tool without the
-    // flag would open here and end `engine-unsupported`, and one that gained the flag
-    // without the tools would be withheld from an engine it runs on.
-    for (const workflowType of ["investigation", "query-optimization", "database-assessment", "data-analysis"]) {
-      mockResolveConnection.mockResolvedValueOnce(UNSUPPORTED_ENGINE);
-      const res = await POST(startRequest({ ...VALID_BODY, workflowType }));
-      expect(res.status, workflowType).toBe(400);
-      expect((await parseResponseJSON<{ refused?: string }>(res)).refused, workflowType).toBe("engine-unsupported");
-      expect(AGENT_WORKFLOW_SENDS_STATEMENTS[workflowType as AgentRunWorkflowType], workflowType).toBe(true);
-    }
-    expect(mockStart).not.toHaveBeenCalled();
-  });
+  // No legacy engine lacks a read-only statement path since Snowflake, the last, moved into its provider package, so the
+  // pair below holds on a crafted record only for the operations half (backlog PP392).
 
   test("an operations run on an engine that offers agent mode no reading is refused 400 with the requirement's sentence before a run is opened", async () => {
     // PostgreSQL's record, crafted to offer agent mode no reading.
@@ -839,40 +793,6 @@ describe("POST /api/agent/runs", () => {
     expect(body.refused).toBe("engine-unsupported");
     expect(mockStart).not.toHaveBeenCalled();
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
-  });
-
-  test("the operations workflow still opens on the same connection", async () => {
-    // It sends no statement at all: its reads are the curated readings this engine offers
-    // agent mode, under a profile whose gate does not ask for `queryReadOnly`.
-    mockResolveConnection.mockResolvedValueOnce(UNSUPPORTED_ENGINE);
-
-    const res = await POST(startRequest({ ...VALID_BODY, workflowType: "operations" }));
-
-    expect(res.status).toBe(202);
-    expect(AGENT_WORKFLOW_SENDS_STATEMENTS.operations).toBe(false);
-    expect(mockStart).toHaveBeenCalledTimes(1);
-    expect(mockDriveAgentRun).toHaveBeenCalledTimes(1);
-  });
-
-  test("only this refusal carries the marker, so a client cannot read it off the status", async () => {
-    // `400` is the status of every other cross-field refusal this route makes, and a
-    // client discriminating on the status alone would relabel one of those as the
-    // engine's - which is that defect running in the other direction (#513): an operator
-    // told "the notice above says why" about a connection that no longer resolves.
-    // So the marker is asserted ABSENT on a neighbouring 400 as well as present above.
-    const other = await POST(startRequest({ ...VALID_BODY, previousRunId: "" }));
-
-    expect(other.status).toBe(400);
-    expect((await parseResponseJSON<{ refused?: string }>(other)).refused).toBeUndefined();
-  });
-
-  test("plan mode still opens there, because it executes nothing it drafts", async () => {
-    mockResolveConnection.mockResolvedValueOnce(UNSUPPORTED_ENGINE);
-
-    const res = await POST(startRequest({ ...VALID_BODY, mode: "planning" }));
-
-    expect(res.status).toBe(202);
-    expect(mockStart).toHaveBeenCalledTimes(1);
   });
 
   /*
@@ -922,30 +842,6 @@ describe("POST /api/agent/runs", () => {
       expect((await POST(startRequest({ ...VALID_BODY, workflowType: "investigation" }))).status).toBe(202);
     });
     expect(mockStart).toHaveBeenCalledTimes(2);
-  });
-
-  test("a Snowflake investigation is refused with the posture's own paragraph", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:docs", name: "Docs", type: "snowflake" });
-
-    const res = await POST(startRequest({ ...VALID_BODY, workflowType: "investigation" }));
-    const body = await parseResponseJSON<{ error: string; refused?: string }>(res);
-
-    expect(res.status).toBe(400);
-    expect(body.error).toBe(
-      agentPosture({
-        catalog: bundledClientCatalog(),
-        mode: "agent",
-        engine: "snowflake",
-        engineLabel: getDBConfig("snowflake").label,
-        handover: false,
-      }).body,
-    );
-    // The listed engines include a cluster, which no database bounds, so the refusal
-    // promises a declared boundary rather than a database-native one.
-    expect(body.error).toContain("a read-only statement path under a boundary it declares");
-    expect(body.error).not.toContain("database-native");
-    expect(body.refused).toBe("engine-unsupported");
-    expect(mockStart).not.toHaveBeenCalled();
   });
 
   test("a Postgres run is opened with its engine and no statement language or verifier, which absence reads as", async () => {
@@ -2068,8 +1964,8 @@ describe("POST /api/agent/runs on a provider package's engine", () => {
     });
     expect(refused.body.error).toContain(`On ${refused.displayName} a run whose workflow sends a statement is refused`);
     expect(refused.body.error).not.toContain("operations workflow");
-    // A legacy engine with no language opens the operations workflow, and its refusal names it.
-    expect(noAdapterSentence(getDBConfig("snowflake").label, true, servedExecutingNames())).toContain(
+    // An engine with no language that offers a reading opens the operations workflow, and its refusal names it.
+    expect(noAdapterSentence("Acme Store", true, servedExecutingNames())).toContain(
       "The operations workflow still runs here",
     );
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();

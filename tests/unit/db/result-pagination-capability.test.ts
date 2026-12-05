@@ -188,7 +188,7 @@ describe("supportsResultPagination (#816)", () => {
   });
 
   test("some legacy engines could page and decline, and some cannot be asked for page two, so both walks below are read", () => {
-    expect(DECLINED.length).toBeGreaterThan(0);
+    // No legacy engine could page and declines since Snowflake, the last, moved into its package (backlog PP392).
     expect(TYPES.filter((type) => !expected(type) && declined(type) === undefined).length).toBeGreaterThan(0);
   });
 

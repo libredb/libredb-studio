@@ -131,26 +131,4 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
     dropTable: "dropTableStandard",
     reasons: Object.freeze([] as const),
   }),
-  snowflake: Object.freeze({
-    tableDdl: "written",
-    transactionWrapper: null,
-    createTable: Object.freeze({
-      kind: "written",
-      primaryKey: "createTablePrimaryKeyStandard",
-      foreignKey: "createTableForeignKeyStandard",
-    }),
-    columnDef: "columnDefStandard",
-    createIndex: "createIndex",
-    dropIndex: "dropIndex",
-    addForeignKey: "addForeignKeyStandard",
-    dropForeignKey: "dropForeignKeyStandard",
-    addColumn: "addColumnStandard",
-    dropColumn: "dropColumnStandard",
-    modifyColumn: "modifyColumn",
-    dropTable: "dropTableStandard",
-    reasons: Object.freeze([
-      "Snowflake: Cannot generate index DDL. Snowflake has indexes only on hybrid tables; write the index change by hand.",
-      "ALTER COLUMN sets a default only to a sequence's NEXTVAL; recreate the column with its default.",
-    ] as const),
-  }),
 });

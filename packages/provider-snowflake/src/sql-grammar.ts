@@ -1,0 +1,12 @@
+/**
+ * The grammar the package declares, its manifest's grammar facts compiled by the SDK's `grammarFromFacts`: the grammar
+ * Studio's own SQL readers read Snowflake's statements with, so the statements module reads a statement's operative
+ * keyword, its spans and its words as they do.
+ */
+import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
+import { grammarFromFacts, type SqlGrammar } from "@libredb/provider-sdk/sql";
+import manifest from "../libredb-provider.json" with { type: "json" };
+
+export const SNOWFLAKE_GRAMMAR: SqlGrammar = grammarFromFacts(
+  manifest.engines[0].sqlText.grammar as unknown as GrammarFacts,
+);

@@ -31,14 +31,13 @@ describe("connect budgets", () => {
     expect(DEFAULT_CONNECT_BUDGET_MS).toBe(DEFAULT_POOL_CONFIG.acquireTimeout + 10_000);
   });
 
-  test("only Snowflake declares a connect budget of its own", () => {
+  test("no legacy engine declares a connect budget of its own", () => {
     const stated = SHIPPED_DATABASE_TYPES.map((type) => [type, declaredBudget(type)] as const);
 
-    expect(stated.filter(([, budget]) => budget !== null)).toEqual([["snowflake", 80_000]]);
+    expect(stated.filter(([, budget]) => budget !== null)).toEqual([]);
   });
 
   test("connectBudgetFor answers the declared budget, or the host's default where the row is null", () => {
-    expect(connectBudgetFor("snowflake")).toBe(80_000);
     expect(connectBudgetFor("postgres")).toBe(DEFAULT_CONNECT_BUDGET_MS);
   });
 

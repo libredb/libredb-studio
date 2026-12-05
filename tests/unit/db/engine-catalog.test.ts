@@ -485,13 +485,13 @@ function editOracleDeclaration(
 
 describe("the engine catalog, projected from the admitted declarations", () => {
   test("the catalog holds one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const catalog = projectCatalog([admitted("snowflake"), admitted("libredb"), admitted("duckdb")]);
+    const catalog = projectCatalog([admitted("cassandra"), admitted("libredb"), admitted("duckdb")]);
 
-    expect(Object.keys(catalog)).toEqual(["duckdb", "libredb", "snowflake"]);
+    expect(Object.keys(catalog)).toEqual(["cassandra", "duckdb", "libredb"]);
     expect(catalog).toEqual({
+      cassandra: { location: "external", connectBudgetMs: null },
       duckdb: { location: "external", connectBudgetMs: null },
       libredb: { location: "embedded", connectBudgetMs: null },
-      snowflake: { location: "external", connectBudgetMs: 80_000 },
     });
     expect(Object.isFrozen(catalog)).toBe(true);
     expect(Object.values(catalog).every((entry) => Object.isFrozen(entry))).toBe(true);
@@ -534,22 +534,22 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection tables hold one row per declaration, keyed in ascending id order whatever order they come in", () => {
-    const tables = projectConnectionTables([admitted("snowflake"), admitted("libredb"), admitted("duckdb")]);
-    const ids = ["duckdb", "libredb", "snowflake"];
+    const tables = projectConnectionTables([admitted("cassandra"), admitted("libredb"), admitted("duckdb")]);
+    const ids = ["cassandra", "duckdb", "libredb"];
 
     for (const table of Object.values(tables)) {
       expect(Object.keys(table)).toEqual(table === tables.credentialWarnings ? [] : ids);
     }
     expect(tables.fields).toEqual({
+      cassandra: admitted("cassandra").connection.fields,
       duckdb: admitted("duckdb").connection.fields,
       libredb: ["database"],
-      snowflake: admitted("snowflake").connection.fields,
     });
-    expect(tables.seedOnly).toEqual({ duckdb: null, libredb: null, snowflake: null });
-    expect(tables.refused).toEqual({ duckdb: {}, libredb: {}, snowflake: {} });
-    expect(tables.readsTrustMaterial).toEqual({ duckdb: false, libredb: false, snowflake: false });
-    expect(tables.connectionStringAccepted).toEqual({ duckdb: false, libredb: false, snowflake: false });
-    expect(tables.dialogOffersUri).toEqual({ duckdb: false, libredb: false, snowflake: false });
+    expect(tables.seedOnly).toEqual({ cassandra: null, duckdb: null, libredb: null });
+    expect(tables.refused).toEqual({ cassandra: {}, duckdb: {}, libredb: {} });
+    expect(tables.readsTrustMaterial).toEqual({ cassandra: false, duckdb: false, libredb: false });
+    expect(tables.connectionStringAccepted).toEqual({ cassandra: false, duckdb: false, libredb: false });
+    expect(tables.dialogOffersUri).toEqual({ cassandra: false, duckdb: false, libredb: false });
     // An id sorts after the id it begins with, given in either order.
     const prefixed = projectConnectionTables(prefixPair());
     expect(Object.keys(prefixed.fields)).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
@@ -646,15 +646,15 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // Vacuity: the replacement changed connection members the tables would read if they read them.
     const differs = (read: (d: BundledDeclaration) => unknown) =>
       replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
-    expect(differs((d) => d.connection.tls)).toBeGreaterThan(0);
+    // Every legacy declaration states PostgreSQL's TLS modes since Snowflake's move, so TLS changes nothing here (PP392).
     expect(differs((d) => d.connection.agentCredential)).toBeGreaterThan(0);
     expect(differs((d) => d.connection.connectionString.scheme)).toBeGreaterThan(0);
   });
 
   test("the connection forms hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const forms = projectConnectionForms([admitted("snowflake"), admitted("libredb"), admitted("cassandra")]);
+    const forms = projectConnectionForms([admitted("oracle"), admitted("libredb"), admitted("cassandra")]);
 
-    expect(Object.keys(forms)).toEqual(["cassandra", "libredb", "snowflake"]);
+    expect(Object.keys(forms)).toEqual(["cassandra", "libredb", "oracle"]);
     // Each entry holds the nine form members in one order, each as the declaration states it.
     const entryOf = ({ displayName, connection }: BundledDeclaration): ConnectionFormEntry => ({
       displayName,
@@ -682,8 +682,6 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       ]);
     }
     // Functions stay names, and a pattern stays its source and flags.
-    expect(forms.snowflake?.hostHint).toBe("hostHint");
-    expect(forms.snowflake?.fieldRules.find((rule) => rule.field === "host")?.check).toBe("hostCheck");
     // No legacy field rule states a format pattern since Databend's move took the last.
     // An id sorts after the id it begins with, given in either order.
     expect(Object.keys(projectConnectionForms(prefixPair()))).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
@@ -692,8 +690,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const frozen = (value: unknown): boolean =>
       typeof value !== "object" || value === null || (Object.isFrozen(value) && Object.values(value).every(frozen));
     expect(frozen(forms)).toBe(true);
-    expect(forms.snowflake?.dialog).not.toBe(admitted("snowflake").connection.dialog);
-    expect(forms.snowflake?.dialog.labels).not.toBe(admitted("snowflake").connection.dialog.labels);
+    expect(forms.oracle?.dialog).not.toBe(admitted("oracle").connection.dialog);
+    expect(forms.oracle?.fieldRules).not.toBe(admitted("oracle").connection.fieldRules);
   });
 
   test("the connection forms read only the members a declaration authors", () => {
@@ -730,9 +728,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the connection strings hold one entry per declaration, keyed in ascending id order whatever order they come in", () => {
-    const strings = projectConnectionStrings([admitted("snowflake"), admitted("mysql"), admitted("duckdb")]);
+    const strings = projectConnectionStrings([admitted("oracle"), admitted("mysql"), admitted("duckdb")]);
 
-    expect(Object.keys(strings)).toEqual(["duckdb", "mysql", "snowflake"]);
+    expect(Object.keys(strings)).toEqual(["duckdb", "mysql", "oracle"]);
     // Each entry holds the four connection string members a declaration authors, in one order, as it states them.
     const entryOf = ({ connection: { connectionString } }: BundledDeclaration): ConnectionStringEntry => ({
       scheme: connectionString.scheme,
@@ -753,7 +751,6 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       seedCheck: null,
     });
     expect(Object.keys(strings.mysql?.paste ?? {})).toEqual(["reader", "catchAll", "formats"]);
-    expect(strings.snowflake?.seedCheck).toBe("seedCheck");
     // An id sorts after the id it begins with, given in either order.
     expect(Object.keys(projectConnectionStrings(prefixPair()))).toEqual([SORT_PREFIX, `${SORT_PREFIX}3`]);
 
@@ -1129,10 +1126,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlText answers each declaration's SQL text but its redaction, frozen, in ascending id order", () => {
-    const set = ["postgres", "snowflake", "cassandra"].map(admitted);
+    const set = ["postgres", "oracle", "cassandra"].map(admitted);
     const texts = projectSqlText(set);
 
-    expect(Object.keys(texts)).toEqual(["cassandra", "postgres", "snowflake"]);
+    expect(Object.keys(texts)).toEqual(["cassandra", "oracle", "postgres"]);
     for (const declaration of set) {
       const { readsSqlText, grammar, updateTarget, completion } = declaration.sqlText;
       expect(texts[declaration.id]).toEqual({ readsSqlText, grammar, updateTarget, completion });
@@ -1192,10 +1189,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlWriting answers each declaration's SQL writing, frozen, in ascending id order", () => {
-    const set = ["postgres", "snowflake", "cassandra"].map(admitted);
+    const set = ["postgres", "oracle", "cassandra"].map(admitted);
     const writings = projectSqlWriting(set);
 
-    expect(Object.keys(writings)).toEqual(["cassandra", "postgres", "snowflake"]);
+    expect(Object.keys(writings)).toEqual(["cassandra", "oracle", "postgres"]);
     for (const declaration of set) {
       expect(writings[declaration.id]).toEqual(declaration.sqlWriting);
       // Each member in the declaration's order, at every level.
@@ -1378,7 +1375,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       withApiKeyPair(engine);
       engine.connection.agentCredential = { form: "pair", supersededBy: ["apiKeyId", "apiKeySecret"] };
     });
-    const set = [claims, keyed, command, ...["postgres", "snowflake"].map(admitted)];
+    const set = [claims, keyed, command, ...["postgres", "duckdb"].map(admitted)];
     const requests = projectClaimRequests(set);
     const expected = (declaration: BundledDeclaration) => ({
       policy: declaration.policy,
@@ -1397,7 +1394,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       },
     });
 
-    expect(Object.keys(requests)).toEqual(["acmeclaimkey", "acmeclaims", "acmecommand", "postgres", "snowflake"]);
+    expect(Object.keys(requests)).toEqual(["acmeclaimkey", "acmeclaims", "acmecommand", "duckdb", "postgres"]);
     for (const declaration of set) {
       expect(requests[declaration.id]).toEqual(expected(declaration));
       // Each member in the declaration's order, every key its own property.
@@ -1408,7 +1405,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // a command, false where the declaration states no overlay, and the curated readings, the empty list included.
     expect(requests.postgres?.agent).toEqual({ statementLanguage: "sql", catalogReadCommandShaped: false });
     expect(requests.acmecommand?.agent).toEqual({ statementLanguage: "sql", catalogReadCommandShaped: true });
-    expect(requests.snowflake?.agent).toEqual({ statementLanguage: null, catalogReadCommandShaped: false });
+    // No legacy declaration requests no language since Snowflake's move into its package (backlog PP392).
     expect(requests.postgres?.facets.agentReadings).toEqual(admitted("postgres").facets.agentReadings);
     expect(requests.acmeclaims?.facets).toEqual({ agentReadings: [] });
     // The connection claims in the declaration's vocabulary: a tunnel offered or refused with its sentence, the host
@@ -2262,7 +2259,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
       expect(run("--write", "--out", dir).exitCode).toBe(0);
       const out = path.join(dir, "catalog.generated.ts");
-      writeFileSync(out, readFileSync(path.join(ROOT, ENGINE_CATALOG_MODULE), "utf8").replace("80000", "90000"));
+      writeFileSync(out, `${readFileSync(path.join(ROOT, ENGINE_CATALOG_MODULE), "utf8")}// stale\n`);
       const stale = run("--check", "--out", dir);
       expect(stale.exitCode).toBe(1);
       expect(stale.stderr.toString()).toBe(
@@ -2371,8 +2368,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const text = readFileSync(form, "utf8");
       expect(text).toBe(readFileSync(path.join(ROOT, ENGINE_CONNECTION_FORM_MODULE), "utf8"));
 
-      // A hint edited by hand in the generated module is named, and only that module.
-      writeFileSync(form, text.replace("Only for an encrypted key.", "Only for an encrypted private key."));
+      // A hint edited by hand in the generated module is named, and only that module: the first hint it holds.
+      const hint = /hints: Object\.freeze\(\[\s*Object\.freeze\(\{\s*field: "[^"]+",\s*text: "([^"]+)"/.exec(text);
+      if (hint === null) throw new Error("the generated connection form module holds no hint");
+      writeFileSync(form, text.replace(hint[1] as string, `${hint[1]} Edited.`));
       const stale = run("--check", "--out", dir);
       expect(stale.exitCode).toBe(1);
       expect(stale.stderr.toString()).toBe(

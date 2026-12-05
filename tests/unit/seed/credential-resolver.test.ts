@@ -104,13 +104,6 @@ describe("credential-resolver", () => {
     expect(resolved.apiKeySecret).toBe("seed-key-secret");
   });
 
-  it("resolves ${VAR} in warehouse", () => {
-    process.env.SNOWFLAKE_WAREHOUSE = "analytics";
-    const conn: SeedConnection = { ...baseConn, type: "snowflake", warehouse: "${SNOWFLAKE_WAREHOUSE}" };
-    const resolved = resolveConnectionCredentials(conn, []);
-    expect(resolved.warehouse).toBe("analytics");
-  });
-
   it("resolves ${VAR} in region", () => {
     process.env.S3_REGION = "eu-central-1";
     const conn: SeedConnection = { ...baseConn, region: "${S3_REGION}" };

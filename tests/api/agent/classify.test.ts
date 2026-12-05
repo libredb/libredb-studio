@@ -255,19 +255,8 @@ describe("POST /api/agent/classify", () => {
     });
   });
 
-  test("a connection with no statement language is classified in SQL's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:lake", name: "Lake", type: "snowflake" });
-
-    const res = await POST(
-      classifyRequest({ objective: "what is connected", connectionId: "seed:lake", mode: "agent" }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("what is connected", {
-      statementLanguage: undefined,
-      workflows: openWorkflows("agent", legacyAgentEngine("snowflake")),
-    });
-  });
+  // A connection with no statement language has no legacy subject since Snowflake, the last legacy engine granted none,
+  // moved into its provider package (backlog PP392).
 
   /*
     F2: the classifier is offered only the workflows a run on the connection opens in the run's mode, so an
@@ -304,18 +293,6 @@ describe("POST /api/agent/classify", () => {
       "operations",
       "data-analysis",
     ]);
-  });
-
-  test("an agent-mode run on an engine with no statement language is offered only the operations workflow", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:lake", name: "Lake", type: "snowflake" });
-
-    const res = await POST(classifyRequest({ objective: "what is running", connectionId: "seed:lake", mode: "agent" }));
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("what is running", {
-      statementLanguage: undefined,
-      workflows: ["operations"],
-    });
   });
 
   test("classify answers a package engine's connection", async () => {

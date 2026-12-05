@@ -1321,7 +1321,7 @@ export function useConnectionForm({
     const refusal = connectionFieldRefusal(config, connection);
     if (refusal === undefined) return true;
     // A refusal of the Host box's own text is drawn under the box too, as a refused address is, and an edit of the box
-    // takes it away (SF-025): a Snowflake Account the check refuses was otherwise named only in the result banner.
+    // takes it away (SF-025): a Host text its rules refuse was otherwise named only in the result banner.
     if (connectionFieldRefusal({ ...config, connectionFields: ["host"] }, connection) === refusal) {
       showHostRefusal(refusal);
     } else {
@@ -1462,8 +1462,8 @@ export function useConnectionForm({
     }
     // A spelling the parser refuses as a whole applies nothing, its type included, and the paste stays open with its
     // text so it can be corrected.
-    // A refusal whose text may hold a secret (a Snowflake token or key) clears the box instead, and shows that engine's
-    // form, filling nothing: its sentence names a box of that form, such as Snowflake's Private key.
+    // A refusal whose text may hold a secret clears the box instead, and shows that engine's form, filling nothing: its
+    // sentence names a box of that form.
     if (parsed.refusal) {
       if (parsed.discardPaste) {
         setPasteInput("");
@@ -1480,8 +1480,6 @@ export function useConnectionForm({
     const identity = (text: string) => parsedForm.hostIdentity?.(text) ?? text.trim().toLowerCase();
     const newTarget = parsed.type !== type || (parsed.host !== undefined && identity(parsed.host) !== identity(host));
     if (newTarget) startNewTarget(parsed.type, parsedForm.defaultHost ?? host);
-    // The sign-in method first, clearing the other method's secret, so the credential the paste names below wins.
-    if (parsed.authMethod) applyFieldValue(parsed.type, "authMethod", parsed.authMethod);
     if (parsed.host) setHost(parsed.host);
     // A parse with no port (an np:/lpc: server, #1211) still switched the type above, so
     // the port is that type's default, as the type buttons in ConnectionModal set it,
@@ -1494,11 +1492,6 @@ export function useConnectionForm({
     // A paste that names a server names its warehouse too, or none: a leftover one would go to the new host and
     // resume, and bill, the previous DSN's compute there.
     if (parsed.host) setField("warehouse", parsed.warehouse ?? "");
-    // Snowflake's schema and passphrase where the paste names them; its role by the warehouse rule, because a role
-    // left from another account would sign this one in as a principal nobody chose for it.
-    if (parsed.schema) setField("schema", parsed.schema);
-    if (parsed.privateKeyPassphrase) setField("privateKeyPassphrase", parsed.privateKeyPassphrase);
-    if (parsed.host && parsedForm.connectionFields.includes("role")) setField("role", parsed.role ?? "");
     // A scheme that IS the transport (https:// for ClickHouse) carries TLS that no
     // field can express. Without this the form keeps its "disable" default and the
     // connection goes out as plaintext HTTP to a TLS port.
@@ -1579,20 +1572,7 @@ export function useConnectionForm({
         .filter(Boolean)
         .join(" "),
     });
-  }, [
-    pasteInput,
-    pasteFormats,
-    pasteRows,
-    name,
-    type,
-    host,
-    sslMode,
-    applyFieldValue,
-    setField,
-    chooseType,
-    startNewTarget,
-    formOf,
-  ]);
+  }, [pasteInput, pasteFormats, pasteRows, name, type, host, sslMode, setField, chooseType, startNewTarget, formOf]);
 
   /**
    * Fills the form from one entry of the import the type declares (`connectionImport` in connection-form.ts). The entry

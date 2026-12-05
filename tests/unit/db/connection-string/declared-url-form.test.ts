@@ -218,7 +218,7 @@ describe("the served paste walk", () => {
     expect(Object.isFrozen(rows)).toBe(true);
   });
 
-  test("a catch-all form over http and https takes every such paste no bundled reader claims, on any port and in any case, and leaves a Snowflake account URL to Snowflake", () => {
+  test("a catch-all form over http and https takes every such paste no bundled reader claims, on any port and in any case", () => {
     const source = formSource(
       "acmeurlweb",
       {
@@ -255,12 +255,6 @@ describe("the served paste walk", () => {
       sslMode: "require",
     });
     expect(typeOf("https://myacct.example.test:8443")).toBe("acmeurlweb");
-    // A host that only spells Snowflake's suffix before another domain is not Snowflake's.
-    expect(typeOf("https://snowflakecomputing.com.evil.example/")).toBe("acmeurlweb");
-    expect(typeOf("https://app.snowflake.com.evil.example/a/b")).toBe("acmeurlweb");
-    // Snowflake's reader claims its account hosts and Snowsight on its own, and is walked before every catch-all.
-    expect(typeOf("https://myorg-myacct.snowflakecomputing.com")).toBe("snowflake");
-    expect(typeOf("https://app.snowflake.com/myorg/myacct/")).toBe("snowflake");
   });
 
   test("a package engine whose paste names a reader gets no row", () => {

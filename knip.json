@@ -69,6 +69,9 @@
     "packages/provider-spark": {
       "entry": ["tests/live/*.ts"]
     },
+    "packages/provider-snowflake": {
+      "entry": ["tests/live/*.ts"]
+    },
     "packages/provider-qdrant": {
       "entry": ["tests/fixtures/qdrant/*-probe.mjs"]
     },

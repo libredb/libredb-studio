@@ -14,8 +14,6 @@ import {
   connectionFieldRuleRefusal,
   requiredSecretOf,
 } from "@/lib/db/connection-field-rules";
-import type { EngineRecord } from "@/lib/db/server-catalog";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { fieldRuleBase } from "../../../helpers/field-rule-corpus";
 import { valueImportClosure, valueImportsOf } from "../../../helpers/value-import-closure";
@@ -86,14 +84,15 @@ describe("src/lib/db/connection-field-rules.ts", () => {
     };
     expect(connectionFieldRefusal(planted, withFields("postgres", { apiPath: null }))).toBeUndefined();
     // A required field holding null is blank, so its required sentence answers, as the provider's does.
-    // A secret's reading is unchanged: null is not text, so a required token is blank.
-    const pat = withFields("snowflake", { authMethod: "pat", password: null });
-    expect(connectionFieldRefusal(CONNECTION_FORM.snowflake, pat)).toBe(
-      CONNECTION_FORM.snowflake.fieldRules?.password?.required,
-    );
-    expect(requiredSecretOf((LEGACY_ENGINES.get("snowflake") as EngineRecord).fieldRules, pat)).toBe(
-      CONNECTION_FORM.snowflake.fieldRules?.password?.required,
-    );
+    // A secret's reading is unchanged: null is not text, so a required token is blank, to the dialog and to core.
+    const tokenRequired = `Enter the token (${randomUUID()}).`;
+    const secretRules = {
+      ...CONNECTION_FORM.postgres,
+      fieldRules: { password: { required: tokenRequired } },
+    };
+    const tokenless = withFields("postgres", { password: null });
+    expect(connectionFieldRefusal(secretRules, tokenless)).toBe(tokenRequired);
+    expect(requiredSecretOf(secretRules, tokenless)).toBe(tokenRequired);
     // The control: a value that is text is still read by every check.
     expect(connectionFieldRefusal(planted, withFields("postgres", { apiPath: "null" }))).toBe(sentence);
   });

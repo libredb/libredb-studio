@@ -354,11 +354,7 @@ describe("backslashAlwaysEscapes", () => {
     expect(DEFAULT_SQL_GRAMMAR.backslashAlwaysEscapes).toBe(false);
   });
 
-  test.each(["snowflake"] as const)("%s declares true", (type) => {
-    expect(resolveSqlGrammar(type).backslashAlwaysEscapes).toBe(true);
-  });
-
-  test.each(LEGACY_TYPES.filter((type) => type !== "snowflake"))("%s declares false", (type) => {
+  test.each(LEGACY_TYPES)("%s declares false", (type) => {
     expect(resolveSqlGrammar(type).backslashAlwaysEscapes).toBe(false);
   });
 });
@@ -372,12 +368,7 @@ describe("dollarTags and doubleQuoteBackslashEscapes", () => {
     expect(DEFAULT_SQL_GRAMMAR.doubleQuoteBackslashEscapes).toBeUndefined();
   });
 
-  test.each(["snowflake"] as const)("%s declares both false", (type) => {
-    expect(resolveSqlGrammar(type).dollarTags).toBe(false);
-    expect(resolveSqlGrammar(type).doubleQuoteBackslashEscapes).toBe(false);
-  });
-
-  test.each(LEGACY_TYPES.filter((type) => type !== "snowflake" && type !== "druid"))("%s declares neither", (type) => {
+  test.each(LEGACY_TYPES)("%s declares neither", (type) => {
     expect(resolveSqlGrammar(type).dollarTags).toBeUndefined();
     expect(resolveSqlGrammar(type).doubleQuoteBackslashEscapes).toBeUndefined();
     expect(resolveSqlGrammar(type).singleQuoteBackslashEscapes).toBeUndefined();

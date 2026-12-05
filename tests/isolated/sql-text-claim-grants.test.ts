@@ -2,7 +2,7 @@
  * Each SQL text gate answers Studio's grant of its claim from the engine's register row, never the declaration or the
  * row as written (docs/providers/CONTRACT.md, clauses M-54 and S-8): the query event log redacts a statement by the
  * granted redaction, which the legacy record of its engine holds, and the browser's confirmation gate reads the
- * granted exempt forms, the granted text-not-SQL claim, the granted decides-alone claim and whether the engine's row
+ * granted text-not-SQL claim, the granted decides-alone claim and whether the engine's row
  * reviewed its grammar, each from the grants of the engine's catalog entry, which the legacy record's grants
  * (`legacyEngineGrants`) compose.
  *
@@ -28,7 +28,6 @@ const rowOf = (engine: string) => STUDIO_GRANT_REGISTER.rowFor({ legacy: LEGACY_
 const planted = (id: string, edit: Partial<EngineGrants>): EngineGrants =>
   Object.freeze({ ...legacyEngineGrants(id), ...edit });
 const PLANTED: Readonly<Record<string, EngineGrants>> = Object.freeze({
-  snowflake: planted("snowflake", { confirmExemptForms: Object.freeze([]) }),
   oracle: planted("oracle", { reviewedGrammar: false }),
   postgres: planted("postgres", { redaction: Object.freeze({ kind: "none" }) }),
 });
@@ -44,13 +43,9 @@ const { hasUnreadableRun, isDangerousQuery } = await import("../helpers/browser-
 describe("the SQL text gates", () => {
   test("each SQL text gate answers Studio's grant of its claim from the register, not the record or the declaration", () => {
     // The declarations and the register rows hold the values the planted grants differ from.
-    expect(BUNDLED_SQL_TEXT.snowflake.grammar.confirmExemptForms?.length).toBe(2);
-    expect(rowOf("snowflake")?.grants.confirmExemptForms.length).toBe(2);
     expect(rowOf("oracle")?.grants.grammarSha256).not.toBeNull();
     expect(rowOf("postgres")?.grants.redaction).toEqual({ kind: "sql", nameQuote: '"' });
 
-    // A snowflake session form asks where its exempt forms are granted none.
-    expect(isDangerousQuery("ALTER SESSION SET TIMEZONE = 'UTC'", "snowflake")).toBe(true);
     // The planted text-not-SQL row is gone: MongoDB's move took the last legacy row granted text-not-SQL, as
     // Firestore's took the control that read the same text elsewhere (backlog PP380 plants both).
     // An Oracle statement asks when its row is granted as reviewing no grammar; mysql's row reviewed its grammar, so

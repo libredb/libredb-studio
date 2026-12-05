@@ -373,7 +373,6 @@ describe("the client packs", () => {
         granted: shippedDeclaredLanguage(name),
       });
     }
-    expect(grantedAgentStatementLanguage(legacyAgentEngine("snowflake"), BUNDLED_CLIENT_PACKS)).toBeNull();
     // A name that is no type id has no grant to read: the legacy engine's reader refuses it first.
     expect(() => legacyAgentEngine("toString" as DatabaseType)).toThrow(UnknownProviderError);
   });

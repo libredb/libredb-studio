@@ -141,24 +141,29 @@ describe("the legacy rows' SQL text members", () => {
     const rows = legacyRows();
 
     expect(rows.flatMap(confirmationClaimProblems)).toEqual([]);
-    // Vacuity over every shipped engine's grants: some read no SQL text and some do, some rows decide alone and some
-    // do not, and some exempt a form.
+    // Vacuity over every shipped engine's grants: some read no SQL text and some do, and some rows decide alone and
+    // some do not. No legacy row exempts a form since Snowflake's move (backlog PP392).
     const granted = shippedEngines().map(({ grants }) => grants);
     for (const claims of [granted.map((g) => !g.readsSqlText), granted.map((g) => g.decidesAlone)]) {
       expect(claims.filter(Boolean).length).toBeGreaterThan(0);
       expect(claims.filter(Boolean).length).toBeLessThan(granted.length);
     }
-    expect(granted.flatMap((g) => g.confirmExemptForms).length).toBeGreaterThan(0);
-    // Vacuity: a planted row whose claim has no note, or whose claim no shipped row makes, fails by name.
-    const snowflake = rows.find((row) => row.engine === "snowflake") as RegisterRow;
-    const unnoted = { ...snowflake, reasons: {} };
-    expect(confirmationClaimProblems(unnoted)).toEqual([
-      "snowflake: confirmExemptForms has no one-sentence review note",
+    // Vacuity: a planted row whose exempt form its declaration does not state, or whose claim no shipped row makes,
+    // fails by name. No legacy row makes a claim that needs a review note since Snowflake's move, so the unnoted plant
+    // has no subject (backlog PP392).
+    const postgres = rows.find((row) => row.engine === "postgres") as RegisterRow;
+    const undeclared = {
+      ...postgres,
+      grants: { ...postgres.grants, confirmExemptForms: [["ALTER", "SESSION", "SET"]] },
+    };
+    expect(confirmationClaimProblems(undeclared)).toEqual([
+      "postgres: confirmExemptForms is not the claim its shipped rows make",
+      "postgres: confirmExemptForms has no one-sentence review note",
     ]);
-    const unmade = { ...snowflake, grants: { ...snowflake.grants, decidesAlone: true } };
+    const unmade = { ...postgres, grants: { ...postgres.grants, decidesAlone: true } };
     expect(confirmationClaimProblems(unmade)).toEqual([
-      "snowflake: decidesAlone is not the claim its shipped rows make",
-      "snowflake: decidesAlone has no one-sentence review note",
+      "postgres: decidesAlone is not the claim its shipped rows make",
+      "postgres: decidesAlone has no one-sentence review note",
     ]);
   });
 

@@ -28,11 +28,6 @@ import {
   ORACLE_DROP_TABLE,
   ORACLE_MODIFY_COLUMN,
 } from "@/lib/db/providers/sql/oracle-migration-ddl";
-import {
-  SNOWFLAKE_CREATE_INDEX,
-  SNOWFLAKE_DROP_INDEX,
-  SNOWFLAKE_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/snowflake/migration-ddl";
 
 /** Each legacy engine's own migration DDL functions by slot, read by `MIGRATION_DDL_FUNCTIONS`. */
 export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
@@ -47,14 +42,11 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
     cassandra: CASSANDRA_COLUMN_DEF,
     oracle: ORACLE_COLUMN_DEF,
   }),
-  createIndex: Object.freeze({
-    snowflake: SNOWFLAKE_CREATE_INDEX,
-  }),
+  createIndex: Object.freeze({}),
   dropIndex: Object.freeze({
     db2: DB2_DROP_INDEX,
     mysql: MYSQL_DROP_INDEX,
     oracle: ORACLE_DROP_INDEX,
-    snowflake: SNOWFLAKE_DROP_INDEX,
   }),
   addForeignKey: Object.freeze({
     cassandra: CASSANDRA_ADD_FOREIGN_KEY,
@@ -79,7 +71,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
     db2: DB2_MODIFY_COLUMN,
     mysql: MYSQL_MODIFY_COLUMN,
     oracle: ORACLE_MODIFY_COLUMN,
-    snowflake: SNOWFLAKE_MODIFY_COLUMN,
   }),
   dropTable: Object.freeze({
     oracle: ORACLE_DROP_TABLE,

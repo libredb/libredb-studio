@@ -9,7 +9,6 @@ import { SessionsTab } from "@/components/monitoring/tabs/SessionsTab";
 import type { MonitoringData, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
 import { CassandraProvider } from "@/lib/db/providers/sql/cassandra/index";
-import { SNOWFLAKE_MONITORING_LABELS } from "@/lib/db/providers/sql/snowflake/monitoring";
 import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
 
 mock.module("@/components/ui/tooltip", () => ({
@@ -324,10 +323,10 @@ describe("a refused activeSessions read", () => {
 });
 
 // #D48. "No active sessions found." reads as "no session is open right now", which
-// misleads on an engine whose offered list is something else: Snowflake lists running
+// misleads on an engine whose offered list is something else, such as one that lists running
 // statements. Both branches are pinned so the fallback cannot quietly become the only path again.
 describe("an engine whose session list is something else says so in its own words", () => {
-  const SNOWFLAKE = SNOWFLAKE_MONITORING_LABELS.sessionsEmptyState;
+  const DECLARED = `No statement is running (${crypto.randomUUID()}).`;
 
   afterEach(() => {
     cleanup();
@@ -340,11 +339,11 @@ describe("an engine whose session list is something else says so in its own word
         data={data}
         loading={false}
         onKillSession={mock(async () => true)}
-        labels={{ sessionsEmptyState: SNOWFLAKE } as ProviderLabels}
+        labels={{ sessionsEmptyState: DECLARED } as ProviderLabels}
       />,
     );
 
-    expect(queryByText(SNOWFLAKE)).not.toBeNull();
+    expect(queryByText(DECLARED)).not.toBeNull();
     expect(queryByText("No active sessions found.")).toBeNull();
   });
 
@@ -371,12 +370,12 @@ describe("an engine whose session list is something else says so in its own word
         }
         loading={false}
         onKillSession={mock(async () => true)}
-        labels={{ sessionsEmptyState: SNOWFLAKE } as ProviderLabels}
+        labels={{ sessionsEmptyState: DECLARED } as ProviderLabels}
       />,
     );
 
     expect(getByTestId("panel-unavailable-message").textContent).toBe("permission denied");
-    expect(queryByText(SNOWFLAKE)).toBeNull();
+    expect(queryByText(DECLARED)).toBeNull();
   });
 });
 

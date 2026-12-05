@@ -322,8 +322,6 @@ mock.module("@/hooks/use-connection-form", () => ({
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { bundledClientCatalog } from "../helpers/engine-catalog";
 
-// The account module is pure and not mocked: the Snowflake entry's derived-host hint is the real one.
-import { snowflakeHostHint } from "@/lib/db/providers/sql/snowflake/account-host";
 import { CONNECTION_FIELD_DESCRIPTORS, CONNECTION_FIELDS } from "@/lib/db/connection-fields";
 import { BUNDLED_DECLARED_FIELDS } from "@/lib/db/engine-catalog/connection.generated";
 import type { DatabaseType } from "@/lib/types";
@@ -358,7 +356,8 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   // A planted engine that takes core's namespace list, API path and TLS server name, and no user.
   acmeformcluster: ["host", "port", "password", "database", "namespaces", "apiPath", "tlsServerName"],
   rabbitmq: ["host", "port", "user", "password", "amqpPort", "apiPath", "allowInsecureAuth"],
-  snowflake: [
+  // A planted engine addressed by an account name alone, signing in by a key pair or a token chosen in a select.
+  acmesignin: [
     "host",
     "user",
     "authMethod",
@@ -636,8 +635,11 @@ const MOCK_FIELD_COPY: Record<string, MockFieldCopy> = {
   },
 };
 
-// Mirrored from the real entry; tests/unit/lib/db-ui-config.test.ts pins the real one.
-const MOCK_SNOWFLAKE_COPY: MockFieldCopy = {
+/**
+ * The planted sign-in engine's copy: a select of two sign-in methods, each showing its own secret fields, a host row with
+ * no port, and a derived host hint planted here as a function of the typed account.
+ */
+const MOCK_SIGNIN_COPY: MockFieldCopy = {
   fieldLabels: {
     host: "Account",
     user: "User",
@@ -657,7 +659,7 @@ const MOCK_SNOWFLAKE_COPY: MockFieldCopy = {
     ],
   },
   fieldPlaceholders: {
-    host: "myorg-myaccount or https://myorg-myaccount.snowflakecomputing.com",
+    host: "an account name or its URL",
     privateKey: pemArmour("BEGIN"),
   },
   fieldHints: {
@@ -675,10 +677,11 @@ const MOCK_SNOWFLAKE_COPY: MockFieldCopy = {
     privateKeyPassphrase: { field: "authMethod", equals: "keypair" },
     password: { field: "authMethod", equals: "pat" },
   },
-  hostHint: snowflakeHostHint,
+  hostHint: (host: string) =>
+    /^[a-z][a-z0-9-]*$/i.test(host.trim()) ? `Studio connects to ${host.trim()}.acme.invalid.` : undefined,
   showSslPanel: false,
 };
-(MOCK_FIELD_COPY as Record<string, MockFieldCopy>).snowflake = MOCK_SNOWFLAKE_COPY;
+(MOCK_FIELD_COPY as Record<string, MockFieldCopy>).acmesignin = MOCK_SIGNIN_COPY;
 
 /** Copy one test declares on top of the mirrored table, reset before every test. */
 let mockDeclaredCopy: MockFieldCopy = {};
@@ -2031,13 +2034,9 @@ describe("ConnectionModal", () => {
       ["mssql", "mssql", {}, NETWORKED, {}],
       ["clickhouse", "clickhouse", {}, NETWORKED, {}],
       ["couchbase", "couchbase", {}, { ...NETWORKED, database: "Bucket Name" }, {}],
-      [
-        "trino",
-        "trino",
-        {},
-        { ...NETWORKED, database: "Catalog Name", schema: "Schema Name" },
-        MOCK_FIELD_COPY.trino.fieldHints ?? {},
-      ],
+      // Schema and Warehouse are no core connection field since Snowflake's move into its provider package, so a mocked
+      // entry that names them without declaring them draws neither (backlog PP392).
+      ["trino", "trino", {}, { ...NETWORKED, database: "Catalog Name" }, MOCK_FIELD_COPY.trino.fieldHints ?? {}],
       [
         "cassandra",
         "cassandra",
@@ -2078,15 +2077,23 @@ describe("ConnectionModal", () => {
       ],
       // The Warehouse box under its declared label; every declared hint, the consent box's among them, because the
       // default form's SSL Mode is disable (Databend design 6.1).
-      ["databend", "databend", {}, { ...NETWORKED, warehouse: "Warehouse" }, MOCK_FIELD_COPY.databend.fieldHints ?? {}],
+      [
+        "databend",
+        "databend",
+        {},
+        NETWORKED,
+        Object.fromEntries(
+          Object.entries(MOCK_FIELD_COPY.databend.fieldHints ?? {}).filter(([f]) => f !== "warehouse"),
+        ),
+      ],
       // No User box: every request uses one fixed Spark Connect user id. Host, Port, Token, Catalog and Namespace under
       // their declared labels, with every declared hint.
       [
         "spark",
         "spark",
         {},
-        { host: "Host", port: "Port", password: "Token", database: "Catalog", schema: "Namespace" },
-        MOCK_FIELD_COPY.spark.fieldHints ?? {},
+        { host: "Host", port: "Port", password: "Token", database: "Catalog" },
+        Object.fromEntries(Object.entries(MOCK_FIELD_COPY.spark.fieldHints ?? {}).filter(([f]) => f !== "schema")),
       ],
       ["sqlite", "sqlite", {}, FILE_PATH, {}],
       ["duckdb", "duckdb", {}, FILE_PATH, {}],
@@ -2129,8 +2136,8 @@ describe("ConnectionModal", () => {
         "trino",
         "trino",
         {},
-        labelsFor("host", "port", "user", "password", "database", "schema"),
-        ["host", "port", "user", "password", "database", "schema"],
+        labelsFor("host", "port", "user", "password", "database"),
+        ["host", "port", "user", "password", "database"],
       ],
       [
         "cassandra",
@@ -2208,7 +2215,7 @@ describe("ConnectionModal", () => {
       expect(queryByText("Auth Token")).not.toBeNull();
     });
 
-    test("draws the Warehouse box for databend and snowflake, from its field list, labelled and hinted from its declaration", () => {
+    test("draws the Warehouse box for databend and the planted sign-in engine, from its field list, labelled and hinted from its declaration", () => {
       mockFormOverrides = { type: "databend", warehouse: "small-xy2t" };
       const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
       const box = container.querySelector("#warehouse") as HTMLInputElement;
@@ -2229,9 +2236,9 @@ describe("ConnectionModal", () => {
       expect(container.querySelector('label[for="warehouse"]')?.textContent).toBe("Warehouse");
       expect(container.querySelector("#warehouse")?.getAttribute("aria-describedby")).toBeNull();
 
-      // Snowflake draws it too, under its own hint: optional there, the user's default warehouse when empty.
+      // The planted sign-in engine draws it too, under its own hint: optional there, the user's default warehouse when empty.
       mockDeclaredCopy = {};
-      mockFormOverrides = { type: "snowflake", warehouse: "STUDIO_WH" };
+      mockFormOverrides = { type: "acmesignin", warehouse: "STUDIO_WH" };
       rerender(React.createElement(ConnectionModal, createDefaultProps()));
       expect((container.querySelector("#warehouse") as HTMLInputElement).value).toBe("STUDIO_WH");
       expect(container.querySelector('label[for="warehouse"]')?.textContent).toBe("Warehouse");
@@ -2241,7 +2248,7 @@ describe("ConnectionModal", () => {
 
       // Every other engine draws no such box.
       for (const type of Object.keys(MOCK_CONNECTION_FIELDS)
-        .filter((t) => t !== "databend" && t !== "snowflake")
+        .filter((t) => t !== "databend" && t !== "acmesignin")
         .concat("postgres")) {
         mockFormOverrides = { type };
         rerender(React.createElement(ConnectionModal, createDefaultProps()));
@@ -2500,7 +2507,7 @@ describe("ConnectionModal: the Host box address and the credential warning", () 
   });
 });
 
-describe("ConnectionModal: the Snowflake fields, the account-only host row and the fix statement", () => {
+describe("ConnectionModal: a sign-in select's fields, the account-only host row and the fix statement", () => {
   afterEach(() => {
     cleanup();
   });
@@ -2515,7 +2522,7 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
     mockSetRole.mockClear();
   });
 
-  const SNOWFLAKE_IDS = [
+  const SIGNIN_IDS = [
     "host",
     "user",
     "authMethod",
@@ -2527,14 +2534,14 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
     "schema",
     "role",
   ];
-  /** The Snowflake fields' labels in the order the dialog draws them. */
+  /** The planted sign-in engine's fields' labels in the order the dialog draws them. */
   const drawnLabels = (container: HTMLElement): string[] =>
     Array.from(container.querySelectorAll("label[for]"))
-      .filter((label) => SNOWFLAKE_IDS.includes(label.getAttribute("for") ?? ""))
+      .filter((label) => SIGNIN_IDS.includes(label.getAttribute("for") ?? ""))
       .map((label) => label.textContent ?? "");
 
   test("draws the fields in order, the key and passphrase for a key pair and the token for an access token", () => {
-    mockFormOverrides = { type: "snowflake", authMethod: "keypair" };
+    mockFormOverrides = { type: "acmesignin", authMethod: "keypair" };
     const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
     expect(drawnLabels(container)).toEqual([
       "Account",
@@ -2550,11 +2557,11 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
     expect(container.querySelector("#password")).toBeNull();
     for (const field of ["user", "privateKey", "privateKeyPassphrase", "warehouse", "database", "schema", "role"]) {
       expect(container.querySelector(`[data-testid="${field}-hint"]`)?.textContent).toBe(
-        MOCK_SNOWFLAKE_COPY.fieldHints?.[field],
+        MOCK_SIGNIN_COPY.fieldHints?.[field],
       );
     }
 
-    mockFormOverrides = { type: "snowflake", authMethod: "pat" };
+    mockFormOverrides = { type: "acmesignin", authMethod: "pat" };
     rerender(React.createElement(ConnectionModal, createDefaultProps()));
     expect(drawnLabels(container)).toEqual([
       "Account",
@@ -2575,7 +2582,7 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
   });
 
   test("offers the two sign-in methods and no None, and hands a choice to the form", () => {
-    mockFormOverrides = { type: "snowflake", authMethod: "keypair" };
+    mockFormOverrides = { type: "acmesignin", authMethod: "keypair" };
     const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
     const select = container.querySelector("#authMethod") as HTMLSelectElement;
     expect(select.value).toBe("keypair");
@@ -2588,7 +2595,7 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
   });
 
   test("takes the key in a textarea with spell check, autocorrect and autocapitalise off, and hands it on unchanged", () => {
-    mockFormOverrides = { type: "snowflake", authMethod: "keypair", privateKey: "stored" };
+    mockFormOverrides = { type: "acmesignin", authMethod: "keypair", privateKey: "stored" };
     const { container } = render(React.createElement(ConnectionModal, createDefaultProps()));
     // A key the form holds is not drawn until Show key (SF-014).
     expect(container.querySelector("#privateKey")).toBeNull();
@@ -2618,24 +2625,24 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
   });
 
   test("draws no Port box, lets the Account span the row, and shows the host Studio connects to", () => {
-    mockFormOverrides = { type: "snowflake", host: "" };
+    mockFormOverrides = { type: "acmesignin", host: "" };
     const { container, rerender } = render(React.createElement(ConnectionModal, createDefaultProps()));
     const account = container.querySelector("#host") as HTMLInputElement;
     expect(container.querySelector("#port")).toBeNull();
     expect(account.className).toContain("md:col-span-4");
-    expect(account.placeholder).toBe("myorg-myaccount or https://myorg-myaccount.snowflakecomputing.com");
+    expect(account.placeholder).toBe("an account name or its URL");
     // Nothing typed, no derived host.
     expect(container.querySelector('[data-testid="host-hint"]')).toBeNull();
 
-    mockFormOverrides = { type: "snowflake", host: "myorg-myacct" };
+    mockFormOverrides = { type: "acmesignin", host: "myorg-myacct" };
     rerender(React.createElement(ConnectionModal, createDefaultProps()));
     expect(container.querySelector('[data-testid="host-hint"]')?.textContent).toBe(
-      "Studio connects to myorg-myacct.snowflakecomputing.com.",
+      "Studio connects to myorg-myacct.acme.invalid.",
     );
     expect(container.querySelector("#host")?.getAttribute("aria-describedby")).toBe("host-hint");
 
-    // A text the account reader refuses derives nothing.
-    mockFormOverrides = { type: "snowflake", host: "jdbc:snowflake://x" };
+    // A text the hint function answers nothing for derives nothing.
+    mockFormOverrides = { type: "acmesignin", host: "jdbc:acme://x" };
     rerender(React.createElement(ConnectionModal, createDefaultProps()));
     expect(container.querySelector('[data-testid="host-hint"]')).toBeNull();
   });
@@ -2671,7 +2678,7 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
     expect((container.querySelector("#password") as HTMLInputElement).placeholder).toBe("a token");
   });
 
-  test("the paste box keeps no autocomplete and no spell check, and names the Snowflake forms", () => {
+  test("the paste box keeps no autocomplete and no spell check, and names the catalog's forms", () => {
     mockFormOverrides = { showPasteInput: true };
     const { getByText, container } = render(React.createElement(ConnectionModal, createDefaultProps()));
     const paste = container.querySelector('input[placeholder^="postgres://"]') as HTMLInputElement;
@@ -2679,7 +2686,6 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
     expect(paste.getAttribute("spellcheck")).toBe("false");
     // The hint draws the hook's own text, the formats of the page's catalog.
     expect(getByText(`Supports: ${MOCK_PASTE_FORMATS}`)).toBeDefined();
-    expect(MOCK_PASTE_FORMATS).toContain("jdbc:snowflake://, snowflake://, a Snowflake account URL or host");
   });
 
   describe("a refusal with a statement that fixes it", () => {
@@ -2699,13 +2705,13 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
       mockFormOverrides = {
         testResult: {
           tone: "error",
-          message: "Snowflake refused the key. Run the statement below.",
+          message: "The engine refused the key. Run the statement below.",
           fixStatement: STATEMENT,
         },
       };
       const { getByTestId, getByRole } = render(React.createElement(ConnectionModal, createDefaultProps()));
       const banner = getByTestId("connection-test-result");
-      expect(banner.textContent).toContain("Snowflake refused the key. Run the statement below.");
+      expect(banner.textContent).toContain("The engine refused the key. Run the statement below.");
       const block = getByTestId("connection-fix-statement");
       expect(block.textContent).toBe(STATEMENT);
       expect(block.className).toContain("font-mono");
@@ -2717,6 +2723,19 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
       expect(writeText).toHaveBeenCalledTimes(1);
       expect(writeText).toHaveBeenCalledWith(STATEMENT);
       expect(getByTestId("connection-fix-statement-copied").textContent).toBe("Copied");
+    });
+
+    test("wraps the sentence's long words, so a key fingerprint in it is read whole at any width", () => {
+      const fingerprint = `SHA256:${"Qm9vZ2xl".repeat(6)}=`;
+      const message = `The engine refused the key with fingerprint ${fingerprint}. Run the statement below.`;
+      mockFormOverrides = { testResult: { tone: "error", message, fixStatement: STATEMENT } };
+      const { getByTestId } = render(React.createElement(ConnectionModal, createDefaultProps()));
+      const text = getByTestId("connection-test-message");
+      expect(text.textContent).toBe(message);
+      // happy-dom lays nothing out, so the rule that lets a word longer than the line break is what is read: without
+      // it the fingerprint runs past the banner and its overflow-hidden ancestor clips it.
+      expect(text.className.split(" ")).toContain("break-words");
+      expect(text.tagName).toBe("P");
     });
 
     test("draws no block for a result without one", () => {

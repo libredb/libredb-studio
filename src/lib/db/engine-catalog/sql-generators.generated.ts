@@ -24,5 +24,4 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
     countExpression: "COUNT(*)",
   }),
   postgres: null,
-  snowflake: null,
 });

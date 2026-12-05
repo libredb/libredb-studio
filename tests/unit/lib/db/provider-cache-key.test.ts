@@ -125,13 +125,13 @@ describe("providerCacheKey frames Db2's consent to a cleartext password (#786)",
 });
 
 describe("providerCacheKey frames the warehouse a statement runs on", () => {
-  const snowflake: DatabaseConnection = { ...base, type: "snowflake", port: 443 };
+  const warehoused: DatabaseConnection = { ...base, port: 443 };
 
   test("two connections differing only in the warehouse answer different keys", async () => {
-    const analytics = await providerCacheKey({ ...snowflake, warehouse: "analytics" });
-    expect(analytics).not.toBe(await providerCacheKey({ ...snowflake, warehouse: "etl" }));
-    expect(analytics).not.toBe(await providerCacheKey(snowflake));
-    expect(await providerCacheKey({ ...snowflake, warehouse: "" })).toBe(await providerCacheKey(snowflake));
+    const analytics = await providerCacheKey({ ...warehoused, warehouse: "analytics" });
+    expect(analytics).not.toBe(await providerCacheKey({ ...warehoused, warehouse: "etl" }));
+    expect(analytics).not.toBe(await providerCacheKey(warehoused));
+    expect(await providerCacheKey({ ...warehoused, warehouse: "" })).toBe(await providerCacheKey(warehoused));
   });
 });
 

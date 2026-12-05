@@ -7,7 +7,6 @@ import {
   CassandraIcon,
   DuckDBIcon,
   Db2Icon,
-  SnowflakeIcon,
 } from "@/components/icons/db-icons";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionField } from "@/lib/db/connection-fields";
@@ -25,8 +24,6 @@ export {
   offersSslPanel,
   READ_ONLY_FIXED_HINT,
   READ_ONLY_TOGGLE_HINT,
-  SNOWFLAKE_FIELD_HINTS,
-  SNOWFLAKE_FIELD_RULES,
   sslPanelOffered,
 } from "@/lib/db/connection-form";
 // The dialog's field rule evaluators are the shared core module's own, which the test-connection path reads too.
@@ -68,11 +65,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // distinct-colour assertion in tests/unit/lib/db-ui-config.test.ts rules a
   // duplicate out, so sky-300 is the nearest free shade.
   cassandra: branded(CONNECTION_FORM.cassandra, CassandraIcon, "text-hue-sky-alt"),
-  // A six-armed snowflake drawn for Studio, never the company's logo.
-  // Every chromatic hue and every `-alt` step was already an engine's, `lime-alt` RabbitMQ's last, so `mist`, the
-  // blue-tinted neutral, joined the identity palette with this entry: mist-700 in light and mist-400 in dark leave
-  // both closest pairs where they were (tests/unit/theme-accent-contrast.test.ts).
-  snowflake: branded(CONNECTION_FORM.snowflake, SnowflakeIcon, "text-hue-mist"),
   // A generic bucket drawn for Studio, never a vendor's logo.
   // `hue-green` was Kafka's; of the hues with no identity `-alt` (amber, pink, green, cyan), `green-alt` left the light
   // set's minimum where it was within 0.0006 and the dark one unchanged, which is why `green` joined IDENTITY_ALTS in

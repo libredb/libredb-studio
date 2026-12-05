@@ -1406,9 +1406,18 @@ describe("Statement scope in completion", () => {
 
 // SF-042: a dialect's own keywords and functions join the shared lists on that dialect only.
 describe("dialect completion words", () => {
-  function labels(line: string, dialect?: DatabaseType): string[] {
+  /** A grammar that states its own words: a keyword and a function no shared list holds, and one the shared list holds. */
+  const stating = (() => {
+    const row = sqlGrammarFor("postgres");
+    return {
+      ...row,
+      grammar: { ...row.grammar, completionWords: { keywords: ["QUALIFY"], functions: ["PARSE_JSON", "COUNT"] } },
+    };
+  })();
+
+  function labels(line: string, sqlText: Parameters<typeof registerWithRow>[2] = sqlGrammarFor(undefined)): string[] {
     const monaco = createMockMonaco();
-    registerSQLCompletionProvider(monaco, { tableItems: [], columnMap: new Map(), allColumns: new Map() }, dialect);
+    registerWithRow(monaco, { tableItems: [], columnMap: new Map(), allColumns: new Map() }, sqlText);
     return monaco
       ._getProvider()!
       .provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1))
@@ -1417,19 +1426,14 @@ describe("dialect completion words", () => {
 
   test.each([
     ["SELECT * FROM D_PARENT QUAL", "QUALIFY"],
-    ["SELECT ARRAY_AG", "ARRAY_AGG"],
     ["SELECT PARSE_J", "PARSE_JSON"],
-    ["SELECT * FROM TABLE(FLAT", "FLATTEN"],
-    ["SELECT CURRENT_", "CURRENT_ROLE"],
-    ["SELECT CURRENT_", "CURRENT_WAREHOUSE"],
-    ["SELECT IFF", "IFF"],
-  ])("Snowflake offers %s -> %s", (line, label) => {
-    expect(labels(line, "snowflake")).toContain(label);
+  ])("a grammar stating its words offers %s -> %s", (line, label) => {
+    expect(labels(line, stating)).toContain(label);
   });
 
-  test("a Snowflake function inserts a call and a keyword its word, each once", () => {
+  test("a stated function inserts a call and a keyword its word, each once", () => {
     const monaco = createMockMonaco();
-    registerSQLCompletionProvider(monaco, { tableItems: [], columnMap: new Map(), allColumns: new Map() }, "snowflake");
+    registerWithRow(monaco, { tableItems: [], columnMap: new Map(), allColumns: new Map() }, stating);
     const items = monaco
       ._getProvider()!
       .provideCompletionItems(createMockModel("SELECT "), createPosition(1, 8)).suggestions;
@@ -1444,9 +1448,9 @@ describe("dialect completion words", () => {
     expect(items.filter((item) => item.label === "COUNT")).toHaveLength(1);
   });
 
-  test("no other dialect is offered Snowflake's words", () => {
-    for (const type of [...SHIPPED_DATABASE_TYPES.filter((t) => t !== "snowflake"), undefined]) {
-      const offered = labels("SELECT ", type);
+  test("no bundled dialect is offered the stated words", () => {
+    for (const type of [...SHIPPED_DATABASE_TYPES, undefined]) {
+      const offered = labels("SELECT ", sqlGrammarFor(type));
       expect(offered, String(type)).not.toContain("QUALIFY");
       expect(offered, String(type)).not.toContain("PARSE_JSON");
       expect(offered.length, String(type)).toBe(labels("SELECT ").length);

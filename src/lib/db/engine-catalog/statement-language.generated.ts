@@ -12,5 +12,4 @@ export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngin
   mysql: null,
   oracle: null,
   postgres: null,
-  snowflake: null,
 });
