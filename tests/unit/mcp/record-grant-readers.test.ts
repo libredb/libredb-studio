@@ -116,26 +116,26 @@ afterEach(() => {
 describe("the MCP readers of a grant", () => {
   test("each MCP reader answers the engine record's installed grant, not Studio's table", async () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
-    expect(mcpConnectionUnavailable(USER, userCopy("duckdb"))).toBeNull();
+    expect(mcpConnectionUnavailable(USER, userCopy("libredb"))).toBeNull();
     expect(thrownBy(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBeNull();
     expect(thrownBy(() => assertReadRootsWhereRequired(listed("postgres")))).toBeNull();
     expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
-    expect(mcpStatementEngines("sql").map((engine): string => engine.id)).toContain("duckdb");
+    expect(mcpStatementEngines("sql").map((engine): string => engine.id)).toContain("postgres");
     expect(mcpStatementToolFor("libredb")).toBe("run_libredb_read");
     expect(mcpWithholdsDatabase("libredb")).toBe(false);
 
     const catalog = craftedCatalog({
       postgres: { agentCredentialRequired: true, readRootsRequired: true, metadataReadChangesState: true },
-      duckdb: { statementRead: false, deniedFileAccessRefusal: `A refusal ${randomUUID()}.` },
-      libredb: { statementLanguage: null },
+      libredb: { statementLanguage: null, deniedFileAccessRefusal: `A refusal ${randomUUID()}.` },
     });
     await withCatalog(catalog, () => {
-      expect(mcpConnectionUnavailable(USER, userCopy("duckdb"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
+      expect(mcpConnectionUnavailable(USER, userCopy("libredb"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
       expect(denyCode(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBe("AGENT_CREDENTIAL_REQUIRED");
       expect(denyCode(() => assertReadRootsWhereRequired(listed("postgres")))).toBe("READ_ROOTS_REQUIRED");
       expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toEqual(STATE_CHANGING);
       const served: readonly string[] = mcpStatementEngines("sql").map((engine) => engine.id);
-      expect(served).not.toContain("duckdb");
+      // The statement read row's own reader is held in tests/unit/mcp/served-engines.test.ts: no legacy SQL engine but
+      // PostgreSQL, which stays as it is for the vacuity check below, is left to craft it on.
       expect(mcpStatementToolFor("libredb")).toBeNull();
       // An engine granted no statement language has its database withheld, whatever its language's facet said.
       expect(mcpWithholdsDatabase("libredb")).toBe(true);

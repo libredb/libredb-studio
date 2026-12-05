@@ -160,14 +160,14 @@ describe("a plan run on a cold process grounds itself in the database it is abou
 });
 
 describe("a plan run on an engine this server cannot ground says so", () => {
-  test("db2: no statement is sent, nothing is captured, and the run is told it has seen nothing", async () => {
+  test("libredb: no statement is sent, nothing is captured, and the run is told it has seen nothing", async () => {
     // `catalogCapture` is supplied for PostgreSQL and the package engine and Oracle is not one of them,
     // so no catalog STATEMENT is composed here — which is what `drive.statements`
     // pins. Since #414 that is no longer the whole reason the run is ungrounded: the
     // dialect falls through to its PROVIDER instead, and this preset's provider
     // carries no `getSchema` (nor `queryReadOnly`), so it stands in for an engine
     // whose provider cannot describe itself.
-    const run = await openPlan("duckdb");
+    const run = await openPlan("libredb");
 
     const drive = await run.drive(PLAN);
 
@@ -278,11 +278,11 @@ describe("a refused capture records why it was refused", () => {
     expect(event).not.toHaveProperty("rowBudget");
   });
 
-  test("db2: a provider that cannot describe itself records the reason and states no budget", async () => {
+  test("libredb: a provider that cannot describe itself records the reason and states no budget", async () => {
     // The other refusal family, and the reason `rowBudget` is optional rather than a
     // pair of zeros: this run met no budget, so a number here would be a measurement
     // nobody took.
-    const run = await openPlan("duckdb");
+    const run = await openPlan("libredb");
 
     const drive = await run.drive(PLAN);
 

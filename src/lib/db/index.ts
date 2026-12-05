@@ -8,7 +8,7 @@
  *
  * // Use cached provider (recommended for API routes). The third argument is the server-derived
  * // file-access posture, which every handle-opening route passes; a library embedder
- * // passes `{ allowExternalFileAccess: true }` for a DuckDB handle with full file reach.
+ * // passes `{ allowExternalFileAccess: true }` for a handle with full file reach.
  * const provider = await getOrCreateProvider(connection, {}, editorExecutionContext(session, connection));
  * const result = await provider.query('SELECT * FROM users');
  */

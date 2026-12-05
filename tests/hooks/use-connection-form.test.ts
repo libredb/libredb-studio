@@ -70,7 +70,6 @@ const operatorCatalog = plantedClientCatalog(
 const sshTunnelCatalogs: ClientCatalog[] = [];
 
 const DEFAULT_PORTS: Record<string, string> = {
-  duckdb: "1521",
   acmeformauthdb: "27017",
   acmeformsasl: "9092",
   mssql: "1433",
@@ -88,7 +87,6 @@ const DEFAULT_PORTS: Record<string, string> = {
 // authority; tests/unit/lib/db-ui-config.test.ts derives it from the provider sources.
 const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   libredb: ["database"],
-  duckdb: ["database"],
   // The planted engine that takes a user and no database.
   acmeusernodb: ["host", "port", "user", "password"],
   // The planted engine that opens a local file: a path and nothing else.
@@ -283,12 +281,12 @@ const writeReach = legacyRegisterTable("writeReach");
 const guardedPostgres = (): ClientCatalog => withGrants(bundledClientCatalog(), "postgres", { writeReach: "guarded" });
 
 /**
- * The first of the networked stand-ins whose granted write reach is open, read at run time: named stand-ins whose
- * dialog saves on its defaults, rather than the first such shipped engine in id order, which need not save on them.
+ * The stand-in whose granted write reach is open, read at run time: LibreDB, the one legacy engine besides PostgreSQL
+ * the bundled catalog serves, whose dialog saves on its defaults.
  */
 const OPEN_OTHER_THAN_POSTGRES: DatabaseType = (() => {
-  const type = (["mysql", "duckdb"] as const).find((candidate) => writeReach[candidate] === "open");
-  if (type === undefined) throw new Error("no networked stand-in has write reach open");
+  const type = (["libredb"] as const).find((candidate) => writeReach[candidate] === "open");
+  if (type === undefined) throw new Error("the stand-in has no open write reach");
   return type;
 })();
 
@@ -549,10 +547,10 @@ describe("useConnectionForm", () => {
     const { result } = renderHook(() => useConnectionForm(defaultProps));
 
     act(() => {
-      result.current.setType("duckdb");
+      result.current.setType("libredb");
     });
 
-    expect(result.current.type).toBe("duckdb");
+    expect(result.current.type).toBe("libredb");
   });
 
   // ── Populate from editConnection ───────────────────────────────────────────
@@ -596,7 +594,7 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-first-commit",
       name: "Committed First",
-      type: "duckdb",
+      type: CONSENT_ENGINE as DatabaseType,
       host: "db.first-commit.example",
       port: 1521,
       createdAt: new Date(),
@@ -604,24 +602,27 @@ describe("useConnectionForm", () => {
 
     const firstCommit: { type?: string | null; host?: string; name?: string } = {};
 
-    renderHook(() => {
-      const form = useConnectionForm({ ...defaultProps, editConnection: editConn });
-      const recorded = useRef(false);
-      // The guard, not an empty dependency array, is what pins this to the FIRST
-      // commit: the effect is allowed to re-run when the values change, but only the
-      // first reading is kept — which is exactly what an effect-based population
-      // would have got wrong, by committing the defaults before repopulating.
-      useEffect(() => {
-        if (recorded.current) return;
-        recorded.current = true;
-        firstCommit.type = form.type;
-        firstCommit.host = form.host;
-        firstCommit.name = form.name;
-      }, [form.type, form.host, form.name]);
-      return form;
-    });
+    renderHook(
+      () => {
+        const form = useConnectionForm({ ...defaultProps, editConnection: editConn });
+        const recorded = useRef(false);
+        // The guard, not an empty dependency array, is what pins this to the FIRST
+        // commit: the effect is allowed to re-run when the values change, but only the
+        // first reading is kept — which is exactly what an effect-based population
+        // would have got wrong, by committing the defaults before repopulating.
+        useEffect(() => {
+          if (recorded.current) return;
+          recorded.current = true;
+          firstCommit.type = form.type;
+          firstCommit.host = form.host;
+          firstCommit.name = form.name;
+        }, [form.type, form.host, form.name]);
+        return form;
+      },
+      { catalog: consentCatalog },
+    );
 
-    expect(firstCommit.type).toBe("duckdb");
+    expect(firstCommit.type).toBe(CONSENT_ENGINE);
     expect(firstCommit.host).toBe("db.first-commit.example");
     expect(firstCommit.name).toBe("Committed First");
   });
@@ -761,7 +762,7 @@ describe("useConnectionForm", () => {
         | undefined;
 
     const changed: Record<string, unknown> = {
-      type: "duckdb",
+      type: "libredb",
       port: "1521",
       host: "db.example.com",
       mongoConnectionMode: "connectionString",
@@ -795,7 +796,7 @@ describe("useConnectionForm", () => {
     const securedDb2: DatabaseConnection = {
       id: "db2-x",
       name: "Db2 X",
-      type: "duckdb",
+      type: "postgres",
       host: "db2.x",
       port: 50000,
       createdAt: new Date(),
@@ -1067,7 +1068,7 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-closed",
       name: "Closed But Editing",
-      type: "duckdb",
+      type: CONSENT_ENGINE as DatabaseType,
       host: "closed.example.com",
       port: 1521,
       database: "closeddb",
@@ -1076,18 +1077,21 @@ describe("useConnectionForm", () => {
 
     const firstCommit: { name?: string; host?: string; database?: string } = {};
 
-    const { result } = renderHook(() => {
-      const form = useConnectionForm({ ...defaultProps, isOpen: false, editConnection: editConn });
-      const recorded = useRef(false);
-      useEffect(() => {
-        if (recorded.current) return;
-        recorded.current = true;
-        firstCommit.name = form.name;
-        firstCommit.host = form.host;
-        firstCommit.database = form.database;
-      }, [form.name, form.host, form.database]);
-      return form;
-    });
+    const { result } = renderHook(
+      () => {
+        const form = useConnectionForm({ ...defaultProps, isOpen: false, editConnection: editConn });
+        const recorded = useRef(false);
+        useEffect(() => {
+          if (recorded.current) return;
+          recorded.current = true;
+          firstCommit.name = form.name;
+          firstCommit.host = form.host;
+          firstCommit.database = form.database;
+        }, [form.name, form.host, form.database]);
+        return form;
+      },
+      { catalog: consentCatalog },
+    );
 
     expect(firstCommit.name).toBe("Closed But Editing");
     expect(firstCommit.host).toBe("closed.example.com");
@@ -2120,7 +2124,7 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-1",
       name: "Edit Conn",
-      type: "duckdb",
+      type: "postgres",
       host: "localhost",
       port: 1521,
       createdAt: new Date(),
@@ -2148,7 +2152,7 @@ describe("useConnectionForm", () => {
 
     const types = result.current.dbTypes.map((t: { value: string }) => t.value);
     expect(types).toContain("postgres");
-    expect(types).toContain("duckdb");
+    expect(types).toContain("libredb");
 
     // Each entry has value, label, icon, color
     const first = result.current.dbTypes[0];
@@ -2412,7 +2416,7 @@ describe("useConnectionForm", () => {
     expect(body.sshTunnel.password).toBe("tunnelpass");
   });
 
-  test.each(["duckdb", "libredb"] as const)(
+  test.each(["libredb"] as const)(
     "a tunnel left switched on in the dialog is not saved on a %s connection (FND-2 slice 5)",
     async (type) => {
       const fetchMock = mockGlobalFetch({
@@ -2602,7 +2606,7 @@ describe("useConnectionForm", () => {
     const conn: DatabaseConnection = {
       id: "c1",
       name: "Big owner",
-      type: "duckdb",
+      type: CONSENT_ENGINE as DatabaseType,
       host: "db2.internal",
       port: 50000,
       database: "app",
@@ -2610,7 +2614,9 @@ describe("useConnectionForm", () => {
       createdAt: new Date(),
     };
 
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: conn }));
+    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: conn }), {
+      catalog: consentCatalog,
+    });
 
     expect(result.current.skipObjectScan).toBe(true);
   });
@@ -2622,7 +2628,7 @@ describe("useConnectionForm", () => {
     const conn: DatabaseConnection = {
       id: "c1",
       name: "Big owner",
-      type: "duckdb",
+      type: CONSENT_ENGINE as DatabaseType,
       host: "db2.internal",
       port: 50000,
       database: "app",
@@ -2630,13 +2636,15 @@ describe("useConnectionForm", () => {
       createdAt: new Date(),
     };
     const onConnect = mock((_connection: DatabaseConnection) => {});
-    const { result } = renderHook(() =>
-      useConnectionForm({
-        ...defaultProps,
-        editConnection: conn,
-        onConnect,
-        onTestConnection: async () => ({ success: true }),
-      }),
+    const { result } = renderHook(
+      () =>
+        useConnectionForm({
+          ...defaultProps,
+          editConnection: conn,
+          onConnect,
+          onTestConnection: async () => ({ success: true }),
+        }),
+      { catalog: consentCatalog },
     );
 
     act(() => result.current.setSkipObjectScan(false));
@@ -2654,14 +2662,20 @@ describe("useConnectionForm", () => {
     const skipping: DatabaseConnection = {
       id: "c1",
       name: "Big owner",
-      type: "duckdb",
+      type: CONSENT_ENGINE as DatabaseType,
       skipObjectScan: true,
       createdAt: new Date(),
     };
-    const scanning: DatabaseConnection = { id: "c2", name: "Small", type: "duckdb", createdAt: new Date() };
+    const scanning: DatabaseConnection = {
+      id: "c2",
+      name: "Small",
+      type: CONSENT_ENGINE as DatabaseType,
+      createdAt: new Date(),
+    };
 
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, editConnection: skipping },
+      catalog: consentCatalog,
     });
     expect(result.current.skipObjectScan).toBe(true);
 
@@ -4470,7 +4484,7 @@ describe("a paste and the fields of the form it replaces", () => {
   test("a paste of another engine's string clears a leftover warehouse too, which that engine never sends", () => {
     const result = paste(
       "postgres://app:pw@db.example.com:5432/prod",
-      (form) => form.setType("duckdb"),
+      (form) => form.setType(CONSENT_ENGINE as DatabaseType),
       (form) => form.setWarehouse("w1"),
     );
     expect(result.current.type).toBe("postgres");

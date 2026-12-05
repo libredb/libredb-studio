@@ -35,11 +35,6 @@ import {
   standardPrimaryKey,
 } from "@/lib/db/migration-ddl/shared";
 import type { ColumnDiff, ForeignKeyDdl, IndexDdl } from "@/lib/db/migration-ddl/types";
-import {
-  DUCKDB_ADD_FOREIGN_KEY,
-  DUCKDB_CREATE_TABLE_FOREIGN_KEY,
-  DUCKDB_DROP_FOREIGN_KEY,
-} from "@/lib/db/providers/sql/duckdb/migration-ddl";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import { shippedEngines } from "../../../helpers/shipped-engines";
@@ -159,7 +154,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       }
     }
     // Every member of a written row, in the contract's order, and a wrapper as its two statements.
-    expect(Object.keys(MIGRATION_DDL.duckdb)).toEqual([
+    expect(Object.keys(MIGRATION_DDL.postgres)).toEqual([
       "tableDdl",
       "transactionWrapper",
       "createTable",
@@ -174,7 +169,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       "dropTable",
       "reasons",
     ]);
-    expect(MIGRATION_DDL.duckdb.transactionWrapper).toEqual({ begin: "BEGIN;", commit: "COMMIT;" });
+    expect(MIGRATION_DDL.postgres.transactionWrapper).toEqual({ begin: "BEGIN;", commit: "COMMIT;" });
   });
 
   test("a refused declaration composes to its refusal line, no wrapper and its reasons, naming no function", () => {
@@ -216,17 +211,10 @@ describe("Studio's migration DDL, composed from the declarations", () => {
     if (postgres.tableDdl !== "written") throw new Error("postgres's migration DDL writes no table DDL");
     expect(Object.keys(postgres.createTable)).toEqual(["kind", "primaryKey", "foreignKey"]);
     expect(postgres.createTable.kind === "written" && postgres.createTable.primaryKey).toBe(standardPrimaryKey);
-    // The building blocks and an engine's own function, each by identity.
+    // The building blocks, each by identity. No legacy engine names a migration DDL function of its own since DuckDB's
+    // move into its provider package, so an engine's own function has no subject here (backlog PP398).
     expect(postgres.createIndex).toBe(standardCreateIndex);
     expect(postgres.modifyColumn).toBe(standardModifyColumn);
-    const duckdb = MIGRATION_DDL.duckdb;
-    if (duckdb.tableDdl !== "written") throw new Error("duckdb's migration DDL writes no table DDL");
-    expect(duckdb.createTable.kind === "written" && duckdb.createTable.foreignKey).toBe(
-      DUCKDB_CREATE_TABLE_FOREIGN_KEY,
-    );
-    expect(duckdb.addForeignKey).toBe(DUCKDB_ADD_FOREIGN_KEY);
-    expect(duckdb.dropForeignKey).toBe(DUCKDB_DROP_FOREIGN_KEY);
-    expect(duckdb.dropForeignKey).not.toBe(standardDropForeignKey);
   });
 
   test("the rows and their records are frozen", () => {
@@ -235,19 +223,18 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       expect({ id, frozen: frozenThrough(MIGRATION_DDL[id]) }).toEqual({ id, frozen: true });
     }
     // A composition answers a copy: the reasons and the wrapper are its own, not the entry's.
-    const entry = writtenEntry("duckdb");
-    const composed = composeMigrationDdl("duckdb", entry, MIGRATION_DDL_FUNCTIONS);
+    const entry = writtenEntry("postgres");
+    const composed = composeMigrationDdl("postgres", entry, MIGRATION_DDL_FUNCTIONS);
     expect(composed.reasons).not.toBe(entry.reasons);
     expect(composed.tableDdl === "written" && composed.transactionWrapper).not.toBe(entry.transactionWrapper);
     expect(frozenThrough(composed)).toBe(true);
   });
 
   test("a function name Studio holds none for is refused by name at its slot, a name it holds only at another slot included", () => {
-    const duckdb = writtenEntry("duckdb");
-    expect(() =>
-      composeMigrationDdl("duckdb", { ...duckdb, dropIndex: "createIndex" }, MIGRATION_DDL_FUNCTIONS),
-    ).toThrow('duckdb names the function "createIndex", which Studio holds no function for.');
     const postgres = writtenEntry("postgres");
+    expect(() =>
+      composeMigrationDdl("postgres", { ...postgres, dropIndex: "createIndex" }, MIGRATION_DDL_FUNCTIONS),
+    ).toThrow('postgres names the function "createIndex", which Studio holds no function for.');
     expect(() =>
       composeMigrationDdl("postgres", { ...postgres, columnDef: "dropTable" }, MIGRATION_DDL_FUNCTIONS),
     ).toThrow('postgres names the function "dropTable", which Studio holds no function for.');
@@ -272,11 +259,20 @@ describe("Studio's migration DDL, composed from the declarations", () => {
         MIGRATION_DDL_FUNCTIONS,
       ),
     ).toThrow('postgres names the function "createTablePrimaryKey", which Studio holds no function for.');
-    // A refused engine holds no function of its own at any slot: duckdb's first own name, its CREATE TABLE foreign key,
-    // is refused.
-    expect(() =>
-      composeMigrationDdl(REFUSED.id, { ...duckdb, reasons: REFUSED.entry.reasons }, MIGRATION_DDL_FUNCTIONS),
-    ).toThrow(`${REFUSED.id} names the function "createTableForeignKey", which Studio holds no function for.`);
+    // A refused engine holds no function of its own at any slot: a written entry's own name, its CREATE TABLE foreign
+    // key planted on PostgreSQL's shared names, is refused.
+    const ownForeignKey = {
+      ...postgres,
+      createTable: {
+        kind: "written",
+        primaryKey: "createTablePrimaryKeyStandard",
+        foreignKey: "createTableForeignKey",
+      },
+      reasons: REFUSED.entry.reasons,
+    } as const;
+    expect(() => composeMigrationDdl(REFUSED.id, ownForeignKey, MIGRATION_DDL_FUNCTIONS)).toThrow(
+      `${REFUSED.id} names the function "createTableForeignKey", which Studio holds no function for.`,
+    );
   });
 
   test("Studio's migration DDL function table holds exactly the functions the committed declarations name, each at its own slot", () => {
@@ -317,10 +313,10 @@ describe("Studio's migration DDL, composed from the declarations", () => {
           }),
       )
       .map(({ id }) => id);
-    expect(writing.length).toBeGreaterThan(0);
-    expect(bindings.length).toBeGreaterThan(writing.length);
+    // No legacy declaration names a function of its own since DuckDB's move into its provider package, so the table
+    // binds none (backlog PP398).
+    expect(writing).toEqual([]);
     expect([...new Set(bindings)].sort()).toEqual(writing.sort());
-    expect(MIGRATION_DDL_FUNCTIONS.addForeignKeys.duckdb?.addForeignKey).toBe(DUCKDB_ADD_FOREIGN_KEY);
     // An engine naming only shared functions has no row: its row binds them by their vocabulary names.
     expect(Object.hasOwn(MIGRATION_DDL_FUNCTIONS.dropTables, "postgres")).toBe(false);
     expect(writtenRow("postgres")?.dropTable).toBe(standardDropTable);

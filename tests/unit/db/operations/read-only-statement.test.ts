@@ -105,8 +105,8 @@ describe("a statement read through runReadOnlyReading", () => {
     const first = measureRowBytes(rows[0]);
     const error = await settled(
       readStatement(provider, {
-        type: "duckdb",
-        scrub: noForms("duckdb"),
+        type: "postgres",
+        scrub: noForms("postgres"),
         statement: "SELECT text FROM t",
         budget: { ...budget, maxResultBytes: first + 10 },
       }),
@@ -242,8 +242,8 @@ describe("a statement read through runReadOnlyReading", () => {
     const { provider } = providerAnswering(() => new Promise<QueryResult>(() => {}));
     const error = await settled(
       readStatement(provider, {
-        type: "duckdb",
-        scrub: noForms("duckdb"),
+        type: "postgres",
+        scrub: noForms("postgres"),
         statement: "SELECT 1",
         budget: { ...budget, statementTimeoutMs: 5 },
       }),
@@ -251,7 +251,7 @@ describe("a statement read through runReadOnlyReading", () => {
     expect(error).toBeInstanceOf(QueryError);
     expect((error as QueryError).message.startsWith(TIME_BUDGET_PREFIX)).toBe(true);
     expect((error as QueryError).message).toContain("5ms");
-    expect((error as QueryError).provider).toBe("duckdb");
+    expect((error as QueryError).provider).toBe("postgres");
   });
 
   test("hands the provider's call to the caller's hold as soon as it is made, so a call it stopped waiting for stays held", async () => {
@@ -260,8 +260,8 @@ describe("a statement read through runReadOnlyReading", () => {
     const holdUntilSettled = mock<(call: PromiseLike<unknown>) => void>(() => {});
     const error = await settled(
       readStatement(provider, {
-        type: "duckdb",
-        scrub: noForms("duckdb"),
+        type: "postgres",
+        scrub: noForms("postgres"),
         statement: "SELECT 1",
         budget: { ...budget, statementTimeoutMs: 5 },
         holdUntilSettled,
@@ -285,8 +285,8 @@ describe("a statement read through runReadOnlyReading", () => {
     try {
       const error = await settled(
         readStatement(provider, {
-          type: "duckdb",
-          scrub: noForms("duckdb"),
+          type: "postgres",
+          scrub: noForms("postgres"),
           statement: "SELECT 1",
           budget: { ...budget, statementTimeoutMs: 1 },
         }),
@@ -381,8 +381,8 @@ describe("a statement read through runReadOnlyReading", () => {
     try {
       await settled(
         readStatement(provider, {
-          type: "duckdb",
-          scrub: noForms("duckdb"),
+          type: "postgres",
+          scrub: noForms("postgres"),
           statement: "SELECT 1",
           budget: { ...budget, statementTimeoutMs: 1 },
         }),
@@ -392,7 +392,7 @@ describe("a statement read through runReadOnlyReading", () => {
       await new Promise<void>((settle) => setImmediate(settle));
       expect(warned).toHaveBeenCalledTimes(1);
       const context = warned.mock.calls[0][1];
-      expect(context).toMatchObject({ provider: "duckdb", outcome: "answered" });
+      expect(context).toMatchObject({ provider: "postgres", outcome: "answered" });
       expect(context).not.toHaveProperty("errorClass");
     } finally {
       warned.mockRestore();
@@ -637,8 +637,8 @@ describe("Studio's own class for core's refusals of an answer", () => {
     const first = measureRowBytes(rows[0]);
     const error = await settled(
       readStatement(provider, {
-        type: "duckdb",
-        scrub: noForms("duckdb"),
+        type: "postgres",
+        scrub: noForms("postgres"),
         statement: "SELECT text FROM t",
         budget: { ...budget, maxResultBytes: first + 10 },
       }),
@@ -657,8 +657,8 @@ describe("Studio's own class for core's refusals of an answer", () => {
     try {
       const error = await settled(
         readStatement(provider, {
-          type: "duckdb",
-          scrub: noForms("duckdb"),
+          type: "postgres",
+          scrub: noForms("postgres"),
           statement: "SELECT 1",
           budget: { ...budget, statementTimeoutMs: 5 },
         }),

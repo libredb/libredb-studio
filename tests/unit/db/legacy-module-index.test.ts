@@ -78,9 +78,12 @@ describe("the engine facets and migration DDL tables, read from the legacy modul
         ),
       ],
     };
+    expect(expected[LEGACY_ENGINE_FACETS_MODULE].length).toBeGreaterThan(0);
+    // No legacy engine holds a migration DDL module of its own since DuckDB's move into its provider package, so that
+    // index imports none (backlog PP398).
+    expect(expected[LEGACY_MIGRATION_DDL_MODULE]).toEqual([]);
     for (const [generated, specifiers] of Object.entries(expected)) {
       const declarations = importDeclarations(generated);
-      expect(specifiers.length).toBeGreaterThan(0);
       expect({
         generated,
         values: declarations.filter(({ typeOnly }) => !typeOnly).map(({ specifier }) => specifier),

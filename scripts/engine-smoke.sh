@@ -11,8 +11,8 @@
 # Both tiers assert the SAME outcome - no launcher warning, everything works,
 # including STORAGE_PROVIDER=sqlite. That is the point of the node26 leg: the
 # payload is built on Node 24, so a green node26 run proves the payload's
-# native modules - better-sqlite3 (N-API since v13), the DuckDB driver's
-# @duckdb/node-bindings addon and db2-node's N-API addon - are genuinely
+# native modules - better-sqlite3 (N-API since v13), the DuckDB driver's addon
+# inside the DuckDB provider package and db2-node's N-API addon - are genuinely
 # ABI-independent. Under better-sqlite3 v12's per-ABI binding this leg could
 # not have passed.
 #
@@ -212,9 +212,11 @@ check "embedded sample query returns seeded rows" "$SAMPLE_BODY" "Ada"
 
 SQLITE_BODY=$(curl -s -b "$WORK/cookies.txt" -X POST "$BASE/api/db/query" -H "Content-Type: application/json" \
   -d "{\"connection\":{\"id\":\"engine-smoke\",\"type\":\"sqlite\",\"name\":\"engine-smoke\",\"database\":\"$WORK/smoke.db\"},\"sql\":\"SELECT 41+1 AS a\"}")
-# The payload's second native module. sqlite above runs on node:sqlite, a
-# builtin, so without this the DuckDB binding would only be asserted in prose -
-# and the node26 tier is precisely where an ABI-bound addon would fail.
+# The payload's second native module, inside the DuckDB provider package under
+# providers/. sqlite above runs on node:sqlite, a builtin, so without this the
+# DuckDB binding would only be asserted in prose - and the node26 tier is
+# precisely where an ABI-bound addon would fail. A package whose build holds no
+# addon for this platform answers its own sentence instead of a row.
 DUCKDB_BODY=$(curl -s -b "$WORK/cookies.txt" -X POST "$BASE/api/db/query" -H "Content-Type: application/json" \
   -d "{\"connection\":{\"id\":\"engine-smoke-duckdb\",\"type\":\"duckdb\",\"name\":\"engine-smoke-duckdb\",\"database\":\"$WORK/smoke.duckdb\"},\"sql\":\"SELECT 41+1 AS a\"}")
 # The third native module, db2-node (#786), inside the Db2 provider package
@@ -232,7 +234,8 @@ LAUNCHER_LOG=$(cat "$LOG")
 
 check_absent "launcher prints no runtime warning" "$LAUNCHER_LOG" "STORAGE_PROVIDER=sqlite"
 check "sqlite connection works via node:sqlite" "$SQLITE_BODY" '"a":42'
-check "duckdb connection works via @duckdb/node-api" "$DUCKDB_BODY" '"a":42'
+check "duckdb connection works via its provider package's addon" "$DUCKDB_BODY" '"a":42'
+check_absent "the DuckDB provider package holds this platform's addon" "$DUCKDB_BODY" "is not in this build"
 check "db2 connection reaches the network via db2-node" "$DB2_BODY" "Connection refused"
 check_absent "db2-node resolves inside its provider package" "$DB2_BODY" "Cannot find module"
 check_absent "db2-node loads its native addon" "$DB2_BODY" "Failed to load native binding"

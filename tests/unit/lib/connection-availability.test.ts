@@ -24,7 +24,7 @@ const postgres: DatabaseConnection = {
   port: 5432,
   createdAt: new Date("2026-11-21T10:00:00.000Z"),
 };
-const db2: DatabaseConnection = { ...postgres, id: "my", name: "Billing", type: "duckdb" };
+const db2: DatabaseConnection = { ...postgres, id: "my", name: "Billing", type: "libredb" };
 const unknown = { ...postgres, id: "u", name: "Acme", type: "acmefoo" } as unknown as DatabaseConnection;
 const absent = { ...postgres, id: "n", name: "Untyped", type: undefined } as unknown as DatabaseConnection;
 const malformed = {

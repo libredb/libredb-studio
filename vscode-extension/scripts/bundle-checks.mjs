@@ -6,7 +6,7 @@ import { builtinModules } from "node:module";
 import { posix } from "node:path";
 
 /** The imports the child leaves to a runtime require (part 5, "The child's externals"). */
-export const CHILD_EXTERNALS = ["@duckdb/*", "cpu-features", "*.node"];
+export const CHILD_EXTERNALS = ["cpu-features", "*.node"];
 
 /**
  * The child is CJS, where esbuild leaves import.meta empty, so a bundled module that reads it, such as a

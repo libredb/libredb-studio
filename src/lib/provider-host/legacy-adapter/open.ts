@@ -93,7 +93,7 @@ export async function openLegacyEngine(
   // that is on and was not opened was refused by the check, except for readProviderDeclarations, which never hands its
   // provider out.
   let connection: DatabaseConnection = providerConnection(given);
-  // A connection whose engine record grants `opensLocalFile` (SQLite, DuckDB, LibreDB) is handed the file core
+  // A connection whose engine record grants `opensLocalFile` (LibreDB among the legacy engines) is handed the file core
   // admitted, resolved against the working directory now; one of Studio's own storage files, a path in a providers
   // directory or in a state directory a served engine record declares, a path the reserved check cannot read, a NUL
   // byte, a connection string that names no file after `file:` or a name that is not text is refused here, by name,

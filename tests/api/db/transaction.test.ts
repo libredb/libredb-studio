@@ -489,16 +489,16 @@ describe("POST /api/db/transaction", () => {
       method: "POST",
       // A batch is one request, so the two sets come back from one call. Under a dialect that runs one statement per
       // call the route sends them one by one instead (#1390). No engine Studio bundles states a batch script since SQL
-      // Server moved into its provider package, so Oracle's record is read with its statement grammar planted to run
-      // in batches.
+      // Server moved into its provider package, so PostgreSQL's record is read with its statement grammar planted to
+      // run in batches.
       body: {
-        connection: { ...validConnection, type: "duckdb" },
+        connection: { ...validConnection, type: "postgres" },
         action: "query",
         sql: "SELECT 1 AS a; SELECT 2 AS b",
       },
     });
 
-    const data = await withCatalog(craftedCatalog({}, { duckdb: batchScriptGrammar() }), async () =>
+    const data = await withCatalog(craftedCatalog({}, { postgres: batchScriptGrammar() }), async () =>
       parseResponseJSON<Record<string, unknown>>(await POST(req as never)),
     );
     expect(mockTxProvider.queryInTransaction).toHaveBeenCalledTimes(1);
@@ -597,10 +597,10 @@ describe("POST /api/db/transaction", () => {
     };
     const run = async (sql: string) => {
       // The stand-in carries its connection's engine; the suite's beforeEach hands every later test the shared one.
-      mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockTxProvider, type: "duckdb" }) as never);
+      mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockTxProvider, type: "postgres" }) as never);
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
-        body: { connection: { ...validConnection, type: "duckdb" }, action: "query", sql },
+        body: { connection: { ...validConnection, type: "postgres" }, action: "query", sql },
       });
       const res = await POST(req as never);
       return { res, data: await parseResponseJSON<ScriptAnswer>(res) };
@@ -707,17 +707,17 @@ describe("POST /api/db/transaction", () => {
     });
 
     test("a procedural block followed by its `/` line is sent without the separator", async () => {
-      // No engine Studio bundles states a procedural script since Oracle moved into its provider package, so Db2's
-      // record is read with its statement grammar planted to run procedural units between `/` lines.
+      // No engine Studio bundles states a procedural script since Oracle moved into its provider package, so
+      // PostgreSQL's record is read with its statement grammar planted to run procedural units between `/` lines.
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
         body: {
-          connection: { ...validConnection, type: "duckdb" },
+          connection: { ...validConnection, type: "postgres" },
           action: "query",
           sql: "BEGIN\n  UPDATE t SET a = 1;\nEND;\n/",
         },
       });
-      const res = await withCatalog(craftedCatalog({}, { duckdb: proceduralScriptGrammar() }), () =>
+      const res = await withCatalog(craftedCatalog({}, { postgres: proceduralScriptGrammar() }), () =>
         POST(req as never),
       );
 
@@ -775,7 +775,7 @@ describe("POST /api/db/transaction", () => {
         for (const sql of ["UPDATE t SET a = 1; UPDATE t SET a = 2", "UPDATE t SET a = 1"]) {
           const req = createMockRequest("/api/db/transaction", {
             method: "POST",
-            body: { connection: { ...validConnection, type: "duckdb", queryTimeout }, action: "query", sql },
+            body: { connection: { ...validConnection, type: "postgres", queryTimeout }, action: "query", sql },
           });
           // oxlint-disable-next-line no-await-in-loop -- one request at a time, each read before the next.
           const res = await POST(req as never);

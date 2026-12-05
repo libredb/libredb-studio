@@ -219,7 +219,7 @@ describe("SQL export census", () => {
     expect([...stated].sort()).toEqual(["none", "some"]);
   });
 
-  test.each(["postgres", "duckdb"] as const)("%s: writes the quoted non-finite words", (id) => {
+  test.each(["postgres"] as const)("%s: writes the quoted non-finite words", (id) => {
     expect(SQL_WRITING[id].export.nonFinite).toEqual({
       NaN: "'NaN'",
       Infinity: "'Infinity'",

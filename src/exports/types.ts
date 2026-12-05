@@ -36,8 +36,8 @@ export type {
 /**
  * The server-side execution context the provider factories take (non-admin DuckDB file access).
  *
- * Exported because an ABSENT context denies DuckDB's file access: `createDatabaseProvider` and
- * `getOrCreateProvider` called without one open a DuckDB handle with `enable_external_access: 'false'`.
+ * Exported because an ABSENT context denies file access: `createDatabaseProvider` and `getOrCreateProvider` called
+ * without one open a provider whose engine reads the posture with file access denied.
  * Pass `{ allowExternalFileAccess: true }` as the third argument for the full editor reach.
  * `getOrCreateProvider` takes the narrower `EditorExecutionContext` and refuses a `readOnly`.
  */

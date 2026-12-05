@@ -378,7 +378,10 @@ describe("record capabilities", () => {
     expect(answers.some((caps) => caps.queryDialect === undefined)).toBe(true);
     expect(answers.some((caps) => caps.supportsExplain)).toBe(true);
     expect(answers.some((caps) => !caps.supportsExplain)).toBe(true);
-    expect(answers.some((caps) => (caps.containerLevels ?? []).length === 2)).toBe(true);
+    // No legacy provider declares two container levels since DuckDB's move into its provider package, so the levels are
+    // read at one and none.
+    expect(answers.some((caps) => (caps.containerLevels ?? []).length === 1)).toBe(true);
+    expect(answers.some((caps) => (caps.containerLevels ?? []).length === 0)).toBe(true);
     // No legacy provider declares a grounding walk scope since Snowflake's move (backlog PP392).
     const stamped = Object.values(CENSUS_CALLS);
     expect(stamped.some((read) => read.supportsQueryCancel)).toBe(true);

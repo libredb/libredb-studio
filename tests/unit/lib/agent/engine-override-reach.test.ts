@@ -5,7 +5,7 @@ import path from "node:path";
 import type { AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseType, QueryResult } from "@/lib/types";
-import * as DUCKDB from "@/lib/agent/languages/sql/engines/duckdb";
+import * as POSTGRES from "@/lib/agent/languages/sql/engines/postgres";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
@@ -17,26 +17,27 @@ afterAll(forgetHostCore);
 /**
  * An engine overlay's override reaches every consumer of the member it overrides (#1821).
  *
- * No shipped overlay overrides anything yet, so this file substitutes DuckDB's engine module with one that overrides
+ * No shipped overlay overrides anything yet, so this file substitutes PostgreSQL's engine module with one that overrides
  * each member in `ENGINE_OVERRIDABLE_SERVER_MEMBERS`, and reads each through the consumer that spends it: the run
  * resolver, the planning prompt (`planningRules`), the agent prompt (`workflowToolRules`) and `present_answer`'s
- * refusal (`answerNotADataRead`). PostgreSQL, and a DuckDB run whose record persists another family, read the family
- * pack untouched.
+ * refusal (`answerNotADataRead`). A PostgreSQL run whose record persists another family reads that family's pack, and
+ * the SQL family pack every SQL engine without an overlay of its own reads is untouched: since DuckDB's move no other
+ * legacy engine states a SQL overlay, so the family pack is the other engine's reading.
  *
  * `mock.module` is process-wide, so the substitution is made before anything that reaches the engine registry is
  * loaded: every such module is imported dynamically below it, and the runner gives this file its own process.
  */
 
-const PLANNING_RULE = "Name every DuckDB table by its schema.";
-const TOOL_RULE = "Call inspect_schema before any DuckDB read.";
-const NOT_A_DATA_READ = "That DuckDB artifact is not a read of data.";
+const PLANNING_RULE = "Name every PostgreSQL table by its schema.";
+const TOOL_RULE = "Call inspect_schema before any PostgreSQL read.";
+const NOT_A_DATA_READ = "That PostgreSQL artifact is not a read of data.";
 
 // Captured as a plain object before the substitution: the namespace itself follows the replacement.
-const REAL_DUCKDB = { ...DUCKDB };
-mock.module("@/lib/agent/languages/sql/engines/duckdb", () => ({
-  ...REAL_DUCKDB,
-  DUCKDB_SERVER_OVERLAY: {
-    ...REAL_DUCKDB.DUCKDB_SERVER_OVERLAY,
+const REAL_POSTGRES = { ...POSTGRES };
+mock.module("@/lib/agent/languages/sql/engines/postgres", () => ({
+  ...REAL_POSTGRES,
+  POSTGRES_SERVER_OVERLAY: {
+    ...REAL_POSTGRES.POSTGRES_SERVER_OVERLAY,
     grounding: (base: { readonly planningRules?: readonly string[] }) => ({ ...base, planningRules: [PLANNING_RULE] }),
     workflowToolRules: (base: Readonly<Record<string, string>>) => ({ ...base, investigation: TOOL_RULE }),
     answerNotADataRead: NOT_A_DATA_READ,
@@ -199,43 +200,39 @@ function notADataReadOn(engine: DatabaseType): string | undefined {
 
 describe("an engine overlay's override", () => {
   test("is what the run resolver answers on that engine, for every overridable member", () => {
-    const duckdb = runServerPack(undefined, "duckdb");
-    expect(duckdb.grounding.planningRules).toEqual([PLANNING_RULE]);
-    expect(duckdb.grounding.omissionAdvice).toBe(SQL_SERVER_PACK.grounding.omissionAdvice);
-    expect(duckdb.workflowToolRules.investigation).toBe(TOOL_RULE);
-    expect(duckdb.workflowToolRules.operations).toBe(SQL_SERVER_PACK.workflowToolRules.operations);
-    expect(duckdb.answerNotADataRead).toBe(NOT_A_DATA_READ);
-    expect(duckdb.adapter).toBe(SQL_SERVER_PACK.adapter);
-    expect(duckdb.dialect).toBe(REAL_DUCKDB.DUCKDB_SERVER_OVERLAY.dialect);
+    const postgres = runServerPack(undefined, "postgres");
+    expect(postgres.grounding.planningRules).toEqual([PLANNING_RULE]);
+    expect(postgres.grounding.omissionAdvice).toBe(SQL_SERVER_PACK.grounding.omissionAdvice);
+    expect(postgres.workflowToolRules.investigation).toBe(TOOL_RULE);
+    expect(postgres.workflowToolRules.operations).toBe(SQL_SERVER_PACK.workflowToolRules.operations);
+    expect(postgres.answerNotADataRead).toBe(NOT_A_DATA_READ);
+    expect(postgres.adapter).toBe(SQL_SERVER_PACK.adapter);
+    expect(postgres.dialect).toBe(REAL_POSTGRES.POSTGRES_SERVER_OVERLAY.dialect);
   });
 
   test("is derived once, so every read of the engine's facet is the one the engine pack holds", () => {
     // A derived member is a new object each time its function runs, so a facet derived on every read would be a
     // different object on every run and never the engine pack's own.
-    expect(runServerPack(undefined, "duckdb")).toBe(runServerPack("sql", "duckdb"));
-    expect(runServerPack(undefined, "duckdb")).toBe(agentEnginePack("duckdb").server);
+    expect(runServerPack(undefined, "postgres")).toBe(runServerPack("sql", "postgres"));
+    expect(runServerPack(undefined, "postgres")).toBe(agentEnginePack("postgres").server);
   });
 
   test("reaches no other engine, and no run whose record persists another family", () => {
-    const postgres = runServerPack(undefined, "postgres");
-    expect(postgres.grounding).toBe(SQL_SERVER_PACK.grounding);
-    expect(postgres.workflowToolRules).toBe(SQL_SERVER_PACK.workflowToolRules);
-    expect(postgres.answerNotADataRead).toBe(SQL_SERVER_PACK.answerNotADataRead);
-    expect(runServerPack("libredbkv", "duckdb")).toBe(LIBREDBKV_SERVER_PACK);
+    expect(SQL_SERVER_PACK.grounding.planningRules ?? []).not.toContain(PLANNING_RULE);
+    expect(SQL_SERVER_PACK.workflowToolRules.investigation).not.toBe(TOOL_RULE);
+    expect(SQL_SERVER_PACK.answerNotADataRead).not.toBe(NOT_A_DATA_READ);
+    expect(runServerPack("libredbkv", "postgres")).toBe(LIBREDBKV_SERVER_PACK);
   });
 
   test("reaches a plan-mode draft's statement contract through the planning rules", async () => {
-    expect(await systemPromptOf("planning", "query-optimization", "duckdb")).toContain(PLANNING_RULE);
-    expect(await systemPromptOf("planning", "query-optimization", "postgres")).not.toContain(PLANNING_RULE);
+    expect(await systemPromptOf("planning", "query-optimization", "postgres")).toContain(PLANNING_RULE);
   }, 60_000);
 
   test("reaches an agent-mode run's tool rules", async () => {
-    expect(await systemPromptOf("agent", "investigation", "duckdb")).toContain(TOOL_RULE);
-    expect(await systemPromptOf("agent", "investigation", "postgres")).not.toContain(TOOL_RULE);
+    expect(await systemPromptOf("agent", "investigation", "postgres")).toContain(TOOL_RULE);
   }, 60_000);
 
   test("reaches present_answer's refusal of an artifact that is no read of data", () => {
-    expect(notADataReadOn("duckdb")).toStartWith(NOT_A_DATA_READ);
-    expect(notADataReadOn("postgres")).toStartWith(SQL_SERVER_PACK.answerNotADataRead);
+    expect(notADataReadOn("postgres")).toStartWith(NOT_A_DATA_READ);
   });
 });

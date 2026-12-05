@@ -33,6 +33,10 @@
     "packages/provider-druid": {
       "entry": ["tests/fixtures/druid/37.0.0/agent-boundary/probe.mjs"]
     },
+    "packages/provider-duckdb": {
+      "entry": ["tests/fixtures/object-fixture/build-fixture.ts"],
+      "ignore": ["native/bindings.cjs"]
+    },
     "packages/provider-elasticsearch": {
       "entry": ["tests/live/*.ts"]
     },

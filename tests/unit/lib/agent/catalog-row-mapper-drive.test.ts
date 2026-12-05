@@ -6,7 +6,7 @@ import type { AgentCatalogKind, AgentCatalogRead } from "@/lib/agent/composed-sq
 import type { AgentRunEvent, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { DatabaseProvider } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
-import * as DUCKDB from "@/lib/agent/languages/sql/engines/duckdb";
+import * as POSTGRES from "@/lib/agent/languages/sql/engines/postgres";
 import * as LEGACY_CLIENT from "@/lib/agent/languages/engines/legacy-client-overlays.generated";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -22,7 +22,7 @@ afterAll(forgetHostCore);
  * `queryReadOnly`, the catalog read reaches the model as the rows the mapper wrote, and the workflow whose verdict
  * needs a plan stays refused for the reason it always was.
  *
- * No shipped engine is that engine yet, so this file substitutes DuckDB's agent leg and its generated client row with a
+ * No shipped engine is that engine yet, so this file substitutes PostgreSQL's agent leg and its generated client row with a
  * double that declares exactly that dialect. `mock.module` is process-wide, so the substitution is made before
  * anything that reaches the engine registry is loaded: every such module is imported dynamically below it, and the
  * runner gives this file its own process.
@@ -59,11 +59,11 @@ const CATALOG_READ: AgentCatalogRead = Object.freeze({
 });
 
 // Captured as plain objects before the substitution: a namespace follows its replacement.
-const REAL_DUCKDB = { ...DUCKDB };
+const REAL_POSTGRES = { ...POSTGRES };
 const REAL_LEGACY_CLIENT_OVERLAYS = { ...LEGACY_CLIENT.LEGACY_CLIENT_OVERLAYS };
-mock.module("@/lib/agent/languages/sql/engines/duckdb", () => ({
-  ...REAL_DUCKDB,
-  DUCKDB_SERVER_OVERLAY: {
+mock.module("@/lib/agent/languages/sql/engines/postgres", () => ({
+  ...REAL_POSTGRES,
+  POSTGRES_SERVER_OVERLAY: {
     dialect: Object.freeze({
       catalogRead: CATALOG_READ,
       planEstimate: "unsupported",
@@ -76,7 +76,7 @@ mock.module("@/lib/agent/languages/sql/engines/duckdb", () => ({
 mock.module("@/lib/agent/languages/engines/legacy-client-overlays.generated", () => ({
   LEGACY_CLIENT_OVERLAYS: Object.freeze({
     ...REAL_LEGACY_CLIENT_OVERLAYS,
-    duckdb: Object.freeze({
+    postgres: Object.freeze({
       family: "sql",
       overlay: Object.freeze({
         dialect: Object.freeze({
@@ -117,7 +117,7 @@ afterAll(() => {
   for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const connection = censusConnection("duckdb");
+const connection = censusConnection("postgres");
 
 /** One agent-mode drive of `turns` on the double, and every statement it sent through `queryReadOnly`. */
 async function drive(
@@ -128,7 +128,7 @@ async function drive(
   const declared = await createDatabaseProvider(connection);
   const capabilities = declared.getCapabilities();
   const [listed] = capabilities.objectKinds ?? [];
-  if (listed === undefined) throw new Error("duckdb declares no object kind to list");
+  if (listed === undefined) throw new Error("postgres declares no object kind to list");
   const sent: string[] = [];
   const provider = {
     type: connection.type,
@@ -192,19 +192,19 @@ async function drive(
 
 describe("an engine that composes its catalog read through a row mapper and no estimating plan", () => {
   test("holds sql-catalog and not sql-composers", () => {
-    expect(AGENT_REQUIREMENT_ENGINES["sql-catalog"]).toContain("duckdb");
-    expect(AGENT_REQUIREMENT_ENGINES["sql-composers"]).not.toContain("duckdb");
+    expect(AGENT_REQUIREMENT_ENGINES["sql-catalog"]).toContain("postgres");
+    expect(AGENT_REQUIREMENT_ENGINES["sql-composers"]).not.toContain("postgres");
   });
 
   test.each(["investigation", "database-assessment", "data-analysis"] as const)("opens %s", (workflow) => {
-    expect(workflowAvailability("agent", workflow, legacyAgentEngine("duckdb"))).toMatchObject({
+    expect(workflowAvailability("agent", workflow, legacyAgentEngine("postgres"))).toMatchObject({
       open: true,
       statementLanguage: "sql",
     });
   });
 
   test("refuses query-optimization with the sentence that says it needs an estimating plan", () => {
-    expect(workflowAvailability("agent", "query-optimization", legacyAgentEngine("duckdb"))).toEqual({
+    expect(workflowAvailability("agent", "query-optimization", legacyAgentEngine("postgres"))).toEqual({
       open: false,
       cause: "requirement-unmet",
       sentence:

@@ -377,8 +377,9 @@ test.each([...AGENT_EXECUTION])(
 );
 
 test("the unserved offers name only engines that speak a language", () => {
+  // No legacy engine leaves an offer unserved since DuckDB's move into its provider package (backlog PP398), so the
+  // loop holds whichever does next.
   const unserving = legacyEngineIds().filter((type) => unservedOffers(type).length > 0);
-  expect(unserving.length).toBeGreaterThan(0);
   for (const type of unserving) expect<readonly string[]>(ENGINES).toContain(type);
 });
 

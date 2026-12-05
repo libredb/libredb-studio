@@ -82,12 +82,13 @@ describe("the statement redaction composed from the engine record's grant", () =
         if (granted.kind === "sql") nameQuotes.add(granted.nameQuote);
       }
     }
-    // Vacuity: both kinds a legacy engine is granted and two name quotes occur among the legacy engines. No legacy
-    // engine is granted a command redaction since MongoDB's move into its provider package; the binding through the
-    // grammar function table is held over a crafted table below. No legacy engine is granted the backtick name quote
-    // since MySQL's move into its provider package, whose record the host composes from its manifest's grant.
+    // Vacuity: both kinds a legacy engine is granted occur among the legacy engines. No legacy engine is granted a
+    // command redaction since MongoDB's move into its provider package; the binding through the grammar function table
+    // is held over a crafted table below. No legacy engine is granted the backtick name quote since MySQL's move into
+    // its provider package, nor a SQL redaction with no name quote since DuckDB's, whose records the host composes from
+    // their manifests' grants.
     expect([...kinds].sort()).toEqual(["none", "sql"]);
-    expect(nameQuotes).toEqual(new Set(['"', null]));
+    expect(nameQuotes).toEqual(new Set(['"']));
     // Each legacy record granted a command redaction composes to the reader its engine's census names.
     for (const { id, reader } of commandRedacted()) {
       expect<{ id: string; redaction: unknown }>({

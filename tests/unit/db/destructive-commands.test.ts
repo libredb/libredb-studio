@@ -65,14 +65,12 @@ function rowDecides(type?: DatabaseType): boolean {
 describe("a code row's named operations (rowNamesAsked)", () => {
   // ── The table decides which types this reader answers about ───────────────
 
-  test.each<["postgres" | "duckdb"]>([["postgres"], ["duckdb"]])(
-    "answers false for %s, whose text a SQL reader reads",
-    (type) => {
-      // Not "safe": these types have no row in the table, because their statements are
-      // read by the SQL half of the gate. A row here would be a second, weaker opinion.
-      expect(rowAsks("DROP TABLE users", type)).toBe(false);
-    },
-  );
+  // PostgreSQL alone: the other legacy SQL engine left with DuckDB's move into its provider package (backlog PP398).
+  test.each<["postgres"]>([["postgres"]])("answers false for %s, whose text a SQL reader reads", (type) => {
+    // Not "safe": these types have no row in the table, because their statements are
+    // read by the SQL half of the gate. A row here would be a second, weaker opinion.
+    expect(rowAsks("DROP TABLE users", type)).toBe(false);
+  });
 
   test("answers false with no type at all", () => {
     expect(rowAsks("FLUSHALL")).toBe(false);
@@ -229,7 +227,7 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     expect(rowsNotFromARowModule(source)).toEqual([]);
   });
 
-  test("refuses a row from another language's family module, a row declared inline and a row from a family module other than destructive", () => {
+  test("refuses a row declared inline and a row from a family module other than destructive", () => {
     // The row from a module other than destructive is keyed by the first shipped engine, in id order, granted a
     // statement language and named by no other planted row: chosen by shape, so the case names no further engine.
     const subject = SHIPPED_DATABASE_TYPES.find((type) => statementLanguage[type] !== null);
@@ -241,31 +239,14 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     const beside = SHIPPED_DATABASE_TYPES.find((type) => Object.hasOwn(statementLanguage, type) && type !== subject);
     if (beside === undefined) throw new Error("no further legacy type id keys the planted row beside its provider");
     const commandText = `@/${statementLanguageFamilyDirectory(language).replace(/^src\//, "")}/command-text`;
-    // The row from another language's family module is keyed by a third legacy type id that does not speak that language, and
-    // imported from the destructive module of
-    // the first legacy engine's granted language that is not the subject's, chosen by shape as the subject is.
-    const otherLanguage = legacyEngineIds()
-      .map((id) => statementLanguage[id])
-      .find((candidate) => candidate !== null && candidate !== language);
-    if (otherLanguage === undefined || otherLanguage === null)
-      throw new Error("no legacy engine is granted a language other than the subject's");
-    const otherFamily = `@/${statementLanguageFamilyDirectory(otherLanguage).replace(/^src\//, "")}/destructive`;
-    const keyed = SHIPPED_DATABASE_TYPES.find(
-      (type) =>
-        Object.hasOwn(statementLanguage, type) &&
-        type !== subject &&
-        type !== beside &&
-        statementLanguage[type] !== otherLanguage,
-    );
-    if (keyed === undefined) throw new Error("no third legacy type id keys the row from another family module");
+    // The row from another language's family module, keyed by a third legacy type id, has no subject since DuckDB's move
+    // into its provider package left two legacy type ids (backlog PP398).
     const planted = ts.createSourceFile(
       "planted.ts",
       [
-        `import { KUBERNETES_DESTRUCTIVE_VOCABULARY } from "${otherFamily}";`,
         `import { SUBJECT_DESTRUCTIVE_VOCABULARY } from "${commandText}";`,
         'import { ACMEKV_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/keyvalue/acmekv/destructive";',
         "export const NON_SQL_DESTRUCTIVE_VOCABULARY = {",
-        `  ${keyed}: KUBERNETES_DESTRUCTIVE_VOCABULARY,`,
         "  acmeinline: { operations: new Set() },",
         `  ${subject}: SUBJECT_DESTRUCTIVE_VOCABULARY,`,
         `  ${beside}: ACMEKV_DESTRUCTIVE_VOCABULARY,`,
@@ -274,11 +255,7 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
       ts.ScriptTarget.Latest,
       true,
     );
-    expect(rowsNotFromARowModule(planted)).toEqual([
-      `${keyed} ${otherFamily}`,
-      "acmeinline inline",
-      `${subject} ${commandText}`,
-    ]);
+    expect(rowsNotFromARowModule(planted)).toEqual(["acmeinline inline", `${subject} ${commandText}`]);
   });
 });
 

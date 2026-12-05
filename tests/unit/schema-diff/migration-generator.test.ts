@@ -9,6 +9,7 @@ import {
   type MigrationEngine,
 } from "@/lib/schema-diff/migration-generator";
 import { generateMigrationSQL } from "../../helpers/bundled-migration";
+import { committedPackageEngine } from "../../helpers/committed-package-catalog";
 import { plantedEngineId } from "../../helpers/generator-engine";
 import { plantedClientCatalog, publishedClientCatalog } from "../../helpers/planted-client-catalog";
 import { FROZEN_NOW, FULL_DIFF } from "../db/migration-ddl/fixtures";
@@ -39,6 +40,32 @@ function publishedEngine(id: string) {
   if (engine === undefined) throw new Error(`the published catalog serves no ${id}`);
   return engine;
 }
+
+/** DuckDB as its provider package's catalog entry serves it (packages/provider-duckdb), and its migration of `diff`. */
+const DUCKDB = committedPackageEngine("provider-duckdb", "duckdb").engine;
+const duckdbMigration = (diff: SchemaDiff): string => generateFromEngine(diff, DUCKDB);
+/**
+ * The CREATE TABLE statements DuckDB's migration writes for the two diffs its live cases run, pinned here and sent to
+ * the engine by packages/provider-duckdb/tests/integration/migration-ddl.test.ts.
+ */
+const PINNED_FOREIGN_KEY_TABLE = [
+  'CREATE TABLE "users" (',
+  '  "id" integer NOT NULL,',
+  '  "name" varchar(255) NOT NULL,',
+  '  "email" varchar(255),',
+  '  "dept_id" integer',
+  ',  PRIMARY KEY ("id")',
+  ',  FOREIGN KEY ("dept_id") REFERENCES "departments"("id")',
+  ");",
+].join("\n");
+const PINNED_PLAIN_TABLE = [
+  'CREATE TABLE "users" (',
+  '  "id" integer NOT NULL,',
+  '  "name" varchar(255) NOT NULL,',
+  '  "email" varchar(255)',
+  ',  PRIMARY KEY ("id")',
+  ");",
+].join("\n");
 
 /** Whether a declaration refuses table DDL, which refuses the whole table rather than one statement of it. */
 const refusesTableDdl = (declaration: EngineDeclaration): boolean => declaration.migrationDdl?.tableDdl === "refused";
@@ -97,7 +124,7 @@ describe("generateMigrationSQL: CREATE TABLE", () => {
   });
 
   test("duckdb uses double-quoted identifiers", () => {
-    const sql = generateMigrationSQL(makeAddedTableDiff(), "duckdb");
+    const sql = duckdbMigration(makeAddedTableDiff());
     expect(sql).toContain('CREATE TABLE "users"');
     expect(sql).toContain('"id" integer NOT NULL');
   });
@@ -546,9 +573,13 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
     entry: censusOf(id).foreignKeyGrammar,
   }));
 
-  test("some legacy engines keep the key inside CREATE TABLE and some follow it with an ALTER, so both arms are read", () => {
-    expect(GRAMMAR.some(({ entry }) => typeof entry === "object")).toBe(true);
+  test("the legacy engines follow the key with an ALTER, and DuckDB's package keeps it inside CREATE TABLE, so both arms are read", () => {
+    // No legacy engine keeps the key inside CREATE TABLE since DuckDB moved into its provider package: its manifest
+    // states that form as data, read below in "generateMigrationSQL: duckdb"; the census fails once a legacy engine
+    // states it again.
+    expect(GRAMMAR.filter(({ entry }) => typeof entry === "object")).toEqual([]);
     expect(GRAMMAR.some(({ entry }) => entry === "key-follows-in-an-alter")).toBe(true);
+    expect(duckdbMigration(addedTableWithForeignKey())).not.toContain("ADD CONSTRAINT");
   });
 
   for (const { dialect, label, entry } of GRAMMAR) {
@@ -621,7 +652,7 @@ const MODIFIED_COLUMN_COVERAGE = LEGACY.map(({ id, declaration }) => ({
  */
 describe("generateMigrationSQL: duckdb", () => {
   test("a modified column emits the real ALTER COLUMN DDL, not a limitation comment", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "duckdb");
+    const sql = duckdbMigration(makeModifiedTableDiff());
 
     expect(sql).toContain('ALTER TABLE "users" ALTER COLUMN "name" TYPE varchar(255);');
     expect(sql).toContain('ALTER TABLE "users" ALTER COLUMN "name" SET NOT NULL;');
@@ -630,14 +661,14 @@ describe("generateMigrationSQL: duckdb", () => {
   });
 
   test("added and dropped columns take the standard spelling, which DuckDB accepts", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "duckdb");
+    const sql = duckdbMigration(makeModifiedTableDiff());
 
     expect(sql).toContain('ALTER TABLE "users" ADD COLUMN "phone" varchar(20);');
     expect(sql).toContain('ALTER TABLE "users" DROP COLUMN "legacy_col";');
   });
 
   test("an added foreign key is declined in words, because ADD CONSTRAINT ... FOREIGN KEY is not implemented", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "duckdb");
+    const sql = duckdbMigration(makeModifiedTableDiff());
 
     expect(sql).toContain('-- DuckDB: Cannot add a foreign key on "dept_id".');
     expect(sql).toContain("recreate the table and copy the rows");
@@ -647,36 +678,31 @@ describe("generateMigrationSQL: duckdb", () => {
   });
 
   test("a removed foreign key is declined too, since DROP CONSTRAINT is not an IF EXISTS no-op here", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "duckdb");
+    const sql = duckdbMigration(makeModifiedTableDiff());
 
     expect(sql).toContain("-- DuckDB: Cannot drop a foreign key directly. Requires table recreation.");
     expect(sql).not.toContain("DROP CONSTRAINT");
   });
 
   test("the migration is still wrapped in a transaction, because DuckDB DDL is transactional", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "duckdb");
+    const sql = duckdbMigration(makeModifiedTableDiff());
 
     expect(sql).toContain("BEGIN;");
     expect(sql).toContain("COMMIT;");
   });
 
   /*
-    The created-table half of the same measurement, and the reason `duckdb` had to join
-    FOREIGN_KEY_ONLY_IN_CREATE_TABLE: without an entry there the generator emitted the very
-    `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY` that this engine answers with "Not
-    implemented Error", one screen away from the modified-table path that declines to emit it.
+    The created-table half of the same measurement, and the reason DuckDB's migration DDL keeps the key inside CREATE
+    TABLE: an `ALTER TABLE ... ADD CONSTRAINT ... FOREIGN KEY` is what this engine answers with "Not implemented Error",
+    one screen away from the modified-table path that declines to emit it. And the wrapper's half: accepting `BEGIN;`
+    and running a transaction are two different things.
 
-    The statement is not merely asserted, it is EXECUTED against a real embedded DuckDB - the
-    only assertion that can tell a runnable migration from a plausible-looking one - and the
-    key is then read back out of `duckdb_constraints()` to prove the engine kept it rather
-    than parsed and dropped it.
+    Both statements are not merely asserted, they are EXECUTED against a real embedded DuckDB by
+    packages/provider-duckdb/tests/integration/migration-ddl.test.ts, which sends the very text pinned here: the key
+    read back out of `duckdb_constraints()`, and the table forgotten after a ROLLBACK and kept after the COMMIT.
   */
-  test("an added table declares its foreign key inside CREATE TABLE, and the engine accepts it", async () => {
+  test("an added table declares its foreign key inside CREATE TABLE, in the text DuckDB accepts", () => {
     const diff = makeAddedTableDiff();
-    // The shared fixture declares no `dept_id`, and the two string-only tests above never
-    // needed one. An executing assertion does: DuckDB answers `Binder Error: column
-    // "dept_id" named in key does not exist` for a key over a column the statement omits,
-    // which is itself a small proof that the engine is really reading this SQL.
     diff.tables[0].columns.push({
       action: "added",
       columnName: "dept_id",
@@ -694,75 +720,17 @@ describe("generateMigrationSQL: duckdb", () => {
         changes: ["Added FK"],
       },
     ];
-    const sql = generateMigrationSQL(diff, "duckdb");
+    const sql = duckdbMigration(diff);
 
-    expect(sql).toContain('FOREIGN KEY ("dept_id") REFERENCES "departments"("id")');
     expect(sql).not.toContain("ADD CONSTRAINT");
-
-    const { DuckDBInstance } = await import("@duckdb/node-api");
-    const instance = await DuckDBInstance.create(":memory:");
-    const connection = await instance.connect();
-    try {
-      // The parent the generated statement references; the diff carries only the child.
-      await connection.run('CREATE TABLE "departments" ("id" integer NOT NULL, PRIMARY KEY ("id"))');
-      // Only the table body: the migration's own BEGIN/COMMIT and comment lines are not the
-      // subject here, and `run` takes one statement.
-      const createTable = sql.slice(sql.indexOf('CREATE TABLE "users"'), sql.indexOf("\n);") + 3);
-      await connection.run(createTable);
-
-      const declared = await connection.runAndReadAll(
-        "SELECT table_name, constraint_column_names, referenced_table FROM duckdb_constraints() WHERE constraint_type = 'FOREIGN KEY'",
-      );
-      expect(declared.getRowObjectsJson()).toEqual([
-        { table_name: "users", constraint_column_names: ["dept_id"], referenced_table: "departments" },
-      ]);
-    } finally {
-      connection.disconnectSync();
-      instance.closeSync();
-    }
+    expect(sql.slice(sql.indexOf('CREATE TABLE "users"'), sql.indexOf("\n);") + 3)).toBe(PINNED_FOREIGN_KEY_TABLE);
   });
 
-  /*
-    The wrapper's half of the same measurement, and the reason `duckdb`'s census module reads `"BEGIN;"` as its
-    `transactionWrapper`, read by TRANSACTION_WRAPPER_COVERAGE below (#284).
+  test("the emitted BEGIN;/COMMIT; bracket the CREATE TABLE DuckDB runs in a transaction", () => {
+    const sql = duckdbMigration(makeAddedTableDiff());
 
-    Accepting `BEGIN;` and running a transaction are two different things, and only a pair of
-    arms tells them apart: the same generated `CREATE TABLE` is run twice, and the engine has
-    to forget it after the ROLLBACK arm and keep it after the COMMIT one. The lines executed
-    are the generator's own, sliced out of its output rather than typed again here, so a
-    generator that stopped emitting them would fail this test instead of quietly passing it.
-  */
-  test("the emitted BEGIN;/COMMIT; bracket a transaction the engine really runs", async () => {
-    const sql = generateMigrationSQL(makeAddedTableDiff(), "duckdb");
-
-    const wrapper = sql.split("\n").filter((line) => line === "BEGIN;" || line === "COMMIT;");
-    expect(wrapper).toEqual(["BEGIN;", "COMMIT;"]);
-    const [begin, commit] = wrapper;
-    // Only the table body: `run` takes one statement, and the trailing CREATE INDEX and the
-    // comment lines are not the subject here.
-    const createTable = sql.slice(sql.indexOf('CREATE TABLE "users"'), sql.indexOf("\n);") + 3);
-
-    const { DuckDBInstance } = await import("@duckdb/node-api");
-    const instance = await DuckDBInstance.create(":memory:");
-    const connection = await instance.connect();
-    const usersTables = async () =>
-      (
-        await connection.runAndReadAll("SELECT count(*) AS n FROM duckdb_tables() WHERE table_name = 'users'")
-      ).getRowObjectsJson();
-    try {
-      await connection.run(begin);
-      await connection.run(createTable);
-      await connection.run("ROLLBACK;");
-      expect(await usersTables()).toEqual([{ n: "0" }]);
-
-      await connection.run(begin);
-      await connection.run(createTable);
-      await connection.run(commit);
-      expect(await usersTables()).toEqual([{ n: "1" }]);
-    } finally {
-      connection.disconnectSync();
-      instance.closeSync();
-    }
+    expect(sql.split("\n").filter((line) => line === "BEGIN;" || line === "COMMIT;")).toEqual(["BEGIN;", "COMMIT;"]);
+    expect(sql.slice(sql.indexOf('CREATE TABLE "users"'), sql.indexOf("\n);") + 3)).toBe(PINNED_PLAIN_TABLE);
   });
 });
 

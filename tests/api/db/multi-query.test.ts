@@ -778,10 +778,10 @@ describe("POST /api/db/multi-query", () => {
     const executed = () => (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0]);
 
     // No engine Studio bundles states a batch script since SQL Server moved into its provider package, so the batch
-    // cases read DuckDB's record with its statement grammar planted to run in batches between GO lines.
-    beforeAll(() => installServerCatalog(craftedCatalog({}, { duckdb: batchScriptGrammar() })));
+    // cases read PostgreSQL's record with its statement grammar planted to run in batches between GO lines.
+    beforeAll(() => installServerCatalog(craftedCatalog({}, { postgres: batchScriptGrammar() })));
     afterAll(forgetServerCatalog);
-    const batches = { ...validConnection, type: "duckdb", database: ":memory:" };
+    const batches = { ...validConnection, type: "postgres" };
 
     test("a batch is ONE provider call, sent whole and unbounded", async () => {
       const sql = "DECLARE @x INT = 5; SELECT @x * 2 AS doubled;\nGO\nSELECT 3 AS c";
@@ -937,17 +937,17 @@ describe("POST /api/db/multi-query", () => {
   });
 
   // No engine Studio bundles states a procedural script since Oracle moved into its provider package, so this case
-  // reads Db2's record with its statement grammar planted to run procedural units between `/` lines.
+  // reads PostgreSQL's record with its statement grammar planted to run procedural units between `/` lines.
   describe("procedural units", () => {
     const executed = () => (mockProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => call[0]);
-    beforeAll(() => installServerCatalog(craftedCatalog({}, { duckdb: proceduralScriptGrammar() })));
+    beforeAll(() => installServerCatalog(craftedCatalog({}, { postgres: proceduralScriptGrammar() })));
     afterAll(forgetServerCatalog);
 
     test("a procedural unit is one call that keeps its END;, and the `/` line is never sent", async () => {
       const req = createMockRequest("/api/db/multi-query", {
         method: "POST",
         body: {
-          connection: { ...validConnection, type: "duckdb", port: 50000 },
+          connection: { ...validConnection, type: "postgres", port: 50000 },
           sql: "CREATE PROCEDURE p AS BEGIN UPDATE emp SET a = 1; END;\n/\nBEGIN p; END;",
         },
       });
@@ -1529,11 +1529,11 @@ describe("POST /api/db/multi-query: a type that declares a console text bound", 
   });
 
   test("a type that declares no bound is split and run as before", async () => {
-    // The stand-in is PostgreSQL's record, so the unbounded type here is DuckDB.
+    // The stand-in is PostgreSQL's record, so the unbounded type here is LibreDB.
     const res = await POST(
       createMockRequest("/api/db/multi-query", {
         method: "POST",
-        body: { connection: { ...validConnection, type: "duckdb" }, sql: "SELECT 1; SELECT 2" },
+        body: { connection: { ...validConnection, type: "libredb" }, sql: "SELECT 1; SELECT 2" },
       }) as never,
     );
     expect(res.status).toBe(200);

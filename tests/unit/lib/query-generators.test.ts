@@ -78,23 +78,23 @@ describe("generateTableQuery with a declared preview projection (#786)", () => {
   ];
 
   test("names every column, reads each through its rule, and says which were left out", () => {
-    expect(generateTableQuery(["APP", "ALLTYPES"], generatorEngine("duckdb"), projected, columns)).toBe(
+    expect(generateTableQuery(["APP", "ALLTYPES"], generatorEngine("postgres"), projected, columns)).toBe(
       '-- Not read by this preview: "C_CLOB" CLOB(1048576), "odd\\"name" XML. The driver cannot read these types.\n' +
         'SELECT "ID", VARCHAR("C_BIG") AS "C_BIG" FROM "APP"."ALLTYPES";',
     );
   });
 
   test("a table whose every column reads as it is carries no comment", () => {
-    expect(generateTableQuery(["APP", "T"], generatorEngine("duckdb"), projected, [columns[0]])).toBe(
+    expect(generateTableQuery(["APP", "T"], generatorEngine("postgres"), projected, [columns[0]])).toBe(
       'SELECT "ID" FROM "APP"."T";',
     );
   });
 
   test("with no column list it reads every column, under the unprojected note", () => {
-    expect(generateTableQuery(["APP", "T"], generatorEngine("duckdb"), projected)).toBe(
+    expect(generateTableQuery(["APP", "T"], generatorEngine("postgres"), projected)).toBe(
       '-- The column list is not loaded, so every column is read as it is.\nSELECT * FROM "APP"."T";',
     );
-    expect(generateTableQuery(["APP", "T"], generatorEngine("duckdb"), projected, [])).toBe(
+    expect(generateTableQuery(["APP", "T"], generatorEngine("postgres"), projected, [])).toBe(
       '-- The column list is not loaded, so every column is read as it is.\nSELECT * FROM "APP"."T";',
     );
   });
@@ -102,7 +102,7 @@ describe("generateTableQuery with a declared preview projection (#786)", () => {
   // The list IS loaded here, so the unprojected note would be false, and `SELECT *` would read
   // exactly the columns the declaration says the driver cannot. The comment is the whole preview.
   test("a table whose every column is left out names them and reads nothing", () => {
-    expect(generateTableQuery(["APP", "T"], generatorEngine("duckdb"), projected, [columns[2], columns[3]])).toBe(
+    expect(generateTableQuery(["APP", "T"], generatorEngine("postgres"), projected, [columns[2], columns[3]])).toBe(
       '-- Not read by this preview: "C_CLOB" CLOB(1048576), "odd\\"name" XML. The driver cannot read these types.',
     );
   });

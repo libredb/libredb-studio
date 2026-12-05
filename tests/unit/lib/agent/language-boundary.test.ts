@@ -40,7 +40,7 @@
  * - R8b: a property named by an engine id, with no exception: a total map keyed by every engine id belongs outside the
  *   boundary.
  * - R8c: any other identifier with a whole segment, or a run of adjacent segments, (split at `_` and at case changes,
- *   then lowercased) that is an engine id: `postgresThing` and `duckDbPlan` are, `redistribute` is not. An import or export specifier is no reference, as for
+ *   then lowercased) that is an engine id: `postgresThing` and `libreDbPlan` are, `redistribute` is not. An import or export specifier is no reference, as for
  *   R5c, so an imported name is read where the file uses it.
  * - R8d: a string literal or literal type that is an `ExplainFormat` id, or starts with an engine id and a `-`
  *   (`"postgres-json"`), and any identifier with a whole segment that is an engine's alias rather than its id (`PG_`):
@@ -432,7 +432,7 @@ const segmentsOf = (name: string): string[] =>
 
 /**
  * True when a run of adjacent segments of `name` is an engine id: `postgresThing` holds `postgres` as one segment, and
- * `duckDbPlan` holds `duckdb` across two, because an id is spelled in camel case across its own words too.
+ * `libreDbPlan` holds `libredb` across two, because an id is spelled in camel case across its own words too.
  */
 const namesEngine = (name: string): boolean => {
   const segments = segmentsOf(name);
@@ -1035,11 +1035,11 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
   });
 
   test("an overlay that drops its satisfies fails R6", () => {
-    const duckdb = `${LANGUAGES}/sql/engines/duckdb.ts`;
-    const text = read(duckdb);
-    const planted = { [duckdb]: text.replace(' as const satisfies AgentEngineServerOverlay<"sql">', "") };
-    expect(planted[duckdb]).not.toBe(text);
-    expect(overlayShapeFindings(planted)).toEqual([`${duckdb}#DUCKDB_SERVER_OVERLAY: R6`]);
+    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
+    const text = read(postgres);
+    const planted = { [postgres]: text.replace(' as const satisfies AgentEngineServerOverlay<"sql">', "") };
+    expect(planted[postgres]).not.toBe(text);
+    expect(overlayShapeFindings(planted)).toEqual([`${postgres}#POSTGRES_SERVER_OVERLAY: R6`]);
   });
 
   test("an overlay declared satisfies another type fails R6", () => {
@@ -1053,39 +1053,41 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
   });
 
   test("an overlay declared without export and exported by name still fails R6", () => {
-    const duckdb = `${LANGUAGES}/sql/engines/duckdb.ts`;
-    const text = read(duckdb);
+    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
+    const text = read(postgres);
     const planted = {
-      [duckdb]: `${text
-        .replace("export const DUCKDB_SERVER_OVERLAY", "const DUCKDB_SERVER_OVERLAY")
-        .replace(' as const satisfies AgentEngineServerOverlay<"sql">', "")}\nexport { DUCKDB_SERVER_OVERLAY };\n`,
+      [postgres]: `${text
+        .replace("export const POSTGRES_SERVER_OVERLAY", "const POSTGRES_SERVER_OVERLAY")
+        .replace(' as const satisfies AgentEngineServerOverlay<"sql">', "")}\nexport { POSTGRES_SERVER_OVERLAY };\n`,
     };
-    expect(overlayShapeFindings(planted)).toEqual([`${duckdb}#DUCKDB_SERVER_OVERLAY: R6`]);
+    expect(overlayShapeFindings(planted)).toEqual([`${postgres}#POSTGRES_SERVER_OVERLAY: R6`]);
   });
 
   test("an overlay name an export list gives to another module's overlay, a rename, or a pattern fails R6", () => {
-    const duckdb = `${LANGUAGES}/sql/engines/duckdb.ts`;
-    const text = read(duckdb);
-    const plant = (code: string): Planted => ({ [duckdb]: `${text}\n${code}\n` });
-    expect(overlayShapeFindings(plant("export { POSTGRES_SERVER_OVERLAY as DUCKDB_SERVER_OVERLAY };"))).toEqual([
-      `${duckdb}#DUCKDB_SERVER_OVERLAY: R6`,
+    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
+    const text = read(postgres);
+    const plant = (code: string): Planted => ({ [postgres]: `${text}\n${code}\n` });
+    expect(overlayShapeFindings(plant("export { LIBREDB_SERVER_OVERLAY as POSTGRES_SERVER_OVERLAY };"))).toEqual([
+      `${postgres}#POSTGRES_SERVER_OVERLAY: R6`,
     ]);
     expect(overlayShapeFindings(plant('export { ORACLE_SERVER_OVERLAY } from "./oracle";'))).toEqual([
-      `${duckdb}#ORACLE_SERVER_OVERLAY: R6`,
+      `${postgres}#ORACLE_SERVER_OVERLAY: R6`,
     ]);
-    expect(overlayShapeFindings(plant("const { X_SERVER_OVERLAY } = {};"))).toEqual([`${duckdb}#X_SERVER_OVERLAY: R6`]);
+    expect(overlayShapeFindings(plant("const { X_SERVER_OVERLAY } = {};"))).toEqual([
+      `${postgres}#X_SERVER_OVERLAY: R6`,
+    ]);
     // A shaped overlay of the same file exported by a second name is still that declaration.
-    expect(overlayShapeFindings(plant("export { DUCKDB_SERVER_OVERLAY as COPY_SERVER_OVERLAY };"))).toEqual([]);
+    expect(overlayShapeFindings(plant("export { POSTGRES_SERVER_OVERLAY as COPY_SERVER_OVERLAY };"))).toEqual([]);
   });
 
   test("an engine module that re-exports everything from another fails R6", () => {
-    const duckdb = `${LANGUAGES}/sql/engines/duckdb.ts`;
-    const text = read(duckdb);
-    expect(overlayShapeFindings({ [duckdb]: `${text}\nexport * from "./oracle";\n` })).toEqual([
-      `${duckdb}#<export *>: R6`,
+    const postgres = `${LANGUAGES}/sql/engines/postgres.ts`;
+    const text = read(postgres);
+    expect(overlayShapeFindings({ [postgres]: `${text}\nexport * from "./oracle";\n` })).toEqual([
+      `${postgres}#<export *>: R6`,
     ]);
-    expect(overlayShapeFindings({ [duckdb]: `${text}\nexport * as oracle from "./oracle";\n` })).toEqual([
-      `${duckdb}#<export *>: R6`,
+    expect(overlayShapeFindings({ [postgres]: `${text}\nexport * as oracle from "./oracle";\n` })).toEqual([
+      `${postgres}#<export *>: R6`,
     ]);
   });
 
@@ -1324,8 +1326,8 @@ describe("planted violations yield exactly their findings", () => {
 
   test("an engine id as a property name fails R8b", () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(prepend(posture, "const T = { postgres: 1, duckdb: 2 };"))).toEqual([
-      `${posture}#T: R8b duckdb`,
+    expect(boundaryFindings(prepend(posture, "const T = { postgres: 1, libredb: 2 };"))).toEqual([
+      `${posture}#T: R8b libredb`,
       `${posture}#T: R8b postgres`,
     ]);
     // A total map keyed by every engine id has no exemption either: the manifest declaring one fails once per key.
@@ -1342,9 +1344,9 @@ describe("planted violations yield exactly their findings", () => {
       `${posture}#postgresThing: R8c postgresThing`,
     ]);
     expect(boundaryFindings(prepend(posture, "const redistribute = 1;"))).toEqual([]);
-    // An engine id written in camel case across its own words is still that id: `duckDb` is `duckdb`.
-    expect(boundaryFindings(prepend(posture, "function duckDbPlan() {}"))).toEqual([
-      `${posture}#duckDbPlan: R8c duckDbPlan`,
+    // An engine id written in camel case across its own words is still that id: `libreDb` is `libredb`.
+    expect(boundaryFindings(prepend(posture, "function libreDbPlan() {}"))).toEqual([
+      `${posture}#libreDbPlan: R8c libreDbPlan`,
     ]);
     expect(boundaryFindings(prepend(posture, "const LibreDbCap = 2;"))).toEqual([
       `${posture}#LibreDbCap: R8c LibreDbCap`,
@@ -1361,15 +1363,15 @@ describe("planted violations yield exactly their findings", () => {
       `${posture}#F: R8d "druid-native"`,
       `${posture}#F: R8d "mysql-json"`,
     ]);
-    expect(boundaryFindings(prepend(posture, 'const mode = "duckdb-showplan";'))).toEqual([
-      `${posture}#mode: R8d "duckdb-showplan"`,
+    expect(boundaryFindings(prepend(posture, 'const mode = "libredb-showplan";'))).toEqual([
+      `${posture}#mode: R8d "libredb-showplan"`,
     ]);
     expect(boundaryFindings(prepend(posture, "const PG_SCAN_NODE = 1;"))).toEqual([
       `${posture}#PG_SCAN_NODE: R8d PG_SCAN_NODE`,
     ]);
     // An engine id spelled in an identifier stays R8c's, and a word that only contains an alias is no alias.
-    expect(boundaryFindings(prepend(posture, "const DUCKDB_SCAN_STEP = 1;"))).toEqual([
-      `${posture}#DUCKDB_SCAN_STEP: R8c DUCKDB_SCAN_STEP`,
+    expect(boundaryFindings(prepend(posture, "const LIBREDB_SCAN_STEP = 1;"))).toEqual([
+      `${posture}#LIBREDB_SCAN_STEP: R8c LIBREDB_SCAN_STEP`,
     ]);
     expect(boundaryFindings(prepend(posture, "const pgnLimit = 1; const upgrade = 2;"))).toEqual([]);
   });

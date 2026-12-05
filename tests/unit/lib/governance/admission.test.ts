@@ -281,13 +281,13 @@ describe("admitConnectionRows", () => {
   });
 
   test("a legacy engine whose record opens a local file is ENGINE_UNSUPPORTED and postgres outside the allowlist is ENGINE_NOT_ALLOWED", () => {
-    // Governance admits no package engine, and Oracle's and Db2's moves took the networked legacy engines the allowlist
-    // left out, so this case narrows the allowlist to duckdb alone.
-    const allowedEngines = ["duckdb"];
+    // Governance admits no package engine, and the moves into provider packages took the networked legacy engines the
+    // allowlist left out, so this case narrows the allowlist to libredb alone.
+    const allowedEngines = ["libredb"];
     const postgresDefinition = { host: "pg.example.internal", port: 5432, database: "orders" };
-    // duckdb, which the list allows, opens a local file.
+    // libredb, which the list allows, opens a local file.
     const rows = [
-      connectionRow({ id: "file", engine: "duckdb", definition: { database: "/srv/orders.db" } }),
+      connectionRow({ id: "file", engine: "libredb", definition: { database: "/srv/orders.libredb" } }),
       connectionRow({ id: "pg", engine: "postgres", definition: postgresDefinition }),
     ];
     underCatalog({}, () => {
@@ -298,17 +298,8 @@ describe("admitConnectionRows", () => {
       expect(opened).toEqual([]);
 
       // A file engine stays unsupported when GOVERNANCE_ALLOWED_ENGINES names it; postgres is admitted once it is named.
-      const named = admit(
-        [
-          ...rows,
-          connectionRow({ id: "embedded", engine: "libredb", definition: { database: "/srv/orders.libredb" } }),
-        ],
-        { allowedEngines: [...allowedEngines, "libredb", "postgres"] },
-      );
-      expect(itemsOf(named)).toEqual([
-        skipItem("file", "ENGINE_UNSUPPORTED"),
-        skipItem("embedded", "ENGINE_UNSUPPORTED"),
-      ]);
+      const named = admit(rows, { allowedEngines: [...allowedEngines, "postgres"] });
+      expect(itemsOf(named)).toEqual([skipItem("file", "ENGINE_UNSUPPORTED")]);
       expect(named.admitted.map((connection) => connection.id)).toEqual(["pg"]);
     });
   });
@@ -699,11 +690,10 @@ describe("admitConnectionRows", () => {
       connectionRow({ id: "Bad_Id", definition }),
       connectionRow({ id: "twice", definition }),
       connectionRow({ id: "twice", definition }),
-      // duckdb, which the admission below allows, opens a local file.
-      connectionRow({ id: "file", engine: "duckdb", definition: { database: "/srv/file-value.db" } }),
-      // libredb, which the admission below leaves out, under a crafted record that opens no local file: Oracle's and
-      // Db2's moves took the networked legacy engines it left out.
-      connectionRow({ id: "unallowed", engine: "libredb", definition }),
+      // libredb, which opens a local file whatever the allowlist names. No legacy engine is left to stand outside the
+      // allowlist beside these PostgreSQL rows since Db2's and DuckDB's moves into their provider packages, so
+      // ENGINE_NOT_ALLOWED is held by the case of postgres outside the allowlist above (backlog PP398).
+      connectionRow({ id: "file", engine: "libredb", definition: { database: "/srv/file-value.db" } }),
       connectionRow({ id: "no-provider", engine: "acmefoo", definition }),
       connectionRow({ id: "server", definition: { host: "host-value.example.internal", port: 5432 } }),
       connectionRow({ id: "leak", definition: { ...definition, password: leaked } }),
@@ -725,18 +715,16 @@ describe("admitConnectionRows", () => {
       connectionRow({ id: "api-key", definition, read: { ...READ, apiKeyId: leaked } }),
       connectionRow({ id: "kept", definition, write: WRITE }),
     ];
-    const result = underCatalog({ libredb: { opensLocalFile: false } }, () =>
-      admit(rows, { allowedEngines: ["postgres", "duckdb"] }),
-    );
+    const result = underCatalog({}, () => admit(rows, { allowedEngines: ["postgres"] }));
     const items = itemsOf(result);
 
     expect(result.admitted.map((connection) => connection.id)).toEqual(["moved", "kept"]);
     expect(SKIPPED_SHAPE.safeParse(items).success).toBe(true);
     for (const item of items) expect(SkippedItemSchema.safeParse(item).success).toBe(true);
     // Every skip code of docs/GOVERNANCE.md#row-admission-and-skip-codes but SETTING_INVALID, which settings produce,
-    // comes out of a connection row.
+    // and ENGINE_NOT_ALLOWED, which the case above holds, comes out of a connection row.
     expect([...new Set(items.map((item) => item.code))].sort()).toEqual(
-      SKIP_CODES.filter((code) => code !== "SETTING_INVALID").sort(),
+      SKIP_CODES.filter((code) => code !== "SETTING_INVALID" && code !== "ENGINE_NOT_ALLOWED").sort(),
     );
 
     const text = JSON.stringify(result.skipped);

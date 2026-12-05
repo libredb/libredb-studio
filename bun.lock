@@ -5,7 +5,6 @@
     "": {
       "name": "libredb-studio",
       "dependencies": {
-        "@duckdb/node-api": "1.5.5-r.5",
         "@google/generative-ai": "^0.24.1",
         "@grpc/grpc-js": "1.14.7",
         "@libredb/libredb": "^0.2.2",
@@ -188,6 +187,17 @@
     "packages/provider-druid": {
       "name": "@libredb/provider-druid",
       "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-duckdb": {
+      "name": "@libredb/provider-duckdb",
+      "version": "0.1.0",
+      "dependencies": {
+        "@duckdb/node-api": "1.5.5-r.5",
+      },
       "devDependencies": {
         "esbuild": "0.28.2",
         "typescript": "^6.0.3",
@@ -899,6 +909,8 @@
     "@libredb/provider-db2": ["@libredb/provider-db2@workspace:packages/provider-db2"],
 
     "@libredb/provider-druid": ["@libredb/provider-druid@workspace:packages/provider-druid"],
+
+    "@libredb/provider-duckdb": ["@libredb/provider-duckdb@workspace:packages/provider-duckdb"],
 
     "@libredb/provider-elasticsearch": ["@libredb/provider-elasticsearch@workspace:packages/provider-elasticsearch"],
 

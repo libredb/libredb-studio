@@ -830,12 +830,10 @@ describe("planted violations: each rule fails by name", () => {
       expect(planted({ [TLS]: `// as ${capitalised}'s server does\nexport {};\n` }, g4NoEngineName)).toEqual([
         `no engine name: ${TLS}:1 names ${example}`,
       ]);
-      const other = EXTERNAL_DATABASE_TYPES.find((name) => /^[a-z]+$/.test(name) && name !== example);
-      if (other === undefined)
-        throw new Error("G4's planted comment needs a second external engine id of letters, and none is left");
+      // Upper case on a later line beside the embedded store: one external id of letters is left since DuckDB's move.
       expect(
-        planted({ [TLS]: `export {};\n/** The ${other.toUpperCase()} and libredb rule. */\n` }, g4NoEngineName),
-      ).toEqual([`no engine name: ${TLS}:2 names ${other}`, `no engine name: ${TLS}:2 names libredb`]);
+        planted({ [TLS]: `export {};\n/** The ${example.toUpperCase()} and libredb rule. */\n` }, g4NoEngineName),
+      ).toEqual([`no engine name: ${TLS}:2 names ${example}`, `no engine name: ${TLS}:2 names libredb`]);
       expect(
         planted({ [TLS]: "// the transport of every provider\nexport const kafkaesque = 1;\n" }, g4NoEngineName),
       ).toEqual([]);
@@ -849,7 +847,8 @@ describe("planted violations: each rule fails by name", () => {
   test(
     "the engine names G4 refuses are the external engines and the embedded store",
     () => {
-      expect(EXTERNAL_DATABASE_TYPES.length).toBeGreaterThan(1);
+      // PostgreSQL alone since DuckDB's move into its provider package.
+      expect(EXTERNAL_DATABASE_TYPES.length).toBeGreaterThan(0);
       for (const name of [...EXTERNAL_DATABASE_TYPES, "libredb"]) {
         expect(planted({ [TLS]: `// ${name}\n` }, g4NoEngineName)).toEqual([`no engine name: ${TLS}:1 names ${name}`]);
       }

@@ -35,11 +35,11 @@ describe("inPickerOrder", () => {
     const bundled = inPickerOrder(bundledClientCatalog().engines);
     const external = bundled.filter((engine) => engine.client.location === "external");
     const bundledExternal = ids(external);
-    // "ExampleDB" goes after every bundled name the collator src/lib/catalog/engine-order.ts names puts before it,
-    // and that split falls inside the bundled list, so the planted engine really sits between two bundled ones.
+    // "ExampleDB" goes after every bundled name the collator src/lib/catalog/engine-order.ts names puts before it.
+    // PostgreSQL, the one bundled external engine since DuckDB's move into its provider package, sorts after it and
+    // before "Zeta", so the planted engines sit on both sides of a bundled one.
     const collator = new Intl.Collator("en", { sensitivity: "base" });
     const split = external.filter((engine) => collator.compare(engine.client.displayName, "ExampleDB") < 0).length;
-    expect(split).toBeGreaterThan(0);
     expect(split).toBeLessThan(bundledExternal.length);
     expect(ordered).toEqual([
       "acmealpha",

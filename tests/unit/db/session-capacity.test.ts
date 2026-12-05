@@ -87,7 +87,6 @@ const FILED = craftedCatalog({ [STAND_IN]: { opensLocalFile: true } });
 const IN_MEMORY_CASES: readonly [string, DatabaseConnection][] = [
   ['a file engine\'s database ":memory:"', connection(STAND_IN, { database: ":memory:" })],
   ['a file engine\'s connection string "file::memory:"', connection(STAND_IN, { connectionString: "file::memory:" })],
-  ['DuckDB database ":memory:"', connection("duckdb", { database: ":memory:" })],
   [
     'a file engine\'s connection string ":memory:" without a scheme',
     connection(STAND_IN, { connectionString: ":memory:" }),
@@ -101,7 +100,7 @@ const FILE_CASES: readonly [string, DatabaseConnection][] = [
   ['a file engine\'s database ":memory:x"', connection(STAND_IN, { database: ":memory:x" })],
   ['a file engine\'s connection string "file::MEMORY:"', connection(STAND_IN, { connectionString: "file::MEMORY:" })],
   ['a file engine\'s database "orders.db"', connection(STAND_IN, { database: "orders.db" })],
-  ['DuckDB database ":memory:named"', connection("duckdb", { database: ":memory:named" })],
+  ['a file engine\'s database ":memory:named"', connection(STAND_IN, { database: ":memory:named" })],
 ];
 
 describe("sessionCapacity", () => {

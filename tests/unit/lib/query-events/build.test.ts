@@ -519,7 +519,7 @@ describe("buildQueryEvent", () => {
     installEngines({ grants: { postgres: { reviewedGrammar: false } } });
     const statement = "DELETE FROM orders WHERE id = 7 AND note = 'PASSWORD hunter'";
     const errorMessage = "permission denied for postgres://alice:hunter@db/orders";
-    const oracle = { ...ORDERS, id: "seed:shop", engine: "duckdb" } as const;
+    const oracle = { ...ORDERS, id: "seed:shop", engine: "libredb" } as const;
     for (const capture of [NONE, REDACTED, FULL]) {
       const event = { statement, status: "error", errorCode: "42501", errorMessage } as const;
       expect(build(input(event), capture)).toMatchObject({
@@ -532,8 +532,8 @@ describe("buildQueryEvent", () => {
       });
 
       const kept = build(input({ ...event, connection: oracle }), capture);
-      const redacted = redactStatement(statement, "duckdb");
-      expect(kept.statement_type).toBe(analyzeQuery(statement, "duckdb").type);
+      const redacted = redactStatement(statement, "libredb");
+      expect(kept.statement_type).toBe(analyzeQuery(statement, "libredb").type);
       if (capture === NONE) {
         expect(kept).toMatchObject({ statement: null, statement_fingerprint: null, error_message: null });
       } else if (capture === REDACTED) {
@@ -544,9 +544,9 @@ describe("buildQueryEvent", () => {
         });
       } else {
         expect(kept).toMatchObject({
-          statement: maskCredentials(statement, "duckdb"),
+          statement: maskCredentials(statement, "libredb"),
           statement_fingerprint: null,
-          error_message: maskCredentials(errorMessage, "duckdb"),
+          error_message: maskCredentials(errorMessage, "libredb"),
         });
       }
     }

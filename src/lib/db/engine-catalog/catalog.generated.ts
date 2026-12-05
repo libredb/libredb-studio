@@ -4,7 +4,6 @@ import type { CatalogEntry } from "./projection";
 
 /** Studio's engine catalog, projected from the admitted declarations (M-70); its keys are `BundledEngineId`. */
 export const BUNDLED_CATALOG = Object.freeze({
-  duckdb: Object.freeze({ location: "external", connectBudgetMs: null }),
   libredb: Object.freeze({ location: "embedded", connectBudgetMs: null }),
   postgres: Object.freeze({ location: "external", connectBudgetMs: null }),
 }) satisfies Readonly<Record<string, CatalogEntry>>;

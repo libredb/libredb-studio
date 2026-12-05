@@ -5,48 +5,6 @@ import type { SqlTextEntry } from "./projection";
 
 /** Each engine's SQL text but its redaction, a claim, read by `SQL_GRAMMAR` (docs/providers/CONTRACT.md, M-78). */
 export const BUNDLED_SQL_TEXT: Readonly<Record<BundledEngineId, SqlTextEntry>> = Object.freeze({
-  duckdb: Object.freeze({
-    readsSqlText: true,
-    grammar: Object.freeze({
-      hash: "code",
-      bracket: "subscript",
-      blockComment: "nesting",
-      alternateQuoting: false,
-      doubleSlashComment: false,
-      backslashAlwaysEscapes: false,
-      tripleQuotedStrings: false,
-      backtickBackslashEscapes: false,
-      dollarTags: true,
-      doubleQuoteBackslashEscapes: null,
-      singleQuoteBackslashEscapes: null,
-      rawStrings: false,
-      hintsAreCode: false,
-      lineCommentBackslashContinues: false,
-      lineCommentEndsAtCarriageReturn: false,
-      script: Object.freeze({
-        blocks: "none",
-        separatorLine: null,
-        unit: "statement",
-        terminatedStatements: Object.freeze([] as const),
-      }),
-      trailingLimitClauses: Object.freeze([] as const),
-      nonNumericRowBounds: Object.freeze([] as const),
-      confirmForms: Object.freeze([Object.freeze(["INSERT", "OR", "REPLACE"] as const)] as const),
-      confirmCodeForms: Object.freeze([] as const),
-      confirmFormsWhen: Object.freeze([] as const),
-      confirmExemptForms: Object.freeze([] as const),
-      formatterLanguage: "postgresql",
-      completionWords: Object.freeze({ keywords: Object.freeze([] as const), functions: Object.freeze([] as const) }),
-      confirmConfigKeys: null,
-      explainExecutesWithAnalyze: false,
-    }),
-    updateTarget: Object.freeze({
-      dashCommentNeedsSeparator: false,
-      extraQueryOpeners: Object.freeze(["PIVOT", "UNPIVOT", "UNNEST", "SUMMARIZE", "DESCRIBE", "SHOW"] as const),
-      extraSetOperators: Object.freeze([] as const),
-    }),
-    completion: Object.freeze({ formatSegment: null, readQuotedQualifier: null }),
-  }),
   libredb: Object.freeze({
     readsSqlText: true,
     grammar: Object.freeze({

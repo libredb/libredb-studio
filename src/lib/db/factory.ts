@@ -144,9 +144,10 @@ import * as path from "path";
  *   opened (no `TUNNEL_FAR_END`: build inside `withOneShotTunnel` or use `getOrCreateProvider`), and a far end on a
  *   connection whose tunnel is not on, are each refused with a `DatabaseConfigError` (`assertProviderTunnel`). The process's egress decision is taken first too, where the other entry points call assertEgressDecided: the
  *   first call of a process with no boot hook reads `DB_HTTP_BLOCK_PRIVATE_HOSTS` and keeps it, and an invalid value is
- *   refused on every call. A SQLite, DuckDB or LibreDB connection is then admitted (`admittedFileConnection` in
- *   ./provider-files): the provider is handed, under `ADMITTED_FILE`, the file the connection names resolved against
- *   the working directory of this call, and opens that; `database` and `connectionString` stay as passed. The files
+ *   refused on every call. A connection of an engine granted a local file (LibreDB's) is then admitted
+ *   (`admittedFileConnection` in ./provider-files): the provider is handed, under `ADMITTED_FILE`, the file the
+ *   connection names resolved against the working directory of this call, and opens that; `database` and
+ *   `connectionString` stay as passed. The files
  *   the host path fields an engine record's grant names (`hostPathFields`) name are admitted the same way
  *   (`admittedHostPathConnection`), under `ADMITTED_HOST_PATHS`; the fields stay as passed. Studio's
  *   storage location (`storageLocation` in @/lib/data-dir) is taken beside the egress decision, so the first call of
@@ -157,16 +158,12 @@ import * as path from "path";
  *   profile's context as `executionContextFor` builds it, and `getOrCreateProvider` and the routes that build their own
  *   provider pass the editor file-access posture `editorExecutionContext` derived from
  *   the verified session and the resolved connection. What each provider establishes with `readOnly` and
- *   `sendsStatements` is stated once, on `ProviderExecutionContext` (types.ts); DuckDB reads
- *   `allowExternalFileAccess` on its editor handle, and a SQLite connection is refused when it is
- *   `false`, a profiled handle included, here before the provider is built and before the file it names is read
- *   (see `assertOpenable` in ./open-check). On DuckDB, ABSENT MEANS DENY: called without a context, as an
- *   embedder that predates the posture calls it, a DuckDB handle opens with
- *   `enable_external_access: 'false'`, so `read_csv`, `COPY`, `ATTACH` of a file and
- *   `INSTALL` are refused outside its private temp directory and its database's own file
- *   names (docs/providers/duckdb.md section 3.16) while the database stays writable; pass
- *   `{ allowExternalFileAccess: true }` for the full editor reach. SQLite refuses only an explicit
- *   `false`, so called without a context it opens with the trusted reach. An `owner` makes the provider
+ *   `sendsStatements` is stated once, on `ProviderExecutionContext` (types.ts). A provider whose engine record grants
+ *   `readsFileAccessPosture` reads `allowExternalFileAccess`, and absent means deny for it; no legacy engine does since
+ *   DuckDB's move into packages/provider-duckdb, whose session reads the posture from its open context's `policy`. An
+ *   engine whose record grants a refusal of a denied posture is refused when it is `false`, a profiled handle included,
+ *   here before the provider is built and before the file it names is read (see `assertOpenable` in ./open-check);
+ *   pass `{ allowExternalFileAccess: true }` for the full editor reach. An `owner` makes the provider
  *   that user's own (docs/GOVERNANCE.md#per-user-providers): its pool opens with `min: 0` and `max: ownerPoolMax`.
  *   A provider that takes a context is handed a copy of this one with the process's egress decision added, as
  *   `ProviderBuildContext` (types.ts), so no provider reads `DB_HTTP_BLOCK_PRIVATE_HOSTS` itself; an engine whose
@@ -192,10 +189,10 @@ import * as path from "path";
  *   (`Invalid NODE_EXTRA_CA_CERTS: <reason>`, see trustMaterial in ./trust-material): the first such build of a process
  *   with no boot hook reads the file and keeps the outcome, and an invalid file refuses every such build, before the
  *   log line, while every other engine is built as before
- * @throws DatabaseConfigError if a SQLite, DuckDB or LibreDB connection names one of Studio's own storage files, a
- *   path in a providers directory or in a state directory an engine declares, a path holding a NUL byte, a file name
- *   that is not text, a path the reserved check cannot read or, for SQLite, a connection string with no file after
- *   `file:`, before the provider is built (see admittedFileConnection),
+ * @throws DatabaseConfigError if a connection of an engine granted a local file names one of Studio's own storage
+ *   files, a path in a providers directory or in a state directory an engine declares, a path holding a NUL byte, a
+ *   file name that is not text, a path the reserved check cannot read or, for SQLite, a connection string with no file
+ *   after `file:`, before the provider is built (see admittedFileConnection),
  *   if a host path field an engine record's grant names holds a path that names one of Studio's own storage files,
  *   holds a NUL byte, is not text or cannot be checked, naming the field (see admittedHostPathConnection),
  *   or if an engine whose record declares a state directory is built while the variable it declares is relative (see
@@ -535,12 +532,13 @@ interface HeldProvider {
    */
   readonly singleWriterFile?: string | null;
   /**
-   * Whether this entry's DuckDB handle was opened with file access allowed (non-admin DuckDB file access): the
-   * derived posture `getOrCreateProvider` opened it under. Only the single-writer borrow for
-   * DuckDB reads it, so a handle is lent only to a caller of the same posture and nobody is
-   * handed a handle wider than its own. It is the derived boolean, so it is `true`/`false`
-   * rather than absent, and it is ignored for every engine but DuckDB (the borrow gates on it
-   * only there).
+   * Whether this entry's handle was opened with file access allowed (non-admin DuckDB file access): the
+   * derived posture `getOrCreateProvider` opened it under. Only the single-writer borrow reads it, for an engine whose
+   * record grants both a single-writer file and the posture's read, so a handle is lent only to a caller of the same
+   * posture and nobody is handed a handle wider than its own. It is the derived boolean, so it is `true`/`false`
+   * rather than absent, and it is ignored for every other engine. No legacy engine is granted both since DuckDB's
+   * move into packages/provider-duckdb (LibreDB reads no posture), so the gate is kept for the rule, not for an
+   * engine.
    */
   readonly allowExternalFileAccess?: boolean;
   /**
@@ -664,8 +662,9 @@ const OPEN_DEADLINE: OpenDeadline<OpenMeta> = {
  *
  * Concurrent first calls for one key share one open, so a connection is built, connected and cached once whatever the
  * number of callers: two handles on one DuckDB file, the second replacing the first in the cache, lost a committed row
- * when the first closed. Each open admits its own provider into its cache, and checks after its connect whether a
- * removal or a cache close overtook it (`connectUnlessOvertaken`).
+ * when the first closed (measured on DuckDB's legacy provider, before its move into packages/provider-duckdb). Each
+ * open admits its own provider into its cache, and checks after its connect whether a removal or a cache close overtook
+ * it (`connectUnlessOvertaken`).
  */
 const editorFlights = createOpenFlights<CachedSession, OpenMeta>(logUnclaimedOpen, OPEN_DEADLINE);
 const profiledFlights = createOpenFlights<CachedSession, OpenMeta>(logUnclaimedOpen, OPEN_DEADLINE);
@@ -823,14 +822,15 @@ function entryName(entry: CachedSession): string {
  * directory, so two unrelated in-memory connections came out with ONE identity and the
  * second borrowed the first's open handle - reading a database nobody pointed it at.
  * It fires on the engines granted a single-writer file, which is where the borrow
- * lives: DuckDB accepts `:memory:` (LibreDB does not). An anonymous in-memory database
+ * lives: DuckDB, granted one before its move into packages/provider-duckdb, accepts `:memory:` (LibreDB does not).
+ * An anonymous in-memory database
  * is per-handle by definition - there is no file to share, no lock to work around, and
  * therefore nothing a borrow could buy.
  *
  * The comparison is EXACT, matching `admittedFileConnection` in `./provider-files`
  * character for character: the admission treats `:memory:` and nothing else as
- * in-memory, and resolves every other spelling - `:MEMORY:`, ` :memory:`, DuckDB's own
- * `:memory:named` - as a relative file path, which is the file the provider opens. Two
+ * in-memory, and resolves every other spelling - `:MEMORY:`, ` :memory:`, an engine's named
+ * in-memory form such as DuckDB's `:memory:named` - as a relative file path, which is the file the provider opens. Two
  * connections spelling one of those the same way really do point at one file, and must
  * keep matching. The narrowing here is only ever as wide as the provider's own reading
  * of the value.
@@ -858,12 +858,13 @@ function fileIdentity(connection: EngineConnection): string | null {
  * editor request a provider opened under an execution profile - stays forbidden, so
  * profiled entries are not offered here.
  *
- * POSTURE-AWARE FOR DUCKDB (non-admin DuckDB file access). A DuckDB entry records the file-access posture it was
- * opened under, and a borrow matches only an entry opened under the caller's own posture, so a
- * caller is never lent a handle wider than its own. Both sides are normalised to `=== true`, so
- * an absent caller posture (no argument) reads as deny, matching the default
+ * POSTURE-AWARE (non-admin DuckDB file access). Every entry records the file-access posture it was
+ * opened under, and for an engine whose record grants the posture's read a borrow matches only an entry opened under
+ * the caller's own posture, so a caller is never lent a handle wider than its own. Both sides are normalised to
+ * `=== true`, so an absent caller posture (no argument) reads as deny, matching the default
  * `getOrCreateProvider` records and keeping the fail-closed polarity. The gate is skipped for
- * every other engine (libredb), where no such posture exists, so their borrow is unchanged.
+ * every other engine (libredb), where no such posture exists, so their borrow is unchanged; no legacy engine reads
+ * the posture since DuckDB's move into packages/provider-duckdb, so the gate is kept for the rule, not for an engine.
  * Under `editorExecutionContext` every role that can resolve one seed record gets the same
  * posture, so on a seed the gate never splits one record between two handles. When it finds
  * nothing to lend while the file is open, `isSingleWriterFileOpen` says so, and Test Connection
@@ -887,7 +888,7 @@ export function findOpenSingleWriterProvider(
   const identity = fileIdentity(connection);
   if (identity === null) return null;
   // Normalised so an absent caller posture reads as deny, matching the default entries
-  // `getOrCreateProvider` records; the gate below only consults it for DuckDB.
+  // `getOrCreateProvider` records; the gate below only consults it for an engine that reads the posture.
   const wantAccess = allowExternalFileAccess === true;
   for (const { opened: held } of providerCache.values()) {
     // A provider package's session holds no file Studio admitted, so it is never lent.
@@ -895,7 +896,7 @@ export function findOpenSingleWriterProvider(
     // A handle of an engine that opens under a file-access posture is borrowable only by a caller of
     // its own posture (the non-admin DuckDB file-access change). The engine's record, its
     // `grants.readsFileAccessPosture`, answers which engines, so this is not a `connection.type` branch (CLAUDE.md);
-    // today DuckDB and SQLite do, and of the two only DuckDB is a single-writer engine.
+    // no legacy single-writer engine reads it since DuckDB's move into packages/provider-duckdb.
     if (
       legacyProviderEngine(connection.type).grants.readsFileAccessPosture &&
       (held.allowExternalFileAccess === true) !== wantAccess
@@ -912,12 +913,12 @@ export function findOpenSingleWriterProvider(
  * file-access posture it was opened under (non-admin DuckDB file access).
  *
  * `findOpenSingleWriterProvider` answers only with a handle of the caller's own posture, so when it
- * answers null and this answers true, the file is held by a DuckDB handle of the OTHER posture. A
- * caller that would otherwise open its own read-write handle there must not: DuckDB serves one file
- * through one read-write handle per process, and a second one keeps its own copy of the catalog and
- * checkpoints it over the file when it closes, which loses the other handle's committed rows on Linux
- * and macOS and is refused outright on Windows. Test Connection opens a read-only handle instead,
- * which leaves the writer's file and write-ahead log alone (`src/lib/api/test-connection.ts`).
+ * answers null and this answers true, the file is held by a handle of the OTHER posture. A
+ * caller that would otherwise open its own read-write handle there must not: a single-writer engine serves one file
+ * through one read-write handle per process (DuckDB's legacy provider, before its move into packages/provider-duckdb,
+ * kept a second one's own copy of the catalog and checkpointed it over the file when it closed, which lost the other
+ * handle's committed rows on Linux and macOS and was refused outright on Windows). Test Connection opens a read-only
+ * handle instead, which leaves the writer's file and write-ahead log alone (`src/lib/api/test-connection.ts`).
  */
 export function isSingleWriterFileOpen(connection: EngineConnection): boolean {
   const identity = fileIdentity(connection);
@@ -932,7 +933,7 @@ export function isSingleWriterFileOpen(connection: EngineConnection): boolean {
 // ----------------------------------------------------------------------------
 // Physically separate from providerCache on purpose: an agent acquisition must
 // be able to prove it never read from nor wrote to the shared writable cache.
-// Keyed by (connection id, execution profile), plus the requester's posture for SQLite and DuckDB.
+// Keyed by (connection id, execution profile), plus the requester's posture for an engine that reads it.
 // ============================================================================
 
 const profiledProviderCache = new Map<string, CachedSession>();
@@ -1323,16 +1324,14 @@ function ownerContext(owner: string | undefined, requester: EditorExecutionConte
  *
  * @param connection - Database connection configuration
  * @param options - Optional provider options
- * @param execution - The DuckDB editor file-access posture (non-admin DuckDB file access), and under governance the
+ * @param execution - The editor file-access posture (non-admin DuckDB file access), and under governance the
  *   owner of a per-user provider (docs/GOVERNANCE.md#per-user-providers), and nothing else. Studio's
  *   routes derive it with `editorExecutionContext` from the verified session and the resolved
  *   connection. ABSENT MEANS DENY: called without it, as an embedder that predates the posture
- *   calls it, a DuckDB handle opens with `enable_external_access: 'false'`, so `read_csv`,
- *   `COPY`, `ATTACH` of a file and `INSTALL` are refused outside its private temp directory and
- *   its database's own file names (docs/providers/duckdb.md section 3.16) while the database
- *   stays writable. Pass
- *   `{ allowExternalFileAccess: true }` for the full editor reach. A denied SQLite connection is refused before its
- *   provider is built, since its drivers cannot confine a statement's file access; every other engine ignores it.
+ *   calls it, a provider whose engine record grants the posture's read opens with file access denied (none of the
+ *   legacy engines since DuckDB's move into packages/provider-duckdb). Pass
+ *   `{ allowExternalFileAccess: true }` for the full editor reach. A denied connection of an engine whose record grants
+ *   a refusal of a denied posture is refused before its provider is built; every other engine ignores it.
  *   With an `owner`, the provider is that user's own: cached apart from every other user's, opened
  *   with the pool of `ownerPoolMax`, and its entry records the owner; an engine that keeps one handle
  *   per file shares that handle whatever the owner (`providerOwner`).
@@ -1432,9 +1431,9 @@ async function openWritable(
       connection.type,
     );
   }
-  // The DuckDB editor file-access posture, server-derived (non-admin DuckDB file access). A definite boolean, so the
+  // The editor file-access posture, server-derived (non-admin DuckDB file access). A definite boolean, so the
   // handle it opens and the key it is cached under agree, and absent reads as deny (fail closed).
-  // SQLite and DuckDB read it; engines without that capability ignore it.
+  // An engine whose record grants the posture's read reads it; engines without that grant ignore it.
   const allowExternalFileAccess = execution.allowExternalFileAccess === true;
   // The user this provider is opened for under governance (docs/GOVERNANCE.md#per-user-providers), or undefined for the
   // provider every caller shares: the provider, the entry and the key `editorCacheKey` frames all take this value, so
@@ -1517,15 +1516,15 @@ async function openEditorProvider(
   // A single-writer engine keeps ONE writable handle per file per process. We are about to open one
   // under `cacheKey`, so a handle of THIS connection record on the SAME file under a DIFFERENT key would
   // be a second handle on one file. That happens whenever one record's key changes while its handle is
-  // open: an operator edits a DuckDB seed's roles across the admin-only line while Studio runs (the seed
-  // file hot-reloads), which flips its file-access posture; an edit changes what the key frames (the
-  // fingerprint, the credentials, the read-only mode) and keeps the file; or, on an inline DuckDB
-  // connection, an admin and a non-admin present the same client connection id (a browser profile the
-  // two accounts share, or a copied id), and then each request closes the other's handle. On DuckDB a
-  // second read-write handle keeps its own copy of the catalog and checkpoints it over the file when it
-  // closes, losing the first handle's committed rows on Linux and macOS and corrupting the file after a
-  // bulk write, and Windows refuses the second open; LibreDB, the other engine granted a single-writer
-  // file, refuses it on every platform. So every such stale handle is closed first, as the
+  // open: an operator edits a seed's roles across the admin-only line while Studio runs (the seed
+  // file hot-reloads), which flips the file-access posture of an engine that reads it; an edit changes what the key
+  // frames (the fingerprint, the credentials, the read-only mode) and keeps the file; or, on an inline connection of
+  // such an engine, an admin and a non-admin present the same client connection id (a browser profile the
+  // two accounts share, or a copied id), and then each request closes the other's handle. On DuckDB's legacy
+  // provider, before its move into packages/provider-duckdb, a second read-write handle kept its own copy of the
+  // catalog and checkpointed it over the file when it closed, losing the first handle's committed rows on Linux and
+  // macOS and corrupting the file after a bulk write, and Windows refused the second open; LibreDB, the legacy engine
+  // granted a single-writer file, refuses it on every platform. So every such stale handle is closed first, as the
   // query-timeout change above closes its own, leaving this open as the file's only handle; the session
   // state on a closed handle (temporary tables, SET values) goes with it. Entries of a DIFFERENT
   // connection id on the same file are the separate, pre-existing D240 case and are left alone here.
@@ -1574,9 +1573,9 @@ async function openEditorProvider(
   }
 
   // Create new provider (async - dynamically loads the provider module). Only the derived posture
-  // and owner are handed on, so the handle opens under exactly what its key frames; every provider but
-  // DuckDB and SQLite ignores the posture: DuckDB closes file access under a denied posture, and SQLite
-  // refuses to open under one. An owner opens the pool of that user's share
+  // and owner are handed on, so the handle opens under exactly what its key frames; a provider whose engine record
+  // does not grant the posture's read ignores it, which is every legacy one since DuckDB's move into
+  // packages/provider-duckdb. An owner opens the pool of that user's share
   // (docs/GOVERNANCE.md#per-user-providers).
   // The build is inside the try with the connect: a provider constructor that refuses the record comes
   // after the tunnel, and the tunnel is released for that refusal as for a failed connect.
@@ -1595,8 +1594,8 @@ async function openEditorProvider(
         form: "provider",
         provider,
         singleWriterFile: engine.grants.singleWriterFile ? fileIdentity(connection) : null,
-        // Recorded so the single-writer borrow lends a DuckDB handle only to a caller of the same
-        // posture (non-admin DuckDB file access); ignored for every engine but DuckDB.
+        // Recorded so the single-writer borrow lends a handle of an engine that reads the posture only to a caller
+        // of the same posture (non-admin DuckDB file access); ignored for every other engine.
         allowExternalFileAccess,
         scrub,
       },
@@ -2554,10 +2553,9 @@ function sameUser(agentUser: string | undefined, user: string | undefined): bool
  * `editorExecutionContext` derives it (non-admin DuckDB file access). It reaches the profiled
  * handle and its cache key, as the editor's posture does: SQLite's drivers cannot confine a
  * statement's file access even on a read-only handle, so a denied requester is refused before its
- * provider is built here too, while DuckDB's read-only profile already closes file access whatever
- * the posture. It also decides which open single-writer handle an `agent-operations` acquisition may borrow:
- * one opened under that same posture, so an admin's agent is grounded from the admin's
- * own editor handle as before, and a requester is never lent a handle wider than its own.
+ * provider is built here too, for an engine whose record grants that refusal. It also decides which open single-writer
+ * handle an `agent-operations` acquisition may borrow: one opened under that same posture, so an admin's agent is
+ * grounded from the admin's own editor handle as before, and a requester is never lent a handle wider than its own.
  * Absent means deny, like everywhere else on this channel. Its owner (docs/GOVERNANCE.md#per-user-providers) makes the
  * profiled provider that user's own, as in the writable cache, with the pool of `ownerPoolMax`.
  *
@@ -2632,7 +2630,7 @@ export async function acquireExecutionProfileProvider(
     session that opened it.
   */
   if (!acquisition.requiresReadOnlyStatements && credential === null) {
-    // Posture-aware for DuckDB (non-admin DuckDB file access): only a handle opened under the requester's own editor
+    // Posture-aware (non-admin DuckDB file access): only a handle opened under the requester's own editor
     // posture is borrowed, so an admin's agent on a connection only admins use is grounded from
     // the admin's editor handle, and nobody is lent a handle wider than their own. Where none
     // matches it opens its own read-only handle, which is safe beside a writer. The posture is

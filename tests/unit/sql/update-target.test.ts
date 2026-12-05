@@ -3,6 +3,7 @@ import { sqlGrammarFor, sqlTextOf } from "@/lib/db/sql-grammar";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import { resolveUpdateTarget as resolveWithRow, selectsPlainColumn as plainWithRow } from "@/lib/sql/update-target";
 import type { DatabaseType } from "@/lib/types";
+import { committedPackageEngine } from "../../helpers/committed-package-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 import { withHashComment } from "../../helpers/planted-sql-grammar";
 
@@ -40,6 +41,13 @@ const HASH_CODE_ROW = (() => {
     }).engine,
   );
   if (row === null) throw new Error("the planted engine serves no SQL text");
+  return row;
+})();
+
+/** DuckDB's row as its provider package's catalog entry composes it (packages/provider-duckdb). */
+const DUCKDB_ROW = (() => {
+  const row = sqlTextOf(committedPackageEngine("provider-duckdb", "duckdb").engine);
+  if (row === null) throw new Error("DuckDB's package serves no SQL text");
   return row;
 })();
 
@@ -170,7 +178,7 @@ describe("resolveUpdateTarget", () => {
       expect(
         refused("SELECT p.id, (ARRAY[(SELECT o.note FROM orders o LIMIT 1)])[1] AS note FROM products p", "postgres"),
       ).toBe(true);
-      expect(refused("SELECT p.id, [(SELECT o.note FROM orders o LIMIT 1)] AS note FROM products p", "duckdb")).toBe(
+      expect(refused("SELECT p.id, [(SELECT o.note FROM orders o LIMIT 1)] AS note FROM products p", DUCKDB_ROW)).toBe(
         true,
       );
       // What follows the word is what tells a query from a column that happens to share
@@ -180,14 +188,14 @@ describe("resolveUpdateTarget", () => {
       expect(refused("SELECT p.id, (VALUES (1)) AS n FROM products p")).toBe(true);
       expect(refused("SELECT p.id, (WITH x AS (SELECT 1) SELECT 1) AS n FROM products p")).toBe(true);
       expect(table("SELECT coalesce(values, '') AS c, id FROM users", "postgres")).toBe("users");
-      expect(table("SELECT coalesce(values, '') AS c, id FROM users", "duckdb")).toBe("users");
+      expect(table("SELECT coalesce(values, '') AS c, id FROM users", DUCKDB_ROW)).toBe("users");
       // A package engine's grammar row reads `with` the same way: a word followed by a comma opens no query.
       expect(
         resolveWithRow("SELECT coalesce(with, '') AS c, id FROM users", sqlTextOf(plantedSqlEngine().engine)),
       ).toEqual({ kind: "table", table: "users" });
       // A word that opens a query on DuckDB is an ordinary column name elsewhere, so it is
       // only asked about there.
-      expect(refused("SELECT p.id, (PIVOT orders ON k USING max(note)) AS n FROM products p", "duckdb")).toBe(true);
+      expect(refused("SELECT p.id, (PIVOT orders ON k USING max(note)) AS n FROM products p", DUCKDB_ROW)).toBe(true);
       expect(table("SELECT coalesce(show, '') AS s, id FROM users", "postgres")).toBe("users");
       expect(table("SELECT CAST(show AS text) AS c, id FROM users", "postgres")).toBe("users");
       expect(table("SELECT max(unnest) AS s, id FROM users", "postgres")).toBe("users");
@@ -195,8 +203,8 @@ describe("resolveUpdateTarget", () => {
       expect(table("SELECT ARRAY[1, 2] AS a, id FROM users", "postgres")).toBe("users");
       expect(table("SELECT tags[1] AS t, id FROM users", "postgres")).toBe("users");
       // DuckDB's own complete queries, which do not start with SELECT either.
-      expect(refused("SELECT p.id, (PIVOT orders ON k USING max(note)) AS n FROM products p", "duckdb")).toBe(true);
-      expect(refused("SELECT p.id, (UNPIVOT orders ON a, b) AS n FROM products p", "duckdb")).toBe(true);
+      expect(refused("SELECT p.id, (PIVOT orders ON k USING max(note)) AS n FROM products p", DUCKDB_ROW)).toBe(true);
+      expect(refused("SELECT p.id, (UNPIVOT orders ON a, b) AS n FROM products p", DUCKDB_ROW)).toBe(true);
       // What tells those from an expression is the first thing inside the group, so an
       // ordinary parenthesised expression or function call still reads.
       expect(table("SELECT (a + b) AS s, id FROM users")).toBe("users");
@@ -494,7 +502,7 @@ describe("resolveUpdateTarget", () => {
       // And the paginated shapes the app itself generates still read, since none of them
       // carries a comma at all.
       expect(table("SELECT * FROM users LIMIT 10 OFFSET 20")).toBe("users");
-      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", "duckdb")).toBe("users");
+      expect(table("SELECT * FROM users FETCH FIRST 50 ROWS ONLY", DUCKDB_ROW)).toBe("users");
       expect(table("SELECT * FROM users FOR UPDATE")).toBe("users");
     });
   });

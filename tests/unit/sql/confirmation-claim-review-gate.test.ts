@@ -7,11 +7,13 @@
  * The ungranted requests are planted, since no shipped declaration makes one: a decides-alone row is the stand-in
  * vocabulary row under PostgreSQL, and the two grammar claims are planted as a declaration states them, in the generated
  * SQL text the grammar is composed from: an exempt form is LibreDB's real entry with `DELETE FROM` added to its
- * `confirmExemptForms`, and a text-not-SQL claim is DuckDB's real entry with `readsSqlText: false`. PostgreSQL's entry
+ * `confirmExemptForms`. PostgreSQL's entry
  * requests `DELETE FROM` too. The register is planted through its reader (tests/helpers/planted-legacy-register.ts):
  * SQL Server's row reviews no grammar, and PostgreSQL's row grants `DELETE FROM`. A row that lists the form though the
  * engine's grammar does not request it is a planted package engine's, composed beside the bundled ones with its own
- * register row (`rowListedEngine`). A row its register row grants decides alone is a planted package engine whose
+ * register row (`rowListedEngine`). A text-not-SQL claim is a planted package engine's declared SQL text with
+ * `readsSqlText: false`, which its register row reviews and does not grant (`textNotSqlEngine`). A row its register row
+ * grants decides alone is a planted package engine whose
  * statement language data names a confirmation reader (`confirmationCatalog` in
  * tests/helpers/planted-confirmation-readers.ts). Both modules are mocked before anything that reaches the grammar
  * registry or the grant reader is imported, because `SQL_GRAMMAR` and the legacy grants are composed from them when
@@ -27,7 +29,6 @@ mock.module("@/lib/db/engine-catalog/sql-text.generated", () => ({
       ...BUNDLED_SQL_TEXT.libredb,
       grammar: { ...BUNDLED_SQL_TEXT.libredb.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
     },
-    duckdb: { ...BUNDLED_SQL_TEXT.duckdb, readsSqlText: false },
     postgres: {
       ...BUNDLED_SQL_TEXT.postgres,
       grammar: { ...BUNDLED_SQL_TEXT.postgres.grammar, confirmExemptForms: [["DELETE", "FROM"]] },
@@ -95,6 +96,35 @@ function rowListedEngine(requested: string[][], listed: string[][]) {
   return { record, engine };
 }
 
+/**
+ * A planted SQL package engine whose declared SQL text claims `readsSqlText: false`, and whose register row reviews its
+ * grammar and grants no such claim: its record in the composed server catalog, and its entry in the browser's copy.
+ */
+function textNotSqlEngine() {
+  const id = plantedEngineId();
+  const manifest = admittedManifest(id, (engine) => {
+    (engine.sqlText as Record<string, unknown>).readsSqlText = false;
+  });
+  const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
+    version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,
+    digest: generatedDigest(),
+  });
+  const sqlText = manifest.engines[0]?.sqlText;
+  if (sqlText === null || sqlText === undefined) throw new Error("the planted engine states no SQL text");
+  const row = packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar) });
+  const server = composeServerCatalog([pkg], [], realRegister.parseGrantRegister([row], LEGACY_ENGINE_IDS));
+  const catalog: ClientCatalog = JSON.parse(
+    canonicalJsonText(
+      clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),
+      "planted text-not-SQL engine catalog",
+    ),
+  );
+  const record = server.engines.get(id);
+  const engine = catalog.engines.find((candidate) => candidate.id === id);
+  if (record === undefined || engine === undefined) throw new Error(`the planted catalog serves no ${id}`);
+  return { record, engine };
+}
+
 let remove: (() => void) | undefined;
 afterEach(() => {
   remove?.();
@@ -114,7 +144,7 @@ describe("a grammar its register row did not review", () => {
       typedConfirmation: null,
     });
     // Every other engine's reads still run.
-    expect(isDangerousQuery("SELECT 1", "duckdb")).toBe(false);
+    expect(isDangerousQuery("SELECT 1", "postgres")).toBe(false);
   });
 });
 
@@ -162,14 +192,18 @@ describe("an exempt form its register row does not grant", () => {
 
 describe("a text-not-sql claim its register row does not grant", () => {
   test("asks about a write in a later statement", () => {
-    expect(isDangerousQuery("SELECT 1; DROP TABLE t", "duckdb")).toBe(true);
-    expect(isDangerousQuery("SELECT 1; SELECT 2", "duckdb")).toBe(false);
+    const { record, engine } = textNotSqlEngine();
+    // The row grants the claim no loosening: the record reads the text as SQL.
+    expect(record.grants.readsSqlText).toBe(true);
+    expect(gate.isDangerousQuery("SELECT 1; DROP TABLE t", engine)).toBe(true);
+    expect(gate.isDangerousQuery("SELECT 1; SELECT 2", engine)).toBe(false);
   });
 
   test("asks about a run it cannot read, and says so", () => {
+    const { engine } = textNotSqlEngine();
     const hidden = "SELECT '\\'; DELETE FROM t";
-    expect(hasUnreadableRun(hidden, "duckdb")).toBe(true);
-    expect(isDangerousQuery(hidden, "duckdb")).toBe(true);
+    expect(gate.hasUnreadableRun(hidden, engine)).toBe(true);
+    expect(gate.isDangerousQuery(hidden, engine)).toBe(true);
   });
 });
 

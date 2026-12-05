@@ -21,12 +21,12 @@ import {
 import { DECLARED_FIELD_NAME } from "../../../src/host/connections/secret-keys";
 import type { EngineForm, WireConnection } from "../../../src/protocol";
 import {
+  committedPackageCatalog,
   DECLARED_FIELD_GRANTS,
   declaresFields,
   PACKAGE_ENGINE,
   plantedPackageCatalog,
 } from "../../fakes/package-catalog";
-import { committedPackageCatalog } from "../../fakes/package-catalog";
 import { MONGO, PG, SRV, wireMongo, wirePg } from "../../fakes/profiles";
 import { TEST_PASSWORD } from "../../fakes/credentials";
 
@@ -121,8 +121,8 @@ describe("readProfiles", () => {
   it("keeps every external type id, the ones the channel does not enable included (rule 5)", () => {
     const heldBack = Object.keys(HELD_BACK);
     assert.ok(heldBack.length > 0);
-    // Db2 is held back as a bundled provider package's engine, so the served set is the legacy records and its package.
-    const { engines } = committedPackageCatalog("provider-db2");
+    // Db2 and DuckDB are held back as bundled provider packages' engines, so the served set is the legacy records and their packages.
+    const { engines } = committedPackageCatalog("provider-db2", "provider-duckdb");
     for (const type of heldBack) assert.equal(engines.get(type)?.client.location, "external", type);
     for (const type of new Set([...EXTERNAL_DATABASE_TYPES, ...heldBack])) {
       assert.deepEqual(invalid({ ...PG, type }), valid({ ...PG, type }), type);

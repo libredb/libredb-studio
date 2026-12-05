@@ -30,8 +30,11 @@ mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 /** The engine whose review grant this file narrows: the fake legacy provider's mount. */
 const NARROWED = LEGACY_STAND_IN.type;
-/** The control, a legacy SQL engine still on the record. */
-const CONTROL = "duckdb" as DatabaseType;
+/**
+ * The control, a legacy engine still on the record: LibreDB, the one legacy engine besides the narrowed PostgreSQL since
+ * DuckDB's move into its provider package.
+ */
+const CONTROL = "libredb" as DatabaseType;
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -314,7 +317,7 @@ describe("an engine the review record does not list, though its provider impleme
       if (arm !== null) expect(arm.types).not.toContain(NARROWED);
     }
     expect(mcpStatementToolFor(NARROWED)).toBeNull();
-    expect(mcpStatementToolFor(CONTROL)).toBe("run_read_query");
+    expect(mcpStatementToolFor(CONTROL)).toBe("run_libredb_read");
 
     writeSeedFile(dir, [{ id: "shop", type: NARROWED, host: "db.example.test", database: "shop" }]);
     getServerAuditBuffer().clear();

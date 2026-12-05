@@ -354,7 +354,7 @@ describe("engineServerDialect", () => {
     const supplied = SQL_ENGINES.filter((type) => engineServerDialect(type).profileComposition !== "unsupported");
     expect(supplied).toEqual(censusStating(({ profileComposition }) => profileComposition !== "unsupported"));
     expect(supplied.length).toBeGreaterThan(0);
-    expect(supplied.length).toBeLessThan(SQL_ENGINES.length);
+    // No legacy SQL engine lacks it since DuckDB's move into its provider package (backlog PP398).
     const counted = supplied.filter((type) => {
       const composition = engineServerDialect(type).profileComposition;
       return composition !== "unsupported" && composition.uncountableType !== undefined;
@@ -474,7 +474,7 @@ describe("engineServerDialect", () => {
     const supplied = SQL_ENGINES.filter((type) => engineServerDialect(type).statistics !== "unsupported");
     expect(supplied).toEqual(censusStating(({ statistics }) => statistics !== "unsupported"));
     expect(supplied.length).toBeGreaterThan(0);
-    expect(supplied.length).toBeLessThan(SQL_ENGINES.length);
+    // No legacy SQL engine lacks it since DuckDB's move into its provider package (backlog PP398).
     const reading = (type: DatabaseType) => {
       const statistics = engineServerDialect(type).statistics;
       if (statistics === "unsupported") throw new Error(`${type} has no statistics`);
@@ -502,7 +502,7 @@ describe("engineServerDialect", () => {
     const supplied = SQL_ENGINES.filter((type) => engineServerDialect(type).catalogCapture !== "unsupported");
     expect(supplied).toEqual(censusStating(({ catalogCapture }) => catalogCapture !== "unsupported"));
     expect(supplied.length).toBeGreaterThan(0);
-    expect(supplied.length).toBeLessThan(SQL_ENGINES.length);
+    // No legacy SQL engine lacks it since DuckDB's move into its provider package (backlog PP398).
     const capture = (type: DatabaseType) => {
       const catalogCapture = engineServerDialect(type).catalogCapture;
       if (catalogCapture === "unsupported") throw new Error(`${type} has no catalog capture`);

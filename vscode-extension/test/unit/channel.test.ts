@@ -20,8 +20,9 @@ describe("the VS Code channel's enabled engines", () => {
   });
 
   it("names only served external engines, enabled or held back", () => {
-    // Db2 is held back as a bundled provider package's engine, so the served set is the legacy records and its package.
-    const { engines } = committedPackageCatalog("provider-db2");
+    // Db2 and DuckDB are held back as bundled provider packages' engines, so the served set is the legacy records and
+    // their packages.
+    const { engines } = committedPackageCatalog("provider-db2", "provider-duckdb");
     assert.deepEqual(
       [...channelEnabledEngines(engines), ...Object.keys(HELD_BACK)].filter(
         (id) => engines.get(id)?.client.location !== "external",

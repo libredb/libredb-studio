@@ -257,6 +257,8 @@ mock.module("@/lib/ssh/tunnel", () => ({
 }));
 
 const providers = scratchDirectory("libredb-session-backed-provider-test-");
+/** The directory each legacy connection's LibreDB file lies in, apart from the providers directory. */
+const legacyFiles = scratchDirectory("libredb-session-backed-legacy-test-");
 
 beforeAll(async () => {
   await admitSessionPackages(
@@ -343,6 +345,7 @@ afterAll(async () => {
   forgetHostCore();
   forgetServerCatalog();
   removeScratch(providers);
+  removeScratch(legacyFiles);
 });
 
 /** What `run` rejected with; fails when it resolves. */
@@ -1630,13 +1633,14 @@ function held(): { readonly answer: Promise<unknown>; readonly release: (value: 
   return { answer, release };
 }
 
-/** An in-memory connection of a legacy engine the library serves, beside the planted ones. */
+/** A connection of a legacy engine the library serves, beside the planted ones: LibreDB's, on a file of its own. */
 function legacyConnection(): DatabaseConnection {
+  const id = `session-backed-${randomUUID()}`;
   return {
-    id: `session-backed-${randomUUID()}`,
+    id,
     name: "legacy",
-    type: "duckdb",
-    database: ":memory:",
+    type: "libredb",
+    database: path.join(legacyFiles, `${id}.libredb`),
     createdAt: new Date(0),
   } as DatabaseConnection;
 }

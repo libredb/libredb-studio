@@ -3,7 +3,8 @@ import { describe, test, expect } from "bun:test";
 import type * as Monaco from "monaco-editor";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
-import { sqlGrammarFor } from "@/lib/db/sql-grammar";
+import { sqlGrammarFor, sqlTextOf } from "@/lib/db/sql-grammar";
+import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { containerSpellingOf, quoteIdentifier } from "@/lib/query-generators";
 import {
@@ -17,17 +18,28 @@ import {
   type SchemaCompletionCache,
 } from "@/lib/editor/sql-completions";
 import { generatorEngine } from "../helpers/generator-engine";
+import { committedPackageEngine } from "../helpers/committed-package-catalog";
 
 /**
- * Registers the source on a type's row of Studio's grammar table, the no-connection row where it names none, as the
- * editor hands it the row its engine's catalog entry composes (`sqlTextOf`).
+ * DuckDB's row as its provider package's catalog entry composes it (packages/provider-duckdb): the dialect beside
+ * PostgreSQL these cases read, since no other legacy SQL engine is left after DuckDB's move into its provider package.
+ */
+const DUCKDB_ROW = (() => {
+  const row = sqlTextOf(committedPackageEngine("provider-duckdb", "duckdb").engine);
+  if (row === null) throw new Error("DuckDB's package serves no SQL text");
+  return row;
+})();
+
+/**
+ * Registers the source on a type's row of Studio's grammar table, the no-connection row where it names none, or the
+ * row handed, as the editor hands it the row its engine's catalog entry composes (`sqlTextOf`).
  */
 function registerSQLCompletionProvider(
   monaco: Parameters<typeof registerWithRow>[0],
   cache: SchemaCompletionCache,
-  type?: DatabaseType,
+  type?: DatabaseType | SqlGrammarSpec,
 ): ReturnType<typeof registerWithRow> {
-  return registerWithRow(monaco, cache, sqlGrammarFor(type));
+  return registerWithRow(monaco, cache, typeof type === "object" ? type : sqlGrammarFor(type));
 }
 
 // ---------------------------------------------------------------------------
@@ -607,7 +619,7 @@ describe("PostgreSQL table completion quoting", () => {
 
   test("leaves other dialects unchanged", () => {
     const monaco = createMockMonaco();
-    registerSQLCompletionProvider(monaco, createSchemaCache(), "duckdb");
+    registerSQLCompletionProvider(monaco, createSchemaCache(), DUCKDB_ROW);
     const line = "SELECT * FROM us";
     const result = monaco
       ._getProvider()!
@@ -827,7 +839,7 @@ describe("Completion addresses outside the default container (#1397)", () => {
   });
 
   test("a schema qualifier works on Oracle", () => {
-    expect(complete("SELECT * FROM public.", "duckdb").map((item) => item.label)).toEqual(["orders"]);
+    expect(complete("SELECT * FROM public.", DUCKDB_ROW).map((item) => item.label)).toEqual(["orders"]);
   });
 
   test("a partly typed name after the qualifier narrows the container's tables and keeps the qualifier", () => {
@@ -868,7 +880,7 @@ describe("Completion addresses outside the default container (#1397)", () => {
       // A stand-in for a backtick `quoteIdentifier`: quote what is not a bare word.
       quoteSegment: (segment) => (/^\w+$/.test(segment) ? segment : `\`${segment}\``),
     });
-    registerSQLCompletionProvider(monaco, cache, "duckdb");
+    registerSQLCompletionProvider(monaco, cache, DUCKDB_ROW);
     const provider = monaco._getProvider()!;
     const at = (line: string) =>
       provider.provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1)).suggestions;
@@ -883,12 +895,12 @@ describe("Completion addresses outside the default container (#1397)", () => {
   });
 
   test("an alias defined after the cursor completes in the SELECT list", () => {
-    const labels = complete("SELECT c.", "duckdb", "SELECT c. FROM e2e.users c").map((item) => item.label);
+    const labels = complete("SELECT c.", DUCKDB_ROW, "SELECT c. FROM e2e.users c").map((item) => item.label);
     expect(labels).toEqual(["id", "name", "email"]);
   });
 
   test("the alias is read from the cursor's own statement, not the next one", () => {
-    const labels = complete("SELECT c.", "duckdb", "SELECT c. FROM orders c; SELECT * FROM users c").map(
+    const labels = complete("SELECT c.", DUCKDB_ROW, "SELECT c. FROM orders c; SELECT * FROM users c").map(
       (item) => item.label,
     );
     expect(labels).toEqual(["id", "user_id", "total"]);
@@ -1025,7 +1037,7 @@ describe("Clause-aware suggestions", () => {
     }
   });
 
-  const labelsAt = (text: string, cursor = text.length, dialect?: DatabaseType) => {
+  const labelsAt = (text: string, cursor = text.length, dialect?: DatabaseType | SqlGrammarSpec) => {
     const monaco = createMockMonaco();
     registerSQLCompletionProvider(monaco, createSchemaCache(), dialect);
     return monaco
@@ -1033,7 +1045,7 @@ describe("Clause-aware suggestions", () => {
       .provideCompletionItems(createMockModel(text, text), createPosition(1, cursor + 1))
       .suggestions.map((s) => ({ label: s.label as string, table: isTable(s), column: isColumn(s) }));
   };
-  const columnsAt = (text: string, cursor?: number, dialect?: DatabaseType) =>
+  const columnsAt = (text: string, cursor?: number, dialect?: DatabaseType | SqlGrammarSpec) =>
     labelsAt(text, cursor, dialect)
       .filter((s) => s.column)
       .map((s) => s.label);
@@ -1093,7 +1105,7 @@ describe("Clause-aware suggestions", () => {
   });
 
   test("known references still scope the columns, on every dialect", () => {
-    for (const dialect of [undefined, "postgres", "duckdb"] as const) {
+    for (const dialect of [undefined, "postgres", DUCKDB_ROW] as const) {
       const users = columnsAt("SELECT * FROM users WHERE ", undefined, dialect);
       expect(users).toContain("email");
       expect(users).not.toContain("total");
@@ -1103,7 +1115,10 @@ describe("Clause-aware suggestions", () => {
     }
   });
 
-  describe.each(["postgres", "duckdb"] as const)("on %s", (dialect) => {
+  describe.each([
+    ["postgres", "postgres"],
+    ["duckdb", DUCKDB_ROW],
+  ] as const)("on %s", (_name, dialect) => {
     const tables = (text: string) => labelsAt(text, undefined, dialect).filter((s) => s.table);
 
     test("a SELECT list offers tables until a source is named, and a table name typed there completes its columns after the dot", () => {

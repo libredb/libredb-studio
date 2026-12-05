@@ -167,15 +167,11 @@ describe("wire-compatibility registry", () => {
   });
 
   // Db2 ships from its provider package, whose manifest's compatibility names no relative (packages/provider-db2).
-  test("duckdb ships as a driver and is a relative of nothing", () => {
-    // The negative half is the load-bearing one. DuckDB speaks no wire protocol at all -
-    // it is an in-process library reading a file - so no engine can be compatible with
-    // it by pretending to be it, and an empty relatives list here is a measured fact
-    // rather than work not yet done.
-    expect(SHIPPED_DATABASE_TYPES).toContain("duckdb");
-    expect(EXTERNAL_DATABASE_TYPES).toContain("duckdb");
+  test("duckdb is a relative of nothing", () => {
+    // DuckDB speaks no wire protocol at all - it is an in-process library reading a file - so no engine can be
+    // compatible with it by pretending to be it, and an empty relatives list here is a measured fact rather than work
+    // not yet done. DuckDB itself is served by its provider package, whose manifest states its own compatibility.
     expect(compatibleEnginesFor("duckdb")).toEqual([]);
-    // And nothing reaches DuckDB through another driver either.
     for (const engine of WIRE_COMPATIBLE_ENGINES) expect(engine.via).not.toBe("duckdb");
   });
 
@@ -446,7 +442,7 @@ describe("the legacy rows' single-writer file", () => {
     );
     expect(SHIPPED_DATABASE_TYPES.filter((type) => singleWriterFile[type])).toEqual(measured);
     // Vacuity, by name: rows and a census that both found nothing would agree above.
-    expect(measured).toEqual(["duckdb", "libredb"]);
+    expect(measured).toEqual(["libredb"]);
   });
 });
 
@@ -473,6 +469,6 @@ describe("the legacy rows' one-session reasons", () => {
     const singleWriter = SHIPPED_DATABASE_TYPES.filter((type) => singleWriterFile[type]);
     expect(singleWriter.filter((type) => servesOneSession[type] === null)).toEqual([]);
     // Vacuity, by name: no single-writer row would pass above.
-    expect(singleWriter).toEqual(["duckdb", "libredb"]);
+    expect(singleWriter).toEqual(["libredb"]);
   });
 });

@@ -60,7 +60,9 @@
     "thickMode": "Which Oracle servers, verifiers, wallets and network options a connection can reach through node-oracledb's Thick mode, loaded from an Oracle Instant Client the operator installs; legacy: the provider's constructor reading ORACLE_CLIENT_LIB_DIR.",
     "inlineEditTypedBind": "The bound statement an inline cell edit sends for a column whose engine reads a bare bound text only through its session's format; legacy: the engine's bound edit writer, a row of the bound edits in src/lib/db/sql-writing/index.ts.",
     "testDataTemporalLiterals": "The literal Generate Test Data writes for a date or timestamp column; legacy: the engine's temporal literal writer, a row of the temporal literals in src/lib/db/sql-writing/index.ts, read by TestDataGenerator.",
-    "previewProjection": "The statement a click on a table writes into its preview where the engine names column types its driver cannot read, and the note above it; legacy: the provider's previewProjection capability, read by generateTableQuery in src/lib/query-generators.ts."
+    "previewProjection": "The statement a click on a table writes into its preview where the engine names column types its driver cannot read, and the note above it; legacy: the provider's previewProjection capability, read by generateTableQuery in src/lib/query-generators.ts.",
+    "singleWriterFile": "How many read-write handles one database file may hold in Studio's process, and which handle a second open of the file is given; legacy: the single-writer borrow and stale close of findOpenSingleWriterProvider, isSingleWriterFileOpen and openEditorProvider in src/lib/db/factory.ts.",
+    "libraryPlatforms": "The platforms on which the published library loads the engine's native driver; legacy: the driver package the host's own install resolved, which the library's build left external."
   },
   "gaps": [
     {
@@ -1541,6 +1543,48 @@
       "foundIn": null,
       "legacy": "CASSANDRA_ADD_COLUMN, CASSANDRA_DROP_COLUMN and CASSANDRA_CREATE_TABLE_REFUSAL in src/lib/db/providers/sql/cassandra/migration-ddl.ts@a3e79b594 wrote ALTER TABLE \"t\" ADD \"c\" <type>; and ALTER TABLE \"t\" DROP \"c\";, CQL's forms with no COLUMN keyword, and refused a new table in one comment line naming it, -- Apache Cassandra: Cannot generate CREATE TABLE for \"t\". ...",
       "now": "Adding and dropping a column are each declined in one comment line, -- Apache Cassandra: Cannot add this column. and -- Apache Cassandra: Cannot drop column \"c\"., with the reason the manifest states, and the CREATE TABLE refusal line no longer names the table; modify column, the foreign key lines and the index statements are unchanged: the schema diff's migration view. A package names only the shared migration DDL functions, whose add and drop column forms write the COLUMN keyword CQL refuses.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "duckdb/exportTypedLiterals",
+      "engine": "duckdb",
+      "surface": "exportTypedLiterals",
+      "kind": "switch",
+      "openedBy": "#3181",
+      "foundIn": null,
+      "legacy": "duckdbLiteral in src/lib/db/sql-writing/index.ts@1689df5c3, a row of SQL_WRITING_FUNCTIONS.typedLiterals, wrote an INTERVAL cell from its three parts as INTERVAL '1 months 2 days 3000000 microseconds' (src/lib/db/providers/sql/duckdb/typed-literals.ts@1689df5c3).",
+      "now": "The INSERT export writes an INTERVAL cell through the generic writer as its JSON text, '{\"months\":1,\"days\":2,\"micros\":3000000}', which DuckDB refuses on replay (measured by the move's probe): the SQL INSERT export. A package names no typed literal writer of its own (export.typedLiteral null), and its composite literals carry no interval form; a LIST, MAP and STRUCT cell is written as before.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "duckdb/singleWriterFile",
+      "engine": "duckdb",
+      "surface": "singleWriterFile",
+      "kind": "switch",
+      "openedBy": "#3181",
+      "foundIn": null,
+      "legacy": "Studio's factory held one handle per DuckDB file in its process (findOpenSingleWriterProvider and isSingleWriterFileOpen in src/lib/db/factory.ts@1689df5c3): Test Connection beside a writer of the other file-access posture opened its own handle read-only (src/lib/api/test-connection.ts@1689df5c3), and a reopen of a connection under the other posture closed its stale handle before opening.",
+      "now": "The package shares one database per file and configuration through DuckDB's instance cache, so Test Connection beside a writer of the other posture, and a reopen after a seed's roles flip while the stale handle is still open, are refused with DuckDB's sentence, Can't open a connection to same database file with a different configuration than existing connections, until the other handle is closed or evicted: Test Connection and the editor on a DuckDB file. A package's session holds no file Studio admitted, so the factory's borrow and stale close do not reach it.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "duckdb/libraryPlatforms",
+      "engine": "duckdb",
+      "surface": "libraryPlatforms",
+      "kind": "switch",
+      "openedBy": "#3181",
+      "foundIn": null,
+      "legacy": "The published library left @duckdb/node-api and @duckdb/node-bindings external (tsup.config.ts@1689df5c3), so a host's own install of the driver served DuckDB on every platform the driver ships.",
+      "now": "The library ships the provider package with the native targets of the machine that built it, the release runner's linux-x64 glibc and musl pairs (scripts/bundled-providers.ts, nativeFiles all), so DuckDB opens through the library on linux-x64 alone: the published library @libredb/studio.",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
@@ -8164,6 +8208,96 @@
       "legacy": "The driver, loaded by CommonJS from Studio's node_modules as an external of both builds (next.config.ts and tsup.config.ts@a3e79b594), read require.main's package.json in lib/insights-client.js, so the insights report a DataStax Enterprise server is sent named Studio's main module as the application.",
       "now": "The package bundles the driver as an ES module, where that read is rewritten to undefined (the package's build-steps.mjs), so the report names 'Default Node.js Application'; Apache Cassandra and ScyllaDB are sent no insights report: DataStax Enterprise servers only.",
       "why": "An ES module has no require, and a bundled read of it through esbuild's shim is a load Studio's lock on package code refuses."
+    },
+    {
+      "id": "duckdb/logLines",
+      "engine": "duckdb",
+      "surface": "logLines",
+      "openedBy": "#3181",
+      "legacy": "The provider logged an info line when it opened a file read-only, [DuckDB] Opened <path> read-only: this process cannot write the file or its directory (DuckDBProvider in src/lib/db/providers/sql/duckdb/index.ts@1689df5c3).",
+      "now": "The package opens the file read-only as before and writes no line to Studio's log: operators reading Studio's log.",
+      "why": "A package writes no line to Studio's log."
+    },
+    {
+      "id": "duckdb/secondWriter",
+      "engine": "duckdb",
+      "surface": "secondWriter",
+      "openedBy": "#3181",
+      "legacy": "A second record naming a file another record held read-write opened a second read-write handle on Linux and macOS, whose own checkpoint could lose the first handle's committed rows (the D240 case, src/lib/db/factory.ts@1689df5c3), and Windows refused it.",
+      "now": "The second open shares the first's database through DuckDB's instance cache on every platform, so both see each other's rows and closing one leaves the other working: two connections on one DuckDB file.",
+      "why": "The package holds the single writer itself, since the factory's borrow lends nothing to a package's session (packages/provider-duckdb/tests/integration/single-writer.test.ts)."
+    },
+    {
+      "id": "duckdb/driverAbsence",
+      "engine": "duckdb",
+      "surface": "driverAbsence",
+      "openedBy": "#3181",
+      "legacy": "describeDriverAbsence in src/lib/db/providers/sql/duckdb/client.ts@1689df5c3 read a missing @duckdb/node-api, by its module-not-found error or Turbopack's external-module shape, as the driver's absence in this build.",
+      "now": "The package reads a missing target addon under its own dist/duckdb directory, or its loader's sentence for a platform it declares no target for, as the same absence, in the same sentence: a build or channel that ships no DuckDB addon.",
+      "why": "The driver is the package's own bundle, which Next never bundles, so its absence takes the shapes the package's loader gives."
+    },
+    {
+      "id": "duckdb/governance",
+      "engine": "duckdb",
+      "surface": "governance",
+      "openedBy": "#3181",
+      "legacy": "The row admission in src/lib/governance/admission.ts@1689df5c3 skipped a governed DuckDB connection as ENGINE_UNSUPPORTED, since its engine record granted opensLocalFile, and GOVERNANCE_ALLOWED_ENGINES could name duckdb.",
+      "now": "Governance mode admits no provider package engine: a governed DuckDB row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names duckdb does not start: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the rule SQLite's governance row states."
+    },
+    {
+      "id": "duckdb/providerMetaCapabilities",
+      "engine": "duckdb",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3181",
+      "legacy": "DuckDBProvider.getCapabilities in src/lib/db/providers/sql/duckdb/index.ts@1689df5c3: identifierQuoting double, readsFileAccessPosture and singleWriterFile true, supportsExternalQueryLimiting true, with no supportsQueryCancel member, answered by POST /api/db/provider-meta and the library's getCapabilities().",
+      "now": "identifierQuoting, readsFileAccessPosture and singleWriterFile are absent and supportsExternalQueryLimiting false from recordCapabilities in src/lib/db/client-capabilities.ts, the posture and the single writer granted by the register row instead, and supportsQueryCancel true from the package's calls; POST /api/db/provider-meta also answers engine, objectModel and runControls.",
+      "why": "No Studio code reads these members from provider-meta: the grants decide the posture and the single writer, the rule the SQL Server and Oracle rows state."
+    },
+    {
+      "id": "duckdb/explainAnalyzeConfirmation",
+      "engine": "duckdb",
+      "surface": "explainAnalyzeConfirmation",
+      "openedBy": "#3181",
+      "legacy": "The confirmation gate read DuckDB's grammar's explain claim as declared (explainReading in src/lib/provider-host/legacy-adapter/records.ts@1689df5c3).",
+      "now": "The gate reads a provider package's statements under both explain readings and asks where either asks (explainReading either): the confirmation dialog and 428 CONFIRMATION_REQUIRED.",
+      "why": "The rule the SQL Server, libSQL, SQLite, ClickHouse and Oracle rows state."
+    },
+    {
+      "id": "duckdb/engineListOrder",
+      "engine": "duckdb",
+      "surface": "engineListOrder",
+      "openedBy": "#3181",
+      "legacy": "DuckDB was listed in the bundled catalog's order, after Db2 and before LibreDB, from src/lib/db/engine-declarations/duckdb.json@1689df5c3 among the bundled declarations: GET /api/engines, the posture's executing engines and MCP's SQL statement engines, where it came second.",
+      "now": "DuckDB is listed among the provider package engines in admission order, after every bundled engine: after Apache Druid in GET /api/engines, and after Couchbase in MCP's SQL statement engines (measured): the connection dialog's engine list, agent mode's posture and run_read_query's description.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order (distribution/bundled-providers.json)."
+    },
+    {
+      "id": "duckdb/mcpProvenance",
+      "engine": "duckdb",
+      "surface": "mcpProvenance",
+      "openedBy": "#3181",
+      "legacy": "MCP's untrusted-data notice named the DuckDB provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@1689df5c3 for the legacy provider.",
+      "now": "The notice names the DuckDB provider from the provider package @libredb/provider-duckdb and its version: run_read_query and inspect_schema on DuckDB.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "duckdb/enginesCatalog",
+      "engine": "duckdb",
+      "surface": "enginesCatalog",
+      "openedBy": "#3181",
+      "legacy": "DuckDB's row of GET /api/engines from src/lib/db/engine-declarations/duckdb.json@1689df5c3, its object model, labels, SQL writing forms, presentation and migration DDL read from the legacy provider and Studio's tables.",
+      "now": "The row carries the same values from the package's manifest but the gaps and answer changes of this engine's other rows, with the foreign key declines and the foreign key inside CREATE TABLE, the export's composite literals, the object model and the presentation (hue-yellow-alt and DuckDB's icon) as manifest data.",
+      "why": "The package states them as manifest data."
+    },
+    {
+      "id": "duckdb/vscodeChannel",
+      "engine": "duckdb",
+      "surface": "vscodeChannel",
+      "openedBy": "#3181",
+      "legacy": "The VS Code extension held DuckDB back (HELD_BACK in vscode-extension/src/backend/channel.ts@1689df5c3) for the reason @duckdb/node-api is a native addon per platform, and the VSIX is packed without dependencies.",
+      "now": "The extension still holds DuckDB back, for the reason its provider package loads a native addon per platform, and the VSIX carries none: its bundled step keeps no native addon: the extension's Add Connection flow.",
+      "why": "The VSIX ships the package's bundle with no native target, so DuckDB stays held back for the package's addon instead of the npm driver."
     },
     {
       "id": "db2/logLines",

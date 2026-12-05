@@ -19,7 +19,7 @@ import type { DatabaseConnection, ProviderCapabilities, ProviderLabels } from "@
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { planDriveRefusingReadOnly, removePlanDriveDataDirs } from "../../../helpers/agent-plan-drive";
+import { removePlanDriveDataDirs } from "../../../helpers/agent-plan-drive";
 import { plantedEngineId } from "../../../helpers/generator-engine";
 import {
   admittedFor,
@@ -421,41 +421,7 @@ describe("a package SQL engine's written-in words", () => {
     expect(unsaid).toEqual(await labelsOf(silent));
   });
 
-  test("plan mode tells a package SQL engine's written-in words as it tells a legacy label's", async () => {
-    const words = generatedWords();
-    const granted = await labelsOf(writing(words, { statementLanguage: "sql" }));
-    const ungranted = await labelsOf(writing(words, null));
-    // A plan drive on one connection whose engine grounds under the operations profile, its labels the legacy
-    // provider's own but the statement language: a legacy label of the words, then the package engine's answer.
-    const connection = {
-      ...connectionOf("duckdb"),
-      id: `conn_${randomUUID()}`,
-      database: "app",
-      user: "reader",
-    } as DatabaseConnection;
-    const legacy = await factory.readProviderDeclarations(
-      connection,
-      factory.executionContextFor("agent-operations", {}),
-    );
-    expect(legacy.labels.statementLanguage).toBeUndefined();
-    const statistics = [{ table_schema: "dbo", table_name: "orders", estimated_rows: 1234 }];
-    const opening = async (statementLanguage: string | undefined) => {
-      const labels = { ...legacy.labels, ...(statementLanguage === undefined ? {} : { statementLanguage }) };
-      const drive = await planDriveRefusingReadOnly(
-        connection,
-        { capabilities: legacy.capabilities, labels },
-        statistics,
-      );
-      expect(drive.status).toBe("succeeded");
-      // The inventory line names the time it was read, the one part two drives differ in.
-      return drive.opening.replace(/read at epoch \d+ms/, "read at epoch <time>ms");
-    };
-    const legacyWords = await opening(words);
-    expect(legacyWords).toContain(`Write it in ${words}.`);
-    expect(await opening(granted.statementLanguage)).toBe(legacyWords);
-    // Ungranted, the plan is the one of an engine stating no words.
-    const unsaid = await opening(undefined);
-    expect(unsaid).not.toContain("Write it in");
-    expect(await opening(ungranted.statementLanguage)).toBe(unsaid);
-  });
+  // Plan mode telling a package SQL engine's written-in words as it tells a legacy label's needs a legacy SQL engine
+  // that grounds under the operations profile with no role check: DuckDB was the last, and PostgreSQL refuses the
+  // credential first, since DuckDB's move into its provider package (backlog PP398).
 });

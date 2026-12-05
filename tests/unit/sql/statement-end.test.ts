@@ -184,17 +184,17 @@ describe("readStatementEnd", () => {
     });
 
     test.each<[string, string, DatabaseType]>([
-      ["a table name opening with a hash", "SELECT * FROM #tmp", "duckdb"],
+      ["a table name opening with a hash", "SELECT * FROM #tmp", "postgres"],
       ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", "postgres"],
     ])("a code grammar keeps %s as the statement's own text and allows the cut", (_label, sql, type) => {
       expect(readStatementEnd(sql, resolveSqlGrammar(type))).toEqual({ end: sql.length, rewritable: true });
     });
 
     test("a code grammar still splits off the trivia that dialect does have", () => {
-      const duckdb = resolveSqlGrammar("duckdb");
+      const postgres = resolveSqlGrammar("postgres");
 
-      expect(split("SELECT * FROM #tmp -- daily", duckdb)).toEqual(["SELECT * FROM #tmp", " -- daily"]);
-      expect(split("SELECT * FROM #t FETCH NEXT 10 ROWS ONLY;", duckdb)).toEqual([
+      expect(split("SELECT * FROM #tmp -- daily", postgres)).toEqual(["SELECT * FROM #tmp", " -- daily"]);
+      expect(split("SELECT * FROM #t FETCH NEXT 10 ROWS ONLY;", postgres)).toEqual([
         "SELECT * FROM #t FETCH NEXT 10 ROWS ONLY",
         ";",
       ]);

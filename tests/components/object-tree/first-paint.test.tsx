@@ -74,7 +74,7 @@ function connectionOf(overrides: Partial<DatabaseConnection> = {}): DatabaseConn
   return {
     id: "conn-1",
     name: "Reporting",
-    type: "duckdb",
+    type: "postgres",
     host: "localhost",
     port: 50000,
     user: "app",

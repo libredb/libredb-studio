@@ -486,12 +486,13 @@ describe("published image variants", () => {
     const cmds = commands(readRepoFile(variant));
     const removes = (needle: RegExp) => cmds.some((line) => needle.test(line) && /\brm\b|-delete\b/.test(line));
 
-    // Measured in the published Debian image on 2026-09-18: 71 MB of musl
-    // DuckDB bindings, 19 MB of musl libvips and six unloadable better-sqlite3
-    // prebuilds, none of which any process in a glibc image can open. Neither
-    // DuckDB bindings package declares a libc field, so bun installs both
-    // whatever the stage runs on, and sharp ships the same way.
-    expect(removes(/@duckdb/)).toBe(true);
+    // Measured in the published Debian image on 2026-09-18: 19 MB of musl
+    // libvips and six unloadable better-sqlite3 prebuilds, none of which any
+    // process in a glibc image can open. sharp's libvips packages declare no
+    // libc field, so bun installs both whatever the stage runs on. The DuckDB
+    // driver's addons, which shipped the same way, are the DuckDB provider
+    // package's: each variant's bundled step keeps the pair it loads
+    // (tests/unit/packaging-duckdb-native.test.ts holds it).
     expect(removes(/@img/)).toBe(true);
     expect(removes(/better-sqlite3\/prebuilds/)).toBe(true);
     // The SQLite amalgamation the package would COMPILE from. better-sqlite3 13

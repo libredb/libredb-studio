@@ -63,8 +63,8 @@ describe("fenceTagEngine", () => {
     expect(isQueryFenceTag("sql", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("sql", BUNDLED_FENCE_TAGS)).toBeNull();
     // And the inverse ordering: a tag that names an engine always holds a query.
-    expect(isQueryFenceTag("duckdb", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("duckdb", BUNDLED_FENCE_TAGS)).toBe("duckdb");
+    expect(isQueryFenceTag("postgres", BUNDLED_FENCE_TAGS)).toBe(true);
+    expect(fenceTagEngine("postgres", BUNDLED_FENCE_TAGS)).toBe("postgres");
   });
 
   test("cql names a language, so it holds a query without naming an engine", () => {

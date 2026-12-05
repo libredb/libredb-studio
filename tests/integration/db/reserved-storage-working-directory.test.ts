@@ -108,10 +108,10 @@ test("the provider the factory built is the fake", async () => {
 });
 
 describe("the files Studio protects and the file a provider opens do not move with the working directory (FND-2 slice 3)", () => {
-  test("after the working directory changes, DuckDB and LibreDB connections to Studio's storage database, its sidecars and the bootstrap file are refused by absolute path before the provider is built", async () => {
+  test("after the working directory changes, LibreDB connections to Studio's storage database, its sidecars and the bootstrap file are refused by absolute path before the provider is built", async () => {
     process.chdir(later);
     const answers: [string, string, string | null][] = [];
-    for (const type of ["duckdb", "libredb"] as const) {
+    for (const type of ["libredb"] as const) {
       for (const name of [
         "libredb-storage.db",
         "libredb-storage.db-wal",

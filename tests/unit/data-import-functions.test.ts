@@ -331,7 +331,8 @@ describe("generateImportSQL", () => {
   });
 
   test("refuses every target on an engine that declares nothing an import could write into (#786)", () => {
-    // Shaped as Db2's declarations were when #786 found it, on DuckDB's dialect since Db2's move into its package.
+    // Shaped as Db2's declarations were when #786 found it, on PostgreSQL's dialect since Db2's and DuckDB's moves into
+    // their packages.
     const noWritableKind = {
       queryLanguage: "sql",
       objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
@@ -341,12 +342,12 @@ describe("generateImportSQL", () => {
         sampleData,
         { kind: "existing", path: ["APP", "ORDERS"] },
         {},
-        generatorEngine("duckdb"),
+        generatorEngine("postgres"),
         noWritableKind,
       ),
     ).toThrow(IMPORT_NO_TARGET);
     expect(() =>
-      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("duckdb"), noWritableKind),
+      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("postgres"), noWritableKind),
     ).toThrow(IMPORT_NO_TARGET);
     expect(importRefusal(noWritableKind)).toBe(IMPORT_NO_TARGET);
     expect(importRefusal(undefined)).toBeNull();
@@ -367,14 +368,14 @@ describe("generateImportSQL", () => {
       objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true }],
     } as unknown as ProviderCapabilities;
     expect(() =>
-      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("duckdb"), writableNoCreate),
+      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("postgres"), writableNoCreate),
     ).toThrow("declares no create-table");
     expect(
       generateImportSQL(
         sampleData,
         { kind: "existing", path: ["T"] },
         { name: "name" },
-        generatorEngine("duckdb"),
+        generatorEngine("postgres"),
         writableNoCreate,
       ),
     ).toContain("INSERT INTO");

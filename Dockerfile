@@ -26,6 +26,7 @@ COPY packages/provider-cassandra/package.json ./packages/provider-cassandra/
 COPY packages/provider-clickhouse/package.json ./packages/provider-clickhouse/
 COPY packages/provider-couchbase/package.json ./packages/provider-couchbase/
 COPY packages/provider-druid/package.json ./packages/provider-druid/
+COPY packages/provider-duckdb/package.json ./packages/provider-duckdb/
 COPY packages/provider-elasticsearch/package.json ./packages/provider-elasticsearch/
 COPY packages/provider-databend/package.json ./packages/provider-databend/
 COPY packages/provider-db2/package.json ./packages/provider-db2/
@@ -68,10 +69,12 @@ RUN bun install --frozen-lockfile
 # its own built on deps, and the builder below stays Node only. It writes into
 # an existing empty directory outside the source tree, as the step requires
 # (scripts/bundled-providers.ts); the runner copies that directory to
-# /app/providers. A packed package is JavaScript, but for the native addons its
-# manifest declares under runtime.native (Db2's driver, one per platform): the
-# step keeps only the glibc addon for the build arch (--native-target), which the
-# test line then requires, so the directory is this image's platform's.
+# /app/providers. A packed package is JavaScript, but for the native files its
+# manifest declares under runtime.native (Db2's driver, one addon per platform,
+# and DuckDB's, an addon and the shared library it links, one pair per
+# platform): the step keeps only the glibc files for the build arch
+# (--native-target), which the test lines then require, so the directory is this
+# image's platform's.
 FROM deps AS bundled-providers
 COPY . .
 RUN set -eux; \
@@ -79,7 +82,9 @@ RUN set -eux; \
     mkdir /usr/src/bundled-providers; \
     bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-${ARCH}-glibc"; \
     test -f "/usr/src/bundled-providers/@libredb/provider-db2/0.1.0/dist/db2-node/db2-node.linux-${ARCH}-gnu.node"; \
-    test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq 1
+    test -f "/usr/src/bundled-providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/linux-${ARCH}-glibc/duckdb.node"; \
+    test -f "/usr/src/bundled-providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/linux-${ARCH}-glibc/libduckdb.so"; \
+    test "$(find /usr/src/bundled-providers -name '*.node' | wc -l)" -eq 2
 
 # Build with Node.js to avoid Bun/QEMU segfaults on ARM64.
 # trixie-slim keeps the toolchain consistent with the oven/bun deps stage, but
@@ -88,15 +93,6 @@ RUN set -eux; \
 # (lib/binding.js reads process.platform/arch and detects musl via
 # process.report), so neither the ABI nor the libc of the installing stage
 # constrains the stage that requires it.
-#
-# @duckdb/node-api works differently and the reasoning above does NOT transfer:
-# its binaries live in separate per-libc, per-platform packages
-# (@duckdb/node-bindings-<platform>-<arch>[-musl]), so the libc choice is made
-# partly at INSTALL time - which optional package the deps stage fetches - and
-# partly at runtime, where @duckdb/node-bindings uses detect-libc to pick
-# between whichever ones are present. Every stage here is glibc, so the glibc
-# package is the one installed and the one loaded; keeping the stages on the
-# same base is what makes that hold.
 FROM node:26.13.1-trixie-slim AS builder
 WORKDIR /usr/src/app
 COPY --from=deps /usr/src/app/node_modules ./node_modules
@@ -150,23 +146,23 @@ RUN node scripts/build-lock-module.mjs
 # deny-list cannot reach it.
 #
 # The native payload is pruned in the same step, and it is the larger half.
-# Neither `@duckdb/node-bindings-<platform>-<arch>[-musl]` package declares a
-# libc field, so bun installs the glibc AND the musl one whatever the stage runs
-# on; sharp ships the same way; and better-sqlite3 13 carries eight prebuilds
-# (darwin, win32, linux, linuxmusl x two arches) plus the 9.9 MB SQLite
+# sharp's libvips packages declare no libc field, so bun installs the glibc AND
+# the musl one whatever the stage runs on; and better-sqlite3 13 carries eight
+# prebuilds (darwin, win32, linux, linuxmusl x two arches) plus the 9.9 MB SQLite
 # amalgamation it would compile from if it ever had to. Measured in the image
-# published on 2026-09-18: 71 MB of musl DuckDB bindings, 19 MB of musl libvips
-# and six unloadable prebuilds, none of which any process in a glibc image can
-# open. It lands twice, because `next build` writes a second traced copy of
+# published on 2026-09-18: 71 MB of musl DuckDB bindings (the DuckDB driver now
+# ships inside its provider package, whose glibc pair alone the bundled-providers
+# stage keeps), 19 MB of musl libvips and six unloadable prebuilds, none of which
+# any process in a glibc image can open. It lands twice, because `next build` writes a second traced copy of
 # those packages into `.next/standalone/node_modules` and the runner unpacks it
 # onto the same /app the explicit COPYs below land in - which is why the loop
 # below walks both trees, and why this step took the image from 892 MB to 649 MB
 # (292 MB to 203 MB compressed, amd64) rather than the ~115 MB one tree holds.
 #
 # GLOBS AND $(node -p process.arch), NEVER A LITERAL. The deps stage installs the
-# bindings package for the BUILD arch, so naming linux-x64 would break the arm64
-# leg of the same manifest (tests/unit/packaging-duckdb-native.test.ts asserts
-# that literal is absent). `*-linux-*` does not match `*-linuxmusl-*`, because
+# native packages for the BUILD arch, so naming linux-x64 would break the arm64
+# leg of the same manifest (tests/unit/packaging-image-variants.test.ts asserts
+# no per-arch package is named). `*-linux-*` does not match `*-linuxmusl-*`, because
 # "linux-" is not a prefix of "linuxmusl-", so the two sharp patterns below are
 # each other's complement rather than overlapping.
 #
@@ -179,13 +175,11 @@ RUN set -eux; \
     rm -rf public/screenshots .next/standalone/public/screenshots; \
     ARCH="$(node -p 'process.arch')"; \
     for root in node_modules .next/standalone/node_modules; do \
-      [ -d "$root/@duckdb" ] && find "$root/@duckdb" -maxdepth 1 -type d -name 'node-bindings-*-musl' -exec rm -rf {} + ; \
       [ -d "$root/@img" ] && find "$root/@img" -maxdepth 1 -type d -name '*-linuxmusl-*' -exec rm -rf {} + ; \
       [ -d "$root/better-sqlite3/prebuilds" ] && find "$root/better-sqlite3/prebuilds" -maxdepth 1 -type f -name '*.node' ! -name "linux-${ARCH}.node" -delete ; \
       rm -rf "$root/better-sqlite3/deps" "$root/better-sqlite3/src" "$root/better-sqlite3/binding.gyp"; \
       true; \
     done; \
-    test -f "node_modules/@duckdb/node-bindings-linux-${ARCH}/libduckdb.so"; \
     test -d "node_modules/@img/sharp-libvips-linux-${ARCH}"; \
     test -f "node_modules/better-sqlite3/prebuilds/linux-${ARCH}.node"; \
     test -f .next/standalone/server.js; \
@@ -250,22 +244,6 @@ COPY --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/bett
 # standalone server bundle — copy it explicitly so the provider works at runtime.
 COPY --from=builder /usr/src/app/node_modules/@libredb/libredb ./node_modules/@libredb/libredb
 
-# Copy the DuckDB driver. Same tracing blind spot as @libredb/libredb (the
-# provider lazy-imports it), but a different shape: the driver is FOUR packages,
-# not one. @duckdb/node-api -> @duckdb/node-bindings -> a per-platform
-# @duckdb/node-bindings-<platform>-<arch> holding duckdb.node next to the
-# ~70 MB libduckdb.so it links against (NEEDED libduckdb.so, RUNPATH $ORIGIN,
-# so the two must stay in the same directory). Copying the whole @duckdb scope
-# in one line is also what keeps the ARM64 cross-build working: the deps stage
-# installs only the optional package matching the build arch, so naming a
-# platform package here would break that leg. detect-libc is what
-# @duckdb/node-bindings requires to choose between a glibc and a musl package;
-# it is required inside a try/catch that silently falls back to glibc, so its
-# absence would never announce itself - ship it rather than rely on tracing.
-# Keep in sync with scripts/build-standalone-payload.sh.
-COPY --from=builder /usr/src/app/node_modules/@duckdb ./node_modules/@duckdb
-COPY --from=builder /usr/src/app/node_modules/detect-libc ./node_modules/detect-libc
-
 # Notices for the Rust crates compiled into db2-node's addons, which its npm
 # tarball does not carry (keep scripts/build-standalone-payload.sh in sync).
 COPY --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.txt
@@ -286,6 +264,11 @@ ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
 # The Db2 driver's addon, which the bundled-providers stage kept for this
 # platform, loads under this runtime (its x64 builds need libgcc_s.so.1).
 RUN node -e "require('/app/providers/@libredb/provider-db2/0.1.0/dist/db2-node/index.cjs')"
+
+# The DuckDB driver's addon, which the bundled-providers stage kept for this
+# platform, loads under this runtime with the libduckdb.so it links from beside
+# it (NEEDED libduckdb.so, RUNPATH $ORIGIN).
+RUN node -e "require('/app/providers/@libredb/provider-duckdb/0.1.0/dist/duckdb/api.cjs')"
 
 # Create non-root user for security
 #

@@ -737,7 +737,7 @@ describe("captureContextSnapshot — when no honest inventory can be built", () 
     is guessed at for an unserved dialect, then or now.
   */
   test("a dialect with no verified catalog composition composes no statement for it", async () => {
-    const h = harness("duckdb");
+    const h = harness("libredb");
 
     const capture = await captureContextSnapshot(h.context);
 
@@ -1157,7 +1157,7 @@ describe("captureContextSnapshot — what the reading charged", () => {
   test("the provider path reports its own charge, whatever the reading came to", async () => {
     // The harness's fake provider answers no reading and cannot describe itself, which is
     // the refusal it answers with.
-    const h = harness("duckdb");
+    const h = harness("libredb");
 
     const capture = await captureContextSnapshot(h.context);
 
@@ -1562,18 +1562,18 @@ describe("packContextForTask", () => {
   }
 
   test("the task inventory is fenced naming the provider that relayed it", () => {
-    const packed = packContextForTask(wideSnapshot(2, 2), "orders", providerAuthor("duckdb"));
+    const packed = packContextForTask(wideSnapshot(2, 2), "orders", providerAuthor("libredb"));
 
     expect(packed.split("\n")[0]).toBe(
-      `[UNTRUSTED DATABASE CONTENT: schema inventory; relayed by the DuckDB provider, bundled with Studio; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
+      `[UNTRUSTED DATABASE CONTENT: schema inventory; relayed by the LibreDB provider, bundled with Studio; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
     );
   });
 
   test("the operations inventory likewise", () => {
-    const packed = packOperationsInventory(wideSnapshot(2, 2), providerAuthor("duckdb"));
+    const packed = packOperationsInventory(wideSnapshot(2, 2), providerAuthor("libredb"));
 
     expect(packed.split("\n")[0]).toBe(
-      `[UNTRUSTED DATABASE CONTENT: schema inventory: names and indexes; relayed by the DuckDB provider, bundled with Studio; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
+      `[UNTRUSTED DATABASE CONTENT: schema inventory: names and indexes; relayed by the LibreDB provider, bundled with Studio; operation agent/context-snapshot; reference ${wideSnapshot(2, 2).fingerprint}]`,
     );
   });
 

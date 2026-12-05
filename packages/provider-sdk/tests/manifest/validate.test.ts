@@ -9873,6 +9873,31 @@ describe("runtime native packages", () => {
       refusal("out-of-range", FILE),
     ]);
   });
+
+  test("runtime.native targets may state the libraries their addon loads", () => {
+    const TARGET = { os: "linux", cpu: "x64", libc: "glibc", file: "dist/linux-x64/acme.node" };
+    const LIBRARIES = "/runtime/native/0/targets/0/libraries";
+    const withLibraries = (libraries: unknown) => declaring({ ...TARGET, libraries });
+    expect(refusalsFor(withLibraries(["dist/linux-x64/libacme.so"]))).toEqual([]);
+    expect(refusalsFor(withLibraries(["dist/win32-x64/acme.dll", "dist/win32-x64/acme-extra.dll"]))).toEqual([]);
+    expect(refusalsFor(withLibraries([]))).toEqual([refusal("too-few", LIBRARIES)]);
+    expect(refusalsFor(withLibraries(Array.from({ length: 9 }, (_, index) => `dist/lib${index}.so`)))).toEqual([
+      refusal("too-many", LIBRARIES),
+    ]);
+    expect(refusalsFor(withLibraries(["dist/libacme.so", "dist/libacme.so"]))).toEqual([
+      refusal("duplicate", `${LIBRARIES}/1`),
+    ]);
+    expect(refusalsFor(withLibraries("dist/libacme.so"))).toEqual([refusal("wrong-type", LIBRARIES)]);
+    for (const library of ["../libacme.so", "./libacme.so", "dist/../libacme.so", "/dist/libacme.so", "dist//a.so"]) {
+      expect([library, refusalsFor(withLibraries([library]))]).toEqual([
+        library,
+        [refusal("pattern-mismatch", `${LIBRARIES}/0`)],
+      ]);
+    }
+    expect(refusalsFor(withLibraries([`dist/${"a".repeat(252)}`]))).toEqual([
+      refusal("out-of-range", `${LIBRARIES}/0`),
+    ]);
+  });
 });
 
 describe("the contract a manifest was built against", () => {

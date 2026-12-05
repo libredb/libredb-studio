@@ -85,7 +85,7 @@ import {
  * The engines an eval opens a run on: PostgreSQL's legacy provider, an engine a provider package serves
  * (`./agent-eval-package`), and a legacy engine whose grants hold no agent execution.
  */
-export type EvalEngine = "postgres" | "package" | "duckdb";
+export type EvalEngine = "postgres" | "package" | "libredb";
 
 export interface EvalEnginePreset {
   readonly connection: EngineConnection;
@@ -325,15 +325,16 @@ export const EVAL_ENGINES: Readonly<Record<Exclude<EvalEngine, "package">, EvalE
    * workflow is offered on engines with no read-only statement path, and until this
    * preset the harness could not express one.
    *
-   * It carries NO `queryReadOnly`, so it stands for an engine whose grants hold no agent execution, under DuckDB's
-   * name: the real DuckDB provider implements `queryReadOnly`. It can answer neither a
+   * It carries NO `queryReadOnly`, so it stands for an engine whose grants hold no agent execution, under LibreDB's
+   * name, the one legacy engine besides PostgreSQL since DuckDB's move into its provider package: the real LibreDB
+   * provider implements `queryReadOnly`. It can answer neither a
    * catalog read nor a statement: a run that sent one dies visibly here instead of
    * being quietly answered by PostgreSQL's default fixture row. That is the difference
    * between a fixture that observes the workflow's central property and one that
    * enforces it.
    */
-  duckdb: {
-    connection: { id: "conn_eval", name: "Company (DuckDB)", type: "duckdb", createdAt: new Date(0) },
+  libredb: {
+    connection: { id: "conn_eval", name: "Company (LibreDB)", type: "libredb", createdAt: new Date(0) },
     // The kind is DECLARED so the grounding walk reaches the provider and is refused by
     // it, which is the state this preset exists to express. A preset declaring no kind
     // would be refused one step earlier, by this server rather than by the database, and

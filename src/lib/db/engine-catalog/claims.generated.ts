@@ -5,38 +5,6 @@ import type { ClaimRequestEntry } from "./projection";
 
 /** Each engine's policy, MCP, connection and agent mode claim requests, read only by claim-grants.ts (M-83). */
 export const BUNDLED_CLAIM_REQUESTS = Object.freeze({
-  duckdb: Object.freeze({
-    policy: Object.freeze({
-      writeReach: "open",
-      readsFileAccessPosture: true,
-      deniedFileAccessRefusal: null,
-      singleWriterFile: true,
-      readRootsRequired: false,
-      agentCredentialForm: "pair",
-      maskingExemptColumns: null,
-    }),
-    mcp: Object.freeze({
-      exposable: true,
-      statementRead: true,
-      metadataReadChangesState: false,
-      agentCredentialRequired: false,
-    }),
-    connection: Object.freeze({
-      sshTunnel: Object.freeze({
-        offered: false,
-        refusal:
-          "DuckDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-      }),
-      hostPathFields: Object.freeze([] as const),
-      opensLocalFile: true,
-      serverLevelWithoutDatabase: false,
-      agentCredential: null,
-    }),
-    facets: Object.freeze({
-      agentReadings: Object.freeze(["table-stats", "index-stats", "storage", "health"] as const),
-    }),
-    agent: Object.freeze({ statementLanguage: "sql", catalogReadCommandShaped: false }),
-  }),
   libredb: Object.freeze({
     policy: Object.freeze({
       writeReach: "open",

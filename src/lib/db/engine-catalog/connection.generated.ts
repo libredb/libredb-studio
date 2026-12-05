@@ -9,28 +9,24 @@ type DeclaredFields = EngineDeclaration["connection"]["declaredFields"];
 
 /** Each engine's connection fields, `connection.fields`, read by `CONNECTION_FIELDS` (CONTRACT.md, M-71). */
 export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
-  duckdb: Object.freeze(["database"] as const),
   libredb: Object.freeze(["database"] as const),
   postgres: Object.freeze(["host", "port", "user", "password", "database"] as const),
 }) satisfies Readonly<Record<BundledEngineId, readonly DialogFieldName[]>>;
 
 /** Each engine's own fields, `connection.declaredFields`, read by the legacy records and the grant reader. */
 export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredFields>> = Object.freeze({
-  duckdb: Object.freeze([] as const),
   libredb: Object.freeze([] as const),
   postgres: Object.freeze([] as const),
 });
 
 /** Each engine's seed-only fields, `connection.seedOnly`, read by `SEED_ONLY_FIELDS` (CONTRACT.md, M-71). */
 export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields | null>> = Object.freeze({
-  duckdb: null,
   libredb: null,
   postgres: null,
 });
 
 /** Each engine's refused fields, `connection.refused`, read by `REFUSED_CONNECTION_FIELDS` (CONTRACT.md, M-71). */
 export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFieldRow>> = Object.freeze({
-  duckdb: Object.freeze({}),
   libredb: Object.freeze({}),
   postgres: Object.freeze({}),
 });

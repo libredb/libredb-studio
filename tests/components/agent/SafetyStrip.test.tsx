@@ -50,8 +50,15 @@ const CATALOG = clientCatalogOf(SERVER.engines, SERVER.unavailable, agentRailOfR
 const UNSUPPORTED_ENGINE = AGENT_PACKAGE_ENGINES.BARE as DatabaseType;
 const UNSUPPORTED_LABEL = "Acme Agent Bare";
 
-/** An engine it does, so this file cannot pin a tone the gate no longer produces. */
-const SUPPORTED_ENGINE: DatabaseType = AGENT_EXECUTION[0] as DatabaseType;
+/**
+ * An engine it does, so this file cannot pin a tone the gate no longer produces: PostgreSQL, whose SQL a hand-over
+ * widens, since LibreDB, first in catalog order after DuckDB's move into its provider package, hands over none.
+ */
+const SUPPORTED_ENGINE: DatabaseType = (() => {
+  const engine = AGENT_EXECUTION.find((type) => type === "postgres");
+  if (engine === undefined) throw new Error("the legacy register grants PostgreSQL no agent execution");
+  return engine;
+})();
 
 interface StripCase {
   readonly mode: "planning" | "agent";

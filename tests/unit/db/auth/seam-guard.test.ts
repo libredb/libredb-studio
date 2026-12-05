@@ -584,12 +584,13 @@ describe("planted violations: each rule fails by name", () => {
   test(
     "AUTH3: a comment naming an engine fails, in any case; a word that only holds one passes",
     () => {
-      expect(planted({ [LANES_FILE]: "// as the DuckDB lane does\nexport {};\n" }, auth3NoEngineName)).toEqual([
-        `AUTH3 names: ${LANES_FILE}:1 names duckdb`,
+      // PostgreSQL is the one external legacy engine since DuckDB's move into its provider package.
+      expect(planted({ [LANES_FILE]: "// as the Postgres lane does\nexport {};\n" }, auth3NoEngineName)).toEqual([
+        `AUTH3 names: ${LANES_FILE}:1 names postgres`,
       ]);
-      expect(
-        planted({ [LANES_FILE]: "export {};\n/** The duckdb and POSTGRES rule. */\n" }, auth3NoEngineName),
-      ).toEqual([`AUTH3 names: ${LANES_FILE}:2 names duckdb`, `AUTH3 names: ${LANES_FILE}:2 names postgres`]);
+      expect(planted({ [LANES_FILE]: "export {};\n/** The POSTGRES rule. */\n" }, auth3NoEngineName)).toEqual([
+        `AUTH3 names: ${LANES_FILE}:2 names postgres`,
+      ]);
       expect(
         planted(
           { [LANES_FILE]: "// the embedded libredb store and a kafkaesque name\nexport {};\n" },
@@ -603,7 +604,8 @@ describe("planted violations: each rule fails by name", () => {
   test(
     "the engine names AUTH3 refuses are the external engines",
     () => {
-      expect(EXTERNAL_DATABASE_TYPES.length).toBeGreaterThan(1);
+      // PostgreSQL alone since DuckDB's move into its provider package.
+      expect(EXTERNAL_DATABASE_TYPES.length).toBeGreaterThan(0);
       const text = EXTERNAL_DATABASE_TYPES.map((name) => `// ${name}`).join("\n");
       expect(planted({ [LANES_FILE]: `${text}\n` }, auth3NoEngineName)).toEqual(
         EXTERNAL_DATABASE_TYPES.map((name, index) => `AUTH3 names: ${LANES_FILE}:${index + 1} names ${name}`),

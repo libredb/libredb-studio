@@ -1271,7 +1271,7 @@ describe("OperationsTab", () => {
       {
         id: "c2",
         name: "Oracle Prod",
-        type: "duckdb",
+        type: "postgres",
         host: "localhost",
         port: 50000,
         database: "prod",
@@ -1410,7 +1410,7 @@ describe("OperationsTab", () => {
       {
         id: "c2",
         name: "Oracle Prod",
-        type: "duckdb",
+        type: "postgres",
         host: "localhost",
         port: 50000,
         database: "prod",
@@ -1453,7 +1453,7 @@ describe("OperationsTab", () => {
       {
         id: "c2",
         name: "Oracle Prod",
-        type: "duckdb",
+        type: "libredb",
         host: "localhost",
         port: 50000,
         database: "prod",
@@ -1487,7 +1487,7 @@ describe("OperationsTab", () => {
 
     // handleConnectionChange found c2 and updated the selection
     expect(container.textContent).toContain("Oracle Prod");
-    expect(container.textContent).toContain("(DuckDB)");
+    expect(container.textContent).toContain("(LibreDB)");
   });
 
   // =========================================================================

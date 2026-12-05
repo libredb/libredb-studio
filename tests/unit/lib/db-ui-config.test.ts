@@ -100,21 +100,21 @@ describe("db-ui-config", () => {
       }
     });
 
-    test("duckdb is file-based, so the modal renders a path input and no host section", () => {
+    test("libredb is file-based, so the modal renders a path input and no host section", () => {
       // The exact triple `isFileBased` tests for. One extra connection field here and
       // the "Database File Path" input silently becomes a host/user/password form for
       // an engine that has no host at all.
-      const config = getDBConfig("duckdb");
+      const config = getDBConfig("libredb");
 
       expect(config.connectionFields).toEqual(["database"]);
-      expect(isFileBased(getDBConfig("duckdb"))).toBe(true);
+      expect(isFileBased(getDBConfig("libredb"))).toBe(true);
       expect(config.defaultPort).toBe("");
     });
 
-    test("duckdb offers no connection-string paste, because a DuckDB connection is a path", () => {
-      // There is no `duckdb://` scheme in any DuckDB tooling, so the toggle would
-      // promise a paste DuckDB's connection string row has no `paste` for.
-      expect(getDBConfig("duckdb").showConnectionStringToggle).toBe(false);
+    test("libredb offers no connection-string paste, because a LibreDB connection is a path", () => {
+      // A LibreDB store is a file and has no URI scheme, so the toggle would promise a paste
+      // LibreDB's connection string row has no `paste` for.
+      expect(getDBConfig("libredb").showConnectionStringToggle).toBe(false);
     });
 
     test("an engine that declares the SASL mechanism field draws it as a select of the three mechanisms under its declared label and hint", () => {
@@ -152,7 +152,7 @@ describe("db-ui-config", () => {
       expect(offersSshTunnel(withGrants(CATALOG, "postgres", { sshTunnel: "No tunnel here." }), "postgres")).toBe(
         false,
       );
-      expect(offersSshTunnel(withGrants(CATALOG, "duckdb", { sshTunnel: null }), "duckdb")).toBe(true);
+      expect(offersSshTunnel(withGrants(CATALOG, "libredb", { sshTunnel: null }), "libredb")).toBe(true);
       // A value the catalog does not serve is refused by name.
       expect(() => offersSshTunnel(CATALOG, "acmestoreone")).toThrow(UnknownProviderError);
     });
@@ -169,7 +169,7 @@ describe("db-ui-config", () => {
       const stated = ALL_TYPES.filter((type) => censusOf(type).sshTunnelRefusal !== null);
       expect(stated.length).toBeGreaterThan(0);
       expect(refusing.sort()).toEqual([...stated].sort());
-      expect(offersSshTunnel(CATALOG, "duckdb")).toBe(false);
+      expect(offersSshTunnel(CATALOG, "libredb")).toBe(false);
     });
 
     test("exactly the engines whose census says so withhold the SSL panel, and only because their entries declare it", () => {

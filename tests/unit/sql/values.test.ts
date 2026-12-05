@@ -11,7 +11,9 @@ import type { DatabaseType } from "@/lib/types";
 // the escape: the dialects that read a backslash as an escape
 // inside a string literal, so `\'` there closes the literal early and the rest of
 // the value is parsed as statement text (issue #290). Binding the value is the
-// real fix; this quoting is what the dialects without a positional bind form get.
+// real fix; this quoting is what the dialects without a positional bind form get. DuckDB's quoting, placeholder and
+// literal forms left with its move into its provider package, whose manifest states them (measured there on v1.5.5:
+// a doubled quote, a backslash as data, `?` bound).
 
 describe("quoteLiteral", () => {
   test("wraps a value in single quotes", () => {
@@ -20,8 +22,6 @@ describe("quoteLiteral", () => {
 
   test("doubles an embedded single quote where doubling is the escape", () => {
     expect(quoteLiteral("O'Brien", "postgres")).toBe("'O''Brien'");
-    // Measured on DuckDB v1.5.5: `SELECT 'it''s'` answers `it's`.
-    expect(quoteLiteral("O'Brien", "duckdb")).toBe("'O''Brien'");
   });
 
   test("escapes both the quote and the backslash with a backslash under the backslash-only writer", () => {
@@ -31,12 +31,6 @@ describe("quoteLiteral", () => {
     expect(literalBackslash("C:\\dir")).toBe("'C:\\\\dir'");
     expect(literalBackslash("a\\'b")).toBe("'a\\\\\\'b'");
     expect(unquoteBackslash(literalBackslash("a\\'b"))).toBe("a\\'b");
-  });
-
-  test("leaves a backslash alone on duckdb, where it is ordinary data", () => {
-    // Measured on v1.5.5: `SELECT 'a\\b', length('a\\b')` answers the three characters
-    // `a\\b`, so doubling it would add a second one to the value.
-    expect(quoteLiteral("a\\b", "duckdb")).toBe("'a\\b'");
   });
 
   test("leaves a backslash alone where it is data", () => {
@@ -65,10 +59,6 @@ describe("positionalPlaceholder", () => {
   test("spells the placeholder the driver binds for each dialect", () => {
     expect(positionalPlaceholder("postgres", 1)).toBe("$1");
     expect(positionalPlaceholder("postgres", 2)).toBe("$2");
-    // DuckDB binds both `?` and `$1` (measured); `?` is the form this repo pins,
-    // because `$` also opens a dollar-quoted literal in this dialect.
-    expect(positionalPlaceholder("duckdb", 1)).toBe("?");
-    expect(positionalPlaceholder("duckdb", 2)).toBe("?");
   });
 
   test("returns null where this repo knows there is no positional bind form", () => {
@@ -121,7 +111,7 @@ describe("unquoteLiteral", () => {
   // third, half-right copy of the escape rules from being written somewhere else.
   test("round-trips every value quoteLiteral can produce, on every dialect", () => {
     const values = ["", "abc", "it's", "a''b", "a\\b", "a\\", "'", "\\", "a\nb", "a\tb", "a\u0000b", "O'Brien\\"];
-    const dialects: DatabaseType[] = ["postgres", "duckdb"];
+    const dialects: DatabaseType[] = ["postgres", "libredb"];
     for (const dialect of dialects) {
       for (const value of values) {
         expect(unquoteLiteral(quoteLiteral(value, dialect), dialect)).toBe(value);
@@ -138,7 +128,7 @@ describe("unquoteLiteral", () => {
 describe("temporalLiteral", () => {
   test("every dialect, and no dialect, keeps the quoted text it had", () => {
     expect(temporalLiteral("2026-01-27", "date", "postgres")).toBe("'2026-01-27'");
-    expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", "duckdb")).toBe("'2026-01-27 14:30:00'");
+    expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", "postgres")).toBe("'2026-01-27 14:30:00'");
     expect(temporalLiteral("2026-01-27", "date", undefined)).toBe("'2026-01-27'");
   });
 });

@@ -22,11 +22,11 @@ import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 /**
- * Studio's own storage files are refused by name when a SQLite, DuckDB or LibreDB provider is built, before any provider
- * exists to connect (FND-2 slice 3, docs/SECURITY.md control 3.45): `createDatabaseProvider` admits the file a
- * connection names against the storage location this process keeps. Each test sets STORAGE_SQLITE_PATH to its own
- * scratch directory and takes the location again (`forgetStorageLocation`), and one that sets it later takes it again
- * there too.
+ * Studio's own storage files are refused by name when a provider of an engine granted a local file is built, before
+ * any provider exists to connect (FND-2 slice 3, docs/SECURITY.md control 3.45): `createDatabaseProvider` admits the
+ * file a connection names against the storage location this process keeps. Each test sets STORAGE_SQLITE_PATH to its
+ * own scratch directory and takes the location again (`forgetStorageLocation`), and one that sets it later takes it
+ * again there too.
  *
  * The cases of an engine whose record reads the file-access posture and refuses a denied handle run on the legacy stand-in
  * (tests/helpers/fake-legacy-provider.ts), its provider module mounted with the fake legacy provider and its record
@@ -49,7 +49,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const FILE_TYPES = ["duckdb", "libredb"] as const;
+const FILE_TYPES = ["libredb"] as const;
 
 /** The legacy stand-in, read under `POSTURED` as an engine granted a local file that refuses a denied handle. */
 const STAND_IN = LEGACY_STAND_IN.type;

@@ -206,7 +206,7 @@ describe("childViolations", () => {
   it("keeps a child of the factory, a driver, Node built-ins and the listed externals", () => {
     const clean = metafile(
       ["src/backend/main.ts", "../src/lib/db/factory.ts", "../node_modules/pg/lib/index.js"],
-      ["node:fs", "fs", "@duckdb/node-api", "../build/Release/sshcrypto.node"],
+      ["node:fs", "fs", "../build/Release/sshcrypto.node"],
     );
     assert.deepEqual(childViolations(clean, wd), []);
   });

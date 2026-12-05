@@ -243,9 +243,11 @@ describe("the object model of every shipped engine", () => {
     expect(Object.keys(planted)).toEqual([...VARIANT_NAMES, "planted"]);
   });
 
-  test("the census modules state a variant model that differs, one that is refused and one that is the same, so the pins read every side", () => {
+  test("the census modules state a variant model that differs and one that is the same, so the pins read every side", () => {
+    // No legacy census module states a refused variant since DuckDB's, which refused one, moved into its provider
+    // package (backlog PP398).
     const states = legacyEngineIds().flatMap((type) => Object.values(censusOf(type).objectModelVariants));
-    expect(new Set(states)).toEqual(new Set<ObjectModelVariantReach>(["same", "differs", "refused"]));
+    expect(new Set(states)).toEqual(new Set<ObjectModelVariantReach>(["same", "differs"]));
   });
 
   test("each shipped provider's bridged session states the projection of its capabilities' object model, under each connection variant", () => {
@@ -366,15 +368,19 @@ describe("the object model of every shipped engine", () => {
     expect(sourcePlant({ hasSource: false, sourceLanguage: null, acceptsSourceEdits: true })).toEqual([
       "object-source-inconsistent at /objects/objectKinds/0/acceptsSourceEdits",
     ]);
-    // The level order rule, planted by reversing a shipped two-level model: the schema then the catalog.
-    const twoLevels = projections.find(
-      ({ variant, model }) => variant === "census" && model.containerLevels.length === 2,
-    );
-    if (twoLevels === undefined) throw new Error("no shipped engine states two container levels");
-    const reversed = copy(twoLevels.model);
-    reversed.containerLevels = [...twoLevels.model.containerLevels].reverse() as ObjectModel["containerLevels"];
-    expect(refusalsOf(twoLevels.type, twoLevels.model)).toEqual([]);
-    expect(refusalsOf(twoLevels.type, reversed)).toEqual(["object-level-order at /objects/containerLevels"]);
+    // The level order rule, planted on a two-level model: no shipped engine states two container levels since DuckDB's
+    // move into its provider package, so the one-level model above gains a catalog level before its schema, which the
+    // rule admits, and is then reversed: the schema then the catalog.
+    expect(model.containerLevels.map((level) => level.id)).toEqual(["schema"]);
+    const twoLevels = copy(model);
+    twoLevels.containerLevels = [
+      { id: "catalog", label: "Database", labelPlural: "Databases" },
+      ...model.containerLevels,
+    ] as ObjectModel["containerLevels"];
+    const reversed = copy(twoLevels);
+    reversed.containerLevels = [...twoLevels.containerLevels].reverse() as ObjectModel["containerLevels"];
+    expect(refusalsOf(type, twoLevels)).toEqual([]);
+    expect(refusalsOf(type, reversed)).toEqual(["object-level-order at /objects/containerLevels"]);
 
     // In a manifest whose package offers objects.tree and objects.source, the declaration is admitted with its model and
     // refused without.

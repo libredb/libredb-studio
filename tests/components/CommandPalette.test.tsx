@@ -576,8 +576,7 @@ describe("CommandPalette", () => {
     const props = createDefaultProps({
       connections: [
         mockPostgresConnection,
-        { ...mockPostgresConnection, id: "test-duckdb-1", name: "Test DuckDB", type: "duckdb" },
-        { ...mockPostgresConnection, id: "test-db2-1", name: "Test Db2", type: "duckdb", port: 50000 },
+        { ...mockPostgresConnection, id: "test-libredb-1", name: "Test LibreDB", type: "libredb" },
       ],
     });
     const { getByTestId } = render(<CommandPalette {...props} />);
@@ -587,7 +586,7 @@ describe("CommandPalette", () => {
 
     // Each connection draws its engine's own icon, read from the real presentation rows.
     const items = getByTestId("command-group-Connections").querySelectorAll('[role="option"]');
-    expect(items.length).toBe(3);
+    expect(items.length).toBe(2);
     props.connections.forEach((connection, index) => {
       expect(items[index].querySelector("svg")?.outerHTML).toBe(
         renderToStaticMarkup(React.createElement(getDBConfig(connection.type).icon, { className: "w-3.5 h-3.5" })),

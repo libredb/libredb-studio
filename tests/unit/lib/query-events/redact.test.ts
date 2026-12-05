@@ -302,8 +302,9 @@ describe("redactStatement", () => {
     await withCatalog(craftedCatalog({ postgres: { reviewedGrammar: false } }), () => {
       expect(() => redactStatement(text, "postgres")).toThrow(refusal);
       expect(() => maskCredentials(text, "postgres")).toThrow(refusal);
-      // The control: an engine whose grammar its row reviewed is read.
-      expect(redactStatement(text, "duckdb").statement).toBe("SELECT ?");
+      // The control: an engine whose grammar its row reviewed is read, not refused; LibreDB's grant keeps none of its
+      // text, so the statement is answered as one mark.
+      expect(redactStatement(text, "libredb").statement).toBe("?");
     });
   });
 
@@ -320,8 +321,8 @@ describe("redactStatement", () => {
     await withCatalog(craftedCatalog({}, { postgres: null }), () => {
       expect(() => redactStatement(text, "postgres")).toThrow(refusal);
       expect(() => maskCredentials(text, "postgres")).toThrow(refusal);
-      // The control: an engine whose record holds its grammar is read.
-      expect(redactStatement(text, "duckdb").statement).toBe("SELECT ?");
+      // The control: an engine whose record holds its grammar is read, LibreDB's as one mark.
+      expect(redactStatement(text, "libredb").statement).toBe("?");
     });
     await withCatalog(craftedCatalog({ postgres: { reviewedGrammar: false } }, { postgres: null }), () => {
       expect(() => redactStatement(text, "postgres")).toThrow(unreviewed);

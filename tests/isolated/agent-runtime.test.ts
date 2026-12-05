@@ -263,8 +263,8 @@ describe("driveAgentRun", () => {
     const warehouse = (roles: string[]): SeedConnection => ({
       id: "warehouse",
       name: "Warehouse",
-      type: "duckdb",
-      database: "/srv/data/warehouse.duckdb",
+      type: "libredb",
+      database: "/srv/data/warehouse.libredb",
       roles,
     });
     async function acquirerPosture(role: "admin" | "user", roles: string[], runId: string): Promise<unknown> {
