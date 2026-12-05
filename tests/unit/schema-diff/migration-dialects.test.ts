@@ -75,37 +75,16 @@ describe("migration dialect regressions (#284)", () => {
     }
   }
 
-  test("Oracle has no transaction wrapper and uses portable DROP forms", () => {
-    const sql = generateMigrationSQL(diff({ action: "removed" }), "oracle");
-    expect(sql).toContain('DROP TABLE "items";');
+  test("Db2 has no transaction wrapper", () => {
+    const sql = generateMigrationSQL(diff({ action: "removed" }), "db2");
+    expect(sql).toContain("DROP TABLE");
     expect(sql).not.toMatch(/^(BEGIN|COMMIT)/m);
-    expect(sql).not.toContain("IF EXISTS");
   });
 
-  for (const action of ["added", "modified"] as const) {
-    test(`Oracle ${action} table puts DEFAULT before NOT NULL`, () => {
-      const sql = generateMigrationSQL(
-        diff({
-          action,
-          columns: [
-            {
-              action: "added",
-              columnName: 'value"x',
-              targetType: "NUMBER",
-              targetDefault: "42",
-              targetNullable: false,
-              changes: [],
-            },
-          ],
-        }),
-        "oracle",
-      );
-      expect(sql).toContain('"value""x" NUMBER DEFAULT 42 NOT NULL');
-      expect(sql).not.toContain("NOT NULL DEFAULT");
-    });
-  }
+  // Oracle's DEFAULT before NOT NULL left with Oracle's move into its provider package, whose migration DDL declines the
+  // added and modified column forms (the parity ledger's migrationDdl gap).
 
-  for (const dialect of ["oracle"] as const) {
+  for (const dialect of ["db2"] as const) {
     test(`${dialect}: drop indexes and foreign keys before their columns`, () => {
       const sql = generateMigrationSQL(
         diff({
@@ -123,7 +102,7 @@ describe("migration dialect regressions (#284)", () => {
     });
   }
 
-  for (const dialect of ["oracle"] as const) {
+  for (const dialect of ["db2"] as const) {
     test(`${dialect}: object names cannot escape generated comments with a newline`, () => {
       const attack = "x\r\nDELETE FROM valuable;\n--";
       const sql = generateMigrationSQL(
@@ -143,16 +122,6 @@ describe("migration dialect regressions (#284)", () => {
 
 describe("index and foreign-key fallback refusals", () => {
   // The fallback refusals of an engine that declines both index and foreign-key clauses left with Databend's move.
-
   // Databend's declined primary key left with its move: no legacy engine declines one now.
-
-  test("Oracle's missing type fallback is valid on both CREATE and ADD paths", () => {
-    for (const action of ["added", "modified"] as const) {
-      const sql = generateMigrationSQL(
-        diff({ action, columns: [{ action: "added", columnName: "x", changes: [] }] }),
-        "oracle",
-      );
-      expect(sql).toContain('"x" VARCHAR2(255)');
-    }
-  });
+  // Oracle's missing type fallback (VARCHAR2(255)) left with Oracle's move into its provider package.
 });

@@ -271,11 +271,6 @@ describe("SQLBaseProvider", () => {
       expect(p.callGetDefaultSchema()).toBe("public");
     });
 
-    test("oracle returns uppercased user", () => {
-      const p = new TestSQLProvider(makeConfig("oracle", { user: "scott" }));
-      expect(p.callGetDefaultSchema()).toBe("SCOTT");
-    });
-
     test("an engine with no default schema returns an empty string", () => {
       const p = new TestSQLProvider(makeConfig(plantedEngineId() as DatabaseConnection["type"]));
       expect(p.callGetDefaultSchema()).toBe("");

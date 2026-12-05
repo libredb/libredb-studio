@@ -240,12 +240,12 @@ describe("POST /api/db/profile", () => {
   // (`'<col>' as column_name`), which needed the dialect's literal quoting (#290); the
   // statement no longer carries the name as a value at all, only as a quoted identifier.
   test("never writes the column name into the statement as a string literal", async () => {
-    const oracleProvider = createMockProvider({ type: "oracle", capabilities: { queryLanguage: "sql" } });
+    const oracleProvider = createMockProvider({ type: "db2", capabilities: { queryLanguage: "sql" } });
     mockGetOrCreateProvider.mockResolvedValueOnce(oracleProvider);
     const req = createMockRequest("/api/db/profile", {
       method: "POST",
       body: {
-        connection: { ...validConnection, type: "oracle" },
+        connection: { ...validConnection, type: "db2" },
         tablePath: ["public", "users"],
         columns: ["a\\' UNION SELECT 1 -- "],
       },
@@ -258,30 +258,6 @@ describe("POST /api/db/profile", () => {
       .join("\n");
     expect(emitted).toContain(`"a\\' UNION SELECT 1 -- "`);
     expect(emitted).not.toContain("column_name");
-  });
-
-  test("quotes the address and the columns by the provider's type, never the port its declaration names", async () => {
-    // The declaration names PostgreSQL's port; only the provider's type can quote the lower-case schema Oracle would fold.
-    const oracleProvider = createMockProvider({
-      type: "oracle",
-      capabilities: { queryLanguage: "sql", defaultPort: 5432 },
-    });
-    mockGetOrCreateProvider.mockImplementation(async () => oracleProvider);
-    const req = createMockRequest("/api/db/profile", {
-      method: "POST",
-      body: {
-        connection: { ...validConnection, type: "oracle" },
-        tablePath: ["app", "Order Items"],
-        columns: ["Order Date"],
-      },
-    });
-
-    await POST(req as never);
-
-    const emitted = (oracleProvider.query as ReturnType<typeof mock>).mock.calls.map((call) => String(call[0]));
-    expect(emitted).toContain('SELECT COUNT(*) AS total FROM "app"."Order Items"');
-    expect(emitted.some((sql) => sql.startsWith('SELECT "Order Date" FROM "app"."Order Items"'))).toBe(true);
-    expect(emitted.join("\n")).not.toContain("FROM app.");
   });
 
   test("no statement carries a PostgreSQL cast, and the sample is bounded by the provider", async () => {

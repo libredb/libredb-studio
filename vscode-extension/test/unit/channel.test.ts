@@ -15,7 +15,7 @@ describe("the VS Code channel's enabled engines", () => {
   });
 
   it("holds back the engines whose driver the VSIX does not ship", () => {
-    assert.deepEqual(Object.keys(HELD_BACK).sort(), ["db2", "duckdb", "oracle"]);
+    assert.deepEqual(Object.keys(HELD_BACK).sort(), ["db2", "duckdb"]);
     for (const reason of Object.values(HELD_BACK)) assert.ok(reason.length > 0);
   });
 

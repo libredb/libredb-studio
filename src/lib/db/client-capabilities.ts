@@ -139,10 +139,10 @@ const NOT_OFFERED = Object.freeze({
  * - `identifierQuoting`, `statementTerminator`, `previewTimeWindow`, `selectRowBound`, `supportsConstantPredicate` and
  *   `supportsMultiRowInsert`: the SQL statement facts the record states (`EngineRecord.sqlStatements`,
  *   `sqlStatementMembers`), the quoting where it states one, `"none"` where its terminator is none, the window by
- *   reference where it states one, `"top"` where its row bound is at the head, and `false` where its grammar takes no
- *   constant predicate or no multi-row INSERT; each absent otherwise, which the generators, the import, the test data
- *   generator and the run target read as Studio's default quoting, a statement ending with `;`, an unwindowed preview,
- *   a `LIMIT` row bound, a `WHERE 1=1` and an INSERT carrying several rows. A
+ *   reference where it states one, the row bound where it states `"top"` or `"fetch-first"`, and `false` where its
+ *   grammar takes no constant predicate or no multi-row INSERT; each absent otherwise, which the generators, the
+ *   import, the test data generator and the run target read as Studio's default quoting, a statement ending with
+ *   `;`, an unwindowed preview, a `LIMIT` row bound, a `WHERE 1=1` and an INSERT carrying several rows. A
  *   legacy record states none: provider-meta answers a legacy engine its provider's own. The written-in words are no
  *   capability: the agent reads them as a label (`agentEngineDeclarations` in src/lib/agent/engine-view.ts).
  * - `schemaRefreshPattern`: the record's declared pattern (`EngineRecord.schemaRefreshPattern`, clause M-96), or
@@ -313,7 +313,7 @@ function sqlStatementMembers(
     ...(identifierQuoting === null ? {} : { identifierQuoting }),
     ...(terminator === "none" ? { statementTerminator: "none" as const } : {}),
     ...(previewTimeWindow === null ? {} : { previewTimeWindow }),
-    ...(selectRowBound === "top" ? { selectRowBound: "top" as const } : {}),
+    ...(selectRowBound === "limit" ? {} : { selectRowBound }),
     ...(constantPredicate ? {} : { supportsConstantPredicate: false }),
     ...(multiRowInsert ? {} : { supportsMultiRowInsert: false }),
   };

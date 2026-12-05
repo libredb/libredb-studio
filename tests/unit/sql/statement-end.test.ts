@@ -185,7 +185,7 @@ describe("readStatementEnd", () => {
 
     test.each<[string, string, DatabaseType]>([
       ["a table name opening with a hash", "SELECT * FROM #tmp", "db2"],
-      ["an Oracle identifier carrying a hash", "SELECT * FROM EMP WHERE ID# = 1", "oracle"],
+      ["an identifier carrying a hash", "SELECT * FROM EMP WHERE ID# = 1", "db2"],
       ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", "postgres"],
     ])("a code grammar keeps %s as the statement's own text and allows the cut", (_label, sql, type) => {
       expect(readStatementEnd(sql, resolveSqlGrammar(type))).toEqual({ end: sql.length, rewritable: true });

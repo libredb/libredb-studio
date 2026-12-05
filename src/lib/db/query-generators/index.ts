@@ -3,7 +3,6 @@ import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.gen
 import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, holdsFunction, slotFunctionTable } from "@/lib/db/function-table";
 import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generators";
-import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
 import { JSON_NAMING } from "@/lib/db/query-generators/json-naming";
 import { templateGenerators } from "@/lib/db/query-generators/request-template";
 import type { BundledQueryDialect } from "@/lib/db/query-dialects";
@@ -137,14 +136,10 @@ export interface SqlGeneratorFunctions {
  * a package's own generator function runs is decided with the first package that fills a slot (clause S-22).
  */
 export const SQL_GENERATOR_FUNCTIONS: SqlGeneratorFunctions = Object.freeze({
-  quotes: slotFunctionTable("generatorQuote", {
-    oracle: ORACLE_GENERATOR_QUOTE,
-  }),
+  quotes: slotFunctionTable<SqlEngineGenerators["quote"]>("generatorQuote", {}),
   tables: slotFunctionTable<NonNullable<SqlEngineGenerators["table"]>>("generatorTable", {}),
   selects: slotFunctionTable<NonNullable<SqlEngineGenerators["select"]>>("generatorSelect", {}),
-  selectLists: slotFunctionTable("generatorSelectList", {
-    oracle: ORACLE_GENERATOR_SELECT_LIST,
-  }),
+  selectLists: slotFunctionTable<NonNullable<SqlEngineGenerators["selectList"]>>("generatorSelectList", {}),
 });
 
 /**

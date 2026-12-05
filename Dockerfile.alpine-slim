@@ -51,14 +51,9 @@
 # configs are out of every image rather than out of the smallest one - it was
 # never a size trade, it is issue #124 closing for the container channel.
 #
-# WHAT IT DOES NOT GIVE UP: every other engine including Oracle Thin, the agent,
+# WHAT IT DOES NOT GIVE UP: every other engine, the agent,
 # the embedded LibreDB store, the SQLite sample, RBAC, OIDC, and the
 # bind-address resolver.
-#
-# ORACLE THIN STAYS, unlike the five native Thick addons that `Dockerfile.alpine`
-# drops for having no musl Instant Client to load. The driver is pure JavaScript
-# in Thin mode and Next's output tracing delivers it at 1.3 MB - too little to
-# buy by losing an engine, in an image this size.
 #
 # MONACO'S WORKERS STAY, and this is the one saving that looks free and is not.
 # `min/vs` carries ~16 MB of language workers, ~13 MB of it two copies of the TS
@@ -114,6 +109,7 @@ COPY packages/provider-mysql/package.json ./packages/provider-mysql/
 COPY packages/provider-neo4j/package.json ./packages/provider-neo4j/
 COPY packages/provider-netconf/package.json ./packages/provider-netconf/
 COPY packages/provider-opcua/package.json ./packages/provider-opcua/
+COPY packages/provider-oracle/package.json ./packages/provider-oracle/
 COPY packages/provider-oxia/package.json ./packages/provider-oxia/
 COPY packages/provider-prometheus/package.json ./packages/provider-prometheus/
 COPY packages/provider-qdrant/package.json ./packages/provider-qdrant/
@@ -221,7 +217,6 @@ RUN set -eux; \
     test -f public/monaco/vs/nls/lang/tr.js; \
     test "$(find public/monaco/vs -maxdepth 1 -name '*.worker-*.js' | wc -l)" \
          -eq "$(find node_modules/monaco-editor/min/vs -maxdepth 1 -name '*.worker-*.js' | wc -l)"; \
-    test -d .next/standalone/node_modules/oracledb; \
     test -f .next/standalone/node_modules/@libredb/provider-loader/index.cjs; \
     test ! -e node_modules/@duckdb; \
     du -sh .next/standalone node_modules public

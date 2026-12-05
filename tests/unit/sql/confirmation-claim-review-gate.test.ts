@@ -39,7 +39,7 @@ const realRegister = { ...(await import("@libredb/grant-register")) };
 mock.module("@libredb/grant-register", () => ({
   ...realRegister,
   readGrantRegister: plantedRegisterReader(realRegister, {
-    oracle: { grammarSha256: null },
+    libredb: { grammarSha256: null },
     postgres: { confirmExemptForms: [["DELETE", "FROM"]] },
   }),
 }));
@@ -103,18 +103,18 @@ afterEach(() => {
 
 describe("a grammar its register row did not review", () => {
   test("a grammar Studio did not review asks about every statement", () => {
-    expect(legacyEngineGrants("oracle").reviewedGrammar).toBe(false);
-    expect(isDangerousQuery("SELECT 1", "oracle")).toBe(true);
-    expect(isDangerousQuery("", "oracle")).toBe(true);
+    expect(legacyEngineGrants("libredb").reviewedGrammar).toBe(false);
+    expect(isDangerousQuery("SELECT 1", "libredb")).toBe(true);
+    expect(isDangerousQuery("", "libredb")).toBe(true);
     // Nothing of the text is read, so no run is reported unreadable.
-    expect(hasUnreadableRun("SELECT 'x", "oracle")).toBe(false);
-    expect(confirmationVerdict("SELECT 1", readingOfType("oracle"), "census")).toEqual({
+    expect(hasUnreadableRun("SELECT 'x", "libredb")).toBe(false);
+    expect(confirmationVerdict("SELECT 1", readingOfType("libredb"), "census")).toEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: null,
     });
     // Every other engine's reads still run.
-    expect(isDangerousQuery("SELECT 1", "postgres")).toBe(false);
+    expect(isDangerousQuery("SELECT 1", "db2")).toBe(false);
   });
 });
 

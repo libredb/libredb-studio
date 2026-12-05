@@ -140,23 +140,6 @@ describe("parseConnectionString", () => {
     });
   });
 
-  describe("oracle:// URLs", () => {
-    test("parses oracle URL", () => {
-      const result = parseConnectionString("oracle://sys:oracle@dbhost:1521/orcl");
-      expect(result).not.toBeNull();
-      expect(result!.type).toBe("oracle");
-      expect(result!.host).toBe("dbhost");
-      expect(result!.port).toBe("1521");
-      expect(result!.user).toBe("sys");
-      expect(result!.database).toBe("orcl");
-    });
-
-    test("uses default port 1521 when omitted", () => {
-      const result = parseConnectionString("oracle://user:pass@host/db");
-      expect(result!.port).toBe("1521");
-    });
-  });
-
   // ── Db2 LUW (#786) ──────────────────────────────────────────────────────
 
   describe("db2:// URLs", () => {
@@ -308,10 +291,6 @@ describe("detectConnectionStringType", () => {
     expect(detectConnectionStringType("postgresql://host")).toBe("postgres");
   });
 
-  test("detects oracle://", () => {
-    expect(detectConnectionStringType("oracle://host")).toBe("oracle");
-  });
-
   test("returns null for unknown protocol", () => {
     expect(detectConnectionStringType("ftp://host")).toBeNull();
   });
@@ -322,7 +301,7 @@ describe("detectConnectionStringType", () => {
 
   test("is case insensitive", () => {
     expect(detectConnectionStringType("POSTGRES://host")).toBe("postgres");
-    expect(detectConnectionStringType("Oracle://host")).toBe("oracle");
+    expect(detectConnectionStringType("DB2://host")).toBe("db2");
   });
 
   test("trims whitespace before detecting", () => {
@@ -456,7 +435,6 @@ describe("parseConnectionString: case-insensitive schemes (#1916)", () => {
     ["POSTGRES", "postgres", "5432"],
     ["Postgres", "postgres", "5432"],
     ["POSTGRESQL", "postgres", "5432"],
-    ["ORACLE", "oracle", "1521"],
     ["DB2", "db2", "50000"],
   ] as const)("parses %s:// URLs without regard to scheme case", (scheme, type, port) => {
     const uri = `${scheme}://User:PaSS@Host/MyDB`;

@@ -104,8 +104,8 @@ describe("the db and open readers of a grant", () => {
   test("each db and open reader answers the connection's installed record's grant, not Studio's table", async () => {
     const postgres = connectionOf("postgres", { host: "db.internal", port: 5432, user: "app" });
     // A server engine whose crafted record below opens a local file that one handle holds.
-    const file = connectionOf("oracle", { database: path.join(tmpdir(), "record-grant-readers.db") });
-    const memory = connectionOf("oracle", { database: ":memory:" });
+    const file = connectionOf("db2", { database: path.join(tmpdir(), "record-grant-readers.db") });
+    const memory = connectionOf("db2", { database: ":memory:" });
     const certificate = path.join(tmpdir(), "record-grant-readers", "client.pem");
     const exemption = Object.freeze({ column: "^opaque_id$", reason: "An opaque id no rule needs to mask." });
     // An engine that draws no port field and whose row refuses a tunnel, read at run time: BigQuery's and Firestore's
@@ -137,7 +137,7 @@ describe("the db and open readers of a grant", () => {
         hostPathFields: Object.freeze(["clientCertificatePath"] as const),
         servesOneSession: "The engine serves its object tree from the editor's session in this test.",
       },
-      oracle: { singleWriterFile: true, opensLocalFile: true },
+      db2: { singleWriterFile: true, opensLocalFile: true },
       [portless]: { sshTunnel: null },
     });
     await withCatalog(catalog, async () => {

@@ -368,7 +368,7 @@ function PerformanceSummaryCard({
  * `getSlowQueries` and `getActiveSessions`, and MonitoringDashboard overrides neither (it
  * sets only the three `include*` flags). The providers that fill the session list apply the
  * ceiling in SQL or in memory - `$2` in postgres.ts, `LIMIT` in packages/provider-mysql/src/session.ts, `SELECT TOP` in
- * packages/provider-mssql/src/session.ts, `ROWNUM <=` in oracle/index.ts, `.slice(0, limit)` over `currentOp` in MongoDB's provider package -
+ * packages/provider-mssql/src/session.ts, `ROWNUM <=` in packages/provider-oracle/src/session.ts, `.slice(0, limit)` over `currentOp` in MongoDB's provider package -
  * so a server past either ceiling hands this card a truncated list and nothing in the
  * payload says how much was cut.
  *

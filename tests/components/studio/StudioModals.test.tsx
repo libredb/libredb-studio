@@ -129,60 +129,15 @@ describe("StudioModals: the connection's type reaches the Test Data and import d
     defaultPort: 1521,
     objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true }],
   } as unknown as ProviderCapabilities;
-  const oracle = {
-    activeConnection: { ...mockPostgresConnection, type: "oracle" as const },
-    databaseType: "oracle" as const,
+  const db2 = {
+    activeConnection: { ...mockPostgresConnection, type: "db2" as const },
+    databaseType: "db2" as const,
     schema: [orderItems],
     capabilities: oracleShaped,
   };
 
   afterEach(() => {
     cleanup();
-  });
-
-  test("the Test Data statement for an Oracle connection is quoted by Oracle's row", () => {
-    const { baseElement } = renderModals(
-      { config: DEFAULT_MASKING_CONFIG, enabled: false, role: "admin" },
-      {
-        ...oracle,
-        showCodeGenerator: false,
-        profilerPath: null,
-        showTestDataGenerator: true,
-        testDataPath: ["shop", "Order Items"],
-      },
-    );
-    expect(baseElement.textContent ?? "").toContain('INSERT INTO "shop"."Order Items" ("order date")');
-  });
-
-  test("the import statement for an Oracle connection is quoted by Oracle's row", () => {
-    const { baseElement } = renderModals(
-      { config: DEFAULT_MASKING_CONFIG, enabled: false, role: "admin" },
-      { ...oracle, showCodeGenerator: false, profilerPath: null, showImport: true, importModalOpen: true },
-    );
-    const content = "order date\n2026-01-01";
-    const origFileReader = globalThis.FileReader;
-    // The reader answers at once, so the upload is parsed inside the act below.
-    globalThis.FileReader = class {
-      onload = null as ((e: { target: { result: string } }) => void) | null;
-      readAsText() {
-        this.onload?.({ target: { result: content } });
-      }
-    } as unknown as typeof FileReader;
-    try {
-      const input = baseElement.querySelector('input[type="file"]') as HTMLInputElement;
-      Object.defineProperty(input, "files", { value: [new File([content], "data.csv", { type: "text/csv" })] });
-      act(() => {
-        fireEvent.change(input);
-      });
-    } finally {
-      globalThis.FileReader = origFileReader;
-    }
-    act(() => fireEvent.click(within(baseElement).getByText("Configure Import")));
-    const select = within(baseElement).getByLabelText("Select Table") as HTMLSelectElement;
-    act(() => fireEvent.change(select, { target: { value: pathKey(["shop", "Order Items"]) } }));
-    act(() => fireEvent.click(within(baseElement).getByText("Review SQL")));
-    // Only the address is quoted here: an existing table's columns stay as the mapping spells them.
-    expect(baseElement.querySelector("pre")?.textContent ?? "").toContain('INSERT INTO "shop"."Order Items" (');
   });
 });
 

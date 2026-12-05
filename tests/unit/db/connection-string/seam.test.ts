@@ -190,11 +190,13 @@ describe("the engine connection string modules", () => {
   });
 
   test("an engine module that imports another engine's module fails by name", () => {
-    const oracle = MODULES.find(({ id }) => id === "oracle");
-    if (oracle === undefined) throw new Error("no oracle module");
-    const planted = 'import { POSTGRES_PASTE_READER } from "@/lib/db/providers/sql/postgres-connection-string";\n';
-    expect(engineFindings("oracle", oracle.path, planted)).toEqual([
-      `oracle: ${relative(ROOT, oracle.path)} imports @/lib/db/providers/sql/postgres-connection-string`,
+    // PostgreSQL's flat module stands in for the flat modules Oracle's and MySQL's moves into their provider packages
+    // took with them.
+    const flat = MODULES.find(({ id }) => id === "postgres");
+    if (flat === undefined) throw new Error("no postgres module");
+    const planted = 'import { x } from "@/lib/db/providers/sql/db2/connection-string";\n';
+    expect(engineFindings("postgres", flat.path, planted)).toEqual([
+      `postgres: ${relative(ROOT, flat.path)} imports @/lib/db/providers/sql/db2/connection-string`,
     ]);
     for (const forbidden of [
       "@/lib/connection-string-parser",
@@ -202,11 +204,10 @@ describe("the engine connection string modules", () => {
       "@/lib/db-ui-config",
       "@/lib/db/connection-string/index",
       "@/lib/db/connection-string",
-      "./no-connection",
     ]) {
-      expect(engineFindings("oracle", oracle.path, `import { x } from "${forbidden}";\n`)).toHaveLength(1);
+      expect(engineFindings("postgres", flat.path, `import { x } from "${forbidden}";\n`)).toHaveLength(1);
     }
-    expect(engineFindings("oracle", oracle.path, `import { x } from "${DB2_OWN}";\n`)).toHaveLength(1);
+    expect(engineFindings("postgres", flat.path, `import { x } from "${DB2_OWN}";\n`)).toHaveLength(1);
     const db2 = MODULES.find(({ id }) => id === "db2");
     if (db2 === undefined) throw new Error("no db2 module");
     expect(engineFindings("db2", db2.path, `import { x } from "${DB2_OWN}";\n`)).toEqual([]);
@@ -214,12 +215,12 @@ describe("the engine connection string modules", () => {
     expect(engineFindings("db2", db2.path, 'import { x } from "@/lib/db/providers/sql/duckdb/client";\n')).toHaveLength(
       1,
     );
-    // A flat module shares its directory with other engines, so a sibling engine's module there is another engine's.
-    expect(engineFindings("oracle", oracle.path, 'import { x } from "./postgres-connection-string";\n')).toEqual([
-      `oracle: ${relative(ROOT, oracle.path)} imports ./postgres-connection-string`,
-    ]);
-    expect(engineFindings("oracle", oracle.path, 'import { SSL } from "@/lib/types";\n')).toHaveLength(1);
-    expect(engineFindings("oracle", oracle.path, 'import type { SSLMode } from "@/lib/types";\n')).toEqual([]);
+    expect(engineFindings("postgres", flat.path, 'import { SSL } from "@/lib/types";\n')).toHaveLength(1);
+    expect(engineFindings("postgres", flat.path, 'import type { SSLMode } from "@/lib/types";\n')).toEqual([]);
+  });
+
+  test.each(MODULES.map(({ id, path }) => [id, path] as const))("%s imports only the registry's leaves", (id, path) => {
+    expect(engineFindings(id, path, readFileSync(path, "utf8"))).toEqual([]);
   });
 
   test.each(MODULES.map(({ id, path }) => [id, path] as const))(

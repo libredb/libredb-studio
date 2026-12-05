@@ -5,7 +5,7 @@
  */
 
 import { describe, test, expect } from "bun:test";
-import { oracleColumnTypes, postgresColumnType, postgresColumnTypes } from "@/lib/db/providers/sql/column-types";
+import { postgresColumnType, postgresColumnTypes } from "@/lib/db/providers/sql/column-types";
 
 describe("postgresColumnType", () => {
   test("names the built-in OIDs the way PostgreSQL names them", () => {
@@ -78,12 +78,5 @@ describe("the per-driver result wrappers", () => {
 
   test("postgres: a result with no fields at all declares nothing", () => {
     expect(postgresColumnTypes(undefined)).toEqual({});
-  });
-
-  test("oracle: dbTypeName is Oracle's own spelling, taken as it comes", () => {
-    expect(oracleColumnTypes([{ name: "ID", dbTypeName: "NUMBER" }, { name: "X" }])).toEqual({
-      columnTypes: { ID: "NUMBER" },
-    });
-    expect(oracleColumnTypes(undefined)).toEqual({});
   });
 });

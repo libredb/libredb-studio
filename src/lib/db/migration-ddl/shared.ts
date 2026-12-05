@@ -81,11 +81,18 @@ export const insideCreateTableForeignKey = (fk: ForeignKeyDdl): InsideOrAfter =>
 export const standardDropForeignKey: TableDdlWritten["dropForeignKey"] = (constraint, table) =>
   `ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${constraint};`;
 
+/** The foreign key dropped without the IF EXISTS extension, for a grammar that takes none there. */
+export const bareDropForeignKey: TableDdlWritten["dropForeignKey"] = (constraint, table) =>
+  `ALTER TABLE ${table} DROP CONSTRAINT ${constraint};`;
+
 export const standardCreateIndex: TableDdlWritten["createIndex"] = (index: IndexDdl, table) =>
   `CREATE ${index.unique ? "UNIQUE " : ""}INDEX ${index.name} ON ${table} (${index.columns.join(", ")});`;
 
 export const standardDropIndex: TableDdlWritten["dropIndex"] = (index) =>
   `DROP INDEX IF EXISTS ${index.qualifiedName};`;
+
+/** The index dropped without the IF EXISTS extension, for a grammar that takes none there. */
+export const bareDropIndex: TableDdlWritten["dropIndex"] = (index) => `DROP INDEX ${index.qualifiedName};`;
 
 export const standardAddColumn: TableDdlWritten["addColumn"] = (definition, table) =>
   `ALTER TABLE ${table} ADD COLUMN ${definition};`;
@@ -114,3 +121,6 @@ export const standardModifyColumn: TableDdlWritten["modifyColumn"] = (col, colum
 };
 
 export const standardDropTable: TableDdlWritten["dropTable"] = (table) => `DROP TABLE IF EXISTS ${table};`;
+
+/** The table dropped without the IF EXISTS extension, for a grammar that takes none there. */
+export const bareDropTable: TableDdlWritten["dropTable"] = (table) => `DROP TABLE ${table};`;

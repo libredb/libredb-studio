@@ -11,11 +11,6 @@
 import { describe, expect, test } from "bun:test";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
-import {
-  ORACLE_BOUND_EDIT,
-  ORACLE_COLUMN_WRITERS,
-  ORACLE_TEMPORAL_LITERAL,
-} from "@/lib/db/providers/sql/oracle-sql-writing";
 import { randomUUID } from "node:crypto";
 import { SHARED_SQL_WRITING_FUNCTIONS, type SqlWritingSlot } from "@libredb/provider-sdk/sql";
 import {
@@ -248,15 +243,14 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       note: "-- keyed on the first column",
       clause: createTableKeyClause,
     });
-    expect(Object.keys(SQL_WRITING.oracle.inlineEdit)).toContain("boundEdit");
     // A composition of an entry stating every hook null leaves every hook out.
     const bare = composeSqlWriting(
-      "oracle",
+      "postgres",
       {
-        ...BUNDLED_SQL_WRITING.oracle,
+        ...BUNDLED_SQL_WRITING.postgres,
         temporalLiteral: null,
-        inlineEdit: { ...BUNDLED_SQL_WRITING.oracle.inlineEdit, boundEdit: null },
-        export: { ...BUNDLED_SQL_WRITING.oracle.export, columnWriters: null, typedLiteral: null },
+        inlineEdit: { ...BUNDLED_SQL_WRITING.postgres.inlineEdit, boundEdit: null },
+        export: { ...BUNDLED_SQL_WRITING.postgres.export, columnWriters: null, typedLiteral: null },
       },
       SQL_WRITING_FUNCTIONS,
     );
@@ -398,12 +392,12 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     }
     expect(bound).toBe(23);
     // A legacy engine whose own table holds functions binds a vocabulary name too.
-    const oracle = composeSqlWriting(
-      "oracle",
-      { ...BUNDLED_SQL_WRITING.oracle, escapeLiteral: "literalUnicode" },
+    const duckdb = composeSqlWriting(
+      "duckdb",
+      { ...BUNDLED_SQL_WRITING.duckdb, escapeLiteral: "literalUnicode" },
       SQL_WRITING_FUNCTIONS,
     );
-    expect(oracle.escapeLiteral).toBe(shared.literalUnicode);
+    expect(duckdb.escapeLiteral).toBe(shared.literalUnicode);
 
     // Any other name is refused naming the engine, the name and the slot: a slot's own name, another slot's vocabulary
     // name, a name no table holds and an inherited member of an object.
@@ -478,9 +472,6 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     // are bound by name in `shared` alone.
     const bindings = (Object.keys(SLOT_NAMES) as OwnKind[]).flatMap((kind) => Object.keys(SQL_WRITING_FUNCTIONS[kind]));
     expect(bindings.length).toBeGreaterThan(0);
-    expect(SQL_WRITING_FUNCTIONS.temporalLiterals.oracle?.temporalLiteral).toBe(ORACLE_TEMPORAL_LITERAL);
-    expect(SQL_WRITING_FUNCTIONS.boundEdits.oracle?.boundEdit).toBe(ORACLE_BOUND_EDIT);
-    expect(SQL_WRITING_FUNCTIONS.columnWriters.oracle?.columnWriters).toBe(ORACLE_COLUMN_WRITERS);
     // No bundled engine binds a declaration from a sample since the last that did moved into its package.
     expect(SQL_WRITING_FUNCTIONS.declareFromSamples).toEqual({});
     // No vocabulary name is a slot's own name, so an engine's own name is never read as a shared one.

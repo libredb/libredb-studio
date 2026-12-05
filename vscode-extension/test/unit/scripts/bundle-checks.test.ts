@@ -184,6 +184,7 @@ describe("childViolations", () => {
       "node_modules/ssh2/",
     ],
     ["an external on neither CHILD_EXTERNALS nor OPTIONAL_REQUIRES", [], ["better-sqlite3"], "better-sqlite3"],
+    ["the Oracle driver left external, which its provider package bundles", [], ["oracledb"], "oracledb"],
   ];
   for (const [label, inputs, externals, prefix] of cases) {
     it(`refuses ${label}`, () => {
@@ -205,7 +206,7 @@ describe("childViolations", () => {
   it("keeps a child of the factory, a driver, Node built-ins and the listed externals", () => {
     const clean = metafile(
       ["src/backend/main.ts", "../src/lib/db/factory.ts", "../node_modules/pg/lib/index.js"],
-      ["node:fs", "fs", "oracledb", "@duckdb/node-api", "../build/Release/sshcrypto.node"],
+      ["node:fs", "fs", "db2-node", "@duckdb/node-api", "../build/Release/sshcrypto.node"],
     );
     assert.deepEqual(childViolations(clean, wd), []);
   });

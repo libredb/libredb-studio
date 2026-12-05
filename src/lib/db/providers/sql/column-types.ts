@@ -10,7 +10,7 @@ import type { QueryResult } from "@/lib/types";
  * the two search engines). The four node drivers do not: `pg` reports a `pg_type` OID,
  * `mysql2` a protocol type code plus flags, and only `oracledb` (`dbTypeName`) and
  * `mssql` (`type.declaration`) hand over a name - so those two need no table here and
- * read their metadata directly in their own providers (SQL Server's in its provider package).
+ * read their metadata directly in their own provider packages.
  * MySQL's table and wrapper are in its provider package (packages/provider-mysql/src/column-types.ts).
  *
  * Why this matters, and why nothing here looks at a VALUE: a value-shaped guess can
@@ -34,9 +34,9 @@ import type { QueryResult } from "@/lib/types";
 
 /**
  * The collector of one result's declared types is the SDK's (`@libredb/provider-sdk/sql`), shared with the provider
- * packages; SQLite and Db2 call it directly, the Postgres and Oracle results spread it through their wrappers below,
- * and SQL Server's and MySQL's packages through their own. Each wrapper and its table move into its engine's package
- * with that engine.
+ * packages; SQLite and Db2 call it directly, the Postgres results spread it through their wrapper below, and SQL
+ * Server's, MySQL's and Oracle's packages through their own. Each wrapper and its table move into its engine's
+ * package with that engine.
  */
 export { declaredColumnTypes };
 
@@ -261,33 +261,6 @@ export function postgresColumnTypes(
     (fields ?? []).map((field) => [
       field.name,
       field.dataTypeID === undefined ? undefined : postgresColumnType(field.dataTypeID, userTypes),
-    ]),
-  );
-}
-
-/**
- * `oracledb`'s `metaData`, which needs no table: it carries `dbTypeName` - Oracle's
- * own spelling, uppercase as `ALL_TAB_COLUMNS.DATA_TYPE` has it. Measured on Oracle
- * Free 23ai over `r5_types`: `NUMBER`, `BINARY_DOUBLE`, `VARCHAR2`, `CLOB`,
- * `TIMESTAMP`, `DATE`, `BLOB`, and `TIMESTAMP WITH TIME ZONE` for `SYSTIMESTAMP`.
- *
- * `precision`/`scale` sit beside it (10 and 2 for `NUMBER(10,2)`) and are deliberately
- * left out, for the reason MySQL's package leaves its own out: `DATA_TYPE` is the type, and a computed column
- * reports precision 0 (`COUNT(*)`) or scale -127 (`1/3`), which no `NUMBER(p,s)` built
- * from them would mean.
- */
-export interface OracleColumnMetadata {
-  name: string;
-  dbTypeName?: unknown;
-}
-
-export function oracleColumnTypes(
-  metaData: readonly OracleColumnMetadata[] | undefined,
-): Pick<QueryResult, "columnTypes"> {
-  return declaredColumnTypes(
-    (metaData ?? []).map((column) => [
-      column.name,
-      typeof column.dbTypeName === "string" ? column.dbTypeName : undefined,
     ]),
   );
 }

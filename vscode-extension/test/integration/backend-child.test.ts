@@ -418,7 +418,6 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
     const outside: WireConnection[] = [
       { id: "gate-duckdb", name: "it gate duckdb", type: "duckdb", host: "127.0.0.1", port: 1, createdAt },
       { id: "gate-db2", name: "it gate db2", type: "db2", host: "127.0.0.1", port: 1, createdAt },
-      { id: "gate-oracle", name: "it gate oracle", type: "oracle", host: "127.0.0.1", port: 1, createdAt },
     ];
     for (const connection of outside) {
       const refused = await errorOf(session.connection.sendRequest(METHODS.testConnection, params(connection)));
@@ -429,7 +428,7 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
       );
       assert.deepEqual(refused.data, { code: "CONFIG_ERROR", kind: "config", outcome: "unknown" });
     }
-    assert.doesNotMatch(session.stdout(), /\[DB\] Creating (duckdb|db2|oracle) provider/);
+    assert.doesNotMatch(session.stdout(), /\[DB\] Creating (duckdb|db2) provider/);
     assert.doesNotMatch(session.stderr(), /Cannot find module/);
   });
 

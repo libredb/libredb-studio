@@ -58,7 +58,7 @@ const operatorCatalog = plantedClientCatalog(
 const sshTunnelCatalogs: ClientCatalog[] = [];
 
 const DEFAULT_PORTS: Record<string, string> = {
-  oracle: "1521",
+  db2: "1521",
   acmeformauthdb: "27017",
   acmeformsasl: "9092",
   mssql: "1433",
@@ -119,14 +119,16 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
     "schema",
     "role",
   ],
-  // The four engines with a field of their own that `buildConnection` wrote by type id until it read these lists.
-  oracle: ["host", "port", "user", "password", "database", "serviceName"],
+  // The four engines with a field of their own that `buildConnection` wrote by type id until it read these lists, Oracle's
+  // service name now the planted package engine's below.
   mssql: ["host", "port", "user", "password", "database", "instanceName"],
   couchbase: ["host", "port", "user", "password", "database", "connectionString"],
   // The planted engine that takes core's authentication database field, the database its users are looked up in.
   acmeformauthdb: ["host", "port", "user", "password", "database", "authSource"],
   // The planted engine that takes core's local data centre field, the one its driver balances against.
   acmeformdatacentre: ["host", "port", "user", "password", "database", "localDataCenter"],
+  // The planted engine that takes core's service name field, placed behind Advanced.
+  acmeformservice: ["host", "port", "user", "password", "database", "serviceName"],
 };
 const mockFields = (type: string): string[] =>
   MOCK_CONNECTION_FIELDS[type] ?? ["host", "port", "user", "password", "database"];
@@ -176,7 +178,7 @@ const mockFieldShown = (config: { label: string }, field: string, connection: Re
 // Where the four engines with a placeable field draw it, as in the real table: the dialog's layout reads it, and the
 // hook opens the Advanced accordion for a loaded or imported value of a field placed there.
 const MOCK_PLACEMENT: Record<string, Record<string, "open" | "advanced">> = {
-  oracle: { serviceName: "advanced" },
+  acmeformservice: { serviceName: "advanced" },
   mssql: { instanceName: "advanced" },
   acmeformauthdb: { authSource: "open" },
   acmeformdatacentre: { localDataCenter: "open" },
@@ -273,7 +275,7 @@ const guardedPostgres = (): ClientCatalog => withGrants(bundledClientCatalog(), 
  * dialog saves on its defaults, rather than the first such shipped engine in id order, which need not save on them.
  */
 const OPEN_OTHER_THAN_POSTGRES: DatabaseType = (() => {
-  const type = (["mysql", "oracle", "db2"] as const).find((candidate) => writeReach[candidate] === "open");
+  const type = (["mysql", "duckdb", "db2"] as const).find((candidate) => writeReach[candidate] === "open");
   if (type === undefined) throw new Error("no networked stand-in has write reach open");
   return type;
 })();
@@ -535,10 +537,10 @@ describe("useConnectionForm", () => {
     const { result } = renderHook(() => useConnectionForm(defaultProps));
 
     act(() => {
-      result.current.setType("oracle");
+      result.current.setType("db2");
     });
 
-    expect(result.current.type).toBe("oracle");
+    expect(result.current.type).toBe("db2");
   });
 
   // ── Populate from editConnection ───────────────────────────────────────────
@@ -582,7 +584,7 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-first-commit",
       name: "Committed First",
-      type: "oracle",
+      type: "db2",
       host: "db.first-commit.example",
       port: 1521,
       createdAt: new Date(),
@@ -607,7 +609,7 @@ describe("useConnectionForm", () => {
       return form;
     });
 
-    expect(firstCommit.type).toBe("oracle");
+    expect(firstCommit.type).toBe("db2");
     expect(firstCommit.host).toBe("db.first-commit.example");
     expect(firstCommit.name).toBe("Committed First");
   });
@@ -747,7 +749,7 @@ describe("useConnectionForm", () => {
         | undefined;
 
     const changed: Record<string, unknown> = {
-      type: "oracle",
+      type: "db2",
       port: "1521",
       host: "db.example.com",
       mongoConnectionMode: "connectionString",
@@ -778,13 +780,12 @@ describe("useConnectionForm", () => {
   });
 
   describe("an edit target replaced by another without passing through null (#1156)", () => {
-    const securedOracle: DatabaseConnection = {
-      id: "ora-x",
-      name: "Oracle X",
-      type: "oracle",
-      host: "ora.x",
-      port: 1521,
-      serviceName: "XPDB",
+    const securedDb2: DatabaseConnection = {
+      id: "db2-x",
+      name: "Db2 X",
+      type: "db2",
+      host: "db2.x",
+      port: 50000,
       createdAt: new Date(),
       ssl: {
         mode: "verify-full",
@@ -853,10 +854,10 @@ describe("useConnectionForm", () => {
       const onConnect = mock((_connection: DatabaseConnection) => {});
       const props = { ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) };
       const { result, rerender } = renderHook((p) => useConnectionForm(p), {
-        initialProps: { ...props, isOpen: true, editConnection: securedOracle },
+        initialProps: { ...props, isOpen: true, editConnection: securedDb2 },
       });
       expect(result.current.sshEnabled).toBe(true);
-      rerender({ ...props, isOpen: false, editConnection: securedOracle });
+      rerender({ ...props, isOpen: false, editConnection: securedDb2 });
       rerender({ ...props, isOpen: true, editConnection: plainPostgres });
 
       await expectPlainTarget(result, onConnect);
@@ -866,7 +867,7 @@ describe("useConnectionForm", () => {
       const onConnect = mock((_connection: DatabaseConnection) => {});
       const props = { ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) };
       const { result, rerender } = renderHook((p) => useConnectionForm(p), {
-        initialProps: { ...props, isOpen: true, editConnection: securedOracle },
+        initialProps: { ...props, isOpen: true, editConnection: securedDb2 },
       });
       expect(result.current.sshEnabled).toBe(true);
       rerender({ ...props, isOpen: true, editConnection: plainPostgres });
@@ -1054,7 +1055,7 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-closed",
       name: "Closed But Editing",
-      type: "oracle",
+      type: "db2",
       host: "closed.example.com",
       port: 1521,
       database: "closeddb",
@@ -2127,7 +2128,7 @@ describe("useConnectionForm", () => {
     const editConn: DatabaseConnection = {
       id: "edit-1",
       name: "Edit Conn",
-      type: "oracle",
+      type: "db2",
       host: "localhost",
       port: 1521,
       createdAt: new Date(),
@@ -2155,7 +2156,7 @@ describe("useConnectionForm", () => {
 
     const types = result.current.dbTypes.map((t: { value: string }) => t.value);
     expect(types).toContain("postgres");
-    expect(types).toContain("oracle");
+    expect(types).toContain("db2");
 
     // Each entry has value, label, icon, color
     const first = result.current.dbTypes[0];
@@ -2201,25 +2202,37 @@ describe("useConnectionForm", () => {
     expect(result.current.testResult!.message).toContain("Network error");
   });
 
-  // ── Edit mode with Oracle serviceName ──────────────────────────────────
+  // ── Edit mode with a serviceName placed behind Advanced ────────────────
+  //
+  // A planted package engine that takes core's service name field behind Advanced, rendered in a catalog that serves
+  // it: no engine Studio bundles takes the field since Oracle moved into its provider package.
 
-  test("populates Oracle serviceName and showAdvanced in edit mode", () => {
+  const SERVICE_ENGINE = "acmeformservice";
+  const serviceCatalog = plantedClientCatalog([SERVICE_ENGINE], [], {
+    [SERVICE_ENGINE]: (engine) => {
+      engine.connection.fields = ["host", "port", "user", "password", "database", "serviceName"];
+      (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "serviceName", where: "advanced" }];
+    },
+  }).client;
+
+  test("populates a serviceName placed behind Advanced and opens Advanced in edit mode", () => {
     const editConn: DatabaseConnection = {
-      id: "edit-oracle",
-      name: "Oracle DB",
-      type: "oracle",
-      host: "oracle.example.com",
+      id: "edit-service",
+      name: "Service DB",
+      type: SERVICE_ENGINE as DatabaseType,
+      host: "service.example.com",
       port: 1521,
       user: "sys",
-      password: "oraclepass",
       database: "ORCL",
       serviceName: "myservice",
       createdAt: new Date(),
     };
 
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: editConn }));
+    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: editConn }), {
+      catalog: serviceCatalog,
+    });
 
-    expect(result.current.type).toBe("oracle");
+    expect(result.current.type).toBe(SERVICE_ENGINE);
     expect(result.current.serviceName).toBe("myservice");
     expect(result.current.showAdvanced).toBe(true);
   });
@@ -2478,18 +2491,18 @@ describe("useConnectionForm", () => {
   // buildConnection in connectionString mode left: MongoDB's move took the last legacy engine whose dialog offers a
   // connection URI, and the planted engine above does not carry the string into the built connection (backlog PP383).
 
-  // ── buildConnection with Oracle serviceName ────────────────────────────
+  // ── buildConnection with a serviceName ─────────────────────────────────
 
-  test("buildConnection includes Oracle serviceName", async () => {
+  test("buildConnection includes the serviceName of an engine that takes it", async () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
     });
 
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
+    const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog: serviceCatalog });
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("oracle");
+      result.current.setType(SERVICE_ENGINE);
       result.current.setServiceName("MYSERVICE");
     });
 
@@ -2543,7 +2556,7 @@ describe("useConnectionForm", () => {
   test("a localDataCenter typed for another engine is not sent", async () => {
     // The field stays on the engine that takes it. Carrying it onto a PostgreSQL connection would
     // store a topology answer that engine has no use for, exactly as `serviceName`
-    // stays on Oracle.
+    // stays on the engine that takes it.
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
     });
@@ -2597,9 +2610,9 @@ describe("useConnectionForm", () => {
     const conn: DatabaseConnection = {
       id: "c1",
       name: "Big owner",
-      type: "oracle",
-      host: "oracle.internal",
-      port: 1521,
+      type: "db2",
+      host: "db2.internal",
+      port: 50000,
       database: "app",
       skipObjectScan: true,
       createdAt: new Date(),
@@ -2617,9 +2630,9 @@ describe("useConnectionForm", () => {
     const conn: DatabaseConnection = {
       id: "c1",
       name: "Big owner",
-      type: "oracle",
-      host: "oracle.internal",
-      port: 1521,
+      type: "db2",
+      host: "db2.internal",
+      port: 50000,
       database: "app",
       skipObjectScan: true,
       createdAt: new Date(),
@@ -2649,11 +2662,11 @@ describe("useConnectionForm", () => {
     const skipping: DatabaseConnection = {
       id: "c1",
       name: "Big owner",
-      type: "oracle",
+      type: "db2",
       skipObjectScan: true,
       createdAt: new Date(),
     };
-    const scanning: DatabaseConnection = { id: "c2", name: "Small", type: "oracle", createdAt: new Date() };
+    const scanning: DatabaseConnection = { id: "c2", name: "Small", type: "db2", createdAt: new Date() };
 
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, editConnection: skipping },
@@ -3069,7 +3082,7 @@ describe("useConnectionForm", () => {
   });
 
   test("an authSource typed for another engine is not sent", async () => {
-    // The field stays on the engine that takes it, exactly as `serviceName` stays on Oracle.
+    // The field stays on the engine that takes it, exactly as `serviceName` does.
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
     });
@@ -4463,7 +4476,7 @@ describe("a paste and the fields of the form it replaces", () => {
   test("a paste of another engine's string clears a leftover warehouse too, which that engine never sends", () => {
     const result = paste(
       "postgres://app:pw@db.example.com:5432/prod",
-      (form) => form.setType("oracle"),
+      (form) => form.setType("db2"),
       (form) => form.setWarehouse("w1"),
     );
     expect(result.current.type).toBe("postgres");

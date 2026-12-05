@@ -5,7 +5,10 @@
  * two messages, its four `number` field sets and its `ECANCEL` code left with its rules into its provider package,
  * whose classification test holds their answers, and their entries left the golden file by index. So did MySQL's
  * `Query execution was interrupted` message and its four field sets of an `errno` beside a `sqlState`, the inputs whose
- * answer only MySQL's rules gave; MySQL's other fields stay, answered by the shared words as before.
+ * answer only MySQL's rules gave; MySQL's other fields stay, answered by the shared words as before. So did Oracle's ten
+ * messages and its eight `errorNum` field sets, which its package's classification test holds. The second provider
+ * stays the label `oracle`: the classification writes the label into a message and reads nothing else of it, so each
+ * entry the golden file keeps is the answer it recorded before the move.
  */
 
 /** Messages, as drivers spell them, each reaching one branch of the classification or none. */
@@ -13,16 +16,9 @@ export const CORPUS_MESSAGES: readonly string[] = [
   "",
   "connect ECONNREFUSED 127.0.0.1:5432",
   "getaddrinfo ENOTFOUND db",
-  "NJS-138: connections to this database server version are not supported by node-oracledb in Thin mode",
-  "NJS-116: password verifier type 0x939 is not supported by node-oracledb in Thin mode",
-  "NJS-533: Advanced Networking Option service negotiation failed",
-  "NJS-529: invalid wallet content format",
-  "NJS-089: feature not supported",
-  "feature X is not supported by node-oracledb in Thin mode",
   "permission denied for table orders",
   'password authentication failed for user "app"',
   "Access denied for user 'app'@'%'",
-  "ORA-01017: invalid username/password; logon denied",
   'syntax error at or near "SELEC"',
   "canceling statement due to statement timeout",
   "canceling statement due to lock timeout",
@@ -32,9 +28,6 @@ export const CORPUS_MESSAGES: readonly string[] = [
   "Canceled.",
   "Connection timed out",
   "operation timeout",
-  "ORA-12541: TNS:no listener",
-  "ORA-12154: TNS:could not resolve the connect identifier",
-  "ORA-00942: table or view does not exist",
   'column "x" does not exist',
   'relation "y" does not exist',
   "pool is draining",
@@ -55,14 +48,6 @@ export const CORPUS_FIELDS: readonly Readonly<Record<string, unknown>>[] = [
   { sqlState: "42000", errno: 1064 },
   { errno: 1226 },
   { errno: 1142 },
-  { errorNum: 900 },
-  { errorNum: 1031 },
-  { errorNum: 1017 },
-  { errorNum: 12899 },
-  { errorNum: 1861 },
-  { errorNum: 2291 },
-  { errorNum: 6550 },
-  { errorNum: 3113 },
   { sqlstate: "08004", sqlcode: -1060 },
   { sqlcode: -30082 },
   { sqlstate: "42704", sqlcode: -204 },

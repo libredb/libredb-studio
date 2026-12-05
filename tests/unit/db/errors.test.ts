@@ -43,10 +43,6 @@ import * as errorsModule from "@/lib/db/errors";
 import { errorKind, errorOutcome } from "@/lib/db/error-record";
 import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { rowBudgetSentence } from "@/lib/db/read-only-budget";
-import {
-  describeOracleClientLoadFailure,
-  describeOracleThinModeRefusal,
-} from "@/lib/db/providers/sql/oracle-driver-errors";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 
 // ============================================================================
@@ -591,88 +587,6 @@ describe("mapDatabaseError", () => {
     expect(result2.query).toBe("SELECT SLEEP(100)");
   });
 
-  test("Oracle ORA-01017 maps to AuthenticationError", () => {
-    const err = new Error("ORA-01017: invalid username/password; logon denied");
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(AuthenticationError);
-  });
-
-  test("Oracle ORA-12541 maps to ConnectionError", () => {
-    const err = new Error("ORA-12541: TNS:no listener");
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(ConnectionError);
-  });
-
-  test("Oracle ORA-12154 maps to ConnectionError", () => {
-    const err = new Error("ORA-12154: TNS:could not resolve the connect identifier");
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(ConnectionError);
-  });
-
-  test("Oracle ORA-00942 maps to QueryError", () => {
-    const err = new Error("ORA-00942: table or view does not exist");
-    const query = "SELECT * FROM nonexistent";
-    const result = mapDatabaseError(err, "oracle", query);
-    expect(result).toBeInstanceOf(QueryError);
-  });
-
-  test("Oracle NJS-138 (pre-12.1 server, Thin mode incompatible) maps to non-retryable DatabaseConfigError", () => {
-    const err = new Error(
-      "NJS-138: connections to this database server version are not supported by node-oracledb in Thin mode",
-    );
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(DatabaseConfigError);
-    expect(result.message).toContain("ORACLE_CLIENT_LIB_DIR");
-  });
-
-  // NJS-138 was the first Thin-mode refusal to get this treatment (#228). The
-  // rest fell through to the generic retryable ConnectionError until #538,
-  // which is the same defect class: a DBA-visible "you must use Thick mode"
-  // arriving as "try again later".
-  test("Oracle NJS-116 (10G-only password verifier) maps to non-retryable DatabaseConfigError", () => {
-    const err = new Error("NJS-116: password verifier type 0x939 is not supported by node-oracledb in Thin mode");
-    const result = mapDatabaseError(err, "oracle");
-    // The driver's own text contains "password", so the generic authentication
-    // branch would swallow this one if the Oracle check did not run first.
-    expect(result).toBeInstanceOf(DatabaseConfigError);
-    expect(result.message).toContain("ORACLE_CLIENT_LIB_DIR");
-    // The DBA-side way out, which needs no Instant Client at all.
-    expect(result.message).toContain("12C");
-  });
-
-  test("Oracle NJS-533 (native network encryption) maps to non-retryable DatabaseConfigError", () => {
-    const err = new Error(
-      "NJS-533: Advanced Networking Option service negotiation failed. Native Network Encryption " +
-        "and DataIntegrity are only supported in node-oracledb thick mode",
-    );
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(DatabaseConfigError);
-    expect(result.message).toContain("ORACLE_CLIENT_LIB_DIR");
-  });
-
-  test("Oracle NJS-089 (unimplemented Thin-mode feature) maps to non-retryable DatabaseConfigError", () => {
-    const err = new Error("NJS-089: Kerberos authentication is not supported by node-oracledb in Thin mode");
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(DatabaseConfigError);
-    expect(result.message).toContain("ORACLE_CLIENT_LIB_DIR");
-  });
-
-  test("Oracle NJS-529 (sso-only wallet) maps to non-retryable DatabaseConfigError", () => {
-    // The driver's own text (ERR_WALLET_TYPE_NOT_SUPPORTED) says nothing about
-    // Thin mode, so the generic substring branch never sees it.
-    const err = new Error("NJS-529: Invalid wallet content format. Supported format is PEM");
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(DatabaseConfigError);
-    expect(result.message).toContain("PEM");
-    expect(result.message).toContain("ORACLE_CLIENT_LIB_DIR");
-  });
-
-  test('a bare "not supported by node-oracledb in Thin mode" with no NJS code still maps to DatabaseConfigError', () => {
-    const err = new Error("LDAP naming is not supported by node-oracledb in Thin mode");
-    const result = mapDatabaseError(err, "oracle");
-    expect(result).toBeInstanceOf(DatabaseConfigError);
-  });
-
   test('"syntax error" maps to QueryError', () => {
     const err = new Error('syntax error at or near "FORM"');
     const result = mapDatabaseError(err, "postgres", "SELECT * FORM users");
@@ -781,12 +695,6 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
       "Db2 syntax error (SQLSTATE 42601)",
       shaped('An unexpected token "SELEC" was found. SQLSTATE=42601', { sqlstate: "42601", sqlcode: -104 }),
     ],
-    ["Oracle invalid SQL statement (ORA-00900)", shaped("ORA-00900: invalid SQL statement", { errorNum: 900 })],
-    ["Oracle unique constraint (ORA-00001)", shaped("ORA-00001: unique constraint violated", { errorNum: 1 })],
-    [
-      "Oracle check constraint (ORA-02290)",
-      shaped("ORA-02290: check constraint violated", { errorNum: 2290, code: "ORA-02290" }),
-    ],
   ];
 
   for (const [name, error] of statementFaults) {
@@ -822,11 +730,6 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
       shaped("OPTIMIZE TABLE is not supported", { errno: 8200, sqlState: "HY000" }),
       DatabaseError,
     ],
-    [
-      "Oracle user cancel (ORA-01013)",
-      shaped("ORA-01013: user requested cancel of current operation", { errorNum: 1013 }),
-      DatabaseError,
-    ],
     ["a system error code", shaped("write EPIPE", { code: "EPIPE" }), DatabaseError],
   ];
 
@@ -843,24 +746,17 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
  * A refused privilege is not a refused credential, and the driver's code tells them apart wherever the driver gives
  * one. Answering a missing grant as an authentication failure sent a user whose password is right to re-enter it:
  * PostgreSQL's 42501 came back as HTTP 401 "Authentication failed: permission denied for table orders". Each shape is
- * the one the installed driver raises: `pg` puts the SQLSTATE in `code`, `oracledb` in `errorNum`, `db2-node` the
- * SQLSTATE and SQLCODE in `sqlstate` and `sqlcode`. The codes and texts are each engine's reference: PostgreSQL's
- * Appendix A, Oracle's error help, and Db2's SQLSTATE and SQLCODE messages. SQL Server's, MongoDB's and MySQL's left
- * with their rules into their provider packages, whose classification tests hold them.
+ * the one the installed driver raises: `pg` puts the SQLSTATE in `code`, `db2-node` the SQLSTATE and SQLCODE in
+ * `sqlstate` and `sqlcode`. The codes and texts are each engine's reference: PostgreSQL's Appendix A and Db2's
+ * SQLSTATE and SQLCODE messages. SQL Server's, MongoDB's, MySQL's and Oracle's left with their rules into their
+ * provider packages, whose classification tests hold them.
  */
 describe("mapDatabaseError: a refused privilege is not a refused credential", () => {
   const shaped = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
-  const oracle = (message: string, errorNum: number) =>
-    shaped(message, { errorNum, code: `ORA-${String(errorNum).padStart(5, "0")}` });
 
   const privilegeRefusals: [string, Error][] = [
     ["PostgreSQL insufficient_privilege (42501)", shaped("permission denied for table orders", { code: "42501" })],
     ["PostgreSQL ownership refusal (42501)", shaped("must be owner of table orders", { code: "42501" })],
-    ["Oracle insufficient privileges (ORA-01031)", oracle("ORA-01031: insufficient privileges", 1031)],
-    [
-      "Oracle CREATE SESSION missing (ORA-01045)",
-      oracle("ORA-01045: Login denied. User READER does not have CREATE SESSION privilege.", 1045),
-    ],
     [
       "Db2 SQL0551N (42501)",
       shaped(
@@ -907,16 +803,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
     ],
     ["PostgreSQL unknown role (28000)", shaped('role "ghost" does not exist', { code: "28000" })],
     [
-      "Oracle invalid credential (ORA-01017)",
-      oracle("ORA-01017: invalid credential or not authorized; logon denied", 1017),
-    ],
-    ["Oracle null password (ORA-01005)", oracle("ORA-01005: Login denied due to invalid password.", 1005)],
-    ["Oracle locked account (ORA-28000)", oracle("ORA-28000: The account is locked; login denied.", 28000)],
-    [
-      "Oracle expired account (ORA-28001)",
-      oracle("ORA-28001: The account has expired. The password must be changed.", 28001),
-    ],
-    [
       "Db2 SQL30082N (security processing failed)",
       shaped(
         'SQL Error [SQLSTATE=08001, SQLCODE=-30082]: Security processing failed with reason "24" ("USERNAME AND/OR PASSWORD INVALID").',
@@ -943,7 +829,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
       shaped('relation "user_passwords" does not exist', { code: "42P01" }),
       QueryError,
     ],
-    ["Oracle invalid identifier (ORA-00904)", oracle('ORA-00904: "PASSWORD": invalid identifier', 904), QueryError],
   ];
 
   for (const [name, error, expected] of neitherRefusal) {
@@ -966,72 +851,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
     // `pg` raises this one itself, before the server says anything, so it carries no SQLSTATE.
     const error = new Error("SASL: SCRAM-SERVER-FIRST-MESSAGE: client password must be a string");
     expect(mapDatabaseError(error, "postgres")).toBeInstanceOf(AuthenticationError);
-  });
-});
-
-// ============================================================================
-// Oracle Thick-mode diagnostics (#538)
-// ============================================================================
-
-describe("describeOracleThinModeRefusal", () => {
-  test("returns null for an error that has nothing to do with Thin mode", () => {
-    expect(describeOracleThinModeRefusal("ora-00942: table or view does not exist")).toBeNull();
-  });
-
-  test("names the pre-12.1 server for NJS-138", () => {
-    expect(describeOracleThinModeRefusal("njs-138: ...")).toContain("12.1");
-  });
-
-  test("names the verifier for NJS-116", () => {
-    expect(describeOracleThinModeRefusal("njs-116: password verifier type 0x939")).toContain("verifier");
-  });
-
-  test("names native network encryption for NJS-533", () => {
-    expect(describeOracleThinModeRefusal("njs-533: ...")).toContain("Native Network Encryption");
-  });
-
-  test("names both ways out of an sso-only wallet for NJS-529", () => {
-    const reason = describeOracleThinModeRefusal("njs-529: invalid wallet content format");
-    // Thin mode reads PEM only, so converting the wallet is a real alternative
-    // to installing an Instant Client.
-    expect(reason).toContain("PEM");
-    expect(reason).toContain("ewallet.pem");
-  });
-});
-
-describe("describeOracleClientLoadFailure", () => {
-  test("NJS-045 is reported as a packaging defect of the build, naming platform and arch", () => {
-    const message = describeOracleClientLoadFailure(
-      "/opt/oracle/instantclient_19_28",
-      "Error: NJS-045: cannot load a node-oracledb Thick mode binary for Node.js",
-    );
-
-    expect(message).toContain("NJS-045");
-    expect(message).toContain(`${process.platform}-${process.arch}`);
-    // The operator must not go hunting for a path problem that is not one.
-    expect(message).toContain("packaging");
-  });
-
-  test("DPI-1047 points at the loader path, libaio and the recipe", () => {
-    const message = describeOracleClientLoadFailure(
-      "/opt/oracle/instantclient_19_28",
-      'Error: DPI-1047: Cannot locate a 64-bit Oracle Client library: "libnnz19.so: cannot open shared object file"',
-    );
-
-    expect(message).toContain("/opt/oracle/instantclient_19_28");
-    expect(message).toContain("ldconfig");
-    expect(message).toContain("LD_LIBRARY_PATH");
-    expect(message).toContain("libaio.so.1");
-    expect(message).toContain("docs/providers/oracle.md");
-  });
-
-  test("any other failure keeps a generic message that still names the variable", () => {
-    const message = describeOracleClientLoadFailure("/tmp/ic", "Error: something else entirely");
-
-    expect(message).toContain("ORACLE_CLIENT_LIB_DIR");
-    expect(message).toContain("/tmp/ic");
-    expect(message).toContain("something else entirely");
-    expect(message).not.toContain("NJS-045");
   });
 });
 
@@ -1172,7 +991,7 @@ describe("checkoutPhase", () => {
       new ConnectionError("connect ECONNREFUSED 127.0.0.1:5432", "postgres"),
       new AuthenticationError("password authentication failed", "postgres"),
       new PoolExhaustedError("Pool is closed.", "mysql"),
-      new DatabaseConfigError("bad config", "oracle"),
+      new DatabaseConfigError("bad config", "db2"),
     ];
     const seen: unknown[] = [];
     const rejections = await Promise.all(

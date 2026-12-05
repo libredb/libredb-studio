@@ -88,7 +88,7 @@ describe("db-ui-config", () => {
     test("exposes the expected labels and default ports", () => {
       expect(getDBConfig("postgres").label).toBe("PostgreSQL");
       expect(getDBConfig("postgres").defaultPort).toBe("5432");
-      expect(getDBConfig("oracle").defaultPort).toBe("1521");
+      expect(getDBConfig("db2").defaultPort).toBe("50000");
     });
 
     test("exposes the connection string toggle exactly where the engine's census states it", () => {
@@ -224,7 +224,7 @@ describe("db-ui-config", () => {
 
     test("network databases are not file-based", () => {
       expect(isFileBased(getDBConfig("postgres"))).toBe(false);
-      expect(isFileBased(getDBConfig("oracle"))).toBe(false);
+      expect(isFileBased(getDBConfig("db2"))).toBe(false);
     });
   });
 

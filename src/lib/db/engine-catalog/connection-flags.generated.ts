@@ -7,7 +7,6 @@ export const BUNDLED_READS_TRUST_MATERIAL: Readonly<Record<BundledEngineId, bool
   db2: true,
   duckdb: false,
   libredb: false,
-  oracle: false,
   postgres: false,
 });
 
@@ -16,7 +15,6 @@ export const BUNDLED_CONNECTION_STRING_ACCEPTED: Readonly<Record<BundledEngineId
   db2: true,
   duckdb: false,
   libredb: false,
-  oracle: true,
   postgres: true,
 });
 
@@ -25,6 +23,5 @@ export const BUNDLED_DIALOG_OFFERS_URI: Readonly<Record<BundledEngineId, boolean
   db2: false,
   duckdb: false,
   libredb: false,
-  oracle: false,
   postgres: false,
 });

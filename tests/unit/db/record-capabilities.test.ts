@@ -219,7 +219,9 @@ const CLASSIFICATION = {
   previewTimeWindow: declared(
     "the declared SQL statement facts' preview window; absence reads as an unwindowed preview",
   ),
-  selectRowBound: declared("the declared SQL statement facts' row bound of top; absence reads as a LIMIT bound"),
+  selectRowBound: declared(
+    "the declared SQL statement facts' row bound of top or fetch-first; absence reads as a LIMIT bound",
+  ),
 } as const satisfies Record<keyof ProviderCapabilities, Classification>;
 
 /** Each member by its classification, as a typed entry list. */
@@ -854,6 +856,11 @@ describe("record capabilities", () => {
     expect(Object.hasOwn(terminated, "supportsMultiRowInsert")).toBe(false);
     expect(Object.hasOwn(terminated, "previewTimeWindow")).toBe(false);
     expect(terminated.identifierQuoting).toBe("backtick-always");
+    // A FETCH FIRST row bound composes as the member it states.
+    const fetchFirst = plantedSqlEngine({
+      edit: withSqlStatements({ ...PLANTED_SQL_STATEMENTS, selectRowBound: "fetch-first" }),
+    }).capabilities;
+    expect(fetchFirst.selectRowBound).toBe("fetch-first");
     expect(Object.values(terminated)).not.toContain(PLANTED_SQL_STATEMENTS.writtenIn);
     // Every other member is the answer of the same engine stating none.
     const none = plantedSqlEngine({ edit: statingNoGeneratorForms }).capabilities;

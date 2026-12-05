@@ -93,12 +93,8 @@ describe("engine-icons", () => {
     assert.deepEqual(new Set(Object.keys(index)), new Set(SHIPPED_DATABASE_TYPES));
     assert.ok(existsSync(join(out, "postgres.light.svg")));
     assert.equal(index.postgres.label, DB_UI_CONFIG.postgres.label);
-    assert.equal(index.oracle.label, DB_UI_CONFIG.oracle.label);
     assert.equal(index.duckdb.label, DB_UI_CONFIG.duckdb.label);
-    assert.deepEqual(
-      [index.postgres.label, index.oracle.label, index.duckdb.label],
-      ["PostgreSQL", "Oracle", "DuckDB"],
-    );
+    assert.deepEqual([index.postgres.label, index.duckdb.label], ["PostgreSQL", "DuckDB"]);
   });
 
   it("writes the labels the host reads", () => {

@@ -608,9 +608,9 @@ describe("readSchemaStatistics — what it will not do", () => {
     expect(h.statements()).toHaveLength(0);
   });
 
-  // DuckDB is composed for but has no reader; Oracle is not composed for at all. Both arrive
+  // DuckDB is composed for but has no reader; Db2 is not composed for at all. Both arrive
   // at the same answer before a statement is sent.
-  test.each(["duckdb", "oracle"] as const)(
+  test.each(["duckdb", "db2"] as const)(
     "%s has no statistics this run reads, and no statement is sent",
     async (type) => {
       const h = harness(type, async () => result([]));

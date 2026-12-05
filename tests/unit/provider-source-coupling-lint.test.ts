@@ -38,7 +38,7 @@ const POSTGRES_WARN = 'console.warn("[Postgres] Transaction timed out, auto-roll
 const PLANTED: Record<string, string> = {
   "packages/provider-planted/package.json": manifest("provider-planted"),
   [`${P}/environment.ts`]: [
-    "// From src/lib/db/providers/sql/oracle/index.ts, the OracleProvider constructor.",
+    "// From the legacy Oracle provider's constructor, before its package dropped Thick mode.",
     "export function oracleLibDir(): string | undefined {",
     "  const libDir = process.env.ORACLE_CLIENT_LIB_DIR;",
     "  return libDir;",

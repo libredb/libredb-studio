@@ -539,7 +539,8 @@ function projectedPreview(
  * statement they chose to execute and its bound is theirs: a hard bound, honoured, and not
  * paged past. Removing it would instead hand them an unbounded scan they never asked for.
  * An engine whose SQL statement facts state a row bound of `top` (`ProviderCapabilities.selectRowBound`) is bounded
- * at the head instead, as `SELECT TOP 100`, with no `LIMIT`.
+ * at the head instead, as `SELECT TOP 100`, with no `LIMIT`; one whose facts state `fetch-first` is bounded after the
+ * WHERE in the standard's words, as `FETCH FIRST 100 ROWS ONLY`, with no `LIMIT`.
  *
  * A dialect's or a language's row writes its own text and decides its own bound, for the same
  * reasons and in the same row as its tree click; `scope` is handed to the dialect rows only.
@@ -585,6 +586,10 @@ export function generateSelectQuery(
   // A grammar with no LIMIT clause bounds the rows at the head, as its SQL statement facts state.
   if (capabilities.selectRowBound === "top") {
     return `SELECT TOP 100\n${cols}\nFROM ${table}${where}${terminator(capabilities)}`;
+  }
+  // A grammar with neither LIMIT nor TOP bounds the rows after the WHERE in the standard's words.
+  if (capabilities.selectRowBound === "fetch-first") {
+    return `SELECT\n${cols}\nFROM ${table}${where}\nFETCH FIRST 100 ROWS ONLY${terminator(capabilities)}`;
   }
   return `SELECT\n${cols}\nFROM ${table}${where}\nLIMIT 100${terminator(capabilities)}`;
 }

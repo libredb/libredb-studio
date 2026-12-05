@@ -19,6 +19,7 @@ import { hasUnreadableRun, isDangerousQuery } from "../../helpers/browser-gate-b
 import { bundledClientCatalog } from "../../helpers/bundled-client-catalog";
 import { PLANTED_GATE_IDS, plantedGateCatalog, SQL_REVIEWED_EXEMPT_FORM } from "../../helpers/planted-gate-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
+import { withProceduralScript } from "../../helpers/planted-sql-grammar";
 
 /**
  * The statements the browser's reading of an engine's entry is compared on with the reading of its record: a read,
@@ -185,7 +186,7 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
   const asks = (text: string, target: DatabaseType | ClientEngine): boolean =>
     typeof target === "string" ? isDangerousQuery(text, target) : entryIsDangerousQuery(text, target);
   const nameOf = (target: DatabaseType | ClientEngine): string =>
-    typeof target === "string" ? target : "planted staged engine";
+    typeof target === "string" ? target : target === procedural ? "planted procedural engine" : "planted staged engine";
 
   /**
    * Shapes whose cost grew with the square of the text, each with the verdict it has to keep. Each copy nests in the
@@ -195,6 +196,13 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
    * pattern against the whole text before it, once per copy. Quadratic, eight times the text costs about 64 times as
    * much; linear, about 8.
    */
+  /**
+   * The planted package SQL engine whose grammar runs a procedural script, the reading a lock clause in a block is
+   * cut under: no engine Studio bundles states one since Oracle moved into its provider package.
+   */
+  const procedural = plantedSqlEngine({
+    edit: (planted) => withProceduralScript(planted.sqlText.grammar as Record<string, unknown>),
+  }).engine;
   const NESTED: readonly [string, DatabaseType | ClientEngine, number, (copies: number) => string][] = [
     [
       "CTE bodies nested in CTE bodies",
@@ -204,7 +212,7 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
     ],
     ["CTE bodies nested and never closed", "postgres", 180, (k) => `SELECT 1 FROM t ${"AS (WITH a ".repeat(k)}`],
     ["expression elements nested in CTE bodies", "postgres", 180, (k) => `SELECT 1 FROM t ${"AS (WITH (".repeat(k)}`],
-    ["column lists nested in CTE bodies", "oracle", 180, (k) => `SELECT 1 FROM t ${"AS (WITH a (".repeat(k)}`],
+    ["column lists nested in CTE bodies", "duckdb", 180, (k) => `SELECT 1 FROM t ${"AS (WITH a (".repeat(k)}`],
     [
       "WITH statements nested in CTE bodies",
       "db2",
@@ -213,7 +221,7 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
     ],
     ["stages created in a block, none at a URL", STAGED, 180, (k) => `BEGIN ${"CREATE STAGE ".repeat(k)}`],
     // The pattern scanned the text before each copy fast, so the square shows only on a longer text.
-    ["cursor lock clauses in a block", "oracle", 1_000, (k) => `BEGIN ${"FOR UPDATE ".repeat(k)}`],
+    ["cursor lock clauses in a block", procedural, 1_000, (k) => `BEGIN ${"FOR UPDATE ".repeat(k)}`],
   ];
 
   test.each(NESTED.map(([label, type, copies, textOf]) => [label, nameOf(type), type, copies, textOf] as const))(

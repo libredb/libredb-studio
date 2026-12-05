@@ -40,8 +40,8 @@ import type { DatabaseConnection } from "@/lib/types";
 const env = (name: string, fallback: string) => process.env[name] ?? fallback;
 
 /**
- * A credential has NO default, which is the shape `tests/live/schema-diff-dialects.ts` already
- * uses (`required("MSSQL_TEST_PASSWORD")`). The first form of this file defaulted both passwords to
+ * A credential has NO default, which is the shape `tests/live/schema-diff-dialects.ts` (at 06446c4c0)
+ * already used (`required("MSSQL_TEST_PASSWORD")`). The first form of this file defaulted both passwords to
  * the throwaway containers' own values and GitGuardian read them as secrets in the diff, which is
  * the correct reading whatever the container was: a literal that a driver sends as a password is a
  * password. Addresses and user names keep their defaults, because they name where to go and not how

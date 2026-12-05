@@ -18,11 +18,11 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/connection-string/index.ts",
-    modules: ["sql/db2/connection-string.ts", "sql/oracle-connection-string.ts", "sql/postgres-connection-string.ts"],
+    modules: ["sql/db2/connection-string.ts", "sql/postgres-connection-string.ts"],
   },
   {
     file: "src/lib/db/driver-errors/index.ts",
-    modules: ["sql/db2/driver-errors.ts", "sql/oracle-driver-errors.ts", "sql/postgres-driver-errors.ts"],
+    modules: ["sql/db2/driver-errors.ts", "sql/postgres-driver-errors.ts"],
   },
   {
     file: "src/lib/db/editor-language/index.ts",
@@ -34,23 +34,16 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "embedded/libredb-engine-facets.ts",
       "sql/db2/engine-facets.ts",
       "sql/duckdb/engine-facets.ts",
-      "sql/oracle-engine-facets.ts",
       "sql/postgres-engine-facets.ts",
     ],
   },
   {
     file: "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts",
-    modules: ["sql/db2/migration-ddl.ts", "sql/duckdb/migration-ddl.ts", "sql/oracle-migration-ddl.ts"],
+    modules: ["sql/db2/migration-ddl.ts", "sql/duckdb/migration-ddl.ts"],
   },
   {
     file: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
-    modules: [
-      "embedded/libredb.ts",
-      "sql/db2/index.ts",
-      "sql/duckdb/index.ts",
-      "sql/oracle/index.ts",
-      "sql/postgres.ts",
-    ],
+    modules: ["embedded/libredb.ts", "sql/db2/index.ts", "sql/duckdb/index.ts", "sql/postgres.ts"],
   },
   {
     file: "src/lib/db/operations/libredbkv-admission.ts",
@@ -58,7 +51,7 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/query-generators/index.ts",
-    modules: ["embedded/libredb-generators.ts", "sql/oracle-generators.ts"],
+    modules: ["embedded/libredb-generators.ts"],
   },
   {
     file: "src/lib/db/sql-grammar/index.ts",
@@ -66,6 +59,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/sql-writing/index.ts",
-    modules: ["sql/duckdb/typed-literals.ts", "sql/oracle-sql-writing.ts", "sql/postgres-typed-literals.ts"],
+    modules: ["sql/duckdb/typed-literals.ts", "sql/postgres-typed-literals.ts"],
   },
 ];

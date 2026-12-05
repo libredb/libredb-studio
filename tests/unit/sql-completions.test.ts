@@ -607,7 +607,7 @@ describe("PostgreSQL table completion quoting", () => {
 
   test("leaves other dialects unchanged", () => {
     const monaco = createMockMonaco();
-    registerSQLCompletionProvider(monaco, createSchemaCache(), "oracle");
+    registerSQLCompletionProvider(monaco, createSchemaCache(), "db2");
     const line = "SELECT * FROM us";
     const result = monaco
       ._getProvider()!
@@ -827,7 +827,7 @@ describe("Completion addresses outside the default container (#1397)", () => {
   });
 
   test("a schema qualifier works on Oracle", () => {
-    expect(complete("SELECT * FROM public.", "oracle").map((item) => item.label)).toEqual(["orders"]);
+    expect(complete("SELECT * FROM public.", "db2").map((item) => item.label)).toEqual(["orders"]);
   });
 
   test("a partly typed name after the qualifier narrows the container's tables and keeps the qualifier", () => {
@@ -868,7 +868,7 @@ describe("Completion addresses outside the default container (#1397)", () => {
       // A stand-in for a backtick `quoteIdentifier`: quote what is not a bare word.
       quoteSegment: (segment) => (/^\w+$/.test(segment) ? segment : `\`${segment}\``),
     });
-    registerSQLCompletionProvider(monaco, cache, "oracle");
+    registerSQLCompletionProvider(monaco, cache, "db2");
     const provider = monaco._getProvider()!;
     const at = (line: string) =>
       provider.provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1)).suggestions;
@@ -883,12 +883,12 @@ describe("Completion addresses outside the default container (#1397)", () => {
   });
 
   test("an alias defined after the cursor completes in the SELECT list", () => {
-    const labels = complete("SELECT c.", "oracle", "SELECT c. FROM e2e.users c").map((item) => item.label);
+    const labels = complete("SELECT c.", "db2", "SELECT c. FROM e2e.users c").map((item) => item.label);
     expect(labels).toEqual(["id", "name", "email"]);
   });
 
   test("the alias is read from the cursor's own statement, not the next one", () => {
-    const labels = complete("SELECT c.", "oracle", "SELECT c. FROM orders c; SELECT * FROM users c").map(
+    const labels = complete("SELECT c.", "db2", "SELECT c. FROM orders c; SELECT * FROM users c").map(
       (item) => item.label,
     );
     expect(labels).toEqual(["id", "user_id", "total"]);
@@ -1093,7 +1093,7 @@ describe("Clause-aware suggestions", () => {
   });
 
   test("known references still scope the columns, on every dialect", () => {
-    for (const dialect of [undefined, "postgres", "oracle"] as const) {
+    for (const dialect of [undefined, "postgres", "db2"] as const) {
       const users = columnsAt("SELECT * FROM users WHERE ", undefined, dialect);
       expect(users).toContain("email");
       expect(users).not.toContain("total");
@@ -1103,7 +1103,7 @@ describe("Clause-aware suggestions", () => {
     }
   });
 
-  describe.each(["postgres", "oracle"] as const)("on %s", (dialect) => {
+  describe.each(["postgres", "db2"] as const)("on %s", (dialect) => {
     const tables = (text: string) => labelsAt(text, undefined, dialect).filter((s) => s.table);
 
     test("a SELECT list offers tables until a source is named, and a table name typed there completes its columns after the dot", () => {

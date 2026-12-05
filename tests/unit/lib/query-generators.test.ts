@@ -159,14 +159,6 @@ describe("generateTableQuery", () => {
     expect(quoteIdentifier("Customer", planted, jsonCaps)).toBe("Customer");
   });
 
-  test("Oracle (port 1521) carries no row bound either", () => {
-    const result = generateTableQuery(["users"], generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }));
-    expect(result).not.toContain("FETCH FIRST");
-    // Oracle folds unquoted identifiers to UPPERCASE, so a lowercase name is
-    // quoted to preserve it.
-    expect(result).toContain('SELECT * FROM "users"');
-  });
-
   // #424 Phase 1, measured 2026-08-19 against Elasticsearch 9.1.4 and OpenSearch
   // 3.8.0. Elasticsearch SQL has no statement terminator in its grammar: the
   // generator's own `SELECT * FROM orders LIMIT 50;` answered
@@ -388,18 +380,6 @@ describe("generateSelectQuery", () => {
     expect(result).toContain("name");
     expect(result).toContain("LIMIT 100");
     expect(result).toContain("WHERE 1=1");
-  });
-
-  test("Oracle uses FETCH FIRST 100 ROWS ONLY", () => {
-    const result = generateSelectQuery(
-      ["users"],
-      sampleColumns,
-      generatorEngine("oracle"),
-      makeCaps({ defaultPort: 1521 }),
-    );
-    expect(result).toContain("FETCH FIRST 100 ROWS ONLY");
-    expect(result).toContain("id");
-    expect(result).toContain("name");
   });
 
   // Issue #1459: Elasticsearch / OpenSearch unprojectable types, held on a planted engine that writes Studio's shared
@@ -775,11 +755,9 @@ describe("quoteTypedName (#1435)", () => {
     for (const [type, caps] of [
       ["postgres", makeCaps({ defaultPort: 5432 })],
       ["postgres", makeCaps({ identifierQuoting: "backtick" })],
-      ["oracle", makeCaps({ defaultPort: 1521 })],
       ["postgres", makeCaps({ identifierQuoting: "double" })],
       ["postgres", makeCaps({ identifierQuoting: "double-always" })],
     ] as const) {
-      // Oracle folds the bare `orders` to ORDERS, which is what `SELECT * FROM orders` reads.
       expect(quoteTypedName("orders", generatorEngine(type), caps)).toBe("orders");
       expect(quoteTypedName("MyTable_2", generatorEngine(type), caps)).toBe("MyTable_2");
       expect(quoteTypedName("_x", generatorEngine(type), caps)).toBe("_x");
@@ -793,8 +771,6 @@ describe("quoteTypedName (#1435)", () => {
     expect(quoteTypedName("başlık", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }))).toBe(
       "`başlık`",
     );
-    // `quoteIdentifier` alone would leave this bare on Oracle; the typed name keeps its case only quoted.
-    expect(quoteTypedName("A$B", generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }))).toBe('"A$B"');
     expect(quoteTypedName("2fast", generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe('"2fast"');
     expect(quoteTypedName('A"B', generatorEngine("postgres"), makeCaps({ identifierQuoting: "double" }))).toBe(
       '"A""B"',
@@ -812,7 +788,6 @@ describe("quoteIdentifier", () => {
     expect(
       quoteIdentifier("when", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }), always),
     ).toBe("`when`");
-    expect(quoteIdentifier("WHEN", generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }), always)).toBe('"WHEN"');
     expect(
       quoteIdentifier("when", generatorEngine("postgres"), makeCaps({ identifierQuoting: "double" }), always),
     ).toBe('"when"');
@@ -842,13 +817,6 @@ describe("quoteIdentifier", () => {
     ).toBe('"ContractExtractionPromptTemplate"');
   });
 
-  test("Oracle: leaves plain UPPERCASE unquoted, quotes anything else", () => {
-    expect(quoteIdentifier("USERS", generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }))).toBe("USERS");
-    // lowercase/mixed must be quoted because Oracle folds unquoted to UPPER
-    expect(quoteIdentifier("customer", generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }))).toBe('"customer"');
-    expect(quoteIdentifier("Customer", generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }))).toBe('"Customer"');
-  });
-
   test('the "backtick" declaration preserves case unquoted, backticks only special names', () => {
     expect(quoteIdentifier("Customer", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }))).toBe(
       "Customer",
@@ -865,8 +833,6 @@ describe("quoteIdentifier", () => {
     expect(quoteIdentifier("we`ird", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }))).toBe(
       "`we``ird`",
     );
-    // Oracle: embedded double-quote is doubled
-    expect(quoteIdentifier('we"ird', generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }))).toBe('"we""ird"');
   });
 
   test("generateTableQuery quotes a mixed-case Postgres table", () => {
@@ -960,9 +926,9 @@ describe("the generated statement addresses an object by its path", () => {
   // against.
   const shared = plantedSqlEngines().shared.engine;
   const sharedCaps = makeCaps({ defaultPort: 8123 });
-  // What `OracleProvider.getCapabilities()` declares, including the terminator: the
-  // generator reads the DECLARATION, so a fixture without it would pin nothing.
-  const oracleCaps = makeCaps({ defaultPort: 1521, statementTerminator: "none" });
+  // The shared forms under a declaration with no statement terminator, as Oracle's declared before its move into its
+  // provider package: the generator reads the DECLARATION, so a fixture without it would pin nothing.
+  const terminatorlessCaps = makeCaps({ defaultPort: 8123, statementTerminator: "none" });
 
   // --- A. an object outside the session default container ------------------
 
@@ -972,12 +938,6 @@ describe("the generated statement addresses an object by its path", () => {
     // server answered `Invalid object name 'customers'.` Read here on the shared forms, since the address is Studio's.
     expect(generateTableQuery(["libredb_objects", "app", "customers"], shared, sharedCaps)).toBe(
       "SELECT * FROM libredb_objects.app.customers;",
-    );
-  });
-
-  test("Oracle qualifies a table in another owner", () => {
-    expect(generateTableQuery(["REPORTING", "REPORT_DAILY"], generatorEngine("oracle"), oracleCaps)).toBe(
-      "SELECT * FROM REPORTING.REPORT_DAILY",
     );
   });
 
@@ -1017,22 +977,24 @@ describe("the generated statement addresses an object by its path", () => {
     expect(Object.keys(generators)).not.toContain("quoteQualifiedName");
   });
 
-  // --- C. the Oracle terminator (pre-existing, not a PR regression) ---------
+  // --- C. a declaration with no statement terminator (pre-existing, not a PR regression) ---
 
-  test("Oracle emits no trailing semicolon", () => {
+  test("an engine that declares no statement terminator gets no trailing semicolon", () => {
     // node-oracledb answers ORA-00933 for a trailing `;`, so clicking a table on Oracle
     // never worked. Reproduced in the browser on Oracle 26ai Free. #816 removed the
     // generated row bound from this statement; the terminator rule is untouched and this
     // assertion keeps its polarity, because the `;` is what the engine rejects.
-    const out = generateTableQuery(["APP", "APP_CUSTOMERS"], generatorEngine("oracle"), oracleCaps);
+    const out = generateTableQuery(["app", "app_customers"], shared, terminatorlessCaps);
     expect(out.endsWith(";")).toBe(false);
-    expect(out).toBe("SELECT * FROM APP.APP_CUSTOMERS");
+    expect(out).toBe("SELECT * FROM app.app_customers");
+    // The control: the same forms under a declaration with a terminator end with one.
+    expect(generateTableQuery(["app", "app_customers"], shared, sharedCaps)).toBe("SELECT * FROM app.app_customers;");
   });
 
-  test("Generate Query on Oracle emits no trailing semicolon either", () => {
-    const out = generateSelectQuery(["APP", "APP_CUSTOMERS"], sampleColumns, generatorEngine("oracle"), oracleCaps);
+  test("Generate Query on an engine that declares no statement terminator gets no trailing semicolon either", () => {
+    const out = generateSelectQuery(["app", "app_customers"], sampleColumns, shared, terminatorlessCaps);
     expect(out.endsWith(";")).toBe(false);
-    expect(out).toBe('SELECT\n  "id",\n  "name"\nFROM APP.APP_CUSTOMERS\nWHERE 1=1\nFETCH FIRST 100 ROWS ONLY');
+    expect(out).toBe("SELECT\n  id,\n  name\nFROM app.app_customers\nWHERE 1=1\nLIMIT 100");
   });
 
   // --- D. Db2 (#786): no generator arm, the declaration is the whole story ----

@@ -9,6 +9,7 @@ import {
 import type { DatabaseType } from "@/lib/types";
 import { censusOf } from "../../helpers/engine-census";
 import { refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
+import { plantedSqlGrammar, withProceduralScript } from "../../helpers/planted-sql-grammar";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 /**
@@ -25,12 +26,9 @@ describe("resolveSqlGrammar", () => {
   //
   // - PostgreSQL: the only comment forms are `--` and `/* */`; `#` is an operator
   //   character (`#>`, `#-`, `##`, integer XOR).
-  // - Oracle: node-oracledb's own SQL tokenizer (`lib/thin/statement.js`) accepts
-  //   `#` as an identifier character and opens comments on `--` and `/*` only.
 
   test.each<[DatabaseType, "comment" | "code"]>([
     ["postgres", "code"],
-    ["oracle", "code"],
     // DuckDB, probed 2026-08-27 on v1.5.5: `SELECT 1 # x` is `Parser Error: syntax
     // error at or near "#"`, so the rest of the line is not hidden. NOT read off
     // SQLite's row - each of DuckDB's five facts was taken against the engine.
@@ -72,17 +70,16 @@ describe("resolveSqlGrammar", () => {
     expect(DEFAULT_SQL_GRAMMAR.hash).toBe("comment-unless-operator");
   });
 
-  // ── `q'…'`: Oracle's alternate quoting ──────────────────────────────────
+  // ── `q'…'`: alternate quoting ───────────────────────────────────────────
   //
   // Unlike `#`, this fact is not two engines disagreeing about a character: only
-  // Oracle has the form at all, so every other dialect's reading of that text is
-  // "a name followed by an ordinary string". Established from node-oracledb's own
-  // SQL tokenizer (`lib/thin/statement.js`, `_parseQstring`), which parses a `'`
-  // preceded by `q`/`Q` as a q-string, and from Oracle's SQL Language Reference
-  // for the delimiter pairing and the `nq'…'` spelling.
+  // an engine whose grammar states the form has it at all, so every other dialect's
+  // reading of that text is "a name followed by an ordinary string". No engine
+  // Studio bundles states it since Oracle moved into its provider package, so the
+  // grammar that reads it is a planted one.
 
-  test("oracle is the only dialect that reads `q'…'` as a literal", () => {
-    expect(resolveSqlGrammar("oracle").alternateQuoting).toBe(true);
+  test("a grammar that states alternate quoting reads `q'…'` as a literal", () => {
+    expect(plantedSqlGrammar(withProceduralScript).alternateQuoting).toBe(true);
   });
 
   test.each<DatabaseType>([
@@ -120,14 +117,9 @@ describe("resolveSqlGrammar", () => {
     expect(resolveSqlGrammar(type).bracket).toBe(bracket);
   });
 
-  // A dialect established for ONE character can be undecided about another, so
-  // the default is per fact rather than per dialect. `[` is not an identifier
-  // quote in Oracle either, but it has no SUBSCRIPT rule to read it under - Oracle
-  // gives the characters no meaning outside an alternate-quote delimiter - so no
-  // authoritative reading was established for it and it keeps the one it had.
-  test.each<DatabaseType>(["oracle"])("%s is left at the compatibility default for `[…]`", (type) => {
-    expect(resolveSqlGrammar(type).bracket).toBe(DEFAULT_SQL_GRAMMAR.bracket);
-  });
+  // A dialect established for ONE character can be undecided about another, so the default is per fact rather than
+  // per dialect. No legacy engine is left at the compatibility default for `[…]` since MySQL's and Oracle's moves into
+  // their provider packages, whose manifests state their readings (backlog PP395).
 
   test("the compatibility default reads `[…]` as a quoted name", () => {
     // Today's reading, kept for the same reason as the `#` row: it is what the
@@ -145,13 +137,9 @@ describe("resolveSqlGrammar", () => {
   //
   // - PostgreSQL: block comments nest, "as specified in the SQL standard but
   //   unlike C" (PostgreSQL manual, 4.1.5 Comments).
-  // - Oracle: node-oracledb's own tokenizer (`_parseMultiLineComment`) stops at the
-  //   first `*/`, and Oracle's PL/SQL reference states one multiline comment
-  //   cannot contain another.
 
   test.each<[DatabaseType, BlockCommentGrammar]>([
     ["postgres", "nesting"],
-    ["oracle", "flat"],
     // DuckDB, probed on v1.5.5: `/* a /* b */ still */ SELECT 1` runs, so the inner
     // `*/` did NOT close the run - the opposite reading from SQLite's.
     ["duckdb", "nesting"],
@@ -184,11 +172,8 @@ describe("resolveSqlGrammar", () => {
   //  - `postgres` (18): `SELECT 1 // 2` is "operator does not exist: integer //
   //    integer", so `//` is an OPERATOR NAME there, and `SELECT 1 AS a // note` is
   //    "syntax error at or near \"//\"".
-  //  - `oracle` (Oracle Free 23, via sqlplus): ORA-00923 "FROM keyword not found
-  //    where expected".
   test.each<[DatabaseType, boolean]>([
     ["postgres", false],
-    ["oracle", false],
     // DuckDB, probed on v1.5.5: `SELECT 1 AS a // note` is `Parser Error: syntax error
     // at or near "//"`, so the characters are refused where they stand rather than
     // hiding the rest of the line.
@@ -214,7 +199,7 @@ describe("the grammar module", () => {
 describe("hashRunIsAmbiguous", () => {
   test("is true only where the reading is the undecided one", () => {
     expect(hashRunIsAmbiguous(DEFAULT_SQL_GRAMMAR)).toBe(true);
-    expect(hashRunIsAmbiguous(resolveSqlGrammar("oracle"))).toBe(false);
+    expect(hashRunIsAmbiguous(resolveSqlGrammar("db2"))).toBe(false);
   });
 });
 
@@ -285,9 +270,14 @@ describe("db2", () => {
  * 2026-10-03/04 before the fact existed, the cost quoted beside it.
  */
 describe("script", () => {
-  test("Oracle reads PL/SQL units and SQL*Plus's `/` line, one statement per request", () => {
-    // A procedure cut at its inner `;` was stored INVALID (PLS-00103) on 26ai Free 23.26.3.
-    expect(resolveSqlGrammar("oracle").script).toEqual({ blocks: "pl-sql", separatorLine: "/", unit: "statement" });
+  test("a grammar stating PL/SQL units and SQL*Plus's `/` line reads them, one statement per request", () => {
+    // A procedure cut at its inner `;` was stored INVALID (PLS-00103) on Oracle 26ai Free 23.26.3. No engine Studio
+    // bundles states the script since Oracle moved into its provider package, so the grammar is a planted one.
+    expect(plantedSqlGrammar(withProceduralScript).script).toEqual({
+      blocks: "pl-sql",
+      separatorLine: "/",
+      unit: "statement",
+    });
   });
 
   test.each<DatabaseType>(["postgres", "db2", "duckdb"])(

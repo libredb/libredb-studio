@@ -1324,8 +1324,8 @@ describe("planted violations yield exactly their findings", () => {
 
   test("an engine id as a property name fails R8b", () => {
     const posture = `${AGENT}/posture.ts`;
-    expect(boundaryFindings(prepend(posture, "const T = { postgres: 1, oracle: 2 };"))).toEqual([
-      `${posture}#T: R8b oracle`,
+    expect(boundaryFindings(prepend(posture, "const T = { postgres: 1, db2: 2 };"))).toEqual([
+      `${posture}#T: R8b db2`,
       `${posture}#T: R8b postgres`,
     ]);
     // A total map keyed by every engine id has no exemption either: the manifest declaring one fails once per key.
@@ -1361,15 +1361,15 @@ describe("planted violations yield exactly their findings", () => {
       `${posture}#F: R8d "druid-native"`,
       `${posture}#F: R8d "mysql-json"`,
     ]);
-    expect(boundaryFindings(prepend(posture, 'const mode = "oracle-showplan";'))).toEqual([
-      `${posture}#mode: R8d "oracle-showplan"`,
+    expect(boundaryFindings(prepend(posture, 'const mode = "db2-showplan";'))).toEqual([
+      `${posture}#mode: R8d "db2-showplan"`,
     ]);
     expect(boundaryFindings(prepend(posture, "const PG_SCAN_NODE = 1;"))).toEqual([
       `${posture}#PG_SCAN_NODE: R8d PG_SCAN_NODE`,
     ]);
     // An engine id spelled in an identifier stays R8c's, and a word that only contains an alias is no alias.
-    expect(boundaryFindings(prepend(posture, "const ORACLE_SCAN_STEP = 1;"))).toEqual([
-      `${posture}#ORACLE_SCAN_STEP: R8c ORACLE_SCAN_STEP`,
+    expect(boundaryFindings(prepend(posture, "const DB2_SCAN_STEP = 1;"))).toEqual([
+      `${posture}#DB2_SCAN_STEP: R8c DB2_SCAN_STEP`,
     ]);
     expect(boundaryFindings(prepend(posture, "const pgnLimit = 1; const upgrade = 2;"))).toEqual([]);
   });

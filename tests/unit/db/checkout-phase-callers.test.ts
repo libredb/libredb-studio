@@ -21,7 +21,7 @@ import { providerTriad } from "../../helpers/provider-layout";
 const ROOT = path.resolve(import.meta.dir, "../../..");
 
 /** The type-ids whose provider code runs a checkout through `checkoutPhase`. */
-const CLAIMING: readonly DatabaseType[] = ["oracle", "postgres"];
+const CLAIMING: readonly DatabaseType[] = ["postgres"];
 
 interface SourceText {
   readonly path: string;
@@ -62,7 +62,7 @@ function claims(type: DatabaseType): boolean {
 }
 
 describe("the providers that run a checkout through checkoutPhase", () => {
-  test("the type-ids whose provider code calls checkoutPhase are oracle and postgres", () => {
+  test("the one type-id whose provider code calls checkoutPhase is postgres", () => {
     const claiming = SHIPPED_DATABASE_TYPES.filter((type) => claims(type));
     expect<readonly string[]>(claiming.toSorted()).toEqual([...CLAIMING].toSorted());
   });

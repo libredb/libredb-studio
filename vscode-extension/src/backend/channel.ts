@@ -11,7 +11,6 @@ import type { DatabaseType } from "@/lib/types";
  * names it. The backend's start reads it once through `channelEnabledEngines`, defined here and called by `admitChannelEngines`.
  */
 export const HELD_BACK: Readonly<Partial<Record<DatabaseType, string>>> = Object.freeze({
-  oracle: "oracledb is a child external, and the VSIX is packed without dependencies.",
   duckdb: "@duckdb/node-api is a native addon per platform, and the VSIX is packed without dependencies.",
   db2: "db2-node is a native addon per platform, and the VSIX is packed without dependencies.",
 });

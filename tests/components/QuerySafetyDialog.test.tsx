@@ -23,7 +23,12 @@ import { schemaContextOf } from "@/lib/db/detailed-object";
 import { SAMPLED_MARKER, sampledSchema } from "../fixtures/sampled-schema";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { isDangerousQuery as entryIsDangerousQuery } from "@/lib/sql/dangerous-query";
-import { TRIGGER_BODY_SCRIPT, withBatchScript, withHashComment } from "../helpers/planted-sql-grammar";
+import {
+  TRIGGER_BODY_SCRIPT,
+  withBatchScript,
+  withHashComment,
+  withProceduralScript,
+} from "../helpers/planted-sql-grammar";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { confirmationCatalog, namingDrop } from "../helpers/planted-confirmation-readers";
 import { readingOfRecord, unreadableRun } from "@/lib/sql/dangerous-query";
@@ -61,6 +66,21 @@ function onHashComment(sql: string): boolean {
     edit: (planted) => withHashComment(planted.sqlText.grammar as Record<string, unknown>),
   });
   return entryIsDangerousQuery(sql, engine);
+}
+
+/**
+ * The planted package SQL engine whose declared grammar runs a procedural script: no engine Studio bundles states one
+ * since Oracle moved into its provider package.
+ */
+function proceduralEngine() {
+  return plantedSqlEngine({
+    edit: (planted) => withProceduralScript(planted.sqlText.grammar as Record<string, unknown>),
+  });
+}
+
+/** The browser gate's verdict on `sql` under the planted procedural script engine (`proceduralEngine`). */
+function onProcedural(sql: string): boolean {
+  return entryIsDangerousQuery(sql, proceduralEngine().engine);
 }
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 
@@ -933,8 +953,8 @@ describe("QuerySafetyDialog", () => {
       createStreamResponse({ chunks: [JSON.stringify(SAFE_PAYLOAD)] }),
     ) as unknown as typeof fetch;
 
-    // An Oracle alternate-quoted literal: an unresolvable run to a reader that does
-    // not have the form, one closed literal to Oracle's.
+    // An alternate-quoted literal: an unresolvable run to a reader that does not have
+    // the form, one closed literal to a grammar that states it (the planted procedural one).
     const alternateQuoted = "SELECT q'{it's}' FROM dual";
 
     const { queryByText, unmount } = render(
@@ -952,17 +972,19 @@ describe("QuerySafetyDialog", () => {
     unmount();
     cleanup();
 
-    const onOracle = render(
+    const procedural = proceduralEngine();
+    const onAlternate = render(
       <QuerySafetyDialog
         isOpen
         query={alternateQuoted}
         schemaContext=""
-        databaseType="oracle"
+        databaseType={procedural.engine.id}
         onClose={onClose}
         onProceed={onProceed}
       />,
+      { catalog: procedural.catalog },
     );
-    expect(onOracle.queryByText("Part of this statement could not be read")).toBeNull();
+    expect(onAlternate.queryByText("Part of this statement could not be read")).toBeNull();
   });
 
   /**
@@ -1013,7 +1035,7 @@ describe("QuerySafetyDialog", () => {
       createStreamResponse({ chunks: [JSON.stringify(SAFE_PAYLOAD)] }),
     ) as unknown as typeof fetch;
 
-    for (const databaseType of ["postgres", "oracle"] as const) {
+    for (const databaseType of ["postgres", "db2"] as const) {
       const split = render(
         <QuerySafetyDialog
           isOpen
@@ -1359,7 +1381,7 @@ describe("isDangerousQuery", () => {
   // A procedural body is one statement to the runner since #1312, and its own keyword is
   // BEGIN or CREATE. The writes inside it still ask, as they did when the splitter cut them.
   test("a write inside a procedural body still asks", () => {
-    expect(isDangerousQuery("BEGIN x := 1; DELETE FROM emp; END;", "oracle")).toBe(true);
+    expect(onProcedural("BEGIN x := 1; DELETE FROM emp; END;")).toBe(true);
     // An engine whose grammar reads a trigger body: the DELETE inside the body asks.
     const triggers = plantedSqlEngine({
       edit: (planted) => {
@@ -1369,19 +1391,19 @@ describe("isDangerousQuery", () => {
     expect(
       entryIsDangerousQuery("CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; DELETE FROM b; END", triggers.engine),
     ).toBe(true);
-    expect(isDangerousQuery("BEGIN x := 1; SELECT 1 INTO y FROM dual; END;", "oracle")).toBe(false);
+    expect(onProcedural("BEGIN x := 1; SELECT 1 INTO y FROM dual; END;")).toBe(false);
   });
 
   // The block's FIRST statement is the write, so the fragment the gate reads starts with
   // the block's own word. Before #1312 Oracle refused that fragment; now the block runs.
   test.each([
-    ["oracle", "BEGIN DELETE FROM emp; END;"],
-    ["oracle", "BEGIN IF 1=1 THEN DELETE FROM emp; END IF; END;"],
-    ["oracle", "DECLARE v NUMBER; BEGIN DELETE FROM emp; END;"],
-    ["oracle", "BEGIN NULL; EXCEPTION WHEN OTHERS THEN DROP TABLE t; END;"],
-    ["oracle", "<<outer>> BEGIN TRUNCATE TABLE t; END outer;"],
-  ] as const)("a write that opens a block asks on %s: %s", (type, sql) => {
-    expect(isDangerousQuery(sql, type)).toBe(true);
+    "BEGIN DELETE FROM emp; END;",
+    "BEGIN IF 1=1 THEN DELETE FROM emp; END IF; END;",
+    "DECLARE v NUMBER; BEGIN DELETE FROM emp; END;",
+    "BEGIN NULL; EXCEPTION WHEN OTHERS THEN DROP TABLE t; END;",
+    "<<outer>> BEGIN TRUNCATE TABLE t; END outer;",
+  ])("a write that opens a block asks under a procedural script grammar: %s", (sql) => {
+    expect(onProcedural(sql)).toBe(true);
   });
 
   test.each([
@@ -1396,22 +1418,20 @@ describe("isDangerousQuery", () => {
     "BEGIN EXECUTE IMMEDIATE 'TRUNCATE TABLE t'; END;",
     "DECLARE c INTEGER := DBMS_SQL.OPEN_CURSOR; BEGIN DBMS_SQL.PARSE(c, 'DROP TABLE t', DBMS_SQL.NATIVE); END;",
   ])("dynamic SQL in a block asks, its text being a literal the gate cannot read: %s", (sql) => {
-    expect(isDangerousQuery(sql, "oracle")).toBe(true);
+    expect(onProcedural(sql)).toBe(true);
   });
 
   test("a variable or a FOR UPDATE lock clause named like a write does not ask", () => {
     expect(onBatches("DECLARE @alter INT = 1; SELECT @alter")).toBe(false);
     expect(onBatches("DECLARE @drop INT = 1, @update INT = 2, @delete INT = 3; SELECT @drop")).toBe(false);
-    expect(
-      isDangerousQuery("DECLARE CURSOR c IS SELECT id FROM emp FOR UPDATE; BEGIN OPEN c; CLOSE c; END;", "oracle"),
-    ).toBe(false);
+    expect(onProcedural("DECLARE CURSOR c IS SELECT id FROM emp FOR UPDATE; BEGIN OPEN c; CLOSE c; END;")).toBe(false);
     // The exception names only those two shapes: a real write after them still asks.
     expect(onBatches("DECLARE @alter INT = 1; IF @alter = 1 DELETE FROM t")).toBe(true);
-    expect(isDangerousQuery("BEGIN SELECT 1 INTO x FROM t FOR UPDATE; UPDATE t SET a = 1; END;", "oracle")).toBe(true);
+    expect(onProcedural("BEGIN SELECT 1 INTO x FROM t FOR UPDATE; UPDATE t SET a = 1; END;")).toBe(true);
   });
 
   test("a block that only reads, or a word inside a literal, does not ask", () => {
-    expect(isDangerousQuery("BEGIN SELECT 'delete' INTO x FROM dual; END;", "oracle")).toBe(false);
+    expect(onProcedural("BEGIN SELECT 'delete' INTO x FROM dual; END;")).toBe(false);
     expect(onBatches("IF @x > 0 SELECT 1")).toBe(false);
     // A procedure call cannot be read into: what it does is the server's, as before.
     expect(onBatches("EXEC sp_cleanup")).toBe(false);
@@ -1419,7 +1439,7 @@ describe("isDangerousQuery", () => {
 
   test("a write after a separator line asks", () => {
     expect(onBatches("SELECT 1\nGO\nDROP TABLE t")).toBe(true);
-    expect(isDangerousQuery("SELECT 1 FROM dual\n/\nDROP TABLE t", "oracle")).toBe(true);
+    expect(onProcedural("SELECT 1 FROM dual\n/\nDROP TABLE t")).toBe(true);
   });
 
   test("detects dangerous DML and DDL statements", () => {
@@ -1708,7 +1728,7 @@ describe("isDangerousQuery", () => {
   });
 
   test("does not prompt for EXPLAIN ANALYZE on a dialect whose EXPLAIN does not execute", () => {
-    expect(isDangerousQuery("EXPLAIN ANALYZE DELETE FROM users", "oracle")).toBe(false);
+    expect(isDangerousQuery("EXPLAIN ANALYZE DELETE FROM users", "db2")).toBe(false);
     expect(isDangerousQuery("EXPLAIN ANALYZE DELETE FROM users")).toBe(false);
   });
 
@@ -1842,7 +1862,7 @@ describe("isDangerousQuery", () => {
   test("prompts for a literal escaping its apostrophe with a backslash, under either dialect", () => {
     const everyday = "SELECT * FROM t WHERE name = 'it\\'s'";
 
-    expect(isDangerousQuery(everyday, "oracle")).toBe(true);
+    expect(isDangerousQuery(everyday, "db2")).toBe(true);
     expect(isDangerousQuery(everyday, "postgres")).toBe(true);
   });
 
@@ -2002,7 +2022,7 @@ describe("isDangerousQuery", () => {
     expect(onSlashComments("SELECT 1 // note; DROP TABLE users")).toBe(false);
   });
 
-  test.each<[string]>([["postgres"], ["oracle"]])(
+  test.each<[string]>([["postgres"], ["db2"]])(
     "prompts on %s, where `//` is not a comment and the DROP is a statement",
     (type) => {
       expect(isDangerousQuery("SELECT 1 // note; DROP TABLE users", type as "postgres")).toBe(true);
@@ -2052,13 +2072,6 @@ describe("isDangerousQuery", () => {
   // implementation: Oracle closes the comment at the first `*/`, so `still` really
   // is the word that follows it and `*/ DROP …` is text the engine rejects outright.
   // Staying silent there is the dialect's own reading, not a missed prompt.
-  test("stays silent under a flat grammar, where the same text is a syntax error", () => {
-    const query = "/* outer /* inner */ still a note */ DROP TABLE users";
-
-    expect(isDangerousQuery(query)).toBe(false);
-    expect(isDangerousQuery(query, "oracle")).toBe(false);
-  });
-
   // One opener too many: the comment never closes under a nesting grammar, so the
   // statement is unreadable rather than misread - and unresolvable text asks
   // (#297). The two halves of #300's dialog bar meet here: whichever way the text
@@ -2068,7 +2081,7 @@ describe("isDangerousQuery", () => {
 
     expect(isDangerousQuery(query, "postgres")).toBe(true);
     // Flat, the comment closed and the DROP is the statement's own leading keyword.
-    expect(isDangerousQuery(query, "oracle")).toBe(true);
+    expect(isDangerousQuery(query, "db2")).toBe(true);
   });
 
   /**
@@ -2087,7 +2100,7 @@ describe("isDangerousQuery", () => {
     ["a no-break space", " DROP TABLE users"],
     ["a line separator", "\u2028DROP TABLE users"],
   ])("still prompts for a destructive statement behind %s", (_label, query) => {
-    expect(isDangerousQuery(query, "oracle")).toBe(true);
+    expect(isDangerousQuery(query, "db2")).toBe(true);
     expect(isDangerousQuery(query)).toBe(true);
   });
 
@@ -2206,12 +2219,6 @@ describe("isDangerousQuery", () => {
     const attack = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
 
     expect(isDangerousQuery(attack, "postgres")).toBe(false);
-  });
-
-  test("the S1 attack: prompts under a flat grammar, where the DROP really is a statement", () => {
-    const attack = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
-
-    expect(isDangerousQuery(attack, "oracle")).toBe(true);
   });
 });
 
@@ -2659,9 +2666,9 @@ describe("the bundled dialects' verdicts on another engine's forms", () => {
     expect(isDangerousQuery("MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET a = 1", type)).toBe(true);
   });
 
-  // A bundled engine's session can outlive the statement (a pooled Oracle session keeps it), so no bundled row exempts
+  // A bundled engine's session can outlive the statement (a pooled session keeps it), so no bundled row exempts
   // ALTER SESSION (SF-030).
-  test.each(["postgres", "oracle"] as const)("%s still asks for ALTER SESSION", (type) => {
+  test.each(["postgres", "db2"] as const)("%s still asks for ALTER SESSION", (type) => {
     expect(isDangerousQuery("ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY'", type)).toBe(true);
   });
 
@@ -2954,8 +2961,8 @@ describe("MERGE asks on every SQL engine", () => {
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "postgres"],
     ["merge into t using s on t.id = s.id when not matched then insert values (s.id)", "postgres"],
     ["WITH s AS (SELECT 1 AS id) MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "postgres"],
-    ["-- sync\nMERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN DELETE WHERE 1 = 1", "oracle"],
-    ["BEGIN MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN DELETE WHERE 1 = 1; END;", "oracle"],
+    ["-- sync\nMERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN DELETE WHERE 1 = 1", "db2"],
+    ["BEGIN MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN DELETE WHERE 1 = 1; END;", "db2"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "db2"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "duckdb"],
     ["SELECT 1; MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "postgres"],
@@ -2965,7 +2972,7 @@ describe("MERGE asks on every SQL engine", () => {
 
   test("a name or a literal that only spells the word does not ask", () => {
     expect(isDangerousQuery("SELECT * FROM merge_log", "postgres")).toBe(false);
-    expect(isDangerousQuery("SELECT 'MERGE INTO t' AS note", "oracle")).toBe(false);
+    expect(isDangerousQuery("SELECT 'MERGE INTO t' AS note", "db2")).toBe(false);
   });
 });
 

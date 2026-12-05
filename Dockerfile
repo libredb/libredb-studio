@@ -44,6 +44,7 @@ COPY packages/provider-mysql/package.json ./packages/provider-mysql/
 COPY packages/provider-neo4j/package.json ./packages/provider-neo4j/
 COPY packages/provider-netconf/package.json ./packages/provider-netconf/
 COPY packages/provider-opcua/package.json ./packages/provider-opcua/
+COPY packages/provider-oracle/package.json ./packages/provider-oracle/
 COPY packages/provider-oxia/package.json ./packages/provider-oxia/
 COPY packages/provider-prometheus/package.json ./packages/provider-prometheus/
 COPY packages/provider-qdrant/package.json ./packages/provider-qdrant/
@@ -172,10 +173,6 @@ RUN node scripts/build-lock-module.mjs
 # that traced tree reaches the runner, so only it is pruned, to the glibc addon
 # for the build arch (glob plus $ARCH, as above), then counted and loaded:
 # builder and runner share the trixie-slim base, so a load here is a load there.
-#
-# oracledb keeps every platform's addon on purpose. This is the only variant
-# where Thick mode can be turned on at all, the whole build/ directory is ~3 MB,
-# and the package resolves the addon at runtime from its own __dirname.
 RUN set -eux; \
     bash scripts/lib/prune-standalone-payload.sh .next/standalone; \
     rm -rf public/screenshots .next/standalone/public/screenshots; \
@@ -194,7 +191,6 @@ RUN set -eux; \
     test -f "node_modules/@duckdb/node-bindings-linux-${ARCH}/libduckdb.so"; \
     test -d "node_modules/@img/sharp-libvips-linux-${ARCH}"; \
     test -f "node_modules/better-sqlite3/prebuilds/linux-${ARCH}.node"; \
-    test -d node_modules/oracledb/build; \
     test -f .next/standalone/server.js; \
     test -d .next/standalone/node_modules; \
     test ! -e .next/standalone/src; \
@@ -272,27 +268,6 @@ COPY --from=builder /usr/src/app/node_modules/@libredb/libredb ./node_modules/@l
 # Keep in sync with scripts/build-standalone-payload.sh.
 COPY --from=builder /usr/src/app/node_modules/@duckdb ./node_modules/@duckdb
 COPY --from=builder /usr/src/app/node_modules/detect-libc ./node_modules/detect-libc
-
-# Copy the Oracle driver (#538). It is pure JavaScript in its default Thin mode,
-# which is why it was never copied before, but Thick mode
-# (ORACLE_CLIENT_LIB_DIR) makes node-oracledb load a native addon and that addon
-# is missed by BOTH build stages, for two separate reasons.
-# 1. Bundling: node-oracledb resolves the addon relative to its own __dirname,
-#    and Turbopack rewrote that to the literal string /ROOT/node_modules/
-#    oracledb/lib, so initOracleClient() died with NJS-045 before it ever looked
-#    at the Instant Client. That is why the package is now in
-#    serverExternalPackages (next.config.ts); this COPY is what makes "external"
-#    resolvable at runtime.
-# 2. Tracing: even externalized, Next's output file tracing copies index.js,
-#    lib/ and package.json but not build/Release/*.node, because the addon is
-#    reached through a computed require(path) rather than a literal specifier -
-#    the same blind spot as @libredb/libredb and the @duckdb scope.
-# The whole package directory, never one file: build/ holds a binary per
-# platform and arch (~3 MB total), and naming one would break the ARM64 leg.
-# This image stays Thin-only - no Instant Client, no libaio - so the addon sits
-# unused until an operator layers a client on top; see docs/providers/oracle.md.
-# Keep in sync with scripts/build-standalone-payload.sh.
-COPY --from=builder /usr/src/app/node_modules/oracledb ./node_modules/oracledb
 
 # Notices for the Rust crates compiled into db2-node's addons, which its npm
 # tarball does not carry (keep scripts/build-standalone-payload.sh in sync).

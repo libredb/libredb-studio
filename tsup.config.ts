@@ -117,7 +117,6 @@ export default defineConfig({
     // Database drivers — consumers install what they need
     "pg",
     "better-sqlite3",
-    "oracledb",
     // The DuckDB driver ends in a native `require('.../duckdb.node')`; both the
     // API package and its binding loader stay external so nothing resolves an
     // addon into the published ESM/CJS bundles.

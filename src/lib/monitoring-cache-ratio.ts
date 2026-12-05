@@ -17,7 +17,7 @@
 /**
  * What an unavailable ratio is called on screen.
  *
- * "N/A" is the spelling SQLite's, SQL Server's and MongoDB's provider packages and `oracle/index.ts`
+ * "N/A" is the spelling SQLite's, SQL Server's, Oracle's and MongoDB's provider packages
  * already use for a ratio they cannot read, so this is the repo's existing word
  * for it rather than a new one.
  */

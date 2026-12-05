@@ -20,7 +20,6 @@ describe("quoteLiteral", () => {
 
   test("doubles an embedded single quote where doubling is the escape", () => {
     expect(quoteLiteral("O'Brien", "postgres")).toBe("'O''Brien'");
-    expect(quoteLiteral("O'Brien", "oracle")).toBe("'O''Brien'");
     // Measured on DuckDB v1.5.5: `SELECT 'it''s'` answers `it's`.
     expect(quoteLiteral("O'Brien", "duckdb")).toBe("'O''Brien'");
     // Measured on Db2 LUW 12.1.0.0: `VALUES 'O''Brien'` answers `O'Brien`.
@@ -44,7 +43,6 @@ describe("quoteLiteral", () => {
 
   test("leaves a backslash alone where it is data", () => {
     expect(quoteLiteral("a\\b", "postgres")).toBe("'a\\b'");
-    expect(quoteLiteral("a\\b", "oracle")).toBe("'a\\b'");
     // Measured on Db2 LUW 12.1.0.0 through db2-node 1.0.22: `VALUES 'a\b'` answers `a\b` and
     // `VALUES LENGTH('a\b')` answers 3, so the backslash is data (#786).
     expect(quoteLiteral("a\\b", "db2")).toBe("'a\\b'");
@@ -72,8 +70,6 @@ describe("positionalPlaceholder", () => {
   test("spells the placeholder the driver binds for each dialect", () => {
     expect(positionalPlaceholder("postgres", 1)).toBe("$1");
     expect(positionalPlaceholder("postgres", 2)).toBe("$2");
-    expect(positionalPlaceholder("oracle", 1)).toBe(":1");
-    expect(positionalPlaceholder("oracle", 2)).toBe(":2");
     // DuckDB binds both `?` and `$1` (measured); `?` is the form this repo pins,
     // because `$` also opens a dollar-quoted literal in this dialect.
     expect(positionalPlaceholder("duckdb", 1)).toBe("?");
@@ -145,27 +141,11 @@ describe("unquoteLiteral", () => {
   });
 });
 
-// Oracle reads a quoted string in a date position through the session's NLS_DATE_FORMAT,
-// `DD-MON-RR` by default, so the ISO text the generators write is refused with ORA-01861
-// (#1400). The literal names its own mask instead, the way the SQL export does.
+// An engine whose dialect read a quoted string in a date position through a session mask stated a temporal literal
+// that names its own mask (Oracle's TO_DATE, #1400, which left with Oracle's move into its provider package). No
+// engine Studio bundles states one now, so every dialect writes the quoted text.
 describe("temporalLiteral", () => {
-  test("writes an Oracle date through TO_DATE with the mask of the text's own form", () => {
-    expect(temporalLiteral("2026-01-27", "date", "oracle")).toBe("TO_DATE('2026-01-27', 'YYYY-MM-DD')");
-  });
-
-  test("writes an Oracle timestamp through TO_TIMESTAMP", () => {
-    expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", "oracle")).toBe(
-      "TO_TIMESTAMP('2026-01-27 14:30:00', 'YYYY-MM-DD HH24:MI:SS')",
-    );
-  });
-
-  test("quotes text the mask would not read, rather than writing a literal that fails", () => {
-    expect(temporalLiteral("yesterday", "date", "oracle")).toBe("'yesterday'");
-    expect(temporalLiteral("2026-01-27", "timestamp", "oracle")).toBe("'2026-01-27'");
-    expect(temporalLiteral("2026-01-27T14:30:00Z", "timestamp", "oracle")).toBe("'2026-01-27T14:30:00Z'");
-  });
-
-  test("every other dialect, and no dialect, keeps the quoted text it had", () => {
+  test("every dialect, and no dialect, keeps the quoted text it had", () => {
     expect(temporalLiteral("2026-01-27", "date", "postgres")).toBe("'2026-01-27'");
     expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", "duckdb")).toBe("'2026-01-27 14:30:00'");
     expect(temporalLiteral("2026-01-27", "date", undefined)).toBe("'2026-01-27'");

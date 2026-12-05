@@ -742,7 +742,7 @@ describe("StudioWorkspace", () => {
   // literal's quote would close its literal and have the rest of the file read as
   // statements (#290). Oracle reads a backslash as text, so only the quote is doubled.
   test("exportResults sql-insert quotes a value for the connected dialect", async () => {
-    connAdapterOverride = { activeConnection: { ...dbConn, type: "oracle" as const } };
+    connAdapterOverride = { activeConnection: { ...dbConn, type: "db2" as const } };
     tabMgrOverride = {
       currentTab: {
         ...baseTab,
@@ -1233,10 +1233,10 @@ describe("StudioWorkspace", () => {
   });
 
   test("hands the active connection's type to the import dialog", () => {
-    connAdapterOverride = { activeConnection: { ...dbConn, type: "oracle" as const } };
+    connAdapterOverride = { activeConnection: { ...dbConn, type: "db2" as const } };
     renderWorkspace();
     act(() => (capturedQueryToolbarProps.onImport as () => void)());
-    expect(capturedDataImportModalProps.databaseType).toBe("oracle");
+    expect(capturedDataImportModalProps.databaseType).toBe("db2");
   });
 
   test("toolbar onImport opens the import modal which delegates and closes", async () => {

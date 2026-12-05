@@ -144,8 +144,8 @@ describe("the connection dialog's engine picker", () => {
   });
 
   test("an edit target opens on its own engine", () => {
-    open(undefined, { id: "c1", name: "Sales", type: "oracle", host: "db.example.test", createdAt: new Date(0) });
-    expect(pressed()).toEqual(["Oracle"]);
+    open(undefined, { id: "c1", name: "Sales", type: "db2", host: "db.example.test", createdAt: new Date(0) });
+    expect(pressed()).toEqual(["Db2 LUW"]);
     expect(screen.queryByText(PROMPT)).toBeNull();
     expect((document.getElementById("host") as HTMLInputElement).value).toBe("db.example.test");
   });

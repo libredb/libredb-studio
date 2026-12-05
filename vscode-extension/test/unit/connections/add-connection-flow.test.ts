@@ -576,14 +576,14 @@ describe("AddConnectionFlow", () => {
     }
 
     it("keeps the box with its text for an engine the catalogue does not offer (criterion 9)", () => {
-      const text = "oracle://db.example:1521/ORCL";
-      const box = pasteAgain(text, { parsed: { type: "oracle", host: "db.example", port: "1521" }, label: "Oracle" });
+      const text = "duckdb:///srv/shop.duckdb";
+      const box = pasteAgain(text, { parsed: { type: "duckdb", database: "/srv/shop.duckdb" }, label: "DuckDB" });
       assert.deepEqual(
         [box.title, box.value, box.validationMessage],
         [
           "Add PostgreSQL Connection: Connection string",
           text,
-          "Oracle is not available in LibreDB Studio for VS Code.",
+          "DuckDB is not available in LibreDB Studio for VS Code.",
         ],
       );
     });
@@ -615,7 +615,7 @@ describe("AddConnectionFlow", () => {
     });
 
     it("says why an engine is not offered and a name is taken", () => {
-      assert.equal(notOffered("Oracle"), "Oracle is not available in LibreDB Studio for VS Code.");
+      assert.equal(notOffered("DuckDB"), "DuckDB is not available in LibreDB Studio for VS Code.");
       assert.equal(nameTaken("shop"), "A connection named shop already exists.");
     });
   });
@@ -1229,7 +1229,7 @@ describe("AddConnectionFlow", () => {
   describe("out of turn", () => {
     it("throws for an input of the wrong kind, and for an item the step does not offer", () => {
       assert.throws(() => flowOf().advance(accept("x")), { message: "accept does not answer a pick step" });
-      assert.throws(() => flowOf().advance(pick("oracle")), { message: '"oracle" is not an item of this step' });
+      assert.throws(() => flowOf().advance(pick("duckdb")), { message: '"duckdb" is not an item of this step' });
       assert.throws(() => flowOf().advance(MORE), {
         message: "moreOptions does not answer a step without More Options",
       });

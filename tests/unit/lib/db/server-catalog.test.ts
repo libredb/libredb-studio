@@ -1841,7 +1841,7 @@ describe("the set rules", () => {
     const bundledAliasOnly = admittedFor(
       "acme-bundled-alias",
       admittedManifest("acmebundledalias", (engine) => {
-        (engine.editor as Record<string, unknown>).fenceAliases = ["plsql"];
+        (engine.editor as Record<string, unknown>).fenceAliases = ["pgsql"];
       }),
     );
     expect(named([bundledAliasOnly, quiet])).toEqual(["acme-bundled-alias 1.0.0 fence-alias"]);

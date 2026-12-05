@@ -85,9 +85,6 @@ const OWN_LIMIT =
  */
 const KEYSET = "ORDER BY a unique field, and for the next page add WHERE that field > the last value read";
 const NO_OFFSET = `This engine's SQL has no OFFSET, so this query cannot be paged with offset. Page it in SQL: ${KEYSET}.`;
-/** Oracle has no LIMIT (ORA-03047 on 23ai); its own row limiting clauses are named instead. */
-const OWN_LIMIT_ORACLE =
-  "This query has its own FETCH FIRST, OFFSET ... FETCH or ROWNUM, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.";
 /** Db2's own row limiting clauses, LIMIT among them, are named rather than SQL Server's TOP (measured on 12.1.0.0). */
 const OWN_LIMIT_DB2 =
   "This query has its own FETCH FIRST, OFFSET ... FETCH or LIMIT, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.";
@@ -95,7 +92,6 @@ const OWN_LIMIT_DB2 =
 describe("the texts", () => {
   test("are the design's words", () => {
     expect(inSqlPaging("postgres")).toBe("Page it in SQL: LIMIT n OFFSET m.");
-    expect(inSqlPaging("oracle")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
     expect(inSqlPaging("db2")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
     expect(moreRowsThanPageableHint("postgres")).toBe(
       "More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
@@ -147,10 +143,8 @@ describe("the texts", () => {
 
 /**
  * The statements each served engine takes, among those the fence admits, so a refusal names only what the connection's
- * engine runs (MySQL's row is its provider package's, packages/provider-mysql). Oracle AI Database 26ai Free
- * 23.26.3, measured on 2026-11-02 through the agent read-only path, runs a `SELECT` and a `WITH`, answers a bare
- * `VALUES` and `TABLE` with ORA-00900 and `EXPLAIN` with ORA-02000, and refuses `EXPLAIN PLAN`, which writes its rows
- * into PLAN_TABLE, inside the read-only transaction (ORA-01456).
+ * engine runs (MySQL's row is its provider package's, packages/provider-mysql). Oracle's row, measured on Oracle AI
+ * Database 26ai Free 23.26.3, left with its move into its provider package, which serves no run_read_query.
  * Db2 12.1.0.0, measured on 2026-11-02 through the agent read-only path, which sends the statement inside a derived
  * table, runs a `SELECT`, a `WITH` and a bare `VALUES`, and answers `TABLE` and `EXPLAIN` with SQL0104N.
  */
@@ -158,7 +152,6 @@ describe("the accepted forms each engine's refusal names", () => {
   test.each([
     ["postgres", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
     ["duckdb", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
-    ["oracle", "a SELECT (a WITH is fine)"],
     ["db2", "a SELECT (a WITH is fine), or VALUES"],
   ] as const)("%s: %s", (type, statements) => {
     expect(fenceRefusalText("NON_READ_STATEMENT", type)).toBe(
@@ -302,21 +295,6 @@ describe("a package engine's read query forms", () => {
 
 describe("the offset rule", () => {
   test.each([
-    // Oracle's own row limiting clause, its OFFSET form, and ROWNUM each count as the query's own limit.
-    ["SELECT id FROM t ORDER BY id FETCH FIRST 3 ROWS ONLY", "oracle", OWN_LIMIT_ORACLE],
-    ["SELECT id FROM t ORDER BY id OFFSET 1 ROWS FETCH NEXT 3 ROWS ONLY", "oracle", OWN_LIMIT_ORACLE],
-    ["SELECT id FROM t WHERE ROWNUM <= 3", "oracle", OWN_LIMIT_ORACLE],
-    [
-      "SELECT id FROM t",
-      "oracle",
-      "This query cannot be paged with offset. Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.",
-    ],
-    ["VALUES (1)", "oracle", "This statement's result cannot be paged. Call again without offset."],
-    [
-      "EXPLAIN PLAN FOR SELECT 1 FROM DUAL",
-      "oracle",
-      "This statement's result cannot be paged. Call again without offset.",
-    ],
     // Db2's FETCH FIRST, its OFFSET form and LIMIT each count as the query's own limit.
     ["SELECT ID FROM APP.ORDERS ORDER BY ID FETCH FIRST 2 ROWS ONLY", "db2", OWN_LIMIT_DB2],
     ["SELECT ID FROM APP.ORDERS ORDER BY ID OFFSET 1 ROWS FETCH NEXT 2 ROWS ONLY", "db2", OWN_LIMIT_DB2],
@@ -502,22 +480,6 @@ describe("a failure is answered by its class", () => {
 
   test("every error kind has one answer", () => {
     expect(Object.keys(MCP_FAILURE_OF_KIND).sort()).toEqual([...ERROR_KINDS].sort());
-  });
-
-  // Oracle has no LIMIT, so its budget refusals name its own row limiting clause.
-  test("answers Oracle's budget refusals in Oracle's clause", () => {
-    const texts = tooLargeTextsOf("oracle");
-    expect(texts).toEqual({
-      rows: "The result has more than 1000 rows, the most this server reads for one call. Add FETCH FIRST n ROWS ONLY with n of 1000 or less, or remove your own FETCH FIRST, OFFSET ... FETCH or ROWNUM and page with offset.",
-      bytes:
-        "The result is larger than 1 MiB, the most this server reads for one call. Select fewer or narrower columns, or add FETCH FIRST n ROWS ONLY with a smaller n.",
-    });
-    expect(classifyReadQueryFailure(new RowBudgetRefusal(words(), "oracle"), 1_000, deadline, texts)).toEqual(
-      tooLarge(texts.rows ?? ""),
-    );
-    for (const type of ["postgres"] as const) {
-      expect(tooLargeTextsOf(type)).toEqual({});
-    }
   });
 
   // Db2 names its own row limiting clauses too, LIMIT among them, never SQL Server's TOP.

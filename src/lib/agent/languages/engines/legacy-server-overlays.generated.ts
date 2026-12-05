@@ -4,7 +4,6 @@ import type { AgentEngineServerOverlays } from "@/lib/agent/languages/pack";
 import { DB2_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/db2";
 import { DUCKDB_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/duckdb";
 import { LIBREDB_SERVER_OVERLAY } from "@/lib/agent/languages/libredbkv/engines/libredb";
-import { ORACLE_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/oracle";
 import { POSTGRES_SERVER_OVERLAY } from "@/lib/agent/languages/sql/engines/postgres";
 
 /** Each legacy engine's agent server overlay, imported from its agent leg, read by `engines/server.ts`. */
@@ -12,6 +11,5 @@ export const LEGACY_SERVER_OVERLAYS = Object.freeze({
   db2: Object.freeze({ ...DB2_SERVER_OVERLAY }),
   duckdb: Object.freeze({ ...DUCKDB_SERVER_OVERLAY }),
   libredb: Object.freeze({ ...LIBREDB_SERVER_OVERLAY }),
-  oracle: Object.freeze({ ...ORACLE_SERVER_OVERLAY }),
   postgres: Object.freeze({ ...POSTGRES_SERVER_OVERLAY }),
 } satisfies AgentEngineServerOverlays);

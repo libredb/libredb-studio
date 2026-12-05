@@ -1269,25 +1269,6 @@ describe("ResultsGrid", () => {
     expect(queryByTestId("order-notice")).toBeNull();
   });
 
-  test("reads the statement under the connection's own dialect", () => {
-    // PostgreSQL nests block comments and Oracle ends one at its first closer (#292), so the
-    // ORDER BY is inside the comment under one dialect and the statement's own under the other.
-    const props = {
-      result: mockPaginatedResult,
-      onLoadMore: mock(() => {}),
-      supportsResultPagination: true,
-      resultQuery: "SELECT * FROM users /* a /* b */ ORDER BY id */",
-    };
-
-    expect(
-      render(React.createElement(ResultsGrid, { ...props, databaseType: "postgres" })).queryByTestId("order-notice"),
-    ).not.toBeNull();
-    cleanup();
-    expect(
-      render(React.createElement(ResultsGrid, { ...props, databaseType: "oracle" })).queryByTestId("order-notice"),
-    ).toBeNull();
-  });
-
   /**
    * The gate that #933 got wrong and its own test could not see, because its fixture
    * always had `hasMore: true`. An auto-limited unordered result that fits in ONE page

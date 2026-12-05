@@ -5,7 +5,7 @@ import path from "node:path";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { createMockProvider } from "../../helpers/mock-provider";
 import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
-import { batchScriptGrammar } from "../../helpers/planted-sql-grammar";
+import { batchScriptGrammar, proceduralScriptGrammar } from "../../helpers/planted-sql-grammar";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
 import { admittedConnection, grantedSnapshot } from "../../helpers/governance/granted-snapshot";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
@@ -492,13 +492,13 @@ describe("POST /api/db/transaction", () => {
       // Server moved into its provider package, so Oracle's record is read with its statement grammar planted to run
       // in batches.
       body: {
-        connection: { ...validConnection, type: "oracle" },
+        connection: { ...validConnection, type: "db2" },
         action: "query",
         sql: "SELECT 1 AS a; SELECT 2 AS b",
       },
     });
 
-    const data = await withCatalog(craftedCatalog({}, { oracle: batchScriptGrammar() }), async () =>
+    const data = await withCatalog(craftedCatalog({}, { db2: batchScriptGrammar() }), async () =>
       parseResponseJSON<Record<string, unknown>>(await POST(req as never)),
     );
     expect(mockTxProvider.queryInTransaction).toHaveBeenCalledTimes(1);
@@ -597,10 +597,10 @@ describe("POST /api/db/transaction", () => {
     };
     const run = async (sql: string) => {
       // The stand-in carries its connection's engine; the suite's beforeEach hands every later test the shared one.
-      mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockTxProvider, type: "oracle" }) as never);
+      mockGetOrCreateProvider.mockImplementation(async () => ({ ...mockTxProvider, type: "db2" }) as never);
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
-        body: { connection: { ...validConnection, type: "oracle" }, action: "query", sql },
+        body: { connection: { ...validConnection, type: "db2" }, action: "query", sql },
       });
       const res = await POST(req as never);
       return { res, data: await parseResponseJSON<ScriptAnswer>(res) };
@@ -706,16 +706,18 @@ describe("POST /api/db/transaction", () => {
       );
     });
 
-    test("an Oracle block followed by its `/` line is sent without the separator", async () => {
+    test("a procedural block followed by its `/` line is sent without the separator", async () => {
+      // No engine Studio bundles states a procedural script since Oracle moved into its provider package, so Db2's
+      // record is read with its statement grammar planted to run procedural units between `/` lines.
       const req = createMockRequest("/api/db/transaction", {
         method: "POST",
         body: {
-          connection: { ...validConnection, type: "oracle" },
+          connection: { ...validConnection, type: "db2" },
           action: "query",
           sql: "BEGIN\n  UPDATE t SET a = 1;\nEND;\n/",
         },
       });
-      const res = await POST(req as never);
+      const res = await withCatalog(craftedCatalog({}, { db2: proceduralScriptGrammar() }), () => POST(req as never));
 
       expect(res.status).toBe(200);
       const sent = String((mockTxProvider.queryInTransaction.mock.calls[0] as unknown[])[0]);
@@ -771,7 +773,7 @@ describe("POST /api/db/transaction", () => {
         for (const sql of ["UPDATE t SET a = 1; UPDATE t SET a = 2", "UPDATE t SET a = 1"]) {
           const req = createMockRequest("/api/db/transaction", {
             method: "POST",
-            body: { connection: { ...validConnection, type: "oracle", queryTimeout }, action: "query", sql },
+            body: { connection: { ...validConnection, type: "db2", queryTimeout }, action: "query", sql },
           });
           // oxlint-disable-next-line no-await-in-loop -- one request at a time, each read before the next.
           const res = await POST(req as never);
@@ -1297,7 +1299,7 @@ describe("POST /api/db/transaction", () => {
     asSession("alice");
     await call("d72-abandoned", { action: "begin" });
 
-    // OracleProvider has no TX_TIMEOUT_MS of its own, so the transaction
+    // A package session (SQL Server's, Oracle's) has no TX_TIMEOUT_MS of its own, so the transaction
     // stays open forever. Without the lease the refusal above would never lift for anyone else.
     const realNow = Date.now;
     Date.now = () => realNow() + 6 * 60 * 1000;
@@ -3191,7 +3193,7 @@ describe("POST /api/db/transaction under governance", () => {
       const run = send({ action: "query", sql: "SELECT * FROM big" });
       await statement.reached;
       // The provider's own timer ends the transaction while the statement runs, and clears its state at once, as
-      // OracleProvider does.
+      // PostgresProvider's TX_TIMEOUT_MS does.
       await provider.rollbackTransaction();
       // The watch's look: a call is in flight, so it records nothing and looks again.
       jest.advanceTimersByTime(2000);

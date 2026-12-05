@@ -19,7 +19,7 @@
  * as a `Date`, and a conversion that swallowed it too fails here.
  *
  * It creates and drops a throwaway DATABASE on the server it is pointed at
- * (`libredb_zoneless_<hex>`), the way Studio's `tests/live/schema-diff-dialects.ts` does.
+ * (`libredb_zoneless_<hex>`), the way Studio's `tests/live/schema-diff-dialects.ts` did (at 06446c4c0).
  * The provider side is the package's own session (`MssqlSession`), opened over the
  * package's SQL grammar with the test context of `tests/helpers/open-context.ts`, whose
  * egress service answers every lookup with the loopback address the server listens on.

@@ -92,8 +92,8 @@ describe("parseSavedQueries", () => {
   test("accepts missing optional fields and strips unrecognized fields", () => {
     const { description: _description, tags: _tags, ...minimal } = query;
     expect(
-      parseSavedQueries(BUNDLED, JSON.stringify([{ ...minimal, connectionType: "oracle", extra: "ignored" }])).queries,
-    ).toEqual([{ ...minimal, connectionType: "oracle" }]);
+      parseSavedQueries(BUNDLED, JSON.stringify([{ ...minimal, connectionType: "db2", extra: "ignored" }])).queries,
+    ).toEqual([{ ...minimal, connectionType: "db2" }]);
   });
 });
 

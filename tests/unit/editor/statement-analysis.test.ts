@@ -47,7 +47,12 @@ import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { censusConnection } from "../../helpers/census-connection";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { admittedManifest } from "../../helpers/package-catalog";
-import { TRIGGER_BODY_SCRIPT, withBatchScript, withHashComment } from "../../helpers/planted-sql-grammar";
+import {
+  TRIGGER_BODY_SCRIPT,
+  withBatchScript,
+  withHashComment,
+  withProceduralScript,
+} from "../../helpers/planted-sql-grammar";
 import { plantedSqlEngine, type PlantedSqlEngineOptions } from "../../helpers/planted-sql-engine";
 import { confirmationCatalog, DROP_CONFIRMATION, namingDrop } from "../../helpers/planted-confirmation-readers";
 import { answering } from "../../helpers/planted-redaction-readers";
@@ -157,35 +162,6 @@ const CASES: readonly Case[] = [
     text: "CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1; $$;",
     ...at(64),
     expected: run("CREATE FUNCTION f() RETURNS int LANGUAGE sql AS $$ SELECT 1; $$", 0, 63),
-  },
-  { id: "RT16", type: "oracle", text: "SELECT 1 FROM dual;", ...at(16), expected: run("SELECT 1 FROM dual", 0, 18) },
-  {
-    id: "RT17",
-    type: "oracle",
-    text: "SELECT 1 FROM dual;",
-    ...selected(0, 19),
-    expected: run("SELECT 1 FROM dual", 0, 19),
-  },
-  {
-    id: "RT18",
-    type: "oracle",
-    text: "SELECT 1 FROM dual;\nSELECT 2 FROM dual;",
-    ...selected(0, 39),
-    expected: run("SELECT 1 FROM dual;\nSELECT 2 FROM dual;", 0, 39, "multi-query"),
-  },
-  {
-    id: "RT19",
-    type: "oracle",
-    text: "BEGIN\n  DELETE FROM t;\nEND;\n/\nSELECT 1 FROM dual",
-    ...at(22),
-    expected: confirm("BEGIN\n  DELETE FROM t;\nEND;", 0, 27),
-  },
-  {
-    id: "RT20",
-    type: "oracle",
-    text: "SELECT 1 FROM dual;",
-    ...selected(0, 19),
-    expected: run("SELECT 1 FROM dual", 0, 19),
   },
   { id: "RT25", type: "postgres", text: NESTED, ...at(46), expected: run(NESTED, 0, 47) },
 
@@ -406,6 +382,58 @@ function inputOf(c: Case): StatementAnalysisInput {
 }
 
 /**
+ * The cases of section 5 that read PL/SQL units and SQL*Plus's `/` line on an engine whose statements take no
+ * terminator, each run on a planted package engine whose grammar and statement facts state them (the describe
+ * "analyzeStatement of a package engine's reading"): no engine Studio bundles states either since Oracle moved into its
+ * provider package.
+ */
+const PROCEDURAL_CASES: readonly Omit<Case, "type">[] = [
+  { id: "RT16", text: "SELECT 1 FROM dual;", ...at(16), expected: run("SELECT 1 FROM dual", 0, 18) },
+  {
+    id: "RT17",
+    text: "SELECT 1 FROM dual;",
+    ...selected(0, 19),
+    expected: run("SELECT 1 FROM dual", 0, 19),
+  },
+  {
+    id: "RT18",
+    text: "SELECT 1 FROM dual;\nSELECT 2 FROM dual;",
+    ...selected(0, 39),
+    expected: run("SELECT 1 FROM dual;\nSELECT 2 FROM dual;", 0, 39, "multi-query"),
+  },
+  {
+    id: "RT19",
+    text: "BEGIN\n  DELETE FROM t;\nEND;\n/\nSELECT 1 FROM dual",
+    ...at(22),
+    expected: confirm("BEGIN\n  DELETE FROM t;\nEND;", 0, 27),
+  },
+  {
+    id: "RT20",
+    text: "SELECT 1 FROM dual;",
+    ...selected(0, 19),
+    expected: run("SELECT 1 FROM dual", 0, 19),
+  },
+];
+
+/** The planted package engine the procedural cases run on: a procedural script, and statements that take no terminator. */
+function proceduralEngine() {
+  return plantedSqlEngine({
+    edit: (planted) => {
+      withProceduralScript(planted.sqlText.grammar as Record<string, unknown>);
+      planted.sqlStatements = {
+        identifierQuoting: null,
+        terminator: "none",
+        previewTimeWindow: null,
+        writtenIn: null,
+        selectRowBound: "limit",
+        constantPredicate: true,
+        multiRowInsert: true,
+      };
+    },
+  });
+}
+
+/**
  * The cases of section 5 that read a script run in batches between GO lines, each run on a planted package engine whose
  * grammar states one (the describe "analyzeStatement of a package engine's reading"): no engine Studio bundles states a
  * batch script since SQL Server moved into its provider package.
@@ -474,8 +502,8 @@ const HASH_COMMENT_CASES: readonly Omit<Case, "type">[] = [
 
 describe("analyzeStatement", () => {
   test("the table holds the 47 cases of section 5 that are not about HTTP and not one engine's own, each id once", () => {
-    // W15, a trigger body, the batch cases (`BATCH_CASES`) and the `#` comment cases (`HASH_COMMENT_CASES`) run on a
-    // package engine whose grammar reads one (the
+    // W15, a trigger body, the batch cases (`BATCH_CASES`), the `#` comment cases (`HASH_COMMENT_CASES`) and the
+    // procedural cases (`PROCEDURAL_CASES`) run on a package engine whose grammar reads one (the
     // describe "analyzeStatement of a package engine's reading"). The thirteen cases that are one engine's own (N7, C1 to C5, and C8 to C14) run in that
     // engine's own statement-analysis test under tests/unit/db/, which its switch removes with it; the rules C8 to C14
     // stated are held here on the stand-in row (S1 to S3). C6 and C7, MongoDB's commands, left with MongoDB's move into
@@ -484,6 +512,7 @@ describe("analyzeStatement", () => {
       ...CASES.map((c) => c.id),
       ...BATCH_CASES.map((c) => c.id),
       ...HASH_COMMENT_CASES.map((c) => c.id),
+      ...PROCEDURAL_CASES.map((c) => c.id),
       "W15",
     ];
     expect(ids.length).toBe(47);
@@ -637,7 +666,7 @@ describe("runsAsScript", () => {
   });
 
   test("one statement written with a separator line runs as a script, which strips the line", () => {
-    expect(runsAsScript("SELECT 1 FROM dual\n/", "oracle", "sql")).toBe(true);
+    expect(entryRunsAsScript("SELECT 1 FROM dual\n/", proceduralEngine().engine, "sql")).toBe(true);
   });
 
   test("one statement runs on the single-statement route", () => {
@@ -975,6 +1004,24 @@ describe("analyzeStatement of a package engine's reading", () => {
       }),
     ).toStrictEqual(c.expected);
   });
+
+  test.each(PROCEDURAL_CASES.map((c) => [c.id, c] as const))(
+    "%s: under a procedural script grammar on an engine whose statements take no terminator",
+    (_id, c) => {
+      const { engine, capabilities } = proceduralEngine();
+      expect(
+        analyzeStatement({
+          text: c.text,
+          selection: c.selection,
+          cursor: c.cursor,
+          reading: readingOfEngine(engine),
+          capabilities,
+          editorLanguage: editorLanguageOf(capabilities),
+          connectionName: c.name ?? "census",
+        }),
+      ).toStrictEqual(c.expected);
+    },
+  );
 
   test("W15: a trigger body is one statement to run", () => {
     // The engine's grammar reads a trigger body, so the `;` inside it ends no statement and the caret after the

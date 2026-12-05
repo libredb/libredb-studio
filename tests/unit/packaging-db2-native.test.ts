@@ -7,7 +7,7 @@
  * (`db2-node.<platform>-<arch>[-gnu|-musl|-msvc].node`), and its generated
  * index.js reaches each one through a static `require('./db2-node.<triple>.node')`
  * literal. Next's file tracing therefore delivers all eight into the standalone
- * output with no explicit COPY (unlike `oracledb` and the `@duckdb` scope), and
+ * output with no explicit COPY (unlike the `@duckdb` scope), and
  * every channel's job is the opposite one: prune to the one or two addons it
  * can load, then prove that the survivor loads. A pruned-away file fails at
  * require time, because index.js falls back to `db2-node-<triple>` packages

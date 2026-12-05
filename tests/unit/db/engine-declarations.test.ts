@@ -1174,65 +1174,65 @@ describe("the committed declarations", () => {
       "mcp",
       "safeguards",
     ]);
-    const oracle = declared("oracle");
-    expect(authored("oracle")).toEqual({
-      id: "oracle",
-      displayName: oracle.displayName,
-      location: oracle.location,
+    const db2 = declared("db2");
+    expect(authored("db2")).toEqual({
+      id: "db2",
+      displayName: db2.displayName,
+      location: db2.location,
       connection: {
-        fields: oracle.connection.fields,
-        declaredFields: oracle.connection.declaredFields,
-        defaults: oracle.connection.defaults,
-        seedOnly: oracle.connection.seedOnly,
-        refused: oracle.connection.refused,
-        connectionString: oracle.connection.connectionString,
-        tls: oracle.connection.tls,
-        readsTrustMaterial: oracle.connection.readsTrustMaterial,
-        sshTunnel: oracle.connection.sshTunnel,
-        hostPathFields: oracle.connection.hostPathFields,
-        opensLocalFile: oracle.connection.opensLocalFile,
-        serverLevelWithoutDatabase: oracle.connection.serverLevelWithoutDatabase,
-        agentCredential: oracle.connection.agentCredential,
-        dialog: oracle.connection.dialog,
-        hostUriSchemes: oracle.connection.hostUriSchemes,
-        credentialWarnings: oracle.connection.credentialWarnings,
-        fieldRules: oracle.connection.fieldRules,
-        hostHint: oracle.connection.hostHint,
-        hostIdentity: oracle.connection.hostIdentity,
-        import: oracle.connection.import,
-        connectBudgetMs: oracle.connection.connectBudgetMs,
+        fields: db2.connection.fields,
+        declaredFields: db2.connection.declaredFields,
+        defaults: db2.connection.defaults,
+        seedOnly: db2.connection.seedOnly,
+        refused: db2.connection.refused,
+        connectionString: db2.connection.connectionString,
+        tls: db2.connection.tls,
+        readsTrustMaterial: db2.connection.readsTrustMaterial,
+        sshTunnel: db2.connection.sshTunnel,
+        hostPathFields: db2.connection.hostPathFields,
+        opensLocalFile: db2.connection.opensLocalFile,
+        serverLevelWithoutDatabase: db2.connection.serverLevelWithoutDatabase,
+        agentCredential: db2.connection.agentCredential,
+        dialog: db2.connection.dialog,
+        hostUriSchemes: db2.connection.hostUriSchemes,
+        credentialWarnings: db2.connection.credentialWarnings,
+        fieldRules: db2.connection.fieldRules,
+        hostHint: db2.connection.hostHint,
+        hostIdentity: db2.connection.hostIdentity,
+        import: db2.connection.import,
+        connectBudgetMs: db2.connection.connectBudgetMs,
       },
-      facets: oracle.facets,
-      agent: oracle.agent,
-      statementLanguageData: oracle.statementLanguageData,
+      facets: db2.facets,
+      agent: db2.agent,
+      statementLanguageData: db2.statementLanguageData,
       editor: {
-        commitKeyword: oracle.editor.commitKeyword,
-        consentDeadline: oracle.editor.consentDeadline,
-        fenceAliases: oracle.editor.fenceAliases,
-        dialect: oracle.editor.dialect,
-        language: oracle.editor.language,
+        commitKeyword: db2.editor.commitKeyword,
+        consentDeadline: db2.editor.consentDeadline,
+        fenceAliases: db2.editor.fenceAliases,
+        dialect: db2.editor.dialect,
+        language: db2.editor.language,
       },
       sqlText: {
-        readsSqlText: oracle.sqlText.readsSqlText,
-        grammar: oracle.sqlText.grammar,
-        redaction: oracle.sqlText.redaction,
-        updateTarget: oracle.sqlText.updateTarget,
-        completion: oracle.sqlText.completion,
+        readsSqlText: db2.sqlText.readsSqlText,
+        grammar: db2.sqlText.grammar,
+        redaction: db2.sqlText.redaction,
+        updateTarget: db2.sqlText.updateTarget,
+        completion: db2.sqlText.completion,
       },
-      sqlWriting: oracle.sqlWriting,
-      migrationDdl: oracle.migrationDdl,
-      sqlGenerators: oracle.sqlGenerators,
+      sqlWriting: db2.sqlWriting,
+      migrationDdl: db2.migrationDdl,
+      sqlGenerators: db2.sqlGenerators,
       policy: {
-        writeReach: oracle.policy.writeReach,
-        readsFileAccessPosture: oracle.policy.readsFileAccessPosture,
-        deniedFileAccessRefusal: oracle.policy.deniedFileAccessRefusal,
-        singleWriterFile: oracle.policy.singleWriterFile,
-        readRootsRequired: oracle.policy.readRootsRequired,
-        agentCredentialForm: oracle.policy.agentCredentialForm,
-        maskingExemptColumns: oracle.policy.maskingExemptColumns,
+        writeReach: db2.policy.writeReach,
+        readsFileAccessPosture: db2.policy.readsFileAccessPosture,
+        deniedFileAccessRefusal: db2.policy.deniedFileAccessRefusal,
+        singleWriterFile: db2.policy.singleWriterFile,
+        readRootsRequired: db2.policy.readRootsRequired,
+        agentCredentialForm: db2.policy.agentCredentialForm,
+        maskingExemptColumns: db2.policy.maskingExemptColumns,
       },
-      mcp: oracle.mcp,
-      safeguards: oracle.safeguards,
+      mcp: db2.mcp,
+      safeguards: db2.safeguards,
     });
     // The policy and MCP segments are claims an engine requests, authored with the safeguards, the evidence its write
     // reach request summarizes; every gate reads Studio's grant of each claim, never the request.
@@ -1519,19 +1519,17 @@ describe("the committed declarations", () => {
   });
 
   test("a committed declaration lacking an authored member, or naming another id than its file, is refused by name", () => {
-    const committed = declared("oracle");
+    const committed = declared("db2");
     const without = (value: object, member: string) =>
       Object.fromEntries(Object.entries(value).filter(([key]) => key !== member));
     const withoutLocation = without(committed, "location");
 
-    expect(() => authoredMembersOf({ ...committed, id: undefined }, "oracle.json")).toThrow(
-      "oracle.json lacks its authored member id",
+    expect(() => authoredMembersOf({ ...committed, id: undefined }, "db2.json")).toThrow(
+      "db2.json lacks its authored member id",
     );
-    expect(() => authoredMembersOf(withoutLocation, "oracle.json")).toThrow(
-      "oracle.json lacks its authored member location",
-    );
-    expect(() => authoredMembersOf(without(committed, "displayName"), "oracle.json")).toThrow(
-      "oracle.json lacks its authored member displayName",
+    expect(() => authoredMembersOf(withoutLocation, "db2.json")).toThrow("db2.json lacks its authored member location");
+    expect(() => authoredMembersOf(without(committed, "displayName"), "db2.json")).toThrow(
+      "db2.json lacks its authored member displayName",
     );
     for (const member of [
       "fields",
@@ -1550,73 +1548,70 @@ describe("the committed declarations", () => {
       "connectBudgetMs",
     ] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, connection: without(committed.connection, member) }, "oracle.json"),
-      ).toThrow(`oracle.json lacks its authored member connection.${member}`);
+        authoredMembersOf({ ...committed, connection: without(committed.connection, member) }, "db2.json"),
+      ).toThrow(`db2.json lacks its authored member connection.${member}`);
     }
     for (const member of ["accepted", "dialogOffersUri", "scheme", "urlTls", "paste", "seedCheck"] as const) {
       const connectionString = without(committed.connection.connectionString, member);
       expect(() =>
-        authoredMembersOf({ ...committed, connection: { ...committed.connection, connectionString } }, "oracle.json"),
-      ).toThrow(`oracle.json lacks its authored member connection.connectionString.${member}`);
+        authoredMembersOf({ ...committed, connection: { ...committed.connection, connectionString } }, "db2.json"),
+      ).toThrow(`db2.json lacks its authored member connection.connectionString.${member}`);
     }
     expect(() =>
-      authoredMembersOf(
-        { ...committed, connection: { ...committed.connection, connectionString: null } },
-        "oracle.json",
-      ),
-    ).toThrow("oracle.json lacks its authored member connection.connectionString.accepted");
+      authoredMembersOf({ ...committed, connection: { ...committed.connection, connectionString: null } }, "db2.json"),
+    ).toThrow("db2.json lacks its authored member connection.connectionString.accepted");
     for (const member of ["commitKeyword", "consentDeadline", "fenceAliases", "dialect", "language"] as const) {
-      expect(() =>
-        authoredMembersOf({ ...committed, editor: without(committed.editor, member) }, "oracle.json"),
-      ).toThrow(`oracle.json lacks its authored member editor.${member}`);
+      expect(() => authoredMembersOf({ ...committed, editor: without(committed.editor, member) }, "db2.json")).toThrow(
+        `db2.json lacks its authored member editor.${member}`,
+      );
     }
     for (const member of ["monitoring", "maintenance", "maintenanceSpecs", "agentReadings"] as const) {
-      expect(() =>
-        authoredMembersOf({ ...committed, facets: without(committed.facets, member) }, "oracle.json"),
-      ).toThrow(`oracle.json lacks its authored member facets.${member}`);
+      expect(() => authoredMembersOf({ ...committed, facets: without(committed.facets, member) }, "db2.json")).toThrow(
+        `db2.json lacks its authored member facets.${member}`,
+      );
     }
     expect(() =>
-      authoredMembersOf({ ...committed, agent: without(committed.agent, "statementLanguage") }, "oracle.json"),
-    ).toThrow("oracle.json lacks its authored member agent.statementLanguage");
+      authoredMembersOf({ ...committed, agent: without(committed.agent, "statementLanguage") }, "db2.json"),
+    ).toThrow("db2.json lacks its authored member agent.statementLanguage");
     // A statement language is authored as stated; no legacy engine speaks none since Snowflake's move (backlog PP392).
-    expect(authoredMembersOf(committed, "oracle.json").agent.statementLanguage).toBe("sql");
-    expect(() => authoredMembersOf(without(committed, "statementLanguageData"), "oracle.json")).toThrow(
-      "oracle.json lacks its authored member statementLanguageData",
+    expect(authoredMembersOf(committed, "db2.json").agent.statementLanguage).toBe("sql");
+    expect(() => authoredMembersOf(without(committed, "statementLanguageData"), "db2.json")).toThrow(
+      "db2.json lacks its authored member statementLanguageData",
     );
     // Statement language data stated as null is stated: an engine that speaks SQL or no language authors null.
-    expect(authoredMembersOf(committed, "oracle.json").statementLanguageData).toBeNull();
-    expect(() => authoredMembersOf(without(committed, "editor"), "oracle.json")).toThrow(
-      "oracle.json lacks its authored member editor.commitKeyword",
+    expect(authoredMembersOf(committed, "db2.json").statementLanguageData).toBeNull();
+    expect(() => authoredMembersOf(without(committed, "editor"), "db2.json")).toThrow(
+      "db2.json lacks its authored member editor.commitKeyword",
     );
     for (const member of ["readsSqlText", "grammar", "redaction", "updateTarget", "completion"] as const) {
       expect(() =>
-        authoredMembersOf({ ...committed, sqlText: without(committed.sqlText, member) }, "oracle.json"),
-      ).toThrow(`oracle.json lacks its authored member sqlText.${member}`);
+        authoredMembersOf({ ...committed, sqlText: without(committed.sqlText, member) }, "db2.json"),
+      ).toThrow(`db2.json lacks its authored member sqlText.${member}`);
     }
-    expect(() => authoredMembersOf(without(committed, "sqlWriting"), "oracle.json")).toThrow(
-      "oracle.json lacks its authored member sqlWriting",
+    expect(() => authoredMembersOf(without(committed, "sqlWriting"), "db2.json")).toThrow(
+      "db2.json lacks its authored member sqlWriting",
     );
-    expect(() => authoredMembersOf(without(committed, "migrationDdl"), "oracle.json")).toThrow(
-      "oracle.json lacks its authored member migrationDdl",
+    expect(() => authoredMembersOf(without(committed, "migrationDdl"), "db2.json")).toThrow(
+      "db2.json lacks its authored member migrationDdl",
     );
     expect(() => authoredMembersOf(without(declared("postgres"), "migrationDdl"), "postgres.json")).toThrow(
       "postgres.json lacks its authored member migrationDdl",
     );
-    expect(() => authoredMembersOf(without(committed, "sqlGenerators"), "oracle.json")).toThrow(
-      "oracle.json lacks its authored member sqlGenerators",
+    expect(() => authoredMembersOf(without(committed, "sqlGenerators"), "db2.json")).toThrow(
+      "db2.json lacks its authored member sqlGenerators",
     );
     for (const member of ["policy", "mcp", "safeguards"] as const) {
-      expect(() => authoredMembersOf(without(committed, member), "oracle.json")).toThrow(
-        `oracle.json lacks its authored member ${member}`,
+      expect(() => authoredMembersOf(without(committed, member), "db2.json")).toThrow(
+        `db2.json lacks its authored member ${member}`,
       );
     }
     // A segment stated as null is stated: an engine that writes the shared forms authors null.
     expect(authoredMembersOf(declared("postgres"), "postgres.json").sqlGenerators).toBeNull();
     for (const value of [null, [], "spark", { ...committed, connection: null }]) {
-      expect(() => authoredMembersOf(value, "oracle.json")).toThrow("oracle.json lacks its authored member");
+      expect(() => authoredMembersOf(value, "db2.json")).toThrow("db2.json lacks its authored member");
     }
-    expect(() => authoredMembersOf(committed, "db2.json")).toThrow(
-      'db2.json names the engine id "oracle", not its file name',
+    expect(() => authoredMembersOf(committed, "duckdb.json")).toThrow(
+      'duckdb.json names the engine id "db2", not its file name',
     );
   });
 
@@ -1806,13 +1801,13 @@ describe("the committed declarations", () => {
       expect(run("--check", "--out", out).exitCode).toBe(0);
 
       writeFileSync(path.join(out, "postgres.json"), "{}\n");
-      rmSync(path.join(out, "oracle.json"));
+      rmSync(path.join(out, "db2.json"));
       writeFileSync(path.join(out, "acmedb.json"), "{}\n");
       const stale = run("--check", "--out", out);
       expect(stale.exitCode).toBe(1);
       const report = stale.stderr.toString();
       expect(report).toContain("postgres.json differs");
-      expect(report).toContain("oracle.json is missing");
+      expect(report).toContain("db2.json is missing");
       expect(report).toContain("acmedb.json declares no shipped type-id");
       expect(report).toContain("bun run engines:generate");
 
@@ -3370,10 +3365,10 @@ describe("the census", () => {
     process.env[AMBIENT_VARIABLE] = AMBIENT_VALUE;
     try {
       // Vacuity: the variable changes what this process builds: Oracle's provider is refused here.
-      await expect(createDatabaseProvider(censusConnection("oracle"))).rejects.toThrow();
+      await expect(createDatabaseProvider(censusConnection("db2"))).rejects.toThrow();
       const census = await readCensusCapabilities();
 
-      expect(census.oracle).toEqual(CAPABILITIES.oracle);
+      expect(census.db2).toEqual(CAPABILITIES.db2);
       expect(census).toEqual(CAPABILITIES);
     } finally {
       if (ambient === undefined) delete process.env[AMBIENT_VARIABLE];
@@ -3565,11 +3560,14 @@ describe("the census", () => {
         );
       }),
     ).toEqual([]);
-    // Vacuity: each list is stated other than empty on some engine. No legacy engine states a dash comment that needs
-    // a separator since MySQL's move into its provider package, whose manifest states it.
+    // Vacuity: each list is stated other than empty on some engine, but the extra set operators, which no shipped
+    // declaration states since Oracle's MINUS moved into its provider package (a planted engine states one in
+    // tests/unit/sql/update-target.test.ts); the census holds them empty, so it fails once a declaration states one. No
+    // legacy engine states a dash comment that needs a separator since MySQL's move into its provider package, whose
+    // manifest states it.
     const targets = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.updateTarget);
     expect(targets.some((target) => target.extraQueryOpeners.length > 1)).toBe(true);
-    expect(targets.some((target) => target.extraSetOperators.length > 0)).toBe(true);
+    expect(targets.filter((target) => target.extraSetOperators.length > 0)).toEqual([]);
   });
 
   test("sqlText.completion names a segment formatter and a quoted qualifier reader exactly where the row has one", () => {
@@ -3755,15 +3753,14 @@ describe("the census", () => {
         );
       }),
     ).toEqual([]);
-    // Vacuity: some engine states a bare spelling, a standing-alone name, a DDL type of its own and a non-finite literal
-    // other than NULL. No shipped engine writes its INSERT as a SELECT since the last that did moved into its package,
+    // Vacuity: some engine states a bare spelling, a standing-alone name and a non-finite literal other than NULL; no two
+    // legacy engines state different numeric DDL types since Oracle's move into its provider package (backlog PP395). No shipped engine writes its INSERT as a SELECT since the last that did moved into its package,
     // and one bare spelling is the most a legacy engine states since MySQL's move into its provider package, whose
     // manifest states its several.
     const facts = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlWriting.export);
     expect(facts.some((fact) => fact.bareSpelling.length > 0)).toBe(true);
     expect(facts.some((fact) => fact.standsAlone.length > 1)).toBe(true);
     expect(facts.some((fact) => fact.insertForm === "select")).toBe(false);
-    expect(new Set(facts.map((fact) => fact.ddlTypes.numeric)).size).toBeGreaterThan(1);
     expect(facts.some((fact) => Object.values(fact.nonFinite).some((literal) => literal !== "NULL"))).toBe(true);
   });
 
@@ -3856,14 +3853,18 @@ describe("the census", () => {
    * The slots no shipped engine's declaration names and no row fills: the SQL generator table and select forms and the
    * export's declaration from a sample, which Studio binds only to its own engines' functions, and which no shipped
    * declaration states since the last engine stating each moved into a package that states none (the parity ledger's
-   * open treeClickRequest and exportTypedLiterals gaps); and the export's declared type rewrite and CREATE TABLE key,
-   * the migration DDL's CREATE TABLE refusal and the agent overlay's grounding override, which only Apache Cassandra's
+   * open treeClickRequest and exportTypedLiterals gaps); the export's declared type rewrite and CREATE TABLE key, the
+   * migration DDL's CREATE TABLE refusal and the agent overlay's grounding override, which only Apache Cassandra's
    * declaration named before its move into a package that states none of them (the parity ledger's
    * cassandra/exportTypedLiterals, cassandra/exportCreateTableKey, cassandra/migrationDdl and
-   * cassandra/agentPlanningRules gaps). The census holds the list to exactly those slots, so it fails once a
+   * cassandra/agentPlanningRules gaps); and the SQL generator quote, which MySQL's and Oracle's declarations named, and
+   * the SQL generator select list, the temporal literal, the bound edit and the export's column writers, which Oracle's
+   * declaration alone named until Oracle moved into its provider
+   * package, whose manifest states none of them. The census holds the list to exactly those slots, so it fails once a
    * declaration names one again.
    */
   const UNNAMED_SLOTS: readonly DeclaredSlotName[] = [
+    "generatorQuote",
     "declareFromSample",
     "generatorTable",
     "generatorSelect",
@@ -3871,6 +3872,10 @@ describe("the census", () => {
     "createTableKeyClause",
     "createTableRefusal",
     "groundingOverride",
+    "generatorSelectList",
+    "temporalLiteral",
+    "boundEdit",
+    "columnWriters",
   ];
 
   test("every slot of the census's slot table is filled by some shipped row of its table, or named only by package engines' declarations, but the slots no shipped declaration names", () => {
@@ -4172,12 +4177,10 @@ describe("the census", () => {
         return d.sqlGenerators !== null && d.sqlGenerators.countExpression === (row.countExpression ?? "COUNT(*)");
       }),
     ).toEqual([]);
-    // Vacuity: some engine writes the shared forms and some does not. No bundled engine's count is other than the shared
-    // one since SQL Server moved into its provider package, so each count is held to its row below.
+    // Vacuity: some engine writes the shared forms. No legacy declaration states forms of its own since MySQL's and
+    // Oracle's moves into their provider packages, so no count is held here (backlog PP395).
     const segments = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlGenerators);
     expect(segments.some((segment) => segment === null)).toBe(true);
-    const counts = segments.flatMap((segment) => (segment === null ? [] : [segment.countExpression]));
-    expect(counts).toContain("COUNT(*)");
   });
 
   test("every name an SQL generator declaration states is its member's slot, and Studio's SQL generator function table binds it there to the function the engine's row runs", () => {

@@ -25,7 +25,7 @@
  *    (`languageClientPack` in `languages/client.ts`, where each module language's reads, widened and hand-over words
  *    live; a language declared as data has its reads words, and its plan words where it states them, in the engine's
  *    catalog entry, `agentRail`, which the server composes with `agentRailOf` below), the engines' client
- *    facets (`languages/engines/client.ts`), `getDBConfig` and the policy constants. A provider module here would drag `oracledb` toward a bundle
+ *    facets (`languages/engines/client.ts`), `getDBConfig` and the policy constants. A provider module here would drag its database driver toward a bundle
  *    that must not have them, which is the rule the review record's docblock in `src/lib/db/claim-grants.ts` records.
  *  - **Every engine name and every number is DERIVED.** Not one is typed as a literal, and
  *    not one is a count. The point of #425 is that "7+" was written when the answer was 7

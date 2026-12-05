@@ -278,12 +278,12 @@ describe("classifying an objective into a workflow", () => {
     },
   );
 
-  test("on an Oracle connection in agent mode the model is not offered query optimization", async () => {
+  test("on a Db2 connection in agent mode the model is not offered query optimization", async () => {
     replies("query-optimization");
 
     const classification = await classifyAgentWorkflow("this select takes 40 seconds", {
-      statementLanguage: statementLanguage.oracle ?? undefined,
-      workflows: openWorkflows("agent", legacyAgentEngine("oracle")),
+      statementLanguage: statementLanguage.db2 ?? undefined,
+      workflows: openWorkflows("agent", legacyAgentEngine("db2")),
     });
 
     expect(classification).toEqual({ workflowType: "investigation", outcome: "unclassified" });

@@ -81,7 +81,7 @@ export const NO_DECLARED_FIELDS: readonly string[] = Object.freeze([]);
  *   `{ ...baseConfig, connectionString }` and never reaches the `host`/`port`/`user`/`database`
  *   branch below it. URI handling is also in
  *   `mysqlPoolConfig()` in MySQL's provider package (`uri`),
- *   `OracleProvider.getConnectString()` in `src/lib/db/providers/sql/oracle/index.ts`,
+ *   `connectString()` in Oracle's provider package (`packages/provider-oracle/src/connection.ts`),
  *   `admittedFileConnection()` in `src/lib/db/provider-files.ts` (SQLite's file),
  *   `buildConnectionString()` in MongoDB's provider package,
  *   `resolveConnection()` in libSQL's provider package,
@@ -95,8 +95,8 @@ export const NO_DECLARED_FIELDS: readonly string[] = Object.freeze([]);
  *   too. The normal path is qualified: measured on Trino 476, `SHOW CREATE FUNCTION` answers
  *   `memory.app.plus_one`, so the case needs a user edit that drops the qualification, which the
  *   pane cannot stop and the seal is not entitled to assume away.
- * - `serviceName` is Oracle's connect-string tail, `OracleProvider.getConnectString()` in
- *   `src/lib/db/providers/sql/oracle/index.ts` building `host:port/serviceName`, so it selects WHICH
+ * - `serviceName` is Oracle's connect-string tail, `connectString()` in
+ *   `packages/provider-oracle/src/connection.ts` building `host:port/serviceName`, so it selects WHICH
  *   DATABASE on that listener.
  * - `sshTunnel` is the ROUTE and not a credential. `getOrCreateProvider`
  *   (`src/lib/db/factory.ts`) REWRITES `host` and `port` to the tunnel's local endpoint

@@ -50,11 +50,13 @@ describe("the manifest", () => {
     // Studio's default generators with the statement facts that quote with a backtick and bound with LIMIT, the host
     // paging and the read query forms that serve run_read_query, and the schema refresh pattern, the implicit commit
     // lists and the writing forms the legacy provider answered in code; and the object model, the grants and the
-    // presentation it stated in code and in the register.
+    // presentation it stated in code and in the register. The connection string joins the fields: the legacy provider
+    // read it off the whole connection, and the host hands a package only the fields its declaration names.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/reader",
       "/connection/connectionString/paste/urlForm (added)",
       "/connection/connectionString/urlTls",
+      "/connection/fields",
       "/editor/implicitCommit (added)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",

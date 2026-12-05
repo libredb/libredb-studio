@@ -1,8 +1,8 @@
 /**
  * Where the connection dialog draws a field, and what it calls it, as each engine declares it on `DB_UI_CONFIG`
- * (engine contract design, row 8). Oracle's service name is the one field drawn behind the Advanced accordion (SQL
- * Server's instance name, the other, left with its move into its provider package); every other field is drawn in the
- * open. The labels, placeholders and hints the
+ * (engine contract design, row 8). No engine Studio bundles draws a field behind the Advanced accordion since Oracle's
+ * service name and SQL Server's instance name left with their moves into their provider packages; every field is drawn
+ * in the open. The labels, placeholders and hints the
  * dialog used to choose by type id are declarations now, so neither the dialog nor `buildConnection` compares the
  * type with an engine's id: the last case parses both files and holds them to that.
  */
@@ -20,18 +20,12 @@ import {
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
-const ADVANCED: Readonly<Record<string, string>> = { oracle: "serviceName" };
-
 describe("connectionFieldPlacement", () => {
-  test("Oracle's service name is drawn behind Advanced", () => {
-    expect(connectionFieldPlacement(DB_UI_CONFIG.oracle, "serviceName")).toBe("advanced");
-  });
-
-  test("every other placeable field an engine takes is drawn in the open", () => {
+  test("every placeable field an engine takes is drawn in the open", () => {
     const misplaced: string[] = [];
     for (const [id, fields] of Object.entries(CONNECTION_FIELDS)) {
       for (const field of PLACEABLE_FIELDS) {
-        if (!fields.includes(field) || ADVANCED[id] === field) continue;
+        if (!fields.includes(field)) continue;
         const placement = connectionFieldPlacement(DB_UI_CONFIG[id as BundledEngineId], field);
         if (placement !== "open") misplaced.push(`${id}.${field}=${placement}`);
       }
@@ -96,9 +90,9 @@ describe("no comparison with an engine's id", () => {
   };
 
   test("the planted sample is found, so an empty answer below means something", () => {
-    expect(
-      typeIdComparisons("s.tsx", 'const a = <p>{type === "postgres" && "x"}</p>; const b = "oracle" !== t;'),
-    ).toEqual(['type === "postgres"', '"oracle" !== t']);
+    expect(typeIdComparisons("s.tsx", 'const a = <p>{type === "postgres" && "x"}</p>; const b = "db2" !== t;')).toEqual(
+      ['type === "postgres"', '"db2" !== t'],
+    );
     expect(typeIdComparisons("s.ts", 'const a = mode === "connectionString";')).toEqual([]);
   });
 

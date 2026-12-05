@@ -115,8 +115,8 @@ describe("the inspect_operations definition a run is offered", () => {
     // Two engines with one list are handed one set: the tools depend on the readings alone, never on the type id.
     // Oracle's record, crafted to offer DuckDB's readings.
     const readings = legacyEngineGrants("duckdb").agentReadings;
-    await withCatalog(craftedCatalog({ oracle: { agentReadings: readings } }), () => {
-      expect(selectAgentTools(operationsRun("oracle"))).toBe(selectAgentTools(operationsRun("duckdb")));
+    await withCatalog(craftedCatalog({ db2: { agentReadings: readings } }), () => {
+      expect(selectAgentTools(operationsRun("db2"))).toBe(selectAgentTools(operationsRun("duckdb")));
     });
   });
 

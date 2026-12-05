@@ -35,6 +35,9 @@ import type { MigrationDdlEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/function-table";
 import { declaredColumnDef, restatedModifyColumn } from "./column-statements";
 import {
+  bareDropForeignKey,
+  bareDropIndex,
+  bareDropTable,
   declinedLine,
   insideCreateTableForeignKey,
   standardAddColumn,
@@ -149,13 +152,13 @@ export const MIGRATION_DDL_FUNCTIONS: MigrationDdlFunctions = Object.freeze({
     createTableRefusal: {},
     columnDef: { columnDefStandard: standardColumnDef },
     createIndex: { createIndexStandard: standardCreateIndex },
-    dropIndex: { dropIndexStandard: standardDropIndex },
+    dropIndex: { dropIndexBare: bareDropIndex, dropIndexStandard: standardDropIndex },
     addForeignKey: { addForeignKeyStandard: standardAddForeignKey },
-    dropForeignKey: { dropForeignKeyStandard: standardDropForeignKey },
+    dropForeignKey: { dropForeignKeyBare: bareDropForeignKey, dropForeignKeyStandard: standardDropForeignKey },
     addColumn: { addColumnStandard: standardAddColumn },
     dropColumn: { dropColumnStandard: standardDropColumn },
     modifyColumn: { modifyColumnStandard: standardModifyColumn },
-    dropTable: { dropTableStandard: standardDropTable },
+    dropTable: { dropTableBare: bareDropTable, dropTableStandard: standardDropTable },
   }),
   createTablePrimaryKeys: slotFunctionTable<SlotFunction<"createTablePrimaryKey">>(
     "createTablePrimaryKey",

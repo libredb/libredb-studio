@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { PostgreSQLIcon, OracleIcon, LibreDBIcon, DuckDBIcon, Db2Icon } from "@/components/icons/db-icons";
+import { PostgreSQLIcon, LibreDBIcon, DuckDBIcon, Db2Icon } from "@/components/icons/db-icons";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import { CONNECTION_FORM, type ConnectionFormSpec, connectionFormOf } from "@/lib/db/connection-form";
@@ -50,7 +50,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // in both palettes; the distinct-colour assertion in
   // tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
   duckdb: branded(CONNECTION_FORM.duckdb, DuckDBIcon, "text-hue-yellow-alt"),
-  oracle: branded(CONNECTION_FORM.oracle, OracleIcon, "text-hue-red"),
   db2: branded(CONNECTION_FORM.db2, Db2Icon, "text-hue-purple"),
   // A generic bucket drawn for Studio, never a vendor's logo.
   // `hue-green` was Kafka's; of the hues with no identity `-alt` (amber, pink, green, cyan), `green-alt` left the light
