@@ -1849,65 +1849,23 @@ describe("isDangerousQuery", () => {
 
   /**
    * Both execution paths ask about whatever is in the editor, so this predicate is
-   * handed MongoDB documents and other engines' commands too - and the unresolvable-run rule
+   * handed Cypher reads and other engines' commands too - and the unresolvable-run rule
    * must not fire on them. Their text is not SQL, so a SQL span reader's verdict
    * about it is not evidence of anything: the escaped quote below closes perfectly
-   * in JSON, and the dialog would have said
+   * in Cypher, and the dialog would have said
    * "part of this statement could not be read" about text that reads fine.
    *
    * The rule that keeps this honest is the one the repo already applies to
    * behaviour that differs by database: ask the single type-to-facts table
    * (`readsSqlText`), never a type test written here.
    */
-  test("does not prompt for non-SQL query text whose escaped quote a SQL reader cannot resolve", () => {
-    expect(isDangerousQuery('{"operation":"find","filter":{"msg":"say \\"hi\\""}}', "mongodb")).toBe(false);
-    expect(isDangerousQuery('{"operation":"find","filter":{"msg":"hi"}}', "mongodb")).toBe(false);
-  });
-
-  // ── The non-SQL half of the vocabulary (S8) ──────────────────────────────
-  //
-  // Both execution paths ask this predicate about every connection, and for these two
-  // types it answered false whatever the text said: a `FLUSHALL` and a `deleteMany`
-  // reached the engine with no confirmation at all. What each command or operation
-  // means, and which of them these two providers can actually dispatch, is pinned in
-  // tests/unit/db/destructive-commands.test.ts and in each engine's own unit tests; these rows
-  // pin that the GATE reads it.
-
-  test.each<[string, "mongodb", string]>([
-    ["a MongoDB deleteMany", "mongodb", '{"collection":"users","operation":"deleteMany","filter":{}}'],
-    ["a MongoDB updateMany", "mongodb", '{"collection":"u","operation":"updateMany","filter":{},"update":{}}'],
-  ])("prompts for %s", (_label, type, query) => {
-    expect(isDangerousQuery(query, type)).toBe(true);
-  });
-
-  test.each<[string, "mongodb", string]>([
-    ["a MongoDB find", "mongodb", '{"collection":"users","operation":"find","filter":{}}'],
-    ["a MongoDB aggregate that only groups", "mongodb", '{"collection":"o","operation":"aggregate","pipeline":[]}'],
-  ])("does not prompt for %s", (_label, type, query) => {
-    expect(isDangerousQuery(query, type)).toBe(false);
-  });
-
-  // An empty tab is not a command, and both call sites hand this predicate the buffer
-  // as it stands - so the unreadable-asks rule must not fire on nothing.
-  test.each<["mongodb"]>([["mongodb"]])("does not prompt for an empty %s buffer", (type) => {
-    expect(isDangerousQuery("", type)).toBe(false);
-  });
-
-  // Only the unresolvable-run half was narrowed. The keyword half still reads the
-  // text it is given, whatever connection it is about to run on - not realistic
-  // Mongo input, but it is what pins that the predicate was not switched off
-  // wholesale for these two types.
-  test("still prompts for a destructive keyword under a non-SQL type", () => {
-    expect(isDangerousQuery("DROP TABLE users", "mongodb")).toBe(true);
-  });
+  // The non-SQL text cases left: MongoDB's move took the last legacy engine whose text is not SQL (backlog PP383 plants one).
 
   // ── A request the tree writes only reads ─────────────────────────────────
   //
   // An object may legally be called `delete`, `drop` or `update`. On a package engine whose dialect row states request
   // templates and whose language's reader names no operation, the texts the tree writes for such an object, the request
-  // a click runs and the one Generate Query opens, are requests naming the object as text, so the gate never asks. Each
-  // negative is paired with the reading the same text met before a dialect named it, MongoDB's (the #427 class), which
-  // finds no operation in a request and asks.
+  // a click runs and the one Generate Query opens, are requests naming the object as text, so the gate never asks.
 
   test.each<[string]>([["delete"], ["drop"], ["update"], ["truncate"], ["DROP"]])(
     "does not prompt when the tree reads an object named %s on a package engine whose language names no operation",
@@ -1921,11 +1879,9 @@ describe("isDangerousQuery", () => {
       }
       const click = generateTableQuery([name], planted.engine, planted.capabilities);
       const buffer = generateSelectQuery([name], [], planted.engine, planted.capabilities);
-      // The premise: both texts are requests naming the object, and neither is a MongoDB command.
+      // The premise: both texts are requests naming the object.
       expect(JSON.parse(click)[table.objectMember]).toBe(name);
       expect(JSON.parse(buffer)[select.objectMember]).toBe(name);
-      expect(isDangerousQuery(click, "mongodb")).toBe(true);
-      expect(isDangerousQuery(buffer, "mongodb")).toBe(true);
 
       expect(entryIsDangerousQuery(click, planted.engine)).toBe(false);
       expect(entryIsDangerousQuery(buffer, planted.engine)).toBe(false);
@@ -2234,18 +2190,6 @@ describe("isDangerousQuery", () => {
     const attack = "/* a /* b */ ; DROP TABLE users; -- */ SELECT 1";
 
     expect(isDangerousQuery(attack, "mysql")).toBe(true);
-  });
-
-  test("answers a MongoDB buffer from its own vocabulary, not from a split reading", () => {
-    // Valid JSON cannot carry a `;` outside a string, so this is the direction that
-    // shape can produce. mongosh syntax is what the provider refuses, so the
-    // vocabulary reports it unreadable and the gate asks - while a split-and-keyword
-    // reading of the same two fragments finds no operative write at all
-    // (`deleteMany` is not the word DELETE, and `db.notes.drop()` is not DROP TABLE).
-    expect(isDangerousQuery("db.notes.deleteMany({});db.notes.find({})", "mongodb")).toBe(true);
-    // And the everyday read that motivated the narrowing still does not prompt: the
-    // SQL inside the filter is a value, and `find` is not in the vocabulary.
-    expect(isDangerousQuery('{"operation":"find","filter":{"note":"; drop table t"}}', "mongodb")).toBe(false);
   });
 });
 

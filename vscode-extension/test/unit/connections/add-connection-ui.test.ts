@@ -32,10 +32,10 @@ import {
   workspace,
 } from "../../fakes/vscode";
 import { TEST_PASSWORD } from "../../fakes/credentials";
-import { repositoryPackageCatalog } from "../../fakes/package-catalog";
+import { committedPackageCatalog } from "../../fakes/package-catalog";
 
-// SQL Server, one of the four v0 engines, is served from its provider package, as boot serves it.
-const CATALOG: EngineCatalog = engineCatalog(repositoryPackageCatalog("provider-mssql").engines, [
+// SQL Server and MongoDB, two of the four v0 engines, are served from their provider packages, as boot serves them.
+const CATALOG: EngineCatalog = engineCatalog(committedPackageCatalog("provider-mssql", "provider-mongodb").engines, [
   "postgres",
   "mssql",
   "mysql",

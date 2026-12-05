@@ -12,7 +12,6 @@ export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngin
   duckdb: null,
   elasticsearch: null,
   libredb: null,
-  mongodb: null,
   mysql: null,
   opensearch: null,
   oracle: null,

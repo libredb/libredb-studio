@@ -39,9 +39,10 @@ describe("the engine modules the registry imports", () => {
   test("are the function modules of the engines whose declaration or legacy register row names a grammar function", () => {
     expect(MODULES.map((m) => m.id)).toEqual(STATED.map(({ id }) => id));
     expect(MODULES.map((m) => m.exportNames)).toEqual(STATED.map(({ exports }) => exports));
-    // Vacuity: some engine states a module, and some module makes an import outside the contract.
+    // Vacuity: some engine states a module. None makes an import outside the contract since MongoDB's module, the one
+    // that listed a leaf, left with its move into its provider package; a leaf listed again is held by the rules below.
     expect(STATED.length).toBeGreaterThan(0);
-    expect(Object.keys(LEAVES).length).toBeGreaterThan(0);
+    expect(LEAVES).toEqual({});
   });
 
   test("the registry imports each engine module exactly once", () => {

@@ -92,7 +92,7 @@ describe("parseSeedConfigText", () => {
     expect(config.connections.map((conn) => conn.id)).toEqual([
       "test-postgres",
       "test-mysql",
-      "test-mongo",
+      "test-uri",
       "test-replica",
     ]);
   });

@@ -144,8 +144,7 @@ describe("the confirmation gate's imports", () => {
     const closure = gateClosure();
     expect(declaredLanguageModules(closure, declared)).toEqual([]);
 
-    // Vacuity: the walk reaches the language modules the gate imports today, so an empty answer is not an empty walk.
-    expect(familyLanguages(closure).length).toBeGreaterThan(0);
+    // The gate reaches no language family module since MongoDB's move took the last (backlog PP380 plants one).
     for (const entry of GATE_MODULES) expect(closure).toContain(entry);
   });
 
@@ -209,72 +208,6 @@ describe("the confirmation gate's imports", () => {
     );
   }, 30_000); // Twelve walks of the module graph, each a few hundred modules read and scanned.
 
-  test("the check names a gate module of a crafted declared language", () => {
-    const closure = gateClosure();
-    // The first language family module the gate reaches, crafted as declared by the engine Studio grants it to.
-    const [name] = familyLanguages(closure);
-    const engine = Object.entries(legacyStatementLanguageTable()).find(([, language]) => language === name)?.[0];
-    expect([name, engine]).toEqual([name, expect.any(String)]);
-    expect(
-      declaredLanguageModules(closure, [{ engine: engine as string, name }]).some((member) =>
-        member.startsWith(`src/lib/languages/${name}/`),
-      ),
-    ).toBe(true);
-    // A legacy provider's own destructive.ts was the control of a provider module here until Firestore, the last legacy
-    // engine whose provider held one in the gate's closure, moved into its provider package (backlog PP380 plants one).
-    // A language the gate reaches no module of is not named.
-    expect(existsSync(path.join(ROOT, "src", "lib", "languages", "nolanguage"))).toBe(false);
-    expect(declaredLanguageModules(closure, [{ engine: "postgres", name: "nolanguage" }])).toEqual([]);
-  }, 30_000); // Walks of the module graph, as in the test above.
-
-  test("a statement language a provider package's manifest states is read as a declared language", () => {
-    const planted = plantedRoot({
-      copy: [],
-      workspaces: true,
-      linkNodeModules: false,
-      files: {
-        "src/lib/db/engine-declarations/acme.json": JSON.stringify({ id: "acme", statementLanguageData: null }),
-        "packages/provider-sdk/package.json": JSON.stringify({ name: "@libredb/provider-sdk" }),
-        "packages/provider-alpha/package.json": JSON.stringify({ name: "@libredb/provider-alpha" }),
-        "packages/provider-alpha/libredb-provider.json": JSON.stringify({
-          engines: [
-            { id: "alpha", statementLanguageData: { ...ACME_LANGUAGE_DATA, name: "alpharead" } },
-            { id: "alphatwo", statementLanguageData: null },
-          ],
-        }),
-      },
-    });
-    try {
-      expect(declaredLanguages(planted)).toEqual([
-        { engine: "alpha", name: "alpharead", packageDirectory: "packages/provider-alpha" },
-      ]);
-      // A package language's modules are the gate's closure members under its package's directory.
-      expect(
-        declaredLanguageModules(gateClosure(), [
-          { engine: "alpha", name: "alpharead", packageDirectory: "src/lib/api" },
-        ]),
-      ).toContain("src/lib/api/run-confirmation.ts");
-
-      rmSync(path.join(planted, "packages/provider-alpha/libredb-provider.json"));
-      expect(() => declaredLanguages(planted)).toThrow(
-        "The provider package packages/provider-alpha has no libredb-provider.json",
-      );
-      writeFileSync(
-        path.join(planted, "packages/provider-alpha/libredb-provider.json"),
-        JSON.stringify({ engines: {} }),
-      );
-      expect(() => declaredLanguages(planted)).toThrow(
-        "packages/provider-alpha/libredb-provider.json has no engines array",
-      );
-      writeFileSync(
-        path.join(planted, "packages/provider-alpha/libredb-provider.json"),
-        JSON.stringify({ engines: [{ id: "alpha" }] }),
-      );
-      expect(() => declaredLanguages(planted)).toThrow(
-        "packages/provider-alpha/libredb-provider.json states no statementLanguageData for the engine alpha",
-      );
-    } finally {
-      removePlantedRoot(planted);
-    }
-  });
+  // The check naming a gate module of a crafted declared language left: the gate reaches no family module since
+  // MongoDB's move (backlog PP380).
 });

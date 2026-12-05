@@ -985,8 +985,8 @@ describe("MaintenanceOperation", () => {
     // `POST /api/db/maintenance` hands a provider exactly what its `maintenanceOperations` declared, so the
     // interface and the base class both take `MaintenanceOperation`. The two assignments below are the
     // compile-time half of that, checked by `bun run typecheck`: a parameter narrowed back to `MaintenanceType`
-    // fails there. `MaintenanceType` keeps its six because `MongoDBProvider.runMaintenance` switches over
-    // exactly those, and this stub's own `runMaintenance` above takes the six as every such provider does.
+    // fails there. `MaintenanceType` keeps its six because the admin and monitoring tables draw a control of
+    // their own for exactly those, and this stub's own `runMaintenance` above takes the six.
     const outsideMaintenanceType = [
       "compact",
       "defragment",
@@ -1020,21 +1020,19 @@ const languageCaps = (overrides: Partial<ProviderCapabilities>): ProviderCapabil
   overrides as ProviderCapabilities;
 
 describe("offersColumnProfiling", () => {
-  test("SQL and MongoDB's JSON are profiled: those are the two statements the route builds", () => {
+  test("SQL is profiled: SQL aggregates are the one statement the route builds", () => {
     expect(offersColumnProfiling(languageCaps({ queryLanguage: "sql" }), null)).toBe(true);
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
   });
 
-  test("JSON in a dialect of its own is not the MongoDB document the route builds", () => {
+  test("JSON is not profiled, with a dialect of its own or none, because the route writes no JSON", () => {
     expect(
       offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }), QUERY_DIALECTS.libredb),
     ).toBe(false);
-    // The control: the same language with the dialect removed.
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
+    expect(offersColumnProfiling(languageCaps({ queryLanguage: "json" }), null)).toBe(false);
   });
 
   test("Cypher is not profiled, because the route writes no Cypher (Neo4j spec 6.5)", () => {
-    // Correct as a fall-through: the gate names the two languages the route writes.
+    // Correct as a fall-through: the gate names the one language the route writes.
     expect(offersColumnProfiling(languageCaps({ queryLanguage: "cypher" }), null)).toBe(false);
   });
 
@@ -1045,7 +1043,7 @@ describe("offersColumnProfiling", () => {
   });
 
   test("InfluxQL is not profiled, because the route writes no InfluxQL (InfluxDB spec 6.7)", () => {
-    // Correct as a fall-through: the gate names the two languages the route writes. InfluxDB 3 declares SQL and
+    // Correct as a fall-through: the gate names the one language the route writes. InfluxDB 3 declares SQL and
     // keeps Profile, which runs the route's SQL on its session database (InfluxDB spec R25).
     expect(offersColumnProfiling(languageCaps({ queryLanguage: "influxql" }), null)).toBe(false);
     expect(offersColumnProfiling(languageCaps({ queryLanguage: "sql" }), null)).toBe(true);

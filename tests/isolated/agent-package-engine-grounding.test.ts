@@ -299,7 +299,7 @@ async function openRun(
   connection: EngineConnection,
   mode: AgentRunMode,
   workflowType: AgentRunWorkflowType,
-  facts: { readonly statementLanguage?: "mongo" } = {},
+  facts: { readonly statementLanguage?: "libredbkv" } = {},
 ) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-package-grounding-"));
   dataDirs.push(dataDir);
@@ -616,7 +616,7 @@ describe("an agent run's grounding on a provider package's engine", () => {
   test("a statement-sending run's grounding on a package engine that takes no read-only execute is refused by name at its read-only statement session's opener, before its package opens", async () => {
     const seen = hooksFor(TREE);
     const connection = connectionOf(TREE);
-    const run = await openRun(connection, "agent", "investigation", { statementLanguage: "mongo" });
+    const run = await openRun(connection, "agent", "investigation", { statementLanguage: "libredbkv" });
     const script = scriptedModel(answersProse("No report."));
     const driven = await runInvestigation(run.runId, {
       service: run.service,

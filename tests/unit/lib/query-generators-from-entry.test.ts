@@ -26,6 +26,7 @@ import {
   LANGUAGE_GENERATORS,
   LANGUAGE_GENERATORS_REFUSED_SENTENCE,
   languageGeneratorRefusal,
+  languageWriters,
   requestWrittenOnServer,
   SQL_GENERATOR_FUNCTIONS,
   SQL_GENERATORS_REFUSED_SENTENCE,
@@ -109,15 +110,18 @@ describe("the generators read the engine's catalog entry", () => {
     expect(generateCountQuery(["orders"], engine, named)).toBeNull();
     expect(generatorRefusalFor(engine, named)).toBeNull();
 
-    // An engine whose entry states no dialect, beside JSON capabilities naming one: its language's own arm answers.
-    const plain = bundledGeneratorCatalog().engines.find(
-      ({ client }) => client.editor.queryLanguage === "json" && client.editor.dialect === null,
-    );
-    if (plain === undefined) throw new Error("no bundled engine speaks json with no dialect");
-    const language = LANGUAGE_GENERATORS.json;
-    if (language === undefined) throw new Error("no language row holds json");
-    expect(generateTableQuery(["orders"], plain, named)).toBe(language.table(["orders"], undefined, named));
-    expect(generateSelectQuery(["orders"], [ID], plain, named)).toBe(language.select(["orders"], [ID], named));
+    // An engine whose entry states no dialect, beside JSON capabilities naming one: no dialect row is read, and its
+    // language's own arm answers, the refusal of a language whose row of Studio's is its naming alone.
+    const plain = plantedSqlEngines().shared.engine;
+    expect(plain.client.editor.dialect).toBeNull();
+    expect(named.queryLanguage).toBe("json");
+    expect(languageWriters(named)).toBeUndefined();
+    for (const call of [
+      () => generateTableQuery(["orders"], plain, named),
+      () => generateSelectQuery(["orders"], [ID], plain, named),
+    ]) {
+      expect((raisedBy(call) as Error).message).toBe(LANGUAGE_GENERATORS_REFUSED_SENTENCE);
+    }
   });
 
   test("a dialect row stating request templates offers no count, whatever its offersCountQuery states", () => {
@@ -269,9 +273,12 @@ describe("the generators read the engine's catalog entry", () => {
     }
     // A count is offered only in SQL and JSON, so it is withheld before any generator is read.
     expect(generateCountQuery(["Orders"], shared.engine, planted)).toBeNull();
-    // Every language Studio holds a row for is refused nothing.
+    // Every language whose row of Studio's writes text is refused nothing, and a row stating its naming alone is
+    // refused like a language with no row.
     for (const language of Object.keys(LANGUAGE_GENERATORS)) {
-      expect([language, languageGeneratorRefusal({ queryLanguage: language as never })]).toEqual([language, null]);
+      const caps = { queryLanguage: language as never };
+      const expected = languageWriters(caps) === undefined ? LANGUAGE_GENERATORS_REFUSED_SENTENCE : null;
+      expect([language, languageGeneratorRefusal(caps)]).toEqual([language, expected]);
     }
   });
 

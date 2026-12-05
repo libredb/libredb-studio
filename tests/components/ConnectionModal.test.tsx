@@ -1947,7 +1947,7 @@ describe("ConnectionModal", () => {
         ].sort(),
       );
       expect(EVERY_FIELD).toContain("host");
-      expect(EVERY_FIELD).toContain("connectionString");
+      // connectionString is no legacy field since MongoDB's move took the last engine that takes a dialog URI.
       const planted = "plantedRegion";
       const plantedTable: FieldTable = {
         ...CONNECTION_FIELDS,
@@ -2030,28 +2030,7 @@ describe("ConnectionModal", () => {
       ["db2", "db2", {}, NETWORKED, MOCK_FIELD_COPY.db2.fieldHints ?? {}],
       ["mssql", "mssql", {}, NETWORKED, {}],
       ["clickhouse", "clickhouse", {}, NETWORKED, {}],
-      [
-        "mongodb",
-        "mongodb",
-        {},
-        { ...NETWORKED, authSource: "Authentication Database" },
-        MOCK_FIELD_COPY.mongodb.fieldHints ?? {},
-      ],
-      [
-        "mongodb in connection-string mode",
-        "mongodb",
-        { mongoConnectionMode: "connectionString" },
-        { connectionString: "Connection URI", database: "Database Name (optional override)" },
-        {},
-      ],
       ["couchbase", "couchbase", {}, { ...NETWORKED, database: "Bucket Name" }, {}],
-      [
-        "couchbase in connection-string mode",
-        "couchbase",
-        { mongoConnectionMode: "connectionString" },
-        { connectionString: "Connection URI", database: "Bucket Name (optional override)" },
-        {},
-      ],
       [
         "trino",
         "trino",
@@ -2153,23 +2132,6 @@ describe("ConnectionModal", () => {
         {},
         labelsFor("host", "port", "user", "password", "database"),
         ["host", "port", "user", "password", "database"],
-      ],
-      [
-        "mongodb",
-        "mongodb",
-        {},
-        labelsFor("host", "port", "user", "password", "database", "authSource"),
-        ["host", "port", "user", "password", "database", "authSource"],
-      ],
-      [
-        "mongodb in connection-string mode",
-        "mongodb",
-        { mongoConnectionMode: "connectionString" },
-        {
-          connectionString: declaredLabel("connectionString"),
-          database: `${declaredLabel("database")} (optional override)`,
-        },
-        ["connectionString", "database"],
       ],
       [
         "trino",

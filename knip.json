@@ -42,6 +42,9 @@
     "packages/provider-mssql": {
       "entry": ["tests/live/*.ts"]
     },
+    "packages/provider-mongodb": {
+      "entry": ["tests/fixtures/docker/mongodb-init/*.js"]
+    },
     "packages/provider-netconf": {
       "entry": ["tests/fixtures/docker/verify.mjs"]
     },

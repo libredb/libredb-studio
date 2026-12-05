@@ -1438,24 +1438,7 @@ describe("POST /api/db/query with an explain request", () => {
     expect(mockProvider.query).not.toHaveBeenCalled();
   });
 
-  test("an explain on an engine whose text is not SQL is not counted as SQL statements: the provider's own gate answers", async () => {
-    // The SQL counter would read a `;` in a non-SQL statement as a second statement. No non-SQL engine declares an
-    // EXPLAIN, so the answer is this sentence rather than the statement count's, and no UI path sends such a request
-    // (Firestore spec 3.2).
-    const req = createMockRequest("/api/db/query", {
-      method: "POST",
-      body: {
-        connection: { ...validConnection, type: "mongodb" },
-        sql: "first; second",
-        explain: { mode: "estimate" },
-      },
-    });
-    const res = await POST(req as never);
-    const data = await parseResponseJSON<{ error: string }>(res);
-    expect(res.status).toBe(400);
-    expect(data.error).toBe("This server does not support EXPLAIN");
-    expect(mockProvider.query).not.toHaveBeenCalled();
-  });
+  // The explain on an engine whose text is not SQL left: MongoDB's move took the last legacy engine whose text is not SQL (backlog PP383).
 
   test("returns 400 and runs nothing when the provider names a format this build does not register", async () => {
     // `getExplainStrategy` indexes a Record, so a format outside the union comes back as

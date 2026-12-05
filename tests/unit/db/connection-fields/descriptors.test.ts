@@ -248,7 +248,6 @@ describe("the connection form layout", () => {
   });
 
   test("draws a placeable field where the engine places it", () => {
-    expect(bodyOf("mongodb")).toEqual(["address", "login(user,password)", "database", "authSource"]);
     expect(bodyOf("cassandra")).toEqual(["address", "login(user,password)", "database", "localDataCenter"]);
     expect(connectionFormLayout(CONNECTION_FORM.oracle, {}).advanced).toEqual(["serviceName"]);
     expect(connectionFormLayout(CONNECTION_FORM.postgres, {}).advanced).toEqual([]);

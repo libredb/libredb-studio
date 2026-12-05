@@ -132,7 +132,7 @@ describe("the engine overlay types", () => {
       {
         // @ts-expect-error: the adapter is read by family, so an engine cannot derive its own.
         adapter: (base) => base,
-      } as const satisfies AgentEngineServerOverlay<"mongo">,
+      } as const satisfies AgentEngineServerOverlay<"libredbkv">,
       {
         // @ts-expect-error: base definitions are merged across families by name, so an engine cannot give its own.
         baseDefinitions: {},
@@ -153,7 +153,7 @@ describe("the engine overlay types", () => {
         },
         grounding: (base) => base,
       } as const satisfies AgentEngineServerOverlay<"sql">,
-      { grounding: (base) => base } as const satisfies AgentEngineServerOverlay<"mongo">,
+      { grounding: (base) => base } as const satisfies AgentEngineServerOverlay<"libredbkv">,
       {
         workflowToolRules: (base) => base,
         answerNotADataRead: "That is not a read of data.",
@@ -201,7 +201,6 @@ describe("the engine overlay types", () => {
       postgres: sql,
       duckdb: sql,
       oracle: sql,
-      mongodb: {},
     };
     expect(Object.keys(missing)).not.toContain("mysql");
   });
@@ -215,11 +214,11 @@ describe("the engine overlay types", () => {
 
   test("have one row per family and no default branch", () => {
     type Widened = AgentStatementLanguageId | "gremlin";
-    // @ts-expect-error: a fourth language has no row until one is written for it, and a default branch would give it one.
+    // @ts-expect-error: a third language has no row until one is written for it, and a default branch would give it one.
     type Fourth = AgentFamilyDialectRows["gremlin" & Widened];
-    const rows: readonly (keyof AgentFamilyDialect)[] = ["sql", "mongo", "libredbkv"];
+    const rows: readonly (keyof AgentFamilyDialect)[] = ["sql", "libredbkv"];
     const fourth: Fourth | undefined = undefined;
-    expect([rows.length, fourth]).toEqual([3, undefined]);
+    expect([rows.length, fourth]).toEqual([2, undefined]);
   });
 
   test("accept 'unsupported' for every member, and a dialect laid over a family facet", () => {

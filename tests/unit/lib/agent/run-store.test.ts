@@ -840,7 +840,6 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
       "agent-database-assessment.1",
       "agent-operations.2",
       "agent-data-analysis.1",
-      "agent-query-optimization-mongo.1",
     ];
     for (const statementLanguage of languages) {
       const { runId } = await store.openRun({ ...OPEN_INPUT, statementLanguage });

@@ -95,18 +95,15 @@ describe("engine-icons", () => {
     assert.equal(index.postgres.label, DB_UI_CONFIG.postgres.label);
     assert.equal(index.oracle.label, DB_UI_CONFIG.oracle.label);
     assert.equal(index.mysql.label, DB_UI_CONFIG.mysql.label);
-    assert.equal(index.mongodb.label, DB_UI_CONFIG.mongodb.label);
-    assert.deepEqual(
-      [index.postgres.label, index.oracle.label, index.mysql.label, index.mongodb.label],
-      ["PostgreSQL", "Oracle", "MySQL", "MongoDB"],
-    );
+    assert.equal(index.oracle.label, DB_UI_CONFIG.oracle.label);
+    assert.deepEqual([index.postgres.label, index.oracle.label, index.mysql.label], ["PostgreSQL", "Oracle", "MySQL"]);
   });
 
   it("writes the labels the host reads", () => {
     const dir = extensionRootWith([]);
     writeShippedEngineIcons(dir);
     const index = readEngineIndex(readFileSync(join(dir, "media", "engines", "index.json"), "utf8"));
-    assert.equal(new EngineIcons(Uri.file(dir), index, { current: () => undefined }).label("mongodb"), "MongoDB");
+    assert.equal(new EngineIcons(Uri.file(dir), index, { current: () => undefined }).label("mysql"), "MySQL");
   });
 
   it("a bundled package's declared icon is written as its tree logo", () => {

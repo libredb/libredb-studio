@@ -164,6 +164,7 @@ import { SQL_GRAMMAR } from "@/lib/db/sql-grammar";
 import { composeStatementRedaction } from "@/lib/db/sql-grammar/statement-redaction";
 import type { CompletionQuoting, SqlGrammarSpec, SqlRedaction, UpdateTargetGrammar } from "@/lib/db/sql-grammar/types";
 import { EDITOR_LANGUAGES } from "@/lib/db/editor-language";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import type { EditorLanguageContribution } from "@/lib/db/editor-language/types";
 import { SQL_GENERATOR_FUNCTIONS, type SqlGeneratorFunctions, sqlFormsOf } from "@/lib/db/query-generators";
 import type { SqlEngineGenerators } from "@/lib/db/query-generators/types";
@@ -1276,14 +1277,14 @@ describe("the committed declarations", () => {
     // The SQL writing segment holds no claim, so the whole segment is authored.
     expect(authored("cassandra").sqlWriting).toEqual(declared("cassandra").sqlWriting);
     // The redaction is a claim, authored as the engine's request: only Studio's grant of it reaches the query event log.
-    expect(Object.keys(authored("mongodb").sqlText)).toEqual([
+    expect(Object.keys(authored("postgres").sqlText)).toEqual([
       "readsSqlText",
       "grammar",
       "redaction",
       "updateTarget",
       "completion",
     ]);
-    expect(authored("mongodb").sqlText.redaction).toEqual({ kind: "command", reader: "redactionReader" });
+    expect(authored("postgres").sqlText.redaction).toEqual({ kind: "sql", nameQuote: '"' });
     expect(authored("postgres").sqlText.completion).toEqual({
       formatSegment: "formatSegment",
       readQuotedQualifier: "readQuotedQualifier",
@@ -1315,14 +1316,7 @@ describe("the committed declarations", () => {
     ).toEqual([]);
     expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).connection.credentialWarnings.length > 0)).toBe(true);
     expect(authored("db2").connection.readsTrustMaterial).toBe(true);
-    expect(authored("mongodb").connection.connectionString).toEqual({
-      accepted: true,
-      dialogOffersUri: true,
-      scheme: "mongodb",
-      urlTls: null,
-      paste: { reader: "pasteReader", catchAll: false, formats: ["mongodb://"] },
-      seedCheck: null,
-    });
+    // The authored connection string of an engine whose dialog offers a URI left: MongoDB's move took the last legacy one.
     expect(authored("snowflake").connection.connectionString).toEqual(
       declared("snowflake").connection.connectionString,
     );
@@ -1412,7 +1406,7 @@ describe("the committed declarations", () => {
       maintenanceSpecs: committed.facets.maintenanceSpecs.filter(({ operation }) => operation !== "kill"),
       agentReadings: ["health" as const],
     };
-    const agent = { ...committed.agent, statementLanguage: "mongo" as const };
+    const agent = { ...committed.agent, statementLanguage: "kubectl" as const };
     const edited = {
       ...committed,
       displayName: "Edited by hand",
@@ -3506,8 +3500,8 @@ describe("the census", () => {
 
   test("sqlText.readsSqlText is the engine's SQL_GRAMMAR row's", () => {
     expect(differing((type, d) => d.sqlText.readsSqlText === SQL_GRAMMAR[type].readsSqlText)).toEqual([]);
-    // Vacuity: some engines read SQL text and some do not, so the member is not read back as a constant.
-    expect(new Set(SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.readsSqlText)).size).toBe(2);
+    // Every shipped engine reads SQL text since MongoDB's move took the last one that does not (backlog PP383).
+    expect(new Set(SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.readsSqlText)).size).toBe(1);
   });
 
   test("sqlText.grammar is the row's grammar, each fact the row leaves out at its reading when left out and each trailing limit clause by its source and flags", () => {
@@ -3549,14 +3543,15 @@ describe("the census", () => {
     expect(answers.size).toBeGreaterThan(10);
   });
 
-  test("sqlText.redaction is the row's redaction, a command reader named by its slot", () => {
+  test("sqlText.redaction is the row's redaction", () => {
     // The row is the engine record's grant, composed into the statement redaction the query event log reads.
     expect(differing((type, d) => sameValue(d.sqlText.redaction, declaredRedaction(statementRedaction(type))))).toEqual(
       [],
     );
-    // Vacuity: every kind and more than one name quote are declared.
+    // Vacuity: both kinds a legacy declaration states, and more than one name quote, are declared. A command reader is
+    // a provider package's alone, since no legacy engine reads its statements as commands.
     const redactions = SHIPPED_DATABASE_TYPES.map((type) => declared(type).sqlText.redaction);
-    expect(new Set(redactions.map(({ kind }) => kind)).size).toBe(3);
+    expect(new Set(redactions.map(({ kind }) => kind)).size).toBe(2);
     expect(new Set(redactions.flatMap((r) => (r.kind === "sql" ? [r.nameQuote] : []))).size).toBeGreaterThan(1);
   });
 
@@ -3570,7 +3565,8 @@ describe("the census", () => {
     expect(differing((type, d) => sameValue(d.sqlText.redaction, redactionRow[type]))).toEqual([]);
     expect(differing((type, d) => grammarSha256(d.sqlText.grammar) === grammarSha256Row[type])).toEqual([]);
     // Vacuity: the rows hold both readings of the text and some exempt form.
-    expect(new Set(Object.values(readsSqlTextRow)).size).toBe(2);
+    // One reading of the text since MongoDB's move took the last legacy engine whose text is not SQL.
+    expect(new Set(Object.values(readsSqlTextRow)).size).toBe(1);
     expect(Object.values(confirmExemptFormsRow).some((forms) => forms.length > 0)).toBe(true);
   });
 
@@ -3898,9 +3894,13 @@ describe("the census", () => {
           ) === name,
       );
 
+    // A slot Studio's SQL writing function table binds no function at is named by no declaration: insertDocuments,
+    // whose one function left with MongoDB's move into its provider package. Its removal is the post-move sweep's
+    // (m18a-parity-sweep, #3146); until then it is listed here, and refused here the day a row or a package fills it.
+    const unbound: readonly DeclaredSlotName[] = ["insertDocuments"];
     expect(
       names.filter((name) => !SHIPPED_DATABASE_TYPES.some((type) => fills(type, name)) && !packageNamed(name)),
-    ).toEqual([...UNNAMED_SLOTS]);
+    ).toEqual(names.filter((name) => UNNAMED_SLOTS.includes(name) || unbound.includes(name)));
     expect(names.length).toBe(42);
     expect(names.filter((name) => DECLARED_SLOTS[name].table === "MIGRATION_DDL").length).toBe(12);
     expect(names.filter((name) => DECLARED_SLOTS[name].table === "SQL_GENERATOR_FORMS").length).toBe(4);
@@ -4307,7 +4307,10 @@ describe("the census", () => {
     const { languages, tabTypes } = derivedEditorLanguages();
     const rows: Readonly<Record<string, EditorLanguageContribution>> = EDITOR_LANGUAGES;
 
-    expect(sorted(Object.keys(languages))).toEqual(sorted(Object.keys(EDITOR_LANGUAGES)));
+    // The registry holds every language the declarations state, and beside them the languages Studio holds of its own
+    // (src/lib/db/held-editor-languages.ts), which no declaration need state.
+    expect(sorted(Object.keys(EDITOR_LANGUAGES))).toEqual(sorted(Object.keys(HELD_EDITOR_LANGUAGES)));
+    expect(Object.keys(languages).filter((monacoId) => !Object.hasOwn(HELD_EDITOR_LANGUAGES, monacoId))).toEqual([]);
     expect(
       Object.keys(languages).filter(
         (monacoId) =>

@@ -43,7 +43,6 @@ const statementLanguage = legacyStatementLanguageTable();
 
 pinMcpTestEnvironment();
 
-const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 
 afterEach(async () => {
@@ -177,11 +176,6 @@ describe("the tool descriptions", () => {
       expect(RUN_READ_QUERY_TYPES).not.toContain(type);
       expect(RUN_READ_QUERY_ENGINES).not.toContain(getDBConfig(type).label);
     }
-  });
-
-  test("run_mongo_command names MongoDB, the one engine its handler gates on, and says it takes no offset", () => {
-    expect(RUN_MONGO_COMMAND_ARM.description).toContain("Runs on MongoDB; other engines refuse it.");
-    expect(RUN_MONGO_COMMAND_ARM.description).toContain("this tool takes no offset");
   });
 
   test("run_libredb_read names LibreDB, the one engine its handler gates on, and says what it never answers", () => {

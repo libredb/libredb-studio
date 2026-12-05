@@ -35,7 +35,7 @@ import {
   offersSessionTermination,
   type ProviderCapabilities,
 } from "@/lib/db/types";
-import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import type { DeclaredSession } from "@/lib/provider-host/core/contract-session";
 import { shouldRefreshSchema } from "@/lib/query-generators";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
@@ -385,7 +385,7 @@ describe("record capabilities", () => {
   test("a package engine's capabilities leave the column profile to the language rule exactly where its record offers it, and withhold it otherwise, so no menu offers what the route refuses", () => {
     const json = (row: boolean) => (engine: EditableEngine) => {
       statingNoGeneratorForms(engine);
-      const held = BUNDLED_EDITOR_LANGUAGES.json;
+      const held = HELD_EDITOR_LANGUAGES.json;
       (engine.editor as Record<string, unknown>).language = {
         queryLanguage: "json",
         monacoId: "json",
@@ -442,12 +442,17 @@ describe("record capabilities", () => {
         false,
       ]);
     }
-    // Vacuity: without the member, each JSON engine's language rule would offer the profiler.
-    for (const [name, planted] of withheld.slice(2)) {
+    // Vacuity: without the member, each SQL engine's language rule would offer the profiler, and a JSON engine's offers
+    // none, with a row or without, since the route writes SQL alone.
+    for (const [name, planted] of withheld) {
       const ruled: ProviderCapabilities = { ...planted.capabilities };
       delete ruled.supportsColumnProfiling;
-      expect([name, offersColumnProfiling(ruled, planted.record.client.editor.dialect)]).toEqual([name, true]);
+      expect([name, offersColumnProfiling(ruled, planted.record.client.editor.dialect)]).toEqual([
+        name,
+        planted.capabilities.queryLanguage === "sql",
+      ]);
     }
+    expect(withheld.map(([, planted]) => planted.capabilities.queryLanguage)).toEqual(["sql", "sql", "json", "json"]);
   });
 
   test("a member a provider refines per connection is named, never an engine", () => {

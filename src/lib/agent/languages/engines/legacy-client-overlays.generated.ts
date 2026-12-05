@@ -35,7 +35,6 @@ export const LEGACY_CLIENT_OVERLAYS = Object.freeze({
     }),
   }),
   libredb: Object.freeze({ family: "libredbkv", overlay: Object.freeze({}) }),
-  mongodb: Object.freeze({ family: "mongo", overlay: Object.freeze({}) }),
   mysql: Object.freeze({
     family: "sql",
     overlay: Object.freeze({

@@ -16,7 +16,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   duckdb: Object.freeze(["database"] as const),
   elasticsearch: Object.freeze(["host", "port", "user", "password", "apiKeyId", "apiKeySecret"] as const),
   libredb: Object.freeze(["database"] as const),
-  mongodb: Object.freeze(["host", "port", "user", "password", "database", "connectionString", "authSource"] as const),
   mysql: Object.freeze(["host", "port", "user", "password", "database"] as const),
   opensearch: Object.freeze(["host", "port", "user", "password"] as const),
   oracle: Object.freeze(["host", "port", "user", "password", "database", "serviceName"] as const),
@@ -46,7 +45,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
   duckdb: Object.freeze([] as const),
   elasticsearch: Object.freeze([] as const),
   libredb: Object.freeze([] as const),
-  mongodb: Object.freeze([] as const),
   mysql: Object.freeze([] as const),
   opensearch: Object.freeze([] as const),
   oracle: Object.freeze([] as const),
@@ -72,7 +70,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
       'Seed connection "{id}" of type "{type}" carries an Elasticsearch API key pair. The pair is Elasticsearch-only; OpenSearch\'s security plugin has not been measured to accept Authorization: ApiKey, so the seed is refused rather than projected as a connection that silently falls back to user/password.',
   }),
   libredb: null,
-  mongodb: null,
   mysql: null,
   opensearch: null,
   oracle: null,
@@ -91,7 +88,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   duckdb: Object.freeze({}),
   elasticsearch: Object.freeze({}),
   libredb: Object.freeze({}),
-  mongodb: Object.freeze({}),
   mysql: Object.freeze({}),
   opensearch: Object.freeze({
     apiKeyId:

@@ -4,7 +4,7 @@
  * a provider that then dialled the address its connection string names would carry the session, credentials included,
  * across the network the tunnel was meant to protect.
  *
- * PostgreSQL, MySQL, MongoDB and Oracle read their whole address from the string, in four formats, so each refuses
+ * PostgreSQL, MySQL and Oracle read their whole address from the string, in three formats, so each refuses
  * such a connection by name before any socket opens. Without a tunnel, a connection string is dialled as it was.
  *
  * Every case opens a connection through the real `getOrCreateProvider`, the way Test Connection and the editor reach
@@ -81,7 +81,6 @@ const NAMED_TWICE =
 const REFUSING: readonly (readonly [DatabaseType, (port: number) => string])[] = [
   ["postgres", (port) => `postgres://reader@127.0.0.1:${port}/app`],
   ["mysql", (port) => `mysql://reader@127.0.0.1:${port}/app`],
-  ["mongodb", (port) => `mongodb://127.0.0.1:${port}/app`],
   ["oracle", (port) => `127.0.0.1:${port}/app`],
 ];
 
@@ -102,8 +101,8 @@ function record(type: DatabaseType, fields: Partial<DatabaseConnection>): Databa
 }
 
 /**
- * The bound on each open, which MongoDB's connect races its server selection against (its own bound is 30 s), so an
- * open MongoDB keeps retrying against a listener that closes every connection fails within seconds.
+ * The bound on each open, so an open that keeps retrying against a listener that closes every connection fails within
+ * seconds.
  */
 const OPEN_DEADLINE_MS = 3_000;
 

@@ -1176,8 +1176,8 @@ describe("captureContextSnapshot — what the reading charged", () => {
  * produces, and that it loses the WHOLE snapshot on every way it can fail.
  */
 describe("captureContextSnapshot — the provider's own inventory", () => {
-  /** As MongoDB answers it: a row estimate and a size, which a snapshot must drop. */
-  const MONGO_TABLES: GroundedObject[] = [
+  /** As a provider answers it: a row estimate and a size, which a snapshot must drop. */
+  const PROVIDER_TABLES: GroundedObject[] = [
     {
       name: "orders",
       columns: [
@@ -1215,7 +1215,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
       readonly registry?: OperationRegistry;
     } = {},
   ): ProviderHarness {
-    const read = options.schema ?? (async () => MONGO_TABLES.map((table) => ({ ...table })));
+    const read = options.schema ?? (async () => PROVIDER_TABLES.map((table) => ({ ...table })));
     // Always present: the five object methods are REQUIRED members of `DatabaseProvider`,
     // so a provider without them is a shape no acquisition can return and a fixture
     // carrying that absence would test a state that cannot occur. One kind and one
@@ -1229,7 +1229,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
       })),
     }));
     const provider = {
-      type: "mongodb",
+      type: "libredb",
       // The provider answers the object model the run's context states, which its session states and every read is held to.
       getCapabilities: () => objectCapabilities,
       listContainers: mock(async () => []),
@@ -1262,7 +1262,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
         mode: "agent",
         workflowType: "investigation",
         actor: { sessionId: "session-1", role: "user" },
-        connection: connectionOf("mongodb"),
+        connection: connectionOf("libredb"),
         capabilities: objectCapabilities,
         labels: TABLE_LABELS,
         registry: options.registry ?? createCanonicalOperationRegistry(),
@@ -1332,8 +1332,8 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
 
   test("the profile acquired is the operations one, for a run whose context names no statement language", async () => {
     // A capture on this path takes `agent-read-only` only for an agent run of a
-    // statement-sending workflow on an engine whose statement language is its own, such as
-    // mongo (`groundsUnderExecutionProfile`). This context names none, as for a SQL engine
+    // statement-sending workflow on an engine whose statement language is its own
+    // (`groundsUnderExecutionProfile`). This context names none, as for a SQL engine
     // or one whose provider has no read-only statement path, so the capture takes the
     // operations profile, which every provider serves.
     const h = providerHarness();
@@ -1368,7 +1368,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     // Same tables, one more document inserted since. The same schema must have the
     // same identity, which is the whole reason an estimate is not carried.
     const busier = providerHarness({
-      schema: async () => MONGO_TABLES.map((table) => ({ ...table, rowCount: (table.rowCount ?? 0) + 1 })),
+      schema: async () => PROVIDER_TABLES.map((table) => ({ ...table, rowCount: (table.rowCount ?? 0) + 1 })),
     });
     const second = await captureContextSnapshot(busier.context);
     if (second.kind !== "captured") throw new Error("unreachable");
@@ -1388,7 +1388,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     test("a capture refused by a row budget class records the pair", async () => {
       const h = providerHarness({
         schema: async () => {
-          throw new RowBudgetRefusal(rowBudgetSentence(536, 200), "mongodb");
+          throw new RowBudgetRefusal(rowBudgetSentence(536, 200), "libredb");
         },
       });
 
@@ -1402,7 +1402,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     test("a capture refused by a failure whose class is no row budget's records none, whatever its words", async () => {
       const h = providerHarness({
         schema: async () => {
-          throw new QueryError(rowBudgetSentence(536, 200), "mongodb");
+          throw new QueryError(rowBudgetSentence(536, 200), "libredb");
         },
       });
 
@@ -1468,7 +1468,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
   */
   test("a database that cannot be reached loses the grounding, not the run", async () => {
     const h = providerHarness({
-      acquireThrows: new ConnectionError("connect ECONNREFUSED 127.0.0.1:27017", "mongodb"),
+      acquireThrows: new ConnectionError("connect ECONNREFUSED 127.0.0.1:27017", "libredb"),
     });
 
     const capture = await captureContextSnapshot(h.context);
@@ -1476,7 +1476,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
     expect(capture.kind).toBe("unavailable");
     if (capture.kind !== "unavailable") throw new Error("unreachable");
     expect(capture.reasonCode).toBe("CATALOG_READ_REFUSED");
-    expect(capture.detail).toContain("could not reach this mongodb database to ask it for its schema");
+    expect(capture.detail).toContain("could not reach this libredb database to ask it for its schema");
     // The driver's own message stays out of it: this sentence is the server's voice in
     // the note a plan run reads, and nothing fenced it.
     expect(capture.detail).not.toContain("ECONNREFUSED");
@@ -1545,7 +1545,7 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
   test("a reading that overruns its grant counts against the run's concurrency until its provider call settles", async () => {
     let settle: () => void = () => {};
     const late = new Promise<GroundedObject[]>((resolve) => {
-      settle = () => resolve(structuredClone(MONGO_TABLES));
+      settle = () => resolve(structuredClone(PROVIDER_TABLES));
     });
     const h = providerHarness({ runDeadlineMs: 250, schema: () => late });
 
@@ -1924,7 +1924,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
       ...(options.agentWalkScope === undefined ? {} : { agentWalkScope: options.agentWalkScope }),
     };
     const provider = {
-      type: options.type ?? "mongodb",
+      type: options.type ?? "libredb",
       // The provider answers the object model the run's context states, which its session states and every read is held to.
       getCapabilities: () => modelCapabilities,
       describeObjects: mock(async (container: readonly string[], kind: string, limit?: number) =>
@@ -1958,7 +1958,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
         mode: "agent",
         workflowType: "investigation",
         actor: { sessionId: "session-1", role: "user" },
-        connection: connectionOf(options.type ?? "mongodb"),
+        connection: connectionOf(options.type ?? "libredb"),
         capabilities: modelCapabilities,
         labels: TABLE_LABELS,
         registry: createCanonicalOperationRegistry(),
@@ -2556,9 +2556,9 @@ describe("captureContextSnapshot — the object surface that says what each entr
   });
 
   test("an engine whose object model states an agent walk scope of none reads nothing on either path, and is told the engine withholds its inventory", async () => {
-    // mongodb has no composed catalog, so its capture would read the provider's object surface; postgres has one, so its
+    // neo4j has no composed catalog, so its capture would read the provider's object surface; postgres has one, so its
     // capture would send its catalog statements. The stated scope ends both before either is read.
-    for (const type of ["mongodb", "postgres"] as const) {
+    for (const type of ["libredb", "postgres"] as const) {
       const harness = objectHarness({ type, agentWalkScope: { mode: "none" } });
 
       // oxlint-disable-next-line no-await-in-loop -- one capture at a time, each reading its own harness.
@@ -2584,7 +2584,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
     // All-or-nothing, exactly as the composed path is: a partial inventory presented as
     // complete is the failure this module exists to avoid.
     const capture = await captureContextSnapshot(
-      objectHarness({ listThrows: new QueryError("relation does not exist", "mongodb") }).context,
+      objectHarness({ listThrows: new QueryError("relation does not exist", "libredb") }).context,
     );
 
     expect(capture.kind).toBe("unavailable");

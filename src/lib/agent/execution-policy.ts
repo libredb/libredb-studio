@@ -32,8 +32,7 @@
  *   (the providers throw on an over-budget result, and on the read-only statement
  *   path, the model's statements, the composed catalog, plan and profile reads and
  *   the hand-over, `runReadOnlyExecute` refuses one again in core, as
- *   `runReadOnlyReading` does for the MongoDB catalog read and the two cluster
- *   readings), which is what lets a caller trust that a delivered result is complete.
+ *   `runReadOnlyReading` does for the two cluster readings), which is what lets a caller trust that a delivered result is complete.
  */
 
 import type { ExecutionProfile } from "@/lib/db/factory";

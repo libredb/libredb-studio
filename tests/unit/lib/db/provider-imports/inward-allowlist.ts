@@ -13,10 +13,6 @@ import type { AllowlistEntry } from "./scan";
 
 export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
-    file: "src/app/api/db/profile/route.ts",
-    modules: ["document/mongodb/generators.ts"],
-  },
-  {
     file: "src/lib/agent/languages/libredbkv/adapter.ts",
     modules: ["embedded/libredb-command.ts"],
   },
@@ -31,7 +27,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/connection-string/index.ts",
     modules: [
-      "document/mongodb/connection-string.ts",
       "sql/databend/connection-string.ts",
       "sql/db2/connection-string.ts",
       "sql/mysql-connection-string.ts",
@@ -44,7 +39,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/driver-errors/index.ts",
     modules: [
-      "document/mongodb/driver-errors.ts",
       "sql/db2/driver-errors.ts",
       "sql/mysql-driver-errors.ts",
       "sql/oracle-driver-errors.ts",
@@ -53,12 +47,11 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/editor-language/index.ts",
-    modules: ["document/mongodb/editor-language.ts", "embedded/libredb-editor-language.ts"],
+    modules: ["embedded/libredb-editor-language.ts"],
   },
   {
     file: "src/lib/db/engine-catalog/legacy-engine-facets.generated.ts",
     modules: [
-      "document/mongodb/engine-facets.ts",
       "embedded/libredb-engine-facets.ts",
       "sql/cassandra/engine-facets.ts",
       "sql/databend/engine-facets.ts",
@@ -92,7 +85,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
     modules: [
-      "document/mongodb/index.ts",
       "embedded/libredb.ts",
       "sql/cassandra/index.ts",
       "sql/databend/index.ts",
@@ -109,21 +101,12 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     ],
   },
   {
-    file: "src/lib/db/operations/descriptors.ts",
-    modules: ["document/mongodb/envelope.ts"],
-  },
-  {
     file: "src/lib/db/operations/libredbkv-admission.ts",
     modules: ["embedded/libredb-command.ts"],
   },
   {
-    file: "src/lib/db/operations/mongo-admission.ts",
-    modules: ["document/mongodb/envelope.ts"],
-  },
-  {
     file: "src/lib/db/query-generators/index.ts",
     modules: [
-      "document/mongodb/generators.ts",
       "embedded/libredb-generators.ts",
       "sql/druid/generators.ts",
       "sql/mysql-generators.ts",
@@ -132,12 +115,11 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/db/sql-grammar/index.ts",
-    modules: ["document/mongodb/sql-grammar.ts", "sql/postgres-sql-grammar.ts"],
+    modules: ["sql/postgres-sql-grammar.ts"],
   },
   {
     file: "src/lib/db/sql-writing/index.ts",
     modules: [
-      "document/mongodb/sql-writing.ts",
       "sql/cassandra/sql-writing.ts",
       "sql/cassandra/typed-literals.ts",
       "sql/databend/typed-literals.ts",

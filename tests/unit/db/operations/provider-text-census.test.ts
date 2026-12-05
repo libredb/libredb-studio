@@ -492,7 +492,6 @@ const sessionBacked = join("src", "lib", "provider-host", "session-backed-provid
 /** Every crossing of provider text on the covered paths, and the core function each calls: one row per call. */
 const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: string])[] = [
   [agent("tools.ts"), "runTextScrub", "connectionTextScrub"],
-  [agent("tools.ts"), "legacyRunReading", "runTextScrub"],
   [agent("tools.ts"), "readObjectInventoryForGrounding", "runTextScrub"],
   [agent("tools.ts"), "runCuratedRead", "runTextScrub"],
   [agent("tools.ts"), "runAuditedAgentCall", "runTextScrub"],
@@ -501,7 +500,6 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [agent("tools.ts"), "runAuditedAgentCall", "fenceProviderText"],
   [agent("tools.ts"), "enumerateGroundingContainers", "scrubProviderText"],
   [agent("tools.ts"), "walkObjectInventory", "providerSentence"],
-  [agent("languages", "mongo", "tools.ts"), "invoke", "legacyRunReading"],
   [agent("investigation.ts"), "describeSettled", "scrubProviderText"],
   [agent("context-snapshot.ts"), "scrubSnapshotSentences", "scrubProviderText"],
   [agent("investigation.ts"), "describeSettled", "fenceProviderText"],

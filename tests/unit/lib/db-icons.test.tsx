@@ -5,7 +5,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   PostgreSQLIcon,
   MySQLIcon,
-  MongoDBIcon,
   OracleIcon,
   LibreDBIcon,
   DruidIcon,
@@ -22,7 +21,6 @@ describe("db-icons", () => {
   const icons = [
     { name: "PostgreSQLIcon", Component: PostgreSQLIcon },
     { name: "MySQLIcon", Component: MySQLIcon },
-    { name: "MongoDBIcon", Component: MongoDBIcon },
     { name: "OracleIcon", Component: OracleIcon },
     { name: "LibreDBIcon", Component: LibreDBIcon },
     { name: "DruidIcon", Component: DruidIcon },

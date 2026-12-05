@@ -24,7 +24,6 @@ import {
   TimeBudgetRefusal,
   TimeoutError,
 } from "@/lib/db/errors";
-import { rowBudgetRefusal } from "@/lib/db/providers/document/mongodb/agent-read";
 import { READ_QUERY_FORMS, readQueryFormsOf } from "@/lib/sql/read-query-forms";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { analyzeQuery } from "@/lib/db/utils/query-limiter";
@@ -208,9 +207,9 @@ describe("the accepted forms each engine's refusal names", () => {
   });
 
   test("an engine with no row is refused by name, never answered with another engine's forms", () => {
-    expect(READ_QUERY_FORMS.mongodb).toBeNull();
-    expect(() => readQueryFormsOf(servedEngineRecord("mongodb"))).toThrow(
-      "run_read_query has no read query forms for mongodb",
+    expect(READ_QUERY_FORMS.snowflake).toBeNull();
+    expect(() => readQueryFormsOf(servedEngineRecord("snowflake"))).toThrow(
+      "run_read_query has no read query forms for snowflake",
     );
   });
 });
@@ -522,7 +521,7 @@ describe("a failure is answered by its class", () => {
     }
   });
 
-  test("MySQL's and MongoDB's deadline refusal is the timeout before the deadline", () => {
+  test("MySQL's deadline refusal is the timeout before the deadline", () => {
     const error = new TimeBudgetRefusal(
       "Read-only execution exceeded the statement deadline of 500ms and was killed server-side",
       "mysql",
@@ -561,12 +560,6 @@ describe("a failure is answered by its class", () => {
     expect(classifyReadQueryFailure(new ByteBudgetRefusal(words(), "db2"), 1_000, deadline, texts)).toEqual(
       tooLarge(texts.bytes ?? ""),
     );
-  });
-
-  // A language's own refusals are fed to the mapper in its provider's own tests.
-  test("maps MongoDB's row refusal at the cursor bound to too-large", () => {
-    const error = rowBudgetRefusal(201, { statementTimeoutMs: 1, maxResultRows: 200, maxResultBytes: 1 }, "{}", true);
-    expect(classifyReadQueryFailure(error, 1_000, 10_000)).toEqual(tooLarge(ROWS));
   });
 });
 

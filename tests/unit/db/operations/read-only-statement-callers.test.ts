@@ -63,14 +63,12 @@ const SESSION_TARGET = join("src", "lib", "api", "session-target.ts");
 /** Its builder of a composed statement session, which the opener reads. */
 const COMPOSED_READ = "providerComposedRead";
 const CORE_READING = "runReadOnlyReading";
-/** The budgeted read that is not a statement, and the one function outside provider code that reads it. */
-const BUDGETED_READS = [
-  {
-    method: "readCatalogReadOnly",
-    file: join("src", "lib", "agent", "languages", "mongo", "tools.ts"),
-    caller: "mongoInspectSchemaTool",
-  },
-] as const;
+/**
+ * Each budgeted read that is not a statement, and the one function outside provider code that reads it, or none:
+ * `readCatalogReadOnly`'s one reader, MongoDB's agent catalog tool, left with MongoDB's move into its provider package,
+ * so no module outside provider code reads it.
+ */
+const BUDGETED_READS = [{ method: "readCatalogReadOnly", file: null, caller: null }] as const;
 
 function sourceFiles(directory: string): string[] {
   const found: string[] = [];
@@ -356,9 +354,9 @@ describe("the protected read path", () => {
     expect(outside.length).toBeGreaterThan(0);
     for (const { method, file, caller } of BUDGETED_READS) {
       const uses = outside.flatMap((each) => budgetedReadUses(each, readFileSync(join(ROOT, each), "utf8"), method));
-      expect(uses.map((use) => `${use.file} in ${use.functions.at(-1)}, held by core: ${use.heldByCore}`)).toEqual([
-        `${file} in ${caller}, held by core: true`,
-      ]);
+      expect(uses.map((use) => `${use.file} in ${use.functions.at(-1)}, held by core: ${use.heldByCore}`)).toEqual(
+        file === null ? [] : [`${file} in ${caller}, held by core: true`],
+      );
     }
   }, 60_000);
 

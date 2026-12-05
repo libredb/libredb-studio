@@ -26,7 +26,7 @@ export interface EditorSchemaObject {
 
 /** What a language's completion source may read, all of it the editor's own props. */
 export interface EditorCompletionContext {
-  /** The schema context, pre-computed for the SQL and MongoDB completion sources. */
+  /** The schema context, pre-computed for the SQL completion source. */
   readonly schemaCache: SchemaCompletionCache;
   /** The schema context as parsed, for a source that reads paths rather than the SQL cache's names. */
   readonly schemaObjects: readonly EditorSchemaObject[];

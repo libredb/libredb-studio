@@ -30,6 +30,7 @@
 // own, since the loader's registry keeps every package a process admitted.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { artifactDigest, MANIFEST_FILE_NAME, walkArtifact } from "@/lib/provider-host/provider-artifact";
 import { LOCK_FILE_NAME, type LockEntry, serializeProvidersLock } from "@/lib/provider-host/providers-lock-format";
@@ -273,15 +274,10 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
 }
 
 /**
- * States a query dialect named after `id` on `engine`, whose row names `REQUEST_FUNCTIONS`, speaking json in the editor
- * of the bundled engine that speaks json with no dialect, read from the bundled records by what its entry states.
+ * States a query dialect named after `id` on `engine`, whose row names `REQUEST_FUNCTIONS`, speaking Monaco's json with
+ * the facts Studio holds it with (`HELD_EDITOR_LANGUAGES`).
  */
 function withRequestDialect(engine: Record<string, unknown>, id: string): void {
-  const lender = [...LEGACY_ENGINES.values()].find(
-    (record) => record.client.editor.queryLanguage === "json" && record.client.editor.queryDialect === null,
-  );
-  if (lender === undefined) throw new Error("no bundled engine speaks json with no dialect");
-  const { editor } = lender.client;
   engine.editor = {
     ...(engine.editor as Record<string, unknown>),
     dialect: {
@@ -296,9 +292,9 @@ function withRequestDialect(engine: Record<string, unknown>, id: string): void {
     },
     language: {
       queryLanguage: "json",
-      monacoId: editor.tabEditor.monacoId,
-      accent: editor.language.accent,
-      console: editor.language.console,
+      monacoId: "json",
+      accent: HELD_EDITOR_LANGUAGES.json.accent,
+      console: HELD_EDITOR_LANGUAGES.json.console,
     },
   };
   engine.sqlText = null;

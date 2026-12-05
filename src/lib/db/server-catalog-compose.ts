@@ -16,8 +16,8 @@
  *   admitted package's engine id, the package serving that engine a claimant too;
  * - `query-dialect`, `tab-type` and `editor-language`: a query dialect row, a tab type's editor language or an editor
  *   language's accent, console, console data, tokenizer data or completion data stated otherwise than Studio's bundled
- *   catalog states it; a key the bundled catalog does not state refuses every admitted claimant of it unless they all
- *   state it alike;
+ *   catalog states it, an editor language Studio holds of its own (`HELD_EDITOR_LANGUAGES`) included; a key the
+ *   bundled catalog does not state refuses every admitted claimant of it unless they all state it alike;
  * - `statement-language`: a statement language an admitted engine is granted as its own data's name (its register row
  *   reviewing that data) that a legacy engine of Studio's bundled catalog is granted or states as data, the module
  *   languages agent mode holds among them, or that another admitted engine is granted; a name no row grants is not
@@ -125,11 +125,8 @@ import {
   projectConnectionTables,
   projectQueryEditorFacts,
 } from "./engine-catalog/projection";
-import {
-  BUNDLED_DIALECT_EDITORS,
-  BUNDLED_EDITOR_LANGUAGES,
-  BUNDLED_QUERY_DIALECTS,
-} from "./engine-catalog/query-editor.generated";
+import { HELD_EDITOR_LANGUAGES } from "./held-editor-languages";
+import { BUNDLED_DIALECT_EDITORS, BUNDLED_QUERY_DIALECTS } from "./engine-catalog/query-editor.generated";
 import type {
   DeclaredRelative,
   EngineConnectionTables,
@@ -680,7 +677,7 @@ export function catalogConflicts(
   const editorRules = [
     ["query-dialect", (facts) => facts.queryDialects, BUNDLED_QUERY_DIALECTS],
     ["tab-type", (facts) => facts.dialectEditors, BUNDLED_DIALECT_EDITORS],
-    ["editor-language", (facts) => facts.editorLanguages, BUNDLED_EDITOR_LANGUAGES],
+    ["editor-language", (facts) => facts.editorLanguages, HELD_EDITOR_LANGUAGES],
   ] as const satisfies readonly (readonly [
     CatalogConflictRule,
     (facts: ReturnType<typeof projectQueryEditorFacts>) => Readonly<Record<string, unknown>>,

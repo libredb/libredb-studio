@@ -27,7 +27,7 @@ import {
   projectQueryEditorFacts,
   QUERY_LANGUAGE_TAB_TYPES,
 } from "@/lib/db/engine-catalog/projection";
-import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { BUNDLED_MIGRATION_DDL } from "@/lib/db/engine-catalog/migration-ddl.generated";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
@@ -146,8 +146,8 @@ function richManifest(texts: ReturnType<typeof plantedTexts>, data: NonNullable<
     engine.editor.language = {
       queryLanguage: "json",
       monacoId: "json",
-      accent: BUNDLED_EDITOR_LANGUAGES.json.accent,
-      console: BUNDLED_EDITOR_LANGUAGES.json.console,
+      accent: HELD_EDITOR_LANGUAGES.json.accent,
+      console: HELD_EDITOR_LANGUAGES.json.console,
     };
     (engine as Record<string, unknown>).objects = structuredClone(PLANTED_MODEL);
     engine.connection.credentialWarnings = [{ kind: "no-secret", message: texts.warning }];
@@ -313,7 +313,7 @@ describe("client engine facts", () => {
     expect(rich.editor.queryDialect).toBeNull();
     expect(rich.editor.tabType).toBe(QUERY_LANGUAGE_TAB_TYPES.json);
     expect(rich.editor.tabEditor).toEqual({ monacoId: "json" });
-    expect(rich.editor.language).toEqual(BUNDLED_EDITOR_LANGUAGES.json);
+    expect(rich.editor.language).toEqual(HELD_EDITOR_LANGUAGES.json);
     expect(rich.editor.explainFormat).toBe(STUDIO_HELD_NAMES.explainFormats[0]);
     expect(rich.languageConfirmation).toEqual({ name: data.name, confirmation: data.confirmation });
     expect(Object.keys(rich.languageConfirmation ?? {}).sort()).toEqual(["confirmation", "name"]);

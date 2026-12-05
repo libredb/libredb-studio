@@ -47,24 +47,6 @@ export const MySQLIcon: React.FC<IconProps> = ({ className, ...props }) => (
   </svg>
 );
 
-/** MongoDB leaf logo */
-export const MongoDBIcon: React.FC<IconProps> = ({ className, ...props }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    className={className}
-    {...props}
-  >
-    <path d="M12 2C12 2 7 7 7 13c0 3.31 2.24 6 5 6s5-2.69 5-6c0-6-5-11-5-11z" />
-    <path d="M12 22v-3" />
-    <path d="M12 2v9" />
-  </svg>
-);
-
 /** Oracle arch/pillar logo (simplified) */
 export const OracleIcon: React.FC<IconProps> = ({ className, ...props }) => (
   <svg

@@ -74,7 +74,7 @@ export type AgentDeclaredLanguageId = string & { readonly [declaredLanguage]: tr
 export type AgentStatementLanguageId = AgentModuleLanguageId | AgentDeclaredLanguageId;
 
 /** The name of the model argument a language's statement arrives in: one type for every reader of it. */
-export type AgentStatementArgument = "sql" | "statement" | "command";
+export type AgentStatementArgument = "sql" | "statement";
 
 /**
  * The words a language contributes to the sentences a run reads. The SQL entry is the wording the agent rules have

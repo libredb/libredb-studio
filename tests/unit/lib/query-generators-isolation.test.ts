@@ -139,7 +139,11 @@ describe("the generator registry", () => {
     expect(rows.length).toBe(
       Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length + 3,
     );
-    expect(rows.filter((specifier) => !/^@\/lib\/db\/(providers|graph)\//.test(specifier))).toEqual([]);
+    // Every row is declared beside its provider or its language family, but the JSON language's naming, which is the
+    // language's own and no engine's.
+    expect(rows.filter((specifier) => !/^@\/lib\/db\/(providers|graph)\//.test(specifier))).toEqual([
+      "@/lib/db/query-generators/json-naming",
+    ]);
   });
 
   test("holds a row for each query language an engine writes its own text in, and no other", () => {

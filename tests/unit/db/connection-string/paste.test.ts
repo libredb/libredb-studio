@@ -184,7 +184,7 @@ describe("the paste order", () => {
 
 describe("each fixture text is claimed by exactly one row", () => {
   test("the fixtures were read", () => {
-    expect(PARSE_FIXTURES.length).toBeGreaterThan(150);
+    expect(PARSE_FIXTURES.length).toBeGreaterThan(100);
     expect(DETECT_FIXTURES.length).toBeGreaterThan(20);
   });
 

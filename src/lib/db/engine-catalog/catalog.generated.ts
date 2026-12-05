@@ -11,7 +11,6 @@ export const BUNDLED_CATALOG = Object.freeze({
   duckdb: Object.freeze({ location: "external", connectBudgetMs: null }),
   elasticsearch: Object.freeze({ location: "external", connectBudgetMs: null }),
   libredb: Object.freeze({ location: "embedded", connectBudgetMs: null }),
-  mongodb: Object.freeze({ location: "external", connectBudgetMs: null }),
   mysql: Object.freeze({ location: "external", connectBudgetMs: null }),
   opensearch: Object.freeze({ location: "external", connectBudgetMs: null }),
   oracle: Object.freeze({ location: "external", connectBudgetMs: null }),

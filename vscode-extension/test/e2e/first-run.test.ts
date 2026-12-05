@@ -8,7 +8,6 @@ import { execFile } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import * as vscode from "vscode";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { MORE_OPTIONS_TOOLTIP } from "../../src/host/connections/add-connection-flow";
 import { COMMANDS, CONNECTIONS_VIEW, CONTEXT_KEYS, RESULTS_VIEW } from "../../src/host/names";
 import { LOAD_MORE_REFUSED } from "../../src/host/results/results-presenter";
@@ -21,7 +20,7 @@ import {
   startEngine,
   stopEngine,
 } from "../integration/containers";
-import { ENGINES } from "../integration/engines";
+import { ENGINES, engineFixture } from "../integration/engines";
 import { contextValue, hostCapture, installHostCapture } from "./host-capture";
 import { connectionsTree, installTreeCapture } from "./tree-capture";
 
@@ -33,14 +32,6 @@ installTreeCapture();
 
 /** Part 3 "Cancel": the engines whose provider implements cancelQuery. */
 const CANCELS: Readonly<Record<EngineService, boolean>> = { postgres: true, mssql: true, mysql: true, mongodb: false };
-
-/**
- * The engine picker's label of `service`: its connection form's for an engine Studio bundles, and for SQL Server, which
- * its provider package serves, the display name the package's manifest states.
- */
-function engineLabel(service: EngineService): string {
-  return service === "mssql" ? "SQL Server" : CONNECTION_FORM[service].label;
-}
 
 /** One quick-input answer of the add walk: choose an item, accept a box, or press a button by its tooltip. */
 type WalkStep = { choose: string } | { accept: string } | { press: string };
@@ -154,7 +145,7 @@ async function waitForLogin(engine: RunningEngine): Promise<number> {
 /** The add walk of each engine, built at run time from its container's environment and port. */
 function walkOf(engine: RunningEngine): WalkStep[] {
   const env = engine.environment;
-  const label = engineLabel(engine.service);
+  const { label } = engineFixture(engine.service);
   const details = (user: string, password: string, database: string): WalkStep[] => [
     { choose: label },
     { choose: "Enter connection details" },
@@ -360,7 +351,7 @@ describe("the first-run flow in a real extension host", () => {
   });
 
   for (const fixture of ENGINES) {
-    describe(`on ${engineLabel(fixture.service)}`, () => {
+    describe(`on ${fixture.label}`, () => {
       let connectionId: string | undefined;
       let connectionName: string | undefined;
       let queryEditor: vscode.TextEditor | undefined;

@@ -288,15 +288,15 @@ describe("rowActions on an object row", () => {
   });
 
   test("the results grid's row-edit flag no longer decides Generate Test Data, in either direction", () => {
-    // MongoDB-shaped: a collection takes the generator's `insertMany`, and the grid has no
+    // A document engine's shape: a collection takes the generator's document insert, and the grid has no
     // `UPDATE ... SET` to emit (#1468).
-    const mongodb = capabilitiesOf({
+    const documentCaps = capabilitiesOf({
       queryLanguage: "json",
       objectKinds: [table],
       supportsInlineRowEdit: false,
       supportsTestDataGeneration: true,
     });
-    expect(idsFor(objectRow("table"), mongodb)).toContain("generate-test-data");
+    expect(idsFor(objectRow("table"), documentCaps)).toContain("generate-test-data");
 
     // A writer whose grid edits rows but which does not declare the generator is not offered it.
     const gridOnly = capabilitiesOf({ objectKinds: [table], supportsInlineRowEdit: true });
@@ -982,9 +982,8 @@ describe("View Source is gated on the kind's declared source, and on nothing els
 /**
  * The two actions whose DESTINATION speaks only some query languages (#1085).
  *
- * `POST /api/db/profile` writes SQL aggregates or a MongoDB `aggregate` document and nothing
- * else, and the code generator maps columns onto table and document models. A PromQL metric
- * is a relation, and a click on it selects its series, while neither destination has anything
+ * `POST /api/db/profile` writes SQL aggregates and nothing else, and the code generator maps
+ * columns onto table and document models. A PromQL metric is a relation, and a click on it selects its series, while neither destination has anything
  * to say about it, so both items also ask the language gates in `src/lib/db/types.ts`, the
  * two the mobile menu asks too. Every negative below is paired with the same declaration in a
  * language the destination does speak, so an empty answer cannot come from a fixture that
@@ -1023,9 +1022,10 @@ describe("the actions whose destination speaks only some query languages", () =>
     expect(idsFor(objectRow("table"), ownDialect)).toEqual(["generate-select", "generate-code"]);
   });
 
-  test("the control: MongoDB's JSON, with no dialect, is profiled and generates code", () => {
-    const mongodb = capabilitiesOf({ queryLanguage: "json", objectKinds: [table] });
-    expect(idsFor(objectRow("table"), mongodb)).toEqual(["generate-select", "profile", "generate-code"]);
+  test("the control: JSON with no dialect generates code, and is not profiled, since the route writes SQL alone", () => {
+    const documentCaps = capabilitiesOf({ queryLanguage: "json", objectKinds: [table] });
+    expect(idsFor(objectRow("table"), documentCaps)).toEqual(["generate-select", "generate-code"]);
+    expect(idsFor(objectRow("table"), capabilitiesOf({ objectKinds: [table] }))).toContain("profile");
   });
 
   test("an object of a JSON engine whose dialect row withholds profiling, code and count is offered Generate Query and View Source, and nothing that profiles, models, counts or writes its rows", () => {
@@ -1039,12 +1039,12 @@ describe("the actions whose destination speaks only some query languages", () =>
 
     expect(idsOf(plantedDialect, PLANTED_TEMPLATED_ROW)).toEqual(["generate-select", "view-source"]);
     // The control, in the one field under test: the same declaration with the dialect removed is
-    // MongoDB's JSON, which is profiled, counted and generates code, so the refusals above are the
-    // dialect row's. Generate Test Data stays withheld there too: the object kind declares no row writes.
+    // JSON with no dialect, which is counted and generates code, so those refusals above are the
+    // dialect row's. Profile and Generate Test Data stay withheld there: the route writes SQL alone, and the object
+    // kind declares no row writes.
     expect(idsOf({ ...plantedDialect, queryDialect: undefined }, null)).toEqual([
       "generate-select",
       "generate-count",
-      "profile",
       "generate-code",
       "view-source",
     ]);
@@ -1091,8 +1091,8 @@ describe("the actions whose destination speaks only some query languages", () =>
       rowActions({ row: groupRow, object: group, capabilities, dialect, handlers }).map((action) => action.id);
 
     expect(idsOf(prefixGroup, prefixGroupRow)).toEqual(["generate-select", "browse-keys"]);
-    // The control, in the one field under test: with the dialect and its row removed, the declaration is MongoDB's
-    // JSON, which generates code, so that refusal is the row's. Profile and the count stay withheld there, by the
+    // The control, in the one field under test: with the dialect and its row removed, the declaration is JSON with no
+    // dialect, which generates code, so that refusal is the row's. Profile and the count stay withheld there, by the
     // derived grouping alone.
     expect(idsOf({ ...prefixGroup, queryDialect: undefined }, null)).toEqual([
       "generate-select",

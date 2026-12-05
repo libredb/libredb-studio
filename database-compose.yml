@@ -78,7 +78,7 @@ services:
       # container has to be recreated before an edit to that file takes effect. Connect
       # against the `app` database it creates; `configstore` is there so the reserved
       # database names stay excluded by exact name rather than by prefix.
-      - ./docker/mongodb-init:/docker-entrypoint-initdb.d:ro
+      - ./packages/provider-mongodb/tests/fixtures/docker/mongodb-init:/docker-entrypoint-initdb.d:ro
   mysql:
     image: mysql:latest
     container_name: libredb-mysql

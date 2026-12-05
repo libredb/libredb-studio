@@ -482,17 +482,6 @@ export const WIRE_COMPATIBLE_ENGINES: readonly WireCompatibleEngine[] = [
     ],
   },
   {
-    name: "FerretDB",
-    via: "mongodb",
-    tier: "full",
-    probedVersion: "FerretDB 2.7.0 (MongoDB 7.0.77 wire)",
-    caveats: [
-      "Sign in with the credentials of FerretDB's PostgreSQL backend; authMechanism=PLAIN is rejected.",
-      "The version shown is the MongoDB wire version FerretDB advertises, not its own build number.",
-      "FerretDB needs its own PostgreSQL backend, so it is a two-container deployment rather than one image.",
-    ],
-  },
-  {
     name: "ScyllaDB",
     via: "cassandra",
     tier: "partial",

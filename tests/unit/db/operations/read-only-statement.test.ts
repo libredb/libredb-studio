@@ -490,8 +490,8 @@ describe("runReadOnlyReading", () => {
   });
 
   const call = (read: () => Promise<Reading>, overrides: Record<string, unknown> = {}) => ({
-    type: "mongodb" as const,
-    scrub: noForms("mongodb"),
+    type: "libredb" as const,
+    scrub: noForms("libredb"),
     statement: '{"object":"orders"}',
     budget,
     read,
@@ -511,7 +511,7 @@ describe("runReadOnlyReading", () => {
     const error = await settled(runReadOnlyReading(call(async () => reading(4), { maxRows: 3 })));
     expect(error).toBeInstanceOf(QueryError);
     expect((error as QueryError).message).toBe(rowBudgetSentence(4, 3));
-    expect((error as QueryError).provider).toBe("mongodb");
+    expect((error as QueryError).provider).toBe("libredb");
   });
 
   test("holds the served rows to a row bound of the read's own above the budget's, where the caller names one", async () => {
@@ -672,11 +672,11 @@ describe("Studio's own class for core's refusals of an answer", () => {
   });
 
   test("a reading's caller-named refusals are the caller's, not Studio's core class", async () => {
-    const refuseRows = (rows: number, allowed: number) => new QueryError(`rows ${rows} of ${allowed}`, "mongodb");
+    const refuseRows = (rows: number, allowed: number) => new QueryError(`rows ${rows} of ${allowed}`, "libredb");
     const error = await settled(
       runReadOnlyReading({
-        type: "mongodb",
-        scrub: noForms("mongodb"),
+        type: "libredb",
+        scrub: noForms("libredb"),
         statement: '{"object":"orders"}',
         budget,
         read: async () => [{ a: 1 }, { a: 2 }],

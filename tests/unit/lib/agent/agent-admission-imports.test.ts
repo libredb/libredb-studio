@@ -49,7 +49,6 @@ function statementLanguages(declared: readonly { name: string }[] = shippedLangu
     .map((file) => file.slice(0, -"-admission.ts".length));
   return [
     ...new Set([
-      ...subdirectories("src/lib/languages"),
       ...subdirectories("src/lib/agent/languages"),
       ...admissions,
       ...declared.map((data) => data.name),

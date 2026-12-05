@@ -603,25 +603,25 @@ describe("the boundary", () => {
 
   test.each([
     ["a SELECT", "SELECT 1"],
-    ["its own JSON command", '{"operation":"find","collection":"orders"}'],
+    ["its own kubectl command", "get pods"],
   ])(
-    "a MongoDB connection sent %s is refused before the fence and before anything is acquired, naming run_mongo_command",
+    "a LibreDB connection sent %s is refused before the fence and before anything is acquired, naming run_libredb_read",
     async (_sent, sql) => {
-      // Agent mode executes MongoDB, so its provider has a read-only path; this tool's input is SQL,
+      // Agent mode executes kubectl, so its provider has a read-only path; this tool's input is SQL,
       // and the provider handed out here would answer, so only the gate keeps the call off it. Its
-      // JSON command is read by its own arm, which the refusal names.
+      // kubectl command is read by its own arm, which the refusal names.
       const queryReadOnly = mock(async () => ({ rows: [{ one: 1 }], fields: ["one"], rowCount: 1, executionTime: 0 }));
       const provider = {
         getCapabilities: () => ({}),
         prepareQuery: (query: string) => ({ query, wasLimited: false, limit: 0, offset: 0 }),
         queryReadOnly,
       };
-      const context = fakeContext(provider as unknown as Partial<DatabaseProvider>, "mongodb");
+      const context = fakeContext(provider as unknown as Partial<DatabaseProvider>, "libredb");
       const acquire = spyOn(context, "acquire");
       const result = await direct({ connection_id: "seed:fake", sql }, undefined, context);
       expect(result).toEqual({
         isError: true,
-        content: [{ type: "text", text: notServed("MongoDB", "run_mongo_command") }],
+        content: [{ type: "text", text: notServed("LibreDB", "run_libredb_read") }],
       });
       expect(acquire).not.toHaveBeenCalled();
       expect(queryReadOnly).not.toHaveBeenCalled();

@@ -77,19 +77,6 @@ describe("the schema a model is shown for a tool", () => {
     expect(compared).toBeGreaterThan(10);
   });
 
-  test("leaves the MongoDB command, index keys and index options open to any key", () => {
-    const open = (language: AgentStatementLanguageId, workflow: AgentRunWorkflowType, name: string, path: string[]) => {
-      const definition = agentToolDefinition(language, workflow, name as never);
-      let node: unknown = modelToolJsonSchema(definition.inputSchema);
-      for (const step of path) node = (node as Record<string, Record<string, unknown>>).properties[step];
-      return (node as Record<string, unknown>).additionalProperties;
-    };
-    expect(open("mongo", "investigation", "run_read_query", ["command"])).toEqual({});
-    expect(open("mongo", "query-optimization", "inspect_plan", ["command"])).toEqual({});
-    expect(open("mongo", "query-optimization", "recommend_change", ["keys"])).toEqual({ type: ["number", "string"] });
-    expect(open("mongo", "query-optimization", "recommend_change", ["options"])).toEqual({});
-  });
-
   test("closes the object a record holds, as the SDK closes every declared object", () => {
     const schema = z.strictObject({ byName: z.record(z.string(), z.object({ a: z.string() })) });
     expect(modelToolJsonSchema(schema)).toEqual({

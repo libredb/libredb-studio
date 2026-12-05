@@ -127,29 +127,6 @@ describe("useTabManager", () => {
     expect(result.current.activeTabId).toBe(tab.id);
   });
 
-  test("a MongoDB count opens in the correct editor language", () => {
-    const metadata = {
-      ...defaultMetadata,
-      capabilities: {
-        ...defaultMetadata.capabilities,
-        queryLanguage: "json" as const,
-        containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }] as const,
-      },
-    };
-    const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection({ type: "mongodb" }), metadata, schema: [] }),
-    );
-    act(() => result.current.handleGenerateCount(["shop", "orders"]));
-    expect(result.current.tabs[1].type).toBe("mongodb");
-    // The database rides as its own key (#843), or the count answers for the connected one.
-    expect(JSON.parse(result.current.tabs[1].query)).toEqual({
-      database: "shop",
-      collection: "orders",
-      operation: "count",
-      filter: {},
-    });
-  });
-
   test.each([null, "declared"] as const)("unresolved or unsupported metadata never creates a count tab (%#)", (row) => {
     // A planted engine whose entry states a dialect of its own that offers no count, the dialect the second case's
     // capabilities name.
@@ -793,32 +770,6 @@ describe("useTabManager", () => {
     expect(result.current.editingTabName).toBe("");
   });
 
-  test("addTab uses mongodb type when queryLanguage is json", () => {
-    const connection = makeConnection({ type: "mongodb" });
-    const mongoMetadata: ProviderMetadata = {
-      capabilities: {
-        ...defaultMetadata.capabilities,
-        queryLanguage: "json" as const,
-      },
-      labels: defaultMetadata.labels,
-    } as ProviderMetadata;
-
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: connection,
-        metadata: mongoMetadata,
-        schema: [],
-      }),
-    );
-
-    act(() => {
-      result.current.addTab();
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.type).toBe("mongodb");
-  });
-
   // ─── Persistence: Load Effect ───
 
   test("save in server mode: tabs are not written once another tab hands the copy to a different account", async () => {
@@ -1126,34 +1077,6 @@ describe("useTabManager", () => {
     expect(newTab.name).toBe("users");
   });
 
-  test("handleTableClick with MongoDB metadata creates mongodb tab", () => {
-    const executeFn = mock(() => {});
-    const mongoMetadata: ProviderMetadata = {
-      capabilities: {
-        ...defaultMetadata.capabilities,
-        queryLanguage: "json" as const,
-      },
-      labels: defaultMetadata.labels,
-    } as ProviderMetadata;
-
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "mongodb" }),
-        metadata: mongoMetadata,
-        schema: [],
-      }),
-    );
-
-    act(() => {
-      result.current.handleTableClick(["users"], executeFn);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.type).toBe("mongodb");
-    expect(newTab.query).toContain('"collection": "users"');
-    expect(newTab.query).toContain('"operation": "find"');
-  });
-
   test("handleGenerateSelect without metadata uses fallback SELECT", () => {
     const { result } = renderHook(() =>
       useTabManager({
@@ -1191,33 +1114,6 @@ describe("useTabManager", () => {
     const newTab = result.current.tabs[1];
     expect(newTab.query).toContain("  *");
     expect(newTab.query).toContain("FROM unknown_table");
-  });
-
-  test("handleGenerateSelect with MongoDB metadata creates mongodb tab", () => {
-    const mongoMetadata: ProviderMetadata = {
-      capabilities: {
-        ...defaultMetadata.capabilities,
-        queryLanguage: "json" as const,
-      },
-      labels: defaultMetadata.labels,
-    } as ProviderMetadata;
-
-    const { result } = renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ type: "mongodb" }),
-        metadata: mongoMetadata,
-        schema: testSchema,
-      }),
-    );
-
-    act(() => {
-      result.current.handleGenerateSelect(["users"]);
-    });
-
-    const newTab = result.current.tabs[1];
-    expect(newTab.type).toBe("mongodb");
-    expect(newTab.query).toContain('"collection": "users"');
-    expect(newTab.query).toContain('"operation": "find"');
   });
 });
 

@@ -10,6 +10,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { supportedDialects } from "sql-formatter";
 import { EDITOR_LANGUAGES } from "@/lib/db/editor-language";
+import { composeHeldEditorLanguages, HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { BUNDLED_DIALECT_EDITORS, BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
@@ -44,7 +45,7 @@ describe("STUDIO_HELD_NAMES", () => {
     const stated = new Set(Object.values(BUNDLED_SQL_TEXT).map((entry) => entry.grammar.formatterLanguage));
     const tabTypes: Readonly<Record<string, string>> = QUERY_LANGUAGE_TAB_TYPES;
 
-    expect(STUDIO_HELD_NAMES.monacoLanguages).toEqual(Object.keys(BUNDLED_EDITOR_LANGUAGES));
+    expect(STUDIO_HELD_NAMES.monacoLanguages).toEqual(Object.keys(HELD_EDITOR_LANGUAGES));
     expect(sorted(STUDIO_HELD_NAMES.monacoLanguages)).toEqual(sorted(Object.keys(EDITOR_LANGUAGES)));
     expect(STUDIO_HELD_NAMES.formatterLanguages).toEqual(sorted(stated));
     expect(STUDIO_HELD_NAMES.formatterLanguages.filter((name) => !supportedDialects.includes(name))).toEqual([]);
@@ -73,8 +74,26 @@ describe("STUDIO_HELD_NAMES", () => {
       "editorOwnLanguages",
       "formatterLanguages",
     ]);
-    expect(STUDIO_HELD_NAMES.monacoLanguages).toEqual(Object.keys(BUNDLED_EDITOR_LANGUAGES));
+    expect(STUDIO_HELD_NAMES.monacoLanguages).toEqual(Object.keys(HELD_EDITOR_LANGUAGES));
     expect(STUDIO_HELD_NAMES.queryLanguages).toEqual(Object.keys(QUERY_LANGUAGE_TAB_TYPES));
+  });
+
+  test("Monaco's json is an editor language Studio holds of its own, with the facts every JSON declaration states, whether or not a bundled declaration speaks it", () => {
+    const json = { accent: "border-hue-cyan/40", console: false };
+    expect(HELD_EDITOR_LANGUAGES.json).toEqual(json);
+    expect(STUDIO_HELD_NAMES.monacoLanguages).toContain("json");
+    expect(Object.hasOwn(EDITOR_LANGUAGES, "json")).toBe(true);
+    // Every bundled declaration's language is held as it states it, and Studio's own is held beside them.
+    for (const [key, facts] of Object.entries(BUNDLED_EDITOR_LANGUAGES)) {
+      expect([key, HELD_EDITOR_LANGUAGES[key as keyof typeof HELD_EDITOR_LANGUAGES]]).toEqual([key, facts]);
+    }
+    // With no bundled declaration speaking it, and with one stating it alike, Studio holds it with the same facts.
+    expect(composeHeldEditorLanguages({}, { json })).toEqual({ json });
+    expect(composeHeldEditorLanguages({ json }, { json })).toEqual({ json });
+    // A bundled declaration stating it otherwise is refused by name.
+    expect(() => composeHeldEditorLanguages({ json: { ...json, accent: "border-hue-rose/40" } }, { json })).toThrow(
+      'The editor language "json" is Studio\'s own, and a bundled declaration states it with other facts.',
+    );
   });
 
   test("every name a committed declaration states is one Studio holds", () => {

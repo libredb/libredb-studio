@@ -23,7 +23,6 @@ import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated"
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/function-table";
-import { MONGODB_INSERT_DOCUMENTS } from "@/lib/db/providers/document/mongodb/sql-writing";
 import { CASSANDRA_CREATE_TABLE_KEY_CLAUSE } from "@/lib/db/providers/sql/cassandra/sql-writing";
 import { cassandraLiteral, cqlFrozenNested } from "@/lib/db/providers/sql/cassandra/typed-literals";
 import { databendLiteral } from "@/lib/db/providers/sql/databend/typed-literals";
@@ -191,9 +190,7 @@ export const SQL_WRITING_FUNCTIONS: SqlWritingFunctions = Object.freeze({
   temporalLiterals: slotFunctionTable("temporalLiteral", {
     oracle: ORACLE_TEMPORAL_LITERAL,
   }),
-  insertDocuments: slotFunctionTable("insertDocuments", {
-    mongodb: MONGODB_INSERT_DOCUMENTS,
-  }),
+  insertDocuments: slotFunctionTable<NonNullable<SqlWritingSpec["insertDocuments"]>>("insertDocuments", {}),
   boundEdits: slotFunctionTable("boundEdit", {
     oracle: ORACLE_BOUND_EDIT,
   }),

@@ -554,3 +554,25 @@ test("mssql lives in the package layout with its overlay in the package", () => 
     false,
   );
 });
+
+test("mongodb lives in the package layout with its language as data", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-mongodb", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name])).toEqual([
+    ["mongodb", "mongo"],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("mongodb");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["mongodb"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "mongodb")).toMatchObject({
+    type: "mongodb",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "mongo"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "languages", "mongo"))).toBe(false);
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "document", "mongodb"))).toBe(false);
+});

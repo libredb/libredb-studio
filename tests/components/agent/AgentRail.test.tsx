@@ -1807,14 +1807,14 @@ describe("AgentRail", () => {
   });
 
   test("a run refused for the connection's own user turns the strip to that refusal, on that connection only", async () => {
-    // Measured 2026-10-17 on an admin MongoDB seed: before Start the strip said "Reads only, enforced by the server",
+    // Measured 2026-10-17 on an admin seed: before Start the strip said "Reads only, enforced by the server",
     // and Start then refused the run. After a refusal of the connection itself, its strip says so.
     const refusedLine = `${JSON.stringify({
       kind: "event",
       event: { kind: "run-finished", atMs: 1_002, status: "failed", reason: "agent-principal-refused" },
     })}\n`;
     mockAgentFetch([OPENED_LINE, refusedLine], { runId: "arun_1", status: "queued", mode: "agent" });
-    const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="mongodb" />);
+    const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" />);
     fireEvent.click(view.getByTestId("agent-mode-agent"));
     expect(view.getByTestId("agent-safety-headline").textContent).toBe("Reads only");
 
@@ -1831,7 +1831,7 @@ describe("AgentRail", () => {
     );
 
     // Another connection has not been refused, so its strip says what its engine does.
-    view.rerender(<AgentRail {...DEFAULT_PROPS} connectionId={{ id: "seed:other" }} connectionType="mongodb" />);
+    view.rerender(<AgentRail {...DEFAULT_PROPS} connectionId={{ id: "seed:other" }} connectionType="postgres" />);
     expect(view.getByTestId("agent-safety-headline").textContent).toBe("Reads only");
   });
 
@@ -4166,21 +4166,6 @@ describe("AgentRail", () => {
         });
 
         expect(view.queryByTestId("agent-consent")).toBeNull();
-        expect(startBodyOf(fetchMock).autoExecute).toBe(false);
-      });
-
-      // No plan of a MongoDB answer can be weighed, so a tick could only ever be declined: the setting is not offered,
-      // and the run opens with it off.
-      test("a MongoDB data-analysis run reaches no consent step: its variant cannot auto-execute", async () => {
-        const fetchMock = mockAgentFetch([OPENED_LINE, STARTED_LINE]);
-        const view = analyze({ connectionType: "mongodb" });
-        fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "orders by status" } });
-        await act(async () => {
-          fireEvent.click(view.getByTestId("agent-start"));
-        });
-
-        expect(view.queryByTestId("agent-consent")).toBeNull();
-        expect(view.queryByTestId("agent-auto-execute")).toBeNull();
         expect(startBodyOf(fetchMock).autoExecute).toBe(false);
       });
 

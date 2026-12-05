@@ -62,7 +62,6 @@
         "jose": "^6.2.15",
         "lucide-react": "^1.41.0",
         "monaco-editor": "^0.57.0",
-        "mongodb": "^7.6.0",
         "mysql2": "^3.24.3",
         "next": "^16.3.6",
         "next-themes": "^0.4.6",
@@ -236,6 +235,18 @@
       "devDependencies": {
         "esbuild": "0.28.2",
         "typescript": "^6.0.3",
+      },
+    },
+    "packages/provider-mongodb": {
+      "name": "@libredb/provider-mongodb",
+      "version": "0.1.0",
+      "dependencies": {
+        "mongodb": "7.9.0",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+        "yaml": "^2.9.0",
       },
     },
     "packages/provider-mqtt": {
@@ -807,6 +818,8 @@
     "@libredb/provider-milvus": ["@libredb/provider-milvus@workspace:packages/provider-milvus"],
 
     "@libredb/provider-modbus": ["@libredb/provider-modbus@workspace:packages/provider-modbus"],
+
+    "@libredb/provider-mongodb": ["@libredb/provider-mongodb@workspace:packages/provider-mongodb"],
 
     "@libredb/provider-mqtt": ["@libredb/provider-mqtt@workspace:packages/provider-mqtt"],
 

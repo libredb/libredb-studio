@@ -291,12 +291,8 @@ describe("buildQueryEvent", () => {
     }
   });
 
-  test("statement_type is OTHER for an engine whose statements are not SQL, and for a unit without text", () => {
-    const mongodb = { ...ORDERS, id: "seed:catalog", engine: "mongodb" } as const;
-
-    expect(
-      build(input({ connection: mongodb, statement: '{"collection":"items","operation":"find"}' })).statement_type,
-    ).toBe("OTHER");
+  test("statement_type is OTHER for a unit without text", () => {
+    // The engine whose statements are not SQL left: MongoDB's move took the last legacy one (backlog PP383).
     expect(build(input({ source: "maintenance", statement: null }), FULL)).toMatchObject({
       statement_type: "OTHER",
       statement: null,
@@ -571,16 +567,9 @@ describe("buildQueryEvent", () => {
   });
 
   test("a statement type the route gives is kept whatever the text reads as, and the text is still captured", () => {
-    const mongodb = { ...ORDERS, id: "seed:catalog", engine: "mongodb" } as const;
-
     expect(
       build(input({ source: "profile", statement: '"public"."orders"', statementType: "SELECT" }), FULL),
     ).toMatchObject({ statement_type: "SELECT", statement: '"public"."orders"' });
-    expect(
-      build(
-        input({ connection: mongodb, source: "profile", statement: '{"collection":"items"}', statementType: "SELECT" }),
-      ).statement_type,
-    ).toBe("SELECT");
     expect(build(input({ source: "key-scan", statement: "SELECT 1", statementType: "OTHER" })).statement_type).toBe(
       "OTHER",
     );

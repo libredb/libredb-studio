@@ -114,11 +114,21 @@ export function withoutListedSecrets(connection: ManagedConnection): ManagedConn
 export function filterByRoles(connections: readonly SeedFileConnection[], userRoles: string[]): ManagedConnection[] {
   return connections
     .filter((conn) => rolesMatch(conn.roles, userRoles))
-    .map((conn) =>
-      isBundledSeedConnection(conn)
-        ? projectSeedConnection(conn, userRoles)
-        : projectPackageSeedConnection(conn, servedEngineRecord(conn.type), userRoles),
-    );
+    .map((conn) => projectSeedFileConnection(conn, userRoles));
+}
+
+/**
+ * The managed connection `conn` becomes for a caller holding `userRoles`, whether or not its roles select it: a bundled
+ * engine's by `projectSeedConnection`, a provider package engine's by `projectPackageSeedConnection` with the record
+ * its type names.
+ *
+ * @throws {UnknownProviderError} When a provider package engine's connection names no engine the server serves.
+ * @throws {ProviderUnavailableError} When every package naming such a connection's engine was refused at boot.
+ */
+export function projectSeedFileConnection(conn: SeedFileConnection, userRoles: string[]): ManagedConnection {
+  return isBundledSeedConnection(conn)
+    ? projectSeedConnection(conn, userRoles)
+    : projectPackageSeedConnection(conn, servedEngineRecord(conn.type), userRoles);
 }
 
 /**

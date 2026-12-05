@@ -950,7 +950,6 @@ describe("Studio's grant of each agent mode claim", () => {
     expect(grantedLanguages).toEqual(legacyStatementLanguageTable());
     // Vacuity over every shipped engine's grants: the rows hold languages and nulls.
     expectSomeNotAll(shippedEngines().map(({ grants }) => grants.statementLanguage === null));
-    expect(grantedLanguages.mongodb).toBe("mongo");
     expect(
       SHIPPED_DATABASE_TYPES.filter(
         (type) => JSON.stringify(grantedReadings[type]) !== JSON.stringify(legacyRegisterTable("agentReadings")[type]),
@@ -969,7 +968,7 @@ describe("Studio's grant of each agent mode claim", () => {
 
   const STATEMENT_LANGUAGE_CASES = [
     ["postgres", "sql", "sql", "sql"],
-    ["postgres", "mongo", "sql", null],
+    ["postgres", "kubectl", "sql", null],
     ["postgres", null, "sql", null],
     ["postgres", "sql", null, null],
     ["postgres", null, null, null],
@@ -1074,7 +1073,7 @@ describe("Studio's grant of each agent mode claim", () => {
     const postgres: StatementLanguageRequest<"postgres"> = "sql";
     const snowflake: StatementLanguageRequest<"snowflake"> = null;
     // @ts-expect-error The request's literal type, never the claim's whole vocabulary.
-    const postgresAsMongo: StatementLanguageRequest<"postgres"> = "mongo";
+    const postgresAsKubectl: StatementLanguageRequest<"postgres"> = "kubectl";
     // @ts-expect-error An engine that requests no language reads null alone.
     const snowflakeAsSql: StatementLanguageRequest<"snowflake"> = "sql";
 
@@ -1083,7 +1082,7 @@ describe("Studio's grant of each agent mode claim", () => {
       BUNDLED_CLAIM_REQUESTS.snowflake.agent.statementLanguage,
     ]);
     // The two refused assignments hold whatever they were handed at run time; typecheck is what refuses them.
-    expect<unknown[]>([postgresAsMongo, snowflakeAsSql]).toEqual(["mongo", "sql"]);
+    expect<unknown[]>([postgresAsKubectl, snowflakeAsSql]).toEqual(["kubectl", "sql"]);
   });
 
   test("an agent mode claim value outside its vocabulary is refused by name, naming the claim and the engine", () => {

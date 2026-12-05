@@ -13,7 +13,6 @@ export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<Le
   elasticsearch: () =>
     import("@/lib/db/providers/sql/search/index").then((loaded) => loaded.ELASTICSEARCH_LEGACY_PROVIDER),
   libredb: () => import("@/lib/db/providers/embedded/libredb").then((loaded) => loaded.LIBREDB_LEGACY_PROVIDER),
-  mongodb: () => import("@/lib/db/providers/document/mongodb/index").then((loaded) => loaded.MONGODB_LEGACY_PROVIDER),
   mysql: () => import("@/lib/db/providers/sql/mysql").then((loaded) => loaded.MYSQL_LEGACY_PROVIDER),
   opensearch: () => import("@/lib/db/providers/sql/search/index").then((loaded) => loaded.OPENSEARCH_LEGACY_PROVIDER),
   oracle: () => import("@/lib/db/providers/sql/oracle/index").then((loaded) => loaded.ORACLE_LEGACY_PROVIDER),

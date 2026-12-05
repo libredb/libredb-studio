@@ -479,18 +479,6 @@ export function runAuthor(context: Pick<AgentToolContext, "connection">): string
 }
 
 /**
- * What a legacy provider's read-only reading of the run is handed of its engine (`runReadOnlyReading`): the engine as
- * its `DatabaseType` (`legacyRunType`, a host defect for a provider package's engine) and core's scrub of the run's
- * connection (`runTextScrub`).
- */
-export function legacyRunReading(context: Pick<AgentToolContext, "connection">): {
-  readonly type: DatabaseType;
-  readonly scrub: ProviderTextScrub;
-} {
-  return { type: legacyRunType(context), scrub: runTextScrub(context) };
-}
-
-/**
  * The run's engine as the `DatabaseType` a statement path of a legacy provider takes: the statistics read's legacy arm
  * and a curated read, which a provider package's engine never reaches, since its run acquires no profiled provider and
  * sends its composed statements on its own session (`readStatisticsForGrounding`).
@@ -506,7 +494,7 @@ function legacyRunType(context: Pick<AgentToolContext, "connection">): DatabaseT
  * the call, and the run's read allowance. Every agent read that takes a budget builds it here, so
  * no read of a run can reach the provider without the allowance the rest of the run spends.
  */
-export function readOnlyBudgetFor(context: AgentToolContext, budget: ExecutionBudget): ReadOnlyStatementBudget {
+function readOnlyBudgetFor(context: AgentToolContext, budget: ExecutionBudget): ReadOnlyStatementBudget {
   return {
     statementTimeoutMs: budget.statementTimeoutMs,
     maxResultRows: budget.maxResultRows,
@@ -568,25 +556,8 @@ export type AgentToolUnavailableCode =
    * it. This one confirms the object and refuses the action.
    */
   | "OBJECT_NOT_PROFILABLE"
-  /**
-   * A catalog KIND the engine does not serve, refused with the reason and the reading that DOES serve it.
-   *
-   * Split from `OBJECT_NOT_PROFILABLE` because the two refuse different things: that one refuses an ACTION on an
-   * object the inventory holds, and this one refuses a KIND the engine's catalog never answers - MongoDB's
-   * `relations`, for one, because the engine declares no foreign key at all and an empty block would read as an
-   * absence it never stated.
-   */
-  | "KIND_REFUSED"
   /** A catalog read matched no object at all, so there is nothing to inspect or cite. */
   | "CATALOG_MATCHED_NOTHING"
-  /**
-   * The object exists, and the documents sampled from it held no field, so there is nothing to describe.
-   *
-   * Split from `CATALOG_MATCHED_NOTHING` because the two say opposite things about the object: an engine whose fields
-   * are inferred from a sample of its documents (MongoDB) answers an empty collection, or a view whose sample is
-   * empty, with no field at all, and "there is no object of that name" would be false of it.
-   */
-  | "CATALOG_OBJECT_EMPTY"
   /**
    * An index or relation inventory that exists and declares nothing.
    *
@@ -603,8 +574,6 @@ export type AgentToolUnavailableCode =
   | "IDENTICAL_PLANS"
   /** The statement does not match the card it is offered under. */
   | "RECOMMENDATION_SHAPE_MISMATCH"
-  /** A document index whose keys the captured inventory already lists for that collection. */
-  | "INDEX_ALREADY_EXISTS"
   /** The plan was this run's, and its rows are no longer held to be read. */
   | "PLAN_RESULT_RELEASED"
   /** This run has already recorded an answer, and a run answers once. */
@@ -708,11 +677,9 @@ export interface AgentOperationRequest {
   readonly sql: string;
   /**
    * The key the descriptor's input carries the statement under: `sql` for `sql.query.read`, `statement` for
-   * `kubectl.query.read`, `command` for `mongo.query.read`. Absent reads as `sql`, so every server-composed SQL read
-   * is unchanged. The request keeps `sql` as its own field name because it is this server's text, not the model's
-   * argument - which is also why a mongo command arrives here as JSON TEXT: the model wrote an object, the language's
-   * `canonicalize` wrote it out in the order the model wrote it, and every layer from the descriptor to the provider
-   * reads that one text.
+   * `kubectl.query.read`, and the key a declared language's read names. Absent reads as `sql`, so every
+   * server-composed SQL read is unchanged. The request keeps `sql` as its own field name because it is this server's
+   * text, not the model's argument, and every layer from the descriptor to the provider reads that one text.
    */
   readonly argument?: AgentStatementArgument;
   /** Prose naming what the result is, for the untrusted-content header. */
@@ -2010,10 +1977,7 @@ async function untilRunIdle(context: AgentToolContext): Promise<void> {
   }
 }
 
-export async function runAuditedAgentCall(
-  context: AgentToolContext,
-  call: AuditedAgentCall,
-): Promise<AgentToolOutcome> {
+async function runAuditedAgentCall(context: AgentToolContext, call: AuditedAgentCall): Promise<AgentToolOutcome> {
   // Outside agent mode only a grounding read passes, and the flag is set by nothing
   // the model can reach: `selectAgentTools` still hands a planning run an empty tool
   // set, so no dispatch of a model's tool call ever arrives here with it.
@@ -3748,9 +3712,7 @@ export async function runReadQueryTool(
   const argument = serverLanguageClientPack(language).copy.argument;
   const server = languageServer(language);
   // The text every server layer reads - the descriptor's input, the ledger's statement, the repair identity, the
-  // provider's parse - is the language's own reading of the argument, made once here: a mongo command arrives as a
-  // JSON OBJECT and is written out in the order the model wrote it, and the other languages' arguments are text
-  // already and pass through untouched.
+  // provider's parse - is the language's own reading of the argument (`canonicalize`), made once here.
   const statement = server.canonicalize((parsed.value as Readonly<Record<string, unknown>>)[argument]);
   if (statement === null) return unavailable("INVALID_TOOL_INPUT", `The ${argument} is empty, and nothing was sent.`);
   // The reader's own sentence, before the policy pipeline: the pipeline's input stage keeps only a reason code, so
@@ -3797,8 +3759,8 @@ const instant = (value: Date | undefined): string | null => (value === undefined
  *
  * `schemaColumn` is what makes the `schema` selector mean the same thing on every
  * engine. The provider methods are asked to narrow where their signature allows it,
- * but four of them take no options at all (`oracle.getTableStats`,
- * `mssql.getTableStats`, `mssql.getIndexStats`, `mongodb.getTableStats`), so a
+ * but four of them took no options at all (`oracle.getTableStats`,
+ * `mssql.getTableStats`, `mssql.getIndexStats` and the legacy MongoDB provider's `getTableStats`), so a
  * narrowing that lived only in the arguments would be silently dropped on those
  * engines and the run would report another schema's tables as the one it asked for.
  * The reading therefore names the projected column its schema lives in, and the
@@ -4193,9 +4155,9 @@ async function curatedReadingSession(
  *
  * The SQL path can rely on providers mapping their driver's errors: `queryReadOnly`
  * is implemented on two providers and both wrap what the driver throws. The curated
- * methods do NOT map uniformly — `mongodb.getTableStats` and `getIndexStats` call
+ * methods do NOT map uniformly: the legacy MongoDB provider's `getTableStats` and `getIndexStats` called
  * `listCollections().toArray()` outside any try/catch, and several providers'
- * `ensureConnected` does the same — so a `MongoServerError` or a driver's own
+ * `ensureConnected` does the same, so a driver's server error or its own
  * `TypeError` can reach this seam raw. Without this, `isStatementFailure` would
  * answer false, the error would propagate out of the tool layer, and the run would be
  * classified `internal` and DIE, on exactly the engines this workflow exists to

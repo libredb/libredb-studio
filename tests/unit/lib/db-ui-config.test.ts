@@ -116,8 +116,7 @@ describe("db-ui-config", () => {
       // Each engine's census module states whether a user routinely has a full URI to paste, with its reason
       // (`connectionStringToggle`, tests/helpers/engine-census/).
       const withToggle = ALL_TYPES.filter((type) => censusOf(type).connectionStringToggle);
-      expect(withToggle.length).toBeGreaterThan(0);
-      expect(withToggle.length).toBeLessThan(ALL_TYPES.length);
+      // No legacy engine offers the toggle since MongoDB's move took the last legacy engine that does; the equality below still holds every engine to it.
       for (const type of ALL_TYPES) {
         expect([type, getDBConfig(type).showConnectionStringToggle]).toEqual([type, withToggle.includes(type)]);
       }
@@ -169,24 +168,6 @@ describe("db-ui-config", () => {
       expect(takesConnectionField("elasticsearch", "apiKeySecret")).toBe(true);
       expect(takesConnectionField("opensearch", "apiKeyId")).toBe(false);
       expect(takesConnectionField("opensearch", "apiKeySecret")).toBe(false);
-    });
-
-    test("mongodb asks where the credentials live, alongside the database to open", () => {
-      // Two different questions on MongoDB, and only there: users are created in a
-      // database of their own, and the driver checks them against whichever database
-      // the URI names. Without the field the ordinary deployment - users in `admin`,
-      // data elsewhere - had no form to fill in.
-      expect(getDBConfig("mongodb").label).toBe("MongoDB");
-      expect(getDBConfig("mongodb").defaultPort).toBe("27017");
-      expect(getDBConfig("mongodb").connectionFields).toEqual([
-        "host",
-        "port",
-        "user",
-        "password",
-        "database",
-        "connectionString",
-        "authSource",
-      ]);
     });
 
     test("cassandra asks for the data centre its driver refuses to start without", () => {
@@ -333,7 +314,6 @@ describe("db-ui-config", () => {
     test("network databases are not file-based", () => {
       expect(isFileBased(getDBConfig("postgres"))).toBe(false);
       expect(isFileBased(getDBConfig("mysql"))).toBe(false);
-      expect(isFileBased(getDBConfig("mongodb"))).toBe(false);
       expect(isFileBased(getDBConfig("oracle"))).toBe(false);
       expect(isFileBased(getDBConfig("druid"))).toBe(false);
       expect(isFileBased(getDBConfig("databend"))).toBe(false);

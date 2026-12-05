@@ -235,13 +235,9 @@ describe("AnswerCard — a plan run's statement", () => {
     expect(getByTestId("agent-answer-statement-copy")).toBeTruthy();
   });
 
-  test("tints the block by the engine's language, and never paints a Mongo body as SQL", () => {
+  test("tints the block by the engine's language, and never paints a JSON body as SQL", () => {
     const sqlCard = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("sql")} />);
     expect(sqlCard.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("sql");
-    cleanup();
-
-    const mongo = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("json")} />);
-    expect(mongo.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("json");
     cleanup();
 
     // A JSON engine with a dialect of its own: the block takes the Monaco language its entry renders it in.
@@ -301,11 +297,11 @@ describe("AnswerCard — a plan run's statement", () => {
 
     // A crafted catalog whose accent for that Monaco id is another language's, in every engine stating it: the block
     // takes the entry's accent, which no generated record maps to the language.
-    const bundled = bundledClientCatalog();
-    const donor = bundled.engines.find((engine) => engine.client.editor.tabEditor.monacoId !== monacoId);
-    if (donor === undefined) throw new Error("every bundled engine states one Monaco id");
+    const served = planted.catalog;
+    const donor = served.engines.find((engine) => engine.client.editor.tabEditor.monacoId !== monacoId);
+    if (donor === undefined) throw new Error("every served engine states one Monaco id");
     const accent = donor.client.editor.language.accent;
-    const crafted = craftedCatalog(bundled, (copy) => {
+    const crafted = craftedCatalog(served, (copy) => {
       for (const engine of copy.engines) {
         if (engine.client.editor.tabEditor.monacoId === monacoId) engine.client.editor.language.accent = accent;
       }
@@ -448,7 +444,7 @@ describe("AnswerCard — a plan run's statement", () => {
         noun: { singular: "collection", plural: "collections" },
       }),
     });
-    const { getByTestId } = render(<AnswerCard timeline={timeline} engine={engineFor("json")} />);
+    const { getByTestId } = render(<AnswerCard timeline={timeline} engine={engineFor("json", "libredb")} />);
 
     // The guard's reading is unchanged: nothing examined this draft, and no chip says
     // it did.
@@ -531,7 +527,7 @@ describe("AnswerCard — what the guard did, and did not, examine", () => {
       identifiers: { kind: "not-applicable" },
     });
     const { getByTestId, queryAllByText } = render(
-      <AnswerCard timeline={timeline} engine={engineFor("json")} onApplyStatement={() => {}} />,
+      <AnswerCard timeline={timeline} engine={engineFor("json", "libredb")} onApplyStatement={() => {}} />,
     );
 
     expect(getByTestId("agent-answer-guard").textContent).toBe(

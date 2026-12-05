@@ -279,6 +279,17 @@ function plantedDialect(): BundledDeclaration {
   });
 }
 
+/** A planted engine speaking JSON with no dialect of its own, in Monaco's json. */
+function plantedJsonDocument(): BundledDeclaration {
+  return planted("acmedoc", (engine) => {
+    engine.editor = {
+      ...engine.editor,
+      dialect: null,
+      language: { queryLanguage: "json", monacoId: "json", accent: "border-hue-cyan/40", console: false },
+    };
+  });
+}
+
 /**
  * A planted engine stating the query dialect `acmeconsole`, which offers nothing, written in a console editor language
  * of its own under the Monaco id `acmeconsole`.
@@ -450,18 +461,18 @@ function generatingCopy(): {
 }
 
 /**
- * Writes the copy's mongodb declaration with authSource dropped from its connection fields and localDataCenter added,
+ * Writes the copy's oracle declaration with serviceName dropped from its connection fields and authSource added,
  * and its connection dialog as `dialog` answers from the committed one; answers the fields written.
  */
-function editMongodbDeclaration(
+function editOracleDeclaration(
   root: string,
   dialog: (committed: BundledDeclaration["connection"]["dialog"]) => unknown,
 ): FieldName[] {
-  const file = path.join(root, ENGINE_DECLARATIONS_DIRECTORY, "mongodb.json");
+  const file = path.join(root, ENGINE_DECLARATIONS_DIRECTORY, "oracle.json");
   const committed = JSON.parse(readFileSync(file, "utf8"));
   const fields: FieldName[] = [
-    ...committed.connection.fields.filter((field: FieldName) => field !== "authSource"),
-    "localDataCenter",
+    ...committed.connection.fields.filter((field: FieldName) => field !== "serviceName"),
+    "authSource",
   ];
   const connection = { ...committed.connection, fields, dialog: dialog(committed.connection.dialog) };
   writeFileSync(file, `${JSON.stringify({ ...committed, connection }, null, 2)}\n`);
@@ -779,7 +790,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const differs = (read: (d: BundledDeclaration) => unknown) =>
       replaced.filter((d, index) => JSON.stringify(read(d)) !== JSON.stringify(read(ADMITTED[index]))).length;
     expect(differs((d) => d.connection.connectionString.accepted)).toBeGreaterThan(0);
-    expect(differs((d) => d.connection.connectionString.dialogOffersUri)).toBeGreaterThan(0);
+    // dialogOffersUri differs on no legacy declaration since MongoDB's move took the last one that offers a URI.
     expect(differs((d) => d.connection.sshTunnel)).toBeGreaterThan(0);
     expect(differs((d) => d.connection.dialog)).toBeGreaterThan(0);
     expect(differs((d) => d.location)).toBeGreaterThan(0);
@@ -906,7 +917,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("the query dialects, the tab type editors and the editor languages hold one entry per stated key, keyed in ascending order whatever order the declarations come in", () => {
-    const set = [admitted("postgres"), plantedDialectless(), admitted("mongodb"), plantedMaskedDialect()];
+    const set = [admitted("postgres"), plantedDialectless(), plantedJsonDocument(), plantedMaskedDialect()];
     set.splice(2, 0, plantedConsoleDialect());
     set.push(plantedDialect(), admitted("mysql"));
     const facts = projectQueryEditorFacts(set);
@@ -956,7 +967,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     }
     expect(facts.queryDialects.acmemasked?.historyMask?.credentialFlags).toEqual([...PLANTED_MASKED_FLAGS]);
     // One editor per tab type: a dialect engine's tabs open under the dialect's name, a dialect-less one's under its
-    // query language's tab type, so MongoDB's JSON opens as mongodb and the planted PromQL engine's as promql.
+    // query language's tab type, so JSON with no dialect opens as mongodb and the planted PromQL engine's as promql.
     expect(facts.dialectEditors).toEqual({
       acmeconsole: { monacoId: "acmeconsole" },
       acmedial: { monacoId: "json" },
@@ -1045,7 +1056,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       editor: (committed: BundledDeclaration["editor"]) => Partial<BundledDeclaration["editor"]>,
     ): BundledDeclaration => ({ ...base, id: "acmefoo", editor: { ...base.editor, ...editor(base.editor) } });
     const dialect = acmedial.editor.dialect as NonNullable<BundledDeclaration["editor"]["dialect"]>;
-    const json = admitted("mongodb").editor.language;
+    const json = acmedial.editor.language;
 
     // One dialect stated with different rows: both engines named, in ascending id order, whatever order they come in.
     const counting = restated(acmedial, () => ({ dialect: { ...dialect, offersCountQuery: true } }));
@@ -1082,10 +1093,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(() => projectQueryEditorFacts([druid, orange])).toThrow(
       'The editor language "sql" is stated with a different accent, console, tokenizer or completion table by acmefoo and druid.',
     );
-    const mongodb = admitted("mongodb");
-    const jsonConsole = restated(mongodb, (editor) => ({ language: { ...editor.language, console: true } }));
-    expect(() => projectQueryEditorFacts([mongodb, jsonConsole])).toThrow(
-      'The editor language "json" is stated with a different accent, console, tokenizer or completion table by acmefoo and mongodb.',
+    const document = plantedJsonDocument();
+    const jsonConsole = restated(document, (editor) => ({ language: { ...editor.language, console: true } }));
+    expect(() => projectQueryEditorFacts([document, jsonConsole])).toThrow(
+      'The editor language "json" is stated with a different accent, console, tokenizer or completion table by acmedoc and acmefoo.',
     );
     // A second declaration stating the planted dialect's exact row is admitted, with one entry.
     const same = restated(acmedial, () => ({}));
@@ -1117,10 +1128,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlText answers each declaration's SQL text but its redaction, frozen, in ascending id order", () => {
-    const set = ["postgres", "mongodb", "snowflake", "cassandra"].map(admitted);
+    const set = ["postgres", "snowflake", "cassandra"].map(admitted);
     const texts = projectSqlText(set);
 
-    expect(Object.keys(texts)).toEqual(["cassandra", "mongodb", "postgres", "snowflake"]);
+    expect(Object.keys(texts)).toEqual(["cassandra", "postgres", "snowflake"]);
     for (const declaration of set) {
       const { readsSqlText, grammar, updateTarget, completion } = declaration.sqlText;
       expect(texts[declaration.id]).toEqual({ readsSqlText, grammar, updateTarget, completion });
@@ -1180,10 +1191,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectSqlWriting answers each declaration's SQL writing, frozen, in ascending id order", () => {
-    const set = ["postgres", "mongodb", "snowflake", "cassandra"].map(admitted);
+    const set = ["postgres", "snowflake", "cassandra"].map(admitted);
     const writings = projectSqlWriting(set);
 
-    expect(Object.keys(writings)).toEqual(["cassandra", "mongodb", "postgres", "snowflake"]);
+    expect(Object.keys(writings)).toEqual(["cassandra", "postgres", "snowflake"]);
     for (const declaration of set) {
       expect(writings[declaration.id]).toEqual(declaration.sqlWriting);
       // Each member in the declaration's order, at every level.
@@ -1633,26 +1644,26 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const scratch = scratchDirectory();
     try {
       const { directory } = scratch;
-      const mongodb = admitted("mongodb");
+      const cassandra = admitted("cassandra");
       const fields: string[] = [
-        ...mongodb.connection.fields.filter((field) => field !== "authSource"),
-        "localDataCenter",
+        ...cassandra.connection.fields.filter((field) => field !== "localDataCenter"),
+        "authSource",
       ];
       writeFileSync(
-        path.join(directory, "mongodb.json"),
-        JSON.stringify({ ...mongodb, connection: { ...mongodb.connection, fields } }),
+        path.join(directory, "cassandra.json"),
+        JSON.stringify({ ...cassandra, connection: { ...cassandra.connection, fields } }),
       );
 
-      // The declaration's dialog, authored for the previous fields, still places authSource and leaves localDataCenter
+      // The declaration's dialog, authored for the previous fields, still places localDataCenter and leaves authSource
       // unplaced, so the validator refuses the file while --write still projects its authored members.
       expect(() => admittedDeclarations(directory)).toThrow(
-        /^mongodb\.json is refused by the provider manifest schema: .*has no placement in the engine's connection dialog\.$/,
+        /^cassandra\.json is refused by the provider manifest schema: .*has no placement in the engine's connection dialog\.$/,
       );
       const authored = authoredDeclarations(directory);
       expect(authored.map((d) => d.id)).toEqual(ADMITTED.map((d) => d.id));
-      expect(projectConnectionTables(authored).fields.mongodb).toEqual(fields);
+      expect(projectConnectionTables(authored).fields.cassandra).toEqual(fields);
       // The authored members of an unedited file are the admitted declaration's, so both modes project one set alike.
-      writeFileSync(path.join(directory, "mongodb.json"), JSON.stringify(mongodb));
+      writeFileSync(path.join(directory, "cassandra.json"), JSON.stringify(cassandra));
       expect(projectConnectionTables(authoredDeclarations(directory))).toEqual(projectConnectionTables(ADMITTED));
       expect(projectCatalog(authoredDeclarations(directory))).toEqual(projectCatalog(ADMITTED));
       expect(projectConnectionForms(authoredDeclarations(directory))).toEqual(projectConnectionForms(ADMITTED));
@@ -2585,11 +2596,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("bun run engines:generate regenerates an authored connection.fields and connection.dialog change in one run: a placeable field added and a placed one removed", () => {
     const copy = generatingCopy();
     try {
-      // The declaration's own dialog places localDataCenter and no longer places or hints authSource.
-      const fields = editMongodbDeclaration(copy.root, (dialog) => ({
+      // The declaration's own dialog places authSource and no longer places or hints serviceName.
+      const fields = editOracleDeclaration(copy.root, (dialog) => ({
         ...dialog,
-        hints: dialog.hints.filter(({ field }) => field !== "authSource"),
-        placement: [{ field: "localDataCenter", where: "open" }],
+        hints: dialog.hints.filter(({ field }) => field !== "serviceName"),
+        placement: [{ field: "authSource", where: "open" }],
       }));
 
       const run = copy.generate();
@@ -2598,10 +2609,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
 
       const directory = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY);
       const regenerated = admittedDeclarations(directory);
-      const mongodb = regenerated.find((d) => d.id === "mongodb");
-      expect(mongodb?.connection.fields).toEqual(fields);
-      expect(mongodb?.connection.dialog.placement).toEqual([{ field: "localDataCenter", where: "open" }]);
-      expect(mongodb?.connection.dialog.hints.map(({ field }) => field)).not.toContain("authSource");
+      const oracle = regenerated.find((d) => d.id === "oracle");
+      expect(oracle?.connection.fields).toEqual(fields);
+      expect(oracle?.connection.dialog.placement).toEqual([{ field: "authSource", where: "open" }]);
+      expect(oracle?.connection.dialog.hints.map(({ field }) => field)).not.toContain("serviceName");
       expect(readFileSync(path.join(copy.root, ENGINE_CONNECTION_MODULE), "utf8")).toBe(
         renderConnectionTables(projectConnectionTables(regenerated)),
       );
@@ -2618,7 +2629,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         readFileSync(path.join(ROOT, ENGINE_CATALOG_MODULE), "utf8"),
       );
       // Every other declaration is the committed one, byte for byte.
-      for (const declaration of ADMITTED.filter((d) => d.id !== "mongodb")) {
+      for (const declaration of ADMITTED.filter((d) => d.id !== "oracle")) {
         const file = `${declaration.id}.json`;
         expect(readFileSync(path.join(directory, file), "utf8")).toBe(readFileSync(path.join(DIRECTORY, file), "utf8"));
       }
@@ -2666,16 +2677,16 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   test("bun run engines:generate exits 1 with the validator's refusal when an authored change leaves a placeable field unplaced", () => {
     const copy = generatingCopy();
     try {
-      // The authored fields add localDataCenter and the authored dialog drops authSource without placing it.
-      editMongodbDeclaration(copy.root, (dialog) => ({
+      // The authored fields add authSource and the authored dialog drops serviceName without placing it.
+      editOracleDeclaration(copy.root, (dialog) => ({
         ...dialog,
-        hints: dialog.hints.filter(({ field }) => field !== "authSource"),
+        hints: dialog.hints.filter(({ field }) => field !== "serviceName"),
         placement: [],
       }));
       const refused = copy.generate();
       expect(refused.exitCode).toBe(1);
       expect(refused.stderr).toContain(
-        "mongodb.json is refused by the provider manifest schema: The placeable field at /connection/fields/6 has no placement in the engine's connection dialog.",
+        "oracle.json is refused by the provider manifest schema: The placeable field at /connection/fields/5 has no placement in the engine's connection dialog.",
       );
     } finally {
       copy.remove();

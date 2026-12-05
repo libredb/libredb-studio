@@ -108,7 +108,7 @@ export interface QueryEditorProps {
 }
 
 /**
- * What the Format button's tooltip names, for each language that has a formatter: JSON for MongoDB and Kafka, a
+ * What the Format button's tooltip names, for each language that has a formatter: JSON for a JSON request, a
  * request of its dialect for a language whose registry row carries a console or whose console the page's catalog
  * states as data, read from `declared` (vector-family spec 3.5; the dialect id is the engine's name in lower case, and
  * the noun is that name capitalised and "request"), and SQL for the rest, the only other formatter. Read from the rows,
@@ -405,8 +405,8 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       };
     }, [parsedSchema, defaultContainer, databaseType, capabilities, sqlTab, engineCatalog]);
 
-    // The formatter of the tab's language, from its editor language row: SQL's, the JSON one MongoDB and
-    // Kafka share, a console's, one a console the page's catalog states as data takes where a route of it takes a
+    // The formatter of the tab's language, from its editor language row: SQL's, the JSON one every JSON engine
+    // shares, a console's, one a console the page's catalog states as data takes where a route of it takes a
     // body, or none, in which case the toolbar draws no Format button and the shortcut does nothing.
     // A provider that declares `supportsSqlFormat: false` gets none either, so its tabs show no Format button and the
     // shortcut does nothing, and so does an SQL tab whose engine's entry serves no grammar to name the formatter's
@@ -607,7 +607,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     };
 
     // The completion source of the tab's language, from its registry row: SQL's on the connected engine's grammar row,
-    // none where its entry serves none, MongoDB's for MongoDB's JSON only, each console language's own, and a package
+    // none where its entry serves none, each console language's own, and a package
     // language's completion table stated as data from its tokenizer row. Registered again whenever the schema context or
     // the connection changes, and taken down when the language does.
     useEffect(() => {

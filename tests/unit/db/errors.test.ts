@@ -862,10 +862,9 @@ describe("mapDatabaseError: a statement's own fault, by driver code (#1427)", ()
  * PostgreSQL's 42501 came back as HTTP 401 "Authentication failed: permission denied for table orders". Each shape is
  * the one the installed driver raises: `pg` puts the SQLSTATE in `code`, `mysql2` the error number in `errno` beside
  * `sqlState`, `oracledb` in `errorNum`, `db2-node` the SQLSTATE and SQLCODE
- * in `sqlstate` and `sqlcode`, and the MongoDB driver its code and name in `code` and `codeName`. The codes and
- * texts are each engine's reference: PostgreSQL's Appendix A, the MySQL 8.4 and MariaDB error references, Oracle's
- * error help, Db2's SQLSTATE and SQLCODE messages and MongoDB's error codes. SQL Server's left with its rules into its
- * provider package, whose classification test holds them.
+ * in `sqlstate` and `sqlcode`. The codes and texts are each engine's reference: PostgreSQL's Appendix A, the MySQL 8.4
+ * and MariaDB error references, Oracle's error help, and Db2's SQLSTATE and SQLCODE messages. SQL Server's and MongoDB's
+ * left with their rules into their provider packages, whose classification tests hold them.
  */
 describe("mapDatabaseError: a refused privilege is not a refused credential", () => {
   const shaped = (message: string, fields: Record<string, unknown>) => Object.assign(new Error(message), fields);
@@ -952,13 +951,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
         sqlcode: -1060,
       }),
     ],
-    [
-      "MongoDB Unauthorized (13)",
-      shaped('not authorized on shop to execute command { insert: "items", ordered: true }', {
-        code: 13,
-        codeName: "Unauthorized",
-      }),
-    ],
   ];
 
   for (const [name, error] of privilegeRefusals) {
@@ -1034,10 +1026,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
         { sqlstate: "08001", sqlcode: -30082 },
       ),
     ],
-    [
-      "MongoDB AuthenticationFailed (18)",
-      shaped("Authentication failed.", { code: 18, codeName: "AuthenticationFailed" }),
-    ],
   ];
 
   for (const [name, error] of credentialRefusals) {
@@ -1064,11 +1052,6 @@ describe("mapDatabaseError: a refused privilege is not a refused credential", ()
       QueryError,
     ],
     ["Oracle invalid identifier (ORA-00904)", oracle('ORA-00904: "PASSWORD": invalid identifier', 904), QueryError],
-    [
-      "a MongoDB server error whose code is neither (2, BadValue)",
-      shaped("the password field must be a string", { code: 2, codeName: "BadValue" }),
-      DatabaseError,
-    ],
   ];
 
   for (const [name, error, expected] of neitherRefusal) {

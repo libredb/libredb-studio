@@ -10,25 +10,11 @@ import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-con
  * engine's own row, so the generator names no engine's request grammar.
  */
 describe("insertDocuments", () => {
-  test("is declared by MongoDB's row alone", () => {
+  test("is declared by no legacy row: MongoDB's, the one, left with its move into its provider package", () => {
     const declaring = Object.entries(SQL_WRITING)
       .filter(([, spec]) => spec.insertDocuments !== undefined)
       .map(([id]) => id);
-    expect(declaring).toEqual(["mongodb"]);
-  });
-
-  test("MongoDB's writes one insertMany request at the address, the documents in order", () => {
-    const write = sqlWritingFor("mongodb").insertDocuments;
-    expect(write).toBeDefined();
-    const text = write?.({ database: "shop", collection: "users" }, [{ name: "a" }, { name: "b" }]) ?? "";
-    expect(JSON.parse(text)).toEqual({
-      database: "shop",
-      collection: "users",
-      operation: "insertMany",
-      documents: [{ name: "a" }, { name: "b" }],
-    });
-    // Indented by two, as the generator has always shown it.
-    expect(text).toContain('\n  "collection": "users"');
+    expect(declaring).toEqual([]);
   });
 
   test("is not declared by the no-connection spec", () => {

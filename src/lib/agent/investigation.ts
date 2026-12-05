@@ -415,9 +415,9 @@ interface PlanningEngine {
   readonly statementLanguage?: string;
   /**
    * The planning rules of the run's own server pack (`runServerPack`), empty where its `grounding` carries none. A
-   * MongoDB plan draft names a collection the way a command does, so plan mode is told the collection rule agent mode
-   * is told (`MONGO_COLLECTION_RULE` in `languages/mongo/server.ts`): without it, three of ten live plan drafts on 2026-10-17 named
-   * `"collection": "shop.orders"`, which the editor reads as a collection that does not exist and answers with no rows.
+   * language whose plan draft names an object the way a statement does tells plan mode the rule agent mode is told:
+   * without it, three of ten live MongoDB plan drafts on 2026-10-17 named `"collection": "shop.orders"`, which the editor
+   * reads as a collection that does not exist and answers with no rows.
    */
   readonly planningRules: readonly string[];
   /**
@@ -2259,10 +2259,9 @@ function identifyingInput(input: unknown, language: AgentStatementLanguageId): u
  * whose field stays `sql` whatever the language calls its argument, so a persisted event reads the same.
  *
  * Read by the language's own `canonicalize`, the one the tool dispatch reads with (`runReadQueryTool`), so the draft,
- * the ledger's statement, the repair identity and the provider's read are one text by construction: a mongo command
- * arrives as a JSON OBJECT and is written out in the order the model wrote it.
+ * the ledger's statement, the repair identity and the provider's read are one text by construction.
  */
-export function draftedStatement(
+function draftedStatement(
   input: unknown,
   language: AgentStatementLanguageId,
 ): { sql: string; rationale: string } | null {

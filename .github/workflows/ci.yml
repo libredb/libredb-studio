@@ -778,8 +778,8 @@ jobs:
             bun packages/provider-rabbitmq/tests/live/rabbitmq-live.ts --dedicated --strict
 
       - name: MongoDB agent read-only live check
-        # The agent's MongoDB read-only profile against real servers, through the production factory (#1614): the
-        # read user admitted, and root, a matrix of broader roles, an anonymous connection and a server without
+        # The agent's MongoDB read-only profile against real servers, through the provider package's record (#1614):
+        # the read user admitted, and root, a matrix of broader roles, an anonymous connection and a server without
         # authorization refused at open with nothing left behind; each write the editor's envelope can send, and the
         # escapes the check names, refused before they are sent, and the writes refused by the server around that
         # fence; each slow read ended at its deadline, by the server and by the provider's own kill; a read past the
@@ -787,9 +787,9 @@ jobs:
         # stand-in driver, which cannot see a driver or server change. The script starts and removes its own
         # containers. It runs after the other checks for the RabbitMQ step's reason: the steps run in order with no
         # `if:`, so a red check here cannot hide the results above it. The image is database-compose.yml's `mongodb`
-        # service's and the script's own default; tests/unit/db/mongodb/live-environment.test.ts holds the three
-        # equal.
-        run: bun tests/live/mongodb-agent-profile.ts
+        # service's and the script's own default; packages/provider-mongodb/tests/unit/live-environment.test.ts holds
+        # the three equal.
+        run: bun packages/provider-mongodb/tests/live/agent-profile.ts
         env:
           LIBREDB_LIVE_MONGO_IMAGE: mongo:9.0.4@sha256:f90507905ce6e52e4a63d0ff8964fc254fa4d37ccbe56c56f4bc0186eb02edea
 

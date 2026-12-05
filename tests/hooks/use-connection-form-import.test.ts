@@ -62,6 +62,22 @@ function regionCatalog(): ClientCatalog {
   }).client;
 }
 
+/** A planted package engine that takes core's authentication database field, placed in the open. */
+const AUTH_DB_ENGINE = "acmeimportauthdb";
+
+/** The bundled catalog beside {@link AUTH_DB_ENGINE}, as the browser reads it. */
+function authDbCatalog(): ClientCatalog {
+  return plantedClientCatalog([AUTH_DB_ENGINE], [], {
+    [AUTH_DB_ENGINE]: (engine) => {
+      engine.connection.fields = ["host", "port", "user", "password", "database", "authSource"];
+      engine.connection.dialog = {
+        ...(engine.connection.dialog as Record<string, unknown>),
+        placement: [{ field: "authSource", where: "open" }],
+      };
+    },
+  }).client;
+}
+
 /** A planted package engine that opens a local file: its one field is the database, and it states no TLS mode. */
 const FILE_ENGINE = "acmeimportfile";
 
@@ -217,10 +233,8 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
   });
 
   test.each([
-    ["mongodb", { connectionString: "mongodb://db.example/app" }, "connectionString", "mongodb://db.example/app"],
     ["oracle", { serviceName: "ORCLPDB1" }, "serviceName", "ORCLPDB1"],
     ["cassandra", { localDataCenter: "dc1" }, "localDataCenter", "dc1"],
-    ["mongodb", { authSource: "admin" }, "authSource", "admin"],
     ["elasticsearch", { apiKeyId: "id", apiKeySecret: "secret" }, "apiKeySecret", "secret"],
     ["databend", { warehouse: "wh" }, "warehouse", "wh"],
     ["trino", { schema: "public" }, "schema", "public"],
@@ -229,6 +243,14 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     act(() => result.current.setType(type as DatabaseType));
     act(() => result.current.applyImported(entry({ fields })));
     expect(result.current[read]).toBe(value);
+    expect(result.current.testResult?.tone).toBe("success");
+  });
+
+  test("an engine that takes core's authentication database field takes {authSource}", () => {
+    const { result } = renderForm(null, authDbCatalog());
+    act(() => result.current.setType(AUTH_DB_ENGINE as DatabaseType));
+    act(() => result.current.applyImported(entry({ fields: { authSource: "admin" } })));
+    expect(result.current.authSource).toBe("admin");
     expect(result.current.testResult?.tone).toBe("success");
   });
 
@@ -294,12 +316,8 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     expect([filled, result.current.host, reads]).toEqual([true, "checked.example", 1]);
   });
 
-  test("a connection string switches the form to the connection-string mode", () => {
-    const { result } = renderForm();
-    act(() => result.current.setType("mongodb"));
-    act(() => result.current.applyImported(entry({ fields: { connectionString: "mongodb://db.example/app" } })));
-    expect(result.current.mongoConnectionMode).toBe("connectionString");
-  });
+  // A connection string switching the form to its connection-string mode left: MongoDB's move took the last legacy
+  // engine whose dialog offers one (backlog PP383).
 
   test("a service or instance name opens the Advanced section, as the edit load does", () => {
     const { result } = renderForm();

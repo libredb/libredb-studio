@@ -83,18 +83,6 @@
   "selectQuery": "# LibreDB commands for \"Order\\\"Items\" — select a line and Run Selected.\n\n# Read the value\nget Order\"Items\n\n# Create or update it\nput Order\"Items '{\"id\":\"example\",\"name\":\"example\"}'\n\n# Delete it\ndelete Order\"Items",
   "countQuery": null
  },
- "mongodb": {
-  "queryLanguage": "json",
-  "queryDialect": null,
-  "tabType": "mongodb",
-  "monacoLanguage": "json",
-  "offersColumnProfiling": true,
-  "offersCodeGeneration": true,
-  "offersCountQuery": true,
-  "tableQuery": "{\n  \"database\": \"c0\",\n  \"collection\": \"Order\\\"Items\",\n  \"operation\": \"find\",\n  \"filter\": {},\n  \"options\": {\n    \"limit\": 50\n  }\n}",
-  "selectQuery": "{\n  \"database\": \"c0\",\n  \"collection\": \"Order\\\"Items\",\n  \"operation\": \"find\",\n  \"filter\": {},\n  \"options\": {\n    \"projection\": {\n      \"id\": 1,\n      \"name\": 1\n    },\n    \"limit\": 100\n  }\n}",
-  "countQuery": "{\n  \"database\": \"c0\",\n  \"collection\": \"Order\\\"Items\",\n  \"operation\": \"count\",\n  \"filter\": {}\n}"
- },
  "mysql": {
   "queryLanguage": "sql",
   "queryDialect": null,

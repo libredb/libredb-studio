@@ -191,7 +191,7 @@ export const SNIPPET_ITEMS: PrecomputedItem[] = SQL_SNIPPETS.map((s) => ({
 }));
 
 // ---------------------------------------------------------------------------
-// Schema completion cache type (shared with MongoDB completions)
+// Schema completion cache type
 // ---------------------------------------------------------------------------
 
 export interface SchemaTableItem {

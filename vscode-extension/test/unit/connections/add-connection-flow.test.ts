@@ -28,12 +28,12 @@ import type {
 } from "../../../src/protocol";
 import { TEST_PASSWORD } from "../../fakes/credentials";
 import {
+  committedPackageCatalog,
   DECLARED_FIELD_GRANTS,
   declaresFields,
   type Editable,
   PACKAGE_ENGINE,
   plantedPackageCatalog,
-  repositoryPackageCatalog,
 } from "../../fakes/package-catalog";
 
 const field = (name: ConnectionField): EngineField => ({
@@ -56,10 +56,14 @@ const FIXTURE: EngineForm = {
   fields: (["host", "port", "user", "password", "allowInsecureAuth"] as const).map(field),
 };
 const CATALOG: EngineCatalog = {
-  // SQL Server, one of the four v0 engines, is served from its provider package, as boot serves it.
+  // SQL Server and MongoDB, two of the four v0 engines, are served from their provider packages, as boot serves them.
   engines: [
-    ...engineCatalog(repositoryPackageCatalog("provider-mssql").engines, ["postgres", "mssql", "mysql", "mongodb"])
-      .engines,
+    ...engineCatalog(committedPackageCatalog("provider-mssql", "provider-mongodb").engines, [
+      "postgres",
+      "mssql",
+      "mysql",
+      "mongodb",
+    ]).engines,
     FIXTURE,
   ],
   pasteFormats: "fixture://, postgres://",

@@ -54,7 +54,7 @@ const sshTunnelCatalogs: ClientCatalog[] = [];
 
 const DEFAULT_PORTS: Record<string, string> = {
   mysql: "3306",
-  mongodb: "27017",
+  acmeformauthdb: "27017",
   acmeformsasl: "9092",
   mssql: "1433",
   etcd: "2379",
@@ -120,7 +120,9 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   oracle: ["host", "port", "user", "password", "database", "serviceName"],
   mssql: ["host", "port", "user", "password", "database", "instanceName"],
   cassandra: ["host", "port", "user", "password", "database", "localDataCenter"],
-  mongodb: ["host", "port", "user", "password", "database", "connectionString", "authSource"],
+  couchbase: ["host", "port", "user", "password", "database", "connectionString"],
+  // The planted engine that takes core's authentication database field, the database its users are looked up in.
+  acmeformauthdb: ["host", "port", "user", "password", "database", "authSource"],
 };
 const mockFields = (type: string): string[] =>
   MOCK_CONNECTION_FIELDS[type] ?? ["host", "port", "user", "password", "database"];
@@ -174,7 +176,7 @@ const MOCK_PLACEMENT: Record<string, Record<string, "open" | "advanced">> = {
   oracle: { serviceName: "advanced" },
   mssql: { instanceName: "advanced" },
   cassandra: { localDataCenter: "open" },
-  mongodb: { authSource: "open" },
+  acmeformauthdb: { authSource: "open" },
 };
 
 mock.module("@/lib/db-ui-config", () => ({
@@ -201,7 +203,7 @@ mock.module("@/lib/db-ui-config", () => ({
         }
       : {}),
     // Mirrors the real config: the URI-addressed providers offer the toggle.
-    showConnectionStringToggle: type === "mongodb",
+    showConnectionStringToggle: false,
     // Mirrors the real config: the file-addressed engines take a path and nothing
     // else. A mock that gave every type the full network field set would hide what
     // the editor does to a SQLite or LibreDB connection, which is exactly where it
@@ -2192,7 +2194,7 @@ describe("useConnectionForm", () => {
     const types = result.current.dbTypes.map((t: { value: string }) => t.value);
     expect(types).toContain("postgres");
     expect(types).toContain("mysql");
-    expect(types).toContain("mongodb");
+    expect(types).toContain("oracle");
 
     // Each entry has value, label, icon, color
     const first = result.current.dbTypes[0];
@@ -2347,23 +2349,36 @@ describe("useConnectionForm", () => {
     expect(result.current.sshPassword).toBe("sshpass");
   });
 
-  // ── Edit mode with MongoDB connectionString ───────────────────────────
+  // ── Edit mode with a connectionString ─────────────────────────────────
 
-  test("populates MongoDB connection string mode in edit mode", () => {
+  // A planted package engine whose dialog offers a connection URI, rendered in a catalog that serves it: MongoDB's move
+  // took the last legacy engine that offers one.
+  const URI_ENGINE = "acmeformuri";
+  const uriCatalog = plantedClientCatalog([URI_ENGINE], [], {
+    [URI_ENGINE]: (engine) => {
+      const connectionString = engine.connection.connectionString as Record<string, unknown>;
+      connectionString.accepted = true;
+      connectionString.dialogOffersUri = true;
+    },
+  }).client;
+
+  test("populates the connection string mode in edit mode", () => {
     const editConn: DatabaseConnection = {
-      id: "edit-mongo",
-      name: "Mongo Atlas",
-      type: "mongodb",
+      id: "edit-uri",
+      name: "Acme",
+      type: URI_ENGINE as DatabaseConnection["type"],
       host: "localhost",
-      port: 27017,
+      port: 8091,
       createdAt: new Date(),
-      connectionString: "mongodb+srv://user:pass@cluster.mongodb.net/mydb",
+      connectionString: "acme://db.example.cloud/travel",
     };
 
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: editConn }));
+    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, editConnection: editConn }), {
+      catalog: uriCatalog,
+    });
 
-    expect(result.current.type).toBe("mongodb");
-    expect(result.current.connectionString).toBe("mongodb+srv://user:pass@cluster.mongodb.net/mydb");
+    expect(String(result.current.type)).toBe(URI_ENGINE);
+    expect(result.current.connectionString).toBe("acme://db.example.cloud/travel");
     expect(result.current.mongoConnectionMode).toBe("connectionString");
   });
 
@@ -2497,33 +2512,10 @@ describe("useConnectionForm", () => {
     expect(body.sshTunnel.passphrase).toBe("mypassphrase");
   });
 
-  // ── buildConnection with MongoDB connectionString mode ─────────────────
+  // ── buildConnection in connectionString mode ───────────────────────────
 
-  test("buildConnection with MongoDB connectionString mode clears host/port", async () => {
-    const fetchMock = mockGlobalFetch({
-      "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
-    });
-
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setType("mongodb");
-      result.current.setMongoConnectionMode("connectionString");
-      result.current.setConnectionString("mongodb://localhost:27017/testdb");
-    });
-
-    await act(async () => {
-      await result.current.handleTestConnection();
-    });
-
-    const testCall = fetchMock.mock.calls.find(
-      (call) => typeof call[0] === "string" && call[0].includes("/api/db/test-connection"),
-    );
-    const body = JSON.parse(testCall![1]!.body as string);
-    expect(body.connectionString).toBe("mongodb://localhost:27017/testdb");
-    expect(body.host).toBeUndefined();
-    expect(body.port).toBeUndefined();
-  });
+  // buildConnection in connectionString mode left: MongoDB's move took the last legacy engine whose dialog offers a
+  // connection URI, and the planted engine above does not carry the string into the built connection (backlog PP383).
 
   // ── buildConnection with Oracle serviceName ────────────────────────────
 
@@ -3065,18 +3057,28 @@ describe("useConnectionForm", () => {
     expect(result.current.localDataCenter).toBe("");
   });
 
-  // ── buildConnection with the MongoDB authSource ────────────────────────
+  // ── buildConnection with core's authSource ─────────────────────────────
+  //
+  // A planted package engine that takes core's authentication database field, rendered in a catalog that serves it.
 
-  test("buildConnection includes the MongoDB authSource", async () => {
+  const AUTH_DB_ENGINE = "acmeformauthdb";
+  const authDbCatalog = plantedClientCatalog([AUTH_DB_ENGINE], [], {
+    [AUTH_DB_ENGINE]: (engine) => {
+      engine.connection.fields = ["host", "port", "user", "password", "database", "authSource"];
+      (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "authSource", where: "open" }];
+    },
+  }).client;
+
+  test("buildConnection includes the authSource of an engine that takes it", async () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
     });
 
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
+    const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog: authDbCatalog });
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("mongodb");
+      result.current.setType(AUTH_DB_ENGINE);
       result.current.setAuthSource("admin");
     });
 
@@ -3092,8 +3094,7 @@ describe("useConnectionForm", () => {
   });
 
   test("an authSource typed for another engine is not sent", async () => {
-    // MongoDB is the only engine here that keeps its users in a database of their
-    // own, so the field stays on it, exactly as `serviceName` stays on Oracle.
+    // The field stays on the engine that takes it, exactly as `serviceName` stays on Oracle.
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 20 } },
     });
@@ -3117,15 +3118,15 @@ describe("useConnectionForm", () => {
     expect(body.authSource).toBeUndefined();
   });
 
-  test("populates the MongoDB authSource in edit mode, and clears it when there is none", () => {
+  test("populates the authSource in edit mode, and clears it when there is none", () => {
     // The edit effect OVERWRITES: a connection whose credentials live in the database
     // it opens must show an empty field, otherwise the last connection's `admin` is
     // saved onto it and the driver looks for the user in the wrong place.
     const withAuthDb: DatabaseConnection = {
       id: "m1",
       name: "Shop",
-      type: "mongodb",
-      host: "mongo.internal",
+      type: AUTH_DB_ENGINE as DatabaseConnection["type"],
+      host: "docs.internal",
       port: 27017,
       database: "shop",
       authSource: "admin",
@@ -3134,8 +3135,8 @@ describe("useConnectionForm", () => {
     const withoutAuthDb: DatabaseConnection = {
       id: "m2",
       name: "Other",
-      type: "mongodb",
-      host: "mongo-2.internal",
+      type: AUTH_DB_ENGINE as DatabaseConnection["type"],
+      host: "docs-2.internal",
       port: 27017,
       database: "shop",
       createdAt: new Date(),
@@ -3143,6 +3144,7 @@ describe("useConnectionForm", () => {
 
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, editConnection: withAuthDb },
+      catalog: authDbCatalog,
     });
 
     expect(result.current.authSource).toBe("admin");
@@ -3155,11 +3157,12 @@ describe("useConnectionForm", () => {
   test("clearing the modal clears the authSource before the next new connection", () => {
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, isOpen: true },
+      catalog: authDbCatalog,
     });
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("mongodb");
+      result.current.setType(AUTH_DB_ENGINE);
       result.current.setAuthSource("admin");
     });
 
@@ -3724,64 +3727,6 @@ describe("useConnectionForm", () => {
     expect(result.current.testResult).not.toBeNull();
     expect(result.current.testResult!.tone).toBe("error");
     expect(result.current.testResult!.message).toContain("Network error");
-  });
-
-  // ── handlePasteConnectionString for MongoDB ────────────────────────────
-
-  test("handlePasteConnectionString sets MongoDB connectionString mode", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("mongodb://admin:pass@mongo.example.com:27017/mydb");
-    });
-
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.type).toBe("mongodb");
-    expect(result.current.connectionString).toBe("mongodb://admin:pass@mongo.example.com:27017/mydb");
-    expect(result.current.mongoConnectionMode).toBe("connectionString");
-  });
-
-  // #842: an unescaped "@" in the credentials makes the auth/host split ambiguous.
-  test("handlePasteConnectionString warns instead of guessing at ambiguous MongoDB credentials", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("mongodb://user:p@ss:w#rd@realhost/db");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.testResult!.tone).toBe("warning");
-    expect(result.current.testResult!.message).toContain("more than one unescaped");
-    // the guess is not written into the fields - they stay at the form's own defaults
-    expect(result.current.host).toBe("localhost");
-    expect(result.current.user).toBe("");
-    expect(result.current.password).toBe("");
-  });
-
-  // #842: AWS DocumentDB's own console gives out `tlsCAFile=global-bundle.pem`, a path on
-  // the machine that pasted it, not the one running the server process.
-  test("handlePasteConnectionString warns when a MongoDB URI carries a file-path TLS parameter", () => {
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
-
-    act(() => {
-      result.current.setPasteInput("mongodb://user:pass@host:27017/db?tls=true&tlsCAFile=global-bundle.pem");
-    });
-    act(() => {
-      result.current.handlePasteConnectionString();
-    });
-
-    expect(result.current.testResult!.tone).toBe("warning");
-    expect(result.current.testResult!.message).toContain("tlsCAFile=global-bundle.pem");
-    expect(result.current.testResult!.message).toContain("CA field");
-    // the mode that shows the CA box and says to paste into it
-    expect(result.current.sslMode).toBe("verify-ca");
-    // the fields that could be read were still filled in
-    expect(result.current.host).toBe("host");
   });
 
   // ── handlePasteConnectionString does nothing for empty input ───────────

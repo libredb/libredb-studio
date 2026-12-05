@@ -11,10 +11,6 @@ import {
   dbOperationsReadDescriptor,
   dbSchemaReadDescriptor,
   isStatementReadOperation,
-  mongoPlanEstimateDescriptor,
-  mongoQueryReadDescriptor,
-  mongoSchemaReadDescriptor,
-  mongoTableProfileDescriptor,
   sqlExplainAnalyzeDescriptor,
   sqlExplainEstimateDescriptor,
   sqlQueryReadDescriptor,
@@ -85,15 +81,7 @@ const sqlDescriptors = [
   sqlTableProfileDescriptor,
 ];
 
-const canonicalDescriptors = [
-  ...sqlDescriptors,
-  dbOperationsReadDescriptor,
-  dbSchemaReadDescriptor,
-  mongoQueryReadDescriptor,
-  mongoSchemaReadDescriptor,
-  mongoPlanEstimateDescriptor,
-  mongoTableProfileDescriptor,
-];
+const canonicalDescriptors = [...sqlDescriptors, dbOperationsReadDescriptor, dbSchemaReadDescriptor];
 
 describe("canonical operation registry", () => {
   test("registers exactly the canonical descriptors: no write, DDL, or admin operation exists", () => {
@@ -109,9 +97,6 @@ describe("canonical operation registry", () => {
       [
         "db.operations.read",
         "db.schema.read",
-        "mongo.plan.estimate",
-        "mongo.schema.read",
-        "mongo.table.profile",
         "sql.explain.analyze",
         "sql.explain.estimate",
         "sql.table.profile",
@@ -232,16 +217,11 @@ describe("the statement-read operations", () => {
   test("are exactly the reads a model writes a statement for, one per language", () => {
     // A profile is a data read too, but its statement is the server's, and a plan's
     // statement is described rather than run: neither is one, or `present_answer`
-    // would accept what it refuses on SQL today. That holds of MongoDB's plan and
-    // profile exactly as of SQL's.
+    // would accept what it refuses on SQL today.
     const ids = createCanonicalOperationRegistry().registeredIds();
-    expect(ids.filter(isStatementReadOperation).sort()).toEqual([
-      "libredbkv.query.read",
-      "mongo.query.read",
-      "sql.query.read",
-    ]);
-    expect(isStatementReadOperation("mongo.plan.estimate")).toBe(false);
-    expect(isStatementReadOperation("mongo.table.profile")).toBe(false);
+    expect(ids.filter(isStatementReadOperation).sort()).toEqual(["libredbkv.query.read", "sql.query.read"]);
+    expect(isStatementReadOperation("sql.explain.estimate")).toBe(false);
+    expect(isStatementReadOperation("sql.table.profile")).toBe(false);
   });
 
   test("an unknown id is not one", () => {
@@ -304,108 +284,12 @@ describe("canonical input schemas", () => {
   });
 });
 
-describe("the MongoDB composed profile", () => {
-  /**
-   * A profile's `$group` in the shape `languages/mongo/tools.ts` composes it at pattern depth: a presence count for
-   * every field, and the two shape tests for every textual one, over `fields` fields whose dotted names are
-   * `nameLength` long.
-   */
-  function composedProfile(fields: number, nameLength: number): string {
-    const group: Record<string, unknown> = { _id: null, row_count: { $sum: 1 } };
-    for (let index = 0; index < fields; index += 1) {
-      const path = `$${`f${index}.`.padEnd(nameLength, "x")}`;
-      const textual = { $eq: [{ $type: path }, "string"] };
-      group[`present_${index}`] = { $sum: { $cond: [{ $in: [{ $type: path }, ["missing", "null"]] }, 0, 1] } };
-      group[`shaped_${index}`] = {
-        $sum: { $cond: [{ $and: [textual, { $regexMatch: { input: path, regex: ".@.+\\..", options: "s" } }] }, 1, 0] },
-      };
-      group[`digits_${index}`] = {
-        $sum: {
-          $cond: [{ $and: [textual, { $regexMatch: { input: path, regex: "[0-9]{9,}", options: "s" } }] }, 1, 0],
-        },
-      };
-    }
-    return JSON.stringify({
-      collection: "orders",
-      database: "app",
-      operation: "aggregate",
-      pipeline: [{ $group: group }],
-    });
-  }
-
-  test("admits the composed command past the cap a model's command is held to, because the server wrote it", () => {
-    // Sixteen fields (MAX_PROFILE_COLUMNS) with long nested paths: field names have no length bound, so a batch
-    // sized by count still composes far past the 4,096 characters that bound text a model writes.
-    const command = composedProfile(16, 120);
-    expect(command.length).toBeGreaterThan(4096);
-    expect(mongoTableProfileDescriptor.inputSchema.safeParse({ command }).success).toBe(true);
-    expect(mongoQueryReadDescriptor.inputSchema.safeParse({ command }).success).toBe(false);
-  });
-
-  test("holds the composed command to 65,536 characters, measured on a command the reader admits", () => {
-    /** A count the reader admits, its filter's one value padded so the whole command is exactly `length` long. */
-    const sized = (length: number): string => {
-      const head = '{"collection":"orders","operation":"count","filter":{"note":"';
-      const tail = '"}}';
-      return `${head}${"x".repeat(length - head.length - tail.length)}${tail}`;
-    };
-    expect(sized(65_536)).toHaveLength(65_536);
-    expect(mongoTableProfileDescriptor.inputSchema.safeParse({ command: sized(65_536) }).success).toBe(true);
-    // One character past the bound, and the length is the only thing refused: the reader admits the command.
-    const over = mongoTableProfileDescriptor.inputSchema.safeParse({ command: sized(65_537) });
-    expect(over.error?.issues.map((issue) => issue.code)).toEqual(["too_big"]);
-  });
-
-  test("still reads the composed command with the reader every command meets", () => {
-    const write = JSON.stringify({ collection: "orders", operation: "aggregate", pipeline: [{ $out: "copy" }] });
-    expect(mongoTableProfileDescriptor.inputSchema.safeParse({ command: write }).success).toBe(false);
-    expect(mongoTableProfileDescriptor.inputSchema.safeParse({ sql: composedProfile(1, 8) }).success).toBe(false);
-  });
-});
-
-describe("the MongoDB boundaries", () => {
-  test("name what the profile proves, and none of the claims a live probe measured false", () => {
-    // Measured during review: an explain with candidate plans runs each for a trial, explain carried no deadline of
-    // its own, a client timer only stops waiting, and a principal with write privileges on another database passed
-    // the write probe on this one.
-    const boundaries = [mongoQueryReadDescriptor, mongoPlanEstimateDescriptor, mongoTableProfileDescriptor].map(
-      (descriptor) => descriptor.verification?.boundary ?? "",
-    );
-    for (const boundary of boundaries) {
-      expect(boundary).not.toMatch(
-        /no document is touched|ends a silent server|no write-capable connection is admitted|bounds the planning itself/,
-      );
-    }
-    expect(mongoQueryReadDescriptor.verification?.boundary).toContain("privileges read as reads");
-    expect(mongoQueryReadDescriptor.verification?.boundary).toContain("kills the session");
-    expect(mongoPlanEstimateDescriptor.verification?.boundary).toContain("bounded trial");
-  });
-
-  test("count a cursor's documents in BSON bytes before decoding, and say a distinct's reply is decoded whole first", () => {
-    // The driver decodes a command's reply even when asked for it raw (`distinctWithinBudget` in agent-read.ts), so
-    // the before-decode measure holds for the documents a cursor yields and not for the one reply a distinct answers.
-    const boundary = mongoQueryReadDescriptor.verification?.boundary ?? "";
-    expect(boundary).toContain("a cursor's documents are counted in BSON bytes before they are decoded");
-    expect(boundary).toContain(
-      "a distinct's one reply, which the server holds to 16 MiB, is decoded whole before its values are counted",
-    );
-    expect(boundary).not.toMatch(/(?<!a cursor's )documents are counted in BSON bytes/);
-  });
-});
-
 describe("the R1 boundary contract", () => {
   // R1 admits the engine's own read-only mechanism, or, where the engine has none,
   // a Studio-enforced allowlist on the final request plus the identity's own
   // authorization. Never a parser: a later descriptor that names one fails here.
   test("every R1 descriptor names its boundary, and none names the parser as it", () => {
-    for (const id of [
-      "sql.query.read",
-      "sql.explain.analyze",
-      "sql.table.profile",
-      "mongo.query.read",
-      "mongo.plan.estimate",
-      "mongo.table.profile",
-    ]) {
+    for (const id of ["sql.query.read", "sql.explain.analyze", "sql.table.profile"]) {
       const resolution = createCanonicalOperationRegistry().resolve(id);
       if (resolution.kind !== "resolved") throw new Error(`expected ${id} resolved, got ${resolution.kind}`);
       const { descriptor } = resolution;

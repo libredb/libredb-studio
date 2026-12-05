@@ -124,7 +124,7 @@ function stub(options: Stub = {}) {
     ...options.extra,
   };
   const provider = {
-    type: "mongodb",
+    type: "libredb",
     // The provider answers the object model the run's context states, which its session states and every read is held to.
     getCapabilities: () => capabilities,
     listObjects,
@@ -139,7 +139,7 @@ function stub(options: Stub = {}) {
     mode: "planning",
     workflowType: "investigation",
     actor: { sessionId: "session-1", role: "user" },
-    connection: { id: "conn-1", name: "Cluster", type: "mongodb", createdAt: new Date(0), ...options.connection },
+    connection: { id: "conn-1", name: "Cluster", type: "libredb", createdAt: new Date(0), ...options.connection },
     capabilities,
     labels: TABLE_LABELS,
     registry: createCanonicalOperationRegistry(),

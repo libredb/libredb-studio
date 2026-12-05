@@ -1,6 +1,6 @@
 import { governanceEnabled } from "@/lib/governance/config";
 import { accessReviewEnabled } from "@/lib/kubernetes-access/config";
-import { filterByRoles, filterUnavailableByRoles, projectSeedConnection, rolesMatch } from "./connection-filter";
+import { filterByRoles, filterUnavailableByRoles, projectSeedFileConnection, rolesMatch } from "./connection-filter";
 import { getDiscoveredConnections } from "./discovery-loader";
 import { getKubernetesDiscoveredConnections } from "./kubernetes-discovery-loader";
 import { loadOperatorSources } from "./operator-loader";
@@ -133,7 +133,7 @@ export async function getSeedListing(roles: string[]): Promise<SeedListing> {
       reviewed
         ? [
             {
-              ...projectSeedConnection({ ...connection, roles: [KUBERNETES_REVIEWED_ROLE] }, []),
+              ...projectSeedFileConnection({ ...connection, roles: [KUBERNETES_REVIEWED_ROLE] }, []),
               roles: [KUBERNETES_REVIEWED_ROLE],
               literal: true as const,
               kubernetesSecret: secret,

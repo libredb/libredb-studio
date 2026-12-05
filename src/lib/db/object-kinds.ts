@@ -244,8 +244,7 @@ export type ObjectPathShapeEngine = {
 /**
  * The container levels this engine declares, sliced to the depth `containerDepth()`
  * reports. The same derivation every provider kept locally; hoisted with the assert so
- * the depth rule and the level list cannot be taken by two different rules. Exported for
- * `jsonCommandAddress`, which reads a MongoDB statement's database the same way.
+ * the depth rule and the level list cannot be taken by two different rules.
  */
 export function declaredLevels(model: ObjectModelView): readonly ContainerLevelSpec[] {
   return (model.containerLevels ?? []).slice(0, containerDepth(model));
@@ -430,9 +429,8 @@ export function assertContainerPathShape(
  * cannot mistake the scope. The engine-wide `supportsInlineRowEdit` gates the results grid's
  * inline row editor (`canEditRows` in `src/components/Studio.tsx`), and folding it in here
  * would answer false for three engines that do take row writes: MongoDB, Couchbase and
- * Cassandra all answer `supportsInlineRowEdit` false, MongoDB and Cassandra in `getCapabilities()`
- * (`src/lib/db/providers/document/mongodb/index.ts` and `src/lib/db/providers/sql/cassandra/index.ts`)
- * and Couchbase because its provider package's manifest states no SQL writing forms,
+ * Cassandra all answer `supportsInlineRowEdit` false, Cassandra in `getCapabilities()`
+ * (`src/lib/db/providers/sql/cassandra/index.ts`), and MongoDB and Couchbase from their provider packages, whose manifests state no SQL writing forms,
  * and #789 declares a kind that accepts a row write on
  * each of the three, so a conjunction would silently drop all three out of the import
  * target list.

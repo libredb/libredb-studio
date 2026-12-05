@@ -99,7 +99,6 @@ export const GENERATED_TEST_OUTPUTS: readonly GeneratedTestOutput[] = [
   ...[
     "tests/fixtures/agent/posture/golden-posture",
     "tests/fixtures/dialect-registry/golden-dialect-outputs",
-    "tests/fixtures/agent/language-surface/golden-language-agent-surface",
     "tests/fixtures/query-generators/generator-corpus",
     "tests/fixtures/agent/no-family-surface/golden-no-family-agent-surface",
     "tests/fixtures/agent/sql-surface/golden-sql-agent-surface",

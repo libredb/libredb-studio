@@ -188,9 +188,9 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     expect(refusalOf({ ...tunnelled(), port: undefined }).message).toBe(UNOPENABLE);
     expect(refusalOf({ ...tunnelled(), host: undefined }).message).toBe(UNOPENABLE);
     expect(refusalOf({ ...tunnelled(), host: "" }).message).toBe(UNOPENABLE);
-    const fromString = { ...tunnelled("mongodb"), host: undefined, port: undefined, connectionString: "mongodb://x" };
+    const fromString = { ...tunnelled("postgres"), host: undefined, port: undefined, connectionString: "postgres://x" };
     expect(refusalOf(fromString).message).toBe(UNOPENABLE);
-    expect(refusalOf(fromString).provider).toBe("mongodb");
+    expect(refusalOf(fromString).provider).toBe("postgres");
   });
 
   test("refuses a tunnel that is not plain data first, as slice 1 does", () => {

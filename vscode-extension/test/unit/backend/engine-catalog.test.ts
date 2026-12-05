@@ -25,6 +25,7 @@ import type { DatabaseType } from "@/lib/types";
 import { engineCatalog, engineForm } from "../../../src/backend/engine-catalog";
 import type { DeclaredFieldChoice, EngineField, EngineForm } from "../../../src/protocol";
 import {
+  committedPackageCatalog,
   DECLARED_FIELD_GRANTS,
   DECLARED_FIELDS,
   declaresFields,
@@ -32,12 +33,11 @@ import {
   PACKAGE_ENGINE,
   PACKAGE_FORM,
   plantedPackageCatalog,
-  repositoryPackageCatalog,
 } from "../../fakes/package-catalog";
 
 const V0: readonly DatabaseType[] = ["postgres", "mssql", "mysql", "mongodb"];
-/** The legacy records and SQL Server, one of the four v0 engines, served from its provider package as boot serves it. */
-const SERVED = repositoryPackageCatalog("provider-mssql").engines;
+/** The legacy records with SQL Server and MongoDB, two of the four v0 engines, served from their packages as boot does. */
+const SERVED = committedPackageCatalog("provider-mssql", "provider-mongodb").engines;
 const plain = (name: string) => ({
   name,
   label: null,
@@ -338,7 +338,7 @@ describe("engines/list's projection", () => {
 
   it("keeps the picker's order whatever order the enabled list has", () => {
     assert.deepEqual(
-      engineCatalog(LEGACY_ENGINES, ["postgres", "mongodb"]).engines.map((e) => e.type),
+      engineCatalog(SERVED, ["postgres", "mongodb"]).engines.map((e) => e.type),
       ["mongodb", "postgres"],
     );
     assert.deepEqual(
@@ -397,7 +397,9 @@ describe("engines/list's projection", () => {
   });
 
   it("projects MongoDB with its kept string, its placeholder and its open authentication database", () => {
-    assert.deepEqual(engineForm(legacy("mongodb")), {
+    const mongodb = SERVED.get("mongodb");
+    assert.ok(mongodb !== undefined, "the committed MongoDB package serves no mongodb engine");
+    assert.deepEqual(engineForm(mongodb), {
       type: "mongodb",
       label: "MongoDB",
       defaultHost: null,

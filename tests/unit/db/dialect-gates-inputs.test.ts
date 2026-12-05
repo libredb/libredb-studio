@@ -94,7 +94,7 @@ describe("a host declaring a dialect its engine's row is not", () => {
   test("is offered what its engine's row and language say, the declared name never read", () => {
     for (const dialect of ["a-later-engine", "constructor", "toString", "__proto__"]) {
       const caps = makeCaps({ queryDialect: dialect as ProviderCapabilities["queryDialect"] });
-      expect(gates(caps, null)).toEqual({ profile: true, code: true, count: true });
+      expect(gates(caps, null)).toEqual({ profile: false, code: true, count: true });
       expect(gates(caps, QUERY_DIALECTS.libredb)).toEqual(gates(makeCaps(), QUERY_DIALECTS.libredb));
       expect(gates({ ...caps, queryLanguage: "promql" }, null)).toEqual({ profile: false, code: false, count: false });
       expect(gates({ ...caps, queryLanguage: "influxql" }, null)).toEqual({
@@ -111,7 +111,7 @@ describe("a host declaring a dialect that is not a string", () => {
     const generated = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     for (const dialect of [{ toString: 0 }, [generated], [firstBundledDialect()], 42, true] as const) {
       const caps = makeCaps({ queryDialect: dialect as unknown as ProviderCapabilities["queryDialect"] });
-      expect(gates(caps, null)).toEqual({ profile: true, code: true, count: true });
+      expect(gates(caps, null)).toEqual({ profile: false, code: true, count: true });
       expect(gates(caps, PLANTED_TEMPLATED_ROW)).toEqual({ profile: false, code: false, count: false });
     }
   });
@@ -127,7 +127,7 @@ describe("capabilities that have not arrived", () => {
       offersCodeGeneration: true,
       offersCountQuery: true,
     };
-    expect(gates(makeCaps(), offering)).toEqual({ profile: true, code: true, count: true });
+    expect(gates(makeCaps({ queryLanguage: "sql" }), offering)).toEqual({ profile: true, code: true, count: true });
     expect(gates(undefined, offering)).toEqual({ profile: false, code: false, count: false });
   });
 });

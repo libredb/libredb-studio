@@ -283,61 +283,6 @@ mock.module("oracledb", () => ({
   },
 }));
 
-mock.module("mongodb", () => {
-  const mockCollection = {
-    find: () => ({ limit: () => ({ toArray: async () => [] }), toArray: async () => [] }),
-    findOne: async () => ({}),
-    aggregate: () => ({ toArray: async () => [] }),
-    countDocuments: async () => 0,
-    insertOne: async () => ({ insertedId: "test-id" }),
-    insertMany: async () => ({ insertedCount: 0 }),
-    updateOne: async () => ({ modifiedCount: 0 }),
-    updateMany: async () => ({ modifiedCount: 0 }),
-    deleteOne: async () => ({ deletedCount: 0 }),
-    deleteMany: async () => ({ deletedCount: 0 }),
-    distinct: async () => [],
-  };
-  const mockDb = {
-    collection: () => mockCollection,
-    listCollections: () => ({ toArray: async () => [] }),
-    command: async () => ({}),
-    admin: () => ({
-      serverStatus: async () => ({
-        connections: { current: 1 },
-        storageEngine: { name: "wiredTiger" },
-        version: "6.0.0",
-      }),
-      listDatabases: async () => ({ databases: [] }),
-    }),
-  };
-  return {
-    MongoClient: class {
-      async connect() {
-        return this;
-      }
-      async close() {}
-      db() {
-        return mockDb;
-      }
-    },
-    ObjectId: class {
-      toString() {
-        return "test-id";
-      }
-    },
-    Binary: class {
-      toString() {
-        return "";
-      }
-    },
-    Decimal128: class {
-      toString() {
-        return "0";
-      }
-    },
-  };
-});
-
 /**
  * The tunnel this mock stands in for now HAS a far end, and a test can make it a different
  * one from the address the record names (D86).
@@ -498,13 +443,6 @@ describe("createDatabaseProvider", () => {
     const provider = await createDatabaseProvider(conn);
     expect(provider).toBeDefined();
     expect(provider.type).toBe("duckdb");
-  });
-
-  test('creates provider for type "mongodb"', async () => {
-    const conn = makeConnection("mongodb", { connectionString: "mongodb://localhost/test" });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("mongodb");
   });
 
   test('creates provider for type "oracle"', async () => {
@@ -877,7 +815,6 @@ describe("createDatabaseProvider", () => {
   test("every provider's supportsTransactions matches whether it implements the trio", async () => {
     const overrides: Record<string, Partial<DatabaseConnection>> = {
       sqlite: { database: ":memory:" },
-      mongodb: { connectionString: "mongodb://localhost/test" },
       oracle: { serviceName: "ORCL" } as Partial<DatabaseConnection>,
       elasticsearch: { port: 9200 },
       opensearch: { port: 9200 },
@@ -935,7 +872,6 @@ describe("createDatabaseProvider", () => {
   test("the providers that cannot cancel a running statement are the ones whose census module says so", async () => {
     const overrides: Record<string, Partial<DatabaseConnection>> = {
       sqlite: { database: ":memory:" },
-      mongodb: { connectionString: "mongodb://localhost/test" },
       oracle: { serviceName: "ORCL" } as Partial<DatabaseConnection>,
       elasticsearch: { port: 9200 },
       opensearch: { port: 9200 },
@@ -3654,7 +3590,7 @@ describe("acquireExecutionProfileProvider", () => {
   });
 
   test("opens each profile's provider under its own context, and only a statement-sending one is told it sends statements", async () => {
-    // A provider that proves its statement boundary at open (MongoDB) keys that proof on the flag, so the flag
+    // A provider that proves its statement boundary at open keys that proof on the flag, so the flag
     // has to arrive in the context the provider is built with: all three profiles carry `readOnly`, so a proof
     // read off it would refuse the operations profile, which sends no statement.
     // The spy stands in for the build the legacy provider index loads, which the open reads off the module's exports;
@@ -4824,7 +4760,7 @@ describe("single-writer file reuse", () => {
 
     // The shape the test-connection route hands this on every request that is not a
     // file engine at all (a connection-string connection carries no `database`).
-    expect(findOpenSingleWriterProvider(makeConnection("mongodb", { database: undefined }))).toBeNull();
+    expect(findOpenSingleWriterProvider(makeConnection("postgres", { database: undefined }))).toBeNull();
   });
 
   // DuckDB file-access posture in the cache and the borrow (non-admin DuckDB file access). This is the
@@ -5062,7 +4998,7 @@ describe("single-writer file reuse", () => {
     await getOrCreateProvider(memory, {}, { allowExternalFileAccess: true });
 
     expect(isSingleWriterFileOpen(memory)).toBe(false);
-    expect(isSingleWriterFileOpen(makeConnection("mongodb", { database: undefined }))).toBe(false);
+    expect(isSingleWriterFileOpen(makeConnection("postgres", { database: undefined }))).toBe(false);
     await removeProvider(memory.id);
   });
 

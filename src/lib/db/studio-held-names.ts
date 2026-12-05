@@ -3,7 +3,8 @@
  * are held to (docs/providers/CONTRACT.md, M-48, S-4 and S-23), each read engine-neutrally from the table of Studio's
  * that gives the name its meaning:
  *
- * - Monaco languages, the keys of `BUNDLED_EDITOR_LANGUAGES`, the server-safe table of the editor languages; the
+ * - Monaco languages, the keys of `HELD_EDITOR_LANGUAGES`, the server-safe table of the editor languages the bundled
+ *   declarations state and Studio holds of its own (src/lib/db/held-editor-languages.ts); the
  *   browser's `EDITOR_LANGUAGES` refuses at load every one it holds neither code nor console data for, and a package's
  *   Monaco id stated with its console or tokenizer as data is held by that data instead (`unheldNamePointers`);
  * - the installed editor's own Monaco languages, `MONACO_OWN_LANGUAGES`, generated from the installed monaco-editor
@@ -22,7 +23,7 @@
  * The check itself is `unheldNamePointers` (src/lib/provider-host/held-names.ts).
  */
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
-import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
+import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { FORMATTER_LANGUAGES } from "@/lib/db/sql-grammar";
 import { MONACO_OWN_LANGUAGES } from "@/lib/editor/monaco-languages.generated";
 import { EXPLAIN_FORMATS } from "@/lib/explain";
@@ -32,7 +33,7 @@ import type { HeldNames } from "@/lib/provider-host/held-names";
 export const STUDIO_HELD_NAMES: HeldNames = Object.freeze({
   explainFormats: EXPLAIN_FORMATS,
   queryLanguages: Object.freeze(Object.keys(QUERY_LANGUAGE_TAB_TYPES)),
-  monacoLanguages: Object.freeze(Object.keys(BUNDLED_EDITOR_LANGUAGES)),
+  monacoLanguages: Object.freeze(Object.keys(HELD_EDITOR_LANGUAGES)),
   editorOwnLanguages: MONACO_OWN_LANGUAGES,
   formatterLanguages: FORMATTER_LANGUAGES,
 });

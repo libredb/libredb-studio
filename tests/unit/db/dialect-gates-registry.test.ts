@@ -61,9 +61,11 @@ function everyRow(): DialectOffers[] {
 }
 
 describe("the row-menu gates take a dialect's answers from the row their reader passes", () => {
-  test("a record that offers profiling, code generation and a count is offered all three", () => {
+  test("a record that offers profiling, code generation and a count is offered code and a count, and no profile beside JSON", () => {
     const caps = makeCaps({ queryDialect: "libredb" });
-    expect(offersColumnProfiling(caps, OFFERS_EVERYTHING)).toBe(true);
+    // The profile route writes SQL alone, so profiling follows the language whatever the record offers.
+    expect(offersColumnProfiling(caps, OFFERS_EVERYTHING)).toBe(false);
+    expect(offersColumnProfiling({ ...caps, queryLanguage: "sql" }, OFFERS_EVERYTHING)).toBe(true);
     expect(offersCodeGeneration(caps, OFFERS_EVERYTHING)).toBe(true);
     expect(offersCountQuery(caps, OFFERS_EVERYTHING)).toBe(true);
   });
@@ -80,11 +82,11 @@ describe("the row-menu gates take a dialect's answers from the row their reader 
     expect(offersCountQuery(caps, OFFERS_EVERYTHING)).toBe(false);
   });
 
-  test("the row passed decides, whatever dialect the capabilities name", () => {
-    // The same capabilities, naming one dialect, answer each crafted row as the row says.
+  test("the row passed decides code and the count, whatever dialect the capabilities name", () => {
+    // The same capabilities, naming one dialect, answer each crafted row as the row says, and no profile beside JSON.
     const caps = makeCaps({ queryDialect: "libredb" });
     for (const row of everyRow()) {
-      expect([row, offersColumnProfiling(caps, row)]).toEqual([row, row.offersColumnProfiling]);
+      expect([row, offersColumnProfiling(caps, row)]).toEqual([row, false]);
       expect([row, offersCodeGeneration(caps, row)]).toEqual([row, row.offersCodeGeneration]);
       expect([row, offersCountQuery(caps, row)]).toEqual([row, row.offersCountQuery]);
     }
@@ -93,7 +95,7 @@ describe("the row-menu gates take a dialect's answers from the row their reader 
   test("with no row each gate answers by the language alone", () => {
     for (const queryLanguage of ["sql", "json"] as const) {
       const caps = makeCaps({ queryLanguage });
-      expect([queryLanguage, offersColumnProfiling(caps, null)]).toEqual([queryLanguage, true]);
+      expect([queryLanguage, offersColumnProfiling(caps, null)]).toEqual([queryLanguage, queryLanguage === "sql"]);
       expect([queryLanguage, offersCodeGeneration(caps, null)]).toEqual([queryLanguage, true]);
       expect([queryLanguage, offersCountQuery(caps, null)]).toEqual([queryLanguage, true]);
     }

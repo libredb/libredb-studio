@@ -22,7 +22,7 @@ describe("resolveTabType", () => {
     expect(resolveTabType(makeCaps())).toBe("sql");
   });
 
-  test("MongoDB (queryLanguage json, no dialect) gets a mongodb tab", () => {
+  test("JSON with no dialect gets JSON's tab type, mongodb", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "json" }))).toBe("mongodb");
   });
 
@@ -43,16 +43,14 @@ describe("resolveTabType", () => {
 describe("editorLanguageForTabType", () => {
   test("maps every tab type to its Monaco language id", () => {
     expect(editorLanguageForTabType("sql")).toBe("sql");
-    expect(editorLanguageForTabType("mongodb")).toBe("json");
     expect(editorLanguageForTabType("libredb")).toBe("libredb");
   });
 });
 
 describe("editorLanguageOf", () => {
   test("reads the declared dialect before the query language, as a query tab does", () => {
-    // LibreDB declares queryLanguage json while speaking neither MongoDB JSON nor SQL.
+    // LibreDB declares queryLanguage json while speaking its own dialect, not SQL.
     expect(editorLanguageOf(makeCaps({ queryLanguage: "json", queryDialect: "libredb" }))).toBe("libredb");
-    expect(editorLanguageOf(makeCaps({ queryLanguage: "json" }))).toBe("json");
     expect(editorLanguageOf(makeCaps())).toBe("sql");
   });
 });

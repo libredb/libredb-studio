@@ -41,12 +41,7 @@ const SAMPLED = "widgets-sampled" as AgentDeclaredEvidenceKind;
 const OFFLINE = "sampler-offline" as AgentDeclaredEvidenceKind;
 const GAUGED = "widgets-gauged" as AgentDeclaredEvidenceKind;
 
-/** A rule a module language of Studio's states, read at run time: the first of the module languages' rules. */
-const MODULE_RULE: string = (() => {
-  const [rule] = Object.keys(LANGUAGE_GOAL_RULES);
-  if (rule === undefined) throw new Error("no module language states a goal rule");
-  return rule;
-})();
+// No module language of Studio's states a goal rule since MongoDB's move took the last, so the core rule stands alone.
 
 /**
  * `acmeread`'s data with both readings, `sample` and `gauge`, and the card; the gauge may be refused as offline, which
@@ -197,7 +192,6 @@ describe("the goal rule a provider package's curated reading states", () => {
       // While boot is composing the catalog, a read of it is a named composition-order error: the core's and the
       // module languages' rules are read first, so their ids never reach it.
       expect(hasGoalRule("agent-investigation.1")).toBe(true);
-      expect(hasGoalRule(MODULE_RULE)).toBe(true);
       expect(() => hasGoalRule(HELD)).toThrow(AgentLanguageCompositionOrderError);
     } finally {
       forgetServerCatalog();
@@ -205,7 +199,7 @@ describe("the goal rule a provider package's curated reading states", () => {
   });
 
   test("a declared verifier equal to a core or module rule's id is refused by name", () => {
-    for (const verifier of ["agent-investigation.1", MODULE_RULE]) {
+    for (const verifier of ["agent-investigation.1"]) {
       const data = bothReadings();
       const agent = data.agent as NonNullable<typeof data.agent>;
       const [sample] = agent.readings as NonNullable<typeof agent.readings>;

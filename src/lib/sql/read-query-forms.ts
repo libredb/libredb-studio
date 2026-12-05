@@ -137,7 +137,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     paging: LIMIT_OFFSET,
     pagesWithOffset: true,
   },
-  mongodb: null,
   databend: null,
   libredb: null,
 } satisfies Record<BundledEngineId, ReadQueryForms | null>);
