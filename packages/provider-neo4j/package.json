@@ -13,7 +13,7 @@
     "build": "node build.mjs"
   },
   "dependencies": {
-    "neo4j-driver-lite": "6.2.0"
+    "neo4j-driver-lite": "6.3.2"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

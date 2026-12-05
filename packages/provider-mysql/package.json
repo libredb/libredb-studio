@@ -17,7 +17,7 @@
     "live:object-vocabulary": "bun tests/live/mysql-object-vocabulary.ts"
   },
   "dependencies": {
-    "mysql2": "3.24.6"
+    "mysql2": "3.26.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
