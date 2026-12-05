@@ -193,8 +193,7 @@ export type ProviderConnection = DatabaseConnection & WithTunnelFarEnd & WithLit
  * provider the outcome: the local endpoint in `host` and `port` and the far end under `TUNNEL_FAR_END`. The edit-plan
  * seal (`connectionFingerprint`) frames the route from the provider's own config, so it must be the record's, and the
  * routes frame the seal on this function's answer for the record they resolved, so both sides digest the same fields.
- * Databend's sign-in latch reads the route through `requireTunnelRoute` in `./utils/require-tunnel-route`. A field the
- * engine does not declare is dropped and never refused here: stored records carry fields their engine does not take.
+ * A field the engine does not declare is dropped and never refused here: stored records carry fields their engine does not take.
  * A field its engine refuses by name is dropped here too; the open check the one open function runs
  * (`openEngine` in src/lib/provider-host/open-engine.ts) refuses it first, for a provider built to connect
  * (`assertOpenable` in `./open-check`).

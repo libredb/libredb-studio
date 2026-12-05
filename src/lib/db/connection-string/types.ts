@@ -127,8 +127,8 @@ export interface ParsedConnection {
    */
   unsupportedServerProtocol?: string;
   /**
-   * The warehouse statements run on, for the form's Warehouse box: Databend's `warehouse=` (design 6.2), which
-   * Databend Cloud requires, or Snowflake's `warehouse=`, optional, the user's default warehouse when absent.
+   * The warehouse statements run on, for the form's Warehouse box: Snowflake's `warehouse=`, optional, the user's
+   * default warehouse when absent.
    */
   warehouse?: string;
   /** Snowflake's `schema=` or SQLAlchemy path schema, for the form's Schema box. */
@@ -139,23 +139,6 @@ export interface ParsedConnection {
   authMethod?: "keypair" | "pat";
   /** Snowflake's private key passphrase, from `private_key_pwd`, `private_key_file_pwd` or `private_key_passphrase`. */
   privateKeyPassphrase?: string;
-  /**
-   * The consent to send the password without TLS that the paste carries, for the form's box of that name. A Databend
-   * DSN has no parameter that gives it, so a Databend paste answers `false`, and the form clears a consent an earlier
-   * connection or paste left ticked rather than send the password in cleartext to a host nobody consented for. Absent
-   * for every other scheme, whose paste leaves the box as it was: Db2's form shares it.
-   */
-  allowInsecureAuth?: boolean;
-  /**
-   * The names of the query parameters the paste did not apply, each once, in the order pasted. Names only: a
-   * parameter's value can be a secret, so it never leaves the parser.
-   */
-  ignoredParameters?: string[];
-  /**
-   * How many other query parameters the paste did not apply, counted and never named: a parameter that is not one of
-   * the driver's own names, or a text with no `name=`, can be the rest of a value an unencoded `&` split off.
-   */
-  unnamedParameters?: number;
   /**
    * Why the paste was refused as a whole, in the sentence the form shows. When set, nothing but `type` and
    * `discardPaste` is, and the form applies nothing, its type included unless `discardPaste` is set.
@@ -172,12 +155,6 @@ export interface ParsedConnection {
    * alone does not show.
    */
   notice?: string;
-  /**
-   * Sentences the form shows as a warning beside a paste that filled the other fields, each for a TLS parameter the
-   * paste read and did not apply, in the scheme's own words, since the form's own TLS sentences describe its modes and
-   * not the scheme's.
-   */
-  cautions?: string[];
 }
 
 /**

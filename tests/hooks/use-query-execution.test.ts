@@ -3149,15 +3149,16 @@ describe("useQueryExecution", () => {
   // CL-CORE-1: a strategy that declines a SELECT-shaped statement says why, where the sentences below would call it
   // not a SELECT, or not one statement.
   describe("an Explain the strategy declines with a reason of its own", () => {
-    const databend: DatabaseConnection = { ...mockConnection, id: "qe-databend", type: "databend", port: 8000 };
-    const databendMetadata: ProviderMetadata = {
+    // A legacy engine's connection whose metadata names the strategy, so the hook reads the strategy's declines.
+    const declining: DatabaseConnection = { ...mockConnection, id: "qe-declining", type: "mysql", port: 3306 };
+    const decliningMetadata: ProviderMetadata = {
       ...mockMetadata,
       capabilities: { ...mockMetadata.capabilities, explainFormat: "databend-text" },
     };
     const explainOn = async (sql: string) => {
       const fetchMock = mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
       const { result } = renderHook(() =>
-        useQueryExecution(createDefaultParams({ activeConnection: databend, metadata: databendMetadata })),
+        useQueryExecution(createDefaultParams({ activeConnection: declining, metadata: decliningMetadata })),
       );
       await act(async () => {
         await result.current.executeQuery(sql, undefined, true);

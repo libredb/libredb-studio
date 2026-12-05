@@ -7,66 +7,59 @@
       "widened": 2,
       "refused": 3
     },
-    "databend": {
-      "plan": 0,
-      "plan-handover": 0,
-      "reads": 4,
-      "widened": 4,
-      "refused": 4
-    },
     "db2": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
-      "refused": 5
+      "refused": 4
     },
     "duckdb": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
-      "refused": 6
+      "refused": 5
     },
     "libredb": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 7,
-      "widened": 7,
-      "refused": 8
+      "reads": 6,
+      "widened": 6,
+      "refused": 7
     },
     "mysql": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
-      "refused": 9
+      "refused": 8
     },
     "oracle": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
-      "refused": 10
+      "refused": 9
     },
     "postgres": {
       "plan": 0,
       "plan-handover": 0,
       "reads": 1,
       "widened": 2,
-      "refused": 11
+      "refused": 10
     },
     "snowflake": {
       "plan": 0,
       "plan-handover": 0,
-      "reads": 12,
-      "widened": 12,
-      "refused": 12
+      "reads": 11,
+      "widened": 11,
+      "refused": 11
     }
   },
   "unresolved": {
     "plan": 0,
-    "agent": 13
+    "agent": 12
   },
   "answers": [
     {
@@ -96,13 +89,6 @@
       "qualifier": "plan mode drafts here, and the operations workflow still runs",
       "title": "Agent mode cannot run on this Apache Cassandra connection as it is configured",
       "body": "The credential this run would execute as, a database user or a token, holds privileges the read-only boundary cannot contain. Plan mode drafts on every connection, and the operations workflow still runs here, because it sends no statement."
-    },
-    {
-      "tone": "blocked",
-      "headline": "Cannot execute on Databend",
-      "qualifier": "plan mode drafts here, and the operations workflow still runs",
-      "title": "Agent mode has no read-only statement path on Databend",
-      "body": "Agent mode executes only where the provider implements a read-only statement path under a boundary it declares: Apache Cassandra, Db2 LUW, DuckDB, LibreDB, MySQL, Oracle and PostgreSQL. On Databend a run whose workflow sends a statement is refused when it is started, before a run is opened. The operations workflow still runs here, because it sends no statement at all: it takes the operational readings this engine offers agent mode. Plan mode drafts on every engine."
     },
     {
       "tone": "blocked",

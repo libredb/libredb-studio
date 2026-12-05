@@ -351,16 +351,14 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     expect(CONNECTION_FORM.snowflake.fieldRules?.host?.check).toBe(snowflakeAccountRefusal);
     expect(CONNECTION_FORM.snowflake.hostHint).toBe(snowflakeHostHint);
     expect(CONNECTION_FORM.snowflake.hostIdentity).toBe(snowflakeHostIdentity);
-    // A pattern is compiled once, so every read answers the same RegExp: the first entry whose rules state one.
-    const patterned = EVERY_TYPE.flatMap((type) =>
-      Object.keys(CONNECTION_FORM[type].fieldRules ?? {}).flatMap((field) =>
-        CONNECTION_FORM[type].fieldRules?.[field]?.format === undefined ? [] : [{ type, field }],
+    // Databend was the last legacy entry whose rules state a format pattern, so none is compiled until another does.
+    expect(
+      EVERY_TYPE.flatMap((type) =>
+        Object.keys(CONNECTION_FORM[type].fieldRules ?? {}).flatMap((field) =>
+          CONNECTION_FORM[type].fieldRules?.[field]?.format === undefined ? [] : [{ type, field }],
+        ),
       ),
-    )[0];
-    if (patterned === undefined) throw new Error("no CONNECTION_FORM entry states a format pattern");
-    const patternOf = () => CONNECTION_FORM[patterned.type].fieldRules?.[patterned.field]?.format?.pattern;
-    expect(patternOf()).toBe(patternOf());
-    expect(patternOf()).toBeInstanceOf(RegExp);
+    ).toEqual([]);
     // The record, each entry and each of its records are frozen; the declaration's lists are not handed out.
     expect(Object.isFrozen(CONNECTION_FORM)).toBe(true);
     expect(EVERY_TYPE.every((type) => Object.isFrozen(CONNECTION_FORM[type]))).toBe(true);

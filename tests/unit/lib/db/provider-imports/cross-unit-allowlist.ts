@@ -27,15 +27,6 @@ export const CROSS_UNIT_IMPORTS: readonly CrossUnitAllowlistEntry[] = [
   {
     // The legacy SQL base class, retired with the legacy bridge as each engine moves into its package.
     module: "sql/sql-base.ts",
-    units: [
-      "sql/cassandra",
-      "sql/databend",
-      "sql/db2",
-      "sql/duckdb",
-      "sql/mysql",
-      "sql/oracle",
-      "sql/postgres",
-      "sql/snowflake",
-    ],
+    units: ["sql/cassandra", "sql/db2", "sql/duckdb", "sql/mysql", "sql/oracle", "sql/postgres", "sql/snowflake"],
   },
 ];

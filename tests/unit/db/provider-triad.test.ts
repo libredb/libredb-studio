@@ -665,3 +665,23 @@ test("elasticsearch and opensearch live in one package with no agent leg", () =>
     ).toBe(false);
   }
 });
+
+test("databend lives in the package layout with no agent leg", () => {
+  const manifest = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "packages", "provider-databend", "libredb-provider.json"), "utf8"),
+  ) as {
+    readonly engines: readonly { readonly id: string; readonly statementLanguageData?: { name: string } | null }[];
+  };
+
+  expect(manifest.engines.map((engine) => [engine.id, engine.statementLanguageData?.name ?? null])).toEqual([
+    ["databend", null],
+  ]);
+  expect(SHIPPED_DATABASE_TYPES).not.toContain("databend");
+  expect(providerTriadViolations(REPOSITORY_ROOT, ["databend"])).toEqual([]);
+  expect(providerTriad(REPOSITORY_ROOT, "databend")).toMatchObject({
+    type: "databend",
+    layout: "package",
+    agent: null,
+  });
+  expect(existsSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "providers", "sql", "databend"))).toBe(false);
+});

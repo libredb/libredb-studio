@@ -16,15 +16,8 @@ export type { ParsedConnection } from "@/lib/db/connection-string/types";
 export { ENGINE_URI_SCHEMES } from "@/lib/db/connection-string";
 
 /**
- * The sentences and notices of a Databend and a Snowflake paste, declared beside their providers and re-exported here
- * for the form that shows them.
+ * The sentences of a Snowflake paste, declared beside its provider and re-exported here for the form that shows them.
  */
-export {
-  DATABEND_DSN_CAUTIONS,
-  DATABEND_DSN_REFUSALS,
-  DATABEND_SSLMODE_NOTICES,
-  databendNotAppliedNotice,
-} from "@/lib/db/providers/sql/databend/paste";
 export { SNOWFLAKE_PASTE_SENTENCES } from "@/lib/db/providers/sql/snowflake/paste";
 
 /**

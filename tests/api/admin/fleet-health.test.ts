@@ -23,6 +23,10 @@ import type { DatabaseOverview, DatabaseProvider, HealthInfo } from "@/lib/db/ty
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { HealthRecord, PanelRecord } from "@/lib/provider-host/core/monitoring";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
+import { randomUUID } from "node:crypto";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { admittedFor, admittedManifest, withBilledCompute, withCatalog } from "../../helpers/package-catalog";
 
 // ─── Mock provider ──────────────────────────────────────────────────────────
 const mockProvider = createMockProvider();
@@ -512,6 +516,50 @@ describe("POST /api/admin/fleet-health billed compute", () => {
     expect(data.results[1].connectionId).toBe("conn-1");
     expect(data.results[1].status).toBe("healthy");
     expect(controlProvider.getHealth).toHaveBeenCalledTimes(1);
+  });
+
+  test("a package engine's connection that resumes billed compute is answered not-checked before any open, and one that does not is checked", async () => {
+    const id = "acmefleetbilled";
+    const catalog = composeServerCatalog(
+      [admittedFor("acme-fleet-billed", admittedManifest(id, withBilledCompute()))],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    const item = (connectionId: string, host: string) => ({
+      id: connectionId,
+      name: "Acme",
+      type: id,
+      host,
+      port: 443,
+      password: randomUUID(),
+      environment: "production",
+    });
+    const answered = await withCatalog(catalog, async () => {
+      const res = await POST(
+        createMockRequest("/api/admin/fleet-health", {
+          method: "POST",
+          body: { connections: [item("conn-cloud", "tenant.gw.acme-cloud.example"), item("conn-own", "db.internal")] },
+        }),
+      );
+      return [res.status, await parseResponseJSON<{ results: Record<string, unknown>[] }>(res)] as const;
+    });
+
+    const [status, data] = answered;
+    expect(status).toBe(200);
+    expect(data.results[0]).toEqual({
+      connectionId: "conn-cloud",
+      connectionName: "Acme",
+      type: id,
+      environment: "production",
+      status: "not-checked",
+      latencyMs: 0,
+    });
+    // The other row went on to its metadata session's open, the only open the request asked for.
+    expect(data.results[1]).toMatchObject({ connectionId: "conn-own", status: "healthy" });
+    expect(mockGetOrCreateMetadataProvider.mock.calls.map((call) => (call[0] as { id: string }).id)).toEqual([
+      "conn-own",
+    ]);
+    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
   });
 
   test("a tunnelled connection's declarations are read without opening its tunnel (FND-2 slice 5)", async () => {

@@ -158,10 +158,10 @@ export type DatabaseType =
   // Read-only in this version whatever `readOnly` says. The connection's Database field is the namespace and Password
   // is a bearer token.
   | "oxia"
-  // Databend, a cloud data warehouse read and written over its HTTP query API (`POST /v1/query`) by a client of this
-  // repository's own (`src/lib/db/providers/sql/databend/`), extending `SQLBaseProvider`. Self-hosted Databend and
-  // Databend Cloud are the same id: a Cloud connection differs in host, TLS and the `warehouse` below. The
-  // connection's Database field is the session database, inside the `default` catalog.
+  // Databend, a cloud data warehouse read and written over its HTTP query API (`POST /v1/query`), served from its
+  // provider package by the package's own client. Self-hosted Databend and Databend Cloud are the same id: a Cloud
+  // connection differs in host, TLS and the `warehouse` below. The connection's Database field is the session
+  // database, inside the `default` catalog.
   | "databend"
   // S3-compatible object storage, read over the S3 REST API with path-style addressing and SigV4 signing, served from
   // its provider package by the package's own client. Its editor text is one command of an AWS CLI subset, which the
@@ -389,8 +389,7 @@ export interface WithTunnelFarEnd {
  * Set in one place, `providerConnection` in `src/lib/db/provider-connection.ts`, which replaces any value a caller set,
  * for every connection that carries a tunnel object, on or off: the edit-plan seal frames an off tunnel's route too, so
  * the provider side must frame the same string as the record side. Read by `connectionFingerprint` (the provider side
- * of the seal) and through `requireTunnelRoute` in `src/lib/db/utils/require-tunnel-route.ts`, which refuses a
- * connection that carries a tunnel's far end and no route.
+ * of the seal).
  *
  * A symbol key on the footing of {@link TUNNEL_FAR_END}, made with `Symbol()` and not `Symbol.for()`, so only code
  * holding this export can write it: `JSON.parse` never produces one, so no seed file, request body or stored connection

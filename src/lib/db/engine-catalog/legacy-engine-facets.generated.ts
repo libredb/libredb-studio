@@ -3,7 +3,6 @@
 import type { EngineFacets } from "@/lib/db/engine-facets/types";
 import type { BundledEngineId } from "./catalog.generated";
 import { CASSANDRA_ENGINE_FACETS } from "@/lib/db/providers/sql/cassandra/engine-facets";
-import { DATABEND_ENGINE_FACETS } from "@/lib/db/providers/sql/databend/engine-facets";
 import { DB2_ENGINE_FACETS } from "@/lib/db/providers/sql/db2/engine-facets";
 import { DUCKDB_ENGINE_FACETS } from "@/lib/db/providers/sql/duckdb/engine-facets";
 import { LIBREDB_ENGINE_FACETS } from "@/lib/db/providers/embedded/libredb-engine-facets";
@@ -15,7 +14,6 @@ import { SNOWFLAKE_ENGINE_FACETS } from "@/lib/db/providers/sql/snowflake/engine
 /** Each legacy engine's facets row, imported from the module beside its provider, read by `ENGINE_FACETS`. */
 export const LEGACY_ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Object.freeze({
   cassandra: CASSANDRA_ENGINE_FACETS,
-  databend: DATABEND_ENGINE_FACETS,
   db2: DB2_ENGINE_FACETS,
   duckdb: DUCKDB_ENGINE_FACETS,
   libredb: LIBREDB_ENGINE_FACETS,

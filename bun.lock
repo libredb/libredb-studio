@@ -159,6 +159,14 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-databend": {
+      "name": "@libredb/provider-databend",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
     "packages/provider-druid": {
       "name": "@libredb/provider-druid",
       "version": "0.1.0",
@@ -835,6 +843,8 @@
     "@libredb/provider-clickhouse": ["@libredb/provider-clickhouse@workspace:packages/provider-clickhouse"],
 
     "@libredb/provider-couchbase": ["@libredb/provider-couchbase@workspace:packages/provider-couchbase"],
+
+    "@libredb/provider-databend": ["@libredb/provider-databend@workspace:packages/provider-databend"],
 
     "@libredb/provider-druid": ["@libredb/provider-druid@workspace:packages/provider-druid"],
 

@@ -1704,7 +1704,6 @@ describe("the statement language an engine requests", () => {
     expect(mismatched).toEqual([]);
     // Vacuity: some legacy engines request a language and some do not.
     expect(SHIPPED_DATABASE_TYPES.filter((type) => !legacyEngineGrants(type).requestsStatementLanguage)).toEqual([
-      "databend",
       "snowflake",
     ]);
   });

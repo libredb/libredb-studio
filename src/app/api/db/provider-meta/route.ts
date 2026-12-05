@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readProviderDeclarations } from "@/lib/db";
 import { createErrorResponse } from "@/lib/api/errors";
-import { recordCapabilities } from "@/lib/db/client-capabilities";
+import { recordCapabilities, recordResumesBilledCompute } from "@/lib/db/client-capabilities";
 import { assertOpenable } from "@/lib/db/open-check";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { declaredSessionModel, legacyConnection, legacyProviderType, servedPackage } from "@/lib/db/server-catalog";
@@ -26,7 +26,9 @@ export const dynamic = "force-dynamic";
  * maintenance controls as the session states them, Format withheld from an SQL engine whose SQL text the browser is
  * not served, and every other member its record does not state at the value its absence reads as, with the
  * labels its presentation declares and none where it declares none (docs/providers/CONTRACT.md, clauses C-107 and
- * C-119): a `labels` member only where the record's presentation states labels. That body is read without opening a session, after
+ * C-119): a `labels` member only where the record's presentation states labels. Where the record's billed compute names
+ * the connection (`recordResumesBilledCompute`), the capabilities state `resumesBilledCompute: true`, read from the
+ * connection's own fields and host, so the browser sends it no background check. That body is read without opening a session, after
  * core's open check refuses by name, not-sent, a connection it could never open.
  * Where the editor cache already holds the connection's editor session under the caller's own key, the body answers
  * that session's run controls over the declared ones (`cachedSessionRunControls`), its cancel offer and its blocking
@@ -74,7 +76,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         engine: { id: engine.id, displayName: engine.displayName },
         objectModel,
-        capabilities: { ...recordCapabilities(engine, objectModel, servedPackage(engine).session), ...controls },
+        capabilities: {
+          ...recordCapabilities(engine, objectModel, servedPackage(engine).session),
+          ...(recordResumesBilledCompute(engine, named) ? { resumesBilledCompute: true } : {}),
+          ...controls,
+        },
         runControls: controls === null ? "declared" : "session",
         ...(labels === undefined ? {} : { labels }),
       });

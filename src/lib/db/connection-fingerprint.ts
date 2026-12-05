@@ -27,8 +27,8 @@ import type { SSHTunnelConfig, WithTunnelFarEnd, WithTunnelRoute } from "@/lib/t
  * fields drift. Adding a field here narrows the pool key with it, which is the safe direction.
  *
  * AND FOR `providerConnection` (`src/lib/db/provider-connection.ts`), which frames the record's tunnel with it and hands
- * the string to the provider under `TUNNEL_ROUTE` in place of `sshTunnel`, so the provider side of the seal, Databend's
- * sign-in latch and the pool all key on one route.
+ * the string to the provider under `TUNNEL_ROUTE` in place of `sshTunnel`, so the provider side of the seal and the
+ * pool key on one route.
  */
 export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
   if (tunnel === undefined) return "";

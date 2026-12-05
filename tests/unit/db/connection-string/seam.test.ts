@@ -212,7 +212,11 @@ describe("the engine connection string modules", () => {
     expect(engineFindings("snowflake", snowflake.path, `import { x } from "${ACCOUNT_HOST}";\n`)).toEqual([]);
     expect(engineFindings("snowflake", snowflake.path, 'import { x } from "./paste";\n')).toEqual([]);
     expect(
-      engineFindings("snowflake", snowflake.path, 'import { x } from "@/lib/db/providers/sql/databend/paste";\n'),
+      engineFindings(
+        "snowflake",
+        snowflake.path,
+        'import { x } from "@/lib/db/providers/sql/db2/connection-string";\n',
+      ),
     ).toHaveLength(1);
     // A flat module shares its directory with other engines, so a sibling engine's module there is another engine's.
     expect(engineFindings("mysql", mysql.path, 'import { x } from "./postgres-connection-string";\n')).toEqual([

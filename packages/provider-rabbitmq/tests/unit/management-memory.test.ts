@@ -5,7 +5,7 @@
  *
  * Each case runs in a fresh child per runtime, Node (the production runtime) and Bun, from a bundle that
  * Bun.build({ target: "node" }) makes of the real management client, route table and detail reader around the text of
- * `runCase`, as tests/unit/db/databend/wire-heap.test.ts runs its cases. The child samples its RSS every millisecond
+ * `runCase`, as packages/provider-databend/tests/unit/wire-heap.test.ts runs its cases. The child samples its RSS every millisecond
  * of free event loop; its baseline is the RSS after its in-memory management API is up and one detail has opened.
  * The answers are built in a Buffer and turned into a new string per response, as a socket's text would be.
  *

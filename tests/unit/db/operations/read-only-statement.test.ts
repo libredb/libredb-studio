@@ -722,8 +722,8 @@ describe("the review record", () => {
     const read = mock(async () => answer([{ id: 1 }]));
     const error = await settled(
       runReadOnlyReading({
-        type: "databend",
-        scrub: noForms("databend"),
+        type: "snowflake",
+        scrub: noForms("snowflake"),
         statement: "catalog",
         budget,
         read,
@@ -733,7 +733,7 @@ describe("the review record", () => {
     );
     expect(error).toBeInstanceOf(ExecutionProfileError);
     expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
-    expect((error as ExecutionProfileError).message).toBe(notReviewed("databend"));
+    expect((error as ExecutionProfileError).message).toBe(notReviewed("snowflake"));
     expect(read).not.toHaveBeenCalled();
   });
 

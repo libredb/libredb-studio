@@ -18,7 +18,7 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   },
   {
     file: "src/lib/connection-string-parser.ts",
-    modules: ["sql/databend/paste.ts", "sql/snowflake/paste.ts"],
+    modules: ["sql/snowflake/paste.ts"],
   },
   {
     file: "src/lib/db/connection-form.ts",
@@ -27,7 +27,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/connection-string/index.ts",
     modules: [
-      "sql/databend/connection-string.ts",
       "sql/db2/connection-string.ts",
       "sql/mysql-connection-string.ts",
       "sql/oracle-connection-string.ts",
@@ -53,7 +52,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: [
       "embedded/libredb-engine-facets.ts",
       "sql/cassandra/engine-facets.ts",
-      "sql/databend/engine-facets.ts",
       "sql/db2/engine-facets.ts",
       "sql/duckdb/engine-facets.ts",
       "sql/mysql-engine-facets.ts",
@@ -66,7 +64,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     file: "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts",
     modules: [
       "sql/cassandra/migration-ddl.ts",
-      "sql/databend/migration-ddl.ts",
       "sql/db2/migration-ddl.ts",
       "sql/duckdb/migration-ddl.ts",
       "sql/mysql-migration-ddl.ts",
@@ -79,7 +76,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: [
       "embedded/libredb.ts",
       "sql/cassandra/index.ts",
-      "sql/databend/index.ts",
       "sql/db2/index.ts",
       "sql/duckdb/index.ts",
       "sql/mysql.ts",
@@ -105,7 +101,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: [
       "sql/cassandra/sql-writing.ts",
       "sql/cassandra/typed-literals.ts",
-      "sql/databend/typed-literals.ts",
       "sql/duckdb/typed-literals.ts",
       "sql/oracle-sql-writing.ts",
       "sql/postgres-typed-literals.ts",

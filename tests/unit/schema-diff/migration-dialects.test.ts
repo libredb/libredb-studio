@@ -142,51 +142,9 @@ describe("migration dialect regressions (#284)", () => {
 });
 
 describe("index and foreign-key fallback refusals", () => {
-  for (const dialect of ["databend"] as const) {
-    for (const action of ["added", "modified"] as const) {
-      test(`${dialect}: ${action} table keeps columns but refuses unsupported index/FK clauses`, () => {
-        const sql = generateMigrationSQL(
-          diff({
-            action,
-            columns: [{ action: "added", columnName: "id", targetType: "integer", changes: [] }],
-            indexes: [
-              { action: "added", indexName: "idx", targetColumns: ["id"], changes: [] },
-              { action: "removed", indexName: "old_idx", changes: [] },
-            ],
-            foreignKeys: [
-              {
-                action: "added",
-                columnName: "id",
-                targetReferencedTable: "parent",
-                targetReferencedColumn: "id",
-                changes: [],
-              },
-              { action: "removed", columnName: "old_id", changes: [] },
-            ],
-          }),
-          dialect,
-        );
-        expect(sql).toContain("`id` integer");
-        expect(sql).toContain("Cannot generate index DDL");
-        expect(sql).toContain("Cannot add a foreign key");
-        if (action === "modified") expect(sql).toContain("Cannot drop a foreign key");
-        expect(sql).not.toMatch(/^(CREATE (UNIQUE )?INDEX|DROP INDEX|ALTER TABLE .* (ADD|DROP) CONSTRAINT)/m);
-      });
-    }
-  }
+  // The fallback refusals of an engine that declines both index and foreign-key clauses left with Databend's move.
 
-  test("Databend primary keys are declined rather than written into CREATE TABLE", () => {
-    const sql = generateMigrationSQL(
-      diff({
-        action: "added",
-        columns: [{ action: "added", columnName: "id", targetType: "integer", targetIsPrimary: true, changes: [] }],
-      }),
-      "databend",
-    );
-    expect(sql).toContain("Cannot declare a primary key");
-    expect(sql).not.toContain("PRIMARY KEY (");
-    expect(sql).toContain("CREATE TABLE `items`");
-  });
+  // Databend's declined primary key left with its move: no legacy engine declines one now.
 
   test("Oracle's missing type fallback is valid on both CREATE and ADD paths", () => {
     for (const action of ["added", "modified"] as const) {

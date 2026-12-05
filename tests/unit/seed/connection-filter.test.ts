@@ -281,7 +281,7 @@ describe("filterByRoles: engine-specific fields", () => {
   });
 
   it("a seed's warehouse is copied onto the managed connection", () => {
-    const result = filterByRoles([{ ...baseConn, type: "databend", warehouse: "small-xy2t" }], ["user"]);
+    const result = filterByRoles([{ ...baseConn, type: "snowflake", warehouse: "small-xy2t" }], ["user"]);
     const [none] = filterByRoles([{ ...baseConn }], ["user"]);
 
     expect(result).toHaveLength(1);

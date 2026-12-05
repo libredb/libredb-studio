@@ -178,7 +178,7 @@ export default defineConfig({
       testMatch: /oxia-provider\.spec\.ts/,
     },
     {
-      // databend-provider.spec.ts reaches no Databend, but each of its seven tests signs in and opens the
+      // databend-provider.spec.ts reaches no Databend, but each of its six tests signs in and opens the
       // connection dialog, which spends the shared account's "query" bucket: in a full local run on 2026-10-08
       // three specs after it on the shared server read "Too many requests. Try again in 46 seconds.", so it
       // takes the second server for the reason kafka-provider.spec.ts does.

@@ -3465,7 +3465,7 @@ describe("schema refusals", () => {
       );
     }
     expect(refusalSentence(refusal("icon-stroke-unfilled", `${shapes}/0/circle/stroke`))).toBe(
-      `The icon shape at ${shapes}/0/circle/stroke states that it is not stroked but is not filled with the mark's colour, so it would draw nothing.`,
+      `The icon shape at ${shapes}/0/circle/stroke states that it is not stroked but is not filled, with the mark's colour or a fixed colour, so it would draw nothing.`,
     );
     // The one value is none: any other text is no form of the shape.
     for (const stroke of ["currentColor", "red", "", "url(#acme)"]) {
@@ -3473,6 +3473,40 @@ describe("schema refusals", () => {
         SHAPES.map((_, index) => refusal("no-variant", `${shapes}/${index}`)),
       );
     }
+  });
+
+  test("a fill that is neither none, currentColor nor an upper-case hex colour is refused", () => {
+    const shapes = "/engines/0/presentation/icon/shapes";
+    const filled = (fill: string) =>
+      manifest((m) => {
+        m.engines[0].presentation = { icon: { shapes: [{ circle: { cx: 8.5, cy: 4, r: 2, fill } }] } };
+      });
+
+    for (const fill of ["none", "currentColor", "#0175F6", "#000000", "#FFFFFF"]) {
+      expect([fill, refusalsFor(filled(fill))]).toEqual([fill, []]);
+    }
+    // A colour is written as six upper-case hex digits after a hash, the one spelling Studio draws as stated.
+    for (const fill of ["red", "#0175f6", "#FFF", "#0175F60", "#0175F6 ", "rgb(1,117,246)", "url(#acme)", ""]) {
+      expect([fill, refusalsFor(filled(fill))]).toEqual([fill, [refusal("no-variant", `${shapes}/0`)]]);
+    }
+  });
+
+  test("an unstroked shape with a fixed colour is admitted", () => {
+    const SHAPES: readonly [string, Json][] = [
+      ["circle", { cx: 8.5, cy: 4, r: 2 }],
+      ["ellipse", { cx: 9, cy: 12, rx: 5, ry: 2 }],
+      ["rect", { x: 17.5, y: 3, width: 4, height: 5.5 }],
+      ["path", { d: "M6 13.5a4.5 4.5 0 0 1 4.5 4.5" }],
+      ["polyline", { points: "14 2 14 8 20 8" }],
+    ];
+    const coloured = manifest((m) => {
+      m.engines[0].presentation = {
+        icon: { shapes: SHAPES.map(([kind, shape]) => ({ [kind]: { ...shape, fill: "#0175F6", stroke: "none" } })) },
+      };
+    });
+
+    expect(refusalsFor(coloured)).toEqual([]);
+    expect(validator.validateEngine(coloured.engines[0]).admitted).toBe(true);
   });
 
   test("a presentation's labels are bounded display text: every required label, each within its bound, with no control or direction character", () => {
@@ -5991,6 +6025,38 @@ describe("rules the schema cannot state", () => {
         refusal("host-endpoint-special-scheme", "/connection/hostEndpoint/schemes/0/scheme"),
       ],
     });
+  });
+
+  test("a billed compute field the engine does not take is refused", () => {
+    const AT = "/engines/0/connection/billedCompute";
+    const billed = (fields: string[], hostDomains: string[] = []) =>
+      refusalsFor(
+        manifest((m) => {
+          connectionOf(m).fields = ["host", "port", "user", "password", "database", "warehouse"];
+          connectionOf(m).billedCompute = { resumedWhen: "named", fields, hostDomains };
+        }),
+      );
+
+    expect(billed(["warehouse"], [".cloud.example.com"])).toEqual([]);
+    expect(billed(["region"])).toEqual([refusal("billed-compute-field-not-taken", `${AT}/fields/0`)]);
+    // A port or a cleartext consent holds no text a request could name billed compute by.
+    expect(billed(["warehouse", "port", "allowInsecureAuth"])).toEqual([
+      refusal("billed-compute-field-not-taken", `${AT}/fields/1`),
+      refusal("billed-compute-field-not-taken", `${AT}/fields/2`),
+    ]);
+    expect(billed([], [])).toEqual([refusal("billed-compute-names-nothing", AT)]);
+    expect(refusalsFor(manifest((m) => (connectionOf(m).billedCompute = { resumedWhen: "always" })))).toEqual([]);
+  });
+
+  test("a billed compute host domain without a leading dot is refused", () => {
+    const AT = "/engines/0/connection/billedCompute";
+    const domains = (hostDomains: string[]) =>
+      refusalsFor(manifest((m) => (connectionOf(m).billedCompute = { resumedWhen: "named", fields: [], hostDomains })));
+
+    expect(domains([".cloud.example.com", ".example.cn"])).toEqual([]);
+    for (const domain of ["cloud.example.com", ".com", ".Cloud.example.com", "..example.com", ".example.com."]) {
+      expect([domain, domains([domain])]).toEqual([domain, [refusal("no-variant", AT)]]);
+    }
   });
 
   test("a credential warning on a field the engine does not take is refused as credential-warning-field-undeclared", () => {

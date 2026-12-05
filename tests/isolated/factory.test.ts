@@ -554,24 +554,9 @@ describe("createDatabaseProvider", () => {
     expect(sent.at(-1)).toBe("SELECT x FROM probe.t");
   });
 
-  test('creates provider for type "databend"', async () => {
-    // Over a password to a non-loopback host without TLS, and with no Warehouse: the constructor validates nothing
-    // and opens nothing (Databend design 2.3), so the provider is built and declares SQL, the Databend plan format
-    // and no billed compute, with no server running; the plaintext refusal comes from connect().
-    const conn = makeConnection("databend", { port: 8000, database: undefined });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider.type).toBe("databend");
-    const capabilities = provider.getCapabilities();
-    expect(capabilities.queryLanguage).toBe("sql");
-    expect(capabilities.explainFormat).toBe("databend-text");
-    expect(summarizeWriteReach(capabilities.writeReach)).toBe("open");
-    expect(capabilities.resumesBilledCompute).toBeUndefined();
-    expect(provider.isConnected()).toBe(false);
-  });
-
-  test("a databend connection with readOnly: true is refused before anything is built (Databend design 5.7)", async () => {
-    const conn = { ...makeConnection("databend", { port: 8000 }), readOnly: true };
-    expect(() => assertReadOnlyHonoured(conn)).toThrow("readOnly: true is refused for databend");
+  test("a connection with readOnly: true on an engine that cannot honour it is refused before anything is built", async () => {
+    const conn = { ...makeConnection("db2", { port: 50000 }), readOnly: true };
+    expect(() => assertReadOnlyHonoured(conn)).toThrow("readOnly: true is refused for db2");
     await expect(createDatabaseProvider(conn)).rejects.toThrow(DatabaseConfigError);
   });
 
@@ -6870,9 +6855,9 @@ describe("every refusal raised while a provider is built answers outcome not-sen
       says: "The mysql provider is not available",
     },
     "a readOnly the engine cannot honour": {
-      connection: () => makeConnection("databend", { readOnly: true }),
+      connection: () => makeConnection("db2", { readOnly: true }),
       declarations: true,
-      says: "readOnly: true is refused for databend",
+      says: "readOnly: true is refused for db2",
     },
     "an execution context that is not plain data": {
       connection: () => makeConnection("postgres"),

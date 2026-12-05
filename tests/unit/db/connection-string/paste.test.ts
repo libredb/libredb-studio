@@ -40,7 +40,6 @@ const FIXTURE_FILES = [
   "tests/components/LoginPage.test.tsx",
   "tests/components/ConnectionSignature.test.tsx",
   "tests/hooks/use-connection-form.test.ts",
-  "tests/unit/db/databend/connection-options.test.ts",
 ];
 
 function sourceOf(path: string, text: string): ts.SourceFile {
@@ -175,17 +174,16 @@ describe("the paste order", () => {
 
   test("order decides a text two rows claim as their own, and nothing else", () => {
     // A Snowflake host in a Server= keyword is Snowflake's, the one row that reads it since SQL Server's ADO.NET reader
-    // left with its provider package, and the order gives a shell line naming one the Databend refusal.
+    // left with its provider package.
     expect(parseConnectionString("Server=x.snowflakecomputing.com")?.type).toBe("snowflake");
     expect(detectConnectionStringType("Server=x.snowflakecomputing.com")).toBe("snowflake");
-    expect(parseConnectionString("BENDSQL_DSN=x.snowflakecomputing.com")?.type).toBe("databend");
   });
 });
 
 describe("each fixture text is claimed by exactly one row", () => {
   test("the fixtures were read", () => {
-    expect(PARSE_FIXTURES.length).toBeGreaterThan(100);
-    expect(DETECT_FIXTURES.length).toBeGreaterThan(20);
+    expect(PARSE_FIXTURES.length).toBeGreaterThan(90);
+    expect(DETECT_FIXTURES.length).toBeGreaterThan(15);
   });
 
   test("every pasted fixture has one claimant or a declared pair, and the first is the engine it parsed as", () => {
@@ -331,12 +329,6 @@ const PARSER_IMPORTS: ReadonlySet<string> = new Set([
 const PARSER_REEXPORTS: Readonly<Record<string, readonly string[]>> = {
   "@/lib/db/connection-string": ["ENGINE_URI_SCHEMES"],
   "@/lib/db/connection-string/types": ["ParsedConnection"],
-  "@/lib/db/providers/sql/databend/paste": [
-    "DATABEND_DSN_CAUTIONS",
-    "DATABEND_DSN_REFUSALS",
-    "DATABEND_SSLMODE_NOTICES",
-    "databendNotAppliedNotice",
-  ],
   "@/lib/db/providers/sql/snowflake/paste": ["SNOWFLAKE_PASTE_SENTENCES"],
 };
 
@@ -385,8 +377,8 @@ describe("the parser names no engine", () => {
       'export { parseSnowflakeURL } from "@/lib/db/providers/sql/snowflake/paste";',
       'export { SNOWFLAKE_PASTE_SENTENCES } from "@/lib/db/providers/sql/snowflake/paste";',
       'export * from "@/lib/db/connection-string";',
-      'const m = await import("@/lib/db/providers/sql/databend/paste");',
-      'const r = require("@/lib/db/providers/sql/databend/paste");',
+      'const m = await import("@/lib/db/providers/sql/snowflake/paste");',
+      'const r = require("@/lib/db/providers/sql/snowflake/paste");',
     ].join("\n");
     expect(moduleFaults("planted.ts", plantedText)).toEqual([
       "import @/lib/db/providers/sql/snowflake/paste",
@@ -405,14 +397,8 @@ describe("the parser names no engine", () => {
       "const b = `jdbc:sc://${host}`;",
       'const c = "keypair";',
       "if (CONNECTION_STRING.snowflake.paste.claims(text)) return null;",
-      "const { databend } = CONNECTION_STRING;",
+      "const { db2 } = CONNECTION_STRING;",
     ].join("\n");
-    expect(engineLiterals("planted.ts", planted)).toEqual([
-      "mysql",
-      "rediss://",
-      "jdbc:sc://",
-      "snowflake",
-      "databend",
-    ]);
+    expect(engineLiterals("planted.ts", planted)).toEqual(["mysql", "rediss://", "jdbc:sc://", "snowflake", "db2"]);
   });
 });

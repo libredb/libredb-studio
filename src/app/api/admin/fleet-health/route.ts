@@ -11,6 +11,7 @@ import { editorExecutionContext } from "@/lib/api/execution-context";
 import { packageAnswers } from "@/lib/api/package-errors";
 import { providerMonitoring } from "@/lib/api/provider-monitoring";
 import { legacyConnection, legacyProviderType } from "@/lib/db/server-catalog";
+import { recordResumesBilledCompute } from "@/lib/db/client-capabilities";
 
 /**
  * The widest fan-out one request may ask for. guardRoute bounds how OFTEN this route is called,
@@ -27,8 +28,9 @@ export interface FleetHealthItem {
   type: string;
   environment?: string;
   /**
-   * `not-checked` is a connection whose provider declares `resumesBilledCompute`: a check would
-   * resume compute the engine bills for, so the route sends it nothing and `latencyMs` is 0.
+   * `not-checked` is a connection whose provider declares `resumesBilledCompute`, or whose provider package's record
+   * states billed compute that names it (`recordResumesBilledCompute`): a check would resume compute the engine bills
+   * for, so the route sends it nothing and `latencyMs` is 0.
    */
   status: "healthy" | "degraded" | "error" | "not-checked";
   latencyMs: number;
@@ -108,9 +110,20 @@ export async function POST(request: Request) {
            * "[DB] Creating <type> provider" line for this build, once per row on every refresh,
            * as provider-meta does; the declaration is read each time because an edit of the
            * connection can change it. It is read only where the record offers per-connection
-           * declarations (`connectionDeclarations`): a provider package's engine states none, so its
-           * rows are health-checked.
+           * declarations (`connectionDeclarations`): a provider package's engine states none, and its
+           * record's billed compute is read instead (`recordResumesBilledCompute`), from the connection's
+           * own fields and host, before its metadata session is opened.
            */
+          if (!engine.offers.connectionDeclarations && recordResumesBilledCompute(engine, resolved)) {
+            return {
+              connectionId: conn.id,
+              connectionName: conn.name,
+              type: conn.type,
+              environment: conn.environment,
+              status: "not-checked",
+              latencyMs: 0,
+            };
+          }
           if (engine.offers.connectionDeclarations) {
             const declarations = await readProviderDeclarations(
               legacyConnection(engine, resolved),

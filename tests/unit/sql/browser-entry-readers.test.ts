@@ -122,9 +122,10 @@ describe("the browser's readers of statement text", () => {
     for (const writer of SQL_WRITERS) {
       expect([writer, byTypeWritingReads(writer)]).toEqual([writer, []]);
     }
-    // Control: a bundled provider's object reads import the by-type values module and quoting, and the reading finds
-    // both. The agent's table profile, the control before, reads its engine record's identifier writer instead.
-    expect(byTypeWritingReads("src/lib/db/providers/sql/databend/objects.ts")).toEqual([
+    // Control: the by-type accessors' own test imports the values module and quoting by value, and the reading finds
+    // both. The agent's table profile, the first control, reads its engine record's identifier writer instead, and
+    // Databend's object reads, the second, moved into its provider package with the SDK's quoting.
+    expect(byTypeWritingReads("tests/unit/sql/values.test.ts")).toEqual([
       BY_TYPE_VALUES,
       "@/lib/sql/identifier :: quoteIdentifier",
     ]);

@@ -1752,11 +1752,23 @@ describe("SeedConnectionSchema: an agent credential", () => {
     });
   });
 
-  it("refuses Databend's empty root password as half a pair, before the published-default check", () => {
-    expect(issues("databend", { agentUser: "root", agentPassword: "" })).toEqual([
+  it("refuses a published default pair's empty password as half a pair, before the published-default check", () => {
+    // The planted engine declares a published default pair whose password is empty, so an agent credential spelling that
+    // pair is refused as a user without a password, never as the published default.
+    const emptyPair: CredentialWarning = {
+      kind: "pair",
+      user: "root",
+      password: "",
+      message: "Signing in as root with no password signs in as the server's administrator.",
+    };
+    const catalog = withEngineRecord(composeServerCatalog([], [], STUDIO_GRANT_REGISTER), "postgres", (engine) => ({
+      ...engine,
+      connection: Object.freeze({ ...engine.connection, credentialWarnings: Object.freeze([emptyPair]) }),
+    }));
+    expect(installedWhile(catalog, () => issues("postgres", { agentUser: "root", agentPassword: "" }))).toEqual([
       [
         "agentUser",
-        'Seed connection "store" sets agentUser without agentPassword: an agent credential on databend is a user and a password together. Set both, or remove agentUser.',
+        'Seed connection "store" sets agentUser without agentPassword: an agent credential on postgres is a user and a password together. Set both, or remove agentUser.',
       ],
     ]);
   });

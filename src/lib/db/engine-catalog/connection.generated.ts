@@ -10,7 +10,6 @@ type DeclaredFields = EngineDeclaration["connection"]["declaredFields"];
 /** Each engine's connection fields, `connection.fields`, read by `CONNECTION_FIELDS` (CONTRACT.md, M-71). */
 export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   cassandra: Object.freeze(["host", "port", "user", "password", "database", "localDataCenter"] as const),
-  databend: Object.freeze(["host", "port", "user", "password", "database", "warehouse", "allowInsecureAuth"] as const),
   db2: Object.freeze(["host", "port", "user", "password", "database", "allowInsecureAuth"] as const),
   duckdb: Object.freeze(["database"] as const),
   libredb: Object.freeze(["database"] as const),
@@ -34,7 +33,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
 /** Each engine's own fields, `connection.declaredFields`, read by the legacy records and the grant reader. */
 export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredFields>> = Object.freeze({
   cassandra: Object.freeze([] as const),
-  databend: Object.freeze([] as const),
   db2: Object.freeze([] as const),
   duckdb: Object.freeze([] as const),
   libredb: Object.freeze([] as const),
@@ -47,7 +45,6 @@ export const BUNDLED_DECLARED_FIELDS: Readonly<Record<BundledEngineId, DeclaredF
 /** Each engine's seed-only fields, `connection.seedOnly`, read by `SEED_ONLY_FIELDS` (CONTRACT.md, M-71). */
 export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields | null>> = Object.freeze({
   cassandra: null,
-  databend: null,
   db2: null,
   duckdb: null,
   libredb: null,
@@ -60,7 +57,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
 /** Each engine's refused fields, `connection.refused`, read by `REFUSED_CONNECTION_FIELDS` (CONTRACT.md, M-71). */
 export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFieldRow>> = Object.freeze({
   cassandra: Object.freeze({}),
-  databend: Object.freeze({}),
   db2: Object.freeze({}),
   duckdb: Object.freeze({}),
   libredb: Object.freeze({}),
@@ -71,14 +67,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
 });
 
 /** Each engine's credential warnings, `connection.credentialWarnings`, read by `CREDENTIAL_WARNINGS` (M-71). */
-export const BUNDLED_CREDENTIAL_WARNINGS = Object.freeze({
-  databend: Object.freeze([
-    Object.freeze({
-      kind: "pair",
-      user: "root",
-      password: "",
-      message:
-        "Signing in as root with no password works only when the server's root user has no password, and such a user accepts any password or none, so anyone who can reach the server signs in as its administrator. Set a password for root on the server, or connect as a user of your own.",
-    }),
-  ] as const),
-}) satisfies Readonly<Partial<Record<BundledEngineId, readonly CredentialWarning[]>>>;
+export const BUNDLED_CREDENTIAL_WARNINGS = Object.freeze({}) satisfies Readonly<
+  Partial<Record<BundledEngineId, readonly CredentialWarning[]>>
+>;

@@ -178,6 +178,8 @@
  * `unavailableEngines` the Map of the ids only refused packages name, with their codes.
  */
 import type {
+  BilledComputeAlways,
+  BilledComputeNamed,
   CredentialWarning,
   EngineDeclaration,
   FieldName,
@@ -257,6 +259,14 @@ export interface EngineConnectionTables {
    * every legacy record.
    */
   readonly hostEndpoint: { readonly schemes: readonly HostEndpointScheme[] } | null;
+  /**
+   * When a request on a connection of the engine resumes compute its service bills for: the declaration's
+   * `connection.billedCompute`, copied and frozen, which core reads only through `recordResumesBilledCompute`
+   * (./client-capabilities), so provider-meta answers `resumesBilledCompute` and fleet health answers `not-checked`
+   * without an open. Null where the declaration states none, and for every legacy record, whose provider answers it per
+   * connection through its declarations (`EngineOffers.connectionDeclarations`).
+   */
+  readonly billedCompute: BilledComputeAlways | BilledComputeNamed | null;
   /**
    * The fields the engine declares for itself that the provider cache key frames (`credentialDigest` in
    * ./provider-cache-key), in declaration order: each Studio stores as secret, whatever its declaration states, and
@@ -445,8 +455,9 @@ export interface EngineOffers {
    * A provider built without connecting that answers its per-connection facts (`readProviderDeclarations` in
    * ./factory): fleet health reads whether a connection resumes billed compute from it before it reads the
    * connection's health, and the query route reads from it whether a key-space `database` names a database the
-   * engine's walk has, where the record offers the field. A package's engine states no per-connection fact (M-63), so
-   * its rows are health-checked, and its record's `database` offer is the whole answer.
+   * engine's walk has, where the record offers the field. A package's engine states no per-connection fact (M-63): its
+   * billed compute is its record's `connection.billedCompute`, read without a provider, and its record's `database`
+   * offer is the whole answer.
    */
   readonly connectionDeclarations: boolean;
   /**

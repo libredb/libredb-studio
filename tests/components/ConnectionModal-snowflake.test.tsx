@@ -267,13 +267,6 @@ describe("the Snowflake Schema, Database and User boxes", () => {
 
   // BigQuery's and Firestore's own placeholders and hints (SF-039) are held by their packages' manifest tests, each of
   // which equals its legacy declaration.
-
-  test("leave Databend's User box with the dialog's own example, never the root its warning advises against", () => {
-    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "Databend" }));
-    expect(field("user").placeholder).toBe("user");
-    expect(field("database").placeholder).toBe("default");
-  });
 });
 
 describe("a new engine or a new account opens without the previous one's credentials (SF-002)", () => {
@@ -381,16 +374,15 @@ describe("a new engine or a new account opens without the previous one's credent
     expect(field("privateKeyPassphrase").value).toBe("");
   });
 
-  test("Snowflake's warehouse and user are not sent to Databend", async () => {
+  test("Snowflake's warehouse and user are not sent to MySQL", async () => {
     const probe = openDialog();
     choose("Snowflake");
     fireEvent.change(field("host"), { target: { value: "myorg-myacct" } });
     fireEvent.change(field("user"), { target: { value: "SVC" } });
     fireEvent.change(field("warehouse"), { target: { value: "STUDIO_PROBE_WH" } });
-    choose("Databend");
-    expect(field("warehouse").value).toBe("");
+    choose("MySQL");
     expect(field("user").value).toBe("");
-    fireEvent.change(field("host"), { target: { value: "databend.internal" } });
+    fireEvent.change(field("host"), { target: { value: "mysql.internal" } });
     fireEvent.change(field("user"), { target: { value: "cloudapp" } });
     await click("Test Connection");
     expect(probe).toHaveBeenCalledTimes(1);

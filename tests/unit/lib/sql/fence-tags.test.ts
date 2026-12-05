@@ -94,14 +94,6 @@ describe("fenceTagEngine", () => {
     expect(isQueryFenceTag("libredbkv", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("libredb", BUNDLED_FENCE_TAGS)).toBe("libredb");
   });
-
-  test("databend has no alias: a Databend block is Databend's SQL, and `sql` names no engine", () => {
-    // Before the `databend` type-id a Databend server was a MySQL-wire relative; a ```databend block now names its own
-    // engine, never `mysql`.
-    expect(fenceTagEngine("databend", BUNDLED_FENCE_TAGS)).toBe("databend");
-    expect(isQueryFenceTag("databend", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("sql", BUNDLED_FENCE_TAGS)).toBeNull();
-  });
 });
 
 describe("the bundled fence tags", () => {

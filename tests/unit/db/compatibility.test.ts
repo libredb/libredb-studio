@@ -270,24 +270,6 @@ describe("wire-compatibility registry", () => {
     expect(exposable.db2).toBe(true);
   });
 
-  test("databend ships as an external engine, offered to MCP, with no read-only promise and no relatives", () => {
-    // Self-hosted Databend and Databend Cloud, reached over the HTTP query API by a client of this repository's own.
-    // Its MySQL-wire relative row is retired (owner decision O2): with both, README's "no driver of their own" list
-    // and `connectableProductCount()` would count Databend twice. The provider enforces no read-only mode, so
-    // `readOnly: true` is refused, and MCP is offered, as on Db2.
-    expect(SHIPPED_DATABASE_TYPES).toContain("databend");
-    expect(isExternalDatabaseType("databend")).toBe(true);
-    expect(compatibleEnginesFor("databend")).toEqual([]);
-    expect(legacyEngineGrants("databend").readOnlyEnforced).toBe(false);
-    expect(exposable.databend).toBe(true);
-    expect(readsFileAccessPosture.databend).toBe(false);
-    expect(CONNECTION_FORM_URI_MODE.databend).toBe(false);
-    expect(CONNECTION_STRING_ACCEPTED.databend).toBe(false);
-    expect(WIRE_COMPATIBLE_ENGINES.map((engine) => engine.name)).not.toContain("Databend");
-    expect(compatibleEnginesFor("mysql").map((engine) => engine.name)).not.toContain("Databend");
-    expect(Object.keys(COMPOSE_SERVICE_BY_ENGINE)).not.toContain("Databend");
-  });
-
   test("snowflake ships as an external engine, offered to MCP, with no read-only promise and no relatives", () => {
     expect(SHIPPED_DATABASE_TYPES).toContain("snowflake");
     expect(isExternalDatabaseType("snowflake")).toBe(true);

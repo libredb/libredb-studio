@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "c29782592817031889223ea08d14a6e97a3f73cca16e087193dab491e5c88789";
+export const MANIFEST_SCHEMA_SHA256 = "d261badd8e8f0245b297f5536b5544f0db7017a3cfb94d00c3b904423d51c93d";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -378,6 +378,8 @@ export interface Connection {
   readonly hostIdentity: FunctionName | null;
   readonly import: ConnectionImport;
   readonly connectBudgetMs: ConnectBudget;
+  /** Where present, a request on a connection of the engine can resume compute the engine's service bills for while it runs, so Studio sends such a connection no background check and reads nothing past its declaration until the person uses it; absent where no request resumes billed compute. */
+  readonly billedCompute?: BilledComputeAlways | BilledComputeNamed;
 }
 
 /** The name of a function the package exports, which the manifest names and never carries, local to its engine, or in sqlWriting and migrationDdl the name of one of Studio's shared SQL writing or migration DDL functions: a lower-case letter, then up to 63 letters or digits. */
@@ -588,6 +590,21 @@ export interface ConnectionStringUrlForm {
   readonly database: boolean;
   readonly queryParameter: string | null;
 }
+
+/** Every connection of the engine resumes billed compute. */
+export interface BilledComputeAlways {
+  readonly resumedWhen: "always";
+}
+
+/** A connection of the engine resumes billed compute where one of fields holds a non-empty text, or where its host, lower-cased and with one trailing dot dropped, ends in one of hostDomains. fields: each a field the engine takes that holds text, never port or allowInsecureAuth. At least one of the two lists names something. */
+export interface BilledComputeNamed {
+  readonly resumedWhen: "named";
+  readonly fields: readonly (FieldName | DeclaredFieldName)[];
+  readonly hostDomains: readonly BilledComputeHostDomain[];
+}
+
+/** A domain a billed host ends in, written lower-case with its leading dot, so a host matches only at a label boundary: two labels or more, each of letters, digits and inner hyphens. */
+export type BilledComputeHostDomain = string;
 
 /** Where present, the engine's host holds one endpoint URL, scheme://host[:port][/path], of a listed scheme, rather than a bare host name; absent where the host is a bare host name. Studio reads it with readHostEndpoint of the SDK's net module and refuses anything else before the open: the URL's host and port are held to the host and port rules every other engine's host and port are held to, the path is kept as written, and userinfo, a query and a fragment are refused. Through an SSH tunnel the forward goes to the URL's host and port, and the package is handed in host the same URL at the tunnel's local end, and in tunnelFarEnd the URL's host (an IPv6 literal without brackets) and port. It is stated only by an engine that takes a host field and no port field and states neither hostUriSchemes nor a URL form, and it lists no scheme twice and none whose URL reader rewrites hosts (http, https, ws, wss, ftp, file). */
 export interface HostEndpointForm {
@@ -2825,11 +2842,11 @@ export type IconPathData = string;
 /** A polyline's points: up to 256 characters of digits, signs, dots, commas and spaces. */
 export type IconPoints = string;
 
-/** A filled shape's stroke: none, so Studio draws it without its own stroke. Only a shape whose fill is the mark's colour states it, since an unfilled shape without a stroke draws nothing. */
+/** A filled shape's stroke: none, so Studio draws it without its own stroke. Only a shape whose fill is the mark's colour or a fixed colour states it, since an unfilled shape without a stroke draws nothing. */
 export type IconStroke = "none";
 
-/** A shape's fill: none, its default, or the mark's colour. */
-export type IconFill = "none" | "currentColor";
+/** A shape's fill: none, its default, the mark's colour, or a fixed colour. */
+export type IconFill = "none" | "currentColor" | string;
 
 /** One of the identity colours of Studio's theme (src/styles/theme.css), each a hue's base or its -alt step. */
 export type IdentityColor =

@@ -8,12 +8,15 @@
  * beside a bundled one at the same weight. Each shape becomes the one element its key names, built here with only the
  * members the form names (a circle's `cx`, `cy`, `r` and `fill`, and so on): no member is spread from the data, no
  * element name is read from it, and no text a package wrote is rendered as raw markup or reaches any attribute the form
- * does not name. A filled shape may state that it is not stroked (`stroke: "none"`), and is then drawn with Studio's
- * own `stroke="none"`, never the data's text. The SVG attributes besides the frame's come only from Studio's own call
- * sites.
+ * does not name. A shape's fill is none, the mark's colour (`currentColor`, which the class a surface passes sets) or a
+ * fixed colour (six upper-case hex digits after a hash, which the schema's pattern admits), drawn as stated: the class a
+ * surface passes does not repaint a fixed colour. A filled shape may state that it is not stroked (`stroke: "none"`),
+ * and is then drawn with Studio's own `stroke="none"`, never the data's text. The SVG attributes besides the frame's
+ * come only from Studio's own call sites.
  *
  * tests/components/icons/DeclaredIcon.test.tsx holds the drawing of every member inside the frame and stroke written out,
- * holds that a key the form does not name never reaches the markup, and holds an unstroked shape drawn with none.
+ * holds that a key the form does not name never reaches the markup, holds an unstroked shape drawn with none, and holds
+ * a fixed colour drawn as its fill.
  */
 import React from "react";
 import type { IconShape, PresentationIcon } from "@libredb/provider-sdk/manifest";

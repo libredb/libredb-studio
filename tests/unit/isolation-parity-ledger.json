@@ -49,7 +49,8 @@
     "columnProfile": "The Profile action on a table or collection, which samples its columns or fields and answers their counts and value shapes; legacy: POST /api/db/profile, offered by the engine's dialect gate.",
     "testDataGeneration": "Generate Test Data on a table or collection, which writes insert statements or documents for its columns; legacy: TestDataGenerator over the engine's sql-writing row.",
     "agentInventoryCheck": "The check agent mode makes of a statement's objects against the run's captured inventory before it is sent, and the identifiers a plan draft is grounded on; legacy: the statement language's inventory check under src/lib/agent/languages/<language>/.",
-    "storedAgentRuns": "Whether a stored agent run of the engine is read back from the run ledger after an upgrade; legacy: the persisted workflow and language pairs of src/lib/agent/run-ledger-ids.ts."
+    "storedAgentRuns": "Whether a stored agent run of the engine is read back from the run ledger after an upgrade; legacy: the persisted workflow and language pairs of src/lib/agent/run-ledger-ids.ts.",
+    "pasteDsnParameters": "What a pasted connection string fills and says beyond host, port, user, password, database and its scheme's TLS mode: a named query parameter into its field, a TLS parameter's mode with its notice or caution, the engine's own refused spellings and the parameters it did not apply; legacy: the engine's paste reader, bound in src/lib/db/connection-string/index.ts."
   },
   "gaps": [
     {
@@ -1166,6 +1167,34 @@
       "foundIn": null,
       "legacy": "run_s3_read's answer cut short offered raising max_rows (at most 500) only where max_rows made the cut, and named a single row as 1 row (readPast in src/lib/agent/languages/s3api/mcp.ts@99045ca7a).",
       "now": "A cut answer carries one declared text for either cut, read past the rows returned, read one bucket you name with head-bucket, since an S3 read is never paged, or, where max_rows made the cut rather than the result's size, raise it (at most 500), and a single row reads 1 rows: MCP clients.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "databend/pasteDsnParameters",
+      "engine": "databend",
+      "surface": "pasteDsnParameters",
+      "kind": "switch",
+      "openedBy": "#3156",
+      "foundIn": null,
+      "legacy": "parseDatabendPaste in src/lib/db/providers/sql/databend/paste.ts@fd6431523, Databend's paste reader bound in src/lib/db/connection-string/index.ts@fd6431523, filled Warehouse from a warehouse= parameter or an older Databend Cloud host, read sslmode by BendSQL's rules with a notice or a caution (sslmode=disable gave port 80 and TLS mode disable), listed the parameters it did not apply, cleared the cleartext consent box (allowInsecureAuth false), and refused by its own sentence a fragment, an @ past the address, a token or key-pair sign-in, Flight SQL, a JDBC URL and a BENDSQL_DSN= shell line.",
+      "now": "The manifest's URL form fills host, port, user, password, database and the scheme's TLS mode only: Warehouse is left empty, sslmode, tls_ca_file and every other parameter are read by no rule and named nowhere, the consent box is left as it was, a jdbc:, databend+flight:// or BENDSQL_DSN= text is no paste at all (the dialog's generic could not parse), and an @ past the address or an access_token= text fills the fields the WHATWG URL reads (measured on 18 texts): the connection dialog's Paste URL box. A package states only a URL form (connection.urlForm), with no reader of its own.",
+      "closingItem": "m18a-parity-sweep (#3146)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "databend/exportTypedLiterals",
+      "engine": "databend",
+      "surface": "exportTypedLiterals",
+      "kind": "switch",
+      "openedBy": "#3156",
+      "foundIn": null,
+      "legacy": "databendLiteral in src/lib/db/providers/sql/databend/typed-literals.ts@fd6431523, bound by the typedLiterals table of src/lib/db/sql-writing/index.ts@fd6431523, wrote a Binary cell as unhex('..'), a Variant cell through parse_json('..'), a Boolean cell given as 1 or 0 as true or false and a number bare, and refused a cell of any other declared type, so its row was left out.",
+      "now": "The INSERT export writes a Binary cell as quoted hex text, which Databend reads as the text's bytes, a Variant cell as quoted JSON text, a Boolean cell as the generic writer writes 1 or 0, and a cell of an unproven type by the generic writer instead of leaving its row out: the SQL INSERT export. A package cannot name a typed literal writer of its own (export.typedLiteral null).",
       "closingItem": "m18a-parity-sweep (#3146)",
       "state": "open",
       "closedBy": null,
@@ -6394,6 +6423,168 @@
       "legacy": "Governance mode admitted no S3 row by default: s3 was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@99045ca7a), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
       "now": "Governance mode admits no provider package engine, so an install naming s3 in GOVERNANCE_ALLOWED_ENGINES skips a governed S3 row as PROVIDER_UNKNOWN: governance installs.",
       "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so S3 leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "databend/pasteFormats",
+      "engine": "databend",
+      "surface": "pasteFormats",
+      "openedBy": "#3156",
+      "legacy": "The Paste URL box listed databend:// alone, as src/lib/db/engine-declarations/databend.json@fd6431523 declared it, read by Databend's paste reader (parseDatabendPaste in src/lib/db/providers/sql/databend/paste.ts@fd6431523) in the bundled paste order.",
+      "now": "It lists databend://, databend+http:// and databend+https://, read by the manifest's declared URL form after every bundled reader: databend:// and databend+https:// fill port 443 and TLS mode verify-system, databend+http:// port 80 and disable, and host, port, user, password and database are filled as before for those three schemes, an upper-case scheme and an IPv6 host (measured on 18 texts): the connection dialog.",
+      "why": "A provider package states its paste as a URL form (paste.urlForm), whose formats are its schemes one by one; what the legacy reader filled or refused beyond those fields is the gap databend/pasteDsnParameters."
+    },
+    {
+      "id": "databend/pasteInsecureAuthConsent",
+      "engine": "databend",
+      "surface": "pasteInsecureAuthConsent",
+      "openedBy": "#3156",
+      "legacy": "Every paste Databend's reader answered carried allowInsecureAuth false (parseDatabendPaste in src/lib/db/providers/sql/databend/paste.ts@fd6431523), which the connection form applied (src/hooks/use-connection-form.ts@fd6431523), so a paste cleared the box that consents to sending the password in cleartext.",
+      "now": "A paste leaves the consent box as it was, since the URL form states no consent field and the form's line that applied it left with the reader: the connection dialog.",
+      "why": "A URL form fills the fields it states as data; no other reader answered the member, so it left ParsedConnection with Databend's reader."
+    },
+    {
+      "id": "databend/governance",
+      "engine": "databend",
+      "surface": "governance",
+      "openedBy": "#3156",
+      "legacy": "Governance mode admitted no Databend row by default: databend was not among the engines of ALLOWED_ENGINES_DEFAULT (src/lib/governance/config.ts@fd6431523), and an install naming it in GOVERNANCE_ALLOWED_ENGINES opened the legacy provider.",
+      "now": "Governance mode admits no provider package engine, so an install naming databend in GOVERNANCE_ALLOWED_ENGINES skips a governed Databend row as PROVIDER_UNKNOWN: governance installs.",
+      "why": "Governance admits only bundled engines until it opens to package engines (PP123), the owner's exception of 2026-11-30 that the earlier package engines' governance rows state, so Databend leaves governance mode as every engine served from its package did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "databend/enginesCatalog",
+      "engine": "databend",
+      "surface": "enginesCatalog",
+      "openedBy": "#3156",
+      "legacy": "Databend's row of GET /api/engines from src/lib/db/engine-declarations/databend.json@fd6431523, which declares no object model, no paging, no presentation, no SQL statement facts and no schema refresh pattern, so those members were null, its paste form named the legacy pasteReader and no URL form, its export named the typed literal writer, its migration functions were the legacy writer's and its sqlText's explainReading was declared, a legacy record's.",
+      "now": "The row carries the object model the package declares (Catalog and Database container levels, the table, view, materialized view and dynamic table kinds), limit-offset paging over the manifest's grammar, the presentation (hue-red-alt and Databend's published mark in its colours), backtick-always quoting with a semicolon terminator, the schema refresh pattern, the declared URL paste form, export.typedLiteral null, the migration declines as manifest data with the legacy writer's lines, connection.billedCompute and explainReading either, a package record's; the paste and the typed literals are the gaps databend/pasteDsnParameters and databend/exportTypedLiterals.",
+      "why": "The package states each as manifest data; its consumers are the browser's served catalog (the tree reads the object model, the editor the paging and the refresh pattern, the connection dialog the paste form, the engine list the presentation, the export its writer)."
+    },
+    {
+      "id": "databend/engineListOrder",
+      "engine": "databend",
+      "surface": "engineListOrder",
+      "openedBy": "#3156",
+      "legacy": "Databend was listed in the bundled catalog's order, after Apache Cassandra and before Db2 LUW, from src/lib/db/engine-declarations/databend.json@fd6431523 among the bundled declarations: GET /api/engines.",
+      "now": "Databend is listed among the provider package engines, after every bundled engine: after Couchbase and before etcd in GET /api/engines: the connection dialog's engine list. It is in neither run_read_query's list nor the posture's executing engines, before or after, since its register row grants no agent execution.",
+      "why": "The served catalog lists the bundled engines first and the provider package engines after them, in admission order (distribution/bundled-providers.json)."
+    },
+    {
+      "id": "databend/providerMetaCapabilities",
+      "engine": "databend",
+      "surface": "providerMetaCapabilities",
+      "openedBy": "#3156",
+      "legacy": "DatabendProvider.getCapabilities in src/lib/db/providers/sql/databend/index.ts@fd6431523: supportsExternalQueryLimiting true, supportsInlineRowEdit and supportsTestDataGeneration false, containerPathShapes exact, answered by POST /api/db/provider-meta as its capabilities and labels alone.",
+      "now": "From recordCapabilities in src/lib/db/client-capabilities.ts: supportsExternalQueryLimiting false, the two false members and containerPathShapes exact left out, resumesBilledCompute true where recordResumesBilledCompute answers it from the manifest's connection.billedCompute (the same answers on 42 hosts and warehouses); POST /api/db/provider-meta also answers engine (id and displayName), the declared objectModel and runControls declared.",
+      "why": "No Studio code reads supportsExternalQueryLimiting, every reader of the false members asks === true, exact is the shape a reader takes where none is stated, and the object model is the record's, which the browser reads from GET /api/engines."
+    },
+    {
+      "id": "databend/providerMetaDefaultPort",
+      "engine": "databend",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#3156",
+      "legacy": "DatabendProvider.getCapabilities defaultPort 8000 in src/lib/db/providers/sql/databend/index.ts@fd6431523, answered by POST /api/db/provider-meta.",
+      "now": "null, from recordCapabilities in src/lib/db/client-capabilities.ts.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), whose defaults hold 8000, not from provider-meta."
+    },
+    {
+      "id": "databend/mcpProvenance",
+      "engine": "databend",
+      "surface": "mcpProvenance",
+      "openedBy": "#3156",
+      "legacy": "MCP's untrusted-data notice named the Databend provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@fd6431523 for the legacy provider.",
+      "now": "The notice names the Databend provider, from the provider package @libredb/provider-databend and its version: inspect_schema on Databend.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "databend/egressLiteral",
+      "engine": "databend",
+      "surface": "egressLiteral",
+      "openedBy": "#3156",
+      "legacy": "A private address literal was refused by the legacy egress guard as the origin was built (httpOrigin under the provider's EgressDecision, src/lib/db/providers/sql/databend/connection-options.ts@fd6431523), with Studio's DatabaseConfigError BLOCKED_HOST.",
+      "now": "An address literal is refused by the call's egress service at the dial, as that service raises it, before any socket: every surface.",
+      "why": "Every socket dials through core's socket egress service, which the host hands each call."
+    },
+    {
+      "id": "databend/egressLinkLocal",
+      "engine": "databend",
+      "surface": "egressLinkLocal",
+      "openedBy": "#3156",
+      "legacy": "DatabendHttpTransport in src/lib/db/providers/sql/databend/http-transport.ts@fd6431523 built core's node transport without refusesLinkLocal, so with DB_HTTP_BLOCK_PRIVATE_HOSTS off it dialled through the runtime's resolver with no address check, and a host that is or resolves to a link-local or instance metadata address was reached.",
+      "now": "Such a host is refused before any request, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says, by the call's egress service.",
+      "why": "The package dials through the socket egress service, core's socket rule with link-local and metadata addresses always refused (packageSocketEgress in src/lib/provider-host/open-context.ts)."
+    },
+    {
+      "id": "databend/statementDeadline",
+      "engine": "databend",
+      "surface": "statementDeadline",
+      "openedBy": "#3156",
+      "legacy": "An editor statement ran under the query timeout the provider was given (queryTimeout in src/lib/db/providers/sql/databend/index.ts@fd6431523), sent as max_execute_time_in_seconds and bounding the poll and its retries.",
+      "now": "An editor statement runs under the time its call has left, sent the same way, and the call's signal ends the wait: a deadline answers kind timeout, a cancel kind cancelled: the editor.",
+      "why": "The SDK hands a package the call's deadline and signal, never Studio's statement timeout."
+    },
+    {
+      "id": "databend/executeParams",
+      "engine": "databend",
+      "surface": "executeParams",
+      "openedBy": "#3156",
+      "legacy": "DatabendProvider.query in src/lib/db/providers/sql/databend/index.ts@fd6431523 refused a console execute with bound params as a QueryError: Databend's HTTP API takes no bound parameters from Studio; write the value in the statement.",
+      "now": "The SDK refuses an execute request carrying params before the package is called, under request-field-not-honoured, since the manifest honours no params; Studio's editor sends none.",
+      "why": "A package states the request fields it honours; the SDK holds every other field."
+    },
+    {
+      "id": "databend/testCautionWording",
+      "engine": "databend",
+      "surface": "testCautionWording",
+      "openedBy": "#3156",
+      "legacy": "Test Connection's cautions named the value they were about: Database \"<database>\" is not in the default catalog's databases, ... (DATABEND_PROVIDER_SENTENCES.databaseMissing in src/lib/db/providers/sql/databend/index.ts@fd6431523) and The user \"<user>\" is created with no_password, ... (DATABEND_OBJECT_SENTENCES.noPassword in src/lib/db/providers/sql/databend/objects.ts@fd6431523).",
+      "now": "They read The Database field names a database that is not in the default catalog's databases, so unqualified names will not resolve: check Database, or leave it empty. and The connection's user is created with no_password, so the server accepts any password for it., naming neither value; the unverified TLS caution is unchanged: Test Connection.",
+      "why": "A manifest caution is a declared sentence whose values are counts only (cautions[].values), so a package's caution cannot carry a name the connection holds."
+    },
+    {
+      "id": "databend/consoleWarningsList",
+      "engine": "databend",
+      "surface": "consoleWarningsList",
+      "openedBy": "#3156",
+      "legacy": "The console's answer left warnings out where Databend sent no notice and the result was not cut (DatabendProvider.query in src/lib/db/providers/sql/databend/index.ts@fd6431523).",
+      "now": "The package's console answer carries warnings: [] where there are none; the editor route writes warnings only when the list is not empty, so no screen shows it.",
+      "why": "The contract's execute answer requires its warnings list."
+    },
+    {
+      "id": "databend/connectionErrorFields",
+      "engine": "databend",
+      "surface": "connectionErrorFields",
+      "openedBy": "#3156",
+      "legacy": "The errors DatabendProvider raised (toDatabaseError in src/lib/db/providers/sql/databend/errors.ts@fd6431523) were Studio's house classes: a statement error a QueryError carrying the statement, its position and detail, a timeout a TimeoutError carrying the timeout, a connection failure a ConnectionError carrying the host and port.",
+      "now": "The package's error record carries its kind and sentence alone, every sentence unchanged; the position and detail stay on the Databend error it carries as its cause, which Studio does not read.",
+      "why": "A provider error record states a kind and a sentence, not engine fields."
+    },
+    {
+      "id": "databend/refusalLogLevel",
+      "engine": "databend",
+      "surface": "refusalLogLevel",
+      "openedBy": "#3156",
+      "legacy": "A Databend statement the server refused was a QueryError, logged at WARN as Query error by the QueryError arm in src/lib/api/error-body.ts@fd6431523.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "databend/latchRoute",
+      "engine": "databend",
+      "surface": "latchRoute",
+      "openedBy": "#3156",
+      "legacy": "The sign-in latch key framed the tunnel's route as well as its far end (requireTunnelRoute in src/lib/db/utils/require-tunnel-route.ts@fd6431523, read by src/lib/db/providers/sql/databend/connection-options.ts@fd6431523), so two connections reaching one far-end name through two bastions, with the same user and password, kept two latches.",
+      "now": "Studio's host hands a package no tunnel route, so the key frames the far end alone where none is handed, and those two connections share one latch: a sign-in Databend refuses on one holds back the other's sign-in with that password for the latch's 15 minutes, as it holds back its own: Test Connection, the editor and every surface that opens a Databend session.",
+      "why": "A package reads the tunnel only through the open context's tunnelFarEnd and tunnelRoute (the package's connection-options.ts), and the host states no route."
+    },
+    {
+      "id": "databend/engineUser",
+      "engine": "databend",
+      "surface": "engineUser",
+      "openedBy": "#3156",
+      "legacy": "DatabendProvider in src/lib/db/providers/sql/databend/index.ts@fd6431523 answered no engineUser, so a maintenance audit row for a Databend kill carried no engine_user.",
+      "now": "The package's open answers the connection's user as engineUser, so the audit row names it as engine_user: the audit log.",
+      "why": "The host core records the engine user an open answers (src/lib/api/session-target.ts) and the maintenance route writes it on the audit row."
     },
     {
       "id": "elasticsearch/governance",

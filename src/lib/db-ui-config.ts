@@ -7,7 +7,6 @@ import {
   CassandraIcon,
   DuckDBIcon,
   Db2Icon,
-  DatabendIcon,
   SnowflakeIcon,
 } from "@/components/icons/db-icons";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
@@ -23,8 +22,6 @@ export {
   connectionFieldLabel,
   connectionFieldPlaceholder,
   connectionFieldPlacement,
-  DATABEND_FIELD_HINTS,
-  DATABEND_FIELD_RULES,
   offersSslPanel,
   READ_ONLY_FIXED_HINT,
   READ_ONLY_TOGGLE_HINT,
@@ -71,11 +68,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // distinct-colour assertion in tests/unit/lib/db-ui-config.test.ts rules a
   // duplicate out, so sky-300 is the nearest free shade.
   cassandra: branded(CONNECTION_FORM.cassandra, CassandraIcon, "text-hue-sky-alt"),
-  // Databend's published icon in its own colours, at the Databend team's request (databendlabs/databend-docs#3512).
-  // `hue-red` is Oracle's; its `-alt` step joins IDENTITY_ALTS with this entry, the first of the hues with no
-  // identity `-alt` to clear tests/unit/theme-accent-contrast.test.ts. The icon has fixed fills, so this class no
-  // longer paints it; the entry still needs a distinct one.
-  databend: branded(CONNECTION_FORM.databend, DatabendIcon, "text-hue-red-alt"),
   // A six-armed snowflake drawn for Studio, never the company's logo.
   // Every chromatic hue and every `-alt` step was already an engine's, `lime-alt` RabbitMQ's last, so `mist`, the
   // blue-tinted neutral, joined the identity palette with this entry: mist-700 in light and mist-400 in dark leave

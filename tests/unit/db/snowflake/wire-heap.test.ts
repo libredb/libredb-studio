@@ -5,7 +5,7 @@
  *
  * Each case runs in a Node child, as production runs Studio, with `--expose-gc` and, for the two heap cases, the old
  * space limited to `HEAP_LIMIT_MIB`. The child runs a bundle that Bun.build({ target: "node" }) makes of the real transport, statements
- * and row reader around the text of `runCase`, as tests/unit/db/databend/wire-heap.test.ts runs Databend's, and serves
+ * and row reader around the text of `runCase`, as packages/provider-databend/tests/unit/wire-heap.test.ts runs Databend's, and serves
  * one statement from a local `node:http` server: the asynchronous submit, a status answer naming its partitions with
  * partition 0 inline, and partitions 1 to n as gzip bodies. Both bodies are BUILT, since no account is asked for
  * either: the 1 GiB bomb (`gzipRowsBomb`, about 2 MB compressed, made once in the parent and read from a file) as

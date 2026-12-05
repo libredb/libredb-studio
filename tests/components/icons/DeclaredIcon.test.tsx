@@ -116,6 +116,7 @@ describe("DeclaredIcon", () => {
     );
 
     // A stroke of any other text, planted past the validator, never reaches the markup: the attribute is Studio's own.
+    // (The test of a fixed colour below holds the same for a shape filled in its own colour.)
     const marker = randomUUID();
     for (const stroke of ["currentColor", "red", `url(#${marker})`, ""]) {
       const planted = {
@@ -126,5 +127,28 @@ describe("DeclaredIcon", () => {
         markup(<DeclaredIcon icon={{ shapes: [{ circle: { cx: 6, cy: 18, r: 1.5, fill: "currentColor" } }] }} />),
       ]);
     }
+  });
+  test("a shape's fixed colour is drawn as its fill, unstroked", () => {
+    const coloured = { fill: "#0175F6", stroke: "none" } as const;
+    const fixed: PresentationIcon = {
+      shapes: [
+        { circle: { cx: 19.5, cy: 16, r: 1.2, ...coloured } },
+        { ellipse: { cx: 9, cy: 12, rx: 5, ry: 2, ...coloured } },
+        { rect: { x: 17.5, y: 3, width: 4, height: 5.5, rx: 1, ...coloured } },
+        { path: { d: "M6 9a9 9 0 0 1 9 9", ...coloured } },
+        { polyline: { points: "14 2 14 8 20 8", fill: "#000000", stroke: "none" } },
+      ],
+    };
+    // The class a surface passes sets the frame's colour, which the fixed fills do not read.
+    const className = `h-4 w-4 text-hue-blue ${randomUUID()}`;
+    expect(markup(<DeclaredIcon icon={fixed} className={className} />)).toBe(
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" ' +
+        `stroke-linejoin="round" class="${className}">` +
+        '<circle cx="19.5" cy="16" r="1.2" fill="#0175F6" stroke="none"></circle>' +
+        '<ellipse cx="9" cy="12" rx="5" ry="2" fill="#0175F6" stroke="none"></ellipse>' +
+        '<rect x="17.5" y="3" width="4" height="5.5" rx="1" fill="#0175F6" stroke="none"></rect>' +
+        '<path d="M6 9a9 9 0 0 1 9 9" fill="#0175F6" stroke="none"></path>' +
+        '<polyline points="14 2 14 8 20 8" fill="#000000" stroke="none"></polyline></svg>',
+    );
   });
 });

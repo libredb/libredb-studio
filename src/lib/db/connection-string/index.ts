@@ -2,7 +2,6 @@ import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated"
 import { BUNDLED_CONNECTION_STRINGS } from "@/lib/db/engine-catalog/connection-string.generated";
 import type { ConnectionStringEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, heldRowFunction } from "@/lib/db/function-table";
-import { DATABEND_PASTE_READER } from "@/lib/db/providers/sql/databend/connection-string";
 import { DB2_PASTE_READER, DB2_URL_TLS } from "@/lib/db/providers/sql/db2/connection-string";
 import { MYSQL_PASTE_READER, MYSQL_URL_TLS } from "@/lib/db/providers/sql/mysql-connection-string";
 import { ORACLE_PASTE_READER } from "@/lib/db/providers/sql/oracle-connection-string";
@@ -52,7 +51,6 @@ export const CONNECTION_STRING_FUNCTIONS: ConnectionStringFunctions = Object.fre
     postgres: Object.freeze({ urlTls: POSTGRES_URL_TLS }),
   }),
   pasteReaders: Object.freeze({
-    databend: Object.freeze({ pasteReader: DATABEND_PASTE_READER }),
     db2: Object.freeze({ pasteReader: DB2_PASTE_READER }),
     mysql: Object.freeze({ pasteReader: MYSQL_PASTE_READER }),
     oracle: Object.freeze({ pasteReader: ORACLE_PASTE_READER }),
@@ -146,15 +144,13 @@ export const CONNECTION_STRING: Readonly<Record<BundledEngineId, ConnectionStrin
 /**
  * The bundled engines whose row reads a pasted connection string, in the order the parser offers a paste to them: the
  * first row that claims the text parses it. This is the one place that order is kept, and it matters in one case only:
- * a bare Snowflake host claims any text with no space, `/`, `:`, `?`, `#` or `@` before its suffix, so Databend's
- * `BENDSQL_DSN=` shell line comes before it, as it always has. Each such pair is declared in
- * `CONNECTION_STRING_PASTE_OVERLAPS` below; every other text is claimed by one row alone, which
+ * a bare Snowflake host claims any text with no space, `/`, `:`, `?`, `#` or `@` before its suffix. Each such pair is
+ * declared in `CONNECTION_STRING_PASTE_OVERLAPS` below; every other text is claimed by one row alone, which
  * `tests/unit/db/connection-string/paste.test.ts` holds for every text the parser tests paste. A served catalog's walk
  * (`servedPasteRows`) keeps this order for the bundled rows and places a declared URL form after every bundled row that
  * is no catch-all, and a catch-all form after every other row.
  */
 export const CONNECTION_STRING_PASTE_ORDER: readonly BundledEngineId[] = Object.freeze([
-  "databend",
   "snowflake",
   "postgres",
   "mysql",
@@ -173,9 +169,7 @@ export interface PasteOverlap {
  * The only pairs of rows that may both claim a text; the paste order above decides each. A text two rows claim that is
  * not a pair here is a row taking another engine's text, and the paste tests fail on it by name.
  */
-export const CONNECTION_STRING_PASTE_OVERLAPS: readonly PasteOverlap[] = Object.freeze([
-  { first: "databend", second: "snowflake", text: "BENDSQL_DSN=x.snowflakecomputing.com" },
-]);
+export const CONNECTION_STRING_PASTE_OVERLAPS: readonly PasteOverlap[] = Object.freeze([]);
 
 /** One engine's paste reader, with the type it belongs to. */
 export interface PasteRow {

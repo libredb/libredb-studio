@@ -1810,8 +1810,8 @@ describe("isDangerousQuery", () => {
    * The most frequent prompt this rule buys, named rather than left to be
    * discovered: `\'` is MySQL's OWN escape for an apostrophe, and `spans.ts` reports
    * a closing quote behind an odd backslash run as undeterminable for every dialect
-   * whose grammar row does not declare `backslashAlwaysEscapes`. Only Databend's row
-   * declares it; MySQL's is false, because `NO_BACKSLASH_ESCAPES` changes its reading
+   * whose grammar row does not declare `backslashAlwaysEscapes`. MySQL's is false,
+   * because `NO_BACKSLASH_ESCAPES` changes its reading
    * per session. So an everyday MySQL read asks, and naming MySQL does not narrow
    * it: this is the one cost the channel cannot resolve today.
    */
@@ -2764,12 +2764,9 @@ describe("Snowflake's confirmation forms", () => {
     expect(isDangerousQuery(sql, "snowflake")).toBe(false);
   });
 
-  // Today's answers on two other engines, measured before the forms existed, so the forms reach no other dialect.
+  // Today's answers on another engine, measured before the forms existed, so the forms reach no other dialect.
   // MERGE asks on every engine, as shared vocabulary rather than a Snowflake form.
-  test.each([
-    ["postgres", false],
-    ["databend", false],
-  ] as const)("%s keeps its verdicts", (type, expected) => {
+  test.each([["postgres", false]] as const)("%s keeps its verdicts", (type, expected) => {
     expect(isDangerousQuery("CREATE OR REPLACE VIEW v AS SELECT 1", type)).toBe(expected);
     expect(isDangerousQuery("MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", type)).toBe(true);
     expect(isDangerousQuery("CALL p()", type)).toBe(expected);
@@ -2780,7 +2777,7 @@ describe("Snowflake's confirmation forms", () => {
 
   // Another engine's session can outlive the statement (a pooled Oracle session keeps it), so only Snowflake's row
   // exempts ALTER SESSION (SF-030).
-  test.each(["postgres", "mysql", "oracle", "databend"] as const)("%s still asks for ALTER SESSION", (type) => {
+  test.each(["postgres", "mysql", "oracle"] as const)("%s still asks for ALTER SESSION", (type) => {
     expect(isDangerousQuery("ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY'", type)).toBe(true);
   });
 
@@ -3077,7 +3074,6 @@ describe("MERGE asks on every SQL engine", () => {
     ["BEGIN MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN DELETE WHERE 1 = 1; END;", "oracle"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "db2"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "duckdb"],
-    ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "databend"],
     ["MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "snowflake"],
     ["SELECT 1; MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE", "postgres"],
   ] as const)("%j on %s", (sql, type) => {
@@ -3277,40 +3273,6 @@ describe("MariaDB's CREATE OR REPLACE TABLE asks on a mysql connection", () => {
     "CREATE TEMPORARY TABLE tt (id INT)",
   ])("does not ask for %j", (sql) => {
     expect(isDangerousQuery(sql, "mysql")).toBe(false);
-  });
-});
-
-describe("Databend's REPLACE asks", () => {
-  // REPLACE deletes the row a new one collides with on the key its ON clause names. Measured on Databend
-  // v1.2.951-nightly: REPLACE INTO turned (1, 'a', 'keep-me') into (1, 'new', NULL) from the editor with no dialog, INTO
-  // is optional (`REPLACE t ON (id) VALUES ...` replaced the row too), and ON is required ("expecting `ON`").
-  test.each([
-    "REPLACE INTO t ON (id) VALUES (1, 'a')",
-    "REPLACE t ON (id) VALUES (1, 'a')",
-    "REPLACE INTO t (id, v) ON (id) SELECT id, v FROM u",
-    "replace into t on (id) values (1, 'a')",
-    "-- refresh\nREPLACE /* c */ INTO t ON (id) VALUES (1, 'a')",
-    "SELECT 1; REPLACE INTO t ON (id) VALUES (1, 'a')",
-    "BEGIN; REPLACE INTO t ON (id) VALUES (1, 'a'); COMMIT;",
-  ])("asks for %j", (sql) => {
-    expect(isDangerousQuery(sql, "databend")).toBe(true);
-  });
-
-  test.each([
-    "INSERT INTO t VALUES (1, 'a')",
-    "SELECT replace(v, 'a', 'b') FROM t",
-    "BEGIN; SELECT replace(v, 'a', 'b') FROM t; COMMIT;",
-    "SELECT 'REPLACE INTO t ON (id)' AS note",
-  ])("does not ask for %j", (sql) => {
-    expect(isDangerousQuery(sql, "databend")).toBe(false);
-  });
-
-  test("a script led by BEGIN that calls replace() before an ON asks: inside a block the form is read anywhere", () => {
-    // The accepted cost of reading REPLACE with the ON that every REPLACE statement carries: in a block the gate reads
-    // the form anywhere in the code, and a join's ON after the call satisfies it, the fail-safe direction.
-    expect(
-      isDangerousQuery("BEGIN; SELECT replace(t.v, 'a', 'b') FROM t JOIN u ON t.id = u.id; COMMIT;", "databend"),
-    ).toBe(true);
   });
 });
 

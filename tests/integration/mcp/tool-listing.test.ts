@@ -478,9 +478,8 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
     expect(await names(alice, era)).toEqual(registeredMcpToolNames());
   });
 
-  test(`inspect_schema tells Databend-only and LibreDB-only tokens it is not read-only, and every other tool and token keep the read-only hints (${era})`, async () => {
+  test(`inspect_schema tells a LibreDB-only token it is not read-only, and every other tool and token keep the read-only hints (${era})`, async () => {
     const seeds: ReadonlyArray<readonly [SeedEntry, boolean]> = [
-      [{ id: "warehouse", type: "databend", host: "127.0.0.1", port: 8000 }, true],
       [{ id: "kv", type: "libredb", database: join(dir, "kv.libredb") }, true],
       [{ id: "orders", type: "postgres", host: "127.0.0.1", port: 5432, database: "shop" }, false],
     ];
